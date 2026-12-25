@@ -523,11 +523,28 @@ serverFiles:
           # of the Service and of each roadmap- Job, refine too (#11323). `or vector(0)` makes a
           # missing counter fire.
           # The search count reads a series that starts in the window as the rules above do
-          # (#2505). The gauge is read over 7 days: the row sends it twice a day, so the last
-          # value stays while the row is suspended, which is how the check stopped on 2026-10-30.
+          # (#2505). The gauge is read over 7 days: the last value stays while the row is
+          # suspended, which is how the check stopped on 2026-10-30. Each round of the row runs in a
+          # new sweep pod, which sends the gauge and ends, so the rule reads the sample of the newest
+          # pod of the repository, as the rules of #11126 do. The step of 5 minutes is the lookback
+          # of an instant selector, so the subquery finds each sample but one that is younger than
+          # its last step. `timestamp()` with no subquery finds that one (#11416).
           - alert: RoadmapServiceAlternativesNotSearching
             expr: >-
-              sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service"}[7d])) > 0
+              max by (repo) (
+                last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"}[7d])
+                and (
+                  (
+                    timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})[7d:5m])
+                  )
+                  == on (repo) group_left ()
+                  max by (repo) (
+                    timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})[7d:5m])
+                  )
+                )
+              ) > 0
               and on ()
               (sum(
               (last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+"}[3d])
@@ -545,12 +562,27 @@ serverFiles:
       # items for 1 hour. A Ready or Planned item that neither the stage row nor the implement row
       # takes is parked, and it does not count (#9202). An item that waits behind the stage limit,
       # the Planned limit or the implement limit waits its turn, and it does not count (#10771).
-      # The rule takes the max of the series of a repository and phase, so the old and the new pod
-      # of a roll give the count once.
+      # Each run of the metrics row is a new pod, which sends its samples one time and ends. It
+      # sends no series for a phase with no item, so the rule reads the samples of the newest pod of
+      # the repository, as RoadmapServiceAlternativesNotSearching does (#11416).
       - name: roadmap-service-items
         rules:
           - alert: RoadmapServiceItemStuck
-            expr: max by (repo, phase) (last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-service"}[30m])) > 0
+            expr: >-
+              max by (repo, phase) (
+                last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-metrics"}[30m])
+                and (
+                  (
+                    timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})
+                    or max_over_time(timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})[30m:5m])
+                  )
+                  == on (repo) group_left ()
+                  max by (repo) (
+                    timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})
+                    or max_over_time(timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})[30m:5m])
+                  )
+                )
+              ) > 0
             for: 1h
             labels:
               severity: warning
@@ -558,9 +590,24 @@ serverFiles:
               summary: 'Count of stalled items of {{ $labels.repo }} in phase {{ $labels.phase }}: {{ printf "%.0f" $value }}'
               description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
           # Two branches of one issue on origin (#5026). The cleanup row counts the branches of
-          # each issue in devops_cli_roadmap_issue_branches.
+          # each issue in devops_cli_roadmap_issue_branches. Its sweep pod sends no series for an
+          # issue with no branch, so the rule reads the newest pod of the repository (#11416).
           - alert: RoadmapIssueTwoBranches
-            expr: max by (repo, issue) (last_over_time(devops_cli_roadmap_issue_branches{job="roadmap-service"}[30m])) > 1
+            expr: >-
+              max by (repo, issue) (
+                last_over_time(devops_cli_roadmap_issue_branches{job="roadmap-sweep"}[30m])
+                and (
+                  (
+                    timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})[30m:5m])
+                  )
+                  == on (repo) group_left ()
+                  max by (repo) (
+                    timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})[30m:5m])
+                  )
+                )
+              ) > 1
             for: 1h
             labels:
               severity: warning
@@ -640,13 +687,15 @@ serverFiles:
             annotations:
               summary: "Error rate rose for tool {{ $labels.tool }} in row {{ $labels.row }}"
               description: "The 24-hour error ratio of tool {{ $labels.tool }} in row {{ $labels.row }} is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
-      # The page text of the browser server (#8050). The Service counts each fetch that reaches the
+      # The page text of the browser server (#8050). Each roadmap Job that fetches a page, such as
+      # roadmap-alternatives, roadmap-refine or roadmap-task, counts each fetch that reaches the
       # server in devops_cli_page_text_fetches_total{result} (ok, the HTTP error status of a page,
-      # or error). A page that answers with an error status is not a fault of the server, so only
-      # `error` counts as a failure. The counter comes over OTLP and starts a series at its first
+      # or error). The selectors match each roadmap Job, so a new one counts too (#11416). A page
+      # that answers with an error status is not a fault of the server, so only `error` counts as a
+      # failure. The counter comes over OTLP and starts a series at its first
       # fetch, so each count of the last hour reads a series that starts in the hour as the group
       # roadmap-service does (#2505). A fetch from a workstation has job="devops-cli" and never
-      # counts. With no browser.url the Service sends no fetch, so the counter has no series and the
+      # counts. With no browser.url no Job sends a fetch, so the counter has no series and the
       # rule stays quiet. One failure alone does not fire: the rule needs 5 failed fetches and a
       # failed share above one half. BrowserReleaseCheckFailing watches the Job status of CronJob
       # browser-release-check so a client/server Playwright release mismatch alerts without page
@@ -656,26 +705,26 @@ serverFiles:
           - alert: PageTextFetchesFailing
             expr: >-
               sum(
-              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
-              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h] offset 1h))
-              or increase(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
               )
               / sum(
-              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h])
-              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h] offset 1h))
-              or increase(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job=~"roadmap-.+"}[1h])
               ) > 0.5
               and on () sum(
-              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
-              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h] offset 1h))
-              or increase(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
               ) >= 5
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: '{{ $value | humanizePercentage }} of the page fetches of the roadmap Service got no page in the last hour'
-              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
+              summary: '{{ $value | humanizePercentage }} of the page fetches of the roadmap Jobs got no page in the last hour'
+              description: 'At least 5 page fetches of the roadmap Jobs got no page in the last hour, and more than half of their fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings in Loki with {service_name=~"roadmap-.+"} | log_logger="devops_cli.ai.page_text", and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server).'
           # A Deployment that a person set to 0 replicas wants none, so it stays quiet. A first start
           # pulls an image of about 1 GB, which the wait of 15 minutes covers.
           - alert: BrowserUnavailable
