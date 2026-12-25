@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 
 from devops_cli.core.code_metrics import FunctionComplexity, measure_tree
+from devops_cli.exceptions.security import ScanTargetMissingError
 from devops_cli.security.complexity import run_complexity_scan
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer
@@ -70,7 +72,7 @@ def test_run_complexity_scan_thresholds(tmp_path: Path) -> None:
         "                            print(val)\n",
         encoding="utf-8",
     )
-    findings = run_complexity_scan(sample, max_complexity=2)
+    findings = run_complexity_scan(sample, max_complexity=2).findings
 
     assert [f.title for f in findings] == ["High Cyclomatic Complexity in `deep_nesting` (7 > 2)"]
 
@@ -99,6 +101,117 @@ def test_scan_complexity_cli(tmp_path: Path, cli: Callable[..., Any]) -> None:
     # Test dry run
     res_dry = cli(["--dry-run", "scan", "complexity", str(sample)])
     assert res_dry.exit_code == 0
+
+
+def test_complexity_scan_counts_the_files_it_read(tmp_path: Path) -> None:
+    (tmp_path / "sample.py").write_text("def ok() -> None:\n    pass\n", encoding="utf-8")
+
+    result = run_complexity_scan(tmp_path)
+
+    assert (result.files_read, result.unparseable) == (1, ())
+
+
+def test_complexity_scan_names_a_file_it_cannot_parse(tmp_path: Path) -> None:
+    (tmp_path / "broken.py").write_text("def f(:\n", encoding="utf-8")
+
+    result = run_complexity_scan(tmp_path)
+
+    assert result.unparseable == ("broken.py",)
+    assert (result.files_read, result.findings) == (1, [])
+
+
+def test_complexity_scan_of_a_missing_path_raises(tmp_path: Path) -> None:
+    with pytest.raises(ScanTargetMissingError) as raised:
+        run_complexity_scan(tmp_path / "missing")
+
+    assert (raised.value.error_code, raised.value.exit_code) == ("SCAN_TARGET_MISSING", 1)
+
+
+def test_scan_complexity_prints_the_number_of_files_it_read(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    (tmp_path / "sample.py").write_text("def ok() -> None:\n    pass\n", encoding="utf-8")
+
+    res = cli(["scan", "complexity", str(tmp_path)])
+
+    assert res.exit_code == 0
+    assert "Files read: 1." in res.output
+
+
+def test_scan_complexity_names_a_file_it_cannot_parse(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    (tmp_path / "ok.py").write_text("def ok() -> None:\n    pass\n", encoding="utf-8")
+    (tmp_path / "broken.py").write_text("def f(:\n", encoding="utf-8")
+
+    res = cli(["scan", "complexity", str(tmp_path)])
+
+    assert res.exit_code == 0
+    assert "Could not parse broken.py." in res.output
+    assert "Files read: 2." in res.output
+
+
+def test_scan_complexity_of_a_folder_with_only_an_unparseable_file_succeeds(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    (tmp_path / "broken.py").write_text("def f(:\n", encoding="utf-8")
+
+    res = cli(["scan", "complexity", str(tmp_path)])
+
+    assert res.exit_code == 0
+    assert "Could not parse broken.py." in res.output
+    assert "Files read: 1." in res.output
+
+
+def test_scan_complexity_of_a_missing_target_fails(tmp_path: Path, cli: Callable[..., Any]) -> None:
+    missing = tmp_path / "missing"
+
+    res = cli(["scan", "complexity", str(missing)])
+
+    assert res.exit_code == 1
+    assert str(missing) in res.output
+    assert "does not exist" in res.output
+
+
+def test_scan_complexity_of_a_target_with_no_python_file_fails(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    (tmp_path / "notes.md").write_text("notes\n", encoding="utf-8")
+
+    res = cli(["scan", "complexity", str(tmp_path)])
+
+    assert res.exit_code == 1
+    assert "Files read: 0." in res.output
+    assert "zero files" in res.output
+
+
+def test_scan_complexity_serialized_writes_count_and_unparseable_to_stderr(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    (tmp_path / "ok.py").write_text("def ok() -> None:\n    pass\n", encoding="utf-8")
+    (tmp_path / "broken.py").write_text("def f(:\n", encoding="utf-8")
+
+    res = cli(["scan", "complexity", str(tmp_path), "--format", "json", "--max-complexity", "20"])
+
+    assert res.exit_code == 0
+    assert isinstance(json.loads(res.stdout), list)
+    assert "Files read: 2." in res.stderr
+    assert "Could not parse broken.py." in res.stderr
+    assert "Files read:" not in res.stdout
+    assert "Could not parse" not in res.stdout
+
+
+def test_scan_complexity_serialized_of_a_target_with_no_python_file_fails(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    (tmp_path / "notes.md").write_text("notes\n", encoding="utf-8")
+
+    res = cli(["scan", "complexity", str(tmp_path), "--json"])
+
+    assert res.exit_code == 1
+    assert "Files read: 0." in res.stderr
+    assert "zero files" in res.stderr
+    assert res.stdout == ""
 
 
 def test_analyze_class_method_distinction(tmp_path: Path) -> None:
@@ -186,10 +299,11 @@ def test_complexity_boolops_match_and_syntax_error(tmp_path: Path) -> None:
         ("nested_helper", 1),
     ]
 
-    # 2. An unparseable file is skipped
+    # 2. An unparseable file is named, and the scan counts the file it read
     bad_f = tmp_path / "broken.py"
     bad_f.write_text("def broken( :::", encoding="utf-8")
-    assert run_complexity_scan(bad_f) == []
+    assert run_complexity_scan(bad_f).unparseable == ("broken.py",)
+    assert run_complexity_scan(bad_f).files_read == 1
 
     # 3. Directory scanning with ignored subdirs and non-python file
     sub_dir = tmp_path / "src"
@@ -200,13 +314,16 @@ def test_complexity_boolops_match_and_syntax_error(tmp_path: Path) -> None:
     ignored_venv.mkdir(parents=True)
     (ignored_venv / "lib.py").write_text("def bad() -> None: pass\n", encoding="utf-8")
 
-    findings = run_complexity_scan(tmp_path)
+    findings = run_complexity_scan(tmp_path).findings
     assert isinstance(findings, list)
 
     # Scan non-python file
     non_py = tmp_path / "readme.md"
     non_py.write_text("# Readme", encoding="utf-8")
-    assert run_complexity_scan(non_py) == []
+    assert (run_complexity_scan(non_py).files_read, run_complexity_scan(non_py).findings) == (
+        0,
+        [],
+    )
 
 
 @pytest.fixture
@@ -262,7 +379,7 @@ def test_complexity_findings_are_located_relative_to_a_nested_worktree(
     )
     monkeypatch.chdir(nested)
 
-    findings = run_complexity_scan(nested / "src", max_complexity=2)
+    findings = run_complexity_scan(nested / "src", max_complexity=2).findings
 
     locations = [finding.location for finding in findings]
     assert (

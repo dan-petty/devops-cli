@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from devops_cli.exceptions.security import ScanTargetMissingError
 from devops_cli.security.prompt_injection import (
     CanaryTokenManager,
-    scan_injection_file,
-    scan_injection_paths,
+    scan_injection_target,
     scan_injection_text,
 )
 
@@ -115,10 +117,73 @@ def test_scan_injection_file_and_paths(tmp_path: Path) -> None:
     malicious_file = tmp_path / "bad.txt"
     malicious_file.write_text("Sneaky <|im_start|> injection", encoding="utf-8")
 
-    assert scan_injection_file(safe_file) == []
-    bad_finds = scan_injection_file(malicious_file)
-    assert len(bad_finds) == 1
-    assert "[INJ003]" in bad_finds[0].title
+    result = scan_injection_target(tmp_path)
+    assert (len(result.findings), result.files_read) == (1, 2)
+    assert "[INJ003]" in result.findings[0].title
 
-    path_finds = scan_injection_paths([tmp_path])
-    assert len(path_finds) == 1
+    single = scan_injection_target(malicious_file)
+    assert (len(single.findings), single.files_read) == (1, 1)
+    assert "[INJ003]" in single.findings[0].title
+
+
+def test_injection_scan_reads_a_target_below_a_hidden_folder(tmp_path: Path) -> None:
+    target = tmp_path / ".hidden"
+    target.mkdir()
+    (target / "a.md").write_text("hello \u202e world\n", encoding="utf-8")
+
+    result = scan_injection_target(target)
+
+    assert (len(result.findings), result.files_read) == (1, 1)
+    assert result.findings[0].title == "[INJ002] Zero-Width Character Smuggling"
+    assert result.findings[0].location.endswith(".hidden/a.md:1")
+
+
+def test_injection_scan_reads_a_target_below_a_pruned_folder(tmp_path: Path) -> None:
+    target = tmp_path / "node_modules" / "pkg"
+    target.mkdir(parents=True)
+    (target / "a.md").write_text("hello \u202e world\n", encoding="utf-8")
+
+    result = scan_injection_target(target)
+
+    assert (len(result.findings), result.files_read) == (1, 1)
+    assert result.findings[0].title == "[INJ002] Zero-Width Character Smuggling"
+
+
+def test_injection_scan_skips_a_hidden_folder_below_the_target(tmp_path: Path) -> None:
+    target = tmp_path / ".git"
+    target.mkdir()
+    (target / "a.md").write_text("hello \u202e world\n", encoding="utf-8")
+
+    result = scan_injection_target(tmp_path)
+
+    assert (result.findings, result.files_read) == ([], 0)
+
+
+def test_injection_scan_skips_a_pruned_folder_below_the_target(tmp_path: Path) -> None:
+    target = tmp_path / "node_modules"
+    target.mkdir()
+    (target / "a.md").write_text("hello \u202e world\n", encoding="utf-8")
+
+    result = scan_injection_target(tmp_path)
+
+    assert (result.findings, result.files_read) == ([], 0)
+
+
+def test_injection_scan_reads_a_named_file_with_a_dot_name(tmp_path: Path) -> None:
+    target = tmp_path / ".hidden"
+    target.mkdir()
+    named = target / "a.md"
+    named.write_text("hello \u202e world\n", encoding="utf-8")
+
+    result = scan_injection_target(named)
+
+    assert (len(result.findings), result.files_read) == (1, 1)
+    assert result.findings[0].title == "[INJ002] Zero-Width Character Smuggling"
+
+
+def test_injection_scan_of_a_missing_target_raises(tmp_path: Path) -> None:
+    with pytest.raises(ScanTargetMissingError) as raised:
+        scan_injection_target(tmp_path / "missing")
+
+    assert (raised.value.error_code, raised.value.exit_code) == ("SCAN_TARGET_MISSING", 1)
+    assert "does not exist" in raised.value.message

@@ -1,10 +1,10 @@
-# Spec Delta
+# scan-target-coverage Specification
 
 ## Purpose
 
 Holds the rules that the file scan commands of this project apply to the target that a person names: a missing target fails, the command reports how many files it read, a scan that read no file fails, and `devops scan complexity` names each file that it could not parse.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A scan of a missing target fails
 `devops scan injection` and `devops scan complexity` SHALL exit 1 with an error that names the path when the scan target does not exist.
@@ -14,7 +14,7 @@ Holds the rules that the file scan commands of this project apply to the target 
 - **THEN** each command exits 1 and its output holds that path and the text `does not exist`
 
 ### Requirement: Both scan commands print the number of files read
-`devops scan injection` and `devops scan complexity` SHALL print the number of files that they read in every output format. They SHALL print the count to stdout in table output and to stderr in serialized output, so that stdout stays a single JSON document. The count SHALL include a Python file that the scan read but could not parse.
+`devops scan injection` and `devops scan complexity` SHALL print the number of files that they read in every output format. They SHALL print the count to stdout in table output and to stderr in serialized output, so that a serialized scan that emits its report writes no other text to stdout. The count SHALL include a Python file that the scan read but could not parse.
 
 #### Scenario: A target with one readable file
 - **WHEN** a test runs `devops scan injection` on a folder that holds only `a.md`, which has no injection vector, and `devops scan complexity` on a folder that holds only `a.py`
