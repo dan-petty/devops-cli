@@ -25,7 +25,7 @@ of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
 hold one pull request as the plan and as the delivery of its item, and `read_draft` then judges it
 as the delivery, so a task that is not ticked keeps it a draft; the row judges a refused head once
-(#6123).
+(#6123). A head that a `defects` review record holds is not judged (#11455).
 
 A pull request is the plan of an item only when the record of the item names its number and its
 head branch (`recorded_plan`, #7347). The GraphQL read gives the head branch of each open pull
@@ -87,6 +87,7 @@ from devops_cli.github.check_verdict import (
 from devops_cli.github.client import GitHubClient, PullStatus
 from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
 from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, get_github_rate_limiter
+from devops_cli.github.review_records import open_defect_lenses, read_pr_review_records
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import branch_person_author
@@ -104,6 +105,7 @@ from devops_cli.roadmap.fix_checks_row import (
     FixDue,
     conflict_unit_ended,
     conflict_units_ended,
+    last_conflict_failure,
     round_failed,
     run_fix_checks_round,
     run_fix_conflict_round,
@@ -550,6 +552,46 @@ def _record_verdict_entry(
     return previous
 
 
+def _with_review_records(
+    ctx: _WatchContext,
+    state: WatchState,
+    steps: tuple[DueStep, ...],
+    pr_number: int,
+    head_sha: str,
+) -> tuple[WatchState, tuple[DueStep, ...]]:
+    """`state` with the review records of the head when `steps` holds `DueStep.READY` for a draft,
+    and the steps that the records give (ADR 0049; #11455). A failed read drops the ready step, so
+    the row sends no ready mark. A head that a record holds is not judged: the ledger forgets it, so
+    a later `clean` record of the lens lets the row judge the same head."""
+    if DueStep.READY not in steps or not state.draft:
+        return state, steps
+    try:
+        review_records = read_pr_review_records(ctx.repo, pr_number, head=head_sha)
+    except (DevOpsCLIError, OSError) as exc:
+        logger.warning(
+            "The watch row cannot read the review records of %s#%d at %s: %s",
+            ctx.repo,
+            pr_number,
+            head_sha[:12],
+            exc,
+        )
+        return state, tuple(step for step in steps if step is not DueStep.READY)
+    lenses = open_defect_lenses(review_records, head_sha)
+    if lenses:
+        logger.info(
+            "The watch row leaves %s#%d a draft: the review records of %s hold open defects of %s.",
+            ctx.repo,
+            pr_number,
+            head_sha[:12],
+            ", ".join(lenses),
+        )
+        entry = ctx.recorded_pulls.get(pr_number)
+        if entry is not None:
+            entry.ready_head = None
+    held = replace(state, review_records=review_records)
+    return held, due_steps(held)
+
+
 def _evaluate_pull(
     ctx: _WatchContext,
     *,
@@ -637,6 +679,7 @@ def _evaluate_pull(
 
     v = verdict(state)
     steps = due_steps(state)
+    state, steps = _with_review_records(ctx, state, steps, pr_number, head_sha)
     state, steps = _skip_person_branch_steps(
         ctx,
         state,
@@ -861,12 +904,16 @@ def _stop_cause(
     """The failed check, the class and the reason of a stop of the row. A fix round that had a
     failure class gives the class of the stop, and the reason names it (`last_failure`, #11284):
     the default classes say that the code failed or that the fix changed nothing, which is not true
-    for a round that, for example, got no answer of the model. A cancelled check has no fix round
-    (`fix_checks_check`), so it keeps the class of `_stop_class`."""
+    for a round that, for example, got no answer of the model. A conflict takes the class of its last
+    fix-conflict round in the same way (`last_conflict_failure`, #11524). A cancelled check has no
+    fix round (`fix_checks_check`), so it keeps the class of `_stop_class`."""
     texts = MESSAGES.roadmap
     if found.verdict is PRVerdict.CONFLICT:
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
-        return None, FailureClass.CONFLICT, reason
+        last = last_conflict_failure(item.job_record, state.pull, state.base_ref, state.head_sha)
+        if last is None:
+            return None, FailureClass.CONFLICT, reason
+        return None, last, reason + _last_round(last, RoadmapJob.FIX_CONFLICT)
     reviewed = found.verdict is PRVerdict.READY
     if reviewed and state.review is ReviewNext.GIVE_UP:
         reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
@@ -883,7 +930,12 @@ def _stop_cause(
         reason = texts.watch_stop_check.format(pull=state.pull, check=check)
     if last is None:
         return check, klass, reason
-    return check, last, reason + texts.watch_stop_last_round.format(failure_class=last.value)
+    return check, last, reason + _last_round(last, RoadmapJob.FIX_CHECKS)
+
+
+def _last_round(failure: FailureClass, job: RoadmapJob) -> str:
+    """The sentences of a stop on the last fix round of `job`, which ended with `failure`."""
+    return MESSAGES.roadmap.watch_stop_last_round.format(failure_class=failure.value, job=job.value)
 
 
 def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:
@@ -1032,6 +1084,9 @@ def _ready_plan(
         )
         return False
     draft = read_ready_draft(ctx.repo, pull, store=ctx.store, status=fresh, checks=checks)
+    if open_defect_lenses(draft.review_records, head):
+        # The record came after the read of the row: the next round reads it and logs the lens.
+        return False
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
         _post_draft_readiness_comment(ctx, pull, readiness)
@@ -1090,8 +1145,8 @@ def _ready_after_fix(ctx: _WatchContext, item: Item, pull: int, head: str) -> bo
         ctx.store, ctx.repo, pull, head=head, confirm=mode == "on", ready_only=True
     )
     # The head counts as judged only once the path gave a report, so an error leaves it for the
-    # next round (#6559).
-    if entry is not None:
+    # next round (#6559). A review record that holds the head is no judgement of it (#11455).
+    if entry is not None and not report.held_by_record:
         entry.ready_head = head
     logger.info("The ready path of fix-checks on %s#%d: %s", ctx.repo, pull, report.to_json())
     return report.result is FixChecksResult.READY

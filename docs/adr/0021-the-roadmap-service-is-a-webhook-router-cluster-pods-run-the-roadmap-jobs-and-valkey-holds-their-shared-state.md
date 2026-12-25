@@ -367,4 +367,6 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 
 2026-12-25: Fact out of date: section 8, row `split`, Idempotency key. A new input hash starts no second split of an item with parts; `--item` does (#11496).
 
+2026-12-25: Fact out of date: section 8, row `fix-checks`, Marker. A no-result round whose failure class has another action than `retry`, such as `oom`, ends its unit and gets no next attempt (#11524).
+
 2026-12-25: Fact out of date: section 4. The self-cap of an hour is one window for each rate-limit resource of GitHub, and not one window of all requests (#11446).

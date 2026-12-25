@@ -9,7 +9,13 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.personas import Persona
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
+from devops_cli.github.review_records import (
+    ReviewRecordsSummary,
+    ReviewVerdict,
+    read_pr_review_records,
+)
 from devops_cli.roadmap.steps.review_state import ReviewNext
 from devops_cli.roadmap.steps.watch import (
     DueStep,
@@ -21,6 +27,7 @@ from devops_cli.roadmap.steps.watch import (
     review_due,
     verdict,
 )
+from tests.support.fakes.github import GitHubApiFake, github_json, review_record_comment
 
 
 def _passing_checks() -> list[PRCheckItem]:
@@ -624,3 +631,48 @@ def test_the_gate_of_the_reviews_decides_the_step_of_a_green_head(
     )
 
     assert due_steps(state) == expected
+
+
+def _green_state(head: str, summary: ReviewRecordsSummary) -> WatchState:
+    return WatchState(
+        pull=101,
+        head_sha=head,
+        checks=_passing_checks(),
+        is_bot=True,
+        draft=True,
+        labels=("verdict/mergeable",),
+        review_records=summary,
+    )
+
+
+def test_a_defects_record_for_the_head_holds_the_ready_step(github_api: GitHubApiFake) -> None:
+    """A green bot draft with `verdict/mergeable` and a `defects` record for its head gets no ready
+    step (#11455)."""
+    head = "a" * 40
+    github_api.route(
+        "GET",
+        "/repos/owner/repo/issues/101/comments?per_page=100",
+        github_json(
+            [
+                review_record_comment(
+                    1,
+                    head=head,
+                    verdict=ReviewVerdict.DEFECTS,
+                    lens=Persona.CHALLENGER,
+                    author="reviewer-a",
+                )
+            ]
+        ),
+    )
+    summary = read_pr_review_records("owner/repo", 101, head=head)
+
+    assert DueStep.READY not in due_steps(_green_state(head, summary))
+
+
+def test_an_empty_summary_keeps_the_ready_step(github_api: GitHubApiFake) -> None:
+    """A green bot draft with no review record for its head keeps the ready step (#11455)."""
+    head = "a" * 40
+    github_api.route("GET", "/repos/owner/repo/issues/101/comments?per_page=100", github_json([]))
+    summary = read_pr_review_records("owner/repo", 101, head=head)
+
+    assert due_steps(_green_state(head, summary)) == (DueStep.READY,)
