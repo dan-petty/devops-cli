@@ -616,6 +616,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the wait of a request after which the log names the full window; it cuts no request",
     ),
+    "CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS": (
+        "kept",
+        "the deadline of the Workflow `roadmap-task` sets it: 5 minutes less than 3600 seconds",
+    ),
     "CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES": ("kept", "lines of the Job log in a comment"),
     "DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS": (
         "setting",

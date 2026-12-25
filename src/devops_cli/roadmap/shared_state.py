@@ -55,7 +55,12 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
-from devops_cli.exceptions import ServiceStoppingError, SharedStateUnavailableError
+from devops_cli.core import clock
+from devops_cli.exceptions import (
+    RequestWindowFullError,
+    ServiceStoppingError,
+    SharedStateUnavailableError,
+)
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import service_key
 from devops_cli.lang import MESSAGES
@@ -224,7 +229,8 @@ class RequestWindows:
     window is full. Once `close` is called, a request that would wait raises
     `ServiceStoppingError`, so a stop does not wait for a window. Once `cut` is called, each
     request raises it, also one that the windows have room for. `sleep` waits the given seconds;
-    by default the wait ends at a `close`.
+    by default the wait ends at a `close`. `wait_end` is the number of seconds after which a request
+    that meets a full window raises `RequestWindowFullError`; by default a wait has no end.
     """
 
     def __init__(
@@ -234,6 +240,7 @@ class RequestWindows:
         limits: RequestLimits,
         *,
         sleep: Callable[[float], None] | None = None,
+        wait_end: float | None = None,
     ) -> None:
         self._client = client
         self.installation = installation
@@ -253,6 +260,11 @@ class RequestWindows:
         self._closed = threading.Event()
         self._cut = threading.Event()
         self._sleep = sleep
+        self._wait_end = None if wait_end is None else clock.monotonic() + wait_end
+        self._wait_lock = threading.Lock()
+        self._waiting = 0
+        self._wait_started = 0.0
+        self._waited = 0.0
         self._holding = False
         GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT, float(limits.per_hour))
 
@@ -260,6 +272,28 @@ class RequestWindows:
     def limit(self) -> int:
         """The hourly limit of all requests for this installation."""
         return self._all[0].amount
+
+    def waited(self) -> float:
+        """The seconds in which a request of this process waited for a full window. The waits of two
+        requests at the same time count one time, so the value never grows faster than the clock."""
+        with self._wait_lock:
+            now = clock.monotonic() - self._wait_started if self._waiting else 0.0
+            return self._waited + now
+
+    @contextmanager
+    def _wait_counted(self) -> Iterator[None]:
+        """Count the time of the block in `waited`."""
+        with self._wait_lock:
+            if not self._waiting:
+                self._wait_started = clock.monotonic()
+            self._waiting += 1
+        try:
+            yield
+        finally:
+            with self._wait_lock:
+                self._waiting -= 1
+                if not self._waiting:
+                    self._waited += clock.monotonic() - self._wait_started
 
     def _windows(self, content: bool) -> Sequence[tuple[RateLimitItem, str]]:
         windows = [(item, _ALL) for item in self._all]
@@ -322,14 +356,21 @@ class RequestWindows:
                     raise ServiceStoppingError(
                         MESSAGES.serve.shared_windows_closed.format(installation=self.installation)
                     )
+                if self._wait_end is not None and clock.monotonic() >= self._wait_end:
+                    raise RequestWindowFullError(
+                        MESSAGES.serve.window_stays_full.format(
+                            window=window, installation=self.installation, waited=self.waited()
+                        )
+                    )
                 seconds = min(
                     max(wait, CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS),
                     CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
                 )
-                if self._sleep is None:
-                    self._closed.wait(seconds)
-                else:
-                    self._sleep(seconds)
+                with self._wait_counted():
+                    if self._sleep is None:
+                        self._closed.wait(seconds)
+                    else:
+                        self._sleep(seconds)
                 waited += seconds
                 if not logged and waited >= CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS:
                     logged = True
@@ -458,11 +499,13 @@ def install_shared_windows(
     limits: RequestLimits | None = None,
     client: ValkeyClient | None = None,
     optional: bool = False,
+    wait_end: float | None = None,
 ) -> RequestWindows | None:
     """Install shared `RequestWindows` as the process GitHub request gate and disable the per-pod
     quota ledger file (#4563). Fails closed (`SharedStateUnavailableError`, exit 75) when
     `valkey-roadmap` is unreachable or holds no sentinel. When `optional` is True and
-    `roadmap.state.url` is unset (local workstation run), returns None without installing a gate."""
+    `roadmap.state.url` is unset (local workstation run), returns None without installing a gate.
+    `wait_end` is the one of `RequestWindows`."""
     from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
 
     if client is None:
@@ -479,7 +522,7 @@ def install_shared_windows(
     )
     active_limits = limits if limits is not None else request_limits_from_settings()
     SharedState(active_client, active_installation).require_sentinel()
-    windows = RequestWindows(active_client, active_installation, active_limits)
+    windows = RequestWindows(active_client, active_installation, active_limits, wait_end=wait_end)
     disable_quota_ledger(disabled=True)
     set_request_gate(windows.admit)
     return windows

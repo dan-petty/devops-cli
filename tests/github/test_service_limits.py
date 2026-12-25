@@ -717,6 +717,46 @@ def test_the_shared_windows_report_limit_spent_and_holds(clock: ClockFake) -> No
     assert _budget_report() == (2.0, 2.0, 1.0)
 
 
+def test_two_waits_at_the_same_time_count_one_time(clock: ClockFake) -> None:
+    """The second request starts its wait 2 s after the first one, and both end. `waited` counts no
+    second two times, so a clock without it never goes backward (#11593)."""
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock.shift(2)
+        if len(waits) == 1:
+            with pytest.raises(exceptions.ServiceStoppingError, match="does not go to GitHub"):
+                windows.admit()
+        windows.cut()
+        clock.shift(1)
+
+    limits = RequestLimits(per_hour=1, content_per_minute=60, content_per_hour=400)
+    windows = RequestWindows(valkey_client_on(_shared_server()), "42", limits, sleep=sleep)
+    windows.admit()
+    before = clock.monotonic()
+
+    with pytest.raises(exceptions.ServiceStoppingError, match="does not go to GitHub"):
+        windows.admit()
+
+    assert (len(waits), windows.waited(), clock.monotonic() - before) == (2, 6, 6)
+
+
+def test_the_end_of_a_wait_refuses_only_a_request_that_meets_a_full_window(
+    clock: ClockFake,
+) -> None:
+    """After `wait_end`, a request that the windows have room for still goes out (#11593)."""
+    limits = RequestLimits(per_hour=1, content_per_minute=60, content_per_hour=400)
+    windows = RequestWindows(valkey_client_on(_shared_server()), "42", limits, wait_end=60)
+    clock.shift(61)
+
+    windows.admit()
+
+    assert windows.spent(content=False) == 1
+    with pytest.raises(exceptions.RequestWindowFullError, match="waited"):
+        windows.admit()
+
+
 def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it(
     otlp: FakeCollector,
 ) -> None:
