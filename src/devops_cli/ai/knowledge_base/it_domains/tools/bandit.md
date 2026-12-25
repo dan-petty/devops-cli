@@ -72,7 +72,7 @@ bandit -r src/ -f json -o bandit-report.json
 ## 4. Best Practice Guidance
 
 1. **Never Use `shell=True`**: Always pass command arguments as explicit lists (e.g. `["kubectl", "get", "pods"]`) to prevent shell injection vulnerabilities.
-2. **Explicit Hash Flags**: When computing non-cryptographic hashes (e.g. cache keys), pass `usedforsecurity=False` in Python 3.14+ to prevent Bandit alerts.
+2. **Explicit Hash Flags**: When computing non-cryptographic hashes (e.g. cache keys), pass `usedforsecurity=False` to prevent Bandit alerts.
 3. **Use `# nosec` with Justification**: If a false positive must be suppressed, annotate the specific line with `# nosec <RULE_ID>` and a clear design justification comment.
 4. **Scan Pre-Commit**: Integrate Bandit into pre-commit hooks so developers receive immediate security feedback before pushing commits.
 
@@ -87,8 +87,8 @@ bandit -r src/ -f json -o bandit-report.json
 
 ## 6. General Standards & Reference Guidelines
 
-- **Configuration File**: Controlled via `pyproject.toml` (`[tool.bandit]`) or standard CLI options.
-- **Python 3.14 Compatibility**: Supports all modern Python AST syntax constructs.
+- **Configuration File**: `devops scan report` on the repository root and `bandit -r --ini .bandit` take the targets and the skipped rules from `[bandit]` in `.bandit`. `bandit -r src/` does not read that file.
+- **Python Compatibility**: Bandit reads a file with the `ast` module of the Python that runs it. Run it with the version that `requires-python` in `pyproject.toml` names, because it skips a file with syntax that it cannot parse.
 
 ---
 

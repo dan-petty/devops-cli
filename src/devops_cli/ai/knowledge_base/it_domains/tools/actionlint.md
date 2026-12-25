@@ -60,7 +60,7 @@ actionlint -format '{{json .}}'
 
 1. **Pin Action SHAs**: Pin third-party GitHub Actions to immutable full commit SHAs (`uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2`) rather than floating tags.
 2. **Quote Shell Variables**: Inside `run:` scripts, quote all shell variables (`"$MY_VAR"`) to satisfy embedded shellcheck rules.
-3. **Validate Matrix Combinations**: Ensure `matrix:` configurations define valid Python versions (`"3.14"`) and OS platforms (`ubuntu-latest`).
+3. **Validate Matrix Combinations**: Ensure `matrix:` configurations define valid Python versions (`requires-python` in `pyproject.toml` names the lowest one) and OS platforms (`ubuntu-latest`).
 4. **Use Explicit Permissions**: Declare least-privilege `permissions:` blocks at both the workflow and job level (e.g. `contents: read`, `pull-requests: write`).
 
 ---

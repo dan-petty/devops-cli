@@ -47,7 +47,7 @@ kustomize build overlays/production
 kubectl apply -k overlays/production
 
 # Validate generated YAML with KubeLinter
-kustomize build overlays/production | kubelinter lint -
+kustomize build overlays/production | kube-linter lint -
 
 # Inspect diff between base and generated overlay
 diff -u <(kustomize build base) <(kustomize build overlays/production)
@@ -93,7 +93,7 @@ patches:
 
 - **Secret Generator Protection**: Do not use `secretGenerator` for a secret value: the value goes into git. A service Secret comes from an `ExternalSecret` of the External Secrets Operator, and a platform Secret from `devops k8s push-secrets` (ADR 0033).
 - **Path Traversal Restrictions**: Ensure overlays only reference relative paths inside the project repository tree.
-- **Pre-Deployment Linting**: Pipe Kustomize output through `kubelinter` and `pluto` before applying to live clusters.
+- **Pre-Deployment Linting**: Pipe Kustomize output through `kube-linter` and `pluto` before applying to live clusters.
 
 ---
 
