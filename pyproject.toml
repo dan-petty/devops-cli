@@ -34,7 +34,7 @@ dependencies = [
     "packaging==26.4",
     "platformdirs==4.14.10",
     "fastapi==0.168.5",
-    "uvicorn==0.56.0",
+    "uvicorn==0.58.0",
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.83.0",
     "pydantic-ai-harness[coder]==0.83.0",
