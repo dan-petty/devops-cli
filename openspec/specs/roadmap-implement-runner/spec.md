@@ -744,7 +744,7 @@ The Service Job builder SHALL add a third projected ConfigMap source named `brai
 - **THEN** the generated Job has the third source `brain-private-rules` in volume `config`, volume `config` mounts read-only at `/config` in each container so the file appears at the configured path under `/config`, and the admission policy admits the Job
 
 ### Requirement: The implement prompt forbids unmeasured values
-The implement prompt `src/devops_cli/ai/tasks/roadmap_implement.md` SHALL tell the agent to write no measured value, date or command output that no command of the run printed and that the task text does not give. It SHALL tell the agent to write only values that its commands printed or that the task text gives.
+The implement prompt `src/devops_cli/ai/tasks/roadmap_implement.md` SHALL tell the agent to write no measured value, date or command output that no command of the run printed and that the task text does not give. It SHALL NOT forbid a value that the agent decides, such as a constant.
 
 #### Scenario: A task asks for a live value
 - **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_implement.md`
