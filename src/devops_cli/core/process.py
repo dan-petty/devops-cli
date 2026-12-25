@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, Protocol
@@ -356,17 +356,16 @@ def _validate_subprocess_cwd(cwd: Path | str | None) -> None:
 
 
 # The tokens of the process's one GitHub identity (#767), each with when it expires, by the
-# permission set that it asks for: empty until a lookup finds a token. gh's token is kept for the
-# life of the process, under the key None. A GitHub App's installation token keeps when it
-# expires, and the next call after it comes within DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS of that
-# time mints a new one (ADR 0059). Each phase scope keeps its own token, so the lanes of the
-# Service, which are threads with their own scopes, mint no token when another lane changes its
-# scope (#7785). A lookup that finds none is not kept, so the next gh call looks again (#6671). A
-# git child of a person keeps that failed lookup (`_git_lookup_failed`), so a process with no login
-# starts no `gh auth token` before each git call (#6691).
-type _TokenCacheKey = (
-    tuple[str, frozenset[tuple[str, str]] | None] | frozenset[tuple[str, str]] | None
-)
+# permission set that it asks for and the repository of `token_repository_scope` (#11230): empty
+# until a lookup finds a token. gh's token is kept for the life of the process, under the key None.
+# A GitHub App's installation token keeps when it expires, and the next call after it comes within
+# DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS of that time mints a new one (ADR 0059). Each phase scope
+# keeps its own token, so the lanes of the Service, which are threads with their own scopes, mint
+# no token when another lane changes its scope (#7785). A lookup that finds none is not kept, so
+# the next gh call looks again (#6671). A git child of a person keeps that failed lookup
+# (`_git_lookup_failed`), so a process with no login starts no `gh auth token` before each git call
+# (#6691).
+type _TokenCacheKey = tuple[str, frozenset[tuple[str, str]] | None, str | None] | None
 _github_tokens: dict[_TokenCacheKey, tuple[str, datetime | None]] = {}
 _git_lookup_failed = False
 # The permission keys whose failed renewal is already logged. A run of failed renewals logs once;
@@ -375,6 +374,9 @@ _renewal_failure_logged: set[_TokenCacheKey] = set()
 _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
     "github_phase_token_permissions", default=None
+)
+_SCOPED_TOKEN_REPOSITORY: ContextVar[str | None] = ContextVar(
+    "github_scoped_token_repository", default=None
 )
 _ACTIVE_INSTALLATION_ID: ContextVar[int | None] = ContextVar(
     "github_active_installation_id", default=None
@@ -401,6 +403,19 @@ def token_permissions_scope(permissions: Mapping[str, str] | None) -> Iterator[N
         yield
     finally:
         _PHASE_TOKEN_PERMISSIONS.reset(token)
+
+
+@contextlib.contextmanager
+def token_repository_scope(repository: str | None) -> Iterator[None]:
+    """Make each GitHub App installation token minted within the context name `repository`
+    (`owner/name`) in place of `service.github_app.token_repository`. With None, the tokens name
+    the repository of the setting again, for a write inside the scope of another repository
+    (#11230). A process that does not act as the App keeps its token."""
+    token = _SCOPED_TOKEN_REPOSITORY.set(repository)
+    try:
+        yield
+    finally:
+        _SCOPED_TOKEN_REPOSITORY.reset(token)
 
 
 @dataclass(frozen=True)
@@ -444,7 +459,9 @@ def github_identity() -> GitHubIdentity:
     if acts_as_github_app():
         from devops_cli.github.app_installation import configured_app
 
-        app = configured_app(permissions=active_token_permissions())
+        app = configured_app(
+            permissions=active_token_permissions(), repository=_SCOPED_TOKEN_REPOSITORY.get()
+        )
         return GitHubIdentity(
             key=app.ledger_key,
             login=app.bot_login,
@@ -537,10 +554,14 @@ def _lookup_session_token() -> tuple[str, datetime | None]:
         from devops_cli.github.app_installation import configured_app, mint_installation_token
 
         permissions = active_token_permissions()
+        repository = _SCOPED_TOKEN_REPOSITORY.get()
         app = configured_app(
             permissions=permissions,
+            repository=repository,
             installation_id=_ACTIVE_INSTALLATION_ID.get(),
         )
+        if repository is not None:
+            app = replace(app, token_repository=repository)
         return mint_installation_token(app=app, permissions=permissions)
     return _lookup_github_token(), None
 
@@ -620,7 +641,8 @@ def _resolve_session_token_target(
         ).ledger_key
     else:
         identity_key = github_identity().key
-    return (identity_key, _permissions_key(permissions)), identity_key
+    token_key = (identity_key, _permissions_key(permissions), _SCOPED_TOKEN_REPOSITORY.get())
+    return token_key, identity_key
 
 
 def _log_failed_renewal(
@@ -690,10 +712,10 @@ def _session_github_token(*, installation_id: int | None = None) -> str:
     """The session's token, looked up on first use, or raises `GitHubUnauthenticatedError`.
 
     gh's token is kept for the life of the process, and an App's installation token of each
-    installation and phase permission scope until its renewal is due. A lookup that finds none is
-    not kept, so the next call looks again. When the renewal fails, the kept token serves until it
-    expires, and the next call mints again, after any rate-limit hold on the installation's ledger
-    ends (#6671, #7934, #5327).
+    installation, phase permission scope and repository scope until its renewal is due. A lookup
+    that finds none is not kept, so the next call looks again. When the renewal fails, the kept
+    token serves until it expires, and the next call mints again, after any rate-limit hold on the
+    installation's ledger ends (#6671, #7934, #5327).
     """
     if pinned := _pinned_unconfigured_token(installation_id):
         return pinned

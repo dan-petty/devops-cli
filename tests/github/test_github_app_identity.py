@@ -26,7 +26,7 @@ from pydantic import ValidationError
 from devops_cli.commands.research import _optional_github_token
 from devops_cli.config.constants import CONST_GH_CLI, CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.settings import GitHubAppConfig, load_settings
-from devops_cli.core.process import github_token, run_subprocess
+from devops_cli.core.process import github_token, run_subprocess, token_repository_scope
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.exceptions.git import (
     GitHubOperationError,
@@ -182,6 +182,69 @@ def test_a_runner_job_asks_for_a_token_that_names_one_repository_and_no_metrics_
         "permissions": JOB_PERMISSIONS,
         "repositories": ["app"],
     }
+
+
+def test_each_call_in_a_repository_scope_has_a_token_that_names_the_repository(
+    app_identity: GitHubApiFake, config: Callable[..., Path]
+) -> None:
+    """A refine Job files a deferred part in another repository. A request of the session and a gh
+    child in the scope get a token of that repository, also of another owner. A scope of None gives
+    the token of the setting again, and each repository keeps its token (#11230)."""
+    config(
+        service={
+            "github_app": {
+                **APP_SETTINGS,
+                "installation_ids": {"example-org": 42, "other-org": 43},
+                "token_repository": "example-org/app",
+            }
+        }
+    )
+    reset_github_session()
+
+    def mint(request: httpx2.Request) -> httpx2.Response | None:
+        if not request.url.path.endswith("/access_tokens"):
+            return None
+        installation = request.url.path.split("/")[3]
+        (name,) = json.loads(request.content)["repositories"]
+        return _installation_token(f"ghs_{installation}_{name}", timedelta(hours=1))
+
+    app_identity.serve(mint)
+    children: list[str | None] = []
+
+    def child(*_args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        children.append(token_seen(kwargs["env"]))
+        return _finished()
+
+    def call(repo: str) -> None:
+        app_identity.route("GET", f"/repos/{repo}", github_json({"id": 1}))
+        get_github_session().rest("GET", f"/repos/{repo}")
+        run_subprocess([CONST_GH_CLI, "issue", "list"])
+
+    with faked_children(side_effect=child):
+        call("example-org/app")
+        with token_repository_scope("example-org/infra"):
+            call("example-org/infra")
+            with token_repository_scope(None):
+                call("example-org/app")
+        with token_repository_scope("other-org/web"):
+            get_github_rate_limiter().update_quota(
+                "core", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+            )
+            call("other-org/web")
+        call("example-org/app")
+
+    read = [
+        request.headers["authorization"].removeprefix("token ")
+        for request in app_identity.sent
+        if request.method == "GET"
+    ]
+    app, infra, web = "ghs_42_app", "ghs_42_infra", "ghs_43_web"
+    minted = [request for request in app_identity.sent if request.method == "POST"]
+    assert (read, children, len(minted)) == (
+        [app, infra, app, web, app],
+        [app, infra, app, web, app],
+        3,
+    )
 
 
 def test_the_drift_check_asks_for_its_own_permissions(

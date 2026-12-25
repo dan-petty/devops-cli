@@ -9,7 +9,9 @@ GitHub's API origin only. The request asks for `CONST_GITHUB_APP_TOKEN_PERMISSIO
 permissions the roadmap jobs use, so the token carries no other permission that the installation
 grants (#2473). A runner Job also sets `service.github_app.token_repository`, and then the request
 names that one repository, so a step cannot push to another one (#2667). The implement job runs
-no step without it. A request that names no repository, as the Service sends, also asks for
+no step without it. `core.process.token_repository_scope` names another repository for the calls
+of its context: refine files a deferred part there, with the permissions of its row (#11230). A
+request that names no repository, as the Service sends, also asks for
 `CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS`, which the metrics row needs to read the hooks and
 the traffic (#5017, #4757). A runner Job reads neither, so its token cannot read them (#5058).
 A process that sets `service.github_app.drift_check`, as the nightly drift Job does, asks for
@@ -221,7 +223,8 @@ def configured_app(
     When `service.github_app.drift_check` is true, `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`
     overrides any explicit `permissions` map, so the drift check always asks for its own set.
     Selects the installation ID for `owner`/`repository`/scoped repo from
-    `service.github_app.installation_ids`.
+    `service.github_app.installation_ids`. `repository` selects only the installation: the token
+    names `service.github_app.token_repository`.
 
     Raises ConfigurationError naming each missing setting or unconfigured owner.
     """
