@@ -53,14 +53,14 @@ The diff of a plan pull request holds no code, so the two reviewers of the step 
 1. **The search** looks for texts that stay in the repository and say the opposite after the change. Its blocking claims join the statements of the review for defects.
 2. **The confirm run** gets each statement of the reviews that ask for a fix. It says whether the files confirm the statement, and whether the defect is blocking or small. The phase makes this run only when there is a statement.
 
-A review keeps needs fix only for the statements that the confirm run confirms as blocking, and its text names them. When its reply leaves out a statement, the run gets one more turn, and a statement that still has no answer counts as confirmed. A review with no confirmed statement becomes mergeable, and its text names the statements that were not confirmed. The confirm run decides only needs fix: a discard and an issue changed stand. A run that stops, fails or goes over its budget is a failed review. It gives no verdict, and the watch row starts the next review Job (at most three for one head).
+A review keeps needs fix only for the statements that the confirm run confirms as blocking, and its text names them. When its reply leaves out a statement, the run gets one more turn. The answers of both turns count, and a statement that still has no answer counts as confirmed. A review with no confirmed statement becomes mergeable, and its text names the statements that were not confirmed. The confirm run decides only needs fix: a discard and an issue changed stand. A run that stops, fails or goes over its budget is a failed review. It gives no verdict, and the watch row starts the next review Job (at most three for one head).
 
 Each run has the model of the task `ai.tasks.review_defects` and this budget: 60 model requests, 120 tool calls and `roadmap.review.token_budget` tokens, summed over its requests and replies. The trial on 34 plans had this cost for one run:
 
 | Run | Input tokens (median, most) | Model requests (median) | Seconds (median, most) |
 | :--- | :--- | :--- | :--- |
 | Search | 3,100,000 and 6,800,000 | 47 | 375 and 684 |
-| Confirm | 167,000 and 2,194,000 | 5 | 36 and 172 |
+| Confirm | 165,000 and 2,194,000 | 5 | 46 and 384 |
 
 A pull request with code gets the two reviewers only. So does a plan in a call without `--phase`, because that call has no clone.
 

@@ -145,10 +145,13 @@ def _asks_fix(reply: ReviewReply, files: Sequence[str]) -> bool:
 
 def _claim_note(claim: Claim) -> str:
     """The evidence note of `claim`, at most `TEXT_CHARS` characters. The fix agent needs the effect,
-    so a long claim or place is cut and the effect is not."""
+    so when the note is too long, the place and then the claim are cut and the effect is not."""
+    head = "Does not hold: "
+    note = f"{head}{claim.claim} ({claim.place}) {claim.effect}"
+    if len(note) <= TEXT_CHARS:
+        return note
     place = shorten(claim.place, _PLACE_CHARS, placeholder=" ...")
     tail = f" ({place}) {claim.effect}"
-    head = "Does not hold: "
     left = TEXT_CHARS - len(head) - len(tail)
     return f"{head}{shorten(claim.claim, left, placeholder=' ...')}{tail}"
 
@@ -179,24 +182,29 @@ def _statements(
     return [_Statement(f"s{number}", *each) for number, each in enumerate(found, start=1)]
 
 
-def _missing_answers(statements: Sequence[_Statement], checks: Checks) -> str | None:
-    """The message to the confirm run about the statements that its reply does not answer."""
-    answered = {each.id for each in checks.checked}
+def _missing_answers(
+    statements: Sequence[_Statement], heard: list[Checked], checks: Checks
+) -> str | None:
+    """The message to the confirm run about the statements that its reply does not answer. The
+    answers of the reply go into `heard`, because the next reply can hold only the missing ones."""
+    heard += checks.checked
+    answered = {each.id for each in heard}
     left = [each.id for each in statements if each.id not in answered]
     if not left:
         return None
-    return f"Answer each statement by its id. These ids have no answer: {', '.join(left)}."
+    return (
+        "Answer each statement by its id, also when two of them have the same text. "
+        f"These ids have no answer: {', '.join(left)}."
+    )
 
 
-def _taken_away(checks: Checks) -> dict[str, str]:
+def _taken_away(answers: Sequence[Checked]) -> dict[str, str]:
     """Why each statement that the run did not confirm is taken away, by its id: `false` or
     `small`. An id with two answers stays confirmed when one of them confirms it."""
-    confirmed = {
-        each.id for each in checks.checked if (each.fact, each.severity) == ("true", "blocking")
-    }
+    confirmed = {each.id for each in answers if (each.fact, each.severity) == ("true", "blocking")}
     return {
         each.id: "false" if each.fact == "false" else "small"
-        for each in checks.checked
+        for each in answers
         if each.id not in confirmed
     }
 
@@ -298,16 +306,17 @@ def settled_replies(
             for s in statements
         ]
         request = f"{request}\n\nStatements:\n{json.dumps(listed, indent=1)}"
-        checks = _run(
+        heard: list[Checked] = []
+        last = _run(
             "review_confirm",
             "roadmap_review_confirm.md",
             request,
             Checks,
             tools,
             case.pull,
-            partial(_missing_answers, statements),
+            partial(_missing_answers, statements, heard),
         )
-        away = _taken_away(checks)
+        away = _taken_away([*heard, *last.checked])
     return {
         reviewer: _settled(
             reply, [each for each in statements if each.reviewer is reviewer], away, case.files

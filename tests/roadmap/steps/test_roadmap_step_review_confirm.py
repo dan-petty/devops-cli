@@ -328,6 +328,15 @@ def test_a_long_claim_keeps_its_effect_in_the_review(plan: _Round) -> None:
     assert line.endswith("effect the end.")
 
 
+def test_a_claim_that_fits_keeps_its_whole_place(plan: _Round) -> None:
+    """The place often names a second file last: the text that says the opposite."""
+    places = f"{SPEC}:1 {'and more ' * 14}and openspec/specs/other/spec.md:5"
+
+    plan.agent(_Judge(), _search(_claim(1) | {"place": places}), _checks(s1="blocking"))
+
+    assert f"({places})" in plan.publish().evidence[0]
+
+
 def test_a_claim_at_a_file_of_the_plan_is_shown_at_that_file(plan: _Round) -> None:
     claim = _claim(1) | {"place": f"{DELTA}:4"}
 
@@ -408,6 +417,14 @@ def test_a_review_with_only_a_claim_of_the_search_names_the_search(plan: _Round)
     assert FIX.reason not in report.reason
 
 
+def test_a_reason_stays_with_a_statement_of_the_reviewer_beside_a_claim(plan: _Round) -> None:
+    answers = _checks(s1="blocking", s2="blocking", s3="false")
+
+    plan.agent(_Judge(defects=FIX), _search(_claim(1), _claim(2)), answers)
+
+    assert f"2 of 3 statement(s) of this review stay. {FIX.reason}" in plan.publish().reason
+
+
 def test_the_confirm_run_gets_one_more_turn_for_the_ids_that_it_left_out(plan: _Round) -> None:
     script = plan.agent(
         _Judge(issue=FIX),
@@ -419,6 +436,34 @@ def test_the_confirm_run_gets_one_more_turn_for_the_ids_that_it_left_out(plan: _
     assert len(script.seen) == 3
     assert "These ids have no answer: s2." in str(script.seen[2])
     assert plan.publish().verdict is Verdict.MERGEABLE
+
+
+@pytest.mark.parametrize(
+    ("first", "verdict"), [("false", Verdict.MERGEABLE), ("blocking", Verdict.NEEDS_FIX)]
+)
+def test_the_answers_of_the_first_turn_count_when_the_second_gives_only_the_missing_one(
+    plan: _Round, first: str, verdict: Verdict
+) -> None:
+    script = plan.agent(
+        _Judge(issue=FIX), _search(_claim(1)), _checks(s1=first), _checks(s2="false")
+    )
+
+    assert (len(script.seen), plan.publish().verdict) == (3, verdict)
+
+
+def test_the_confirm_run_can_answer_each_statement_of_a_full_review(plan: _Round) -> None:
+    """Two reviewers with 10 statements each and 30 claims."""
+    note = FIX.evidence[0]
+    full = FIX.model_copy(update={"evidence": [note] * 10})
+    answers = {f"s{n}": "false" for n in range(1, 51)}
+
+    plan.agent(
+        _Judge(issue=full, defects=full),
+        _search(*(_claim(n) for n in range(1, 31))),
+        _checks(**answers),
+    )
+
+    assert (plan.status, plan.publish().verdict) == ("ok", Verdict.MERGEABLE)
 
 
 def test_a_reply_that_breaks_the_schema_leaves_the_turn_for_a_missing_id(plan: _Round) -> None:

@@ -54,6 +54,10 @@ When a review of a plan asks for a fix, the phase `agent` SHALL give each statem
 - **WHEN** the confirm run gives no answer for one statement and one answer for an unknown id, also after one more turn
 - **THEN** the review of that statement keeps needs fix and names the statement
 
+#### Scenario: The second turn gives only the missing answer
+- **WHEN** the first reply of the confirm run answers false for one of two statements, and the reply of the one more turn answers false only for the other
+- **THEN** both answers count, and the verdict is mergeable
+
 #### Scenario: A discard stands
 - **WHEN** the reviewer of defects answers discard with evidence in the diff and the confirm run confirms a claim of the search
 - **THEN** the verdict is discard, and the review for defects also names the claim
@@ -70,7 +74,7 @@ A review of a plan that keeps needs fix SHALL name only the statements that stay
 - **THEN** the review of that reviewer names the statement with `false`, and the review for defects names the claim with `small`
 
 ### Requirement: Each run with read tools of a plan review has a budget
-The search and the confirm run SHALL each stop at 60 model requests, 120 tool calls or `roadmap.review.token_budget` tokens. In the trial on 34 plans, the median search used 3.1 million input tokens and 375 seconds, and the median confirm run used 167,000 input tokens and 36 seconds.
+The search and the confirm run SHALL each stop at 60 model requests, 120 tool calls or `roadmap.review.token_budget` tokens. In the trial on 34 plans, the median search used 3.1 million input tokens and 375 seconds, and the median confirm run used 165,000 input tokens and 46 seconds.
 
 #### Scenario: A run goes over its budget
 - **WHEN** the search or the confirm run of a plan uses all its requests or tokens and gives no reply
