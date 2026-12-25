@@ -46,6 +46,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 import yaml
+from markdown_it import MarkdownIt
+from markdown_it.tree import SyntaxTreeNode
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
@@ -123,6 +125,7 @@ from devops_cli.roadmap.phases.publish import (
 )
 from devops_cli.roadmap.phases.rebase import rebase_or_abort
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
+from devops_cli.roadmap.refine.refine import sanitize_text
 from devops_cli.roadmap.shared_state import install_shared_windows
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
@@ -152,8 +155,11 @@ _LEASE = r"^([0-9a-f]{40})?$"
 _ROW: Final[str] = "implement"
 _WHAT_CHANGES_SECTION: Final[str] = "What Changes"
 _WHY_SECTION: Final[str] = "Why"
-_LIST_MARKERS: Final[tuple[str, ...]] = ("- ", "* ")
-_NUMBERED_MARKER: Final[re.Pattern[str]] = re.compile(r"^\d+[.)]\s")
+_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark")
+_LIST_BLOCKS: Final[frozenset[str]] = frozenset({"bullet_list", "ordered_list"})
+_CODE_BLOCKS: Final[frozenset[str]] = frozenset({"fence", "code_block"})
+_BACKTICKS: Final[re.Pattern[str]] = re.compile(r"`+")
+_CODE_SPAN: Final[re.Pattern[str]] = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 _SENTENCE_END: Final[re.Pattern[str]] = re.compile(r"(?<=[.?!])\s+")
 # The message of the commit of the run, which `publish` writes.
 _WORK_MESSAGE: Final[str] = "{title} (#{number})"
@@ -722,44 +728,41 @@ def _title(
 
 def _sentence_units(text: str) -> list[str]:
     """The sentences of `text`, with no sentence cut: the split follows `.`, `?` or `!` and
-    whitespace."""
-    return _SENTENCE_END.split(text)
+    whitespace, outside a code span."""
+    spans = [span.span() for span in _CODE_SPAN.finditer(text)]
+    ends = [
+        end.span()
+        for end in _SENTENCE_END.finditer(text)
+        if not any(first < end.start() < last for first, last in spans)
+    ]
+    starts = [0, *(after for _, after in ends)]
+    stops = [*(before for before, _ in ends), len(text)]
+    return [text[start:stop] for start, stop in zip(starts, stops, strict=True)]
+
+
+def _code_unit(code: str) -> str:
+    """The text of a code block as one code span. A fence on its own line can stay open in the body
+    and take the `Closes` line into the code."""
+    text = " ".join(code.split())
+    ticks = "`" * (max(map(len, _BACKTICKS.findall(text)), default=0) + 1)
+    return f"{ticks} {text} {ticks}" if text else ""
 
 
 def _section_units(section: str) -> list[str]:
-    """The whole units of a proposal section as `safe_text` writes them: one unit for each
-    top-level list point, numbered or not, with its continuation lines, indented or not, or one
-    unit for each sentence of other text. The section text is masked before the split."""
+    """The whole units of a proposal section, each on one line: one unit for each top-level list
+    point with its continuation lines, one for each sentence of a paragraph, and one for each other
+    block. A code block is one code span. The section text is masked before the split."""
+    lines = mask_secrets(section).splitlines()
     units: list[str] = []
-    prose: list[str] = []
-    point: list[str] = []
-
-    def add_point() -> None:
-        if point:
-            units.append(safe_text(" ".join(point)))
-            point.clear()
-
-    def add_prose() -> None:
-        if prose:
-            units.extend(safe_text(unit) for unit in _sentence_units(" ".join(prose)))
-            prose.clear()
-
-    for line in mask_secrets(section).splitlines():
-        stripped = line.strip()
-        if line.startswith(_LIST_MARKERS) or _NUMBERED_MARKER.match(line):
-            add_prose()
-            add_point()
-            point.append(line)
-        elif point and stripped:
-            point.append(stripped)
-        elif stripped:
-            add_point()
-            prose.append(stripped)
-        else:
-            add_point()
-            add_prose()
-    add_point()
-    add_prose()
+    for block in SyntaxTreeNode(_MARKDOWN.parse("\n".join(lines))).children:
+        points = block.children if block.type in _LIST_BLOCKS else [block]
+        for point in points:
+            if point.type in _CODE_BLOCKS:
+                units.append(_code_unit(point.content))
+                continue
+            first, last = point.map or (0, 0)
+            text = " ".join(" ".join(lines[first:last]).split())
+            units.extend(_sentence_units(text) if point.type == "paragraph" else [text])
     return [unit for unit in units if unit]
 
 
@@ -772,14 +775,19 @@ def _joined_sections(what_changes: list[str], why: list[str]) -> str:
 def _fit_sections(what_changes: list[str], why: list[str]) -> str | None:
     """The longest text of at most `BODY_MAX_CHARS` characters that holds whole units only. The
     trailing units of `why` go first, then those of `what_changes`, and each section keeps one
-    unit. When one unit of each does not fit, the text holds `what_changes` alone. None says that
-    the first unit of `what_changes` does not fit."""
+    unit. When one unit of each does not fit, the text holds `what_changes` alone, else `why`
+    alone. None says that no first unit fits.
+
+    The rewrite of a handle, a link or a tag reads the full text, because a stray backtick of one
+    unit can pair with a code span of another one."""
     choices = (
         *((what_changes, why[:count]) for count in range(len(why), 0, -1)),
         *((what_changes[:count], why[:1]) for count in range(len(what_changes) - 1, 0, -1)),
         *((what_changes[:count], []) for count in range(len(what_changes), 0, -1)),
+        *(([], why[:count]) for count in range(len(why), 0, -1)),
     )
-    texts = (_joined_sections(what_units, why_units) for what_units, why_units in choices)
+    joined = (_joined_sections(what_units, why_units) for what_units, why_units in choices)
+    texts = (sanitize_text(text, set()) for text in joined if len(text) <= BODY_MAX_CHARS)
     return next((text for text in texts if len(text) <= BODY_MAX_CHARS), None)
 
 
@@ -830,9 +838,7 @@ def _body(item: Item, change: str, what_changes: str, why: str) -> str:
     if fallback is None:
         text = _fit_sections(_section_units(what_changes), _section_units(why))
         if text is None:
-            fallback = texts.implement_body_section_too_long.format(
-                section=_WHAT_CHANGES_SECTION, limit=BODY_MAX_CHARS
-            )
+            fallback = texts.implement_body_sections_too_long.format(limit=BODY_MAX_CHARS)
         else:
             try:
                 return build_body(why=text, issue=item.number, change=change)

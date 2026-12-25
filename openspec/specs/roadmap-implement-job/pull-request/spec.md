@@ -282,7 +282,7 @@ When `ImplementState.plan_older` is true, `_describe` SHALL resolve the PR title
 - **THEN** `draft_readiness` answers ready
 
 ### Requirement: The body shortens two over-limit sections in whole units
-When the `## What Changes` and `## Why` texts together exceed `BODY_MAX_CHARS`, the job SHALL drop whole trailing list points or sentences, first of `## Why` and then of `## What Changes`, and SHALL cut no sentence. Each section SHALL keep one unit when one of each fits; else the body SHALL hold `## What Changes` alone. The length of a section SHALL NOT stop the item.
+When the `## What Changes` and `## Why` texts together exceed `BODY_MAX_CHARS`, the job SHALL drop whole trailing list points or sentences, first of `## Why` and then of `## What Changes`, and SHALL cut no sentence and no code span. Each section SHALL keep one unit when one of each fits; else the body SHALL hold `## What Changes` alone, or `## Why` alone when no unit of `## What Changes` fits. The length of a section SHALL NOT stop the item.
 
 #### Scenario: Sections longer than the limit
 - **WHEN** the combined text of `## What Changes` and `## Why` is longer than `BODY_MAX_CHARS`
@@ -294,7 +294,15 @@ When the `## What Changes` and `## Why` texts together exceed `BODY_MAX_CHARS`, 
 
 #### Scenario: No whole unit of what changes fits
 - **WHEN** the first list point or sentence of `## What Changes` is longer than `BODY_MAX_CHARS`
-- **THEN** the body of the pull request holds the title of the issue as its text, and a WARNING log record names the section and the limit
+- **THEN** the body holds the whole list points or sentences of `## Why` that fit, and no text of `## What Changes`
+
+#### Scenario: No whole unit of the two sections fits
+- **WHEN** the first list point or sentence of each section is longer than `BODY_MAX_CHARS`
+- **THEN** the body of the pull request holds the title of the issue as its text, and a WARNING log record names the sections and the limit
+
+#### Scenario: A section with a code block
+- **WHEN** a section holds a fenced block, also one that never closes
+- **THEN** the body holds the block as one code span on one line, and the line `Closes #<issue>` stays outside code
 
 ### Requirement: A closing keyword in a section falls back to the title with a warning
 When the `## What Changes` or `## Why` text holds a GitHub closing keyword, the job SHALL fall back to the title of the issue and SHALL write a WARNING log record that names the section and the closing keyword. A title of the issue with a closing keyword SHALL stop the item with the class `refused_reply`.
