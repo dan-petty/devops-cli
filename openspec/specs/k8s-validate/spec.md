@@ -24,7 +24,7 @@ The `devops k8s validate` command SHALL say that the manifests are valid only wh
 - **THEN** the command says that the manifests are valid and exits 0
 
 ### Requirement: Unparseable YAML is reported as a finding
-`devops k8s validate` SHALL give kubeconform each YAML file of the target that does not parse, and SHALL report each finding that kubeconform returns for it. A file that does not parse and whose path holds a directory named `templates` is a Helm template, and the command SHALL NOT give it to kubeconform. A file that does not parse and whose path holds no `templates` directory goes to kubeconform, also when its text holds `{{` and `}}`.
+`devops k8s validate` SHALL give kubeconform each YAML file of the target that does not parse, and SHALL report each finding that kubeconform returns for it. A file that does not parse and lies below a `templates` directory of the target is a Helm template, and the command SHALL NOT give it to kubeconform. A file below no `templates` directory of the target goes to kubeconform, also when its text holds `{{` and `}}`. A target or ancestor named `templates` is no Helm template root.
 
 #### Scenario: Valid manifest beside an unparseable YAML file and a Helm template
 - **WHEN** a test runs `devops k8s validate` on a folder with a valid ConfigMap in `ok.yaml`, `broken.yaml` holding `bad: [unclosed`, and a Helm template in `chart/templates/deploy.yaml` holding `apiVersion: apps/v1` and `name: {{ .Release.Name }}`, and the kubeconform fake reports `statusError` for `broken.yaml`

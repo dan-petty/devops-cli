@@ -750,6 +750,50 @@ def test_cli_validate_policy_opa_reads_a_rego_file_with_a_byte_order_mark(
     assert "All manifests passed" not in result.output
 
 
+def test_cli_validate_policy_fails_on_a_rego_file_that_is_not_utf8(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A `.rego` file that is not UTF-8 fails the command with an error that names the file, and
+    the command starts no `opa eval` (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    policies = tmp_path / "policies"
+    policies.mkdir()
+    (policies / "a.rego").write_text("package clean\n\ndefault deny := false\n")
+    (policies / "b.rego").write_bytes(b"package k8s\n# caf\xe9\ndefault deny := true\n")
+
+    result = cli(
+        "k8s",
+        "validate-policy",
+        str(manifest),
+        "--engine",
+        "opa",
+        "--policy",
+        str(policies),
+    )
+
+    assert result.exit_code != 0
+    assert "b.rego" in "".join(result.output.split())
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
+
+
+def test_cli_validate_policy_fails_on_a_manifest_that_is_not_utf8(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A manifest file that is not UTF-8 fails the command with an error that names the file, and
+    the command starts no `opa eval` (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_bytes(b"apiVersion: v1\n# caf\xe9\nkind: Pod\n")
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    assert result.exit_code != 0
+    assert str(manifest) in "".join(result.output.split())
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
+
+
 def test_cli_validate_policy_fails_on_a_rego_file_without_a_readable_package(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:

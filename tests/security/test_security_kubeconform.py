@@ -284,6 +284,23 @@ def test_an_unparseable_yaml_file_is_a_manifest_of_the_target(
     assert kubernetes_manifests(tree) == [manifests / "app.yaml", broken]
 
 
+@pytest.mark.parametrize("named", ["target", "ancestor"])
+def test_a_templates_target_or_ancestor_does_not_hide_a_broken_manifest(
+    tmp_path: Path, git: Callable[..., None], named: str
+) -> None:
+    """Only a `templates` directory below the target marks a Helm template. A target or an
+    ancestor named `templates` leaves the broken manifest in the set (#11462)."""
+    tree = tmp_path / "templates" / "tree" if named == "ancestor" else tmp_path / "tree"
+    target = tree / "templates" if named == "target" else tree
+    target.mkdir(parents=True)
+
+    git(tree, "init", "-q")
+    broken = target / "broken.yaml"
+    broken.write_text("bad: [unclosed\n", encoding="utf-8")
+
+    assert kubernetes_manifests(target) == [broken]
+
+
 def test_kubeconform_gets_an_unparseable_yaml_file_and_starts_for_it_alone(
     scanner_fake: ScannerFake, tmp_path: Path, git: Callable[..., None]
 ) -> None:

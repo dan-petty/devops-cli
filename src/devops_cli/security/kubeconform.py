@@ -92,11 +92,25 @@ def _has_api_version_key(node: Any) -> bool:
     )
 
 
-def _is_unparseable_yaml(path: Path) -> bool:
+def _is_under_templates_directory(path: Path, target: Path) -> bool:
+    """Report whether `path` lies below a `templates` directory of `target`.
+
+    Only the path components below `target` count, so a target or an ancestor outside it named
+    `templates` does not hide a broken manifest (#11462).
+    """
+    base = target if target.is_dir() else target.parent
+    try:
+        relative = path.resolve().relative_to(base.resolve())
+    except OSError, ValueError:
+        relative = path
+    return "templates" in relative.parts[:-1]
+
+
+def _is_unparseable_yaml(path: Path, target: Path) -> bool:
     """Report whether a YAML file does not parse and is not a Helm template.
 
-    A file whose path holds a directory named `templates` is a Helm template and stays out. A
-    text that holds `{{` and `}}` alone does not make one: an Argo template or an alert rule also
+    A file below a `templates` directory of `target` is a Helm template and stays out. A text
+    that holds `{{` and `}}` alone does not make one: an Argo template or an alert rule also
     holds them, and it goes to kubeconform (#11462).
 
     `_parse_documents` also returns `None` for correct YAML that PyYAML cannot construct, such as
@@ -118,7 +132,7 @@ def _is_unparseable_yaml(path: Path) -> bool:
         return False
     if _parse_documents(path) is not None:
         return False
-    if "templates" in path.parts:
+    if _is_under_templates_directory(path, target):
         return False
     try:
         documents = list(yaml.compose_all(text, Loader=YAML_SAFE_LOADER))
@@ -182,7 +196,7 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     return [
         path
         for path in list_repo_files(target)
-        if (is_kubernetes_manifest(path) or _is_unparseable_yaml(path))
+        if (is_kubernetes_manifest(path) or _is_unparseable_yaml(path, target))
         and not _is_kustomization_only(path)
     ]
 

@@ -278,7 +278,7 @@ def _opa_package_names(data_path: Path) -> set[str]:
     for path in files:
         try:
             text = path.read_text(encoding="utf-8-sig")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise KubernetesError(f"OPA policy file {path} cannot be read: {exc}") from exc
         found = {
             name for line in text.splitlines() if (name := _opa_package_name(line)) is not None
@@ -367,7 +367,7 @@ def _opa_documents(input_path: Path) -> list[Any]:
         raise KubernetesError(f"OPA policy evaluation needs a manifest file: {input_path}")
     try:
         text = input_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise KubernetesError(
             f"OPA policy evaluation cannot read manifest {input_path}: {exc}"
         ) from exc
