@@ -46,7 +46,6 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 import yaml
-from markdown_it import MarkdownIt
 from markdown_it.tree import SyntaxTreeNode
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -104,6 +103,7 @@ from devops_cli.roadmap.implement.implement_pull import (
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
 from devops_cli.roadmap.job_result import log_job_line
+from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend, run_agent
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
@@ -155,7 +155,6 @@ _LEASE = r"^([0-9a-f]{40})?$"
 _ROW: Final[str] = "implement"
 _WHAT_CHANGES_SECTION: Final[str] = "What Changes"
 _WHY_SECTION: Final[str] = "Why"
-_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark")
 _LIST_BLOCKS: Final[frozenset[str]] = frozenset({"bullet_list", "ordered_list"})
 _CODE_BLOCKS: Final[frozenset[str]] = frozenset({"fence", "code_block"})
 _BACKTICKS: Final[re.Pattern[str]] = re.compile(r"`+")
@@ -754,7 +753,7 @@ def _section_units(section: str) -> list[str]:
     block. A code block is one code span. The section text is masked before the split."""
     lines = mask_secrets(section).splitlines()
     units: list[str] = []
-    for block in SyntaxTreeNode(_MARKDOWN.parse("\n".join(lines))).children:
+    for block in SyntaxTreeNode(commonmark_parser().parse("\n".join(lines))).children:
         points = block.children if block.type in _LIST_BLOCKS else [block]
         for point in points:
             if point.type in _CODE_BLOCKS:
