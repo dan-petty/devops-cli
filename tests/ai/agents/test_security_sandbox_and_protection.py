@@ -220,16 +220,20 @@ def test_complexity_scan_skips_symlinks(tmp_path: Path) -> None:
     from devops_cli.security.complexity import run_complexity_scan
 
     outside_py = tmp_path / "outside.py"
-    outside_py.write_text("def f():\n  if True:\n    pass\n", encoding="utf-8")
+    outside_py.write_text(
+        "def f(a: bool, b: bool, c: bool) -> None:\n    if a and b and c:\n        pass\n",
+        encoding="utf-8",
+    )
 
     scan_dir = tmp_path / "scan_target"
     scan_dir.mkdir()
+    (scan_dir / "ok.py").write_text("def ok() -> None:\n    pass\n", encoding="utf-8")
     sym_py = scan_dir / "sym.py"
     try:
         sym_py.symlink_to(outside_py)
-        findings = run_complexity_scan(scan_dir)
+        result = run_complexity_scan(scan_dir, max_complexity=2)
         # Should not crash and should skip symlink
-        assert findings == []
+        assert (result.files_read, result.findings) == (1, [])
     except OSError:
         pass
 

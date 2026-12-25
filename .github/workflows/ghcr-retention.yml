@@ -1,8 +1,9 @@
 name: GHCR Retention
 
-# GHCR keeps every release tag. The run deletes untagged images and `sha256-*` attestation tags
-# older than 30 days from the four image packages (#4816). The GitHub attestation store keys each
-# attestation by the subject digest, so a deleted registry tag removes no attestation from it.
+# GHCR keeps each release tag, `latest` and the build caches. The run deletes the untagged images
+# older than 30 days from the four image packages, via the reusable retention workflow of
+# dan-petty/github-workflows (#4816). The attestation of an image has the tag `sha256-<digest>`: it
+# stays with a kept image and goes with a deleted one, so the call sets no `delete-tags`.
 on:
   schedule:
     # Daily sweep at 04:00 UTC.
@@ -24,24 +25,16 @@ concurrency:
 jobs:
   cleanup:
     name: Prune GHCR Images
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    uses: dan-petty/github-workflows/.github/workflows/ghcr-retention.yml@ee4f75fe658851b0fcb5be343174b6f4f4bbbf4d # v0.22.16
     permissions:
       packages: write
-      contents: read
-
-    steps:
-      - name: Delete untagged images and old attestation tags from GHCR
-        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1
-        with:
-          packages: devops-cli/devcontainer,devops-cli/service,devops-cli/runner,devops-cli/mcp-server
-          delete-untagged: true
-          delete-tags: sha256-*
-          exclude-tags: latest,buildcache,buildcache-cli,v*
-          # The release pushes its image by digest and tags it only after the smoke test, so a
-          # young untagged digest may be a release in progress (#1895).
-          older-than: 30 days
-          delete-ghost-images: true
-          delete-orphaned-images: true
-          dry-run: ${{ inputs.dry_run || false }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+    with:
+      packages: devops-cli/devcontainer,devops-cli/service,devops-cli/runner,devops-cli/mcp-server
+      delete-untagged: true
+      exclude-tags: latest,buildcache,buildcache-cli,v*
+      # The release pushes its image by digest and tags it only after the smoke test, so a
+      # young untagged digest may be a release in progress (#1895).
+      older-than: 30 days
+      delete-ghost-images: true
+      delete-orphaned-images: true
+      dry-run: ${{ inputs.dry_run || false }}

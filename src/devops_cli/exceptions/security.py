@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from devops_cli.config.constants import (
@@ -65,6 +66,30 @@ class ResponseTooLargeError(SecurityError):
     """Raised when the body of a response passes the byte cap of its client."""
 
     error_code = "RESPONSE_TOO_LARGE"
+
+
+class ScanTargetMissingError(SecurityError):
+    """Raised when the target of a file scan does not exist."""
+
+    error_code = "SCAN_TARGET_MISSING"
+
+    def __init__(self, target: Path) -> None:
+        super().__init__(
+            f"The scan target '{target}' does not exist.",
+            details={"target": str(target)},
+        )
+
+
+class ScanReadNoFilesError(SecurityError):
+    """Raised when a file scan reads no file under its target."""
+
+    error_code = "SCAN_READ_NO_FILES"
+
+    def __init__(self, target: Path) -> None:
+        super().__init__(
+            f"The scan read zero files under '{target}'.",
+            details={"target": str(target)},
+        )
 
 
 class KeyringUnavailableError(SecurityError):
