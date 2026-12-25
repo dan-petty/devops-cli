@@ -91,7 +91,7 @@ devops k8s check-deprecated k8s/devops
 
 ## 4. Best Practice Guidance
 
-1. **Idempotent Deployments**: Use `helm upgrade --install --atomic` with explicit timeouts to ensure failed deployments automatically roll back to clean previous states.
+1. **Idempotent Deployments**: Use `helm upgrade --install --rollback-on-failure` with explicit timeouts to ensure failed deployments automatically roll back to clean previous states.
 2. **Namespace Segregation**: Segregate workloads, monitoring agents, and delivery controllers into dedicated namespaces (`monitoring`, `argocd`, `default`).
 3. **Resource Requests & Limits**: Always declare `resources.requests` (CPU/Memory) and `resources.limits` to prevent noisy-neighbor container crashes.
 4. **Audit API Deprecations Early**: Run Pluto in CI pipelines prior to cluster version upgrades to catch deprecated `apiVersion` entries before deployment.

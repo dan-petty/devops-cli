@@ -47,7 +47,7 @@ kustomize build overlays/production
 kubectl apply -k overlays/production
 
 # Validate generated YAML with KubeLinter
-kustomize build overlays/production | kubelinter lint -
+kustomize build overlays/production | kube-linter lint -
 
 # Inspect diff between base and generated overlay
 diff -u <(kustomize build base) <(kustomize build overlays/production)
@@ -65,9 +65,11 @@ namespace: production
 
 namePrefix: prod-
 
-commonLabels:
-  app.kubernetes.io/environment: production
-  app.kubernetes.io/managed-by: kustomize
+labels:
+  - pairs:
+      app.kubernetes.io/environment: production
+      app.kubernetes.io/managed-by: kustomize
+    includeTemplates: true
 
 images:
   - name: my-app
@@ -84,7 +86,7 @@ patches:
 
 1. **Keep Base Clean**: Base manifests must represent standard, minimal configurations without environment-specific hostnames, replica counts, or secrets.
 2. **Use Strategic Merge Patches**: Use strategic merge patches for modifying existing resource fields (`replicas`, `resources`, `image`) without rewriting full manifests.
-3. **Common Labels**: Enforce `commonLabels` and `commonAnnotations` at the `kustomization.yaml` root level to ensure proper resource attribution.
+3. **Common Labels**: Set `labels` and `commonAnnotations` at the root level of `kustomization.yaml`, so that each resource shows its owner. `commonLabels` is deprecated, and `kustomize edit fix` changes it to `labels`. `labels` changes a selector only with `includeSelectors: true`. Do not add a label to the selector of a Deployment that exists, because that selector is immutable.
 4. **ConfigMap & Secret Generators**: Leverage `configMapGenerator` and `secretGenerator` with content hashing to trigger rolling updates automatically when configuration data changes.
 
 ---
