@@ -9,9 +9,11 @@ The Service marks a draft pull request ready again when an independent review re
 - Add one shared rule over `ReviewRecordsSummary`: a lens holds the draft when its latest current-head record has the verdict `defects`. A record for another head does not count. A later `clean` record of the same lens for the same head clears the hold. Records with equal last-write time hold on `defects`.
 - `Draft` carries the review records of its head. `read_draft` reads them with `read_pr_review_records`, and `draft_readiness` answers refuse with a reason that names the lens when a current-head `defects` record is open. A draft with no record goes ready as today.
 - The watch row reads the review records of a green candidate pull request. `due_steps` returns no `DueStep.READY` while an open `defects` record exists for the head, so the row does not route the pull request to the ready mark.
+- The watch row judges a held head again after a later `clean` record of the lens. It posts no comment for a hold.
+- The record reader takes a record only from an account with write access or from the bot of the Service App, and a line that it cannot parse gives no record.
 - The review step asks `draft_readiness` before it marks a draft ready. A current-head `defects` record leaves the pull request a draft.
 - The change adds a message for the refusal in `src/devops_cli/lang/en/messages.py`, adds tests on the GitHub API fake for the watch row and the review step, and updates the documents that list the refusal reasons of `draft_readiness`.
-- The change alters Service behavior that a user observes, so it has spec deltas for `roadmap-implement-job/pull-request`, `roadmap-watch-row` and `roadmap-pr-review`.
+- The change alters Service behavior that a user observes, so it has spec deltas for `roadmap-implement-job/pull-request`, `roadmap-watch-row`, `roadmap-pr-review` and `pr-review-records`.
 - The change fits one pull request.
 
 ## Capabilities
@@ -24,6 +26,7 @@ None.
 
 - `roadmap-implement-job/pull-request`: `draft_readiness` holds a draft whose current head has an open `defects` review record, ignores an older head, clears the hold on a later `clean` record of the same lens, and keeps today's readiness when no record exists.
 - `roadmap-watch-row`: `due_steps` and the watch row return no `DueStep.READY` for a green pull request whose current head has an open `defects` review record.
+- `pr-review-records`: the reader takes a record only from a trusted account, and a line that cannot be parsed gives no record.
 - `roadmap-pr-review`: the review step marks a draft ready only when its current head has no open `defects` review record.
 
 ## Impact
@@ -31,8 +34,8 @@ None.
 - Code: `src/devops_cli/github/review_records.py`, `src/devops_cli/github/merge_readiness.py`, `src/devops_cli/roadmap/implement/implement_pull.py`, `src/devops_cli/roadmap/steps/watch.py`, `src/devops_cli/roadmap/watch_row.py`, `src/devops_cli/roadmap/steps/review.py`, `src/devops_cli/lang/en/messages.py`.
 - Tests: `tests/github/test_review_records.py`, `tests/roadmap/test_roadmap_draft_readiness.py`, `tests/roadmap/steps/test_roadmap_due_steps.py`, `tests/roadmap/test_roadmap_watch_row.py`, `tests/roadmap/steps/test_roadmap_step_review.py`.
 - Documents: `docs/roadmap/implement.md`, `docs/ROADMAP_WORKFLOW.md`. The new message runs `devops docs generate`; it changes no generated command document.
-- APIs: one GitHub issue-comments read for each `read_draft` call, and one more for a green candidate in a watch round. No new dependency, setting or command option.
-- Specs: deltas in `specs/roadmap-implement-job/pull-request/spec.md`, `specs/roadmap-watch-row/spec.md` and `specs/roadmap-pr-review/spec.md` of this change.
+- APIs: one GitHub issue-comments read for each `read_draft` call that can mark a draft ready, and one more for a green draft in a watch round. No new dependency, setting or command option.
+- Specs: deltas in `specs/roadmap-implement-job/pull-request/spec.md`, `specs/roadmap-watch-row/spec.md`, `specs/roadmap-pr-review/spec.md` and `specs/pr-review-records/spec.md` of this change.
 
 ## Feasibility
 

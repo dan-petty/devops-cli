@@ -22,8 +22,8 @@ See `proposal.md` for the defect and its impact. The current paths are:
 
 **Non-Goals:**
 
-- No change to the merge gate `_judge_defects` or to `devops pr merge-check`.
-- No change to `devops pr review-record` or `devops pr review-records`.
+- No change to the rule of the merge gate `_judge_defects`. `devops pr merge-check` and `devops pr check-readiness` do not get the hold of one lens. They change only in the authors whose records they read.
+- No change to `devops pr review-record`.
 - No change to the review verdict rules, the review labels, or the action text of an unrelated verdict.
 - No new command, option, setting or dependency.
 
@@ -44,7 +44,9 @@ Add `record_last_write(record: ReviewRecord) -> datetime` and `open_defect_lense
 
 Add `review_records: ReviewRecordsSummary | None = None` to `Draft` (`src/devops_cli/roadmap/implement/implement_pull.py:75-91`). A default of `None` keeps each existing constructor and test that builds a `Draft` unchanged.
 
-`read_draft` calls `read_pr_review_records(repo, number, client=client, head=pull.head_sha)` once and passes `review_records` to every `Draft` that it returns, including the early returns for a branch with no issue and for a non-implement kind. The call names the head, so `read_pr_review_records` does not read the pull request again (`review_records.py:258-260`). A comments read error propagates like the compare and contents reads of `read_draft`. All callers of `read_draft` then hold the records: `read_ready_draft` for the watch row and the review step, the ready path of `fix-checks`, and the CLI readiness reads.
+`read_draft` calls `read_pr_review_records(repo, number, client=client, head=pull.head_sha)` once and passes `review_records` to every `Draft` that it returns, including the early returns for a branch with no issue and for a non-implement kind. The call names the head, so `read_pr_review_records` does not read the pull request again (`review_records.py:258-260`). A comments read error propagates like the compare and contents reads of `read_draft`. All callers of `read_draft` that can mark a draft ready then hold the records: `read_ready_draft` for the watch row and the review step, the ready path of `fix-checks`, and `devops pr ready`. `devops pr ready` passes the records that its merge verdict read (`read_records=False`), so the read runs once. `merge-check` and `check-readiness` read no records for the draft, so their result does not get stricter.
+
+The implement Job builds its `Draft` with no records (`_require_complete`), so a record does not stop an item there. The watch row holds the ready mark of that draft.
 
 Add `_judge_review_records(draft)` to `implement_pull.py` and call it in `draft_readiness` after `_judge_checks` and before the loop over `extra_checks`. It returns `None` when `open_defect_lenses(draft.review_records, draft.pull.head_sha)` is empty. Otherwise it returns `Readiness(Answer.REFUSE, MESSAGES.roadmap.draft_review_defects.format(head=draft.pull.head_sha, lenses=", ".join(lenses)))`. Add that message beside `draft_unticked_tasks` in `src/devops_cli/lang/en/messages.py:3971-3980`: `"Head {head} has a `defects` review record for lens {lenses}."`. Completeness and check-run failures keep their current order and reasons. A draft whose summary is `None` or has no open lens answers as today.
 
@@ -54,7 +56,17 @@ Add `review_records: ReviewRecordsSummary | None = None` to `WatchState` (`src/d
 
 In `_evaluate_pull` (`src/devops_cli/roadmap/watch_row.py:553-700`), after it builds `state`, compute `steps = due_steps(state)`. When `DueStep.READY` is in `steps`, call `read_pr_review_records(ctx.repo, pr_number, head=head_sha)`. On success set `state = replace(state, review_records=summary)` and compute `steps = due_steps(state)` again. On `(DevOpsCLIError, OSError)` log a warning that names the pull request and error, and remove `DueStep.READY` from `steps`, so a failed record read sends no ready mark. The rest of the round uses that `state` and those `steps`.
 
-The watch row reads comments only for a pull request that the preliminary `due_steps` routes to `READY`; a pull request that is failed, pending, conflicting, behind, stopped, claimed or held by a verdict label sends no comments read. `_ready_plan` still reads the draft fresh with `read_ready_draft`, whose `read_draft` reads the records of the head again, so a record that appears before the mark still holds it.
+The watch row reads comments only for a pull request that the preliminary `due_steps` routes to `READY`; a pull request that is failed, pending, conflicting, behind, stopped, claimed or held by a verdict label sends no comments read. `_ready_plan` still reads the draft fresh with `read_ready_draft`, whose `read_draft` reads the records of the head again, so a record that appears before the mark still holds it. In that case it returns before it posts the draft-readiness comment and before it writes `ready_head`: the next round reads the record and logs the lens.
+
+The row reads the records of a draft only (`state.draft`), because a pull request that is ready needs no ready mark.
+
+`ready_head` of the ledger says that the row judged a head, and the row does not judge that head again. The ready path of `fix-checks` can write it while a record holds the head. So `_with_review_records` clears `ready_head` when a lens is open. Then a later `clean` record of the lens lets the row mark the same head ready.
+
+### Only a trusted account gives a record
+
+The repository is public, and any account can comment. `read_pr_review_records` gives the comments to `trusted_replies` (`src/devops_cli/roadmap/trust.py`) before it parses them: an author with write access, or the bot of the Service App. This is the rule of each other job that reads a comment. `IssueComment` of the client gets the property `author_login` for it. Thus an outside comment gives no hold and no clean lens.
+
+`_parse_payload` gives no record for a line that `json.loads` refuses with any `ValueError` or a `RecursionError`, for `commands` that are no list, and for a time that has no value in UTC. Before, one such line ended the watch round.
 
 ### Review step asks draft_readiness before the mark
 

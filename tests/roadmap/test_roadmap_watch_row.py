@@ -1704,7 +1704,8 @@ def test_a_staged_delivery_draft_gets_the_ready_mark_only_in_mode_on(
         ),
     )
     marks: list[int] = []
-    monkeypatch.setattr(watch_row, "read_ready_draft", lambda repo, pull, **kwargs: pull)
+    draft = SimpleNamespace(review_records=None)
+    monkeypatch.setattr(watch_row, "read_ready_draft", lambda repo, pull, **kwargs: draft)
     monkeypatch.setattr(
         watch_row, "draft_readiness", lambda draft: SimpleNamespace(answer=Answer.READY, reason="")
     )
@@ -1933,66 +1934,140 @@ def test_a_defects_record_for_the_head_holds_a_green_plan_draft(
     assert (res.marked_ready, _ready_calls(gh)) == ((), [])
 
 
-def test_the_ready_path_leaves_a_draft_whose_record_appears_after_the_row_read(
+def _defects_record(lens: Persona = Persona.CHALLENGER) -> dict[str, Any]:
+    """The comment of a `defects` review record of `lens` for `HEAD_PASS`."""
+    return review_record_comment(
+        31,
+        head=HEAD_PASS,
+        verdict=ReviewVerdict.DEFECTS,
+        lens=lens,
+        author="reviewer-a",
+        repo=REPO,
+    )
+
+
+def _clean_record(lens: Persona = Persona.CHALLENGER) -> dict[str, Any]:
+    """The comment of a later `clean` review record of `lens` for `HEAD_PASS`."""
+    comment = review_record_comment(
+        32,
+        head=HEAD_PASS,
+        verdict=ReviewVerdict.CLEAN,
+        lens=lens,
+        author="reviewer-a",
+        repo=REPO,
+    )
+    return {**comment, "created_at": "2026-12-14T01:00:00Z"}
+
+
+def _route_records(api: GitHubApiFake, pull: int, *reads: list[dict[str, Any]]) -> str:
+    """Answer each read of the comments of `pull` with the next list of `reads`. Return the path."""
+    path = f"/repos/{REPO}/issues/{pull}/comments?per_page=100"
+    api.route("GET", path, *(github_json(read) for read in reads))
+    return path
+
+
+def test_a_record_that_appears_after_the_row_read_holds_the_draft_until_a_clean_record(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
     tmp_path: Path,
 ) -> None:
-    """A `defects` record that appears between the read of the row and the ready mark posts the
-    draft-readiness comment that names the lens, and sends no `gh pr ready` (#11455)."""
+    """A `defects` record that appears between the read of the row and the ready mark leaves the
+    draft with no comment. The row does not count the head as judged, so a later `clean` record of
+    the lens lets it mark the same head ready (#11455)."""
     _, gh = github_api_and_gh
-    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
-    branch = f"feat/{issue_num}-test"
-    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
-    item = store.item(issue_num)
-    assert item is not None
-    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
-    node = _graphql_pr_node(
-        number=pr_num,
-        head=HEAD_PASS,
-        head_ref=branch,
-        is_draft=True,
-        author="devops-cli-service[bot]",
-        check_state="SUCCESS",
-        check_conclusion="SUCCESS",
-        labels=("verdict/mergeable",),
-    )
-    _route_graphql(github_api, [node])
-    _route_draft(github_api, pr_num, branch)
-    github_api.route(
-        "GET",
-        f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100",
-        github_json([]),
-        github_json(
-            [
-                review_record_comment(
-                    31,
-                    head=HEAD_PASS,
-                    verdict=ReviewVerdict.DEFECTS,
-                    lens=Persona.CHALLENGER,
-                    author="reviewer-a",
-                    repo=REPO,
-                )
-            ]
-        ),
-    )
-    github_api.route(
-        "POST", f"/repos/{REPO}/issues/{pr_num}/comments", github_json({"id": 41}, status=201)
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch)])
+    _route_draft(github_api, pull, branch)
+    held = [_defects_record()]
+    _route_records(github_api, pull, [], held)
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    raced = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    assert (raced.marked_ready, _ready_calls(gh)) == ((), [])
+    assert [sent.url.path for sent in github_api.sent if sent.method == "POST"] == ["/graphql"]
+
+    _route_records(github_api, pull, [*held, _clean_record()])
+    cleared = watch_round(
+        store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=10)
     )
 
-    res = watch_round(
+    assert (cleared.marked_ready, _ready_calls(gh)) == ((pull,), [str(pull)])
+
+
+def test_a_held_head_is_judged_again_after_a_clean_record(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The ready path of the step `fix-checks` can count a head as judged while a record holds it.
+    The round that reads the record logs the lens and forgets that head, so the row marks it ready
+    after the `clean` record (#11455)."""
+    _, gh = github_api_and_gh
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch)])
+    _route_draft(github_api, pull, branch)
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    WatchLedger(
+        pulls={pull: WatchLedgerEntry(head=HEAD_PASS, verdict="ready", ready_head=HEAD_PASS)}
+    ).write(ledger_path)
+    _route_records(github_api, pull, [_defects_record(Persona.QA)])
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.watch_row"):
+        held = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    assert (held.marked_ready, _ready_calls(gh)) == ((), [])
+    assert [f"#{pull} a draft" in line and "qa" in line for line in caplog.messages].count(
+        True
+    ) == 1
+
+    _route_records(github_api, pull, [_defects_record(Persona.QA), _clean_record(Persona.QA)])
+    cleared = watch_round(
+        store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=10)
+    )
+
+    assert (cleared.marked_ready, _ready_calls(gh)) == ((pull,), [str(pull)])
+
+
+def test_a_failed_read_of_the_review_records_sends_no_ready_mark(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A round that cannot read the records leaves the draft, and the next round marks it (#11455)."""
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch)])
+    _route_draft(github_api, pull, branch)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pull}/comments?per_page=100",
+        github_json({"message": "Not Found"}, status=404),
+        github_json([]),
+    )
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    rounds = [
+        watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=late))
+        for late in (0, 10)
+    ]
+
+    assert [found.marked_ready for found in rounds] == [(), (pull,)]
+
+
+def test_a_ready_pull_request_gets_no_read_of_its_review_records(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A pull request that is ready needs no ready mark, so the row reads no comments (#11455)."""
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch, is_draft=False)])
+    path = _route_records(github_api, pull, [_defects_record()])
+
+    watch_round(
         store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
     )
 
-    bodies = [
-        json.loads(sent.content)["body"]
-        for sent in github_api.sent
-        if sent.method == "POST" and sent.url.path == f"/repos/{REPO}/issues/{pr_num}/comments"
-    ]
-    assert (res.marked_ready, _ready_calls(gh)) == ((), [])
-    assert len(bodies) == 1
-    assert "challenger" in bodies[0]
+    assert not [url for url in github_api.requested if url.endswith(path)]
 
 
 def _plan_draft(store: InMemoryRoadmapStore, title: str) -> tuple[int, str]:

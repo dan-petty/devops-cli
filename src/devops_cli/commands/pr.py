@@ -2045,7 +2045,6 @@ def _evaluate_pr_readiness(
             pull=pull,
             checks=None,
             declared=not is_draft,
-            review_records=verdict.review_records,
             read_records=False,
         )
         readiness = draft_readiness(draft)

@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import itertools
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
 from devops_cli.ai.personas import Persona
+from devops_cli.config.constants import (
+    CONST_PR_REVIEW_RECORD_DATA_PREFIX,
+    CONST_PR_REVIEW_RECORD_MARKER,
+)
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.review_records import (
     ReviewRecord,
@@ -207,6 +212,83 @@ def test_read_pr_review_records_separates_current_from_stale_and_deduplicates_cl
     assert summary.clean_lens_count == 2
 
 
+@pytest.mark.parametrize(
+    ("author", "association", "lenses"),
+    [
+        ("maintainer", "OWNER", ("qa",)),
+        ("maintainer", "MEMBER", ("qa",)),
+        ("maintainer", "COLLABORATOR", ("qa",)),
+        ("devops-roadmap[bot]", "CONTRIBUTOR", ("qa",)),
+        ("devops-roadmap", "CONTRIBUTOR", ()),
+        ("other-app[bot]", "CONTRIBUTOR", ()),
+        ("visitor", "NONE", ()),
+    ],
+)
+def test_only_an_account_with_write_access_or_the_app_gives_a_record(
+    author: str,
+    association: str,
+    lenses: tuple[str, ...],
+    github_api: GitHubApiFake,
+    config: Callable[..., None],
+) -> None:
+    """Any account can comment on a public repository, so the reader takes a record only from an
+    account with write access and from the bot of the Service App (#11455)."""
+    config(service={"github_app": {"slug": "devops-roadmap"}})
+    comment = review_record_comment(
+        1,
+        head=_SHA1,
+        verdict=ReviewVerdict.CLEAN,
+        lens=Persona.QA,
+        author=author,
+        association=association,
+    )
+    older = review_record_comment(
+        2,
+        head=_SHA2,
+        verdict=ReviewVerdict.CLEAN,
+        lens=Persona.QA,
+        author=author,
+        association=association,
+    )
+    github_api.route(
+        "GET", f"/repos/{_REPO}/issues/42/comments?per_page=100", github_json([comment, older])
+    )
+
+    summary = read_pr_review_records(_REPO, 42, head=_SHA1)
+
+    assert (summary.clean_lenses, len(summary.stale_records)) == (lenses, len(lenses))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param("{" + '"head": ' + "9" * 5000 + "}", id="integer with too many digits"),
+        pytest.param("[" * 200_000, id="too many levels"),
+        pytest.param(
+            f'{{"head": "{_SHA1}", "verdict": "clean", "lens": "qa", "commands": 5}}',
+            id="commands are no list",
+        ),
+        pytest.param(
+            f'{{"head": "{_SHA1}", "verdict": "clean", "lens": "qa", "recorded_at": "0001-01-01T00:00:00+14:00"}}',
+            id="time before the first year in UTC",
+        ),
+    ],
+)
+def test_a_payload_that_cannot_be_read_gives_no_record(payload: str) -> None:
+    """A hidden line that the reader cannot parse raises nothing and gives no record, and a good
+    line of the same comment stays (#11455)."""
+    good = ReviewRecord(head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.AUDITOR)
+    body = "\n".join(
+        [
+            CONST_PR_REVIEW_RECORD_MARKER,
+            f"{CONST_PR_REVIEW_RECORD_DATA_PREFIX}{payload} -->",
+            format_review_record_body(_SHA1, [good]),
+        ]
+    )
+
+    assert [record.lens for record in parse_review_records(body)] == [Persona.AUDITOR]
+
+
 def test_list_issue_comments_and_read_pr_review_records_carry_updated_at(
     github_api: GitHubApiFake,
 ) -> None:
@@ -330,7 +412,8 @@ def _serve_comments(github_api: GitHubApiFake, *stored: dict[str, Any]) -> list[
         written = {"updated_at": (_NOW + timedelta(minutes=next(minutes))).isoformat()}
         if path == f"/repos/{_REPO}/issues/42/comments":
             written |= {"body": json.loads(request.content)["body"]}
-            comments.append({"id": 300 + len(comments), "user": {"login": "devops-bot"}, **written})
+            written |= {"user": {"login": "devops-bot"}, "author_association": "OWNER"}
+            comments.append({"id": 300 + len(comments), **written})
             return github_json(comments[-1], status=201)
         edited = next(c for c in comments if path.endswith(f"/issues/comments/{c['id']}"))
         edited.update(written, body=json.loads(request.content)["body"])
@@ -566,6 +649,16 @@ def test_open_defect_lenses_keeps_the_lens_open_for_a_clean_record_of_another_le
 def test_open_defect_lenses_holds_on_equal_times_for_defects_and_clean() -> None:
     summary = _summary(
         _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW),
+        _record_at(Persona.CHALLENGER, ReviewVerdict.CLEAN, _NOW),
+    )
+
+    assert open_defect_lenses(summary, _SHA1) == ("challenger",)
+
+
+def test_open_defect_lenses_takes_the_latest_time_and_not_the_last_comment() -> None:
+    """An older comment that its author edited to `defects` comes first in the list and holds."""
+    summary = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW + timedelta(minutes=1)),
         _record_at(Persona.CHALLENGER, ReviewVerdict.CLEAN, _NOW),
     )
 

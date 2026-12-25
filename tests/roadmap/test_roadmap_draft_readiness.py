@@ -534,6 +534,37 @@ def test_read_draft_reads_the_review_records_of_the_head(
     )
 
 
+@pytest.mark.parametrize(
+    ("branch", "kind"), [("fix/1-agent-task", DraftKind.AGENT), ("no-item", DraftKind.PERSON)]
+)
+def test_read_draft_keeps_the_given_records_for_a_draft_of_an_agent_or_a_person(
+    branch: str, kind: DraftKind
+) -> None:
+    """`devops pr ready` gives the records that it read, for a draft with and without an item."""
+    store = InMemoryRoadmapStore()
+    store.seed_issue(
+        "Issue 1", labels=("owner/agent",), fields={ItemField.PRIORITY: "P2-Medium"}, body=""
+    )
+    client = MagicMock()
+    client.get_compare_files.return_value = CompareFiles(files=(), truncated=False, merge_base="b")
+    pull = PullStatus(state="open", draft=True, head_ref=branch, head_sha=_HEAD, base_ref="main")
+    records = _summary(_record(_HEAD, ReviewVerdict.DEFECTS))
+
+    draft = read_draft(
+        _REPO,
+        335,
+        pull=pull,
+        declared=True,
+        store=store,
+        client=client,
+        review_records=records,
+        read_records=False,
+    )
+
+    assert (draft.kind, draft_readiness(draft).answer) == (kind, Answer.REFUSE)
+    client.list_issue_comments.assert_not_called()
+
+
 def test_read_draft_non_implement_kind_reads_the_compare_files_once() -> None:
     store = InMemoryRoadmapStore()
     issue_num = store.seed_issue(

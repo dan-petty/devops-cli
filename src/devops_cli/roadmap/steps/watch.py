@@ -507,8 +507,9 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     - Live unit active: skipped (returns ())
     - Skip-ci: no verdict (returns ())
     - READY: for bot PRs, `ready` unless a verdict label other than `verdict/mergeable` holds it
-      (#6024); with the gate of the reviews, `ready` only for a passed head, and `fix_checks` or
-      `stop` for a head whose reviews ask for a fix (`_ready_steps`, #5521); nothing for person PRs
+      (#6024) or a lens has an open `defects` review record for the head (#11455); with the gate
+      of the reviews, `ready` only for a passed head, and `fix_checks` or `stop` for a head whose
+      reviews ask for a fix (`_ready_steps`, #5521); nothing for person PRs
     - CONFLICT: `()` for stopped items, forks, or untrusted authors; `draft` (or `stop` at cycle 3)
       for unclaimed ready bot PRs; `fix_conflict` for all other trusted same-repo PRs (including
       person PRs, claimed PRs, and delivery drafts when `conflict_repairs` holds) while
