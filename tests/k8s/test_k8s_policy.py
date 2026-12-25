@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from devops_cli.exceptions.k8s import KubernetesError
 from devops_cli.k8s.policy import (
@@ -15,10 +17,11 @@ from devops_cli.k8s.policy import (
     parse_opa_output,
     validate_k8s_policy,
 )
-from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.paths import FIXTURES
 
 _KYVERNO_REPORT = FIXTURES / "kyverno" / "policy-report.json"
+_KYVERNO_PARSE_ERROR_STDERR = FIXTURES / "kyverno" / "parse-error-stderr.txt"
 _OPA_EVAL_OUTPUT = FIXTURES / "opa" / "eval-output.json"
 
 
@@ -461,8 +464,7 @@ def test_cli_validate_policy_queries_a_package_with_a_quoted_part(
 def test_cli_validate_policy_reads_only_the_package_declarations_of_a_directory(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
-    """A line that is no `package` declaration gives no query, and an unreadable file in the
-    policy directory is no query either."""
+    """A line that is no `package` declaration gives no query."""
     manifest = tmp_path / "pod.yaml"
     manifest.write_text("apiVersion: v1\nkind: Pod\n")
     policies = tmp_path / "policies"
@@ -470,12 +472,36 @@ def test_cli_validate_policy_reads_only_the_package_declarations_of_a_directory(
     (policies / "a.rego").write_text(
         'package\npackagefoo\n# package ignored\npackage k8s["a b"] # note\ndefault deny := false\n'
     )
+    process_fake.answer(*_opa_answer('data.k8s["a b"].deny', False))
+
+    result = cli(
+        "k8s",
+        "validate-policy",
+        str(manifest),
+        "--engine",
+        "opa",
+        "--policy",
+        str(policies),
+    )
+
+    assert result.exit_code == 0
+    assert [call.argv[-1] for call in process_fake.calls] == ['data.k8s["a b"].deny']
+
+
+def test_cli_validate_policy_fails_on_an_unreadable_rego_file(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A `.rego` file that the policy discovery cannot read is an error that names the file,
+    because a skipped file leaves its deny rule out of the evaluation (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    policies = tmp_path / "policies"
+    policies.mkdir()
+    (policies / "a.rego").write_text("package k8s\n\ndefault deny := false\n")
     unreadable = policies / "b.rego"
     unreadable.write_text("package ignored.too\n")
     unreadable.chmod(0)
     try:
-        process_fake.answer(*_opa_answer('data.k8s["a b"].deny', False))
-
         result = cli(
             "k8s",
             "validate-policy",
@@ -488,8 +514,10 @@ def test_cli_validate_policy_reads_only_the_package_declarations_of_a_directory(
     finally:
         unreadable.chmod(0o644)
 
-    assert result.exit_code == 0
-    assert [call.argv[-1] for call in process_fake.calls] == ['data.k8s["a b"].deny']
+    assert result.exit_code != 0
+    assert "b.rego" in result.output
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
 
 
 def test_cli_validate_policy_queries_data_deny_for_a_missing_policy_path(
@@ -514,22 +542,24 @@ def test_cli_validate_policy_queries_data_deny_for_a_missing_policy_path(
     assert process_fake.calls[-1].argv[-1] == "data.deny"
 
 
-def test_cli_validate_policy_queries_data_deny_for_a_rego_file_with_no_package(
+def test_cli_validate_policy_fails_on_a_rego_file_with_no_package(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
-    """A Rego file with no `package` declaration has the query `data.deny`."""
+    """A `.rego` file whose package name the discovery cannot read is an error that names the
+    file, because a skipped file leaves its deny rule out of the evaluation (#11462)."""
     manifest = tmp_path / "pod.yaml"
     manifest.write_text("apiVersion: v1\nkind: Pod\n")
     policy = tmp_path / "policy.rego"
     policy.write_text("default deny := false\n")
-    process_fake.answer(*_opa_answer("data.deny", False))
 
     result = cli(
         "k8s", "validate-policy", str(manifest), "--engine", "opa", "--policy", str(policy)
     )
 
-    assert result.exit_code == 0
-    assert process_fake.calls[-1].argv[-1] == "data.deny"
+    assert result.exit_code != 0
+    assert "policy.rego" in result.output
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
 
 
 def test_cli_validate_policy_fails_when_one_opa_query_fails(
@@ -584,3 +614,233 @@ def test_cli_validate_policy_fails_when_no_opa_query_gives_a_rule_result(
     assert result.exit_code != 0
     assert "default deny := false" in result.output
     assert "All manifests passed" not in result.output
+
+
+def _opa_input_document(call: ProcessCall) -> Any:
+    """The YAML document that an `opa eval` call gives to `--input`."""
+    path = Path(call.argv[call.argv.index("--input") + 1])
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_cli_validate_policy_opa_reads_the_second_document(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """`opa eval --input` reads only the first YAML document of a file. The command gives each
+    document to a run of its own, so a violating second document fails it (#11462)."""
+    manifest = tmp_path / "multi.yaml"
+    manifest.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n---\n"
+        "apiVersion: v1\nkind: Pod\nmetadata:\n  name: root-pod\n",
+        encoding="utf-8",
+    )
+    evaluated: list[str] = []
+
+    def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        document = _opa_input_document(call)
+        evaluated.append(str(document["kind"]))
+        value: Any = ["root user is not allowed"] if document["kind"] == "Pod" else False
+        return subprocess.CompletedProcess(
+            call.argv, 0, stdout=_opa_eval("data.deny", value), stderr=""
+        )
+
+    process_fake.answer(lambda call: call.argv[0] == "opa", ProcessAnswer(side_effect=answer))
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa", "--json")
+
+    payload = json.loads(result.output)
+    assert (result.exit_code, evaluated) == (1, ["ConfigMap", "Pod"])
+    assert [(entry["rule_name"], entry["status"]) for entry in payload["rule_results"]] == [
+        ("deny", "pass"),
+        ("deny", "fail"),
+    ]
+    assert "All manifests passed" not in result.output
+
+
+def test_cli_validate_policy_opa_evaluates_one_document_once(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A manifest file of one document gives one `opa eval` run for each query (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    policy = tmp_path / "k8s.rego"
+    policy.write_text("package k8s\n\ndefault deny := false\n")
+    process_fake.answer(*_opa_answer("data.k8s.deny", False))
+
+    result = cli(
+        "k8s", "validate-policy", str(manifest), "--engine", "opa", "--policy", str(policy)
+    )
+
+    assert (result.exit_code, len(process_fake.calls)) == (0, 1)
+    assert "All manifests passed OPA policy evaluation" in result.output
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "---\n", "broken: [unclosed\n"],
+    ids=["empty", "separators-only", "invalid-yaml"],
+)
+def test_cli_validate_policy_opa_refuses_a_manifest_with_no_document(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+    content: str,
+) -> None:
+    """An empty manifest file, a file of separators only and a file that does not parse are
+    errors that name the file, and the command starts no `opa eval` (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text(content, encoding="utf-8")
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    assert result.exit_code != 0
+    assert str(manifest) in "".join(result.output.split())
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
+
+
+def test_cli_validate_policy_opa_refuses_a_manifest_folder(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A manifest path that is a folder is no manifest file, so the command fails and starts no
+    `opa eval` (#11462)."""
+    folder = tmp_path / "manifests"
+    folder.mkdir()
+    policy = tmp_path / "k8s.rego"
+    policy.write_text("package k8s\n\ndefault deny := false\n")
+
+    result = cli("k8s", "validate-policy", str(folder), "--engine", "opa", "--policy", str(policy))
+
+    assert result.exit_code != 0
+    assert str(folder) in "".join(result.output.split())
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
+
+
+def test_cli_validate_policy_opa_reads_a_rego_file_with_a_byte_order_mark(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A byte order mark before `package k8s` does not hide the package name, so the command
+    queries `data.k8s.deny` and fails on the Pod (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    policies = tmp_path / "policies"
+    policies.mkdir()
+    (policies / "a.rego").write_text("package clean\n\ndefault deny := false\n")
+    (policies / "b.rego").write_bytes(b"\xef\xbb\xbfpackage k8s\n\ndefault deny := true\n")
+    process_fake.answer(*_opa_answer("data.clean.deny", False))
+    process_fake.answer(*_opa_answer("data.k8s.deny", True))
+
+    result = cli(
+        "k8s",
+        "validate-policy",
+        str(manifest),
+        "--engine",
+        "opa",
+        "--policy",
+        str(policies),
+    )
+
+    assert result.exit_code != 0
+    assert [call.argv[-1] for call in process_fake.calls] == [
+        "data.clean.deny",
+        "data.k8s.deny",
+    ]
+    assert "All manifests passed" not in result.output
+
+
+def test_cli_validate_policy_fails_on_a_rego_file_without_a_readable_package(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A `.rego` file whose `package` and `k8s` tokens are on two lines gives no query. The
+    command fails and names the file (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    policies = tmp_path / "policies"
+    policies.mkdir()
+    (policies / "a.rego").write_text("package clean\n\ndefault deny := false\n")
+    (policies / "b.rego").write_text("package\nk8s\n\ndefault deny := true\n")
+
+    result = cli(
+        "k8s",
+        "validate-policy",
+        str(manifest),
+        "--engine",
+        "opa",
+        "--policy",
+        str(policies),
+    )
+
+    assert result.exit_code != 0
+    assert "b.rego" in "".join(result.output.split())
+    assert "All manifests passed" not in result.output
+    assert process_fake.calls == []
+
+
+def test_cli_validate_policy_defaults_to_the_deny_query_for_a_manifest_data_path(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """With no `--policy` option the data path is the manifest, which is no `.rego` file, so the
+    query is `data.deny` (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    process_fake.answer(*_opa_answer("data.deny", False))
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    assert result.exit_code == 0
+    assert process_fake.calls[-1].argv[-1] == "data.deny"
+
+
+def test_cli_validate_policy_fails_on_a_kyverno_parse_error(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """Kyverno skips a policy document that it cannot parse, exits 0 and gives a report of the
+    other policies. The recorded stderr of Kyverno 1.20.0 with `-v 0` fails the command
+    (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    process_fake.answer(
+        lambda call: call.argv[0] == "kyverno",
+        ProcessAnswer(
+            returncode=0,
+            stdout=_kyverno_report(_kyverno_result()),
+            stderr=_KYVERNO_PARSE_ERROR_STDERR.read_text(encoding="utf-8"),
+        ),
+    )
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "kyverno")
+
+    assert result.exit_code != 0
+    assert "Non-fatal parsing error for single document" in result.output
+    assert "All manifests passed" not in result.output
+
+
+def test_cli_validate_policy_prints_a_message_with_brackets(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A Kyverno message with brackets renders as the tool wrote it, and the table raises no
+    markup error (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    process_fake.answer(
+        lambda call: call.argv[0] == "kyverno",
+        ProcessAnswer(
+            returncode=1,
+            stdout=_kyverno_report(
+                _kyverno_result(
+                    result="fail",
+                    rule="check-label",
+                    message="disallow [/x] label",
+                    resources=[{"kind": "Pod", "name": "bad"}],
+                )
+            ),
+        ),
+    )
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "kyverno")
+
+    assert result.exit_code != 0
+    assert "disallow [/x] label" in " ".join(result.output.split())
+    assert "UNEXPECTED_ERROR" not in result.output

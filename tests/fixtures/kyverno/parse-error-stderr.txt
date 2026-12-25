@@ -1,0 +1,1 @@
+2026-12-25T05:42:00Z ERROR Non-fatal parsing error for single document {"path": "policies/bad.yaml", "error": "yaml: line 1: did not find expected node content"}

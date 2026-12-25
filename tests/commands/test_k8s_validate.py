@@ -145,6 +145,36 @@ def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
     ) == (1, True, False, sorted([str(ok), str(broken)]))
 
 
+def test_a_broken_manifest_with_template_brackets_outside_templates_fails(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """A manifest outside a `templates` directory that holds `{{` and does not parse goes to
+    kubeconform, so `devops k8s validate` reports it and exits 1 (#11462)."""
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    alert = tmp_path / "alerts" / "alert.yaml"
+    alert.parent.mkdir(parents=True)
+    alert.write_text("name: {{ x }}\nbroken: [unclosed\n", encoding="utf-8")
+    scanner_fake.script(
+        "kubeconform",
+        ToolAnswer(
+            exit_code=1,
+            stdout=json.dumps({"resources": [_unparseable_resource(alert)]}),
+        ),
+    )
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        str(alert) in scanner_fake.runs[0].argv,
+        "alert.yaml" in result.output,
+        _VALID in result.output,
+    ) == (1, True, True, False)
+
+
 def test_a_target_with_only_an_unparseable_yaml_file_starts_kubeconform_and_fails(
     cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
 ) -> None:

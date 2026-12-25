@@ -1357,6 +1357,40 @@ def test_formatters_emit_theme_roles_without_raw_color_markup() -> None:
     assert policy_table.rows[0][3] == "[status.ok]pass[/status.ok]"
 
 
+def test_the_policy_table_shows_a_rule_text_with_brackets_as_it_is() -> None:
+    """A policy violation message that holds `[/x]` renders as the policy engine wrote it, and
+    Rich raises no markup error (#11462)."""
+    from types import SimpleNamespace
+
+    from rich.console import Console
+
+    from devops_cli.output.console import ensure_output_theme
+    from devops_cli.output.formatters.tables import format_k8s_policy_table
+
+    payload = format_k8s_policy_table(
+        SimpleNamespace(
+            engine="kyverno",
+            rule_results=[
+                SimpleNamespace(
+                    policy_name="require-label",
+                    rule_name="[r]",
+                    resource_kind="Pod",
+                    resource_name="bad",
+                    status="fail",
+                    message="disallow [/x] label",
+                )
+            ],
+        )
+    )
+    buf = io.StringIO()
+
+    ensure_output_theme(Console(file=buf, width=120, color_system=None)).print(payload.render())
+
+    rendered = buf.getvalue()
+    assert "disallow [/x] label" in rendered
+    assert "[r]" in rendered
+
+
 def test_a_console_does_not_read_force_color_from_the_shell() -> None:
     """The test session strips `FORCE_COLOR` so Rich consoles never enter 80x25 dumb-terminal
     mode from the outer shell environment (#8584)."""

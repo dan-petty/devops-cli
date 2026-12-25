@@ -344,13 +344,15 @@ def test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_ku
     a file, an `mkdocs.yml` with a `!!python/name:` tag, a GitLab CI file with a `!reference` tag
     and a values file with a tab before a comment would become a HIGH finding. Only a file that
     does not compose, or that composes a document with the key `apiVersion`, goes to
-    kubeconform (#11303)."""
+    kubeconform (#11303). A file under a `templates` directory is a Helm template, and a file
+    with `{{` outside that directory is not one (#11462)."""
     tree = tmp_path / "tree"
     tree.mkdir()
     git(tree, "init", "-q")
     files = {
         "broken.yaml": "bad: [unclosed\n",
         "configmap.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\ndata:\n  op: =\n",
+        "alerts/alert.yaml": "name: {{ x }}\nbroken: [unclosed\n",
         "mkdocs.yml": "site_name: docs\nplugins:\n  - foo: !!python/name:bar.baz\n",
         ".gitlab-ci.yml": (
             "setup:\n  script:\n    - !reference [.setup, script]\n    - echo 'apiVersion: v1'\n"
@@ -366,7 +368,11 @@ def test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_ku
     run_kubeconform_validation(tree)
 
     assert sorted(scanner_fake.runs[0].argv[6:]) == sorted(
-        [str(tree / "broken.yaml"), str(tree / "configmap.yaml")]
+        [
+            str(tree / "broken.yaml"),
+            str(tree / "configmap.yaml"),
+            str(tree / "alerts" / "alert.yaml"),
+        ]
     )
 
 

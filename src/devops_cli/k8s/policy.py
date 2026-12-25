@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
+import yaml
 from pydantic import BaseModel, Field
 
 from devops_cli.config.commands import (
@@ -25,6 +27,11 @@ _KYVERNO_REPORT_STARTS: Final[tuple[str, ...]] = ('{"kind":"ClusterReport"', '{"
 # The headings of the list that Kyverno writes when it did not apply a policy. The parser raises
 # for them, so a report does not hide the policy that Kyverno skipped or refused (#11303).
 _KYVERNO_UNAPPLIED_MARKERS: Final[tuple[str, ...]] = ("Policies Skipped:", "Invalid Policies:")
+# The stderr text that Kyverno writes for a policy document that it cannot parse. Kyverno skips
+# such a document, exits 0 and gives no result for it (#11462).
+_KYVERNO_PARSE_ERROR_MARKERS: Final[tuple[str, ...]] = (
+    "Non-fatal parsing error for single document",
+)
 # The OPA rule that makes a manifest fail the policy, and the query that names it alone.
 _OPA_DENY_RULE: Final[str] = "deny"
 _OPA_DEFAULT_QUERY: Final[str] = "data.deny"
@@ -256,25 +263,41 @@ def _opa_path_token(text: str) -> str:
 
 
 def _opa_package_names(data_path: Path) -> set[str]:
-    """The package names that the `.rego` files of `data_path` declare."""
+    """The package names that the `.rego` files of `data_path` declare.
+
+    Each file is decoded as UTF-8 with byte order mark handling, so a byte order mark before the
+    `package` declaration does not hide the package name. A readable `.rego` file whose package
+    name the discovery cannot read raises `KubernetesError`, because a skipped file leaves its
+    `deny` rule out of the evaluation (#11462). A data path that is no `.rego` file keeps the
+    fallback query of `_opa_queries`.
+    """
     if not data_path.exists():
         return set()
     files = [data_path] if data_path.is_file() else sorted(data_path.rglob(f"*{_OPA_REGO_SUFFIX}"))
     names: set[str] = set()
     for path in files:
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        names.update(
+            text = path.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            raise KubernetesError(f"OPA policy file {path} cannot be read: {exc}") from exc
+        found = {
             name for line in text.splitlines() if (name := _opa_package_name(line)) is not None
-        )
+        }
+        if not found and path.suffix == _OPA_REGO_SUFFIX:
+            raise KubernetesError(
+                f"OPA policy file {path} declares no package name that policy evaluation can read"
+            )
+        names.update(found)
     return names
 
 
 def _opa_queries(data_path: Path) -> list[str]:
     """The `opa eval` queries of the policy at `data_path`: `data.<package>.deny` for each
-    `package` declaration of its `.rego` files, in sorted order, else `data.deny`."""
+    `package` declaration of its `.rego` files, in sorted order, else `data.deny`.
+
+    The fallback applies to a data path that is no `.rego` file, such as the manifest path of a
+    run with no `--policy` option (#11462).
+    """
     names = _opa_package_names(data_path)
     return [f"data.{name}.{_OPA_DENY_RULE}" for name in sorted(names)] or [_OPA_DEFAULT_QUERY]
 
@@ -288,16 +311,28 @@ def _engine_failure(engine: str, returncode: int, stdout: str, stderr: str) -> K
     )
 
 
+def _first_marker_line(text: str, markers: tuple[str, ...]) -> str | None:
+    """The first line of `text` that holds one of `markers`, or `None` when none does."""
+    for line in text.splitlines():
+        if any(marker in line for marker in markers):
+            return line.strip()
+    return None
+
+
 def _rule_results_of_run(
     engine: str,
     cmd: list[str],
     parse: Callable[[str], list[PolicyRuleResult]],
+    *,
+    stderr_markers: tuple[str, ...] = (),
 ) -> list[PolicyRuleResult]:
     """Run one policy engine command and parse the rule results of its output.
 
-    A run that exits 127 raises the unavailable error. A run that exits non-zero and gives no
-    rule result raises the engine error, with the stderr text or the stdout text when stderr is
-    empty. A parser error on a run that exits 0 reaches the caller (#11303).
+    A run that exits 127 raises the unavailable error. A stderr line that holds one of
+    `stderr_markers` raises the parse error, whatever the exit code and whatever the stdout
+    holds (#11462). A run that exits non-zero and gives no rule result raises the engine error,
+    with the stderr text or the stdout text when stderr is empty. A parser error on a run that
+    exits 0 reaches the caller (#11303).
     """
     res = run_subprocess(cmd, check=False)
     if res.returncode == 127:
@@ -306,6 +341,9 @@ def _rule_results_of_run(
             f"Policy engine '{cmd[0]}' is unavailable: {detail}",
             exit_code=127,
         )
+    marker_line = _first_marker_line(res.stderr, stderr_markers)
+    if marker_line is not None:
+        raise KubernetesError(f"Kyverno did not parse a policy document: {marker_line}")
     try:
         rule_results = parse(res.stdout)
     except KubernetesError:
@@ -317,13 +355,49 @@ def _rule_results_of_run(
     return rule_results
 
 
+def _opa_documents(input_path: Path) -> list[Any]:
+    """The YAML documents of the manifest file `input_path`.
+
+    A missing path, a path that is no regular file, a file that cannot be read or does not parse,
+    and a file that holds no document are errors that name the path. `opa eval --input` reads
+    only the first document of a file, so the caller gives each document to a run of its own
+    (#11462).
+    """
+    if not input_path.is_file():
+        raise KubernetesError(f"OPA policy evaluation needs a manifest file: {input_path}")
+    try:
+        text = input_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise KubernetesError(
+            f"OPA policy evaluation cannot read manifest {input_path}: {exc}"
+        ) from exc
+    try:
+        documents = list(yaml.safe_load_all(text))
+    except yaml.YAMLError as exc:
+        raise KubernetesError(f"Manifest {input_path} is not valid YAML: {exc}") from exc
+    kept = [document for document in documents if document is not None]
+    if not kept:
+        raise KubernetesError(f"OPA policy evaluation found no manifest document in {input_path}")
+    return kept
+
+
 def _opa_rule_results(data_path: Path, input_path: Path) -> list[PolicyRuleResult]:
-    """Run `opa eval` once for each query of the policy and collect the rule results."""
+    """Run `opa eval` for each document of the manifest file and each query of the policy.
+
+    Each document goes to `opa eval --input` in a file of its own, so a second document of the
+    manifest file is checked (#11462). The rule results of every document and query are
+    collected.
+    """
     queries = _opa_queries(data_path)
+    documents = _opa_documents(input_path)
     results: list[PolicyRuleResult] = []
-    for query in queries:
-        cmd = build_opa_eval_cmd(data_path=data_path, input_path=input_path, query=query)
-        results.extend(_rule_results_of_run("opa", cmd, _parse_opa_eval_stdout))
+    with tempfile.TemporaryDirectory() as folder:
+        for index, document in enumerate(documents, start=1):
+            document_path = Path(folder) / f"document-{index}.yaml"
+            document_path.write_text(yaml.safe_dump(document), encoding="utf-8")
+            for query in queries:
+                cmd = build_opa_eval_cmd(data_path=data_path, input_path=document_path, query=query)
+                results.extend(_rule_results_of_run("opa", cmd, _parse_opa_eval_stdout))
     if not results:
         raise KubernetesError(
             f"OPA eval gave no rule result for the queries {', '.join(queries)}. "
@@ -373,7 +447,12 @@ def validate_k8s_policy(
             )
         else:
             cmd = build_kyverno_validate_cmd(manifest_path=manifest_path, policy_path=policy_path)
-            rule_results = _rule_results_of_run(norm_engine, cmd, parse_kyverno_output)
+            rule_results = _rule_results_of_run(
+                norm_engine,
+                cmd,
+                parse_kyverno_output,
+                stderr_markers=_KYVERNO_PARSE_ERROR_MARKERS,
+            )
 
         passed_c = sum(1 for r in rule_results if r.status in ("pass", "success"))
         failed_c = sum(1 for r in rule_results if r.status in ("fail", "error"))

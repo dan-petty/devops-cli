@@ -95,6 +95,10 @@ def _has_api_version_key(node: Any) -> bool:
 def _is_unparseable_yaml(path: Path) -> bool:
     """Report whether a YAML file does not parse and is not a Helm template.
 
+    A file whose path holds a directory named `templates` is a Helm template and stays out. A
+    text that holds `{{` and `}}` alone does not make one: an Argo template or an alert rule also
+    holds them, and it goes to kubeconform (#11462).
+
     `_parse_documents` also returns `None` for correct YAML that PyYAML cannot construct, such as
     an `mkdocs.yml` with a `!!python/name:` tag or a GitLab CI file with a `!reference` tag.
     kubeconform reports each of those as `statusError` with `missing 'kind' key`, which would be a
@@ -114,7 +118,7 @@ def _is_unparseable_yaml(path: Path) -> bool:
         return False
     if _parse_documents(path) is not None:
         return False
-    if "{{" in text and "}}" in text:
+    if "templates" in path.parts:
         return False
     try:
         documents = list(yaml.compose_all(text, Loader=YAML_SAFE_LOADER))
@@ -163,6 +167,9 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     """The files of `target` that kubeconform validates: the target when it is a manifest, else
     each Kubernetes manifest below it that git lists and does not ignore, and each YAML file that
     does not parse and is not a Helm template.
+
+    A file under a directory named `templates` is a Helm template. A text that holds `{{` and `}}`
+    alone does not make one (#11462).
 
     kubeconform reads each YAML and JSON file of a directory that it is given, and reports each
     file that is not a manifest as a resource that it could not validate. A Helm values file, a

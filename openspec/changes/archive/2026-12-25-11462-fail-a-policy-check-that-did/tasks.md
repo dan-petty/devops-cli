@@ -8,7 +8,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
 
 ## 1. Behavior: OPA evaluates each document of a manifest
 
-- [ ] 1.1 In `tests/k8s/test_k8s_policy.py`, add tests of case 1 and of an empty manifest:
+- [x] 1.1 In `tests/k8s/test_k8s_policy.py`, add tests of case 1 and of an empty manifest:
   `test_cli_validate_policy_opa_reads_the_second_document` runs
   `cli("k8s", "validate-policy", str(manifest), "--engine", "opa")` on a file that holds a ConfigMap,
   a line `---` and a Pod, with an `opa` answer whose callable reads the file named after `--input` of
@@ -21,7 +21,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   and a folder as the manifest each exit non-zero, name the manifest path in the output, print no
   `All manifests passed` message, and start no `opa` process.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py` (the new cases fail before task 1.2)
-- [ ] 1.2 In `src/devops_cli/k8s/policy.py`, add `_opa_documents(input_path)` that raises
+- [x] 1.2 In `src/devops_cli/k8s/policy.py`, add `_opa_documents(input_path)` that raises
   `KubernetesError(f"OPA policy evaluation needs a manifest file: {input_path}")` when the path is
   missing or not a regular file, catches `OSError` with
   `KubernetesError(f"OPA policy evaluation cannot read manifest {input_path}: {exc}")`, raises
@@ -36,7 +36,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
 
 ## 2. Behavior: Rego package discovery
 
-- [ ] 2.1 In `tests/k8s/test_k8s_policy.py`, add tests of case 2 and of the non-Rego data path:
+- [x] 2.1 In `tests/k8s/test_k8s_policy.py`, add tests of case 2 and of the non-Rego data path:
   `test_cli_validate_policy_opa_reads_a_rego_file_with_a_byte_order_mark` writes `a.rego` with
   `package clean` and `default deny := false`, and `b.rego` with a UTF-8 byte order mark before
   `package k8s` and `default deny := true`, answers `data.k8s.deny` with `true` through
@@ -48,7 +48,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   option and an `_opa_answer("data.deny", False)`, asserting the last `opa` argument is `data.deny`
   and the exit code is 0.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py` (the two failing cases fail before task 2.2)
-- [ ] 2.2 In `src/devops_cli/k8s/policy.py`, read each file in `_opa_package_names` with
+- [x] 2.2 In `src/devops_cli/k8s/policy.py`, read each file in `_opa_package_names` with
   `encoding="utf-8-sig"`, replace the `except OSError: continue` with a `KubernetesError` naming the
   path, and after reading a file whose suffix is `_OPA_REGO_SUFFIX` raise
   `KubernetesError(f"OPA policy file {path} declares no package name that policy evaluation can
@@ -58,7 +58,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
 
 ## 3. Behavior: Kyverno parse diagnostics
 
-- [ ] 3.1 Write the fixture `tests/fixtures/kyverno/parse-error-stderr.txt` with the stderr text that
+- [x] 3.1 Write the fixture `tests/fixtures/kyverno/parse-error-stderr.txt` with the stderr text that
   Kyverno 1.20.0 writes for an unparseable policy document with `-v 0`, as recorded in #11462:
   `Non-fatal parsing error for single document`. In `tests/config/test_command_builders.py`, update
   `test_the_kyverno_command_builder_asks_for_a_policy_report` (`:146-165`) to expect
@@ -70,7 +70,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   prints no `All manifests passed` message. Read the fixture with
   `FIXTURES / "kyverno" / "parse-error-stderr.txt"` as `_KYVERNO_REPORT` is read at `:21`.
   - Verification: `$ uv run pytest -n 4 tests/config/test_command_builders.py tests/k8s/test_k8s_policy.py` (both updated cases fail before task 3.2)
-- [ ] 3.2 In `src/devops_cli/config/commands.py`, make `build_kyverno_validate_cmd` pass `"-v", "0"`
+- [x] 3.2 In `src/devops_cli/config/commands.py`, make `build_kyverno_validate_cmd` pass `"-v", "0"`
   after `"apply"`, and update its docstring. In `src/devops_cli/k8s/policy.py`, add
   `_KYVERNO_PARSE_ERROR_MARKERS: Final[tuple[str, ...]] = ("Non-fatal parsing error for single document",)`,
   give `_rule_results_of_run` a keyword parameter `stderr_markers: tuple[str, ...] = ()`, and raise
@@ -82,7 +82,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
 
 ## 4. Behavior: a manifest is a Helm template only under a templates directory
 
-- [ ] 4.1 In `tests/security/test_security_kubeconform.py`, extend
+- [x] 4.1 In `tests/security/test_security_kubeconform.py`, extend
   `test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_kubeconform`
   (`:340-367`) with a file `alerts/alert.yaml` holding `name: {{ x }}` and `broken: [unclosed`, and
   expect it in the arguments of kubeconform beside `broken.yaml` and `configmap.yaml` and no file
@@ -94,7 +94,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   and assertions that kubeconform starts with `alerts/alert.yaml`, the finding is printed, and the
   exit code is 1.
   - Verification: `$ uv run pytest -n 4 tests/security/test_security_kubeconform.py tests/commands/test_k8s_validate.py` (both fail before task 4.2)
-- [ ] 4.2 In `src/devops_cli/security/kubeconform.py`, replace the text test at `:115-116` in
+- [x] 4.2 In `src/devops_cli/security/kubeconform.py`, replace the text test at `:115-116` in
   `_is_unparseable_yaml` with `if "templates" in path.parts: return False`, and say in the docstrings
   of `_is_unparseable_yaml` and `kubernetes_manifests` that a file under a `templates` directory is a
   Helm template and that `{{` alone does not make one.
@@ -102,7 +102,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
 
 ## 5. Behavior: the policy violation table shows rule text literally
 
-- [ ] 5.1 In `tests/output/test_output.py`, next to the `format_k8s_policy_table` check at
+- [x] 5.1 In `tests/output/test_output.py`, next to the `format_k8s_policy_table` check at
   `:1340-1357`, add a test that builds the table from a failing result whose message is
   `disallow [/x] label` and whose rule name holds `[r]`, renders it with `render_table` and
   `ensure_output_theme(Console(width=80, file=buf, color_system=None))`, and asserts that the render
@@ -112,19 +112,19 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   `disallow [/x] label`, asserting the exit code is non-zero, the output holds
   `disallow [/x] label`, and `UNEXPECTED_ERROR` is not in the output.
   - Verification: `$ uv run pytest -n 4 tests/output/test_output.py tests/k8s/test_k8s_policy.py` (both fail before task 5.2)
-- [ ] 5.2 In `src/devops_cli/output/formatters/tables.py`, wrap the policy name, rule name, resource
+- [x] 5.2 In `src/devops_cli/output/formatters/tables.py`, wrap the policy name, rule name, resource
   and message of `format_k8s_policy_table` (`:596-605`) in `escape_text`, keep the Status cell as
   `f"[{st_style}]{st}[/{st_style}]"`, and update the docstring.
   - Verification: `$ uv run pytest -n 4 tests/output/test_output.py tests/k8s/test_k8s_policy.py`
 
 ## 6. Checks: the five regression tests and the repository checks
 
-- [ ] 6.1 Run the five test files of the change together and confirm each of the five cases has a
+- [x] 6.1 Run the five test files of the change together and confirm each of the five cases has a
   passing regression test.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py tests/config/test_command_builders.py tests/commands/test_k8s_validate.py tests/security/test_security_kubeconform.py tests/output/test_output.py`
-- [ ] 6.2 Run the static checks of the repository over the tree.
+- [x] 6.2 Run the static checks of the repository over the tree.
   - Verification: `$ make lint`
-- [ ] 6.3 Confirm that no generated document changed, because the change alters no command, option
+- [x] 6.3 Confirm that no generated document changed, because the change alters no command, option
   or message under `src/devops_cli/commands/` or `src/devops_cli/lang/`.
   - Verification: `$ uv run devops docs check`
 
