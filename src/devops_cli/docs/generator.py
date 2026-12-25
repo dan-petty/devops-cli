@@ -1488,6 +1488,8 @@ class DocGenerator:
             "read, and each installation token of the Service asks for it. When GitHub refuses",
             "the traffic of a repository, the process logs one warning that names the permission,",
             "sends no traffic gauge for that repository, and does not ask again until it restarts.",
+            "The pods of the metrics row share one read of the traffic, or one refusal, for an hour",
+            "through `valkey-devops`.",
             "Each `devops_cli_project_*` series carries the casefolded `owner/name` of its",
             "repository as `repo`, because the metrics row sends the snapshots of several",
             "repositories from one process. With `--emit-telemetry`, `devops gh metrics`",
