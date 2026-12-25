@@ -52,7 +52,7 @@ Chosen option: "No scanner in a cluster review; the checks of the pull request s
 - **Sandbox.** Each other review keeps `SandboxToolExecutor`. No setting and no parameter gives a review the executor that starts a tool with no sandbox.
 - **Runner image.** `RUNNER_TOOLS` names a scanner only when a step of the gate runs it, so `NOT_IN_RUNNER` names Semgrep, Pluto and golangci-lint.
 - **Admission.** `ValidatingAdmissionPolicy roadmap-service-jobs` admits the runner Job with three containers and no other Job.
-- **Accepted gaps.** No check of a pull request runs Semgrep, Pluto or golangci-lint. A Trivy finding fails no check. No check runs Kube-linter on a manifest outside the build of `k8s/devops`, such as `k8s/preview`. This record accepts these gaps. A person can run each scanner with `devops review` or `devops scan` on a workstation.
+- **Accepted gaps.** No check of a pull request runs Semgrep, Pluto or golangci-lint. A Trivy finding fails no check, except a ConfigMap that is too large (hook `trivy-configmap-size`). No check runs Kube-linter on a manifest outside the build of `k8s/devops`, such as `k8s/preview`. This record accepts these gaps. A person can run each scanner with `devops review` or `devops scan` on a workstation.
 - **Other repositories.** The Service also reviews pull requests of other repositories. The checks of each repository decide which scanners run there.
 
 ### Consequences

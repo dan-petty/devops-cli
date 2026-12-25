@@ -963,14 +963,13 @@ class RecordingToolExecutor:
 class RunnerPodRefusedToolExecutor:
     """Executor for a review in a runner pod: starts no scanner and reports why (ADR 0081).
 
-    The checks of the pull request scan the change, never the shell of a runner Job pod. Raising
-    `SandboxUnavailableError` causes every scanner adapter to skip execution and record a coverage
-    gap naming this cause.
+    No scanner runs in the shell of a runner Job pod. Raising `SandboxUnavailableError` causes
+    every scanner adapter to skip execution and record a coverage gap naming this cause.
     """
 
     _REASON = (
-        "Review scanners do not run in a runner pod; the checks of the pull request scan the "
-        "change (ADR 0081)."
+        "Review scanners do not run in a runner pod (ADR 0081); run `devops review` on a "
+        "workstation to scan the change."
     )
 
     def __init__(self) -> None:
