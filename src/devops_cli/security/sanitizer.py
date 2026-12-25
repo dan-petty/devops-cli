@@ -296,11 +296,17 @@ _VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\(?!\\{1,15}["'])|\\(?![\\\"']))"""
 # with a separator. It ends a value with no quote marks, so the value does not take the name of the
 # next one. The escape has more backslashes in a document inside a string of another one.
 _NEXT_LINE = r"""\\{1,15}(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
-# The whole name of another credential in the text after a value, such as `access_token`.
-_CREDENTIAL_NAME = (
-    r"(?:(?<![\w-])[\w-]{1,40})?(?i:password|passwd|passphrase|pwd|token|bearer|secret"
-    r"|(?:api|access|secret|private|signing|encryption)[_-]?key)"
+# `pw` is a name only as a word of its own, as in `pw`, `DB_PW` and `dbPw`, because a Base64 value can
+# end in `pw=`. In JSON text, the `n` of a line break is no letter of the word after it.
+_PW = r"pw(?:(?<![A-Za-z0-9]pw)|(?<=\\[nrt]pw)|(?-i:(?<=[a-z0-9]P[wW])))"
+# The words at the end of a credential name. `tokens` and `secrets` are not in it, because their values
+# are counts of the tokens of a model and names of secrets (#11540).
+_CREDENTIAL_WORDS = (
+    rf"passwords?|passwd|passphrase|pwd|{_PW}|token|bearer|secret"
+    r"|(?:api|access|secret|private|signing|encryption)[_-]?key"
 )
+# The whole name of another credential in the text after a value, such as `access_token`.
+_CREDENTIAL_NAME = rf"(?:(?<![\w-])[\w-]{{1,40}})?(?i:{_CREDENTIAL_WORDS})"
 # That name with the text after it, or the first word of a credential with no name.
 _NEXT_CREDENTIAL = (
     rf"(?:{_CREDENTIAL_NAME}(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
@@ -406,26 +412,37 @@ _JSON_KEY_END = (
     r""":(?:[\[{]+\s*[}\]]"""
     r"""|[\[{]*(?:(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]]|\\*["']))"""
 )
-# A name that ends in a credential word, its separator and its value, on one line. The word is the
-# end of the name, so `DB_PASSWORD`, `PGPASSWORD` and `dbPassword` match, and `max_tokens`,
-# `password_file` and `secretName` do not. `OLDPWD` is a path, and the value of `existingSecret` and
-# `imagePullSecret` is always the name of a Kubernetes Secret.
-_NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
-    r"""
-    (?:(?P<password>password|passwd|passphrase|(?<!old)pwd)
-      |(?P<token>token|bearer)
-      |(?P<secret>(?<!existing)(?<!imagepull)secret)
-      |(?P<key>(?:api|access|secret|private|signing|encryption)[_-]?key))
+# The end of the name of a password. `OLDPWD` is a path. The group `heading` holds a name that can stand
+# before the names of other credentials, as in `passwords: {db_password: value}`.
+_PASSWORD_NAME = (
+    rf"(?P<password>(?P<heading>passwords|{_PW})|password|passwd|passphrase|(?<!old)pwd)"
+)
+# The text after a name, up to its value.
+_SEPARATOR = r"""
     # A JSON document inside a string of another one has a backslash before each quote mark.
     (?P<key_quote>(?P<key_escape>\\)?(?:(?P<key_double>")|'))?
     # `==` compares two values.
     [^\S\r\n]*(?P<sep>(?>:=|=>|[:=]))(?!=)[^\S\r\n]*
+    """
+# A character of a value in quote marks, after the groups `open` and `mark` for its opening mark. The
+# same mark ends the value. These do not end it: an escaped mark (`\"`, and `\\\"` in a document
+# inside a string), and `''` (YAML) and `'\''` (shell). The mark that ends the outer string does.
+_QUOTED_CHAR = r"""(?:\\\\\\[^\r\n]|''|'\\''|(?!(?P=open))(?:\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))"""
+# A name that ends in a credential word, its separator and its value, on one line. The word is the
+# end of the name, so `DB_PASSWORD`, `PGPASSWORD` and `dbPassword` match, and `max_tokens`,
+# `password_file` and `secretName` do not. The value of `existingSecret` and `imagePullSecret` is
+# always the name of a Kubernetes Secret.
+_NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
+    rf"(?:{_PASSWORD_NAME}"
+    r"""
+      |(?P<token>token|bearer)
+      |(?P<secret>(?<!existing)(?<!imagepull)secret)
+      |(?P<key>(?:api|access|secret|private|signing|encryption)[_-]?key))"""
+    + _SEPARATOR
+    + r"""
     # The first item of a list that no pass masked, and a Python bytes literal.
     (?!\[<masked-)(?:\[[^\S\r\n]*)?(?:b(?=["']))?
     (?:
-      # A value in quote marks ends at the mark that opened it. These do not end it: an escaped
-      # mark (`\"`, and `\\\"` in a document inside a string), and `''` (YAML) and `'\''` (shell).
-      # The mark that ends the outer string does. Each group is atomic: it reads the text once.
       # With no quote marks around the name, a mark can close a string of the program or of the
       # document, as in `"password: " + value` and `{"q": "password="}`.
       (?(key_quote)(?(key_double)|(?!"""
@@ -436,12 +453,13 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
       (?:
         # The first `"` of a value in `'` can be the end of the outer JSON string. Then an apostrophe
         # further on does not end the value. The check ends at the end of the value, so it reads
-        # each part of a line once.
+        # each part of a line once. Each group is atomic, for the same reason.
         (?:(?<=")|(?!(?>(?:(?!(?P=open))(?:\\[^\r\n]|[^"'\\\r\n]))*)"""
     + _JSON_STRING_END
     + r"""))
-        (?P<quoted>(?>(?:\\\\\\[^\r\n]|''|'\\''|(?!(?P=open))
-          (?:\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))+))(?=(?P=open))
+        (?P<quoted>"""
+    + _QUOTED_CHAR
+    + r"""++)(?=(?P=open))
         # A log can cut a document. Then the value has no closing mark, and it ends at the end of
         # the outer JSON string or of the line.
         |(?(key_quote)(?P<cut>(?>(?:(?!"[^\S\r\n]?(?:[,}\]\r\n]|\Z)|(?P=open))
@@ -449,7 +467,10 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
       )
       |(?P<unclosed>(?(key_escape)\\|\\?)["'](?!"""
     + _JSON_KEY_END
-    + r"""))?(?!<masked-)
+    + rf"""))?(?!<masked-)
+      # After a heading, the name of the next credential is no value.
+      (?(heading)(?!\{{?{_CREDENTIAL_NAME}(?:\\{{0,15}}["'])?[^\S\r\n]*[:=](?:[^\S\r\n]+\S|\S{{8}})))"""
+    r"""
       # A bracket ends a bare value after a key in quote marks, as in `{"password": 12345678}`. The
       # next parameter of a query ends each bare value, and the next line of a JSON string does.
       (?P<bare>(?:(?!&[\w.-]{1,40}=|"""
@@ -460,18 +481,41 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     )""",
     re.IGNORECASE | re.VERBOSE,
 )
+# White space in a list. In a document inside a string of another one, a line break is an escape.
+_LIST_SPACE = r"(?:\s|\\(?-i:[nrt]))*+"
+# An item of a list with the white space before it. When a log cut the closing mark of an item, it ends
+# at the end of the outer JSON string or of the line.
+_LIST_ITEM = (
+    rf"""{_LIST_SPACE}(?P<item>(?:b(?=["']))?(?P<open>\\?(?P<mark>["']))"""
+    rf"""(?:(?!{_JSON_STRING_END}){_QUOTED_CHAR})*+(?:(?P=open))?"""
+    rf"""|(?:(?![\[\]]){_VALUE_CHAR})++)"""
+)
+# The item is optional here, so a search reads long white space with no item after it once.
+_LIST_ITEM_RE: Final[re.Pattern[str]] = re.compile(f"{_LIST_ITEM}?", re.IGNORECASE)
+# A list after the name of a password, up to its bracket or its first item that is a list or an
+# object. The items can be on the next lines. A list after another credential name holds names, such as
+# `"qdrant-api-key": ["api-key", "read-only-api-key"]`.
+_PASSWORD_LIST_RE: Final[re.Pattern[str]] = re.compile(
+    _PASSWORD_NAME + _SEPARATOR + rf"\[(?P<items>(?:(?:(?<=\[)|,){_LIST_ITEM}{_LIST_SPACE})++)",
+    re.IGNORECASE | re.VERBOSE,
+)
 # The end of a credential name and its separator, for a text in lower case. This search costs much less
 # than the pattern, and most log lines hold no such name.
 _NAME_END_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?:password|passwd|passphrase|pwd|token|bearer|secret|key)\\?[\"']?[^\S\r\n]*[:=]"
+    r"(?:passwords?|passwd|passphrase|pwd?|token|bearer|secret|key)\\?[\"']?[^\S\r\n]*[:=]"
 )
+# The same search for a list of passwords.
+_LIST_START_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:passwords?|passwd|passphrase|pwd?)\\?[\"']?[^\S\r\n]*[:=][=>]?[^\S\r\n]*\["
+)
+# What stands after a name when it has no value, or a value that a rule masked.
+_MASKED_OR_EMPTY = r"""(?:\\*+["']?<masked-[a-z-]+>\\*+["']?|null\b|\\*+(?:"\\*+"|'\\*+'))"""
 # A credential name with a value that no rule masked, in a text with no white space. `null` and an
-# empty string are no values. A name at the end of the text has its value after the white space, and
-# the rules for names read both.
+# empty string are no values, and a list of them holds none. A name at the end of the text has its
+# value after the white space, and the rules for names read both.
 _UNMASKED_NAME_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?:password|passwd|passphrase|pwd|token|bearer|secret"
-    r"|(?:api|access|secret|private|signing|encryption)[_-]?key)\\*+[\"']?+[:=]++>?+"
-    r"(?!\Z|\[?\\*[\"']?<masked-|null\b|\\*([\"'])\\*\1)",
+    rf"(?:{_CREDENTIAL_WORDS})\\*+[\"']?+[:=]++>?+"
+    rf"(?!\Z|{_MASKED_OR_EMPTY}|\[(?:{_MASKED_OR_EMPTY},?)*+(?:\]|\Z))",
     re.IGNORECASE,
 )
 _NUMBER_RE: Final[re.Pattern[str]] = re.compile(r"[+-]?\d+(?:\.\d*)?(?:e[+-]?\d+)?", re.IGNORECASE)
@@ -616,11 +660,35 @@ def _mask_named_value(match: re.Match[str], is_code: bool) -> str:
     return text[:start] + quote + label + quote + text[start + len(value) :]
 
 
+def _mask_password_list(match: re.Match[str], mask_value: Callable[[re.Match[str]], str]) -> str:
+    """Mask each item of a list after the name of a password.
+
+    The rule for one value reads the name with each item, so `null`, a reference and an item that is
+    too short stay as they do after the name alone.
+    """
+    head = f"{match['password']}{match['key_quote'] or ''}{match['sep']}"
+
+    def mask_item(item: re.Match[str]) -> str:
+        value = item["item"] or ""
+        if len(value) < _NAMED_VALUE_MIN_LENGTH:
+            return item.group(0)
+        space = item.group(0).removesuffix(value)
+        return space + _NAMED_VALUE_RE.sub(mask_value, head + value).removeprefix(head)
+
+    start = match.start("items") - match.start()
+    return match.group(0)[:start] + _LIST_ITEM_RE.sub(mask_item, match["items"])
+
+
 def _mask_named_values(text: str, is_code: bool) -> str:
     """Mask the value of each credential name in a text."""
-    if not _NAME_END_RE.search(text.lower()):
+    lowered = text.lower()
+    if not _NAME_END_RE.search(lowered):
         return text
-    return _NAMED_VALUE_RE.sub(partial(_mask_named_value, is_code=is_code), text)
+    mask_value = partial(_mask_named_value, is_code=is_code)
+    masked = _NAMED_VALUE_RE.sub(mask_value, text)
+    if not _LIST_START_RE.search(lowered):
+        return masked
+    return _PASSWORD_LIST_RE.sub(partial(_mask_password_list, mask_value=mask_value), masked)
 
 
 def _mask_basic_credentials(match: re.Match[str]) -> str:
