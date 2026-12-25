@@ -795,9 +795,7 @@ def _benchmark_embedding_call(flag: bool) -> Callable[[], Any]:
     settings = Settings(ai=_ollama_config(flag))
 
     def call() -> None:
-        runner = EmbeddingBenchmarkRunner(
-            models=[_UNKNOWN_EMBEDDING_MODEL], settings=settings, is_dry_run=False
-        )
+        runner = EmbeddingBenchmarkRunner(models=[_UNKNOWN_EMBEDDING_MODEL], settings=settings)
         runner.evaluate_model(
             _UNKNOWN_EMBEDDING_MODEL, [], ["probe"], server_url="http://example.com:11434"
         )

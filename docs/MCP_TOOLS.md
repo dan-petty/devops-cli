@@ -22,7 +22,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_gateway_model_info`](#ai_gateway_model_info) | `true` | List registered virtual models and target backend inference instances. |
 | [`ai_gateway_probe_backend`](#ai_gateway_probe_backend) | `true` | Directly probe health and latency of an inference backend. |
 | [`ai_gateway_status`](#ai_gateway_status) | `true` | Probe LLM Gateway health, latency, and circuit breaker metrics. |
-| [`ai_harness_offload`](#ai_harness_offload) | `true` | Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. |
+| [`ai_harness_offload`](#ai_harness_offload) | `true` | Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run. |
 | [`ai_harness_status`](#ai_harness_status) | `true` | Display the harness slots as configured; nothing here checks a model is reachable. |
 | [`ai_pack_context`](#ai_pack_context) | `true` | Pack and prune source code context to fit token budget while preserving signatures. |
 | [`ai_prewarm`](#ai_prewarm) | `false` | Prewarm local models into GPU VRAM or evict idle models across cluster nodes. |
@@ -382,7 +382,7 @@ Probe LLM Gateway health, latency, and circuit breaker metrics.
 
 ### `ai_harness_offload`
 
-Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot.
+Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.
 
 **Annotations:** `readOnlyHint: true`
 

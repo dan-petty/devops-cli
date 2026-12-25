@@ -142,7 +142,7 @@ def harness_offload(
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
     ] = TableJsonFormat.TABLE,
 ) -> None:
-    """Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot."""
+    """Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run."""
     from devops_cli.ai.harness.slots import AgentHarness
 
     harness = AgentHarness.from_config()
@@ -156,6 +156,8 @@ def harness_offload(
         res = subagent.offload_symbol_catalog(repo)
 
     _render_offload_result(res, output_format)
+    if res.status != "success":
+        raise typer.Exit(1)
 
 
 @dry_run_class("no-external-request")
@@ -178,7 +180,7 @@ def harness_run(
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
     ] = TableJsonFormat.TABLE,
 ) -> None:
-    """Run the sub-agent's local AST or glob search for a task and report what it found."""
+    """Run the sub-agent's local AST or glob search for a task and report what it found. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run."""
     from devops_cli.ai.harness.slots import AgentHarness
     from devops_cli.output import format_json, print_table, write_stdout
 
@@ -187,20 +189,19 @@ def harness_run(
 
     if output_format == "json":
         write_stdout(format_json(result.to_dict()) + "\n")
-        return
-
-    rows = [
-        ["Task", result.task],
-        ["Search", result.search],
-        ["Status", result.status],
-        ["Files Scanned", str(result.files_scanned)],
-        ["Matches", str(result.matches)],
-        ["Summary", result.summary],
-    ]
-
-    print_table(
-        title="Harness Run",
-        columns=[("Phase / Output", "accent"), ("Result", "status.ok")],
-        rows=rows,
-        box_style=None,
-    )
+    else:
+        print_table(
+            title="Harness Run",
+            columns=[("Phase / Output", "accent"), ("Result", "status.ok")],
+            rows=[
+                ["Task", result.task],
+                ["Search", result.search],
+                ["Status", result.status],
+                ["Files Scanned", str(result.files_scanned)],
+                ["Matches", str(result.matches)],
+                ["Summary", result.summary],
+            ],
+            box_style=None,
+        )
+    if result.status != "completed":
+        raise typer.Exit(1)

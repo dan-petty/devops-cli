@@ -368,7 +368,7 @@ def test_embedding_runner_report_rendering_and_markdown(tmp_path: Path) -> None:
         EmbeddingServerSummary,
     )
 
-    runner = EmbeddingBenchmarkRunner(models=["model-a", "model-b"], is_dry_run=True)
+    runner = EmbeddingBenchmarkRunner(models=["model-a", "model-b"])
 
     res_a = EmbeddingBenchmarkResult(
         model="model-a",
@@ -436,7 +436,6 @@ def test_embedding_runner_report_rendering_and_markdown(tmp_path: Path) -> None:
 
     # 3. Save report
     runner._save_report(report)
-    assert runner.is_dry_run_active is True
 
 
 def test_llm_client_embeddings_and_claude_messages(web: WebFake) -> None:

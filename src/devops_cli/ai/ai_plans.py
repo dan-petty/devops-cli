@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from devops_cli.ai.benchmark.model_spec import parse_model_spec
 from devops_cli.ai.endpoints import resolve_ai_plan_base
 from devops_cli.ai.rag.identifiers import find_code_identifier
 from devops_cli.config.constants import (
@@ -47,6 +48,16 @@ def plan_ai_agents(repo: Path | str = Path("."), template: bool = False) -> list
     ]
 
 
+def _benchmark_targets(models: Sequence[str], servers: Sequence[str]) -> list[tuple[str, str]]:
+    """The server and the model of each run of a benchmark: a plain model runs on each server, and
+    a `model@endpoint` entry only on its endpoint."""
+    targets: list[tuple[str, str]] = []
+    for entry in models:
+        model, endpoint = parse_model_spec(entry)
+        targets.extend((server, model) for server in ([endpoint] if endpoint else servers))
+    return targets
+
+
 def plan_ai_benchmark(
     models: Sequence[str] | None = None,
     servers: Sequence[str] | None = None,
@@ -69,27 +80,21 @@ def plan_ai_benchmark(
                 target=f"{srv.rstrip('/').removesuffix('/v1')}/v1/embeddings",
                 stdin=f'{{"model": "{m}", "input": "<benchmark-evaluation-input>"}}',
             )
-            for srv in target_servers
-            for m in target_models
+            for srv, m in _benchmark_targets(target_models, target_servers)
         ]
 
     target_servers = (
         list(servers) if servers else (settings.ai.get_ollama_urls or ["<ai.ollama_urls>"])
     )
-    requests: list[PlannedRequest] = []
-    path = "/api/embeddings" if is_embedding else "/api/chat"
-
-    for server in target_servers:
-        srv = server.rstrip("/")
-        for m in target_models:
-            requests.append(
-                PlannedRequest(
-                    method=method,
-                    target=f"{srv}{path}",
-                    stdin=f'{{"model": "{m}", "prompt": "<benchmark-evaluation-input>"}}',
-                )
-            )
-    return requests
+    path, field = ("/api/embed", "input") if is_embedding else ("/api/chat", "prompt")
+    return [
+        PlannedRequest(
+            method=method,
+            target=f"{srv.rstrip('/')}{path}",
+            stdin=f'{{"model": "{m}", "{field}": "<benchmark-evaluation-input>"}}',
+        )
+        for srv, m in _benchmark_targets(target_models, target_servers)
+    ]
 
 
 def plan_ai_chaos_model(
