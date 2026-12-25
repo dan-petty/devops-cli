@@ -245,15 +245,14 @@ The rule group `roadmap-service-activity` SHALL hold these warning alerts in `k8
 - **THEN** the command exits 0, and the case shows that `RoadmapServiceWebSearchRefused` fires with the backend and the result `429`
 
 ### Requirement: The item ages have their own alert group
-The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapServiceItemStuck`. promtool SHALL accept it. Each `devops_cli_` selector of the group SHALL have `job="roadmap-service"`. The description SHALL point to the section "Roadmap service" of `docs/CLUSTER.md`. That section SHALL say what to do.
+The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alerts `RoadmapServiceItemStuck` and `RoadmapIssueTwoBranches`. promtool SHALL accept them. Each `devops_cli_` selector of the group SHALL name the job of the pod that sends its series: `job="roadmap-metrics"` or `job="roadmap-sweep"`. The descriptions SHALL point to the section "Roadmap service" of `docs/CLUSTER.md`. That section SHALL say what to do.
 
 #### Scenario: The selectors of the group
 - **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
-- **THEN** each `devops_cli_` selector uses `job="roadmap-service"` and names a series that the Service sends
+- **THEN** each `devops_cli_` selector uses `job="roadmap-metrics"` or `job="roadmap-sweep"` and names a series that the pod of that row sends
 
 ### Requirement: A stuck item warns and is named
-
-`RoadmapServiceItemStuck` SHALL fire when the stalled item count of a repository and phase is above 0 for 1 hour. The rule SHALL read `devops_cli_roadmap_stalled_items` through `max by (repo, phase)`, so two series of one repository and phase give the count once. Its summary SHALL name the repository, the phase and the count of stalled items. Its description SHALL say that a parked item does not count and SHALL name `devops roadmap inbox --kind stalled`.
+`RoadmapServiceItemStuck` SHALL fire when the stalled item count of a repository and phase is above 0 for 1 hour. The rule SHALL read `devops_cli_roadmap_stalled_items{job="roadmap-metrics"}` of the newest metrics pod of the repository, because an ended pod keeps its value in the window. Its summary SHALL name the repository, the phase and the count of stalled items. Its description SHALL say that a parked item does not count and SHALL name `devops roadmap inbox --kind stalled`.
 
 #### Scenario: Two pod series during a roll
 - **WHEN** `promtool test rules` evaluates two series of 28 for one repository and phase
@@ -282,6 +281,18 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 #### Scenario: A series of another job
 - **WHEN** `promtool test rules` evaluates the same series with `job="devops-cli"`
 - **THEN** the alert stays quiet
+
+#### Scenario: A series of the job of the Service
+- **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_stalled_items` with `job="roadmap-service"` for 1 hour
+- **THEN** the alert stays quiet
+
+#### Scenario: An ended pod with a higher count
+- **WHEN** `promtool test rules` evaluates 28 and 12 stalled items from two ended metrics pods, whose last samples are in the 30 minutes before the evaluation, and 4 from a newer metrics pod, of one repository and phase
+- **THEN** the alert fires with the value 4
+
+#### Scenario: A phase that has no item now
+- **WHEN** `promtool test rules` evaluates 3 stalled items of phase `judged` from an ended metrics pod, and the newest metrics pod of the repository sends no series of that phase
+- **THEN** the alert of phase `judged` ends at the first evaluation after the sample of the newest pod
 
 ### Requirement: The planner tools have their own alert group
 The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alerts `RoadmapServiceToolUnused` and `RoadmapToolErrorsRise`. The selectors of `RoadmapServiceToolUnused` SHALL match the job `roadmap-service` and each `roadmap-` Job, with `job=~"roadmap-service|roadmap-.+"`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
@@ -346,7 +357,7 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the alert stays quiet for that tool
 
 ### Requirement: No alternatives search with unchecked items warns
-`RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which the last value of `devops_cli_roadmap_alternatives_unchecked_items` in 7 days is above 0 and no job `roadmap-service` or `roadmap-` Job has sent a web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.
+`RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which `devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"}` of the newest sweep pod in 7 days is above 0 and no job `roadmap-service` or `roadmap-` Job has sent a web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.
 
 #### Scenario: Three days with no search
 - **WHEN** `promtool test rules` evaluates a gauge of 2 for `example/app`, a `402` series that does not grow, and no `ok` series
@@ -387,6 +398,18 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 #### Scenario: No search in 3 days in any roadmap job
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of `tests/fixtures/prometheus_rules/roadmap_service_activity_hourly_tests.yaml` with no search series of the job `roadmap-service` or a `roadmap-` Job over 3 days
 - **THEN** the command exits 0, and the case shows that `RoadmapServiceAlternativesNotSearching` fires with the repository
+
+#### Scenario: An ended sweep pod with more items
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case that evaluates 9 unchecked items of `example/app` from an ended sweep pod, 7 from a second ended sweep pod and 2 from the newest sweep pod, with no web search
+- **THEN** the command exits 0, and the alert fires with 2 open items
+
+#### Scenario: The newest sweep pod finds no unchecked item
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case that evaluates 5 unchecked items of `example/app` from an ended sweep pod and 0 from the newest sweep pod, with no web search
+- **THEN** the command exits 0, and the alert stays quiet, though the ended pod reported 5
+
+#### Scenario: A sample between two steps of the subquery
+- **WHEN** `promtool test rules` evaluates 9 unchecked items from an ended sweep pod, and the newest sweep pod sends 0 at a minute that is no multiple of 5
+- **THEN** the alert ends at the evaluation of that minute, and not at the next step of the subquery
 
 ### Requirement: A state record that stays unwritten warns
 `RoadmapServiceStateUnkept` SHALL be an alert of the group `roadmap-service` with warning severity. It SHALL fire after 15 minutes while `devops_cli_service_state_unkept` of the job `roadmap-service` is above 0 for a `record`, and its summary and description SHALL name the record. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert and say what to check.
@@ -525,11 +548,15 @@ The summary of `RoadmapProviderKeySpendLimit` SHALL name the spend limit and the
 - **THEN** its summary names the spend limit and `example/app`, and its description names the person step and ends with `(docs/CLUSTER.md, Roadmap service)`
 
 ### Requirement: An issue with two branches fires an alert
-The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapIssueTwoBranches`. It SHALL fire when `devops_cli_roadmap_issue_branches` of the job `roadmap-service` is above 1 for 1 hour, with the labels `repo` and `issue`.
+The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapIssueTwoBranches`. It SHALL fire when `devops_cli_roadmap_issue_branches{job="roadmap-sweep"}` of the newest sweep pod of the repository is above 1 for an issue for 1 hour, with the labels `repo` and `issue`. Its expression MUST NOT select or group by `pod` or `instance`.
 
 #### Scenario: Promtool rule test
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs the promtool rule test with 2 branches of one issue for 1 hour and 1 branch of another issue
 - **THEN** the check passes, the alert fires for the first issue after 1 hour and not before, and it stays quiet for the second
+
+#### Scenario: An ended sweep pod with more branches
+- **WHEN** `promtool test rules` evaluates 2 branches of issue 5026 and 3 of issue 5027 from an ended sweep pod, and 2 branches of issue 5027 and no series of issue 5026 from the newest sweep pod
+- **THEN** at the first evaluation after the sample of the newest pod, the alert fires for issue 5027 with 2 branches and not for issue 5026
 
 ### Requirement: The process alert warns before the pod limit
 The rule group `roadmap-service` SHALL hold the warning alert `DevopsPodProcessesNearLimit`. It SHALL fire when the tasks of a pod in namespace `devops` stay above 50% of the process limit of that pod for 15 minutes. It SHALL read the pod cgroup series of `container_threads` and `container_threads_max`, and SHALL not count a pod whose limit is 0.
@@ -665,18 +692,19 @@ Each rule and each panel that reads one of the 4 gauges that `metric-instruments
 - **THEN** `RoadmapServiceRowSuspended` is quiet at 175 minutes and fires at 185 minutes
 
 ### Requirement: Each alert on a row pod series has a case with the job of that pod
-
-The promtool cases SHALL hold a firing case with raw series of `job="roadmap-sweep"` for `RoadmapServiceJobsFailing`, `RoadmapFixChecksJobWithoutResult`, `RoadmapServiceImplementConsecutiveFailures`, `RoadmapServiceRowSuspended` and `RoadmapProviderKeySpendLimit`, and one with `job="roadmap-metrics"` for `RoadmapServiceWebhookDeliveriesFailed`. Each alert SHALL also have a quiet case with `job="devops-cli"`.
+For each alert that a scenario below names, the promtool cases SHALL hold a firing case with raw series of the job of the pod that sends them. Each alert SHALL also have a quiet case with `job="devops-cli"`, or with `job="roadmap-service"` for a gauge that the Service does not send.
 
 #### Scenario: The six alerts fire for the series of their pods
-
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool cases
-- **THEN** the command exits 0, and each of the six alerts fires in a case whose input holds only series of its pod
+- **THEN** the command exits 0, and each of the six alerts fires in a case whose input holds only series of its pod: `RoadmapServiceJobsFailing`, `RoadmapFixChecksJobWithoutResult`, `RoadmapServiceImplementConsecutiveFailures`, `RoadmapServiceRowSuspended` and `RoadmapProviderKeySpendLimit` with `job="roadmap-sweep"`, and `RoadmapServiceWebhookDeliveriesFailed` with `job="roadmap-metrics"`
 
 #### Scenario: The metrics row fails while another row succeeds
-
 - **WHEN** `promtool test rules` evaluates errors of the row `metrics` with `job="roadmap-metrics"` beside successes of the row `watch` with `job="roadmap-sweep"`, both of `example/app`
 - **THEN** `RoadmapServiceJobsFailing` fires with the row `metrics` after 30 minutes, and it does not fire for the row `watch`
+
+#### Scenario: The alerts on the gauges and on the page fetches fire for the series of their pods
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool cases of `tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml`, `roadmap_service_activity_hourly_tests.yaml` and `browser_tests.yaml`
+- **THEN** the command exits 0, `RoadmapServiceItemStuck` fires with `job="roadmap-metrics"`, `RoadmapIssueTwoBranches` and `RoadmapServiceAlternativesNotSearching` fire with `job="roadmap-sweep"`, and `PageTextFetchesFailing` fires in a case with only `job="roadmap-alternatives"` and in a case with only `job="roadmap-refine"`
 
 ### Requirement: An old success does not hold back the alert on the failed rows
 
@@ -686,3 +714,10 @@ The promtool cases SHALL hold a firing case with raw series of `job="roadmap-swe
 
 - **WHEN** `promtool test rules` evaluates a row of `example/app` whose last success is at minute 10 and which counts an error each 20 minutes after it
 - **THEN** `RoadmapServiceJobsFailing` is pending at minute 80, and it fires at minute 110
+
+### Requirement: No rule selects the Service's job for a series that only a row pod sends
+No rule in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL select `job="roadmap-service"` alone for a series that only a pod of a Workflow `roadmap-<name>` sends.
+
+#### Scenario: The 4 series of row pods leave the job of the Service
+- **WHEN** `grep -o 'devops_cli_[a-z_]*{job="roadmap-service"' k8s/devops/monitoring/prometheus-rules-values.yaml | sort -u` lists the `devops_cli_` series that the rules select with the job of the Service
+- **THEN** the list holds no `devops_cli_roadmap_stalled_items`, no `devops_cli_roadmap_issue_branches`, no `devops_cli_roadmap_alternatives_unchecked_items` and no `devops_cli_page_text_fetches_total`, and it holds the 5 names `devops_cli_service_budget_limit_requests`, `devops_cli_service_job_create_refused`, `devops_cli_service_state_unkept`, `devops_cli_service_triggers_total` and `devops_cli_service_webhook_deliveries_total`
