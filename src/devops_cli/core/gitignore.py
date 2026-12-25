@@ -56,6 +56,10 @@ def _compile(patterns: list[str]) -> Any | None:
         return None
     import pathspec
 
+    try:
+        return pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, patterns)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Failed compiling ignore patterns as a list: %s", exc)
     valid_patterns: list[str] = []
     for pattern in patterns:
         try:
