@@ -114,9 +114,9 @@ A point that is `off` writes no decision record. When the log and public sources
 3. Build one `RelevanceCase` for each link: `need` is the title of the item, `symbols` is the query, `path` and `snippet` are the file and the lines of the permalink, and `description` and `license` come from the GitHub repository.
 4. Ask with `ResolverChain(REFERENCE_RELEVANCE, Mode.SHADOW, model_name=..., settings=...).decide(...)`, one question at a time. `model_name` is the decision model of the settings, and the chain stops with an error without it. Keep each `DecisionRecord` whose resolver is `model`.
 5. Write one `OutcomeRecord` for each decision, with the same `id` and `point`. The fields `weight` (1 for each link) and `result` (the label) are also necessary. Set `must_run` to true for a link that is not relevant.
-6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`, and then checks the cuts again after the clamp.
+6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`, and then checks the cuts again after the clamp. When the clamped cuts miss the bar, it returns them with `halves_passed` false if they lose no more cases that must run, and no more of their weight, than the cuts that they replace. Else it returns the previous cuts. When the clamped cuts miss the bar, it also returns the previous cuts if these and the records hold other questions, such as a new or a removed one. Put the returned cuts in the cuts file.
 
-Change the cuts file only when `halves_passed` is true. If it is false, record the numbers on the issue and leave the point `off`.
+While `halves_passed` is false, keep the point `off` and record the numbers on the issue. For a point of `FIT_BAR_POINTS`, the settings refuse mode `on` with such a file, and each command that loads them stops. So take a point that is `on` out of `on` before you merge the file. The settings do not check the other points.
 
 ## Planned decision points
 
