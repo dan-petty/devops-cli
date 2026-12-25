@@ -2773,6 +2773,11 @@ class ServeMessages:
         "The process is stopping, so the request does not wait for the shared request windows "
         "of installation {installation}."
     )
+    # Raised when a shared request window stays full past the time that the step can wait (#11593).
+    window_stays_full: str = (
+        "The GitHub request window {window} of installation {installation} is still full, and the "
+        "requests waited {waited:.0f} s. The time for this run is over. A later run takes the item."
+    )
     # The one log line of a GitHub request that waits long for a shared request window (#11266).
     window_wait: str = (
         "The GitHub request window {window} of installation {installation} is full: a request of "

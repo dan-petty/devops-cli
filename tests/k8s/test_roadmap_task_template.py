@@ -6,6 +6,7 @@ from typing import Any
 
 import yaml
 
+from devops_cli.config.constants import CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS
 from devops_cli.config.defaults import DEFAULT_AI_REQUEST_TIMEOUT_SECONDS
 from devops_cli.config.settings import AIConfig
 from devops_cli.roadmap.task_publish import _WRITE_ATTEMPTS, _WRITE_FIRST_WAIT_SECONDS
@@ -90,6 +91,16 @@ def test_the_time_limit_of_the_run_ends_before_the_deadline_of_the_workflow() ->
     waits = sum(_WRITE_FIRST_WAIT_SECONDS * 2**n for n in range(_WRITE_ATTEMPTS - 1))
     limit = config["roadmap"]["task"]["time_limit_minutes"] * 60
     assert limit + DEFAULT_AI_REQUEST_TIMEOUT_SECONDS + 8 * waits < deadline
+
+
+def test_a_wait_for_a_full_window_ends_before_the_deadline_of_the_workflow() -> None:
+    """The step ends itself with exit status 75 and its reason, before the Workflow stops the pod. A
+    wait can use the time that the agent does not need (#11593)."""
+    deadline = _load("workflowtemplate-roadmap-task.yaml")["spec"]["activeDeadlineSeconds"]
+    config = yaml.safe_load(_load("configmap.yaml")["data"]["devops-cli.yaml"])
+
+    limit = config["roadmap"]["task"]["time_limit_minutes"] * 60
+    assert limit < CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS < deadline
 
 
 def test_the_row_is_on_and_the_run_has_the_model_and_the_window_of_refine() -> None:
