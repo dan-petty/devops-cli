@@ -231,6 +231,18 @@ def _symbol_names(symbols: list[PolyglotSymbol], orders: list[int]) -> list[str]
     return names
 
 
+_CLOSING_BRACKET_CHARS = frozenset(")]};,")
+
+
+def _span_has_indexable_lines(span_lines: list[str]) -> bool:
+    """Return true when a line holds a character other than a blank or a closing bracket."""
+    return any(
+        char not in _CLOSING_BRACKET_CHARS and not char.isspace()
+        for line in span_lines
+        for char in line
+    )
+
+
 def _uncovered_line_spans(total_lines: int, covered_lines: set[int]) -> list[tuple[int, int]]:
     """Return contiguous 1-indexed `(start, end)` line spans not in `covered_lines`."""
     spans: list[tuple[int, int]] = []
@@ -564,7 +576,46 @@ class SemanticChunker:
                         symbols=[CONST_CHUNK_MODULE_PREAMBLE_SYMBOL],
                     )
                     chunks.insert(0, preamble_chunk)
+                    covered_lines.update(range(1, preamble_end + 1))
 
+        chunks.extend(
+            self._chunk_uncovered_spans(
+                lines,
+                covered_lines,
+                file_path,
+                language=language,
+                category=category,
+                project_name=project_name,
+            )
+        )
+        chunks.sort(key=lambda c: (c.start_line, c.end_line))
+        return chunks
+
+    def _chunk_uncovered_spans(
+        self,
+        lines: list[str],
+        covered_lines: set[int],
+        file_path: str,
+        language: str,
+        category: str,
+        project_name: str,
+    ) -> list[CodeChunk]:
+        """Make a line-window chunk for each span that no symbol or preamble chunk covers."""
+        chunks: list[CodeChunk] = []
+        for span_start, span_end in _uncovered_line_spans(len(lines), covered_lines):
+            span_lines = lines[span_start - 1 : span_end]
+            if not _span_has_indexable_lines(span_lines):
+                continue
+            chunks.extend(
+                self._chunk_line_window(
+                    "\n".join(span_lines),
+                    file_path,
+                    language=language,
+                    category=category,
+                    project_name=project_name,
+                    start_line=span_start,
+                )
+            )
         return chunks
 
     def _chunk_yaml(
