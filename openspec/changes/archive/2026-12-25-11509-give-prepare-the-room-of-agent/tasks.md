@@ -13,7 +13,7 @@ Kind: manifest. Changes: `k8s/devops/workflowtemplate-roadmap-implement.yaml`, `
 
 Kind: manifest. Changes: `k8s/devops/runner-sizes/base/cronjob-runner.yaml`, `k8s/devops/workflowtemplate-roadmap-implement.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`, `k8s/devops/configmap-roadmap-limits.yaml`, `tests/k8s/`, `tests/roadmap/implement/test_roadmap_implement_size.py`.
 
-- [x] 2.1 Change the expected size in the tests to 4 CPU with 9Gi, and add 9Gi to the memory values of the size rule test.
+- [x] 2.1 Change the expected size in the tests to 4 CPU with 9Gi, and add 9Gi to the memory values of the size rule test. Write `test_the_agent_of_an_implement_workflow_has_the_size_of_the_default_runner`, which compares the two templates.
   - Verification: `$ uv run pytest -n 0 tests/k8s/test_roadmap_service_jobs_policy_size.py tests/roadmap/implement/test_roadmap_implement_size.py` (fails on the base)
 - [x] 2.2 Set 9Gi in the two templates and in the size rule and the message of the policy.
   - Verification: `$ uv run pytest -n 0 tests/k8s/test_roadmap_service_jobs_policy_size.py tests/roadmap/implement/test_roadmap_implement_size.py tests/k8s/test_k8s_cluster_job.py`

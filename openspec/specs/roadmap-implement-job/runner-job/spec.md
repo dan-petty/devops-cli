@@ -183,7 +183,7 @@ The comment that reports a Job that ended SHALL name `implement.job_digest` when
 - **THEN** the comment names that digest
 
 ### Requirement: The Service gives the runner Job the row of its job type
-The Service SHALL give the container `agent` of a runner Job the size of its job type, from the CronJob templates under `k8s/devops/runner-sizes/`. The Service SHALL NOT read the plan to size a Job. The CPU limit SHALL equal the CPU request, and the memory limit SHALL equal the memory request. `prepare` and `publish` SHALL keep the small row of the template.
+The Service SHALL give the container `agent` of a runner Job the size of its job type, from the CronJob templates under `k8s/devops/runner-sizes/`. The Service SHALL NOT read the plan to size a Job. The CPU limit SHALL equal the CPU request, and the memory limit SHALL equal the memory request. `prepare` and `publish` of a runner Job SHALL keep the small row of the template.
 
 #### Scenario: A plan with few files and a plan with many
 - **WHEN** a round creates an implement Job for a plan whose tasks name 3 files, and another round creates one for a plan whose tasks name 12 files
@@ -317,6 +317,14 @@ The memory of the row of a job type that a measurement sizes SHALL be the highes
 - **WHEN** a test reads the peak of each row of a measured job type
 - **THEN** the memory of the row is at least 1.5 times the peak, and less than 1.5 times the peak plus 1 GiB
 
+#### Scenario: The measurement of the first row
+- **WHEN** a reviewer compares 9Gi with the highest working set of `agent` in the 7 days to 2026-12-25, which is 5.75 GiB over 73 fix-checks pods and 5.14 GiB over 63 implement pods
+- **THEN** 9Gi is 5.75 GiB plus 50 %, rounded up to a whole GiB
+
+#### Scenario: A run of the whole test suite in the first row
+- **WHEN** the agent runs the whole devops-cli test suite, which reached 16,804 MiB on 2026-12-18
+- **THEN** the run does not fit in 9Gi, the kernel kills the container, and the run has the class `oom`
+
 ### Requirement: The implement WorkflowTemplate splits phases into ordered step pods
 WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish` in order as separate step pods sharing one PVC (`volumeClaimGC: OnWorkflowCompletion`), retrying exit 75 up to 3 times, with item mutex `item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}`, semaphore `implement`, and `automountServiceAccountToken: false`. Only `agent` SHALL read `devops-jobs-llm-key` and omit `/run/roadmap/state`; `publish` SHALL mount `run` and `state` read-only.
 
@@ -353,12 +361,12 @@ WorkflowTemplate `roadmap-implement` SHALL set `podGC.strategy` to `OnWorkflowCo
 - **WHEN** the live check of the Workflow follow-up runs on a managed implement Workflow that was made after the Argo CD sync of the `podGC` change and ended `Failed` 35 minutes or more ago
 - **THEN** the command `kubectl -n devops get pods -l workflows.argoproj.io/workflow=<name> --no-headers` prints no pod, and the query `ALERTS{alertname="KubeContainerWaiting",namespace="devops"}` has no series for it
 
-### Requirement: The pods of an implement Workflow ask for the same room
+### Requirement: The pod of prepare asks for the room of the pod of agent
 The container `agent` of WorkflowTemplate `roadmap-implement` SHALL have the CPU and the memory of the CronJob template `devops-cli-runner`, each limit equal to its request. The pod of `prepare` SHALL request the same CPU and memory as the pod of `agent` with its sidecar, because the claim `run` ties each later pod to the node of `prepare`.
 
 #### Scenario: The size of the agent container
-- **WHEN** `test_workflowtemplate_roadmap_implement_manifest_contract` reads `k8s/devops/workflowtemplate-roadmap-implement.yaml`
-- **THEN** the container `agent` sets `requests.memory` and `limits.memory` to `9Gi`
+- **WHEN** `test_the_agent_of_an_implement_workflow_has_the_size_of_the_default_runner` reads the WorkflowTemplate and the CronJob template
+- **THEN** the CPU and the memory of the two `agent` containers are equal, 4 CPU and 9Gi
 
 #### Scenario: A node with too little room for the agent pod
 - **WHEN** a test compares the sum of the requests of the pod `prepare` with the sum of the requests of the pod `agent`, native sidecars included

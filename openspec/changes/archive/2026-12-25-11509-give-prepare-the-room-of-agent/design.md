@@ -17,7 +17,7 @@ A race stays: another pod can take the room between the end of `prepare` and the
 | implement | 63 | 5.14 GiB | 7.7 GiB | 23 Gi | 9 Gi |
 | fix-checks | 73 | 5.75 GiB | 8.6 GiB | 23 Gi | 9 Gi |
 
-The median use of an implement pod is 2 GiB. With 9 Gi, one stage pod, one implement pod and one fix-checks pod need 30.8 Gi together, and before they needed 58.8 Gi.
+The median use of an implement pod is 2 GiB. With 9 Gi, one stage pod, one implement pod and one fix-checks pod need 30.6 Gi and 10.4 CPU together. Before, they needed 58.6 Gi.
 
 The query for the table is `max by (pod) (max_over_time(container_memory_working_set_bytes{namespace="devops",container=~"agent|main",pod=~"devops-cli-(fix-checks|implement)-.*"}[7d]))`.
 
@@ -35,7 +35,7 @@ The query for the table is `max by (pod) (max_over_time(container_memory_working
 
 ## Risks
 
-- **A run of the whole test suite does not fit.** Such a run reached 13 to 16.8 GiB on about every third day until 2026-12-18, and 14,572 MiB in one fix-checks pod. Since 2026-12-18 no pod was above 5.75 GiB. The prompt of the job forbids this run (#8339), and the checks of the pull request do it. If an agent does it, the kernel kills a process of the container or the container. A killed container ends the run with the class `oom`, and the item goes to Blocked with that text. One such run costs one item. The old size cost 5 of 11 builds in 4 hours.
+- **A run of the whole test suite does not fit.** The prompt of the job forbids this run (#8339, 2026-12-04). But 8 of 164 pods for devops-cli went above 9 GiB in the 14 days after that rule, up to 16.4 GiB. The last one was on 2026-12-18 at 04:15 UTC, 4 hours before the 7-day window starts. Since then no pod was above 5.75 GiB, and the cause of this change is not known. If an agent does it again, the kernel kills the container and the run has the class `oom`. An implement item goes to Blocked after one run and waits for `implement: retry`. A fix-checks unit gets the outcome `none` and up to 2 more attempts, and then it stops. The old size cost 5 of 11 builds in 4 hours.
 - **The measurement gets old.** The rule is a peak of 7 days. When the class `oom` shows again, the size goes up by the same rule.
 
 ## Specification

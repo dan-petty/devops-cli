@@ -567,6 +567,27 @@ def test_the_prepare_pod_of_an_implement_workflow_asks_for_the_room_of_the_agent
     )
     templates = {template["name"]: template for template in document["spec"]["templates"]}
     assert _pod_requests(templates["prepare"]) == _pod_requests(templates["agent"])
+    prepare = templates["prepare"]["container"]["resources"]
+    assert prepare["limits"] == prepare["requests"]
+
+
+def test_the_agent_of_an_implement_workflow_has_the_size_of_the_default_runner() -> None:
+    """The WorkflowTemplate and the CronJob template hold one size for one measurement (#11509)."""
+    workflow = next(
+        doc
+        for doc in _devops_documents()
+        if doc["kind"] == "WorkflowTemplate"
+        and doc["metadata"]["name"] == IMPLEMENT_WORKFLOW_TEMPLATE
+    )
+    step = next(t for t in workflow["spec"]["templates"] if t["name"] == "agent")
+    cronjob = yaml.safe_load(CRONJOB_RUNNER_PATH.read_text(encoding="utf-8"))
+    pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    runner = next(c for c in pod["initContainers"] if c["name"] == "agent")
+    sizes = [
+        {side: {key: resources[side][key] for key in ("cpu", "memory")} for side in resources}
+        for resources in (step["container"]["resources"], runner["resources"])
+    ]
+    assert sizes[0] == sizes[1]
 
 
 def _devops_documents() -> list[dict[str, Any]]:
