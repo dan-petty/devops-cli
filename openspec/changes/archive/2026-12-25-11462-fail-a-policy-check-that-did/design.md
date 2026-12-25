@@ -49,7 +49,7 @@ The five corrections touch four modules that already own the behavior:
 ### Evaluate each YAML document of a manifest through a file of its own
 
 `_opa_rule_results` reads `input_path` first. It raises `KubernetesError` naming the path when the
-path does not exist or is not a regular file, when the file cannot be read, when `yaml.safe_load_all`
+path does not exist or is not a regular file, when the file cannot be read, when `yaml.compose_all`
 raises `yaml.YAMLError` (the message carries the parser text), and when no document other than
 `None` is in the file. It then keeps a `tempfile.TemporaryDirectory`, writes the source text of each
 document to `document-<n>.yaml` in it, and for each document runs each query of
@@ -65,7 +65,9 @@ nothing about a Pod. When a document violates the policy, the report with the vi
 because it also fails the command.
 
 Each document keeps its source text and the indent of its first line. A dump with `yaml.safe_dump`
-would change a value such as `yes`, so the implementation does not use one.
+would change a value such as `yes`, so the implementation does not use one. `YAML_SAFE_LOADER` finds
+the documents, because the pure Python loader refuses a tab that OPA reads. A file that is JSON goes
+to OPA as it is: the YAML loader refuses JSON escapes that OPA reads.
 
 Reusing `--input` keeps the flag that the command builder already passes
 (`src/devops_cli/config/commands.py:332`) and needs no new flag of `opa eval`. The file name is
@@ -80,19 +82,22 @@ cannot read raises `KubernetesError` naming the path. After reading the file, wh
 `KubernetesError(f"OPA policy file {path} declares no package name that policy evaluation can
 read")`. The guard applies only to a path with the suffix `.rego`: `validate_k8s_policy` also
 passes a manifest path as the data path (`src/devops_cli/k8s/policy.py:371`), and that path must
-keep the fallback `data.deny` (`:279`). `_opa_package_name` itself stays as it is; a split
-declaration is reported, not parsed.
+keep the fallback `data.deny` (`:279`). `_opa_package_name` reads the first line that is not empty
+and not a comment, because Rego permits the declaration only there. A split declaration is reported,
+not parsed. A folder whose name ends in `.rego` is not read.
 
 ### Ask Kyverno for its parser diagnostics and scan its stderr
 
-`build_kyverno_validate_cmd` (`src/devops_cli/config/commands.py:305-318`) builds
-`[BIN_KYVERNO, "apply", "-v", "0", <policy path>, "--resource", <manifest>, "--policy-report",
-"--output-format", "json"]`. `_rule_results_of_run` gains a keyword parameter
-`stderr_markers: tuple[str, ...] = ()`. After the `127` check (`:303`) and before `parse`
-(`:309`), it raises `KubernetesError(f"Kyverno did not parse a policy document: {line.strip()}")`
-for the first stderr line that holds a marker, whatever the exit code and whatever stdout holds.
-`validate_k8s_policy` passes `stderr_markers=_KYVERNO_PARSE_ERROR_MARKERS` to the Kyverno call
-(`:376`) and passes none to the OPA calls, because `_rule_results_of_run` is shared.
+`build_kyverno_validate_cmd` builds `[BIN_KYVERNO, "apply", "-v", "0", <policy path>, "--resource",
+<manifest>, "--policy-report", "--output-format", "json"]`. `_rule_results_of_run` gains the keyword
+parameter `stderr_error`, a function that returns the stderr line of an error or `None`. The Kyverno
+call gives `_kyverno_parse_error`, and the OPA calls give none. The error is raised whatever the exit
+code and whatever stdout holds.
+
+A policy folder of a GitOps repository often holds a `kustomization.yaml`. Kyverno 1.20.0 writes the
+same parse error for it, with the API group `kustomize.config.k8s.io`. Such a document is no policy, so
+its line does not count, as in the kubeconform scan (#11463). A `kustomization.yaml` with no
+`apiVersion` stays an error, because its text is the same as that of a policy with no `kind`.
 
 `KubernetesError` from `validate_k8s_policy` leaves the command with a non-zero exit code, as
 `test_cli_validate_policy_fails_when_engine_binary_is_missing`
@@ -119,7 +124,7 @@ Tests match these substrings; the implementer writes them as given:
 
 - `OPA policy evaluation needs a manifest file: <path>` (missing path or not a regular file).
 - `Manifest <path> is not valid YAML: <parser text>`.
-- `OPA policy evaluation found no manifest document in <path>` (empty file or only `None`
+- `OPA policy evaluation found no manifest document in <path>` (empty file or only empty
   documents).
 - `OPA policy file <path> declares no package name that policy evaluation can read`.
 - `Kyverno did not parse a policy document: <stderr line>`.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import tempfile
 from collections.abc import Callable
@@ -15,8 +16,10 @@ from devops_cli.config.commands import (
     build_kyverno_validate_cmd,
     build_opa_eval_cmd,
 )
+from devops_cli.config.constants import CONST_KUSTOMIZE_API_GROUP
 from devops_cli.config.defaults import DEFAULT_K8S_POLICY_ENGINE
 from devops_cli.core.process import run_subprocess
+from devops_cli.core.serialization import YAML_SAFE_LOADER
 from devops_cli.dry_run import is_dry_run, render_dry_run_result
 from devops_cli.exceptions.k8s import KubernetesError
 from devops_cli.telemetry.tracer import trace_span
@@ -29,9 +32,9 @@ _KYVERNO_REPORT_STARTS: Final[tuple[str, ...]] = ('{"kind":"ClusterReport"', '{"
 _KYVERNO_UNAPPLIED_MARKERS: Final[tuple[str, ...]] = ("Policies Skipped:", "Invalid Policies:")
 # The stderr text that Kyverno writes for a policy document that it cannot parse. Kyverno skips
 # such a document, exits 0 and gives no result for it (#11462).
-_KYVERNO_PARSE_ERROR_MARKERS: Final[tuple[str, ...]] = (
-    "Non-fatal parsing error for single document",
-)
+_KYVERNO_PARSE_ERROR: Final[str] = "Non-fatal parsing error for single document"
+# The part of that text for a kustomization document, which is no policy (#11462).
+_KYVERNO_KUSTOMIZATION: Final[str] = f"OpenAPI spec for GV: {CONST_KUSTOMIZE_API_GROUP}/"
 # The OPA rule that makes a manifest fail the policy, and the query that names it alone.
 _OPA_DENY_RULE: Final[str] = "deny"
 _OPA_DEFAULT_QUERY: Final[str] = "data.deny"
@@ -223,17 +226,18 @@ def parse_opa_output(stdout: str) -> list[PolicyRuleResult]:
     return results
 
 
-def _opa_package_name(line: str) -> str | None:
-    """The package path of a `package` declaration line, or `None` for another line.
+def _opa_package_name(text: str) -> str | None:
+    """The package path that the Rego `text` declares, or `None` when it declares none.
 
-    The path ends at the next white space outside brackets and quotes, so
-    `package kubernetes["my-app"].x # note` gives `kubernetes["my-app"].x` and
-    `package k8s["a b"]` gives `k8s["a b"]`.
+    The declaration is the first line that is not empty and not a comment. The path ends at the
+    next white space outside brackets and quotes, so `package kubernetes["my-app"].x # note` gives
+    `kubernetes["my-app"].x` and `package k8s["a b"]` gives `k8s["a b"]`.
     """
-    text = line.strip()
-    if not text.startswith(_OPA_PACKAGE_KEYWORD):
+    lines = (line.strip() for line in text.split("\n"))
+    declaration = next((line for line in lines if line and not line.startswith("#")), "")
+    if not declaration.startswith(_OPA_PACKAGE_KEYWORD):
         return None
-    rest = text[len(_OPA_PACKAGE_KEYWORD) :]
+    rest = declaration[len(_OPA_PACKAGE_KEYWORD) :]
     if not rest[:1].isspace():
         return None
     return _opa_path_token(rest.lstrip()) or None
@@ -273,21 +277,20 @@ def _opa_package_names(data_path: Path) -> set[str]:
     """
     if not data_path.exists():
         return set()
-    files = [data_path] if data_path.is_file() else sorted(data_path.rglob(f"*{_OPA_REGO_SUFFIX}"))
+    found = [data_path] if data_path.is_file() else sorted(data_path.rglob(f"*{_OPA_REGO_SUFFIX}"))
     names: set[str] = set()
-    for path in files:
+    for path in (path for path in found if not path.is_dir()):
         try:
             text = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as exc:
             raise KubernetesError(f"OPA policy file {path} cannot be read: {exc}") from exc
-        found = {
-            name for line in text.splitlines() if (name := _opa_package_name(line)) is not None
-        }
-        if not found and path.suffix == _OPA_REGO_SUFFIX:
+        name = _opa_package_name(text)
+        if name is not None:
+            names.add(name)
+        elif path.suffix == _OPA_REGO_SUFFIX:
             raise KubernetesError(
                 f"OPA policy file {path} declares no package name that policy evaluation can read"
             )
-        names.update(found)
     return names
 
 
@@ -311,10 +314,11 @@ def _engine_failure(engine: str, returncode: int, stdout: str, stderr: str) -> K
     )
 
 
-def _first_marker_line(text: str, markers: tuple[str, ...]) -> str | None:
-    """The first line of `text` that holds one of `markers`, or `None` when none does."""
-    for line in text.splitlines():
-        if any(marker in line for marker in markers):
+def _kyverno_parse_error(stderr: str) -> str | None:
+    """The first line of `stderr` that names a policy document that Kyverno did not parse, or
+    `None` when no line does. A kustomization document is no policy, so its line does not count."""
+    for line in stderr.splitlines():
+        if _KYVERNO_PARSE_ERROR in line and _KYVERNO_KUSTOMIZATION not in line:
             return line.strip()
     return None
 
@@ -324,15 +328,15 @@ def _rule_results_of_run(
     cmd: list[str],
     parse: Callable[[str], list[PolicyRuleResult]],
     *,
-    stderr_markers: tuple[str, ...] = (),
+    stderr_error: Callable[[str], str | None] = lambda _stderr: None,
 ) -> list[PolicyRuleResult]:
     """Run one policy engine command and parse the rule results of its output.
 
-    A run that exits 127 raises the unavailable error. A stderr line that holds one of
-    `stderr_markers` raises the parse error, whatever the exit code and whatever the stdout
-    holds (#11462). A run that exits non-zero and gives no rule result raises the engine error,
-    with the stderr text or the stdout text when stderr is empty. A parser error on a run that
-    exits 0 reaches the caller (#11303).
+    A run that exits 127 raises the unavailable error. A stderr line that `stderr_error` returns
+    raises the parse error, whatever the exit code and whatever the stdout holds (#11462). A run
+    that exits non-zero and gives no rule result raises the engine error, with the stderr text or
+    the stdout text when stderr is empty. A parser error on a run that exits 0 reaches the caller
+    (#11303).
     """
     res = run_subprocess(cmd, check=False)
     if res.returncode == 127:
@@ -341,9 +345,9 @@ def _rule_results_of_run(
             f"Policy engine '{cmd[0]}' is unavailable: {detail}",
             exit_code=127,
         )
-    marker_line = _first_marker_line(res.stderr, stderr_markers)
-    if marker_line is not None:
-        raise KubernetesError(f"Kyverno did not parse a policy document: {marker_line}")
+    error_line = stderr_error(res.stderr)
+    if error_line is not None:
+        raise KubernetesError(f"Kyverno did not parse a policy document: {error_line}")
     try:
         rule_results = parse(res.stdout)
     except KubernetesError:
@@ -367,13 +371,17 @@ def _opa_documents(input_path: Path) -> list[str]:
     if not input_path.is_file():
         raise KubernetesError(f"OPA policy evaluation needs a manifest file: {input_path}")
     try:
-        text = input_path.read_text(encoding="utf-8")
+        text = input_path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise KubernetesError(
             f"OPA policy evaluation cannot read manifest {input_path}: {exc}"
         ) from exc
+    # JSON is one document. The YAML loader refuses a JSON escape such as `\ud83d`, OPA does not.
+    with contextlib.suppress(ValueError):
+        json.loads(text)
+        return [text]
     try:
-        nodes = list(yaml.compose_all(text))
+        nodes = list(yaml.compose_all(text, Loader=YAML_SAFE_LOADER))
     except yaml.YAMLError as exc:
         raise KubernetesError(f"Manifest {input_path} is not valid YAML: {exc}") from exc
     # A slice starts with its line, because an indented document needs the indent of that line.
@@ -464,7 +472,7 @@ def validate_k8s_policy(
                 norm_engine,
                 cmd,
                 parse_kyverno_output,
-                stderr_markers=_KYVERNO_PARSE_ERROR_MARKERS,
+                stderr_error=_kyverno_parse_error,
             )
 
         passed_c = sum(1 for r in rule_results if r.status in ("pass", "success"))

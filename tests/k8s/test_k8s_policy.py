@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
+from devops_cli.core.serialization import YAML_SAFE_LOADER
 from devops_cli.exceptions.k8s import KubernetesError
 from devops_cli.k8s.policy import (
     parse_kyverno_output,
@@ -22,6 +23,7 @@ from tests.support.paths import FIXTURES
 
 _KYVERNO_REPORT = FIXTURES / "kyverno" / "policy-report.json"
 _KYVERNO_PARSE_ERROR_STDERR = FIXTURES / "kyverno" / "parse-error-stderr.txt"
+_KYVERNO_KUSTOMIZATION_STDERR = FIXTURES / "kyverno" / "kustomization-stderr.txt"
 _OPA_EVAL_OUTPUT = FIXTURES / "opa" / "eval-output.json"
 
 
@@ -470,7 +472,8 @@ def test_cli_validate_policy_reads_only_the_package_declarations_of_a_directory(
     policies = tmp_path / "policies"
     policies.mkdir()
     (policies / "a.rego").write_text(
-        'package\npackagefoo\n# package ignored\npackage k8s["a b"] # note\ndefault deny := false\n'
+        '# package ignored\n\npackage k8s["a b"] # note\n\n'
+        "note := `\npackage other\n`\n\ndefault deny := false\n"
     )
     process_fake.answer(*_opa_answer('data.k8s["a b"].deny', False))
 
@@ -725,6 +728,51 @@ def test_cli_validate_policy_opa_reads_an_indented_document(
     ]
 
 
+@pytest.mark.parametrize(
+    ("text", "documents"),
+    [
+        pytest.param(b'{\n\t"kind": "Pod"\n}\n', [{"kind": "Pod"}], id="json-with-tab-indent"),
+        pytest.param(b"kind: Pod\t# note\n", [{"kind": "Pod"}], id="tab-before-comment"),
+        pytest.param(b'{"kind": "\\ud83d\\ude00"}', [{"kind": "\U0001f600"}], id="json-escape"),
+        pytest.param(b'\xef\xbb\xbf{"kind": "Pod"}', [{"kind": "Pod"}], id="json-with-bom"),
+        pytest.param(
+            b"\xef\xbb\xbfkind: Pod\n---\nkind: Secret\n",
+            [{"kind": "Pod"}, {"kind": "Secret"}],
+            id="yaml-with-bom",
+        ),
+    ],
+)
+def test_cli_validate_policy_opa_reads_each_text_that_opa_reads(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+    text: bytes,
+    documents: list[dict[str, str]],
+) -> None:
+    """OPA reads a tab between tokens, each JSON escape and a byte order mark. The document split
+    refuses none of them and loses no character (#11462)."""
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_bytes(text)
+    seen: list[Any] = []
+
+    def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        document = Path(call.argv[call.argv.index("--input") + 1]).read_text(encoding="utf-8")
+        is_json = document.startswith("{")
+        seen.extend(
+            [json.loads(document)] if is_json else yaml.load_all(document, Loader=YAML_SAFE_LOADER)
+        )
+        return subprocess.CompletedProcess(
+            call.argv, 0, stdout=_opa_eval("data.deny", False), stderr=""
+        )
+
+    process_fake.answer(lambda call: call.argv[0] == "opa", ProcessAnswer(side_effect=answer))
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    assert result.exit_code == 0, result.output
+    assert seen == documents
+
+
 def test_cli_validate_policy_opa_keeps_manifest_values_unchanged(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
@@ -923,6 +971,48 @@ def test_cli_validate_policy_fails_on_a_rego_file_without_a_readable_package(
     assert process_fake.calls == []
 
 
+def test_cli_validate_policy_reads_the_package_from_the_declaration_only(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A line `package other` in a comment or in a raw string is no declaration. It does not hide
+    that the name of the package is on a second line (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    policy = tmp_path / "b.rego"
+    policy.write_text(
+        "# note\u2028package other\n\npackage\nk8s\n\ntext := `\npackage other\n`\n",
+        encoding="utf-8",
+    )
+
+    result = cli(
+        "k8s", "validate-policy", str(manifest), "--engine", "opa", "--policy", str(policy)
+    )
+
+    assert result.exit_code != 0
+    assert "b.rego" in "".join(result.output.split())
+    assert process_fake.calls == []
+
+
+def test_cli_validate_policy_reads_no_folder_as_a_rego_file(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A folder whose name ends in `.rego` is no policy file. The command reads the files in it
+    (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    folder = tmp_path / "policies" / "k8s.rego"
+    folder.mkdir(parents=True)
+    (folder / "pod.rego").write_text("package k8s.pod\n\ndefault deny := false\n")
+    process_fake.answer(*_opa_answer("data.k8s.pod.deny", False))
+
+    result = cli(
+        "k8s", "validate-policy", str(manifest), "--engine", "opa", "--policy", str(folder.parent)
+    )
+
+    assert result.exit_code == 0, result.output
+    assert [call.argv[-1] for call in process_fake.calls] == ["data.k8s.pod.deny"]
+
+
 def test_cli_validate_policy_defaults_to_the_deny_query_for_a_manifest_data_path(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
@@ -960,6 +1050,28 @@ def test_cli_validate_policy_fails_on_a_kyverno_parse_error(
     assert result.exit_code != 0
     assert "Non-fatal parsing error for single document" in result.output
     assert "All manifests passed" not in result.output
+
+
+def test_cli_validate_policy_passes_a_kustomization_in_the_policy_folder(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A kustomization document is no policy. Kyverno 1.20.0 writes a parse error for it, and the
+    recorded stderr does not fail the command (#11462)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    process_fake.answer(
+        lambda call: call.argv[0] == "kyverno",
+        ProcessAnswer(
+            returncode=0,
+            stdout=_kyverno_report(_kyverno_result()),
+            stderr=_KYVERNO_KUSTOMIZATION_STDERR.read_text(encoding="utf-8"),
+        ),
+    )
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "kyverno")
+
+    assert result.exit_code == 0, result.output
+    assert "All manifests passed" in result.output
 
 
 def test_cli_validate_policy_prints_a_message_with_brackets(

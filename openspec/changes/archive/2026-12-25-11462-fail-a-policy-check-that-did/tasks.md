@@ -28,8 +28,8 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   `KubernetesError(f"Manifest {input_path} is not valid YAML: {exc}")` on `yaml.YAMLError`, and
   raises `KubernetesError(f"OPA policy evaluation found no manifest document in {input_path}")` when
   every document is `None` or the file holds none; it returns the remaining documents. Change
-  `_opa_rule_results` to keep a `tempfile.TemporaryDirectory`, write each document with
-  `yaml.safe_dump` to `document-<n>.yaml`, and run each query of `_opa_queries` for each document
+  `_opa_rule_results` to keep a `tempfile.TemporaryDirectory`, write the source text of each document
+  to `document-<n>.yaml`, and run each query of `_opa_queries` for each document
   through `build_opa_eval_cmd(data_path=data_path, input_path=<document file>, query=query)` and
   `_rule_results_of_run`, documents in the outer loop. Update the docstring of `_opa_rule_results`.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
@@ -38,6 +38,10 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   number, and keep the indent of the first line of each document. Tests:
   `test_cli_validate_policy_opa_fails_on_a_document_with_no_rule_result` and
   `test_cli_validate_policy_opa_reads_an_indented_document` in `tests/k8s/test_k8s_policy.py`.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
+
+- [x] 1.4 Refuse no text that OPA reads: a tab between tokens, a JSON escape and a byte order mark.
+  Test: `test_cli_validate_policy_opa_reads_each_text_that_opa_reads`.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
 
 ## 2. Behavior: Rego package discovery
@@ -62,6 +66,11 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   is no `.rego` file. Update the docstrings of `_opa_package_names` and `_opa_queries`.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
 
+- [x] 2.3 Read the package name from the first line that is not empty and not a comment, and read no
+  folder as a `.rego` file. Tests: `test_cli_validate_policy_reads_the_package_from_the_declaration_only`
+  and `test_cli_validate_policy_reads_no_folder_as_a_rego_file`.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
+
 ## 3. Behavior: Kyverno parse diagnostics
 
 - [x] 3.1 Write the fixture `tests/fixtures/kyverno/parse-error-stderr.txt` with the stderr text that
@@ -79,12 +88,17 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
 - [x] 3.2 In `src/devops_cli/config/commands.py`, make `build_kyverno_validate_cmd` pass `"-v", "0"`
   after `"apply"`, and update its docstring. In `src/devops_cli/k8s/policy.py`, add
   `_KYVERNO_PARSE_ERROR_MARKERS: Final[tuple[str, ...]] = ("Non-fatal parsing error for single document",)`,
-  give `_rule_results_of_run` a keyword parameter `stderr_markers: tuple[str, ...] = ()`, and raise
+  give `_rule_results_of_run` a keyword parameter `stderr_error` with a function, and raise
   `KubernetesError(f"Kyverno did not parse a policy document: {line.strip()}")` for the first stderr
-  line that holds a marker after the `127` check and before `parse`, whatever the exit code and
-  whatever stdout holds. Pass `stderr_markers=_KYVERNO_PARSE_ERROR_MARKERS` at the Kyverno call of
+  line that the function returns after the `127` check and before `parse`, whatever the exit code and
+  whatever stdout holds. Pass `_kyverno_parse_error` at the Kyverno call of
   `validate_k8s_policy` and none at the OPA calls. Update both docstrings.
   - Verification: `$ uv run pytest -n 4 tests/config/test_command_builders.py tests/k8s/test_k8s_policy.py`
+
+- [x] 3.3 Replace the fixture with the stderr that Kyverno 1.20.0 writes, and add the stderr that it
+  writes for a `kustomization.yaml` in the policy folder. The second one does not fail the command.
+  Test: `test_cli_validate_policy_passes_a_kustomization_in_the_policy_folder`.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
 
 ## 4. Behavior: a manifest is a Helm template only under the templates directory of a chart
 
