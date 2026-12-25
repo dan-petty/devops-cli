@@ -18,6 +18,14 @@
 - **WHEN** a test calls `parse_kyverno_output` with two JSON policy reports, each after a line `---`
 - **THEN** the parser returns the results of both reports in order
 
+#### Scenario: Kyverno output of a mutating policy
+- **WHEN** a test calls `parse_kyverno_output` with YAML text, and then a line that holds `Mutation has been applied successfully.` and a JSON policy report
+- **THEN** the parser returns the results of the report
+
+#### Scenario: Kyverno did not apply a policy
+- **WHEN** a test calls `parse_kyverno_output` with a line `Policies Skipped:`, or with a line `Invalid Policies:`, before a JSON policy report
+- **THEN** the parser raises `KubernetesError`
+
 #### Scenario: Kyverno entry with no message
 - **WHEN** a test calls `parse_kyverno_output` with a report whose only entry has the result `pass` and no `message`
 - **THEN** the parser returns one `pass` result with an empty message

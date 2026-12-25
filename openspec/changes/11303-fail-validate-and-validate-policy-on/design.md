@@ -31,11 +31,11 @@ Kyverno and OPA are not in the dev container. kubeconform `v0.8.0` is on PATH. T
 - The file exists and is not larger than `CONST_MAX_INSPECT_FILE_SIZE_BYTES`, as `is_kubernetes_manifest` requires.
 - `_parse_documents` returns `None` for the file.
 - The text does not hold both `{{` and `}}`. A file that holds both is a Helm template.
-- The text holds `apiVersion`, or `yaml.compose_all` with `yaml.SafeLoader` raises `yaml.YAMLError` for it.
+- `yaml.compose_all` with `YAML_SAFE_LOADER` (`src/devops_cli/core/serialization.py:40`) raises `yaml.YAMLError`, or one composed document is a mapping with the top-level key `apiVersion`.
 
-The last condition is necessary, because `_parse_documents` also returns `None` for correct YAML. `yaml.safe_load_all` raises `ConstructorError` for a tag or a value that it cannot construct. An `mkdocs.yml` with a `!!python/name:` tag, a CloudFormation template with `!Ref` and a GitLab CI file with `!reference` are such files. kubeconform `v0.8.0` gives `statusError` with `missing 'kind' key` for each of them, so a correct file would become a HIGH finding. `yaml.compose_all` reads the three files, and fails for `bad: [unclosed`, for a tab indent and for an unknown alias.
+The last condition is necessary, because `_parse_documents` also returns `None` for correct YAML. `yaml.safe_load_all` raises `ConstructorError` for a tag or a value that it cannot construct. An `mkdocs.yml` with a `!!python/name:` tag, a CloudFormation template with `!Ref` and a GitLab CI file with `!reference` are such files. kubeconform `v0.8.0` gives `statusError` with `missing 'kind' key` for each of them, so a correct file would become a HIGH finding. `yaml.compose_all` reads the three files, and fails for `bad: [unclosed`, for a tab indent and for an unknown alias. The key must be a key of the document and not a word of the text: a GitLab CI file with a `!reference` tag can hold `apiVersion: v1` in the block text of a script. `YAML_SAFE_LOADER` is the loader of libyaml. It reads a tab before a comment, as kubeconform does, and it raises `yaml.YAMLError` for a very deep nesting, where the pure Python loader raises `RecursionError`.
 
-A file that holds `apiVersion` and that PyYAML cannot construct is a manifest. An example is a ConfigMap with the value `op: =`. PyYAML has no constructor for the tag `tag:yaml.org,2002:value`. kubeconform `v0.8.0` reads such a file and validates it against its schema. The current code leaves the file out, so an invalid manifest of this form passes.
+A document with the top-level key `apiVersion` that PyYAML cannot construct is a manifest. An example is a ConfigMap with the value `op: =`. PyYAML has no constructor for the tag `tag:yaml.org,2002:value`. kubeconform `v0.8.0` reads such a file and validates it against its schema. The current code leaves the file out, so an invalid manifest of this form passes.
 
 `is_kubernetes_manifest` keeps its current contract, because the review pipeline uses it to select files (`src/devops_cli/ai/review/pipeline.py:598-605`). `KubeconformScanner.is_applicable` uses `kubernetes_manifests`. Thus a target with only an unparseable YAML file is applicable.
 
@@ -63,7 +63,13 @@ The change also modifies `kubeconform reads the one report object that it writes
 
 `build_kyverno_validate_cmd` ends with `["--policy-report", "--output-format", "json"]` after the `--resource` argument (`src/devops_cli/config/commands.py:305-314`).
 
-`parse_kyverno_output` splits stdout on lines that contain only `---` and decodes each non-empty document as JSON. Kyverno writes a `ClusterReport` JSON document, then writes `---` before each namespaced `Report` document (`printReports` of Kyverno 1.20.0). Each document is one line, and JSON writes a line break of a string as `\n`, so the split cuts no string. A run with only namespaced policies writes `---` as its first line. The parser requires each document to be an object with a `results` list, and raises `KubernetesError` when the text is empty, invalid JSON, a document has no `results` list, or all documents hold no results.
+`parse_kyverno_output` reads the stdout line by line. Kyverno writes a `ClusterReport` JSON document on one line, then writes `---` before the line of each namespaced `Report` document (`printReports` of Kyverno 1.20.0). JSON writes a line break of a string as `\n`, so a report never covers two lines.
+
+Other text comes before the reports. With a `MutatingPolicy` or a `GeneratingPolicy` in the policy folder, Kyverno writes the changed resource as YAML, and the report starts in the middle of a line: `Mutation has been applied successfully.{"kind":"ClusterReport",...}`. The option `--output` keeps that text on stdout. So the parser decodes each line from the first `{"kind":"ClusterReport"` or `{"kind":"Report"` to its end, and ignores the other text. It raises `KubernetesError` in these cases:
+
+- No line holds a report, or the part of a line that starts a report is not valid JSON.
+- A report has no `results` list, or all reports together hold no result.
+- The other text holds `Policies Skipped:` or `Invalid Policies:`. Kyverno then did not apply a policy (`printSkippedAndInvalidPolicies` of Kyverno 1.20.0).
 
 Each result entry is an object with string `policy`, `rule`, `result` and `message` fields and an optional `resources` list of objects with `kind` and `name`. The JSON tags of `rule` and `message` have `omitempty`: a `pass` entry of a `ValidatingAdmissionPolicy` has no `message`. An absent `message` gives an empty message, and an absent `rule` gives `unknown-rule`, as now. The parser returns one `PolicyRuleResult` for each entry, using the first resource when one exists and `Unknown`/`unnamed` otherwise. An entry that is not an object, an absent `policy` or `result`, and a `policy`, `rule` or `result` that is not a string each raise `KubernetesError`; the parser never calls `.get` on those fields. The fields come from the OpenReports `ReportResult` JSON tags (`policy`, `rule`, `result`, `message`, `resources`) that Kyverno 1.20 serializes.
 
@@ -197,7 +203,7 @@ The OPA fixture `tests/fixtures/opa/eval-output.json` is the stdout of OPA 1.23.
 - A malformed YAML file that also holds `{{` and `}}`, such as an Argo Workflow with `{{inputs.parameters.name}}`, is treated as a Helm template and stays out, as a Helm template does. The alternative would report Helm templates as findings, against #2214 closed as completed.
 - kubeconform reports the YAML parse error in its own language and exit status. A file with no schema still gives a `statusError` finding, as it does for a custom resource.
 - A complete rule `deny if ...` with no `default deny := false` has no value for a compliant manifest. OPA then answers `{}`, as it does for a policy with no `deny` rule. The command cannot tell the two apart, and an empty report is an error, so the command fails. The error text names `default deny := false` as the correction. A rule `deny contains msg if ...` gives an empty list and passes.
-- Kyverno writes the list of skipped and invalid policies to stdout before the report (`printSkippedAndInvalidPolicies` of Kyverno 1.20.0). The parser cannot read such output, so the command fails and does not hide the policy that Kyverno did not apply.
+- Kyverno writes the list of skipped and invalid policies to stdout before the report (`printSkippedAndInvalidPolicies` of Kyverno 1.20.0). The parser raises for the headings of that list, so the command fails and does not hide the policy that Kyverno did not apply.
 
 ## Open Questions
 

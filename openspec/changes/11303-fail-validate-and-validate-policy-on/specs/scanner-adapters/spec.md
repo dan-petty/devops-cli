@@ -31,5 +31,5 @@ The kubeconform adapter SHALL give kubeconform only the path of each Kubernetes 
 - **THEN** the outcome status is `not_applicable`, the reason is `No Kubernetes manifest in the target`, and kubeconform does not start
 
 #### Scenario: A directory holds YAML files that devops-cli cannot load
-- **WHEN** the adapter validates a directory with `broken.yaml` that holds `bad: [unclosed`, a ConfigMap with the value `op: =`, an `mkdocs.yml` with a `!!python/name:` tag, and a Helm template with `name: {{ .Release.Name }}`
+- **WHEN** the adapter validates a directory with `broken.yaml` that holds `bad: [unclosed`, a ConfigMap with the value `op: =`, an `mkdocs.yml` with a `!!python/name:` tag, a `.gitlab-ci.yml` with a `!reference` tag whose script text holds `apiVersion: v1`, and a Helm template with `name: {{ .Release.Name }}`
 - **THEN** kubeconform starts once, and its command names only `broken.yaml` and the ConfigMap
