@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
-from rich.text import Text
 
 from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
@@ -43,6 +42,7 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import service_error
 from devops_cli.models.prometheus import PrometheusQueryResult
+from devops_cli.output import Text
 from devops_cli.prometheus.client import PrometheusClient, PrometheusContentTypeError
 from devops_cli.prometheus.slo_render import DEFAULT_SLO_SPECS_DIR
 from devops_cli.prometheus.slo_specs import (
