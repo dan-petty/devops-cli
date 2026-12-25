@@ -440,6 +440,21 @@ BrainUrlStr = Annotated[
 NamespaceStr = Annotated[str, StringConstraints(pattern=CONST_K8S_LABEL_RE.pattern)]
 
 
+def _json_mapping(value: Any, key: str, entries: str) -> Any:
+    """The mapping of the setting `key` from the JSON object that a variable or `devops config set`
+    gives as text. `entries` names what the object maps, for the refusal of any other text."""
+    if not isinstance(value, str):
+        return value
+    refusal = f"{key} must be a JSON object of {entries}"
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ConfigurationError(f"{refusal}: {exc.msg}") from exc
+    if not isinstance(parsed, dict):
+        raise ConfigurationError(refusal)
+    return parsed
+
+
 def _is_list_annotation(annotation: Any) -> bool:
     """Report whether annotation represents a list or optional list type."""
     origin = typing.get_origin(annotation)
@@ -1256,7 +1271,10 @@ class AIConfig(BaseModel):
         default=None, description="AI gateway URL"
     )
     gateway_enabled: bool = DEFAULT_AI_GATEWAY_ENABLED
-    gateway_concurrency: dict[str, int] = Field(default_factory=dict)
+    gateway_concurrency: Annotated[dict[str, int], Variable()] = Field(
+        default_factory=dict,
+        description='The requests that one call sends to the AI gateway at once, by the kind of the request, as a JSON object such as `{"embedding": 1}`. `embedding` is the only kind that is read: 1 to 16, and 4 when the mapping does not hold it',
+    )
     api_base_url: Annotated[HttpUrlStr | None, Variable()] = Field(
         default=None, description="AI API base URL"
     )
@@ -1289,6 +1307,12 @@ class AIConfig(BaseModel):
     rag: AIRAGConfig = AIRAGConfig()
     cache: AICacheConfig = AICacheConfig()
     task_name: str | None = None
+
+    @field_validator("gateway_concurrency", mode="before")
+    @classmethod
+    def _parse_gateway_concurrency(cls, value: Any) -> Any:
+        """Read the limits from a JSON object, as a variable and `devops config set` give them."""
+        return _json_mapping(value, "ai.gateway_concurrency", "request kind to number of requests")
 
     @field_validator("decision_model")
     @classmethod
@@ -1488,20 +1512,9 @@ class GitHubAppConfig(BaseModel):
     @classmethod
     def _parse_installation_ids(cls, value: Any) -> Any:
         """Read the owner-to-installation map from a JSON object when set through an env variable."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    "service.github_app.installation_ids must be a JSON object of owner to "
-                    f"installation ID: {exc.msg}"
-                ) from exc
-            if not isinstance(parsed, dict):
-                raise ValueError(
-                    "service.github_app.installation_ids must be a JSON object of owner to "
-                    "installation ID"
-                )
-            value = parsed
+        value = _json_mapping(
+            value, "service.github_app.installation_ids", "owner to installation ID"
+        )
         if isinstance(value, dict):
             for owner, inst_id in value.items():
                 if isinstance(inst_id, bool):
@@ -1899,16 +1912,7 @@ class ServiceApiConfig(BaseModel):
     @classmethod
     def _parse_tokens(cls, value: Any) -> Any:
         """Read the token map from a JSON object when set through an environment variable."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"service.api.tokens must be a JSON object of token name to token: {exc.msg}"
-                ) from exc
-            if not isinstance(parsed, dict):
-                raise ValueError("service.api.tokens must be a JSON object of token name to token")
-            value = parsed
+        value = _json_mapping(value, "service.api.tokens", "token name to token")
         if isinstance(value, dict):
             for name, token in value.items():
                 if (
@@ -3153,17 +3157,7 @@ class RoadmapConfig(BaseModel):
     @classmethod
     def _parse_decisions(cls, value: Any) -> Any:
         """Read the modes from a JSON object, as a variable and `devops config set` give them."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"roadmap.decisions must be a JSON object of point name to mode: {exc.msg}"
-                ) from exc
-            if not isinstance(parsed, dict):
-                raise ValueError("roadmap.decisions must be a JSON object of point name to mode")
-            return parsed
-        return value
+        return _json_mapping(value, "roadmap.decisions", "point name to mode")
 
     @field_validator("decisions")
     @classmethod
@@ -4410,6 +4404,11 @@ def get_roadmap_state_sweep_password(settings: Settings) -> str | None:
 def get_roadmap_state_metrics_password(settings: Settings) -> str | None:
     """Resolve the password of the ACL user metrics of the roadmap state Valkey (#9468)."""
     return _resolve("roadmap.state.metrics_password", settings)
+
+
+def get_roadmap_state_brain_password(settings: Settings) -> str | None:
+    """Resolve the password of the ACL user brain of the roadmap state Valkey (#11622)."""
+    return _resolve("roadmap.state.brain_password", settings)
 
 
 def get_gitea_admin_password(settings: Settings) -> str | None:

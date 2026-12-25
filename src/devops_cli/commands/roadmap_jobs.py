@@ -1754,13 +1754,12 @@ def _run_absent_repo_cleanup(configured_repos: Sequence[str], data_dir: Path) ->
 
     A failure logs an error and never alters the row results of the sweep.
     """
-    import os
-
+    from devops_cli.config.settings import get_roadmap_state_brain_password, load_settings
     from devops_cli.roadmap.sweep import cleanup_absent_repositories
 
     brain_client = None
-    brain_password = os.environ.get("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "").strip()
     try:
+        brain_password = get_roadmap_state_brain_password(load_settings())
         if brain_password:
             from devops_cli.valkey.cache import roadmap_state_client_as
 

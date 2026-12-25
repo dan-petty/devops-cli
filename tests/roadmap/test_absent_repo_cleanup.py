@@ -270,6 +270,7 @@ def test_seven_day_cleanup_uses_brain_client_for_brain_keys(tmp_path: Path) -> N
     assert brain_unlinked == [brain_k]
 
 
+@pytest.mark.usefixtures("keyring_store")
 def test_sweep_cmd_runs_cleanup_only_without_repo_flag(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -301,10 +302,12 @@ def test_sweep_cmd_runs_cleanup_only_without_repo_flag(
     assert cleaned_calls == [["Acme/ActiveRepo"]]
 
 
+@pytest.mark.usefixtures("keyring_store")
 def test_run_absent_repo_cleanup_uses_brain_password_and_swallows_errors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """`_run_absent_repo_cleanup` builds a `brain` client from env and logs failures (#11134)."""
+    """`_run_absent_repo_cleanup` builds a `brain` client from the password of the ACL user
+    brain and logs failures (#11134)."""
     from devops_cli.commands import roadmap_jobs
 
     seen: list[tuple[str, object]] = []

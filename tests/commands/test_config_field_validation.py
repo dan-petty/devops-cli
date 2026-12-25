@@ -112,6 +112,24 @@ def test_boolean_environment_override_y_accepted(monkeypatch: pytest.MonkeyPatch
     assert settings.ai.allow_private_network is True
 
 
+def test_the_gateway_concurrency_comes_from_a_json_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A variable gives the mapping `ai.gateway_concurrency` as a JSON object (#11622)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_CONCURRENCY", '{"embedding": 2}')
+
+    assert load_settings().ai.gateway_concurrency == {"embedding": 2}
+
+
+@pytest.mark.parametrize("value", ["2", '["embedding"]', "embedding=2", '{"embedding": "many"}'])
+def test_a_gateway_concurrency_that_is_no_json_object_of_numbers_is_refused(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any other text stops the load, and the message names the setting (#11622)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_CONCURRENCY", value)
+
+    with pytest.raises(ConfigurationError, match=r"ai\.gateway_concurrency"):
+        load_settings()
+
+
 @pytest.mark.parametrize(
     ("env_var", "env_val", "expected_field"),
     [

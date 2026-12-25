@@ -135,6 +135,12 @@ CREDENTIALS: tuple[Credential, ...] = (
         "devops/valkey-roadmap-auth (stored in OS keyring)",
     ),
     Credential(
+        "roadmap.state.brain_password",
+        "Password of the ACL user brain of the roadmap state Valkey, with which "
+        "`devops roadmap sweep` writes the brain keys; its Job gets it from Secret "
+        "devops/valkey-roadmap-auth (stored in OS keyring)",
+    ),
+    Credential(
         "roadmap.state.metrics_password",
         "Password of the ACL user metrics of the roadmap state Valkey, which only "
         "`devops k8s valkey-roadmap-check` reads; its Job gets it from Secret "
