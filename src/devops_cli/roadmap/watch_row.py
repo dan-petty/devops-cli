@@ -124,6 +124,7 @@ from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
+from devops_cli.roadmap.stage.stage import StageResult
 from devops_cli.roadmap.stage.stage_size import missing_effort
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
@@ -840,8 +841,10 @@ def _stop_unowned_draft(
     names the check or the conflict, Status Blocked, `implement.stopped`, the class and
     `implement.result` stopped. The stop holds the item, so the ready path no longer takes the
     draft (`takes_ready_path`) and the row stops it once. The stop then logs one `stopped` line of
-    implement with its class, the draft in `pull` and the name of `WATCH_STOP`, because the last
-    line of the Job says `drafted` (#8183)."""
+    the recorded role: `implement` for a delivery draft, with the draft in `pull`, the name of
+    `WATCH_STOP` and the step and error names, because the last line of the Job says `drafted`
+    (#8183); `stage` for a plan draft that is not `implement.pr`, with the plan in `pull` and the
+    name of `WATCH_STOP`, because a plan has no implement Job (#11558)."""
     texts = MESSAGES.roadmap
     check, klass, reason = _stop_cause(item, state, found)
     draft_cap_stop = not state.draft
@@ -886,14 +889,21 @@ def _stop_unowned_draft(
     )
     if draft_cap_stop:
         emit(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL, 1, {"repo": ctx.repo, "cause": "watch_cycles"})
+    delivery = item.job_record.get(ImplementRecordKey.PR) == str(state.pull)
+    if state.is_plan and not delivery:
+        job, result, names = RoadmapJob.STAGE, StageResult.STOPPED.value, WATCH_STOP
+    else:
+        job = RoadmapJob.IMPLEMENT
+        result = ImplementResult.STOPPED.value
+        names = {**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)}
     log_job_result(
-        RoadmapJob.IMPLEMENT,
+        job,
         ctx.repo,
         item.number,
-        ImplementResult.STOPPED.value,
+        result,
         failure=klass,
         counts={"pull": state.pull},
-        names={**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)},
+        names=names,
         effort=item_effort(held),
     )
 
