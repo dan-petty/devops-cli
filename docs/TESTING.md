@@ -112,6 +112,7 @@ Every new test follows these rules. Some of them name a path, fixture or check t
 - A test is named after the behaviour it checks, in [CONTEXT.md](../CONTEXT.md) glossary terms: `test_blocked_item_is_not_started`. The name never names a helper, a private function or a double, and it uses the glossary term, never a word the glossary lists under _Avoid_.
 - An assertion compares whole values: `assert result == expected` against a complete expected model, or `assert fake.requests == [...]` for what an edge was asked.
 - A test of an error path checks the `DevOpsCLIError` subclass raised, with its exit code and machine-readable error code.
+- Write each assertion so that it fails when the behavior breaks. An assertion below an `if` does not run when the condition is false. Ruff `SIM222` refuses an `or` with an operand that is always true, such as `or True`. The ast-grep rule `test-pytest-raises-checks-error` refuses a `pytest.raises` with no `match=` and no `as`. It also refuses a bound name that the test does not read after the block and before the next `as` with that name.
 - Tuple equality is only for picking fields out of an object whose other fields are noise, such as generated ids or timestamps.
 - Consecutive asserts are fine. Ruff's C901 does not count them, so they do not raise a test's complexity.
 

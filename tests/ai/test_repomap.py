@@ -202,10 +202,25 @@ def test_polyglot_to_file_node_success(tmp_path: Path) -> None:
     ts_file.write_text(ts_code, encoding="utf-8")
 
     node = _polyglot_to_file_node(ts_file, tmp_path)
-    # TreeSitterEngine may or may not return symbols depending on grammar availability
-    if node is not None:
-        assert node.path == "service.ts"
-        assert len(node.symbols) > 0
+
+    assert node == FileMapNode(
+        path="service.ts",
+        line_count=3,
+        symbols=[
+            SymbolNode(
+                name="ServiceManager",
+                kind="class",
+                line_number=1,
+                signature="export class ServiceManager {",
+            ),
+            SymbolNode(
+                name="initialize",
+                kind="method",
+                line_number=2,
+                signature="initialize(): void {}",
+            ),
+        ],
+    )
 
 
 def test_is_file_excluded(tmp_path: Path) -> None:
