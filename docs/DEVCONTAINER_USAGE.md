@@ -353,7 +353,8 @@ Agents keep their settings and memory notes in the home folder, not in the repos
    - Move your SSH keys to the `~/.ssh` folder of the host, or make new ones.
    - Get the credentials of each cluster (section 8).
    - Sign in to the providers of Kilo. In each project with Kilo notes, run `/memory on`, which writes the new path in the manifest of the folder.
-5. Delete the archive on both workstations.
+5. Run `devops devcontainer doctor`, and run each command in the column `Fix` (next section).
+6. Delete the archive on both workstations.
 
 - **A new checkout path**: each `--map` new path must be an existing folder on the workstation. If it is not, `import-state` exits 1 and writes no file. The output of an import and of a `--dry-run` names each memory folder that gets files.
 - **A workspace folder with no git repository**: give `--workspace <folder>` to both commands, and the archive also holds the files that a backup holds. An import keeps an existing `config.yaml` and names it. To get the archived one, move yours away and run the import again.
@@ -362,6 +363,22 @@ Agents keep their settings and memory notes in the home folder, not in the repos
 - **A kept `MEMORY.md`**: Claude Code reads this index at the start of a session. If the import kept a newer index, add a line for each restored note.
 - **A preview**: both commands have `--dry-run`, which writes no file, and `--json`.
 - **A full copy**: the archive is not a backup. To copy a home volume with its credentials and caches, use `podman volume export` as above, then `podman volume import` on the new workstation.
+
+### Find what a workstation still needs
+`devops devcontainer doctor` prints one row for each missing thing, with the command that fixes it. It only reads. It exits 1 when a row has the state `fail`, and `--json` gives the same rows.
+
+| Check | A row fails when |
+| :--- | :--- |
+| Environment | `uv sync --all-groups --all-extras --check` does not pass, or `node_modules` is missing in a clone with a `package.json` |
+| Git hooks | a type of `default_install_hook_types` has no hook |
+| Settings paths | an absolute path in the settings does not exist. The folders of `data` do not count, because the CLI makes them |
+| Credentials | a service in the settings has no credential. A service that can answer without one gives `warn`. A row shows only the key |
+| Sign-ins | `gh auth status` fails, or the cluster of `k8s.context` does not answer. minikube needs no sign-in |
+| Plugins | a plugin that `.claude/settings.json` turns on does not load, or one of its required options has no value |
+
+- **Which clones**: the workspace folder, each clone under `repos.base_dir` and each path of `gitea.extra_checkouts`. A clone counts only when its origin is in `github.default_org` or `pr.merge.agent_repositories`, because a fix can run the code of the repository.
+- **At a container start**: `devops devcontainer post-start` installs the missing git hooks of the same clones under `repos.base_dir`, and names the clones of other owners that it skips. Then it makes the checks that need no keyring and no sign-in: Environment, Git hooks, Settings paths and Plugins. If a row fails, it prints one line that names `devops devcontainer doctor`.
+- **A locked keyring**: Credentials and the GitHub sign-in give `warn`, because the command cannot read them. Run `devops devcontainer unlock-keyring` and then the command again.
 
 ---
 

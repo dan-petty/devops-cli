@@ -143,6 +143,24 @@ devops devcontainer post-start [OPTIONS]
 
 ---
 
+## `devops devcontainer doctor`
+
+**Report what this workstation still needs: the environments and git hooks of the own clones, the paths in the settings, credentials, sign-ins and Claude Code plugins. The command only reads. It exits 1 when a row fails.**
+
+```bash
+devops devcontainer doctor [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--workspace`, `-w` | `path` | `.` | Workspace root directory path. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
 ## `devops devcontainer run-lifecycle`
 
 **Run specified DevContainer lifecycle hook tasks natively in Python.**

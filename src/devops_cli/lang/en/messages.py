@@ -2542,6 +2542,37 @@ class ArgoMessages:
 
 
 @dataclass(frozen=True)
+class WorkstationMessages:
+    """The evidence of the rows of `devops devcontainer doctor`."""
+
+    environment_ok: str = "Each own clone has its packages."
+    venv_outdated: str = "{repo}: the Python environment is missing or not in sync."
+    no_node_modules: str = "{repo}: node_modules is missing."
+    hooks_ok: str = "Each own clone has its hooks."
+    hooks_missing: str = "{repo}: no {types} hook."
+    hooks_unreadable: str = "{repo}: .pre-commit-config.yaml or its hook folder cannot be read."
+    paths_ok: str = "Each absolute path in the settings exists."
+    path_missing: str = "{key}: {path} does not exist."
+    credentials_ok: str = "With a value: {keys}."
+    credentials_not_needed: str = "No configured service needs a credential."
+    no_credential: str = "{keys} has no value, and {setting} is set."
+    no_optional_credential: str = (
+        "{keys} has no value, and {setting} is set. The service can refuse a request."
+    )
+    credentials_locked: str = "The keyring is locked, so no credential was read."
+    sign_ins_ok: str = "GitHub and the configured cluster answer."
+    github_signed_out: str = "GitHub: no sign-in answers."
+    github_locked: str = "GitHub: the keyring is locked, so the sign-in was not checked."
+    cluster_signed_out: str = "Cluster {context}: no sign-in answers that can read pods."
+    plugins_ok: str = "Each plugin that the project settings turn on is ready."
+    plugin_settings_unreadable: str = ".claude/settings.json does not parse."
+    claude_no_answer: str = "Claude Code gives no list of its plugins."
+    plugin_missing: str = "{plugin} is not installed, or does not load."
+    plugin_option_unset: str = "{plugin}: the required option {options} has no value."
+    plugin_options_unknown: str = "{plugin}: Claude Code does not name its options."
+
+
+@dataclass(frozen=True)
 class DevcontainerMessages:
     already_exists: str = "devcontainer.json already exists: {path}"
     bootstrap_k8s_deploy_hint: str = (
@@ -2564,6 +2595,18 @@ class DevcontainerMessages:
     post_create_ready: str = "✓ DevContainer post-create setup ready."
     post_start_start: str = "Running DevContainer post-start lifecycle for {workspace}..."
     post_start_ready: str = "✓ DevContainer post-start lifecycle complete."
+    clone_hooks_installed: str = "Installed the git hooks of {repo} ({types})"
+    clone_hooks_failed: str = "Warning: Failed to install the git hooks of {repo}"
+    clone_hooks_skipped: str = (
+        "Skipped the git hooks of {repos}: neither github.default_org nor "
+        "pr.merge.agent_repositories names the origin"
+    )
+    doctor_title: str = "Workstation"
+    doctor_hint: str = "This workstation still needs something. Run: devops devcontainer doctor"
+    doctor_col_check: str = "Check"
+    doctor_col_state: str = "State"
+    doctor_col_evidence: str = "Evidence"
+    doctor_col_fix: str = "Fix"
     bootstrap_k8s_start: str = "Starting background Kubernetes bootstrap for {workspace}..."
     bootstrap_k8s_ready: str = "✓ Background Kubernetes bootstrap complete."
     updated_image: str = "Updated image → python:{version}"
@@ -6566,6 +6609,7 @@ class LanguageCatalog:
     tools: ToolMessages = field(default_factory=ToolMessages)
     argo: ArgoMessages = field(default_factory=ArgoMessages)
     devcontainer: DevcontainerMessages = field(default_factory=DevcontainerMessages)
+    workstation: WorkstationMessages = field(default_factory=WorkstationMessages)
     docker: DockerMessages = field(default_factory=DockerMessages)
     grafana: GrafanaMessages = field(default_factory=GrafanaMessages)
     mcp: MCPMessages = field(default_factory=MCPMessages)

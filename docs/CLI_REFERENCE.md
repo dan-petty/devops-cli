@@ -82,6 +82,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops devcontainer unlock-keyring [OPTIONS]` | Create or unlock the gnome-keyring login keyring that gh, git and devops store secrets in. |
 | | `devops devcontainer post-create [OPTIONS]` | Execute DevContainer post-create setup tasks (history, shell completions, config prep). |
 | | `devops devcontainer post-start [OPTIONS]` | Execute DevContainer post-start tasks (SSH keys, git defaults, kubeconfig, MCP sync). |
+| | `devops devcontainer doctor [OPTIONS]` | Report what this workstation still needs: the environments and git hooks of the own clones, the paths in the settings, credentials, sign-ins and Claude Code plugins. The command only reads. It exits 1 when a row fails. |
 | | `devops devcontainer run-lifecycle [OPTIONS]` | Run specified DevContainer lifecycle hook tasks natively in Python. |
 | | `devops devcontainer bootstrap-k8s [OPTIONS]` | Execute Minikube cluster startup in the background. |
 | | `devops devcontainer export-state [OPTIONS] <archive>` | Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential. |

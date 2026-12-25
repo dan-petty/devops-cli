@@ -34,12 +34,13 @@ flowchart TD
     K --> M[Git Push Defaults & SSH Commit Signing]
     K --> N[MCP Server Config Sync]
     K --> O[Minikube Auto-start & Health Check]
+    K --> P[Git Hooks of Own Clones & Workstation Checks]
 ```
 
 - **Lifecycle Phases**:
   1. `init`: Generates `.devcontainer/devcontainer.json`, `.vscode/mcp.json`, and agent instruction files.
   2. `post-create`: Pure Python setup of volume mount permissions (`/tmp` 1777, `.venv`/`.data`/caches user ownership), persistent bash history (zsh gets completion and the `dot` alias only), environment paths, config directories, and agent instructions.
-  3. `post-start`: Pure Python verification of volume mount permissions, Git defaults, SSH key commit signing, MCP server JSON synchronization, and conditional Minikube auto-start (governed by `k8s.context` setting and `DEVOPS_MINIKUBE_AUTOSTART`).
+  3. `post-start`: Pure Python verification of volume mount permissions, Git defaults, SSH key commit signing, the git hooks of the workspace folder and of its own clones, MCP server JSON synchronization, and conditional Minikube auto-start (governed by `k8s.context` setting and `DEVOPS_MINIKUBE_AUTOSTART`). It names `devops devcontainer doctor` when the workstation still needs something.
 
 ---
 
@@ -61,6 +62,9 @@ devops devcontainer post-start --workspace .
 
 # Dry-run simulate lifecycle execution without modifying files
 devops devcontainer post-start --dry-run
+
+# Report what this workstation still needs, with the command that fixes each gap
+devops devcontainer doctor --json
 ```
 
 ---
