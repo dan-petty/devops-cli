@@ -49,7 +49,11 @@ The repository SHALL hold the resolve gold set at `tests/fixtures/roadmap_eval/r
 
 #### Scenario: Every case names an item with a title and a body
 - **WHEN** a test reads the items of the gold set and the cases that name each item
-- **THEN** each of the 58 items that the cases name has a non-empty title and a non-empty body, and no case names an item that the gold set does not record
+- **THEN** each of the 58 items that the cases name has a non-empty title and a body string, and no case names an item that the gold set does not record
+
+#### Scenario: An item with an empty body
+- **WHEN** a test loads a gold set whose item for an answer case holds an empty body
+- **THEN** the gold set loads, and the answer case receives an item with that empty body
 
 ### Requirement: Plan-mode gold-set scorer and fitted cuts command
 `devops roadmap eval resolve` SHALL run the resolve answer step in plan mode via `pydantic-evals`, enforce the `52/58` match ratio with all `P_STEP` cases becoming criteria and zero `OWNER` cases answered, write `roadmap_eval/resolve/gold_score.json` in the data directory with its provenance, and fit threshold cuts for each gold-set class of `resolve.question_class` to the cuts path of the point.

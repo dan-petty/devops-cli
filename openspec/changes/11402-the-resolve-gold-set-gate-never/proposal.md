@@ -7,7 +7,7 @@ The gold-set gate of `devops roadmap resolve` never asks a model (#11402). `devo
 ## What Changes
 
 - Without `--replay`, `devops roadmap eval resolve` runs the live `AgentAnswerer` on the model of the task `refine`, one gold case at a time, at the `base_commit` of the case, with the item of the case (title and body). It stops at the spend limit `roadmap.resolve.run_cap_usd` and prints the spend. `--replay` stays, for the tests of the scorer, and calls no model.
-- The gold set gives each case the item that a real run holds: `tests/fixtures/roadmap_eval/resolve/gold_answers.json` records the title and body of each of the 58 items, so the answer step reads a real issue and not an empty body.
+- The gold set gives each case the item that a real run holds: `tests/fixtures/roadmap_eval/resolve/gold_answers.json` records the title and body of each of the 58 items, so the answer step reads a real issue instead of a placeholder. An issue with no body records an empty body, as a real run receives it.
 - The gold score records how it was made: the mode (`live` or `replay`), the model, the version, the time and the spend. The packaged `src/devops_cli/roadmap/gold_score.json` becomes a record of the replay run that it is.
 - The gold-set gate refuses a score that is not marked `live`, that holds no mode, model, version or time, or whose counts miss the bar. The present score therefore stops mode `on` until a live run at the bar exists.
 - The publish phase in mode `plan` prints each question with its class, result, answer and sources, as `render_resolve_plan` prints a run in one process. The `agent` phase records the entries of each item in its typed output, and `publish` fills the plan from them.
