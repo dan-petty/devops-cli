@@ -52,12 +52,12 @@ devops k8s teardown-stack --stack infra
 helm repo add example https://charts.example.com
 helm repo update
 
-# Install or upgrade a release with atomic rollback on failure
+# Install or upgrade a release, with a rollback on failure
 helm upgrade --install example-app example/example-app \
   --namespace example \
   --create-namespace \
   --values values.yaml \
-  --atomic \
+  --rollback-on-failure \
   --timeout 5m0s
 
 # List installed releases across all namespaces
@@ -80,9 +80,9 @@ helm uninstall example-app -n example
 
 ## 4. Best Practice Guidance
 
-1. **Always Use `--atomic` and `--timeout`**: Using `--atomic` ensures that if deployment fails (e.g. pods fail readiness probes), Helm rolls back automatically to the previous working release state.
+1. **Always Use `--rollback-on-failure` and `--timeout`**: If an upgrade fails (e.g. pods fail readiness probes), Helm rolls back automatically to the previous working release. Helm 4 deprecated `--atomic`, the name of this flag in Helm 3.
 2. **Deterministic Chart Versions**: Always lock chart versions (`--version <semver>`) in production scripts rather than pulling floating latest charts.
-3. **Template Validation**: Run `helm template <release> <chart> -f values.yaml | kubelinter lint -` to lint generated manifests prior to applying them to live clusters.
+3. **Template Validation**: Run `helm template <release> <chart> -f values.yaml | kube-linter lint -` to lint generated manifests prior to applying them to live clusters.
 4. **Separate Values from Code**: Maintain environment-specific values files (`values-local.yaml`, `values-prod.yaml`) outside core application logic.
 5. **No Helm Command on a Release That Argo CD Renders**: Do not run `helm upgrade`, `helm rollback` or `helm uninstall` against a release that an Application of the environment tree (`argocd/apps/` of dan-petty/homelab) renders. A rollback or an uninstall acts on objects that Argo CD owns, and an uninstall can delete a chart's PersistentVolumeClaim and its data. Change the chart version or the values in git, and Argo CD syncs the change (`devops argo cd applications sync <application>`). To undo a change, revert its commit.
 
