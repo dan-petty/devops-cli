@@ -897,11 +897,11 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
                         usage_limits=UsageLimits(request_limit=None),
                         timeout=max(0.0, (inputs.deadline - datetime.now(UTC)).total_seconds()),
                     )
-            except AttemptKilled as killed:
-                raise AttemptKilled(kill_of(time_budget, killed)) from None
             except (AgentRunError, DevOpsCLIError, WorkspaceError, OSError) as error:
                 end = _end_of(error) if ready else StageEnd.SETUP
                 _log_stop(end, error)
+    except AttemptKilled as killed:
+        raise AttemptKilled(kill_of(time_budget, killed)) from None
     finally:
         shutil.rmtree(home, ignore_errors=True)
     if end is StageEnd.ENDED and log.unverified is not None:

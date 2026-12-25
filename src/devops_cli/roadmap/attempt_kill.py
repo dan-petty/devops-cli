@@ -12,6 +12,11 @@ model client, a retry or a tool catches it. pydantic-ai runs an agent with
 `pydantic_graph._utils.run_until_complete`, which cancels its task, runs the cleanup and raises the
 exception again.
 
+Some code still changes or catches the exception: pydantic-core gives a `PydanticSerializationError`
+for each exception of a serializer (#11456). So the handler also keeps that SIGTERM came. The block
+of `sigterm_raises` then ends with `AttemptKilled`, whatever its code raised or caught. A caller
+that runs one part after another calls `raise_if_killed` before the next one.
+
 The pod of a Job mounts no service account token, so the step cannot read the condition
 `DisruptionTarget` of its pod. The time budget of the step gives the class (`kill_of`): the budget
 is below the deadline of the Job, so the Job controller sends SIGTERM only after the budget is
@@ -85,6 +90,13 @@ class AttemptKilled(BaseException):
         return _KILL_EXIT_STATUS[self.kill] if self.kill is not None else _SIGTERM_EXIT_STATUS
 
 
+class _Stop:
+    """Whether SIGTERM came in the `sigterm_raises` block that runs. It is a plain attribute and no
+    `threading.Event`, because the handler can interrupt a line that holds the lock of the event."""
+
+    came = False
+
+
 def _stop_seam_children(sig: int) -> None:
     """Stop each child that the process seam recorded, and each of its descendants, also one that
     a worker thread started. A process that never loaded the seam started no child, and an import
@@ -96,6 +108,7 @@ def _stop_seam_children(sig: int) -> None:
 
 def _raise_killed(_signum: int, _frame: FrameType | None) -> None:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    _Stop.came = True
     hold = SigintHold.start()
     try:
         _stop_seam_children(signal.SIGTERM)
@@ -104,19 +117,34 @@ def _raise_killed(_signum: int, _frame: FrameType | None) -> None:
     raise AttemptKilled
 
 
+def raise_if_killed() -> None:
+    """Raise `AttemptKilled` when SIGTERM came in the `sigterm_raises` block that runs, so no later
+    part of the block starts after code changed or caught the exception of the handler (#11456)."""
+    if _Stop.came:
+        raise AttemptKilled
+
+
 @contextmanager
 def sigterm_raises() -> Iterator[None]:
     """While the block runs, the first SIGTERM raises `AttemptKilled` in the main thread, and the
-    handler before the block comes back after it. In another thread the block runs with no
-    handler: only the main thread can set one, and the Service has its own stop."""
+    handler before the block comes back after it. The block then ends with `AttemptKilled`, also
+    when its code changed that exception into another one or caught it (#11456). In another thread
+    the block runs with no handler: only the main thread can set one, and the Service has its own
+    stop."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
     previous = signal.signal(signal.SIGTERM, _raise_killed)
     try:
         yield
+        raise_if_killed()
+    except Exception as error:
+        if _Stop.came:
+            raise AttemptKilled from error
+        raise
     finally:
         signal.signal(signal.SIGTERM, previous if previous is not None else signal.SIG_DFL)
+        _Stop.came = False
 
 
 def kill_of(budget: TimeBudget, error: AttemptKilled | ServiceStoppingError) -> AttemptKill:
@@ -127,4 +155,4 @@ def kill_of(budget: TimeBudget, error: AttemptKilled | ServiceStoppingError) -> 
     return AttemptKill.DEADLINE
 
 
-__all__ = ["AttemptKill", "AttemptKilled", "kill_of", "sigterm_raises"]
+__all__ = ["AttemptKill", "AttemptKilled", "kill_of", "raise_if_killed", "sigterm_raises"]
