@@ -63,7 +63,7 @@ The complexity cap leaves no room for an `if` in the two commands:
 
 The table of [proposal.md](proposal.md#feasibility) gives the exit codes behind these rules. Without the first two, the teardown of a stack that is gone can never exit 0.
 
-- `helm uninstall` of `teardown_stack` gets `--ignore-not-found`. The `helm uninstall` of a Helm recovery in the deploy does not change.
+- `helm uninstall` of `teardown_stack` gets no `--ignore-not-found`. With that flag, Helm ends with status 0 after each failed read of the release, also after a refused one (`pkg/action/uninstall.go:76-80` of v3.17.0). The teardown takes an error that ends with `release: not found` as done, and records each other one. The `helm uninstall` of a Helm recovery in the deploy does not change.
 - On a cluster without the chart, `deploy-stack --stack devops` skips the objects of a chart kind of the product base and exits 0 (`:1445-1466`). The teardown skips the same objects, with the present message `MESSAGES.k8s.post_helm_delete_skipped`. The new helper `_served_documents(documents, kubectl_ctx, warning)` takes the check out of `_apply_product_base_after_helm`, and both commands use it.
 - `_cluster_serves_kind` reads the rows of `kubectl api-resources` for each exit code, so the change deletes the lines `:1229-1230`. `kubectl` prints the row of a served kind also when another API group is down, and then exits 1. With those lines, the new skip would leave the CronWorkflows on the cluster and exit 0. A read with no row still answers `False`, and both commands then print their warning. Such a read exits 1 when it fails, but also when the kind is absent and another API group is down. So the exit code does not separate the two states.
 
@@ -86,7 +86,8 @@ The API server refuses each delete of the Namespaces `default`, `kube-system` an
 
 - **Collect the failures and print them at the end.** A step that stops the command loses them. In stack `chat`, a failed install of `mattermost-operator` leaves its CRD absent. Then `kubectl apply -k <tree>/mattermost` raises `CalledProcessError` before the end (`:1187-1190`, `check=True` by default).
 - **Raise an exception in each helper.** `_apply_manifest_files` applies the manifests of a stack in one loop (`:812-813`), so the first exception stops the others.
-- **Read `not found` or `may not be deleted` in the error text.** `--ignore-not-found` gives the first result from Helm itself. One error text of `kubectl delete -k` can also hold the refusal of another object, which must stay a failed step.
+- **Give `--ignore-not-found` to `helm uninstall`.** Helm then hides a refused read of the release: the release stays, and the command prints `torn down`.
+- **Read `may not be deleted` in the error text of the root kustomization.** One error text of `kubectl delete -k` can also hold the refusal of another object, which must stay a failed step.
 
 ## Risks / Trade-offs
 

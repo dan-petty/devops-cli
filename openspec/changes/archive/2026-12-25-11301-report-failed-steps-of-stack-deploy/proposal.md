@@ -54,6 +54,8 @@ Local stub servers gave these exit codes, with `helm` v4.3.3 and `kubectl` v1.37
 | --- | --- |
 | `helm uninstall loki` of an absent release | 1, `release: not found` |
 | `helm uninstall loki --ignore-not-found` of an absent release | 0 |
+| `helm uninstall loki` while the API server answers 403 for the Secrets | 1, `failed to query with labels: secrets is forbidden` |
+| `helm uninstall loki --ignore-not-found` in that state | 0, and the release stays |
 | `kubectl delete -f - --ignore-not-found` of an absent object | 0 |
 | `kubectl delete -f - --ignore-not-found` of a kind that the cluster does not serve | 1, `no matches for kind` |
 | `kubectl delete -k <tree> --ignore-not-found` of the Namespaces `default`, `kube-system` and `kube-public` | 1, `this namespace may not be deleted` for each one |
@@ -63,7 +65,7 @@ Local stub servers gave these exit codes, with `helm` v4.3.3 and `kubectl` v1.37
 | `helm repo add qdrant <url>` when the name has the same URL | 0 |
 | `helm repo add qdrant <url>` when the name has another URL | 1, `repository name (qdrant) already exists`; `helm repo update` then exits 0 |
 
-Helm 3.17.0, the oldest version that `deploy-stack` accepts, has the flag too (`cmd/helm/uninstall.go:77` of that tag).
+Helm 3.17.0, the oldest version that `deploy-stack` accepts, ignores the same errors with the flag (`pkg/action/uninstall.go:76-80` of that tag).
 
 ## Existing Tool Considered
 

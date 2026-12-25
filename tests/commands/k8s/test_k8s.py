@@ -2762,7 +2762,6 @@ def test_native_teardown_stack_llm_deletes_the_gateway_kustomization(
         (
             ["teardown-stack", "--stack", "all"],
             {
-                ("delete", "k8s"),
                 ("delete", str(Path("k8s", "object-store"))),
                 ("delete", str(Path("k8s", "llm", "gateway"))),
             },
@@ -3152,27 +3151,20 @@ def test_deploy_stack_dry_run_lists_the_kustomizations_its_stacks_apply(
     )
 
 
-@pytest.mark.parametrize(
-    ("stack", "removal"),
-    [
-        ("all", ("kubectl", "delete", "-k", "k8s", "--ignore-not-found")),
-        ("infra", ("kubectl", "delete", "namespace", "monitoring", "--ignore-not-found")),
-    ],
-)
 def test_teardown_stack_removes_the_monitoring_perimeter_with_its_namespace(
-    stack: str, removal: tuple[str, ...], cluster: FakeCluster, process_fake: ProcessFake
+    cluster: FakeCluster, process_fake: ProcessFake
 ) -> None:
-    """teardown-stack removes namespace `monitoring`, and its NetworkPolicies with it (#913).
-
-    `--stack all` deletes the root kustomization's objects, that namespace among them, and
-    `--stack infra` deletes that namespace.
-    """
+    """teardown-stack removes namespace `monitoring`, and its NetworkPolicies with it (#913)."""
     name_contexts(cluster, "minikube")
 
-    res = runner.invoke(app, ["teardown-stack", "--stack", stack, "--k8s-dir", "k8s", *_CONTEXT])
+    res = runner.invoke(app, ["teardown-stack", "--stack", "infra", "--k8s-dir", "k8s", *_CONTEXT])
 
     commands = [call.argv for call in process_fake.calls]
-    assert (res.exit_code, (*removal, *_CONTEXT) in commands) == (0, True)
+    assert (
+        res.exit_code,
+        ("kubectl", "delete", "namespace", "monitoring", "--ignore-not-found", *_CONTEXT)
+        in commands,
+    ) == (0, True)
 
 
 _ARGO_WORKFLOWS_POLICY = str(Path("k8s", "argo-workflows", "networkpolicy.yaml"))
@@ -3340,10 +3332,11 @@ def test_llm_stack_applies_gateway_servicemonitor_after_helm_and_deletes_before_
     from devops_cli.commands.k8s.stack_lifecycle import (
         _apply_post_helm_paths,
         _delete_post_helm_paths,
+        _StepFailures,
     )
 
     process_fake.calls.clear()
-    _apply_post_helm_paths([Path("k8s", "mattermost")], list(_CONTEXT))
+    _apply_post_helm_paths([Path("k8s", "mattermost")], list(_CONTEXT), failures=_StepFailures())
     _delete_post_helm_paths([Path("k8s", "mattermost")], list(_CONTEXT))
     assert [list(call.argv) for call in process_fake.calls] == [
         ["kubectl", "apply", "-k", str(Path("k8s", "mattermost")), *_CONTEXT],
@@ -3663,6 +3656,7 @@ def test_trivy_operator_helm_repo_release_and_unchanged_infra_tables(
         HELM_RELEASES_BY_STACK,
         HELM_REPOS_BY_STACK,
         MANIFESTS_BY_STACK,
+        _StepFailures,
         _teardown_namespaces,
         runtime,
     )
@@ -3672,8 +3666,13 @@ def test_trivy_operator_helm_repo_release_and_unchanged_infra_tables(
         None,
     )
     deleted: list[list[str]] = []
-    monkeypatch.setattr(runtime, "_run_cmd", lambda cmd, **_: deleted.append(list(cmd)))
-    _teardown_namespaces("infra", tmp_path, [])
+
+    def run_cmd(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        deleted.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(runtime, "_run_cmd", run_cmd)
+    _teardown_namespaces("infra", tmp_path, [], _StepFailures())
 
     assert trivy_release is not None
     assert (
