@@ -1,8 +1,9 @@
 """The clear rules of a stop (#2912): how an item leaves Blocked.
 
 A stop of the implement job sets the Status Blocked and records `implement.stopped`
-(`implement_phases.py`, `implement_submit.py`). Two rules take it out of Blocked, and the row
-`implement` runs them before it plans:
+(`implement_phases.py`, `implement_submit.py`), and so does a stop of the watch row at a pull request
+(`watch_row.py`). Three rules take it out of Blocked, and the row `implement` runs them before it
+plans:
 
 - **`retry`**: the owner, a member or a collaborator commented `implement: retry` after the last
   comment of the job. It clears at once, whatever the runner image.
@@ -15,11 +16,16 @@ A stop of the implement job sets the Status Blocked and records `implement.stopp
   `roadmap.implement.continuations_per_item` bounds it. Only a sign in the log gives the class
   `oom`, because the Service reads no pod status (#3727). A stop of a step that the runner wrote
   has its own classes and rules, and is no continuation.
+- **`merged`** (#11339): the watch row stopped the item at its plan pull request, and the plan is on
+  the default branch now. The stop is `pull request`, `stage.pr` names the plan pull request, and
+  `implement.pr` names no other one. A stop of a separate delivery pull request stays. A stop that
+  the runner wrote also stays (`implement.stop_step`), because the merge of a plan does not show that
+  the cause of that stop is gone.
 
 A `retry` also gives the same head of a pull request a new fix round (`restart_marks`, #11284): the
 end of the last round goes, and each ended fix-checks unit of the item starts its count of attempts
 again. The caps on the repair rounds and on the failed heads of the pull request stay. A `continue`
-starts no unit again, because the Service itself clears that stop.
+and a `merged` start no unit again, because the Service itself clears that stop.
 
 A clear removes `implement.stopped`, sets the Status that `derive_status` gives (Ready, or Planned
 when the plan is on the default branch) through the one Status writer (`write_status`), and
@@ -32,8 +38,9 @@ pass reads the issue again before it writes, and skips an item that changed sinc
 
 **Cost.** A Blocked stop that no rule clears costs one request in the first round of a process:
 the listing of its comments. A later round lists them again only when the `updated_at` of the
-issue moved, as a new comment moves it (`retry_asked_on`, #4854). The issue is read again only when
-a rule holds, right before the write.
+issue moved, as a new comment moves it (`retry_asked_on`, #4854). The rules `continue` and `merged`
+send no request: they read the record and the plans that the round holds. The issue is read again only
+when a rule holds, right before the write.
 """
 
 from __future__ import annotations
@@ -60,15 +67,18 @@ from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stage.stage import StageFailure, write_each
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, plan_merged, write_status
 from devops_cli.roadmap.steps.fix_checks import restart_marks
+from devops_cli.roadmap.steps.review_facts import record_number
 from devops_cli.roadmap.stores.store import (
     CommentJob,
     CommentKind,
     CommentTarget,
     GitHubState,
     ImplementRecordKey,
+    ImplementStep,
     Item,
     JobComment,
     RoadmapStore,
+    StageRecordKey,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,6 +89,7 @@ class ClearRule(StrEnum):
 
     RETRY = "retry"
     CONTINUE = "continue"
+    MERGED = "merged"
 
 
 @dataclass(frozen=True)
@@ -116,11 +127,13 @@ class ClearLimits(NamedTuple):
 @dataclass(frozen=True)
 class _Decision:
     """The rule that clears a stop. For the rule `continue` it holds the class of the failure and
-    the count of continuations after this one."""
+    the count of continuations after this one, and for the rule `merged` the number of the plan pull
+    request."""
 
     rule: ClearRule
     failure_class: FailureClass | None = None
     continuations: int = 0
+    plan_pull: int | None = None
 
 
 def _retry_class(item: Item) -> FailureClass | None:
@@ -156,12 +169,34 @@ def _continue_decision(item: Item, limits: ClearLimits) -> _Decision | None:
     return _Decision(ClearRule.CONTINUE, failure_class=klass, continuations=used + 1)
 
 
-def _rule(item: Item, retry: bool, limits: ClearLimits) -> _Decision | None:
+def _merged_decision(item: Item, planned: PlannedChanges) -> _Decision | None:
+    """The rule `merged` for `item`, or None. It holds for a stop of the watch row at the plan pull
+    request of the item, once the plan is on the default branch. The record tells the plan from a
+    delivery: `implement.pr` names a pull request that is not the plan, and only the runner writes
+    `implement.stop_step`."""
+    record = item.job_record
+    pull = record_number(item, StageRecordKey.PR)
+    at_plan = (
+        record.get(ImplementRecordKey.STOPPED)
+        == MESSAGES.roadmap.implement_step_names[ImplementStep.PULL_REQUEST]
+        and not record.get(ImplementRecordKey.STOP_STEP)
+        and pull is not None
+        and record.get(ImplementRecordKey.PR) in (None, str(pull))
+    )
+    if not at_plan or not plan_merged(item, planned):
+        return None
+    return _Decision(ClearRule.MERGED, plan_pull=pull)
+
+
+def _rule(
+    item: Item, retry: bool, limits: ClearLimits, planned: PlannedChanges
+) -> _Decision | None:
     """The rule that clears the stop of `item`, or None, where `retry` says that a person asked
-    for a retry. A retry wins and clears a stop of any class."""
+    for a retry. A retry wins and clears a stop of any class. No stop meets the rules `continue` and
+    `merged` at once, because each names its own step."""
     if retry:
         return _Decision(ClearRule.RETRY)
-    return _continue_decision(item, limits)
+    return _continue_decision(item, limits) or _merged_decision(item, planned)
 
 
 def _comment(decision: _Decision, item: Item, status: str, limits: ClearLimits) -> str:
@@ -172,6 +207,14 @@ def _comment(decision: _Decision, item: Item, status: str, limits: ClearLimits) 
             marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
             rule=decision.rule.value,
             stopped=stopped,
+            status=status,
+        )
+    if decision.rule is ClearRule.MERGED:
+        return texts.stop_clear_merged.format(
+            marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
+            rule=decision.rule.value,
+            stopped=stopped,
+            pull=decision.plan_pull,
             status=status,
         )
     return texts.stop_clear_continue.format(
@@ -192,7 +235,7 @@ def _marks(decision: _Decision, item: Item) -> dict[Any, str | None]:
     """What a clear writes in the record of `item` with the Status: it removes the stop, its step
     key, its error, its class, the action left and the failed check. It keeps the log of the check
     and the conflicted files: the next Job hands them to its first step and clears them (#4071). A
-    retry also starts the ended fix units again (#11284)."""
+    retry, and no other rule, also starts the ended fix units again (#11284)."""
     marks: dict[Any, str | None] = {
         ImplementRecordKey.STOPPED: None,
         ImplementRecordKey.STOP_STEP: None,
@@ -203,7 +246,7 @@ def _marks(decision: _Decision, item: Item) -> dict[Any, str | None]:
     }
     if decision.rule is ClearRule.CONTINUE:
         marks[ImplementRecordKey.CONTINUATIONS] = str(decision.continuations)
-    else:
+    elif decision.rule is ClearRule.RETRY:
         marks |= restart_marks(item.job_record)
     return marks
 
@@ -215,20 +258,21 @@ def _clear_one(
     cleared: list[int],
     limits: ClearLimits,
 ) -> None:
-    """Clear the stop of `item` by the first rule that holds. The rule comes from the cached item
-    and the comments, which are listed only when the issue changed (`retry_asked_on`). Only when a
+    """Clear the stop of `item` by the first rule that holds. The rule comes from the cached item,
+    the plans on the default branch (`planned`) and the comments, which are listed only when the issue
+    changed (`retry_asked_on`). Only when a
     rule holds, the issue is read again: an item that a person, another lane or an earlier write
     changed since `item` was read is left for the next round. The write comes before the comment,
     because the comment starts with the marker of the job and so ends a retry that the stop waited
     for."""
     retry = retry_asked_on(store, item)
-    if _rule(item, retry, limits) is None:
+    if _rule(item, retry, limits, planned) is None:
         return
     # Fresh read: clear the stop of the item as another lane holds it now.
     current = store.item(item.number, fresh=True)
     if current is None or not is_service_stop(current):
         return
-    if (decided := _rule(current, retry, limits)) is None:
+    if (decided := _rule(current, retry, limits, planned)) is None:
         return
     facts = StatusFacts(plan_merged=plan_merged(current, planned))
     status = write_status(store, current, facts, marks=_marks(decided, current)).status

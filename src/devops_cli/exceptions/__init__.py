@@ -23,8 +23,6 @@ lazy from devops_cli.exceptions.cloudflare import (
 lazy from devops_cli.exceptions.config import ConfigurationError
 lazy from devops_cli.exceptions.devcontainer import AgentStateError
 lazy from devops_cli.exceptions.docker import (
-    CosignError,
-    CosignVerificationError,
     DockerDaemonUnavailableError,
     DockerEngineError,
     DockerError,
@@ -186,8 +184,6 @@ __all__ = [
     "ClusterSecretPushError",
     "ClusterSecretWriteError",
     "ConfigurationError",
-    "CosignError",
-    "CosignVerificationError",
     "DependencyError",
     "DevOpsCLIError",
     "DockerDaemonUnavailableError",

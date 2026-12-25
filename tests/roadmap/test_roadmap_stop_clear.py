@@ -1,6 +1,7 @@
-"""The clear rules of a stop (#2912, #3721, #8180): the Service takes an item out of Blocked when
-a person asks for a retry, or when the Job of the item ended without a result and the class of the
-stop has the action `retry`, within the continuation limit of the item.
+"""The clear rules of a stop (#2912, #3721, #8180, #11339): the Service takes an item out of Blocked
+when a person asks for a retry, when the Job of the item ended without a result and the class of the
+stop has the action `retry`, within the continuation limit of the item, or when the plan pull request
+at which the watch row stopped the item merged.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from devops_cli.roadmap.stores.store import (
     IssueComment,
     Item,
     ItemField,
+    StageRecordKey,
     encode_job_record,
     with_record,
 )
@@ -111,18 +113,19 @@ def _clear(
     return clear_stops(store, planned=planned, limits=limits)
 
 
-def test_the_clear_rules_hold_retry_and_continue_only_and_source_names_two_rules() -> None:
+def test_the_clear_rules_hold_retry_continue_and_merged_and_source_names_them() -> None:
     from devops_cli.roadmap import stop_clear
 
     source = (REPO_ROOT / "src/devops_cli/roadmap/stop_clear.py").read_text(encoding="utf-8")
     params = inspect.signature(clear_stops).parameters
     implement_fields = set(settings.RoadmapImplementConfig.model_fields)
 
-    assert [rule.value for rule in ClearRule] == ["retry", "continue"]
+    assert [rule.value for rule in ClearRule] == ["retry", "continue", "merged"]
     assert list(params) == ["store", "planned", "limits"]
     assert ClearLimits._fields == ("continuations",)
     assert "retry" in source
     assert "continue" in source
+    assert "merged" in source
     assert "digest" not in source.lower()
     assert not hasattr(stop_clear, "_digest_decision")
     assert not hasattr(stop_clear, "_new_digest")
@@ -471,6 +474,208 @@ def test_implement_retry_still_clears_a_stop_of_any_class(
         _item(store, number).status,
         "rule `retry`" in _bodies(store, number)[-1],
     ) == ((number,), "Ready", True)
+
+
+# ── A stop at the plan pull request ends when the plan merges (#11339) ──────────────────────
+
+PLAN_PULL = "41"
+
+
+def _plan_stop(
+    store: InMemoryRoadmapStore, *, stopped: str = "pull request", **marks: str
+) -> tuple[int, PlannedChanges]:
+    """An item that the watch row stopped at its plan pull request, and the plans of a default
+    branch that holds its change folder."""
+    number = _blocked(
+        store,
+        stopped=stopped,
+        implement_failure="no_change_in_fix",
+        record={"stage.pr": PLAN_PULL},
+        **marks,
+    )
+    return number, PlannedChanges("main", {number: f"{number}-one"}, {})
+
+
+def test_a_stop_at_the_plan_pull_request_is_cleared_when_the_plan_merged(
+    store: InMemoryRoadmapStore,
+) -> None:
+    number, plans = _plan_stop(store)
+    before = len(_bodies(store, number))
+
+    cleared = _clear(store, plans)
+
+    comments = _bodies(store, number)
+    record = _record(store, number)
+    assert (
+        cleared.cleared,
+        cleared.failed,
+        _item(store, number).status,
+        record.get("implement.stopped"),
+        record.get("implement.failure"),
+        len(comments) - before,
+        comments[-1].startswith(MARKER),
+        "rule `merged`" in comments[-1],
+        f"#{PLAN_PULL}" in comments[-1],
+        "Planned again" in comments[-1],
+    ) == ((number,), (), "Planned", None, None, 1, True, True, True, True)
+
+
+def test_a_plan_whose_change_is_archived_on_the_default_branch_counts_as_merged(
+    store: InMemoryRoadmapStore,
+) -> None:
+    number, _ = _plan_stop(store)
+
+    cleared = _clear(store, PlannedChanges("main", {}, {number: f"2026-12-25-{number}-one"}))
+
+    assert (cleared.cleared, _item(store, number).status) == ((number,), "Planned")
+
+
+def test_a_plan_pull_request_that_also_delivers_the_item_is_the_plan_pull_request(
+    store: InMemoryRoadmapStore,
+) -> None:
+    number, plans = _plan_stop(store, implement_pr=PLAN_PULL)
+
+    cleared = _clear(store, plans)
+
+    assert (cleared.cleared, _item(store, number).status) == ((number,), "Planned")
+
+
+def test_a_clear_at_the_merge_of_the_plan_starts_no_fix_unit_again(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """Only a retry of a person starts a fix unit again: the units of a merged plan belong to a
+    closed pull request."""
+    number, plans = _plan_stop(store)
+    spent = {
+        FixChecksRecordKey.KEY: "a:lint",
+        FixChecksRecordKey.RESULT: "failed",
+        FixChecksRecordKey.UNITS: json.dumps({"41:a:lint": {"attempt": 3, "outcome": "failed"}}),
+    }
+    store.set_marks(_item(store, number), spent)
+
+    _clear(store, plans)
+
+    record = _record(store, number)
+    assert (record["fix_checks.key"], record["fix_checks.result"], record["implement.stopped"]) == (
+        "a:lint",
+        "failed",
+        None,
+    )
+    assert unit_records(record["fix_checks.units"]) == {
+        "41:a:lint": UnitRecord(attempt=3, outcome="failed")
+    }
+
+
+@pytest.mark.parametrize(
+    ("stopped", "marks"),
+    [
+        pytest.param("pull request", {"implement_pr": "52"}, id="a separate delivery pull request"),
+        pytest.param(
+            "pull request",
+            {"implement_stop_step": "pull_request"},
+            id="a runner Job that stopped before its delivery draft",
+        ),
+        pytest.param("group 1", {}, id="another step"),
+    ],
+)
+def test_a_merged_plan_clears_no_other_stop_and_the_pass_reads_no_item(
+    store: InMemoryRoadmapStore, stopped: str, marks: dict[str, str]
+) -> None:
+    number, plans = _plan_stop(store, stopped=stopped, **marks)
+    record = _record(store, number)
+    store.reads.clear()
+    store.writes.clear()
+
+    cleared = _clear(store, plans)
+
+    sent = (list(store.reads), list(store.writes))
+    assert (cleared.cleared, sent, _item(store, number).status, _record(store, number)) == (
+        (),
+        ([], []),
+        "Blocked",
+        record,
+    )
+
+
+@pytest.mark.parametrize("plan_pull", [None, "", "none", "-41", "4.1"])
+def test_a_stop_with_no_plan_pull_request_on_record_is_not_cleared_by_a_merged_plan(
+    store: InMemoryRoadmapStore, plan_pull: str | None
+) -> None:
+    number, plans = _plan_stop(store)
+    store.set_marks(_item(store, number), {StageRecordKey.PR: plan_pull})
+
+    cleared = _clear(store, plans)
+
+    assert (cleared.cleared, _item(store, number).status) == ((), "Blocked")
+
+
+def test_a_stop_at_the_plan_pull_request_stays_while_the_plan_is_not_merged(
+    store: InMemoryRoadmapStore,
+) -> None:
+    number, _ = _plan_stop(store)
+    store.reads.clear()
+
+    cleared = _clear(store, NO_PLANS)
+
+    reads = list(store.reads)
+    assert (
+        cleared.cleared,
+        reads,
+        _item(store, number).status,
+        _record(store, number)["implement.stopped"],
+    ) == ((), [], "Blocked", "pull request")
+
+
+@pytest.mark.parametrize("held_by", ["owner/agent", "owner/human", "job"])
+def test_a_merged_plan_clears_no_stop_of_a_claimed_or_held_item(
+    store: InMemoryRoadmapStore, held_by: str
+) -> None:
+    number, plans = _plan_stop(store)
+    if held_by == "job":
+        store.set_marks(_item(store, number), {ImplementRecordKey.JOB_STATE: None})
+    else:
+        store.as_actor("alice").add_label(number, held_by)
+
+    cleared = _clear(store, plans)
+
+    assert (
+        cleared.cleared,
+        _item(store, number).status,
+        _record(store, number)["implement.stopped"],
+    ) == ((), "Blocked", "pull request")
+
+
+def test_a_merged_plan_clears_no_blocked_label_that_a_person_set(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The record holds `Ready`: a person set `status/blocked` over the Status of a job."""
+    number, plans = _plan_stop(store)
+    store.set_field(_item(store, number), ItemField.STATUS, "Ready")
+    store.remove_label(number, "status/ready")
+    store.add_label(number, "status/blocked")
+    store.writes.clear()
+
+    cleared = _clear(store, plans)
+
+    assert (cleared.cleared, store.writes, _item(store, number).status) == ((), [], "Blocked")
+
+
+def test_an_item_that_an_agent_claims_after_the_cached_read_keeps_its_stop(
+    store: InMemoryRoadmapStore,
+) -> None:
+    number, plans = _plan_stop(store)
+    real_items = store.items
+
+    def stale(*args: object, **kwargs: object) -> list[Item]:
+        listed = real_items(*args, **kwargs)  # type: ignore[arg-type]
+        store.as_actor("alice").add_label(number, "owner/agent")
+        return listed
+
+    store.items = stale  # type: ignore[method-assign]
+
+    cleared = _clear(store, plans)
+
+    assert (cleared.cleared, _item(store, number).status) == ((), "Blocked")
 
 
 # ── A Job that ended without a result is continued (#3721) ──────────────────────────────────
