@@ -4048,6 +4048,9 @@ class RoadmapMessages:
         "The check `{check}` of the draft pull request #{pull} failed or was cancelled, and no "
         "fix-checks Job repairs it."
     )
+    watch_stop_cancel_try: str = (
+        " The row started one new try of the checks on a new head before this stop."
+    )
     watch_stop_conflict: str = (
         "The draft pull request #{pull} has a merge conflict with the base branch `{base}`."
     )
@@ -4160,8 +4163,8 @@ class RoadmapMessages:
         "`on` of `roadmap.fix_checks.mode`, the watch row marks it ready when its checks pass, "
         "and a fix-checks Job repairs a failed check whose name gives the class test, lint or "
         "types. In each other case the watch row stops the item: another failed check, a "
-        "cancelled check, a conflict, a fix-checks Job that ended with no repair, or another "
-        "mode.\n\n"
+        "check that is cancelled again after its one new try, a conflict, a fix-checks Job that "
+        "ended with no repair, or another mode.\n\n"
         "Spend: {requests} model requests, {input_tokens} input tokens, {cache_read_tokens} of "
         "them read from the cache, {output_tokens} output tokens."
     )
@@ -4203,6 +4206,23 @@ class RoadmapMessages:
         "branch from origin."
     )
     implement_stop_body_refused: str = "The body of the pull request is refused: {problems}"
+    implement_body_section_empty: str = (
+        "The proposal section `{section}` is absent or empty. The body of the pull request uses "
+        "the title of the issue."
+    )
+    implement_body_section_closing_keyword: str = (
+        "The proposal section `{section}` holds the closing keyword `{keyword}`. The body of the "
+        "pull request uses the title of the issue."
+    )
+    implement_body_section_refused: str = (
+        "The body form refuses the proposal sections: {problems}. The body of the pull request "
+        "uses the title of the issue."
+    )
+    implement_body_sections_too_long: str = (
+        "No whole list point or sentence at the start of the proposal sections `What Changes` and "
+        "`Why` fits the limit of {limit} characters. The body of the pull request uses the title "
+        "of the issue."
+    )
     implement_stop_labels_refused: str = (
         "The file `{path}` of the new tree is not a valid label list: {error}"
     )

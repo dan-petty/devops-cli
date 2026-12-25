@@ -509,7 +509,9 @@ class ImplementRecordKey(StrEnum):
     `devops roadmap explain` and `devops roadmap inbox`; a retry and each clear rule of the
     Service remove it with the stop. `implement.stop_step` holds the key of the step of the stop
     (`ImplementStep`) and `implement.stop_error` the class name of its error, which the Service
-    writes on the result line of the Job (#9275); they go with the stop."""
+    writes on the result line of the Job (#9275); they go with the stop.
+    `implement.cancel_try` holds the value `<pull>:<head sha>` of the cancelled check that got the
+    one cancel try of the item (#11599)."""
 
     SHA = "implement.sha"
     BRANCH = "implement.branch"
@@ -520,6 +522,7 @@ class ImplementRecordKey(StrEnum):
     FAILURE = "implement.failure"
     LEFT_ACTION = "implement.left_action"
     CHECK = "implement.check"
+    CANCEL_TRY = "implement.cancel_try"
     PLAN_SUMMARY = "implement.plan_summary"
     CHECKED_SHA = "implement.checked_sha"
     PUBLISHED_SHA = "implement.published_sha"

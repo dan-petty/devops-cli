@@ -314,6 +314,27 @@ def unrepaired_check(state: WatchState) -> str | None:
     return _first_failure(ended).name if ended else None
 
 
+def cancel_retry_check(state: WatchState) -> str | None:
+    """The cancelled check of a delivery draft that gets its one cancel try (#11599): the check
+    that `unrepaired_check` names when the verdict is `FAILED`, no check is in the `FAIL` bucket
+    and that check is in the `CANCEL` bucket. Otherwise None: a failed check keeps its path, a
+    conflict keeps the conflict path, and a check that GitHub could not read waits."""
+    if not (state.delivery and state.draft and not state.is_cross_repository):
+        return None
+    found = verdict(state)
+    if found is None or found.verdict is not PRVerdict.FAILED:
+        return None
+    items = _check_items(state)
+    if any(check.bucket is CheckBucket.FAIL for check in items):
+        return None
+    check = unrepaired_check(state)
+    if check is None:
+        return None
+    if not any(item.name == check and item.bucket is CheckBucket.CANCEL for item in items):
+        return None
+    return check
+
+
 def _checks_verdict(state: WatchState) -> WatchVerdict:
     """Judge check runs and review threads on a settled commit."""
     # A poll that reads no check is PENDING (#4927).
