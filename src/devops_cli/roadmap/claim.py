@@ -168,7 +168,8 @@ def plan_claim(store: RoadmapStore, number: int, claimant: Claimant | None, repo
 def released_facts(store: RoadmapStore, item: Item) -> StatusFacts | None:
     """The Status facts of `item` when an agent claim is released, or None when no Status is
     written. The open pull request fact comes from `status_sync.work_is_open`, the one work rule of
-    the Status sweep, so a recorded plan draft is no work on the item here too."""
+    the Status sweep, for the Status that the claim replaced: an item that was Ready or Planned
+    waits for its implement Job again, so its recorded plan draft is no work on it (#11547)."""
     if item.state is GitHubState.CLOSED:
         return None
     if item.status != CONST_ROADMAP_STATUS_IN_PROGRESS:
@@ -178,7 +179,7 @@ def released_facts(store: RoadmapStore, item: Item) -> StatusFacts | None:
     replaced = item.job_record.get(roadmap_store.ClaimRecordKey.REPLACED_STATUS)
     plan_merged = replaced == CONST_ROADMAP_STATUS_PLANNED
     job_active = job_holds(item)
-    pull_open = work_is_open(item, store.open_pulls())
+    pull_open = work_is_open(item, store.open_pulls(), status=replaced)
     needs_refine = replaced == CONST_ROADMAP_STATUS_NEW and not job_active and not pull_open
     return StatusFacts(
         plan_merged=plan_merged,
@@ -199,7 +200,11 @@ def apply_claim(store: RoadmapStore, plan: ClaimPlan, *, now: datetime | None = 
     was_agent = item.owner == CONST_ROADMAP_OWNER_AGENT
     marks: dict[roadmap_store.ClaimRecordKey, str | None] | None = None
     if plan.target == CONST_ROADMAP_OWNER_AGENT:
-        marks = {roadmap_store.ClaimRecordKey.AT: (now or datetime.now(UTC)).isoformat()}
+        # `set_claimed_status` records the Status that this claim replaces, if it replaces one.
+        marks = {
+            roadmap_store.ClaimRecordKey.AT: (now or datetime.now(UTC)).isoformat(),
+            roadmap_store.ClaimRecordKey.REPLACED_STATUS: None,
+        }
     elif (
         was_agent
         and plan.target is None

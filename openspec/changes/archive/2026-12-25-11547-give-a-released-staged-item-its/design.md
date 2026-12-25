@@ -44,8 +44,8 @@ Facts of the code that shape the design:
 - The sweep returns an unowned In Progress Item with no running Job and only its recorded plan
   draft open to Ready or Planned.
 - An Item in In Review whose only open pull request is its recorded plan draft keeps In Review,
-  and an Item whose recorded plan draft is also its recorded delivery pull request keeps In
-  Progress or In Review.
+  an Item in In Progress whose implement run uses the plan branch keeps In Progress, and a Ready or
+  Planned Item keeps its Status after an implement run that ended on the plan branch.
 
 **Non-Goals:**
 
@@ -60,8 +60,8 @@ Facts of the code that shape the design:
 
 ### One work rule, `status_sync.work_is_open`
 
-Rename `_work_is_open` to `work_is_open`, keep its signature `(item, pulls) -> bool`, and add the
-name to `__all__` of `src/devops_cli/roadmap/status_sync.py`. The rule reports that an open pull
+Rename `_work_is_open` to `work_is_open`, add the keyword `status` (the Status to judge by, when it
+is not the present one), and add the name to `__all__` of `src/devops_cli/roadmap/status_sync.py`. The rule reports that an open pull
 request of `pulls` works on the Item when its branch names the Item
 (`issue_of_branch(pull.head_ref) == item.number`) and the pull is not the recorded plan draft
 (`recorded_plan(item)`, `RecordedPlan.is_pull`).
@@ -70,15 +70,21 @@ Drop the Status gate at `status_sync.py:278`, and add one condition in its place
 plan draft counts as work on the Item when either of these holds:
 
 1. the Item holds In Review, so the pull request is one that the Item waits for a review of;
-2. the record names the plan pull as `implement.pr` (`ImplementRecordKey.PR`), so the plan pull
-   request is the delivery pull request of the Item.
+2. the Item holds In Progress and `implement.branch` (`ImplementRecordKey.BRANCH`) is the branch of
+   the plan, so the last implement run delivers on the plan pull request. `prepare` records that
+   branch, also in a run that a person starts with `devops roadmap implement --item`, which has no
+   owner and records no `implement.pr` before its report.
+
+The Status is a part of the second condition because the record keeps `implement.branch` and
+`implement.pr` after a stop. After `implement: retry` the Item is Ready and waits for its next Job:
+without the Status, the sweep moves it to In Progress, and no row takes it.
 
 For every other Status the recorded plan draft is no work on the Item.
 
 The two conditions keep the two real cases that the gate kept by accident: the In Review test of
 #11405 (`tests/roadmap/test_roadmap_status_sync.py:746-776`), and a staged Item that delivers on
 its plan pull request (`src/devops_cli/roadmap/watch_row.py:736-744`). The clause uses only
-`item.status`, `item.job_record` and `recorded_plan(item)`, so it sends no request. `claim.py`
+the Status, `item.job_record` and `recorded_plan(item)`, so it sends no request. `claim.py`
 already imports from `status_sync` (`claim.py:42`), so the move makes no import cycle.
 
 `_sync_one` keeps its call to the rule and its fresh read for a Ready or Planned Item whose open
@@ -88,15 +94,19 @@ job records after the listing of an In Progress Item is no work either way, so t
 decides it with the same result.
 
 Update the module text of `status_sync.py` at `:28-30`: the recorded plan pull request of an Item
-that waits for its implement Job is no work on the Item in any Status, an Item in In Review or
-with the plan pull request recorded as `implement.pr` keeps it, and the sweep returns a stuck In
+that waits for its implement Job is no work on the Item, it is work on an Item in In Review and on
+an Item in In Progress whose implement run uses the plan branch, and the sweep returns a stuck In
 Progress Item to Ready or Planned.
 
 ### `released_facts` calls the shared rule
 
 Replace the `pull_open` expression of `released_facts` (`claim.py:180`) with
-`work_is_open(item, store.open_pulls())`, and import `work_is_open` from `status_sync` in the
-existing import (`claim.py:42`). The other facts of `released_facts` stay as they are.
+`work_is_open(item, store.open_pulls(), status=replaced)`, and import `work_is_open` from
+`status_sync` in the existing import (`claim.py:42`). A claimed Item holds In Progress, so its
+present Status does not say whether it waited for a Job before the claim; `claim.replaced_status`
+says it. When the claim replaced no Status, the Item was In Progress before, and the rule judges by
+that. `apply_claim` clears the key for a new agent claim, because a release keeps it and a claim of
+an Item in In Progress records none: an old value would be read as the Status of the new claim. The other facts of `released_facts` stay as they are.
 
 The Item that `apply_claim` passes to `released_facts` is the Item read after the owner write
 (`claim.py:210-211`), so its record holds `stage.pr` and `stage.branch` of the stage job. A staged
@@ -131,12 +141,13 @@ with `PlannedChanges`.
   `set_claimed_status`, released, gives no owner and `status/ready`, and `require_startable`
   passes. A second case: the same Item with `claim.replaced_status` Planned gives `status/planned`.
   A third: the same staged Item with a second open pull request whose branch names the Item gives
-  `status/in-progress`. A fourth: the staged Item whose record names the open pull request as
-  `implement.pr` gives `status/in-progress`.
+  `status/in-progress`. A fourth: the staged Ready Item whose Job stopped on the plan
+  branch gives `status/ready`. One test each: an Item that was In Progress on its plan branch before
+  the claim keeps In Progress, and a stale `claim.replaced_status` has no effect.
 - In `tests/roadmap/test_roadmap_status_sync.py`, add a test for an unowned In Progress Item whose
   record names its open plan draft: the sweep writes Ready, and with its change folder in
-  `planned` it writes Planned. Add a case whose record names that pull request as `implement.pr`:
-  the sweep leaves In Progress. Keep `test_a_sweep_leaves_a_staged_item_whose_plan_draft_is_open`
+  `planned` it writes Planned. Add a case whose `implement.branch` is the plan branch: the
+  sweep leaves In Progress. Add a Ready and a Planned Item with that record: the sweep leaves both. Keep `test_a_sweep_leaves_a_staged_item_whose_plan_draft_is_open`
   (`:746-776`) unchanged; it asserts that the In Review Item keeps In Review.
 
 ## Rejected alternatives
@@ -163,9 +174,9 @@ with `PlannedChanges`.
 ## Risks / Trade-offs
 
 - **An In Progress Item whose open delivery pull request is its recorded plan draft, and whose
-  record names no `implement.pr`, goes back to Ready.** This covers a delivery pull request that a
+  record names no `implement.branch`, goes back to Ready.** This covers a delivery pull request that a
   person opened by hand on the plan branch with `devops pr create`, which sets In Progress
-  (`src/devops_cli/roadmap/pull_status.py:65-84`) and records no `implement.pr`. The row
+  (`src/devops_cli/roadmap/pull_status.py:65-84`) and records no `implement.branch`. The row
   `implement` then takes the Item, and the implement job updates the open pull request of the
   branch instead of opening a second one (`src/devops_cli/roadmap/implement/implement_phases.py:812-845`
   passes `lookup_existing=found is not None`), and `_check_refusals`

@@ -6,10 +6,11 @@
 
 ## What Changes
 
-- One rule, `status_sync.work_is_open` (the present `_work_is_open` made public), decides whether an open pull request works on an Item. The recorded plan draft is no work on the Item while the Item waits for its implement Job: in Ready, Planned and In Progress. It works on the Item when the Item holds In Review, or when the record names that pull request as `implement.pr`, because the stage plan pull request can also be the delivery pull request of the Item.
-- `released_facts` (`src/devops_cli/roadmap/claim.py:168-187`) calls that rule for its `pull_open` fact, in place of its own count of open pull requests. A release of a staged Item writes Ready, or Planned when `claim.replaced_status` is Planned. An open pull request that is not the recorded plan draft, or that the record names as `implement.pr`, still writes In Progress.
+- One rule, `status_sync.work_is_open` (the present `_work_is_open` made public), decides whether an open pull request works on an Item. The recorded plan draft is no work on the Item while the Item waits for its implement Job: in Ready, Planned and In Progress. It works on the Item when the Item holds In Review, or when the Item holds In Progress and `implement.branch` of its record is the branch of the plan, because the stage plan pull request can also be the delivery pull request of the Item.
+- `released_facts` (`src/devops_cli/roadmap/claim.py:168-187`) calls that rule for its `pull_open` fact, in place of its own count of open pull requests, and judges by the Status that the claim replaced. A release of a staged Item writes Ready, or Planned when `claim.replaced_status` is Planned. An open pull request that is not the recorded plan draft still writes In Progress, and so does the plan draft of an Item that was In Progress before the claim and whose implement run uses the plan branch.
+- A new agent claim clears `claim.replaced_status` of an earlier claim (`apply_claim`), so the release does not judge by an old value.
 - The Status sweep uses the same rule for every Item that it owns, so an unowned In Progress Item with no running Job and only its recorded plan draft open goes back to Ready, or to Planned when its plan is on the default branch.
-- Tests cover the release of a staged Item with its plan draft open, in Ready and in Planned, next to another open pull request, and the sweep of a stuck In Progress Item.
+- Tests cover the release of a staged Item with its plan draft open, in Ready and in Planned, next to another open pull request, after a Job that stopped on the plan branch, and with a stale `claim.replaced_status`. They cover the sweep of a stuck In Progress Item and of a waiting Item whose implement run ended on the plan branch.
 - `docs/ROADMAP_WORKFLOW.md` states the plan-draft part of the release facts.
 
 The release writes the `status/*` label of an Item, and the sweep changes the label of an Item in In Progress, so the change carries a spec delta on `roadmap-item-claim` and on `roadmap-item-labels`.
@@ -28,12 +29,12 @@ Calls that ask whether an open pull request names an Item, counted with `git gre
 
 ### Modified Capabilities
 
-- `roadmap-item-labels`: the modified requirement "The plan draft of a staged item is no work on the item" keeps the recorded plan draft as work on an Item in In Review and on an Item whose record names it as `implement.pr`, and the added requirement "One work rule serves the Status sweep and the claim release" names `status_sync.work_is_open` as the rule that both call. The modified requirement makes the sweep return a stuck In Progress Item to Ready or Planned.
-- `roadmap-item-claim`: the requirement "A release of an agent claim restores the Status" counts an open pull request by the shared rule, so a staged Item with an open plan draft gets Ready or Planned back.
+- `roadmap-item-labels`: the modified requirement "The plan draft of a staged item is no work on the item" keeps the recorded plan draft as work on an Item in In Review and on an Item in In Progress whose implement run uses the plan branch. The modified requirement "The Service sets the Status from the job record" names an open pull request that works on the Item. The added requirement "One work rule serves the Status sweep and the claim release" names `status_sync.work_is_open` as the rule that both call. The modified requirement makes the sweep return a stuck In Progress Item to Ready or Planned.
+- `roadmap-item-claim`: the requirement "A release of an agent claim restores the Status" counts an open pull request by the shared rule, so a staged Item with an open plan draft gets Ready or Planned back. The requirement "A claim records the Status it replaces" clears the value of an earlier claim.
 
 ## Impact
 
-- Source: `src/devops_cli/roadmap/status_sync.py` (the rule, its name and its export, the module text) and `src/devops_cli/roadmap/claim.py` (`released_facts`).
+- Source: `src/devops_cli/roadmap/status_sync.py` (the rule, its name and its export, the module text) and `src/devops_cli/roadmap/claim.py` (`released_facts`, `apply_claim`).
 - Tests: `tests/roadmap/test_roadmap_claim.py` and `tests/roadmap/test_roadmap_status_sync.py`.
 - Documentation: `docs/ROADMAP_WORKFLOW.md`.
 - No new dependency, no settings change, no data migration. No message and no command option changes, so `devops docs generate` writes no diff.

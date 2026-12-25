@@ -26,10 +26,11 @@ just before it writes, and skips an item that changed or closed since the cached
 round decides again. An item that is New or Blocked is never written by the sweep: a person, the
 runner Job or the tools of a pull request set those, and the Service must not turn them back. An
 item in In Progress or In Review with no owner, no Job and no open pull request goes back to Ready
-or Planned (#8937). The recorded plan pull request of a staged item is no work on the item, in any
-Status, so it does not hold the item in In Progress while it is open (#11405, #11547). An item in
-In Review keeps it, and so does an item whose record names that pull request as `implement.pr`. The
-same function, `work_is_open`, gives the open pull request fact of the release of a claim.
+or Planned (#8937). The recorded plan pull request of a staged item is no work on the item, so it
+neither moves the item to In Progress nor holds it there while it is open (#11405, #11547). It is
+work on an item in In Review, and on an item in In Progress whose implement run uses the branch of
+the plan. The same function, `work_is_open`, gives the open pull request fact of the release of a
+claim, for the Status that the claim replaced.
 
 **What a closed issue holds.** A closed issue is done, so it holds no `status/*` and no `owner/*`
 label (ADR 0042). `clear_closed_issues` removes them: each round of the row `implement` calls it, and
@@ -69,6 +70,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     ItemField,
     OpenPull,
+    RecordedPlan,
     RoadmapStore,
     family_prefix,
     item_of,
@@ -274,21 +276,30 @@ class StatusSynced:
     failed: tuple[StageFailure, ...] = ()
 
 
-def work_is_open(item: Item, pulls: Iterable[OpenPull]) -> bool:
+def work_is_open(item: Item, pulls: Iterable[OpenPull], *, status: str | None = None) -> bool:
     """Whether an open pull request of `pulls` works on `item`: its branch names the item, and it
-    is not the recorded plan draft on which the item waits for its implement Job (#11405, #11547).
-    The recorded plan draft counts as work only while the item holds In Review, or while the record
-    names it as the delivery pull request (`implement.pr`). Sends no request."""
+    is not the recorded plan draft of an item that waits for its implement Job (#11405, #11547).
+    `status` is the Status to judge by, when it is not the present one: the release of a claim gives
+    the Status that the claim replaced. Sends no request."""
     plan = recorded_plan(item)
-    plan_works = plan is not None and (
-        item.status == CONST_ROADMAP_STATUS_IN_REVIEW
-        or item.job_record.get(ImplementRecordKey.PR) == str(plan.pull)
-    )
-    draft = None if plan_works else plan
+    if plan is not None and _plan_is_work(item, plan, status or item.status):
+        plan = None
     return any(
         issue_of_branch(pull.head_ref) == item.number
-        and not (draft is not None and draft.is_pull(pull.number, pull.head_ref))
+        and not (plan is not None and plan.is_pull(pull.number, pull.head_ref))
         for pull in pulls
+    )
+
+
+def _plan_is_work(item: Item, plan: RecordedPlan, status: str | None) -> bool:
+    """Whether the recorded plan pull request works on an item in `status`: in In Review, and in In
+    Progress while the last implement run of the item uses the branch of the plan. `prepare` records
+    that branch (`implement.branch`), also in a run that a person started with the command."""
+    if status == CONST_ROADMAP_STATUS_IN_REVIEW:
+        return True
+    return (
+        status == CONST_ROADMAP_STATUS_IN_PROGRESS
+        and item.job_record.get(ImplementRecordKey.BRANCH) == plan.branch
     )
 
 
