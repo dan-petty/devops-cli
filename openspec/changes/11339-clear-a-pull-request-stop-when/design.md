@@ -99,6 +99,14 @@ claimed item, a held Job, a person-set Blocked label and a stop that sends no fr
 store records item and issue reads in `store.reads` (`tests/support/fakes/roadmap_store.py:1105-1117`),
 so the no-request case asserts that list stays empty and records no write.
 
+### Say which clear of a provider stop is forbidden
+
+The living requirement `A new runner image clears no stop` says that the pass clears no stop of class
+`provider` when the item records a Job digest. Its reason is the old rule `digest`, which cleared a
+stop because of a new image. The rule `retry` clears a stop of each class today, and `merged` reads no
+class, because the class belongs to a draft that is merged. So the delta names the digest as the
+forbidden cause and keeps the scenario for a stop at another step.
+
 ## Rejected alternatives
 
 - **Keep the manual `implement: retry` comment.** The `retry` rule already clears the stop

@@ -29,6 +29,10 @@ that time. Clearing the stop at the merge of the plan removes the wait and the m
   `merged` rule leaves those marks as they are.
 - Add the comment text `stop_clear_merged` to `src/devops_cli/lang/en/messages.py`, and make the
   module text of `src/devops_cli/roadmap/stop_clear.py` name the three rules.
+- Change the stops requirement `A new runner image clears no stop`. Its text forbids each clear of a
+  stop of class `provider` with a recorded Job digest, but `retry` clears such a stop today and
+  `merged` does it too. The new text forbids the clear because of the digest only.
+- Name the rule `merged` in `docs/CLUSTER.md`, item 16, which speaks of two rules.
 - Update the stops specification requirements that name the clear rules, and update
   `docs/ROADMAP_WORKFLOW.md` with the rule `merged` and without the statement that a plan merge
   writes no Status for a Blocked item. The change carries a spec delta because the Service clears
@@ -51,7 +55,7 @@ None.
 
 - Code: `src/devops_cli/roadmap/stop_clear.py`, `src/devops_cli/lang/en/messages.py`.
 - Tests: `tests/roadmap/test_roadmap_stop_clear.py`.
-- Documents: `docs/ROADMAP_WORKFLOW.md` and the stops delta specification.
+- Documents: `docs/ROADMAP_WORKFLOW.md`, `docs/CLUSTER.md` (item 16) and the stops delta specification.
 - No new dependency, setting, command or manifest. The change deletes no internal code; it adds one
   rule branch to the present clear pass.
 

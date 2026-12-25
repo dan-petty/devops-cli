@@ -21,6 +21,13 @@ The module text of `src/devops_cli/roadmap/stop_clear.py` MUST name the clear ru
 - **WHEN** a test reads the source of `src/devops_cli/roadmap/stop_clear.py`
 - **THEN** the source holds `retry`, `continue` and `merged`, and holds no word `digest`
 
+### Requirement: A new runner image clears no stop
+A new runner image SHALL clear no stop. The stop pass MUST clear no stop of class `provider` because the item records a Job digest. The rules `retry` and `merged` clear a stop of each class.
+
+#### Scenario: A stop of class provider with a recorded Job digest
+- **WHEN** a test calls `clear_stops` for an item with a stop of class `provider` at a step other than `pull request` and a recorded `implement.job_digest`, with no digest argument
+- **THEN** the pass clears no item and writes no comment
+
 ## ADDED Requirements
 
 ### Requirement: Merged rule clears a plan pull request stop
