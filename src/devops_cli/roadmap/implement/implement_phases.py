@@ -153,6 +153,7 @@ _ROW: Final[str] = "implement"
 _WHAT_CHANGES_SECTION: Final[str] = "What Changes"
 _WHY_SECTION: Final[str] = "Why"
 _LIST_MARKERS: Final[tuple[str, ...]] = ("- ", "* ")
+_NUMBERED_MARKER: Final[re.Pattern[str]] = re.compile(r"^\d+[.)]\s")
 _SENTENCE_END: Final[re.Pattern[str]] = re.compile(r"(?<=[.?!])\s+")
 # The message of the commit of the run, which `publish` writes.
 _WORK_MESSAGE: Final[str] = "{title} (#{number})"
@@ -727,8 +728,8 @@ def _sentence_units(text: str) -> list[str]:
 
 def _section_units(section: str) -> list[str]:
     """The whole units of a proposal section as `safe_text` writes them: one unit for each
-    top-level list point with its continuation lines, or one unit for each sentence of other text.
-    The section text is masked before the split."""
+    top-level list point, numbered or not, with its continuation lines, indented or not, or one
+    unit for each sentence of other text. The section text is masked before the split."""
     units: list[str] = []
     prose: list[str] = []
     point: list[str] = []
@@ -745,11 +746,11 @@ def _section_units(section: str) -> list[str]:
 
     for line in mask_secrets(section).splitlines():
         stripped = line.strip()
-        if line.startswith(_LIST_MARKERS):
+        if line.startswith(_LIST_MARKERS) or _NUMBERED_MARKER.match(line):
             add_prose()
             add_point()
             point.append(line)
-        elif point and line[:1].isspace() and stripped:
+        elif point and stripped:
             point.append(stripped)
         elif stripped:
             add_point()

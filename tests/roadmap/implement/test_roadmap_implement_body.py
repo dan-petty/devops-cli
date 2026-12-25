@@ -64,6 +64,61 @@ def test_a_section_over_the_limit_loses_whole_trailing_units() -> None:
     assert any(unit in sentences for unit in units)
 
 
+def test_a_numbered_list_point_is_one_whole_unit() -> None:
+    first = "1. The job keeps every comment of the thread."
+    second = "2. A new test covers the last comment of a thread."
+
+    units = phases._section_units(f"{first}\n{second}")
+
+    assert units == [first, second]
+
+
+def test_a_numbered_list_keeps_whole_points_when_it_shortens() -> None:
+    points = [
+        f"{index + 1}. List point {index} describes one whole change of the delivery."
+        for index in range(20)
+    ]
+    why = " ".join(f"Sentence {index} states one whole reason of the fault." for index in range(20))
+
+    body = phases._body(_item(), CHANGE, "\n".join(points), why)
+    text = _text_above_closes(body)
+
+    assert len(text) <= BODY_MAX_CHARS
+    units = [unit for unit in text.split("\n") if unit]
+    assert units[0] == points[0]
+    assert all(unit in points or unit in why for unit in units)
+    assert all(unit != f"{index}." for index in range(1, 21) for unit in units)
+
+
+def test_an_unindented_continuation_line_stays_with_its_list_point() -> None:
+    first = "- The job keeps every comment of the thread\nand drops no reply."
+    what_changes = f"{first}\n- A new test covers the last comment of a thread."
+
+    units = phases._section_units(what_changes)
+
+    assert units[0] == "- The job keeps every comment of the thread and drops no reply."
+    assert len(units) == 2
+
+
+def test_an_unindented_continuation_line_is_not_dropped_alone() -> None:
+    points = [
+        f"- List point {index} describes one whole change\nof the delivery of the item."
+        for index in range(20)
+    ]
+    why = " ".join(f"Sentence {index} states one whole reason of the fault." for index in range(20))
+
+    body = phases._body(_item(), CHANGE, "\n".join(points), why)
+    text = _text_above_closes(body)
+    expected = [point.replace("\n", " ") for point in points]
+
+    assert len(text) <= BODY_MAX_CHARS
+    units = [unit for unit in text.split("\n") if unit]
+    assert units[0] == expected[0]
+    assert all(unit in expected or unit in why for unit in units)
+    list_units = [unit for unit in units if unit.startswith("- List point")]
+    assert all(unit in expected for unit in list_units)
+
+
 def test_sections_whose_whole_units_do_not_fit_stop_the_item() -> None:
     what_changes = "a" * 600 + "."
     why = "b" * 600 + "."
