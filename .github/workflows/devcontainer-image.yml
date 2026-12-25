@@ -49,10 +49,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The build attaches no attestation, so the image has a manifest and no index. The annotations
+      # go to the manifest, the default of the action. BuildKit refuses index annotations here.
       - name: Extract Metadata for DevContainer Image
         id: meta
-        env:
-          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: localhost:5000/devcontainer
