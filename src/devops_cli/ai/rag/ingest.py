@@ -270,7 +270,7 @@ def ingest_repository(
         gh_runner = run_gh
     if indexer is None:
         settings = settings or load_settings()
-        components = resolve_rag_components(settings=settings)
+        components = resolve_rag_components(settings=settings, wait_for_rate_limit=True)
         indexer = WorkspaceIndexer(
             qdrant=components.qdrant,
             embedder=components.embedder,
@@ -375,7 +375,7 @@ def _validate_target_repos(
 
 def _build_default_indexer(settings: Settings, rag_dir: Path) -> WorkspaceIndexer:
     """Build default WorkspaceIndexer with resolved RAG components."""
-    components = resolve_rag_components(settings=settings)
+    components = resolve_rag_components(settings=settings, wait_for_rate_limit=True)
     return WorkspaceIndexer(
         qdrant=components.qdrant,
         embedder=components.embedder,

@@ -519,8 +519,10 @@ class EmbeddingsEngine:
         self._l2 = self._init_cache_tier(valkey_client)
         # The disk tier, after Valkey: only a caller that keeps vectors between runs gives one.
         self._disk = disk_cache
-        # A gateway batch can wait minutes for the rate limit. Only a caller that embeds a large
-        # set in a job asks for it: a query has a limit of seconds, and its error must come first.
+        # A gateway batch can wait minutes for the rate limit. The scheduled `rag-ingest` pass asks
+        # for it, because it embeds a large set in a job and no second run can start. A query, a
+        # tool read and manual `devops ai rag index` keep the default: a query has a limit of
+        # seconds, and its error must come first.
         self._wait_for_rate_limit = wait_for_rate_limit
         self._configured_batch_size = max(DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE, batch_size)
         self._current_batch_size = self._configured_batch_size
@@ -814,6 +816,11 @@ class EmbeddingsEngine:
             self._cache.put(text, self.model, vector, is_query=is_query)
             self._set_valkey_embedding(text, self.model, vector, is_query=is_query)
         return still_indices, still_texts
+
+    @property
+    def wait_for_rate_limit(self) -> bool:
+        """Whether the engine waits on the gateway rate limit of its embedding requests."""
+        return self._wait_for_rate_limit
 
     @property
     def dimension(self) -> int:
