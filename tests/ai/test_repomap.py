@@ -24,6 +24,7 @@ from devops_cli.ai.repomap import (
     parse_file_symbols,
     render_repo_map_text,
 )
+from tests.support.workspace_clone import make_workspace_clone
 
 
 def test_symbol_node_to_dict() -> None:
@@ -419,3 +420,20 @@ def test_repomap_maps_the_nested_worktree_it_runs_in(
     mapped = [node.path for node in generate_repo_map()]
 
     assert mapped == ["src/worktree_only.py"]
+
+
+def test_repomap_maps_the_clone_it_runs_in_and_not_the_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify `devops ai repomap` maps the clone under `repos/`, or the worktree of the clone,
+    that it runs in. A workspace that is no git checkout is still mapped when it runs there."""
+    mapped = {}
+    for name, tree in make_workspace_clone(tmp_path)._asdict().items():
+        monkeypatch.chdir(tree)
+        mapped[name] = [node.path for node in generate_repo_map()]
+
+    assert mapped == {
+        "workspace": ["src/ignored/built.py", "src/workspace_only.py"],
+        "clone": ["src/clone_only.py"],
+        "worktree": ["src/worktree_only.py"],
+    }

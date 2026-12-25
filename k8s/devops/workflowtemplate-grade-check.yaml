@@ -84,6 +84,10 @@ spec:
                 name: valkey-roadmap-auth
                 key: agent
                 optional: true
+          # Prometheus in namespace monitoring on TCP 9090, admitted by NetworkPolicy
+          # grade-check-loki-egress.
+          - name: DEVOPS_CLI_PROMETHEUS_URL
+            value: http://prometheus-server.monitoring.svc.cluster.local:9090
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_VALKEY_PASSWORD

@@ -15,6 +15,7 @@ from devops_cli.ai.ast.graph import CodeGraphBuilder, _link_call_edges
 from devops_cli.ai.ast.models import PolyglotFileMap
 from devops_cli.ai.repomap import generate_repo_map
 from devops_cli.main import app
+from tests.support.workspace_clone import make_workspace_clone
 
 runner = CliRunner()
 
@@ -421,3 +422,23 @@ def test_code_graph_indexes_a_nested_worktree(
     indexed = (CodeGraphBuilder(root_dir=nested).build().files, CodeGraphBuilder().build().files)
 
     assert [[Path(file).name for file in files] for files in indexed] == [["calc.py"]] * 2
+
+
+def test_code_graph_indexes_the_clone_it_runs_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the code graph of a clone under `repos/`, or of a worktree of the clone, given or
+    run from, holds its sources only, read with its own ignore rules. The workspace around it
+    has no ignore rule."""
+    trees = make_workspace_clone(tmp_path)
+    indexed = {}
+    for name in ("clone", "worktree"):
+        tree = getattr(trees, name)
+        monkeypatch.chdir(tree)
+        graphs = (CodeGraphBuilder(root_dir=tree).build(), CodeGraphBuilder().build())
+        indexed[name] = [
+            [str(Path(file).relative_to(tree)) for file in graph.files if file.endswith(".py")]
+            for graph in graphs
+        ]
+
+    assert indexed == {name: [[f"src/{name}_only.py"]] * 2 for name in ("clone", "worktree")}

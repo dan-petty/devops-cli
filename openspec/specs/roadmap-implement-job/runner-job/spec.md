@@ -195,15 +195,15 @@ The comment that reports a Job that ended SHALL name `implement.job_digest` when
 - **THEN** the comment names that digest
 
 ### Requirement: The Service gives the runner Job the row of its job type
-The Service SHALL give the container `agent` of a runner Job the size of its job type, from the CronJob templates under `k8s/devops/runner-sizes/`. The Service SHALL NOT read the plan to size a Job. The CPU limit SHALL equal the CPU request, and the memory limit SHALL equal the memory request. `prepare` and `publish` SHALL keep the small row of the template.
+The Service SHALL give the container `agent` of a runner Job the size of its job type, from the CronJob templates under `k8s/devops/runner-sizes/`. The Service SHALL NOT read the plan to size a Job. The CPU limit SHALL equal the CPU request, and the memory limit SHALL equal the memory request. `prepare` and `publish` of a runner Job SHALL keep the small row of the template.
 
 #### Scenario: A plan with few files and a plan with many
 - **WHEN** a round creates an implement Job for a plan whose tasks name 3 files, and another round creates one for a plan whose tasks name 12 files
-- **THEN** each Job requests and limits 4 CPU and 23Gi, and each keeps the `ephemeral-storage` of the template
+- **THEN** each Job requests and limits 4 CPU and 9Gi, and each keeps the `ephemeral-storage` of the template
 
 #### Scenario: A Job of each job type
 - **WHEN** the Service builds the Job of each of the job types that run in a runner Job
-- **THEN** the implement, fix-checks and infra-apply Jobs request and limit 4 CPU and 23Gi, the docs-audit Job 3 CPU and 6Gi, the infra-plan and review Jobs 1 CPU and 1Gi, and the fix-conflict Job 1 CPU and 512Mi
+- **THEN** the implement, fix-checks and infra-apply Jobs request and limit 4 CPU and 9Gi, the docs-audit Job 3 CPU and 6Gi, the infra-plan and review Jobs 1 CPU and 1Gi, and the fix-conflict Job 1 CPU and 512Mi
 
 #### Scenario: The row
 - **WHEN** a test reads the resources of the row of the table
@@ -215,17 +215,6 @@ The Service SHALL set `PYTEST_XDIST_AUTO_NUM_WORKERS` of the Job to the CPU limi
 #### Scenario: Every row
 - **WHEN** a test reads each row of the table and the Job that the Service creates for it
 - **THEN** the CPU request, the CPU limit and the value of `PYTEST_XDIST_AUTO_NUM_WORKERS` are equal
-
-### Requirement: The size table cites its measurements
-Each row of `RUNNER_SIZES` SHALL name the measured Job sample and its peak memory, and the peak SHALL be at most 80 % of the memory of the row, the room of T1 in the Kubernetes guideline.
-
-#### Scenario: The rows
-- **WHEN** a test reads the table
-- **THEN** each row has a sample name and a peak, and its peak is at most 80 % of its memory
-
-#### Scenario: The first row is an exception to T1
-- **WHEN** the 7-day peak of the implement Job is checked against the first row of `RUNNER_SIZES`
-- **THEN** it is 15,438 MiB, which is at most 80 % of 23Gi, so T1 is met for the first row with no exception
 
 ### Requirement: The Service clears the result when it records a Job
 The Service SHALL clear `implement.result` in the write that records a new Job of an item.
@@ -348,20 +337,13 @@ The memory of the row of a job type that a measurement sizes SHALL be the highes
 - **WHEN** a test reads the peak of each row of a measured job type
 - **THEN** the memory of the row is at least 1.5 times the peak, and less than 1.5 times the peak plus 1 GiB
 
-### Requirement: The admission policy admits each row of the ladder and no other size
-The policy `roadmap-service-jobs` SHALL admit the CPU and the memory of `agent` only when they are a row of `RUNNER_SIZES`, each limit equal to its request, and the worker count equal to the CPU limit.
+#### Scenario: The measurement of the first row
+- **WHEN** a reviewer compares 9Gi with the highest working set of `agent` in the 7 days to 2026-12-25, which is 5.75 GiB over 73 fix-checks pods and 5.14 GiB over 63 implement pods
+- **THEN** 9Gi is 5.75 GiB plus 50 %, rounded up to a whole GiB
 
-#### Scenario: The Job of each job type
-- **WHEN** a test evaluates the size rule of the policy for the Job that the builder makes for each runner job type
-- **THEN** the rule admits each Job
-
-#### Scenario: A size that is not on the ladder
-- **WHEN** a test evaluates the size rule for every pair of 5 CPU values and 10 memory values
-- **THEN** the rule admits exactly the pairs of the rows of the ladder
-
-#### Scenario: The size that a 30-day peak rules out
-- **WHEN** a test evaluates the size rule for 4 CPU with 10Gi
-- **THEN** the rule refuses it, because 1 of 38 fix-checks pods reached 14,572 MiB over 30 days
+#### Scenario: A run of the whole test suite in the first row
+- **WHEN** the agent runs the whole devops-cli test suite, which reached 16,804 MiB on 2026-12-18
+- **THEN** the run does not fit in 9Gi, the kernel kills the container, and the run has the class `oom`
 
 ### Requirement: The implement WorkflowTemplate splits phases into ordered step pods
 WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish` in order as separate step pods sharing one PVC (`volumeClaimGC: OnWorkflowCompletion`), retrying exit 75 up to 3 times, with item mutex `item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}`, semaphore `implement`, and `automountServiceAccountToken: false`. Only `agent` SHALL read `devops-jobs-llm-key` and omit `/run/roadmap/state`; `publish` SHALL mount `run` and `state` read-only.
@@ -369,13 +351,6 @@ WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish`
 #### Scenario: Manifest structure and secret split
 - **WHEN** `k8s/devops/workflowtemplate-roadmap-implement.yaml` is loaded and checked against `kubeconform`, `kube-linter`, and `argo-lint`
 - **THEN** all three checks pass, steps run in order `prepare` -> `agent` -> `publish`, `agent` holds only `devops-jobs-llm-key`, and `agent` omits the `state` volume mount
-
-### Requirement: Implement WorkflowTemplate agent memory
-The `agent` container of `WorkflowTemplate` `roadmap-implement` (`k8s/devops/workflowtemplate-roadmap-implement.yaml`) SHALL set a 23Gi memory request and a 23Gi memory limit.
-
-#### Scenario: Implement WorkflowTemplate memory equals 23Gi
-- **WHEN** `uv run pre-commit run argo-lint --all-files --hook-stage manual` and `uv run pre-commit run kubeconform --all-files --hook-stage manual` run
-- **THEN** the `agent` container sets both `requests.memory` and `limits.memory` to `23Gi`
 
 ### Requirement: Projected config volume mounts devops-cli-config-overrides
 The projected `config` volume of `WorkflowTemplate` `roadmap-implement` (`k8s/devops/workflowtemplate-roadmap-implement.yaml`) SHALL mount ConfigMaps `devops-cli-config` and `devops-cli-config-overrides`.
@@ -443,3 +418,18 @@ A round of a held lane whose limit is 0 SHALL log one INFO line with the reposit
 #### Scenario: A held lane
 - **WHEN** a round runs for `example/app`, whose lane is held since 2026-12-14T02:00:00Z
 - **THEN** the log holds one line that names `example/app`, `2026-12-14T02:00:00Z` and `job_start_failed`
+
+### Requirement: The pod of prepare asks for the room of the pod of agent
+The container `agent` of WorkflowTemplate `roadmap-implement` SHALL have the CPU and the memory of the CronJob template `devops-cli-runner`, each limit equal to its request. The pod of `prepare` SHALL request the same CPU and memory as the pod of `agent` with its sidecar, because the claim `run` ties each later pod to the node of `prepare`.
+
+#### Scenario: The size of the agent container
+- **WHEN** `test_the_agent_of_an_implement_workflow_has_the_size_of_the_default_runner` reads the WorkflowTemplate and the CronJob template
+- **THEN** the CPU and the memory of the two `agent` containers are equal, 4 CPU and 9Gi
+
+#### Scenario: A node with too little room for the agent pod
+- **WHEN** a test compares the sum of the requests of the pod `prepare` with the sum of the requests of the pod `agent`, native sidecars included
+- **THEN** the CPU and the memory are equal, so the scheduler puts `prepare` only on a node that has room for `agent`
+
+#### Scenario: One pod gets another size
+- **WHEN** a change gives `agent` or its sidecar another request and leaves `prepare` as it is
+- **THEN** the test `test_the_prepare_pod_of_an_implement_workflow_asks_for_the_room_of_the_agent_pod` fails

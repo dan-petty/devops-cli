@@ -163,7 +163,12 @@ _DISPATCH: dict[str, Any] = {
         (
             '["http://example.com","https://user:password@example.com"]',
             "redact_text",
-            '["http://example.com","<masked-url>',
+            '["http://example.com","https://<masked-user>:<masked-password>@example.com"]',
+        ),
+        (
+            '["mysql://root:pa/ss@example.com/x"]',
+            "redact_text",
+            '["<masked-url>"]',
         ),
         (
             "https://example.com/login?next=https://user:password@example.com/x",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 
 from devops_cli.core import clock
-from devops_cli.core.process import run_subprocess, stopped_child_stdout
+from devops_cli.core.process import run_subprocess, stop_children, stopped_child_stdout
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import EndedProcess
@@ -27,6 +28,7 @@ from tests.support.hung_children import (
     records_stop_signals,
     watching,
 )
+from tests.support.paths import REPO_ROOT
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 pytestmark = [pytest.mark.usefixtures("default_signal_dispositions"), pytest.mark.live("git")]
@@ -723,6 +725,268 @@ def test_a_child_and_a_grandchild_that_ignore_sigterm_get_sigkill_after_the_grac
             True,
             True,
         )
+
+
+def _saves_after_an_interrupt(log: Path, *, chatter: bool = True) -> str:
+    """A script that saves its work after one SIGINT, as `tofu` does. It writes more than a pipe
+    holds, goes on for longer than the wait that a Ctrl+C gives any other child, and records
+    `saved` when its grandchild still runs, as `tofu` needs its provider plugin. The grandchild
+    ignores SIGINT, as a plugin does. Each SIGTERM is recorded as `term`."""
+    return hung_script(
+        before=f"trap 'echo term >> \"{log}\"' TERM; ",
+        on_interrupt=(
+            f'echo int >> "{log}"; {"printf %0100000d 0; " if chatter else ""}sleep 0.5; '
+            f'kill -0 $c && echo saved >> "{log}"; kill $c; exit 0'
+        ),
+    )
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "sleep")
+@pytest.mark.parametrize(
+    ("stop", "expected"),
+    [
+        ("ctrl-c", KeyboardInterrupt),
+        ("limit", subprocess.TimeoutExpired),
+        ("cancelled", InterruptedError),
+    ],
+)
+def test_a_child_with_an_interrupt_grace_gets_one_interrupt_and_the_time_to_save(
+    stop: str,
+    expected: type[BaseException],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A Ctrl+C, the time limit and a cancelled call send one SIGINT. The child ends by itself and
+    gets no second signal, its plugin gets none, and the runner reads its output up to its end."""
+    log = tmp_path / "signals.log"
+
+    def cancelled() -> None:
+        if watch.started():
+            raise InterruptedError
+
+    with watching(tmp_path / "pids") as watch:
+        if stop == "limit":
+            _popen_once_started(monkeypatch, watch)
+        elif stop == "ctrl-c":
+            _press_ctrl_c_when_started(watch)
+        with pytest.raises(expected) as stopped:
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, _saves_after_an_interrupt(log)),
+                timeout=STARTED_RUN_TIMEOUT_SECONDS if stop == "limit" else 60,
+                cancel_probe=cancelled if stop == "cancelled" else None,
+                interrupt_grace=THREAD_HANDOFF_BOUND_SECONDS,
+            )
+
+        assert (_records(log), wait_until(watch.stopped)) == (["int", "saved"], True)
+    assert stopped_child_stdout(stopped.value) == "0" * 100_000
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("ps", "sh", "sleep")
+def test_a_child_on_the_terminal_stays_in_the_session_of_the_caller_and_gets_one_interrupt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A child whose output is not captured can need the terminal, which it loses in a session of
+    its own. So the SIGINT of a limit goes to the child alone, not to the group of the caller."""
+    log = tmp_path / "signals.log"
+    session = tmp_path / "session"
+    script = f'ps -o sid= -p $$ > "{session}"; {_saves_after_an_interrupt(log, chatter=False)}'
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        _popen_once_started(monkeypatch, watch)
+        with pytest.raises(subprocess.TimeoutExpired, match="timed out"):
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, script),
+                capture_output=False,
+                timeout=STARTED_RUN_TIMEOUT_SECONDS,
+                interrupt_grace=THREAD_HANDOFF_BOUND_SECONDS,
+            )
+
+        assert (_records(log), wait_until(watch.stopped)) == (["int", "saved"], True)
+    assert int(session.read_text(encoding="utf-8")) == os.getsid(0)
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+@pytest.mark.parametrize("second", ["during-the-grace", "before-the-interrupt"])
+def test_a_second_ctrl_c_ends_the_interrupt_grace(
+    second: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A person who does not wait presses Ctrl+C again. The child tree then gets the SIGTERM and
+    the SIGKILL of any other child, also when the second press comes before the stop sent its
+    SIGINT."""
+    from devops_cli.core import process
+
+    log = tmp_path / "signals.log"
+    walk = process._descendants
+
+    def press_and_walk(child: Any) -> Any:
+        signal.raise_signal(signal.SIGINT)
+        return walk(child)
+
+    def press_after_the_first() -> None:
+        if wait_until(lambda: _records(log) == ["int"]):
+            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
+
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        _press_ctrl_c_when_started(watch)
+        if second == "before-the-interrupt":
+            monkeypatch.setattr(process, "_descendants", press_and_walk)
+        else:
+            threading.Thread(target=press_after_the_first, daemon=True).start()
+        with pytest.raises(KeyboardInterrupt) as interrupted:
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, records_stop_signals(log, ESCAPED_GRANDCHILD)),
+                timeout=60,
+                interrupt_grace=600,
+            )
+
+        assert (interrupted.type, wait_until(watch.stopped)) == (KeyboardInterrupt, True)
+    # The shell can run the traps of two signals of one moment in any order.
+    records = _records(log)
+    assert (records.count("int"), set(records)) == (1, {"int", "term"})
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "setsid", "sleep")
+def test_a_child_that_does_not_end_in_its_interrupt_grace_is_stopped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The grace is bounded, so a run with nobody at it still ends."""
+    log = tmp_path / "signals.log"
+    with watching(tmp_path / "pids", escapes=True) as watch:
+        _popen_once_started(monkeypatch, watch)
+        with pytest.raises(subprocess.TimeoutExpired, match="timed out"):
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, records_stop_signals(log, ESCAPED_GRANDCHILD)),
+                timeout=STARTED_RUN_TIMEOUT_SECONDS,
+                interrupt_grace=STARTED_RUN_TIMEOUT_SECONDS,
+            )
+
+        assert wait_until(watch.stopped)
+    records = _records(log)
+    assert (records[:1], set(records)) == (["int"], {"int", "term"})
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "sleep")
+def test_the_stop_of_the_process_interrupts_a_child_with_a_grace_and_ends_the_others_as_before(
+    tmp_path: Path,
+) -> None:
+    """The SIGTERM handler stops the recorded children (#8514). The child with a grace gets one
+    SIGINT and saves its work. Its plugin gets no SIGTERM, and each other child gets it."""
+    soft_log, hard_log = tmp_path / "soft.log", tmp_path / "hard.log"
+
+    def run(watch: HungChildWatch, script: str, grace: float | None) -> int:
+        # The runner writes the input after it records the child, so a child that wrote its pids
+        # is one that the stop finds.
+        argv = hung_with_grandchild(watch.pid_file, f"read go; {script}")
+        return run_subprocess(argv, input="go\n", timeout=60, interrupt_grace=grace).returncode
+
+    with (
+        watching(tmp_path / "soft") as soft,
+        watching(tmp_path / "hard", escapes=True) as hard,
+        ContextPropagatingThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        saves = _saves_after_an_interrupt(soft_log)
+        ends = hung_script(before=f"trap 'echo term >> \"{hard_log}\"; exit 7' TERM; ")
+        soft_run = pool.submit(run, soft, saves, THREAD_HANDOFF_BOUND_SECONDS)
+        hard_run = pool.submit(run, hard, ends, None)
+        assert wait_until(soft.started)
+        assert wait_until(hard.started)
+        stop_children(signal.SIGTERM)
+
+        codes = [each.result(THREAD_HANDOFF_BOUND_SECONDS) for each in (soft_run, hard_run)]
+        assert (codes, wait_until(soft.stopped), wait_until(hard.stopped)) == ([0, 7], True, True)
+    assert (_records(soft_log), _records(hard_log)) == (["int", "saved"], ["term"])
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "sleep")
+def test_a_stop_of_the_process_in_the_grace_of_a_child_sends_no_second_interrupt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A pod can stop while the child saves its work after a limit."""
+    log = tmp_path / "signals.log"
+
+    def stop_in_the_grace() -> None:
+        if wait_until(lambda: _records(log) == ["int"]):
+            stop_children(signal.SIGTERM)
+
+    with watching(tmp_path / "pids") as watch:
+        _popen_once_started(monkeypatch, watch)
+        stopper = threading.Thread(target=stop_in_the_grace, daemon=True)
+        stopper.start()
+        with pytest.raises(subprocess.TimeoutExpired, match="timed out"):
+            run_subprocess(
+                hung_with_grandchild(watch.pid_file, _saves_after_an_interrupt(log)),
+                timeout=STARTED_RUN_TIMEOUT_SECONDS,
+                interrupt_grace=THREAD_HANDOFF_BOUND_SECONDS,
+            )
+        stopper.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+        assert (_records(log), wait_until(watch.stopped)) == (["int", "saved"], True)
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh", "sleep")
+def test_a_stop_on_the_thread_that_waits_for_the_child_does_not_block_its_output(
+    tmp_path: Path,
+) -> None:
+    """The SIGTERM handler runs on the main thread, which then reads no pipe. A child that writes
+    more than a pipe holds after its interrupt must still get to the end of its work."""
+    log = tmp_path / "signals.log"
+
+    def stop_when_started() -> None:
+        if wait_until(watch.started):
+            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGUSR1)
+
+    previous = signal.signal(signal.SIGUSR1, lambda *_: stop_children(signal.SIGTERM))
+    try:
+        with watching(tmp_path / "pids") as watch:
+            threading.Thread(target=stop_when_started, daemon=True).start()
+            ended = run_subprocess(
+                hung_with_grandchild(watch.pid_file, _saves_after_an_interrupt(log)),
+                timeout=60,
+                interrupt_grace=THREAD_HANDOFF_BOUND_SECONDS,
+            )
+            assert wait_until(watch.stopped)
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+
+    assert (_records(log), ended.returncode) == (["int", "saved"], 0)
+    assert ended.stdout == "0" * 100_000
+
+
+@pytest.mark.live("python", "sh", "sleep")
+def test_a_child_with_an_interrupt_grace_goes_on_when_the_runner_is_killed(tmp_path: Path) -> None:
+    """A closed terminal or a SIGKILL ends devops and not its child. The next line of the child
+    must not end it with SIGPIPE before it has saved its work."""
+    log = tmp_path / "work.log"
+    child = (
+        "kill -9 $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.02; done; "
+        f"echo still creating; echo still creating >&2; echo saved >> '{log}'"
+    )
+    runner = (
+        "from devops_cli.core.process import run_subprocess; "
+        f"run_subprocess(['sh', '-c', {child!r}], interrupt_grace=60)"
+    )
+
+    killed = subprocess.run(
+        [sys.executable, "-c", runner],
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+        check=False,
+    )
+
+    assert killed.returncode == -signal.SIGKILL
+    assert wait_until(lambda: _records(log) == ["saved"])
 
 
 def test_a_timed_out_and_a_failed_checked_child_record_their_outcome(

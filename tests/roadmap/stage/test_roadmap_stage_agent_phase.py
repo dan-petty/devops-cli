@@ -12,12 +12,14 @@ import json
 import os
 import signal
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 import time_machine
+from pydantic import BaseModel, field_serializer
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 
 from devops_cli.ai.client.models import AIClientError
@@ -251,12 +253,29 @@ def test_a_hanging_stage_model_call_ends_in_timeout_with_one_request(
     assert (outcome.end, outcome.requests) == (StageEnd.TIMEOUT, 1)
 
 
+class _StoppedModel(BaseModel):
+    """A model that gets SIGTERM while pydantic-core runs its serializer."""
+
+    path: str = "a"
+
+    @field_serializer("path")
+    def _write(self, value: str) -> str:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return value
+
+
+@pytest.mark.parametrize(
+    "stop",
+    [lambda: os.kill(os.getpid(), signal.SIGTERM), lambda: _StoppedModel().model_dump(mode="json")],
+    ids=["stop", "stop-in-a-serializer"],
+)
 def test_a_sigterm_ends_the_phase_with_its_class_and_no_check_in(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path, stop: Callable[[], object]
 ) -> None:
+    """The kill has its class also when pydantic-core changes the exception (#11456)."""
     folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
     record = dict(store.item(1).job_record) if store.item(1) is not None else {}
-    script = ModelScript(say("done"), effects={1: lambda: os.kill(os.getpid(), signal.SIGTERM)})
+    script = ModelScript(say("done"), effects={1: stop})
 
     with pytest.raises(AttemptKilled) as killed:
         _agent(folders, script)

@@ -41,7 +41,7 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.roadmap import PhaseOutputError, RoadmapPullReviewLimitError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
-from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.failure import FailureClass, failure_class_of
 from devops_cli.roadmap.job_result import attempt_context
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
@@ -210,11 +210,13 @@ class ReviewInput(_PhaseModel):
 
 class ReviewVerdictFile(_PhaseModel):
     """`out/verdict.json`, written by `agent` and read as data by `publish`: the reply of each
-    reviewer, for a plan after the confirm run, or the error of the call that failed."""
+    reviewer, for a plan after the confirm run, or the error of the call that failed and its
+    failure class."""
 
     status: Literal["ok", "limit_reached", "failed"] = "ok"
     replies: dict[Reviewer, SettledReply | ReviewReply] = Field(default_factory=dict)
     error: str = ""
+    failure_class: FailureClass | None = None
 
 
 @dataclass(frozen=True)
@@ -490,6 +492,7 @@ def agent_phase(
             verdict = ReviewVerdictFile(
                 status="failed",
                 error=f"The model call failed: {mask_secrets(str(exc))}",
+                failure_class=failure_class_of(exc),
             )
         else:
             verdict = ReviewVerdictFile(status="ok", replies=dict(replies))
@@ -521,7 +524,7 @@ def _resolve_publish_judgement(
         _log(call, None, FailureClass.LIMIT_REACHED)
         return call.report(ReviewResult.FAILED, verdict_file.error)
     if verdict_file.status == "failed" or set(verdict_file.replies) != set(Reviewer):
-        _log(call, None, FailureClass.PROVIDER)
+        _log(call, None, verdict_file.failure_class or FailureClass.PROVIDER)
         return call.report(
             ReviewResult.FAILED,
             verdict_file.error or "The agent phase gave no reply of each reviewer.",

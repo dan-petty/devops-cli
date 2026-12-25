@@ -218,19 +218,21 @@ spec:
                 - name: config
                   mountPath: /config
                   readOnly: true
-              # Default runner size: 4 CPU and 23Gi, each limit equal to its request (#7422, #9828,
-              # #10536). Overlays under `k8s/devops/runner-sizes/` set the smaller rows; the Service
-              # reads the chosen CronJob template and holds no size table in code. The storage limit
-              # covers every volume below and the log, so a step cannot fill the disk of the node.
-              # The storage request is the 4 GiB that a run of #3648 used (#5960).
+              # Default runner size: 4 CPU and 9Gi, each limit equal to its request (#7422, #10536).
+              # The memory is the highest working set of 7 days, 5.75 GiB over 73 fix-checks pods
+              # to 2026-12-25, plus 50 %, rounded up (#11509). Overlays under
+              # `k8s/devops/runner-sizes/` set the smaller rows; the Service reads the chosen CronJob
+              # template and holds no size table in code. The storage limit covers every volume below
+              # and the log, so a step cannot fill the disk of the node. The storage request is the
+              # 4 GiB that a run of #3648 used (#5960).
               resources:
                 requests:
                   cpu: "4"
-                  memory: 23Gi
+                  memory: 9Gi
                   ephemeral-storage: 4Gi
                 limits:
                   cpu: "4"
-                  memory: 23Gi
+                  memory: 9Gi
                   ephemeral-storage: 17Gi
           containers:
             - name: publish

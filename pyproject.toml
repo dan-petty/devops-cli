@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.425.0"
+version = "0.425.1"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -113,7 +113,7 @@ dev = [
     "rumdl==0.4.4",
     "mypy==2.5.0",
     "ty==1.4.0",
-    "types-PyYAML==6.0.12.20261220",
+    "types-PyYAML==6.0.12.20261223",
     "pytest-cov==7.1.0",
     {include-group = "coverage"},
     "pytest-xdist==3.9.0",
@@ -153,7 +153,7 @@ coverage = [
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.
 docs = [
     "axe-playwright-python==0.1.10",
-    "zensical==0.1.7",
+    "zensical==0.1.8",
 ]
 
 # The one form of a commit message and of a pull request title: Conventional Commits with the

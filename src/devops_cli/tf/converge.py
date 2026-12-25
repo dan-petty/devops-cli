@@ -64,6 +64,7 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError, TFConvergeError
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.output import print_info, print_success
+from devops_cli.tf.access import tf_interrupt_grace
 from devops_cli.tf.env import kube_backend_env
 from devops_cli.tf.tf_plans import build_tf_apply_cmd, build_tf_init_cmd, build_tf_plan_cmd
 
@@ -860,7 +861,12 @@ def _tofu(
     """Run one OpenTofu command in the root, with the token and the kube settings, and stop on a
     failed exit code."""
     result = run_subprocess(
-        argv, cwd=context.root, env=dict(context.env), capture_output=True, check=False
+        argv,
+        cwd=context.root,
+        env=dict(context.env),
+        capture_output=True,
+        check=False,
+        interrupt_grace=tf_interrupt_grace(argv[1:]),
     )
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip().splitlines()[-5:]

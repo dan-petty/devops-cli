@@ -244,24 +244,14 @@ class HistoryBaseline(BaseModel):
             and current_ratio < self.pchart_lower_7d
         )
 
-    def efficiency_exceeded(
-        self,
-        *,
-        tokens_per_success: float | None = None,
-        seconds_per_success: float | None = None,
-        cost_per_success: float | None = None,
-    ) -> tuple[str, ...]:
-        """Resource names exceeding 28-day p90 (ready) or fixed +25% median (cold start)."""
-        current_values = {
-            "tokens": tokens_per_success,
-            "seconds": seconds_per_success,
-            "cost": cost_per_success,
-        }
+    def efficiency_exceeded(self) -> tuple[str, ...]:
+        """Resources whose 7-day median exceeds the 28-day p90 (ready) or is 25% or more above the
+        28-day median (cold start). A mean is no input: a few large attempts raise it (#11401)."""
         exceeded: list[str] = []
         for resource in _BASELINE_RESOURCES:
+            med7 = getattr(self, f"{resource}_median_7d")
             if self.ready:
                 sig = getattr(self, f"{resource}_signal")
-                med7 = getattr(self, f"{resource}_median_7d")
                 p90 = getattr(self, f"{resource}_p90_28d")
                 if sig is True or (
                     sig is None and med7 is not None and p90 is not None and med7 > p90
@@ -269,13 +259,11 @@ class HistoryBaseline(BaseModel):
                     exceeded.append(resource)
             else:
                 med28 = getattr(self, f"{resource}_median_28d")
-                med7 = getattr(self, f"{resource}_median_7d")
-                current = current_values[resource] if current_values[resource] is not None else med7
                 if (
-                    current is not None
+                    med7 is not None
                     and med28 is not None
                     and med28 > 0
-                    and current >= med28 * COLD_START_EFFICIENCY_RISE_RATIO
+                    and med7 >= med28 * COLD_START_EFFICIENCY_RISE_RATIO
                 ):
                     exceeded.append(resource)
         return tuple(exceeded)
@@ -1545,16 +1533,7 @@ def _workflow(
     top_failing = tool_rates[:_TOP_FAILING_TOOLS] if measure.grade in _UNDER_EIGHTY_GRADES else []
     eff = _efficiency(key, parsed.efficiency, counts.all_successes, policy.efficiency)
     under_normal = baseline.is_under_normal(measure.ratio) if baseline is not None else False
-    eff_breaches = (
-        list(
-            baseline.efficiency_exceeded(
-                tokens_per_success=eff.tokens_per_success if eff is not None else None,
-                seconds_per_success=eff.seconds_per_success if eff is not None else None,
-            )
-        )
-        if baseline is not None
-        else []
-    )
+    eff_breaches = list(baseline.efficiency_exceeded()) if baseline is not None else []
     return WorkflowGrade(
         job=job,
         repo=repo,
@@ -2372,7 +2351,7 @@ def _signal_lines(row: WorkflowGrade) -> list[str]:
             detail=(
                 "7 d median exceeds 28 d p90."
                 if row.history_baseline and row.history_baseline.ready
-                else "Current per-success usage is 25% or more above the median baseline."
+                else "7 d median is 25% or more above the 28 d median."
             ),
         ),
     }

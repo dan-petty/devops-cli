@@ -17,6 +17,9 @@ pattern: `urllib.parse.urlsplit` in free text (`redact_text`) and `httpx2.URL` i
   query, is not userinfo. `mask_uri_credentials` fails closed for a text that has an `@` and no
   userinfo, and returns `<masked-url>` (#1109).
 
+In free text, a quote mark after the last `@` ends the URL. The mark and the text after it stay as
+written, so a JSON document with a masked URL is still valid (#11350).
+
 A user name with a `/`, `?` or `#` that is not percent-encoded is not valid userinfo. The parser
 reads it as part of the host or the path, so the rule cannot mask it.
 """
@@ -95,9 +98,37 @@ def _mask_credential_like_value(match: re.Match[str]) -> str:
     return match.group(0).replace(value, "<masked-token>")
 
 
-def _mask_url_candidate(match: re.Match[str]) -> str:
+# The quote mark that ends a string, with the backslashes that a JSON document inside a string of
+# another one has before it. A mark with a word after it, or after its brackets, ends no string.
+_STRING_END = r"""(?<!\\)\\*+["'](?![}\])]*+\w)"""
+_STRING_END_RE: Final[re.Pattern[str]] = re.compile(_STRING_END)
+# The part of a URL after its last `@`, up to the end of the string that holds the URL.
+_URL_REST_RE: Final[re.Pattern[str]] = re.compile(
+    rf"""@(?:[^"'\\]|\\++(?!["']))*+(?={_STRING_END})"""
+)
+
+
+def _mask_url_candidate(match: re.Match[str], is_code: bool) -> str:
+    """Redact the URL at the start of a text with no white space, and keep the text after its string.
+
+    The whole text is read as one URL in two cases, so no secret in it becomes visible. With an `@`
+    after the end of a string, that end can be a part of the password, or the text after it can hold
+    the password of a second item. With a credential name after the URL, the rules for names can
+    leave its value as written.
+    """
+    text = match.group(0)
+    last_at = text.rfind("@")
+    rest = _URL_REST_RE.match(text, last_at)
+    if rest is None or _STRING_END_RE.search(text, 0, last_at):
+        return _mask_url(text)
+    after = text[rest.end() :]
+    if _UNMASKED_NAME_RE.search(_mask_named_values(after, is_code)):
+        return _mask_url(text)
+    return _mask_url(text[: rest.end()]) + after
+
+
+def _mask_url(candidate: str) -> str:
     """Redact embedded credentials from candidate URL found in free text."""
-    candidate = match.group(0)
     has_at = "@" in candidate
     try:
         parts = urlsplit(candidate)
@@ -361,6 +392,15 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
 _NAME_END_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:password|passwd|passphrase|pwd|token|bearer|secret|key)\\?[\"']?[^\S\r\n]*[:=]"
 )
+# A credential name with a value that no rule masked, in a text with no white space. `null` and an
+# empty string are no values. A name at the end of the text has its value after the white space, and
+# the rules for names read both.
+_UNMASKED_NAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:password|passwd|passphrase|pwd|token|bearer|secret"
+    r"|(?:api|access|secret|private|signing|encryption)[_-]?key)\\*+[\"']?+[:=]++>?+"
+    r"(?!\Z|\[?\\*[\"']?<masked-|null\b|\\*([\"'])\\*\1)",
+    re.IGNORECASE,
+)
 _NUMBER_RE: Final[re.Pattern[str]] = re.compile(r"[+-]?\d+(?:\.\d*)?(?:e[+-]?\d+)?", re.IGNORECASE)
 # A value that refers to something else.
 _REFERENCE_RE: Final[re.Pattern[str]] = re.compile(
@@ -597,7 +637,9 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             re.compile(
                 r"\b(?:api[_-]?key|access[_-]?token|bearer[_-]?token|auth[_-]?token)"
                 r"[^\S\r\n]*[:=][^\S\r\n]*"
-                r"(?:[\"'][A-Za-z0-9_\-.]{16,}[\"']|(?![\"'])[A-Za-z0-9_\-.]{20,}\b"
+                # A mark of either kind ends the value, and only the kind that opened it is removed.
+                r"(?:(?P<quote>[\"'])[A-Za-z0-9_\-.]{16,}(?=[\"'])(?P=quote)?"
+                r"|(?![\"'])[A-Za-z0-9_\-.]{20,}\b"
                 r"(?![^\S\r\n]*\())",
                 re.IGNORECASE,
             ),
@@ -636,7 +678,7 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         ),
         (
             CONST_URL_CANDIDATE_RE,
-            _mask_url_candidate,
+            lambda match: _mask_url_candidate(match, is_code),
         ),
         (
             re.compile(

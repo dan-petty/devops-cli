@@ -1451,7 +1451,8 @@ class GitHubAppConfig(BaseModel):
         pattern=r"^[\w.-]+/[\w.-]+$",
         description=(
             "owner/name of the one repository that an installation token may name. Set on a "
-            "runner Job by the Service, so a step cannot push to another repository. With it "
+            "runner Job by the Service, so a step cannot push to another repository. Refine files "
+            "a deferred part in another repository with a token that names that repository. With it "
             "unset, a token covers every repository of the installation. It also names the task "
             "repository of the RAG search of the process"
         ),

@@ -14,7 +14,7 @@ from devops_cli.ai.review_schema import Finding
 from devops_cli.config.constants import CONST_COMPLEXITY_SOURCE
 from devops_cli.config.defaults import DEFAULT_MAX_COMPLEXITY
 from devops_cli.core.code_metrics import FunctionComplexity, measure_tree
-from devops_cli.core.repo import find_worktree_root, list_repo_files
+from devops_cli.core.repo import find_repo_root, list_repo_files
 from devops_cli.exceptions.security import ScanTargetMissingError
 
 
@@ -76,7 +76,7 @@ def _read_and_parse(py_file: Path) -> tuple[ast.Module | None, bool]:
 
 
 def _display_path(py_file: Path, root: Path) -> str:
-    """Return the path of a file relative to the worktree root, or its name."""
+    """Return the path of a file relative to the repository root, or its name."""
     try:
         return str(py_file.resolve().relative_to(root))
     except ValueError:
@@ -97,7 +97,7 @@ def run_complexity_scan(
         return ComplexityScanResult(findings=[], files_read=0, unparseable=())
 
     files = _python_files(target)
-    root = find_worktree_root(target)
+    root = find_repo_root(target)
     findings: list[Finding] = []
     files_read = 0
     unparseable: list[str] = []

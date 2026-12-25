@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from devops_cli.config.settings import RoadmapConfig, Settings
 from devops_cli.roadmap.intake.intake import Filer, NewCandidate
 from devops_cli.roadmap.job_grade import JobGrade, wilson_interval
+from devops_cli.roadmap.job_grade_report import HistoryBaseline
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_result import result_fields
@@ -111,8 +112,6 @@ def _drop_summary(
         ("timeout", 4, (201,)),
         ("tests", 2, (301, 302)),
     ),
-    current_tokens: float | None = 1000.0,
-    baseline_tokens: float | None = 1000.0,
 ) -> Any:
     assert grade_check_module is not None
     # 13 days holding 80 (41/50), then day 14 exits 80 -> 70 (upper=0.75).
@@ -128,10 +127,8 @@ def _drop_summary(
             grade_check_module.FailureClassSample(failure_class=cls, count=cnt, sample_items=items)
             for cls, cnt, items in classes
         ),
-        tokens_per_success=current_tokens,
-        baseline_tokens_median=baseline_tokens,
+        tokens_per_success=1000.0,
         seconds_per_success=10.0,
-        baseline_seconds_median=10.0,
     )
 
 
@@ -260,9 +257,7 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
         snapshots=tuple(recovered_history),
         top_classes=(),
         tokens_per_success=1000.0,
-        baseline_tokens_median=1000.0,
         seconds_per_success=10.0,
-        baseline_seconds_median=10.0,
     )
     github_api.route(
         "POST", f"/repos/{REPO}/issues/501/comments", github_json({"id": 900}, status=201)
@@ -286,8 +281,8 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
     )
 
 
-def test_grade_check_100_and_perf_triggers_and_100_close(github_api: GitHubApiFake) -> None:
-    """Verify grade 100 (`test(...)`), efficiency rise (`perf(...)`), and 100 close (#5173)."""
+def test_grade_check_100_and_perf_triggers(github_api: GitHubApiFake) -> None:
+    """Verify grade 100 (`test(...)`) and efficiency rise (`perf(...)`) (#5173)."""
     assert grade_check_module is not None
 
     # 1. Held grade 100 triggers `test(<scope>): check the <job> measure at 100% first pass`.
@@ -300,9 +295,7 @@ def test_grade_check_100_and_perf_triggers_and_100_close(github_api: GitHubApiFa
         snapshots=snaps_100,
         top_classes=(),
         tokens_per_success=500.0,
-        baseline_tokens_median=500.0,
         seconds_per_success=5.0,
-        baseline_seconds_median=5.0,
     )
     # 2. Held grade 80 with +30% tokens rise triggers `perf(<scope>): cut the <job> tokens for each success`.
     snaps_80 = tuple(
@@ -313,10 +306,9 @@ def test_grade_check_100_and_perf_triggers_and_100_close(github_api: GitHubApiFa
         repo=REPO,
         snapshots=snaps_80,
         top_classes=(),
-        tokens_per_success=1300.0,
-        baseline_tokens_median=1000.0,
+        tokens_per_success=9000.0,
         seconds_per_success=10.0,
-        baseline_seconds_median=10.0,
+        baseline=HistoryBaseline(tokens_median_7d=1300.0, tokens_median_28d=1000.0),
     )
 
     filed: list[NewCandidate] = []
@@ -333,29 +325,130 @@ def test_grade_check_100_and_perf_triggers_and_100_close(github_api: GitHubApiFa
     titles = [c.title for c in filed]
     assert "test(roadmap): check the intake measure at 100% first pass" in titles
     assert "perf(roadmap): cut the refine tokens for each success" in titles
-    assert "1300" in next(c.body for c in filed if c.title.startswith("perf("))
+    perf_body = next(c.body for c in filed if c.title.startswith("perf("))
+    assert "7d median `1300` (28d median: `1000`, 7d mean: `9000`)" in perf_body
     assert len(res.filed) == 2
 
-    # 3. Grade 100 closes 7 days after a merged measure check when first-pass rule stayed unchanged.
-    intake_cand = next(c for c in filed if c.title.startswith("test("))
-    _seed_issue_search(
-        github_api,
-        [{"number": 601, "title": intake_cand.title, "body": intake_cand.body, "state": "open"}],
+
+def _measure_issue(*, grade: str = "100", closed_days_ago: float | None = None) -> dict[str, Any]:
+    """The grade issue of `intake` as the issue search gives it, open or closed."""
+    marker = grade_check_module.format_grade_marker(
+        job="intake",
+        repo=REPO,
+        key_hash=grade_check_module.grade_issue_key(REPO, "intake"),
+        grade=grade,
+        classes_hash=grade_check_module.classes_digest(()),
     )
-    github_api.route(
-        "POST", f"/repos/{REPO}/issues/601/comments", github_json({"id": 901}, status=201)
+    issue: dict[str, Any] = {"number": 601, "title": "intake", "body": marker, "state": "open"}
+    if closed_days_ago is not None:
+        closed_at = NOW - timedelta(days=closed_days_ago)
+        issue |= {"state": "closed", "closed_at": closed_at.isoformat()}
+    return issue
+
+
+def _intake_history(attempts: list[int], *, misses_on: tuple[int, ...] = ()) -> Any:
+    """`intake` with one daily check for each entry of `attempts`, the newest last. Each attempt
+    is a first pass, but for one on each day (in days ago) of `misses_on`."""
+    checks = zip(range(len(attempts) - 1, -1, -1), attempts, strict=True)
+    return grade_check_module.WorkflowGradeHistory(
+        job="intake",
+        repo=REPO,
+        snapshots=tuple(
+            _snap(day_offset=day, attempts=n, successes=n, first_pass=n - (day in misses_on))
+            for day, n in checks
+        ),
     )
-    github_api.route("PATCH", f"/repos/{REPO}/issues/601", github_json({"number": 601}))
-    res_close = grade_check_module.run_grade_check(
+
+
+@pytest.mark.parametrize(
+    ("history", "closed_days_ago", "creates"),
+    [
+        pytest.param(([40] * 14, ()), 5.5, 0, id="no-miss"),
+        pytest.param(([40] * 14, (13, 12, 11)), 5.5, 0, id="closed-after-the-last-miss"),
+        pytest.param(([40] * 14, (6,)), 8.5, 1, id="miss-after-the-close"),
+        pytest.param(([40] * 2 + [20] * 9 + [40] * 3, ()), 5.5, 1, id="grade-left-100"),
+        pytest.param(([20] * 9 + [40] * 5, ()), 5.5, 0, id="entry-not-in-the-newest-check"),
+    ],
+)
+def test_closed_grade_100_issue_ends_the_check_of_its_period(
+    github_api: GitHubApiFake,
+    history: tuple[list[int], tuple[int, ...]],
+    closed_days_ago: float,
+    creates: int,
+) -> None:
+    """A closed grade-100 issue stops a new one until a daily check after the close misses a first
+    pass or the workflow comes back to grade 100 (#11399)."""
+    attempts, misses = history
+    _seed_issue_search(github_api, [_measure_issue(closed_days_ago=closed_days_ago)])
+
+    res = grade_check_module.run_grade_check(
         REPO,
         loki_url=LOKI_URL,
-        mode="on",
-        confirm=True,
-        histories=[hist_100],
-        stable_100_days={"intake": 7},
+        mode="plan",
+        histories=[_intake_history(attempts, misses_on=misses)],
         now=NOW,
     )
-    assert res_close.closed == (601,)
+
+    assert [c.trigger for c in res.creates] == ["grade_100"] * creates
+
+
+@pytest.mark.parametrize("grade", ["100", "70"])
+def test_open_grade_issue_closes_once_when_the_held_grade_is_too_few(
+    github_api: GitHubApiFake, grade: str
+) -> None:
+    """An open grade issue ends with one comment when its held grade is `too few` (#11399)."""
+    history = _intake_history([20] * 14)
+    _seed_issue_search(github_api, [_measure_issue(grade=grade)])
+    comments = f"/repos/{REPO}/issues/601/comments"
+    github_api.route("POST", comments, github_json({"id": 902}, status=201))
+    github_api.route("PATCH", f"/repos/{REPO}/issues/601", github_json({"number": 601}))
+
+    def run() -> Any:
+        return grade_check_module.run_grade_check(
+            REPO, loki_url=LOKI_URL, mode="on", confirm=True, histories=[history], now=NOW
+        )
+
+    first = run()
+    assert (first.creates, first.edits, first.closed) == ((), (), (601,))
+    posted = [r for r in github_api.sent if r.method == "POST" and comments in str(r.url)]
+    assert len(posted) == 1
+    assert "`too few`" in json.loads(posted[0].content)["body"]
+
+    _seed_issue_search(github_api, [_measure_issue(grade=grade, closed_days_ago=0)])
+    second = run()
+    assert (second.creates, second.edits, second.closes) == ((), (), ())
+
+
+@pytest.mark.parametrize(
+    ("prometheus_url", "named"),
+    [(None, "prometheus.url"), ("http://prometheus.example.invalid:9090", "no series")],
+)
+def test_grade_check_logs_one_line_for_a_missing_baseline(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+    prometheus_url: str | None,
+    named: str,
+) -> None:
+    """A run with no Prometheus address, or with no recorded series, says so once (#11401)."""
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from tests.support.fakes.loki import LokiFake
+
+    loki = LokiFake()
+    empty = {"status": "success", "data": {"resultType": "vector", "result": []}}
+    github_api.serve(
+        lambda req: github_json(empty) if req.url.path == "/api/v1/query" else loki._answer(req)
+    )
+
+    with job_lines_to_stderr():
+        res = grade_check_module.run_grade_check(
+            REPO, loki_url=LOKI_URL, prometheus_url=prometheus_url, mode="plan", now=NOW
+        )
+
+    lines = [r for r in caplog.records if "baseline" in r.getMessage()]
+    assert [r.levelno for r in lines] == [logging.WARNING]
+    assert REPO in lines[0].getMessage()
+    assert named in lines[0].getMessage()
+    assert json.loads(res.to_json())["baselines"] == 0
 
 
 def test_grade_check_plan_mode_and_dry_run_send_no_writes_or_requests(
@@ -377,9 +470,7 @@ def test_grade_check_plan_mode_and_dry_run_send_no_writes_or_requests(
         snapshots=summary1.snapshots,
         top_classes=summary1.top_classes,
         tokens_per_success=1000.0,
-        baseline_tokens_median=1000.0,
         seconds_per_success=10.0,
-        baseline_seconds_median=10.0,
     )
     _seed_issue_search(github_api, [])
     plan_res = grade_check_module.run_grade_check(
@@ -471,7 +562,7 @@ def test_fetch_grade_histories_reads_loki_streams_and_computes_baselines(
     assert (latest.attempts, latest.successes, latest.first_pass) == (3, 1, 1)
     assert stage.tokens_per_success == 4500.0
     assert stage.seconds_per_success == 55.0
-    assert stage.baseline_tokens_median is None
+    assert stage.baseline is None
     assert stage.top_classes[0].failure_class == "plan_defect"
     assert stage.top_classes[0].sample_items == (100, 101)
 
@@ -634,6 +725,8 @@ def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
     )
     assert any("under its own normal" in rec.getMessage() for rec in caplog.records)
     assert any(c.trigger == "tokens" for c in result.creates)
+    assert json.loads(result.to_json())["baselines"] == 1
+    assert not any("28-day baseline" in rec.getMessage() for rec in caplog.records)
 
 
 def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
@@ -691,9 +784,13 @@ def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
         ),
         top_classes=(),
         tokens_per_success=1000.0,
-        baseline_tokens_median=1000.0,
         seconds_per_success=130.0,
-        baseline_seconds_median=100.0,
+        baseline=HistoryBaseline(
+            tokens_median_7d=1000.0,
+            tokens_median_28d=1000.0,
+            seconds_median_7d=130.0,
+            seconds_median_28d=100.0,
+        ),
     )
     res = grade_check_module.run_grade_check(
         REPO, loki_url=LOKI_URL, mode="on", confirm=False, histories=[sec_jump], now=NOW

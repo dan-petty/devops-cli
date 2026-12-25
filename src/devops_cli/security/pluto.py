@@ -46,7 +46,7 @@ def _pluto_finding(item: dict[str, Any], target_path: str) -> Finding:
         fix = f"Remove {kind} '{name}': no Kubernetes API replaces {version}."
     return Finding(
         severity="HIGH" if removed else "MEDIUM",
-        location=f"{manifest_location(manifest)}:{symbol}",
+        location=f"{manifest_location(manifest, target_path)}:{symbol}",
         title=f"[{status.title()} API] {kind} '{name}' uses {version}",
         description=f"{kind} '{name}' uses {version}, which Kubernetes {status} in {release}. {moved}",
         fix=fix,

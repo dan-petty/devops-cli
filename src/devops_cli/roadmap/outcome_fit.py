@@ -447,17 +447,14 @@ def fit_point_cuts(
 
     raw_cuts = fit_cuts(fit_cases)
     updated_cuts: dict[str, Cut] = {}
+    signal_lines: list[tuple[str, float, str, bool]] = []
     changed = False
     for q_name, new_cut in raw_cuts.items():
         prev_cut = previous_thresholds.cuts.get(q_name)
         if prev_cut is not None and prev_cut.pinned:
             updated_cuts[q_name] = prev_cut
-            _log_signal(
-                f"{point_name}.{q_name}.continue_below",
-                value=prev_cut.continue_below,
-                source="pinned",
-                n=n,
-                window_days=window_days,
+            signal_lines.append(
+                (f"{point_name}.{q_name}.continue_below", prev_cut.continue_below, "pinned", False)
             )
             continue
         prev_cont = prev_cut.continue_below if prev_cut is not None else new_cut.continue_below
@@ -474,13 +471,31 @@ def fit_point_cuts(
         if prev_cut is None or updated != prev_cut:
             changed = True
         updated_cuts[q_name] = updated
-        _log_signal(
-            f"{point_name}.{q_name}.continue_below",
-            value=cont,
-            source="fitted",
+        signal_lines.append((f"{point_name}.{q_name}.continue_below", cont, "fitted", c_clamped))
+
+    clamped_score = evaluate_cuts(fit_cases, updated_cuts)
+    if not checker(clamped_score):
+        logger.info(
+            "outcome_fit clamped_bar point=%s halves_passed=false lost=%d cases=%d",
+            point_name,
+            clamped_score.lost,
+            clamped_score.cases,
+        )
+        return _keep_default_cuts(
+            point_name,
+            previous_thresholds,
             n=n,
             window_days=window_days,
-            clamped=c_clamped,
+            halves_passed=False,
+        )
+    for signal, value, source, clamped in signal_lines:
+        _log_signal(
+            signal,
+            value=value,
+            source=source,
+            n=n,
+            window_days=window_days,
+            clamped=clamped,
         )
 
     fit_day = (today or datetime.now(UTC).date()).isoformat()

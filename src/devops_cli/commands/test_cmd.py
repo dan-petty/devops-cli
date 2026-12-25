@@ -29,7 +29,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import run_subprocess
-from devops_cli.core.repo import find_worktree_root
+from devops_cli.core.repo import find_repo_root
 from devops_cli.core.test_shards import directory_modules
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
@@ -123,7 +123,7 @@ def run_test_cmd(
     ] = False,
 ) -> None:
     """Execute pytest test suite, optionally narrowing with pytest-testmon (`--changed`)."""
-    repo_root = find_worktree_root()
+    repo_root = find_repo_root()
     target_paths: list[str] = []
     if target:
         target_paths.append(str(target))

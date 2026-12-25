@@ -636,6 +636,8 @@ class SplitRecordKey(StrEnum):
     """Job record keys written by `devops roadmap split` (#4819)."""
 
     INPUT_HASH = "split.input_hash"
+    # The planned parts of a split that has not ended. The last write of the split clears it.
+    PLAN = "split.plan"
     PARTS = "split.parts"
     FILED_AT = "split.filed_at"
     DECLINED = "split.declined"
