@@ -2,22 +2,15 @@
 
 ## Purpose
 
-Public-only project insights projection, read-only roadmap API route, and Grafana dashboard row.
+Read-only project insights roadmap API route and Grafana dashboard row.
 
 ## Requirements
-
-### Requirement: Public-only insights projection
-`publish_public_insights` SHALL project only entries admitted by `allowed_visibility` with `Purpose.PUBLIC` into `roadmap:v1:brain-insight-public:<owner>/<name>` containing only `id`, `title`, `kind`, `score`, `state`, `member_count`, and `issue_link`, with no `body` field.
-
-#### Scenario: Private, unapproved, gate-private, and marked entries are excluded
-- **WHEN** `publish_public_insights` runs on a mixed list of public approved entries and private, unapproved, `gate_private`, or marked entries
-- **THEN** only the approved public unmarked entries are written to `roadmap:v1:brain-insight-public:<owner>/<name>` without `body`
 
 ### Requirement: Insights API route
 The read-only API SHALL serve `GET /api/v1/roadmap/repos/{owner}/{name}/insights` from `ValkeyReader`, returning the ADR 0029 envelope ordered by descending `score` then ascending `id`, using the shared `limit` default (50) and cap (100), and answering 503 with no `Retry-After` header when Valkey fails.
 
 #### Scenario: Paginated public insights
-- **WHEN** a repository has 25 projected public insights and a client calls the route with `limit=20` and then follows `links.next`
+- **WHEN** the key `roadmap:v1:brain-insight-public:<owner>/<name>` holds 25 insights and a client calls the route with `limit=20` and then follows `links.next`
 - **THEN** the first page returns 20 insights in score order with `as_of` and `links.next`, and the second page returns the remaining 5 with no overlap
 
 #### Scenario: Valkey is unavailable

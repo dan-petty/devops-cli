@@ -46,7 +46,6 @@ from devops_cli.config.defaults import (
     DEFAULT_PROGRESS_TOTAL,
     DEFAULT_STREAM_NAME,
     DEFAULT_SYNTAX_LANGUAGE,
-    DEFAULT_SYNTAX_THEME,
     DEFAULT_TABLE_BORDER_STYLE,
     DEFAULT_VALUE_STYLE,
 )
@@ -91,6 +90,15 @@ def ensure_output_theme(cons: _RichConsole) -> _RichConsole:
     except MissingStyle:
         cons.push_theme(_output_theme(), inherit=True)
     return cons
+
+
+def resolve_syntax_theme(theme: str | None) -> str:
+    """Return the syntax theme that the caller names, else `output.syntax_theme` of the settings."""
+    if theme is not None:
+        return theme
+    from devops_cli.config.settings import load_settings
+
+    return load_settings().output.syntax_theme
 
 
 def reset_console() -> None:
@@ -308,7 +316,7 @@ def print(  # noqa: C901
             language,
             line_numbers=line_numbers or False,
             start_line=start_line,
-            theme=theme or DEFAULT_SYNTAX_THEME,
+            theme=resolve_syntax_theme(theme),
             **kwargs,
         )
         if title:
@@ -555,7 +563,7 @@ def print_markdown(
     """Render and print markdown text."""
     if isinstance(markdown_text, str):
         active_console = ensure_output_theme(console or get_console())
-        active_console.print(_RichMarkdown(markdown_text))
+        active_console.print(_RichMarkdown(markdown_text, code_theme=resolve_syntax_theme(None)))
     else:
         print(markdown_text, console=console)
 
@@ -604,7 +612,7 @@ def render_chat_response(
     active_console = ensure_output_theme(console or get_console())
     if is_markdown_syntax(clean_reply):
         active_console.print()
-        active_console.print(_RichMarkdown(clean_reply))
+        active_console.print(_RichMarkdown(clean_reply, code_theme=resolve_syntax_theme(None)))
         active_console.print()
     else:
         active_console.print(clean_reply)
@@ -616,7 +624,7 @@ def print_syntax(
     *,
     line_numbers: bool = False,
     start_line: int = CONST_DEFAULT_LINE_NUMBER,
-    theme: str = DEFAULT_SYNTAX_THEME,
+    theme: str | None = None,
     console: Any = None,
     **kwargs: Any,
 ) -> None:
@@ -723,7 +731,7 @@ def print_syntax_panel(
     border_style: str = DEFAULT_PANEL_BORDER_STYLE,
     line_numbers: bool = True,
     start_line: int = CONST_DEFAULT_LINE_NUMBER,
-    theme: str = DEFAULT_SYNTAX_THEME,
+    theme: str | None = None,
     console: Any = None,
 ) -> None:
     """Render syntax-highlighted code inside a styled panel."""
@@ -737,7 +745,7 @@ def print_syntax_panel(
             language,
             line_numbers=line_numbers,
             start_line=start_line,
-            theme=theme,
+            theme=resolve_syntax_theme(theme),
         )
     )
     active_console.print(_RichPanel(syntax, title=title, border_style=border_style))

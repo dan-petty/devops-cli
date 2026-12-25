@@ -1198,7 +1198,6 @@ devops ai analyze pr [OPTIONS] <pr_number>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--enhanced`, `-e` / `--no-enhanced` | `boolean` | `True` | Generate AI-enhanced metadata (pseudocode, complexity, last_updated). |
-| `--update-all`, `-u` | `boolean` | - | Regenerate all enhanced metadata fields regardless of last_* timestamps. |
 | `--explain`, `-x` | `boolean` | - | Explain static code analysis metrics and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

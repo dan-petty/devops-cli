@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from devops_cli.config.defaults import DEFAULT_SYNTAX_THEME
-
 if TYPE_CHECKING:
     from rich.markdown import Markdown
     from rich.panel import Panel
@@ -234,16 +232,18 @@ class MarkdownPayload(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     content: str
-    code_theme: str = DEFAULT_SYNTAX_THEME
+    code_theme: str | None = None
     justify: JustifyMethod = "left"
 
     def render(self) -> Markdown:
         """Render this payload into a Rich Markdown instance."""
         from rich.markdown import Markdown
 
+        from devops_cli.output.console import resolve_syntax_theme
+
         return Markdown(
             self.content,
-            code_theme=self.code_theme,
+            code_theme=resolve_syntax_theme(self.code_theme),
             justify=self.justify,
         )
 
@@ -255,7 +255,7 @@ class SyntaxPayload(BaseModel):
 
     code: str
     language: str = "text"
-    theme: str = DEFAULT_SYNTAX_THEME
+    theme: str | None = None
     line_numbers: bool = False
     start_line: int = 1
 
@@ -263,10 +263,12 @@ class SyntaxPayload(BaseModel):
         """Render this payload into a Rich Syntax instance."""
         from rich.syntax import Syntax
 
+        from devops_cli.output.console import resolve_syntax_theme
+
         return Syntax(
             self.code,
             self.language,
-            theme=self.theme,
+            theme=resolve_syntax_theme(self.theme),
             line_numbers=self.line_numbers,
             start_line=self.start_line,
         )

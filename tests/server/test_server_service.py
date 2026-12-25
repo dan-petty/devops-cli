@@ -51,7 +51,6 @@ from devops_cli.server.routes.webhooks import (
     service_consumers,
 )
 from devops_cli.server.service import (
-    IdleRepos,
     PauseReader,
     ServiceManager,
     TriggerBatch,
@@ -94,9 +93,7 @@ def _sign(payload: bytes, secret: str) -> str:
 def _make_settings(
     repos: list[str] | None = None,
     app_slug: str | None = "bot-account",
-    poll_interval: int = 300,
     lanes: dict[str, list[str]] | None = None,
-    idle_interval: int = 600,
 ) -> Settings:
     """Helper creating Settings with configured ServiceConfig; the App's bot is `<slug>[bot]`.
     `lanes` is the setting `service.lanes`."""
@@ -105,8 +102,6 @@ def _make_settings(
     service_conf = ServiceConfig(
         repos=target_repos,
         github_app=GitHubAppConfig(app_id=1001, installation_ids=owners, slug=app_slug),
-        poll_interval_seconds=poll_interval,
-        poll_interval_idle_seconds=idle_interval,
         lanes=lanes or {},
     )
     return Settings(service=service_conf)
@@ -1630,24 +1625,6 @@ def test_validate_service_mode_rejects_multiple_workers() -> None:
     settings = _make_settings(repos=[REPO_A])
     with pytest.raises(ValueError, match="does not support multiple worker processes"):
         validate_service_mode(settings, workers=2)
-
-
-# ── An idle repository polls less often (#3672) ─────────────────────────────
-
-
-def _idle_manager(idle: IdleRepos, now: list[datetime], poll_interval: int = 300) -> ServiceManager:
-    return ServiceManager(
-        config=_make_settings(repos=["example-org/repo1"], poll_interval=poll_interval).service,
-        webhook_secret="",
-        jobs={"lane": lambda _batch: None},
-        clock=lambda: now[0],
-        sleep_func=asyncio.sleep,
-        idle=idle,
-    )
-
-
-def _pending(manager: ServiceManager) -> int:
-    return sum(worker.pending_triggers for worker in manager.workers.values())
 
 
 _CLOSED_METRIC = "devops_cli_service_roadmap_items_closed_total"

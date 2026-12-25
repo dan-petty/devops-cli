@@ -39,11 +39,10 @@ DEFAULT_DATA_DIR = Path(".data")
 DEFAULT_ANALYSIS_DATA_DIR = DEFAULT_DATA_DIR / CONST_ANALYSIS_DIR_NAME
 DEFAULT_MAX_CACHED_ANALYSES: int = 15
 DEFAULT_REVIEWS_DATA_DIR = DEFAULT_DATA_DIR / CONST_REVIEWS_DIR_NAME
-DEFAULT_LOGS_DATA_DIR = DEFAULT_DATA_DIR / CONST_LOGS_DIR_NAME
 DEFAULT_MODELS_DATA_DIR = DEFAULT_DATA_DIR / CONST_MODELS_DIR_NAME
 DEFAULT_CACHE_DATA_DIR = DEFAULT_DATA_DIR / CONST_CACHE_DIR_NAME
 DEFAULT_BENCHMARKS_DATA_DIR = DEFAULT_DATA_DIR / CONST_BENCHMARKS_DIR_NAME
-DEFAULT_AUDIT_LOG_PATH = DEFAULT_LOGS_DATA_DIR / CONST_AUDIT_LOG_NAME
+DEFAULT_AUDIT_LOG_PATH = DEFAULT_DATA_DIR / CONST_LOGS_DIR_NAME / CONST_AUDIT_LOG_NAME
 DEFAULT_FEEDBACK_DATASET_PATH = DEFAULT_DATA_DIR / CONST_FEEDBACK_DATASET_NAME
 DEFAULT_TLS_DATA_DIR = DEFAULT_DATA_DIR / CONST_TLS_DIR_NAME
 DEFAULT_RAG_DATA_DIR = DEFAULT_DATA_DIR / CONST_RAG_DIR_NAME
@@ -460,7 +459,6 @@ DEFAULT_FORMAT_TYPE: str = "json"
 DEFAULT_FILE_ENCODING: str = "utf-8"
 DEFAULT_JSON_INDENT: int = 2
 DEFAULT_SYNTAX_LANGUAGE: str = "text"
-DEFAULT_SYNTAX_THEME: str = "ansi_dark"
 DEFAULT_PANEL_BORDER_STYLE: str = "accent"
 DEFAULT_TABLE_BORDER_STYLE: str = "border"
 DEFAULT_KEY_STYLE: str = "accent"
@@ -1115,8 +1113,8 @@ DEFAULT_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS: int = 1800
 # line in the Job log that ends a run. It is above the longest wait in which the runner writes no
 # line: a command, 1800 s (#3206). It was 600 s above the watch of the checks of a pull request,
 # which the runner no longer runs (#6559). The extension is the time the deadline
-# is kept ahead of the last progress, above the stall by the delay of a row (7 minutes) and a tick
-# of the Service (151 s), so the Service sees a stall before the deadline passes. The ceiling is
+# is kept ahead of the last progress, above the stall by the delay of a row (7 minutes) and the
+# sweep schedule (5 minutes), so the Service sees a stall before the deadline passes. The ceiling is
 # the cap of the admission policy of the Service's Jobs.
 DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_STALL_SECONDS: int = 4200
 DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_EXTENSION_SECONDS: int = 5400
@@ -1219,8 +1217,6 @@ DEFAULT_ROADMAP_BRAIN_PENDING_WS_SCOPE_BYTES_MAX: int = 1024 * 1024
 DEFAULT_ROADMAP_BRAIN_PENDING_JOB_BYTES_MAX: int = 1024 * 1024
 DEFAULT_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX: int = 256 * 1024
 DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX: int = 512 * 1024
-DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX: int = 512 * 1024
-DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX: int = 448 * 1024
 DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX: int = 16 * 1024 * 1024
 # The time limits of a brain read (#9692, decisions 5 and 6 of #9643). Each tier stops at its own
 # limit, because the limit goes to its client, and the tiers run in parallel inside the budget of the
@@ -1438,9 +1434,6 @@ DEFAULT_SHELL_STOP_POLL_SECONDS: Final[float] = 0.05
 DEFAULT_CHILD_STOP_GRACE_SECONDS: Final[float] = 6.0
 
 # ── Service Mode Defaults ─────────────────────────────────────────────────────
-DEFAULT_SERVICE_POLL_INTERVAL_SECONDS: Final[int] = 151
-# A repository with no open work polls this much less often (#3672).
-DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS: Final[int] = 600
 # The GitHub requests the installation sends in any one hour, all pods and repositories together
 # (#2161, #4563). GitHub suspended the roadmap's former machine account at 800 to 1,700 requests an
 # hour, so the default stays under that.

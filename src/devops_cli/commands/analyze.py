@@ -479,14 +479,6 @@ def analyze_pr(  # noqa: C901
             help=HELP.analyze.enhanced,
         ),
     ] = True,
-    update_all: Annotated[
-        bool,
-        typer.Option(
-            "--update-all",
-            "-u",
-            help=HELP.analyze.force,
-        ),
-    ] = False,
     explain: Annotated[
         bool,
         typer.Option("--explain", "-x", help=HELP.analyze.explain),

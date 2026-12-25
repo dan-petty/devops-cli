@@ -160,21 +160,6 @@ def test_a_template_with_a_key_that_no_setting_declares_is_refused_naming_the_ke
     )
 
 
-def test_render_devops_configmap_with_poll() -> None:
-    """Verify render_devops_configmap_content formats poll_interval_seconds."""
-    rendered = render_devops_configmap_content(
-        SAMPLE_TEMPLATE,
-        repos=["example/repo"],
-        github_app=APP,
-        poll_interval_seconds=180,
-    )
-    doc = yaml.safe_load(rendered)
-    inner = yaml.safe_load(doc["data"]["devops-cli.yaml"])
-    settings = Settings.model_validate(inner)
-
-    assert settings.service.poll_interval_seconds == 180
-
-
 def test_render_active_devops_configmap_produces_valid_yaml(tmp_path: Path) -> None:
     """Verify render_active_devops_configmap renders content in memory without modifying files."""
     devops_dir = tmp_path / "devops"
@@ -186,7 +171,6 @@ def test_render_active_devops_configmap_produces_valid_yaml(tmp_path: Path) -> N
         service=ServiceConfig(
             repos=["active/repo"],
             github_app=APP,
-            poll_interval_seconds=150,
         )
     )
 
@@ -197,7 +181,6 @@ def test_render_active_devops_configmap_produces_valid_yaml(tmp_path: Path) -> N
         {
             "repos": ["active/repo"],
             "github_app": APP.model_dump(mode="json", exclude={"token_repository", "drift_check"}),
-            "poll_interval_seconds": 150,
         },
         True,
     )

@@ -67,18 +67,6 @@ def resolve_template_domain(domain_override: str | None = None) -> str:
     )
 
 
-def holds_template_domain_value(text: str) -> bool:
-    """Whether `text` contains the placeholder domain or a template domain variable (#1343)."""
-    if not text:
-        return False
-    if re.search(re.escape(CONST_K8S_TEMPLATE_DOMAIN_PLACEHOLDER), text, re.IGNORECASE):
-        return True
-    return any(
-        f"${{{var_name}}}" in text or f"${var_name}" in text
-        for var_name in CONST_K8S_TEMPLATE_DOMAIN_VARS
-    )
-
-
 def render_manifest_template(
     content: str,
     domain: str,

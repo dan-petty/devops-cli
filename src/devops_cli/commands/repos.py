@@ -1023,10 +1023,6 @@ def worktrees_add(
         bool,
         typer.Option("--dry-run", "-n", help=HELP.options.dry_run),
     ] = False,
-    scratch_max_age: Annotated[
-        str | None,
-        typer.Option("--scratch-max-age", help=HELP.repos.worktrees_scratch_max_age),
-    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
