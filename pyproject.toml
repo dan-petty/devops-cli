@@ -85,6 +85,10 @@ dependencies = [
     # The template of the service dashboards (#5184, #9141): `devops grafana dashboards generate`
     # builds classic dashboard JSON (schema 42) and SLO recording/alert rules with zero transitive deps.
     "grafana-foundation-sdk==0.0.22",
+    # The gRPC health check of `devops sandbox probe --protocol grpc` (#11382). Pin both to one release: the
+    # health package refuses a generated code newer than the installed grpcio.
+    "grpcio==1.86.1",
+    "grpcio-health-checking==1.86.1",
 ]
 
 [project.optional-dependencies]
@@ -143,6 +147,9 @@ dev = [
     # Evaluates the CEL rules of the admission policy `roadmap-service-jobs` in the tests of the
     # sizes of the runner Jobs (#9813).
     "cel-python==0.5.0",
+    # Type information for the gRPC health check of `devops sandbox probe` (#11382).
+    "types-grpcio==1.86.1.20261217",
+    "types-grpcio-health-checking==1.86.0.20261217",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
@@ -453,7 +460,7 @@ not-callable = "ignore"
 invalid-parameter-default = "ignore"
 
 [tool.deptry]
-package_module_name_map = { "pytrec-eval-terrier" = "pytrec_eval", "python-ulid" = "ulid", "vl-convert-python" = "vl_convert" }
+package_module_name_map = { "grpcio" = "grpc", "grpcio-health-checking" = "grpc_health", "pytrec-eval-terrier" = "pytrec_eval", "python-ulid" = "ulid", "vl-convert-python" = "vl_convert" }
 
 [tool.deptry.per_rule_ignores]
 # Tree-sitter grammars are loaded by name in ai/ast/engine.py.

@@ -3249,6 +3249,7 @@ class SandboxCommandHelp:
     json_output: str = "Output details in structured JSON format."
     probe: str = "Probe endpoint readiness and service health across network protocols."
     probe_protocol: str = "Network protocol(s) to probe (tcp, http, openapi, grpc)."
+    probe_service: str = "Name of the gRPC service to check. Empty checks the whole server."
     probe_path: str = "HTTP request path(s) to probe for readiness."
     probe_expected_status: str = "Expected HTTP response status code(s)."
     probe_regex: str = "Regex pattern to assert against HTTP response body."

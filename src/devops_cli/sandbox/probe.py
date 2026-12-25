@@ -12,7 +12,7 @@ import httpcore2
 import httpx2
 
 from devops_cli.exceptions import SSRFBlockedError
-from devops_cli.http.egress import EgressLevel, VettingBackend
+from devops_cli.http.egress import EgressLevel, VettingBackend, vet_addresses
 from devops_cli.http.entry import http_client
 from devops_cli.sandbox.models import (
     EndpointProbeResult,
@@ -30,6 +30,9 @@ from devops_cli.telemetry.tracer import get_current_span_context, trace_span
 
 _MAX_ERROR_LEN = 256
 _DEFAULT_HTTP_PATHS = ["/healthz", "/health", "/ready", "/live"]
+# No gRPC server answered at the address, so the probe dials the next admitted address. Each other
+# status is an answer of the server, and the loop ends.
+_NEXT_ADDRESS_STATUSES = ("UNAVAILABLE", "DEADLINE_EXCEEDED")
 _SAFE_SCHEMA_PATHS = (
     "/health",
     "/healthz",
@@ -307,30 +310,44 @@ def _extract_safe_openapi_endpoints(
         return []
 
 
+def _authority(host: str, port: int) -> str:
+    """`host:port` as httpx2 writes it: an IPv6 host in brackets, an IDN host as its A-label."""
+    return httpx2.URL(scheme="tcp", host=host, port=port).netloc.decode("ascii")
+
+
 def probe_grpc(
     host: str, port: int, service: str = "", timeout: float = 5.0
 ) -> EndpointProbeResult:
-    """Probe gRPC server reachability and assert listener availability."""
-    target = f"{host}:{port}"
-    tcp_res = probe_tcp(host, port, timeout=timeout)
-    if tcp_res.status != ProbeStatus.PASS:
-        return EndpointProbeResult(
-            protocol=ProbeProtocol.GRPC,
-            target=target,
-            status=tcp_res.status,
-            latency_ms=tcp_res.latency_ms,
-            message=_truncate(f"gRPC listener unreachable: {tcp_res.message}"),
-            details={"host": host, "port": port, "service": service},
-        )
+    """Probe a gRPC server with the standard health protocol and pass only on `SERVING`.
 
+    The host is resolved once and every answer vetted at the private egress level, as `probe_tcp`
+    does; each admitted address is then dialled with gRPC in turn, each for at most `timeout`, and
+    the request names the target as its authority.
+    """
+    from devops_cli.sandbox.grpc_health import check_health
+
+    target = _authority(host, port)
+    subject = f"gRPC service '{service}'" if service else "gRPC server"
+    start = time.perf_counter()
+    status, text, grpc_status = ProbeStatus.FAIL, "", None  # The result when no call was made.
+    try:
+        for address in vet_addresses(host, port, EgressLevel.PRIVATE):
+            status, text, grpc_status = check_health(
+                _authority(address, port), target, service, timeout
+            )
+            if grpc_status not in _NEXT_ADDRESS_STATUSES:
+                break
+    except SSRFBlockedError as exc:
+        text = exc.message
+    except httpcore2.ConnectError as exc:
+        text = f"the lookup of the host failed: {exc}"
     return EndpointProbeResult(
         protocol=ProbeProtocol.GRPC,
         target=target,
-        status=ProbeStatus.PASS,
-        latency_ms=tcp_res.latency_ms,
-        message=f"gRPC listener active on {target}"
-        + (f" for service '{service}'" if service else ""),
-        details={"host": host, "port": port, "service": service},
+        status=status,
+        latency_ms=round((time.perf_counter() - start) * 1000.0, 2),
+        message=_truncate(f"{subject} on {target}: {text}"),
+        details={"host": host, "port": port, "service": service, "grpc_status": grpc_status},
     )
 
 
@@ -381,6 +398,7 @@ def run_sandbox_probes(
     regex: str | None = None,
     timeout: float = 5.0,
     latency_budget_ms: float | None = None,
+    grpc_service: str = "",
 ) -> SandboxProbeReport:
     """Orchestrate protocol-agnostic probing matrix across a sandbox or raw target."""
     selected_protocols = protocols or [ProbeProtocol.TCP, ProbeProtocol.HTTP]
@@ -410,6 +428,7 @@ def run_sandbox_probes(
                 timeout=timeout,
                 latency_budget_ms=latency_budget_ms,
                 collector=all_results,
+                grpc_service=grpc_service,
             )
 
     duration = time.perf_counter() - start_time
@@ -467,6 +486,7 @@ def _dispatch_probes_for_port(
     timeout: float,
     latency_budget_ms: float | None,
     collector: list[EndpointProbeResult],
+    grpc_service: str = "",
 ) -> None:
     """Execute configured protocols for a specific endpoint origin."""
     host = origin.host
@@ -497,7 +517,7 @@ def _dispatch_probes_for_port(
         collector.extend(probe_openapi(str(base_url), timeout=timeout))
 
     if ProbeProtocol.GRPC in protocols:
-        collector.append(probe_grpc(host, port, timeout=timeout))
+        collector.append(probe_grpc(host, port, service=grpc_service, timeout=timeout))
 
 
 __all__ = [
