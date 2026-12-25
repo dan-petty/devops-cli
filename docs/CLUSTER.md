@@ -394,7 +394,7 @@ Deployment `valkey-roadmap` (`k8s/devops/valkey-roadmap/`) runs one [Valkey](htt
 - **Restore of brain entries (`restore-entries`).** A restore never brings back a coordination key, because a snapshot can be about 25 h old.
   1. Volume lost: Argo CD creates an empty claim at the next sync. Corrupt data on an existing volume: turn off automated sync in a homelab commit, delete the claim, and turn sync back on in a second commit.
   2. The store starts empty with no sentinel, so coordination calls fail closed (ADR 0047 rule 8).
-  3. Run `devops roadmap brain restore-entries --from <loopback URL> --confirm` against the restore pod (`dan-petty/homelab#1402`). It restores `brain-entries*` and `brain-deny*` through the writer function while keeping every live `purged` deny.
+  3. Run `devops roadmap brain restore-entries --from <loopback URL> --confirm` against the restore pod (`dan-petty/homelab#1402`). It restores `brain-entries*` and `brain-deny*` through the writer function while keeping every live `purged` deny. Each entry becomes the record of the snapshot: it keeps its state (`active`, `stale` or `retired`), its review state and its dates, so its lifecycle does not start again (#11537).
   4. Do the lost-halt check above in the files of the old volume, when they still exist: it reads the halt record and the sentinel of the old store. If the check finds a halt, wait for the person who clears it. No series in Prometheus shows a halt (#11126).
   5. After the owner names the sentinel write, an agent runs `devops k8s valkey-roadmap-check --init-sentinel`.
   6. Clients send their memories again at the next push.
