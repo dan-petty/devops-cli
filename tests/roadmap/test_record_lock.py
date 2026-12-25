@@ -122,7 +122,9 @@ def test_record_lock_key_uses_reporef_and_holds_60s_ttl_without_process_lock(
     assert client.keys("roadmap:v1:lock:record:*") == []
 
 
-def test_two_writers_take_turns_and_keep_both_marks(valkey_store: FakeServer) -> None:
+def test_two_writers_take_turns_and_keep_both_marks(
+    valkey_store: FakeServer, clock: ClockFake
+) -> None:
     """Two writers with separate ValkeyClients on one server take turns; both marks stay."""
     github, seed_store = seeded(i7=("type/bug", "priority/p2-medium", "status/new"))
     base_runner = seed_store._runner
@@ -165,27 +167,25 @@ def test_two_writers_take_turns_and_keep_both_marks(valkey_store: FakeServer) ->
         except BaseException as exc:  # noqa: BLE001 — record thread failure for test assertion
             errors.append(exc)
 
-    def run_b() -> None:
-        try:
-            store_b.set_marks(item, {StageRecordKey.BRANCH: "feat/7-test"})
-        except BaseException as exc:  # noqa: BLE001 — record thread failure for test assertion
-            errors.append(exc)
-
     t_a = threading.Thread(target=run_a)
-    t_b = threading.Thread(target=run_b)
+
+    def finish_first_writer() -> None:
+        allow_first_patch.set()
+        t_a.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
     t_a.start()
     assert first_in_get.wait(THREAD_HANDOFF_BOUND_SECONDS)
-    t_b.start()
+    # Writer B polls the lock through the faked clock, and its first wait ends writer A, so the
+    # hand-off does not depend on the speed of the host. A writer B that never waits had no lock
+    # to wait for: it writes while writer A is still held in its GET.
+    clock.after_each_sleep(finish_first_writer)
+    try:
+        store_b.set_marks(item, {StageRecordKey.BRANCH: "feat/7-test"})
+    finally:
+        finish_first_writer()
 
-    # Wait briefly to confirm writer B has not entered GET while writer A holds the lock.
-    threading.Event().wait(0.15)
-    with order_lock:
-        assert "b:get" not in order
-    allow_first_patch.set()
-
-    t_a.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
-    t_b.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
     assert errors == []
+    assert len(clock.waits) == 1
     assert order.index("a:patch") < order.index("b:get")
 
     _, record = split_record(github.body(7))
