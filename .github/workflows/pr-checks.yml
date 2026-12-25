@@ -13,8 +13,11 @@ name: PR Checks
 #
 # The job also checks the packaged UI bundle (#11039). Renovate turns on the auto-merge of GitHub,
 # which waits only for the checks that the ruleset of main requires. So the bundle check is a step
-# of this required job and not a workflow of its own: a stale bundle then holds the merge. The job
-# installs Node and the packages of `package-lock.json` for that step only.
+# of this required job and not a workflow of its own: a stale bundle then holds the merge.
+#
+# The job runs in the devtools image, which provides `cz`, `gh`, `node`, `npm` and Python (#9839). It
+# installs only the packages of `package-lock.json`, for the bundle step: the bundle of git must be the
+# build with that lock file, and the image holds the packages of another one.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -24,8 +27,6 @@ on:
 permissions: {}
 
 env:
-  # uv runs only its own CPython builds, never the runner image's Python (#1494).
-  UV_MANAGED_PYTHON: "1"
   # A git fetch with no data for 30 s fails, and `actions/checkout` tries it again (#11615).
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "30"
@@ -34,6 +35,8 @@ jobs:
   semantic-title:
     name: Semantic PR title
     runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/dan-petty/devtools:1.19.1@sha256:36fa7cacc979eb7b0f8ddbc8e6adf9dc50a0bdbefac3d8e272133424bd8f962c
     timeout-minutes: 10
     permissions:
       contents: read
@@ -45,29 +48,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up uv toolchain
-        uses: $/.github/actions/setup-toolchain
-        with:
-          cache-suffix: title-type
-
-      # The Node that `.node-version` names builds the UI bundle in the last check of this job.
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
-      - name: Install Node dependencies
-        run: npm ci --ignore-scripts
-
       # The title is text of the author of the pull request, so it reaches the shell as a variable.
       - name: Check the Title Is a Conventional Commit
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: >-
-          uv run cz check --allowed-prefixes --message-length-limit 72 --message "$PR_TITLE"
+          cz check --allowed-prefixes --message-length-limit 72 --message "$PR_TITLE"
 
       # A hidden type, or one that the config does not list, takes no changelog line and opens no
-      # release pull request, so a change of runtime code under it never ships (#5224).
+      # release pull request, so a change of runtime code under it never ships (#5224). The module
+      # imports the standard library only, so the Python of the image runs it from the checkout.
       - name: Check that a Hidden Type Ships No Runtime Code
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -75,7 +65,16 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json files --jq '.files[].path' > "$RUNNER_TEMP/files.txt"
-          uv run python -m devops_cli.github.release_title --title "$PR_TITLE" --files "$RUNNER_TEMP/files.txt"
+          PYTHONPATH=src python3 -m devops_cli.github.release_title --config release-please-config.json \
+            --title "$PR_TITLE" --files "$RUNNER_TEMP/files.txt"
+
+      - name: Install Node dependencies
+        run: npm ci --ignore-scripts
+
+      # Git in a container job refuses the checkout of another user until `safe.directory` names it.
+      # `make web-ui-check` compares the build with the index.
+      - name: Let Git Read the Checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # The packages of the step `Install Node dependencies` are the sources of the bundle, so the
       # build reads the lock file of the pull request. `make web-ui-check` builds the bundle, copies
