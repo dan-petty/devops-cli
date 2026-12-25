@@ -107,11 +107,11 @@ Each container of `roadmap-refine` SHALL set its CPU and memory requests and lim
 - **THEN** the command exits 0
 
 ### Requirement: The refine pod runs its phases one after the other
-The pod of `roadmap-refine` SHALL run `prepare`, `agent`, `read` and `judge` as init containers in this order, and `publish` in the container of the template. No container with the model key SHALL run at the same time as a container with the App key. `publish` SHALL mount each folder of the run read only.
+The pod of `roadmap-refine` SHALL run `prepare`, `agent`, `read` and `judge` as init containers in this order, and `publish` in the container of the template. No container with the model key SHALL run at the same time as a container with the App key. `publish` SHALL mount each folder of the run read only. Each init container SHALL mount the Argo volume `/var/run/argo` read only.
 
 #### Scenario: Containers and volumes of the template
 - **WHEN** a test reads the template
-- **THEN** the containers have that order with no sidecar and no `containerSet`, only the phases with the App key mount the volume `state`, and `agent`, `judge` and `publish` mount the clone read only
+- **THEN** the containers have that order with no sidecar and no `containerSet`, only the phases with the App key mount the volume `state`, `agent`, `judge` and `publish` mount the clone read only, and `podSpecPatch` sets `readOnly: true` for the Argo volume of each init container
 
 ### Requirement: The refine pod runs again when any phase with the App key exits 75
 The retry expression of `roadmap-refine` SHALL read the exit code of the container `main`, which runs `publish`, and the message of the node, because Argo gives the exit code of an init container only in that message.

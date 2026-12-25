@@ -97,6 +97,19 @@ def test_the_model_phases_of_refine_end_before_publish_starts() -> None:
     ) == (["prepare", "agent", "read", "judge"], "publish", set(), [])
 
 
+def test_the_init_containers_of_refine_mount_the_argo_volume_read_only() -> None:
+    """The phases need no write access to the Argo volume. Argo adds the mount to each init
+    container of the template before it applies `podSpecPatch`."""
+    template = _template()
+    mount = {"name": "var-run-argo", "mountPath": "/var/run/argo", "readOnly": True}
+    assert yaml.safe_load(template["podSpecPatch"]) == {
+        "initContainers": [
+            {"name": container["name"], "volumeMounts": [mount]}
+            for container in template["initContainers"]
+        ]
+    }
+
+
 def test_the_refine_pod_carries_the_labels_and_no_state_password_in_a_model_phase() -> None:
     labels = _load("workflowtemplate-roadmap-refine.yaml")["spec"]["podMetadata"]["labels"]
     phases = _phases()

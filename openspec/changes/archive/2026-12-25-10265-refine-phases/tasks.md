@@ -18,7 +18,7 @@
 
 ## 3. Cluster
 
-- [x] 3.1 Run the five phases in WorkflowTemplate `roadmap-refine`
+- [x] 3.1 Run the five phases in WorkflowTemplate `roadmap-refine`, with the Argo volume read only in each init container
   - Verification: `$ uv run pytest -q tests/k8s/test_roadmap_refine_template.py tests/k8s/test_retry_init_container.py`
 - [x] 3.2 Extend the rules of `roadmap-service-jobs` to the container `judge`
   - Verification: `$ uv run pytest -q tests/k8s/test_devops_jobs_llm_key.py`

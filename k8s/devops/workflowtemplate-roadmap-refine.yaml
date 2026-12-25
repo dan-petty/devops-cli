@@ -95,6 +95,30 @@ spec:
         limit: "3"
         expression: >-
           asInt(lastRetry.exitCode) == 75 || lastRetry.message matches "exit code 75[)]$"
+      # The phases need no write access to the Argo volume. Argo adds its mount to each init
+      # container of the template and then applies this patch.
+      podSpecPatch: |
+        initContainers:
+          - name: prepare
+            volumeMounts:
+              - name: var-run-argo
+                mountPath: /var/run/argo
+                readOnly: true
+          - name: agent
+            volumeMounts:
+              - name: var-run-argo
+                mountPath: /var/run/argo
+                readOnly: true
+          - name: read
+            volumeMounts:
+              - name: var-run-argo
+                mountPath: /var/run/argo
+                readOnly: true
+          - name: judge
+            volumeMounts:
+              - name: var-run-argo
+                mountPath: /var/run/argo
+                readOnly: true
       # The kubelet starts an init container after the one before it ended, so the containers with
       # the model key end before `publish` starts. Argo names the container of a `container:`
       # template `main` and reads its exit code.
