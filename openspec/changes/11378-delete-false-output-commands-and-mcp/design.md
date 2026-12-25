@@ -39,7 +39,9 @@ The tool listing snapshot `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test
 
 The Purpose of `openspec/specs/lint-nesting-cap/spec.md` says "with no nesting figure in `devops scan complexity` or `devops ai spec`". A delta `## Purpose` seeds only a spec that does not exist yet: the archive reports `delta Purpose ignored; <spec> already has one. Edit <target> directly to change it.` (`dist/core/specs-apply.js:261-270` of `@fission-ai/openspec` 2.4.1). So the change carries a REMOVED requirement delta and edits the Purpose sentence of `openspec/specs/lint-nesting-cap/spec.md` directly to "and with no nesting figure in `devops scan complexity`." The other two specs keep their Purpose text, which names no deleted item.
 
-**Rejected**: a delta `## Purpose`. Archive ignores it and prints a warning, so the stale name would stay in the spec tree and fail the census.
+The census over `openspec/specs` therefore runs after the archive and not in the task group: the five matches in the removed and changed requirements leave the specs when the archive applies the deltas, and a hand edit of a target requirement would make its delta invalid.
+
+**Rejected**: a delta `## Purpose`. Archive ignores it and prints a warning, so the stale name would stay in the spec tree and fail the census. **Rejected**: the census over `openspec/specs` before the archive. The target specs still name the deleted items until the archive applies the deltas, so the command exits 1 there; a hand edit of those requirements would make the REMOVED and MODIFIED deltas invalid.
 
 ### 5. Keep the three places that still hold a deleted name
 
