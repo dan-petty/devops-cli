@@ -99,6 +99,7 @@ from devops_cli.roadmap.failure import (
     classify_failure,
     failure_class_of,
 )
+from devops_cli.roadmap.implement.implement_pull import Answer
 from devops_cli.roadmap.implement.record_clear import DELIVERY_CLEAR_KEYS
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, PullKind, Verdict, verdict_label
@@ -106,7 +107,7 @@ from devops_cli.roadmap.pull_labels import add_pull_labels, remove_pull_labels
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.steps.fix_checks import is_bot_author
-from devops_cli.roadmap.steps.ready import mark_draft, mark_ready, read_ready_draft
+from devops_cli.roadmap.steps.ready import draft_readiness, mark_draft, mark_ready, read_ready_draft
 from devops_cli.roadmap.steps.review_facts import (
     EVIDENCE_LINES,
     ReplyVerdict,
@@ -844,6 +845,7 @@ def write_verdict(
         )
     _review(call, _review_bodies(call, judgement, label))
     _relabel(call, label)
+    action = _planned(call, judgement)
     if acts and withdraw is not None:
         _discard(call, withdraw, _verdict_text(call, judgement, label))
     else:
@@ -852,9 +854,20 @@ def write_verdict(
         _record(call, judgement)
         if judgement.verdict is Verdict.MERGEABLE and call.status.draft:
             draft = read_ready_draft(call.repo, call.pull, store=call.store, status=now)
-            mark_ready(call.repo, call.pull, expected_head=call.status.head_sha, draft=draft)
-            if call.kind is PullKind.PLAN:
-                call.store.set_marks(call.item, {StageRecordKey.READY: str(call.pull)})
+            readiness = draft_readiness(draft)
+            if readiness.answer is Answer.READY:
+                mark_ready(call.repo, call.pull, expected_head=call.status.head_sha, draft=draft)
+                if call.kind is PullKind.PLAN:
+                    call.store.set_marks(call.item, {StageRecordKey.READY: str(call.pull)})
+            else:
+                logger.info(
+                    "The review step leaves %s#%d at head %s a draft: %s",
+                    call.repo,
+                    call.pull,
+                    call.status.head_sha[:12],
+                    readiness.reason,
+                )
+                action = f"leave the draft: {readiness.reason}"
         elif judgement.verdict in _BACK_TO_DRAFT and not call.status.draft and _may_draft(call):
             mark_draft(call.repo, call.pull, expected_head=call.status.head_sha)
     return call.report(
@@ -864,7 +877,7 @@ def write_verdict(
         label=label,
         due=judgement.due,
         evidence=judgement.evidence,
-        action=_planned(call, judgement),
+        action=action,
         written=True,
     )
 

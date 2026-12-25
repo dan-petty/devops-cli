@@ -42,10 +42,12 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
 from devops_cli.roadmap.fix_checks_row import (
+    OUTCOME_NONE,
     FixDue,
     UnitRecord,
     fix_checks_deadline,
     fix_unit,
+    is_lost,
     result_of,
     run_fix_checks_round,
     unit_records,
@@ -1165,6 +1167,62 @@ def test_another_result_ends_its_unit_also_with_a_class_that_has_the_action_retr
     later = _stored_round(store, due, at=NOW + timedelta(days=1))
 
     assert (ended.reported, later.created) == ({_keyed(due, 1): result}, ())
+
+
+@pytest.mark.parametrize("klass", [None, *FailureClass])
+def test_a_no_result_round_is_lost_only_with_no_class_or_with_a_class_whose_action_is_retry(
+    klass: FailureClass | None,
+) -> None:
+    """A Job with no result line is lost with no failure class or with a class whose action in
+    `ACTION_BY_CLASS` is `retry`. A class with another action, such as `oom` with `raise_limit`,
+    ends its unit and gets no next attempt (#11524)."""
+    lost = klass is None or ACTION_BY_CLASS[klass] is FailureAction.RETRY
+    unit = UnitRecord(attempt=2, outcome=OUTCOME_NONE, failure=klass)
+
+    assert (is_lost(OUTCOME_NONE, klass), unit.goes_on(2)) == (lost, lost)
+
+
+def test_a_restarted_unit_that_ended_for_its_memory_gets_the_next_attempt() -> None:
+    unit = UnitRecord(attempt=2, outcome=OUTCOME_NONE, failure=FailureClass.OOM)
+
+    assert unit.restarted().goes_on(2)
+
+
+@pytest.mark.parametrize("report_after", [1, CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS])
+def test_a_unit_that_ended_for_its_memory_gets_no_next_attempt(
+    kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore, report_after: int
+) -> None:
+    """A Job that the kernel killed for its memory has the outcome `none` and the class `oom`, and
+    creates no attempt 2, also when the round that reports it runs after the wait of a lost round
+    (#11524)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    due = _stored_due(store)
+    _stored_round(store, due)
+    (job,) = _jobs(kube)
+    _end(job, "Failed")
+    name = job["metadata"]["name"]
+    kube.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    ended = _stored_round(store, due, at=NOW + timedelta(seconds=report_after))
+    later = _stored_round(store, due, at=NOW + timedelta(days=1))
+    item = store.item(due.item)
+    assert item is not None
+    [unit] = unit_records(item.job_record.get(FixChecksRecordKey.UNITS)).values()
+
+    assert (ended.reported, later.created, len(_jobs(kube))) == (
+        {_keyed(due, 1): "none"},
+        (),
+        1,
+    )
+    assert (unit.outcome, unit.failure, unit.retry_at, unit.goes_on(2)) == (
+        OUTCOME_NONE,
+        FailureClass.OOM,
+        0,
+        False,
+    )
 
 
 def test_the_lost_rounds_of_a_unit_stop_at_the_continuations_of_an_item(
