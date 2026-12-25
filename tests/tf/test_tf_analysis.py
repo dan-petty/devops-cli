@@ -10,12 +10,15 @@ from typing import Any
 import pytest
 
 from devops_cli.models import tf as tf_models
+from devops_cli.telemetry.instruments import TF_DRIFT_CHANGES
 from devops_cli.tf import analysis as tf_analysis
 from devops_cli.tf.analysis import (
     compute_blast_radius,
     detect_drift,
     holds_local_resource_state,
 )
+from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.process import ProcessAnswer
 
 PlanDriftResult: Any = getattr(tf_models, "PlanDriftResult", None)
 blast_radius_from_plan: Any = getattr(tf_analysis, "blast_radius_from_plan", None)
@@ -140,8 +143,6 @@ def tf_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def _stub_tf_show_for_state(process_fake: Any) -> None:
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "graph" in call.argv,
         ProcessAnswer(stdout=_DOT_FIXTURE),
@@ -554,8 +555,6 @@ def test_cli_drift_replays_recorded_show_and_plan_with_process_fake(
 ) -> None:
     """CLI drift detection replays recorded `tofu show -json` and `tofu plan -refresh-only`."""
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
-    from tests.support.fakes.process import ProcessAnswer
-
     show_json = json.dumps(
         {
             "format_version": "1.0",
@@ -638,8 +637,6 @@ def test_cli_drift_exits_one_when_tofu_show_writes_no_state(
 ) -> None:
     """A `tofu show -json` that exits 0 and writes no output in an initialized directory reads no
     state, so the command exits 1 (#9738)."""
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
         ProcessAnswer(stdout=""),
@@ -668,8 +665,6 @@ def test_cli_commands_support_dry_run(
 
 def test_read_plan_drift_flags_and_saved_plan_checks(tmp_path: Path, process_fake: Any) -> None:
     """`read_plan_drift` runs unlocked saved refresh plan and reads `checks` from `tofu show -json`."""
-    from tests.support.fakes.process import ProcessAnswer
-
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
     saved_plan = {
         "resource_drift": [],
@@ -713,8 +708,6 @@ def test_read_plan_drift_flags_and_saved_plan_checks(tmp_path: Path, process_fak
 
 def test_read_plan_drift_plan_error_skips_show(tmp_path: Path, process_fake: Any) -> None:
     """A plan exit code outside 0/2 captures stderr and skips `tofu show`."""
-    from tests.support.fakes.process import ProcessAnswer
-
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
@@ -732,8 +725,6 @@ def test_cli_drift_clean_stack_exits_zero(
     tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Clean state, exit 0 plan, and passing checks return exit code 0."""
-    from tests.support.fakes.process import ProcessAnswer
-
     saved_plan = {
         "resource_drift": [],
         "checks": [{"address": {"to_display": "check.ok"}, "status": "pass"}],
@@ -777,8 +768,6 @@ def test_cli_drift_check_failure_or_unknown_exits_one(
     expected_names: tuple[str, ...],
 ) -> None:
     """Failed, error, or unknown saved-plan checks print addresses and exit 1."""
-    from tests.support.fakes.process import ProcessAnswer
-
     saved_plan = {"resource_drift": [], "checks": checks}
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
@@ -799,8 +788,6 @@ def test_cli_drift_plan_error_exits_one(
     tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Plan exit code 1 skips saved-plan show, surfaces stderr, and exits 1."""
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
         ProcessAnswer(returncode=1, stderr="Error: backend unavailable\n"),
@@ -816,8 +803,6 @@ def test_cli_drift_failed_check_wins_over_drift(
     tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """Exit code 1 wins over drift exit code 2 while still surfacing check and drift output."""
-    from tests.support.fakes.process import ProcessAnswer
-
     saved_plan = {
         "resource_drift": [{"address": "aws_vpc.main", "change": {"actions": ["update"]}}],
         "checks": [{"address": {"to_display": "check.health"}, "status": "fail"}],
@@ -858,8 +843,6 @@ def test_parse_plan_checks_handles_edge_shapes() -> None:
 
 def test_read_plan_drift_show_error_captures_stderr(tmp_path: Path, process_fake: Any) -> None:
     """A non-zero `tofu show -json <plan>` exit surfaces `plan_returncode` and `plan_error`."""
-    from tests.support.fakes.process import ProcessAnswer
-
     (tmp_path / ".terraform").mkdir(parents=True, exist_ok=True)
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
@@ -880,8 +863,6 @@ def test_cli_drift_show_exit_two_shows_the_plan_error_and_exits_one(
 ) -> None:
     """A `tofu show -json <plan file>` that exits 2 gives `plan_returncode == 2` with a plan error.
     The command exits 1 and shows the stderr text in the table and in `plan_error` of `--json`."""
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
         ProcessAnswer(returncode=2),
@@ -905,8 +886,6 @@ def test_cli_drift_plan_returncode_two_alone_is_no_drift(
 ) -> None:
     """Exit 2 from `tofu plan` with no `resource_drift` entry and no output change is no drift.
     The exit code comes from the saved plan, not from the plan exit code alone (#9748)."""
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
         ProcessAnswer(stdout=json.dumps({"resource_drift": [], "checks": []})),
@@ -925,8 +904,6 @@ def test_cli_drift_json_preserves_exit_codes(
     tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """`--format json` emits the report payload and preserves clean, drift, and error exit codes."""
-    from tests.support.fakes.process import ProcessAnswer
-
     # Clean -> exit 0
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
@@ -1043,8 +1020,6 @@ def test_parse_plan_graph_handles_invalid_json_lists_and_data_sources() -> None:
 
 def test_read_dot_and_plan_graph_error_and_uninit_paths(tmp_path: Path, process_fake: Any) -> None:
     """Uninitialized directories, non-zero exits, and subprocess errors return empty graphs."""
-    from tests.support.fakes.process import ProcessAnswer
-
     assert read_dot_graph(tmp_path) == {}
     assert read_plan_graph(tmp_path) == {}
 
@@ -1094,8 +1069,6 @@ def test_cli_graph_and_drift_uninitialized_and_state_error(
     tmp_path: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """CLI `tf graph` and `tf drift` handle uninitialized dirs and state read failures cleanly."""
-    from tests.support.fakes.process import ProcessAnswer
-
     res_table = cli("tf", "graph", str(tmp_path))
     assert res_table.exit_code == 0
     assert "state unavailable" in res_table.output.lower()
@@ -1126,8 +1099,6 @@ def test_cli_drift_state_read_error_shows_the_tofu_error_and_exits_one(
     """A fake tofu that writes an error line to stderr and exits non-zero makes `tofu show -json`
     fail; drift shows the line and exits 1, not 0 with "state unavailable" and not 2, the drift
     exit code (#9323)."""
-    from tests.support.fakes.process import ProcessAnswer
-
     error = "Error: unable to load in-cluster configuration"
     process_fake.answer("tofu", ProcessAnswer(returncode=show_exit, stderr=f"{error}\n"))
 
@@ -1205,8 +1176,6 @@ _DRIFT_STATE = {
 def _answer_drift_run(process_fake: Any, plan: dict[str, Any], *, plan_exit: int = 2) -> None:
     """A fake `tofu` whose state holds the drift addresses, whose refresh-only plan exits
     `plan_exit` and whose saved plan is `plan`."""
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
         ProcessAnswer(stdout=json.dumps(_DRIFT_STATE)),
@@ -1360,14 +1329,115 @@ def test_cli_drift_json_reports_output_changes(
     assert json.loads(result.output)["output_changes"] == ["vpc_id"]
 
 
+def _settings_root(
+    checkout: Path,
+    process_fake: Any,
+    path: str,
+    *,
+    origin: str = "https://github.com/Example-Org/settings.git",
+) -> Path:
+    """An initialized OpenTofu root at `path` of a checkout with the remote `origin`."""
+    (checkout / ".git").mkdir()
+    process_fake.answer(("git", "remote", "get-url"), ProcessAnswer(stdout=f"{origin}\n"))
+    root = checkout / path
+    (root / ".terraform").mkdir(parents=True)
+    return root
+
+
+def test_cli_drift_sets_the_gauge_of_the_stack_to_the_counted_changes(
+    tmp_path: Path,
+    process_fake: Any,
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    otlp: FakeCollector,
+) -> None:
+    """The gauge holds the drifted resources and the changed outputs, and no ignored entry. A later
+    check with no drift sets zero. The case of the names does not count (#11630)."""
+    config(tf={"stacks": [{"repo": "Example-org/Settings", "path": "tf/example"}]})
+    tf_dir = _settings_root(tmp_path, process_fake, "tf/example")
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY, _ETAG_AND_RULES, outputs="update"))
+    first = cli("tf", "drift", str(tf_dir))
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY))
+    second = cli("tf", "drift", str(tf_dir))
+
+    assert (first.exit_code, second.exit_code) == (2, 0)
+    assert [
+        (point["repo"], point["stack"], value)
+        for point, value in otlp.points(TF_DRIFT_CHANGES.name)
+    ] == [
+        ("example-org/settings", "tf/example", 2.0),
+        ("example-org/settings", "tf/example", 0.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "check", "exit_code"),
+    [
+        pytest.param("tf/example", "fail", 1, id="a-failed-check"),
+        pytest.param("tf/another", "pass", 2, id="a-root-that-the-setting-does-not-name"),
+    ],
+)
+def test_cli_drift_sets_no_gauge_for_a_failed_check_or_an_unnamed_root(
+    path: str,
+    check: str,
+    exit_code: int,
+    tmp_path: Path,
+    process_fake: Any,
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    otlp: FakeCollector,
+) -> None:
+    """A failed check has its own alert, and `tf.stacks` bounds the labels of the gauge (#11630)."""
+    config(tf={"stacks": [{"repo": "example-org/settings", "path": "tf/example"}]})
+    tf_dir = _settings_root(tmp_path, process_fake, path)
+    checks = [{"address": {"to_display": "check.x"}, "status": check}]
+    _answer_drift_run(process_fake, {**_drift_plan(_ETAG_AND_RULES), "checks": checks})
+
+    result = cli("tf", "drift", str(tf_dir))
+
+    assert result.exit_code == exit_code
+    assert otlp.points(TF_DRIFT_CHANGES.name) == []
+
+
+@pytest.mark.parametrize(
+    ("origin", "entry_repo"),
+    [
+        pytest.param("https://git.example.com/settings.git", None, id="an-origin-of-another-host"),
+        pytest.param(
+            "https://github.com/example-org/settings.git",
+            "https://github.com/example-org/other",
+            id="an-entry-with-a-url",
+        ),
+    ],
+)
+def test_cli_drift_keeps_its_report_with_a_repository_name_that_is_no_owner_and_name(
+    origin: str,
+    entry_repo: str | None,
+    tmp_path: Path,
+    process_fake: Any,
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    otlp: FakeCollector,
+) -> None:
+    """The gauge only compares the names, so no form of a name ends the check (#11630)."""
+    stacks = [{"repo": entry_repo, "path": "tf/other"}] if entry_repo else []
+    config(tf={"stacks": stacks})
+    tf_dir = _settings_root(tmp_path, process_fake, "tf/example", origin=origin)
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_AND_RULES))
+
+    result = cli("tf", "drift", str(tf_dir), "--json")
+
+    assert result.exit_code == 2
+    assert len(json.loads(result.output)["drifted"]) == 1
+    assert otlp.points(TF_DRIFT_CHANGES.name) == []
+
+
 @pytest.mark.parametrize("stdout", ["", "not json", "[]"])
 def test_read_plan_drift_refuses_a_saved_plan_that_is_no_json_object(
     stdout: str, tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
     """The exit code comes from the saved plan. Thus a `tofu show -json` output that is no JSON
     object is a plan error and not a clean stack (#9748)."""
-    from tests.support.fakes.process import ProcessAnswer
-
     process_fake.answer(
         lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
         ProcessAnswer(stdout=stdout),
@@ -1457,7 +1527,6 @@ def test_cli_graph_and_blast_radius_tables_fold_long_addresses_at_80_columns(
     from rich.console import Console
 
     from devops_cli.output.console import ensure_output_theme
-    from tests.support.fakes.process import ProcessAnswer
 
     dep_address = 'module.network["production-cluster"].aws_vpc.main'
     dot_output = (

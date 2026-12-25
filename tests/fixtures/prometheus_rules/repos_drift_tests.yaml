@@ -3,7 +3,8 @@
 # value of the drift series of a repository, in the last 2 days, is above zero, and the unreadable
 # alert does the same for the not_readable series. Both stay quiet after a later run that set zero,
 # and for a run of a workstation. The stopped alert fires when the Job sent values in the last 7
-# days but none in the last 2 days, and stays quiet before the first run.
+# days but none in the last 2 days, and stays quiet before the first run. GitHubSettingsDrift reads
+# the value of each OpenTofu root of the GitHub settings in the same way (#11630).
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
@@ -106,4 +107,53 @@ tests:
     alert_rule_test:
       - eval_time: 50h
         alertname: RepositoryDriftCheckStopped
+        exp_alerts: []
+
+  - name: A drifted root of the GitHub settings fires for that root alone
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_tf_drift_changes{job="github-settings-drift", instance="tf/github/example", repo="example-org/settings", stack="tf/github/example"}'
+        values: '2 _x20'
+      - series: 'devops_cli_tf_drift_changes{job="github-settings-drift", instance="tf/github/private", repo="example-org/settings", stack="tf/github/private"}'
+        values: '0 _x20'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: GitHubSettingsDrift
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example-org/settings
+              stack: tf/github/example
+            exp_annotations:
+              summary: "GitHub differs from 2 settings of tf/github/example in example-org/settings"
+              description: "The last nightly check found GitHub settings that differ from the state of the OpenTofu root tf/github/example of example-org/settings: a change that no apply made. Run `devops tf drift tf/github/example` in a checkout of example-org/settings. It names each resource and its changed attributes. Then run `devops tf converge tf/github/example` to set the declared value again, or change the entry of the root (k8s/README.md, Alerting)."
+
+  - name: A later check with no drift ends the alert of the root
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_tf_drift_changes{job="github-settings-drift", instance="tf/github/example", repo="example-org/settings", stack="tf/github/example"}'
+        values: '2 _x23 0 _x5'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: GitHubSettingsDrift
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example-org/settings
+              stack: tf/github/example
+            exp_annotations:
+              summary: "GitHub differs from 2 settings of tf/github/example in example-org/settings"
+              description: "The last nightly check found GitHub settings that differ from the state of the OpenTofu root tf/github/example of example-org/settings: a change that no apply made. Run `devops tf drift tf/github/example` in a checkout of example-org/settings. It names each resource and its changed attributes. Then run `devops tf converge tf/github/example` to set the declared value again, or change the entry of the root (k8s/README.md, Alerting)."
+      - eval_time: 25h
+        alertname: GitHubSettingsDrift
+        exp_alerts: []
+
+  - name: A drift check of a workstation stays quiet
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_tf_drift_changes{job="devops-cli", instance="workstation", repo="example-org/settings", stack="tf/github/example"}'
+        values: '2x10'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: GitHubSettingsDrift
         exp_alerts: []

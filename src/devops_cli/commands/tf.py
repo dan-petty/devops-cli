@@ -942,6 +942,7 @@ def tf_drift(
         2: Drift detected: a counted resource_drift entry or an output change. The exit code 2 of
            tofu plan alone is no drift.
     """
+    from devops_cli.tf.access import record_drift
     from devops_cli.tf.analysis import (
         detect_drift,
         drift_exit_code,
@@ -987,6 +988,8 @@ def tf_drift(
         unknown_checks=plan_result.unknown_checks,
     )
     exit_code = drift_exit_code(plan_result)
+    if exit_code != 1:
+        record_drift(target, len(report.drifted) + len(report.output_changes))
 
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized(report.model_dump(), resolved_format)

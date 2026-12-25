@@ -75,6 +75,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_USEFUL_TOTAL,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
+    TF_DRIFT_CHANGES,
     VALKEY_CACHE_ERRORS_TOTAL,
     WEB_SEARCHES_TOTAL,
 )
@@ -488,6 +489,8 @@ SERVED_SERIES = frozenset(
             if hasattr(_instruments, "REPOS_DRIFT_ROWS")
             else []
         ),
+        # The differences of the nightly check of each OpenTofu root (#11630).
+        TF_DRIFT_CHANGES.name,
         # The items that the alternatives check has not checked, sent by its row (#2950).
         ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS.name,
         # The calls of the stage planner's tools, and its plan runs (#3240).

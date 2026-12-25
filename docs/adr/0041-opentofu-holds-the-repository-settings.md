@@ -106,3 +106,4 @@ A private repository on the Free plan gets no release flow and no repository sec
 2026-12-03: Amended by ADR 0046, section 5: an agent runs the apply of one root with `devops tf converge`.
 2026-12-08: Amended by ADR 0063, section 3.
 2026-12-25: Accepted by the owner, the merge of the pull request of #7497.
+2026-12-26: Fact out of date: a drift of a root now fires the alert `GitHubSettingsDrift` (#11630).
