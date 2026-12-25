@@ -706,9 +706,7 @@ def _report(
     return reported
 
 
-def _last_try(
-    jobs: Sequence[ClusterJob], outcomes: Mapping[str, str], record: UnitRecord | None
-) -> UnitRecord | None:
+def _last_try(jobs: Sequence[ClusterJob], record: UnitRecord | None) -> UnitRecord | None:
     """The last attempt of a unit: from its unit record, or from its last Job in the cluster when
     the record holds an earlier attempt or none. The record of the last attempt wins: it holds the
     failure class and a count that started again, and the annotation of the Job holds neither."""
@@ -721,7 +719,7 @@ def _last_try(
     counted_from = record.counted_from if record is not None else 0
     return UnitRecord(
         attempt=attempt,
-        outcome=outcomes.get(last.name) or last.annotations.get(OUTCOME_ANNOTATION, ""),
+        outcome=last.annotations.get(OUTCOME_ANNOTATION, ""),
         retry_at=_retry_at(last.ended, attempt - counted_from),
         counted_from=counted_from,
     )
@@ -740,7 +738,7 @@ def _next_attempt(
     for the next round: `record` is older than that report and has no failure class of it (#11524)."""
     if any(job.state is JobState.RUNNING or job.name in outcomes for job in jobs):
         return None
-    last = _last_try(jobs, outcomes, record)
+    last = _last_try(jobs, record)
     if last is None:
         return 1
     if not last.goes_on(extra) or now.timestamp() < last.retry_at:

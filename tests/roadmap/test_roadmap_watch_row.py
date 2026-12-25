@@ -4138,6 +4138,7 @@ def test_a_fix_unit_that_ended_for_its_memory_stops_the_item_and_a_retry_starts_
     [stop] = store.comments_on(issue)
     assert "oom" in stop.body
     assert "raise_limit" in stop.body
+    assert "of the job `fix_checks`" in stop.body
 
     _retry(store, issue)
     _rounds(store, github_api, ledger, [node], (93,))
