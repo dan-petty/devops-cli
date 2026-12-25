@@ -22,10 +22,10 @@ The change fits one pull request.
 
 ## Impact
 
-- Source: `src/devops_cli/roadmap/status_sync.py`, one function of 10 lines.
+- Source: `src/devops_cli/roadmap/status_sync.py`, one new function and one changed function.
 - An item that lost Ready before the release stays In Progress while its plan draft is open. The merge of its plan makes it Planned, as today.
 - More staged items get a Job on the branch of their plan, so fewer plans wait for a merge by a person.
-- No setting, command, metric, prompt or manifest changes, and no request is added.
+- No setting, command, metric, prompt or manifest changes. The sweep reads one issue more when it counts an open pull request of a Ready or Planned item.
 
 ## Feasibility
 
