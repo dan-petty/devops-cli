@@ -1433,6 +1433,12 @@ DEFAULT_SHELL_STOP_POLL_SECONDS: Final[float] = 0.05
 # step fit in the 30 s default grace period of a Job pod, where the fix-checks step runs.
 DEFAULT_CHILD_STOP_GRACE_SECONDS: Final[float] = 6.0
 
+# How long a `tofu` child that changes the state has to end after the one interrupt of a stop. It
+# saves the state in that time. OpenTofu waits for each resource in flight, which can take minutes.
+DEFAULT_TF_INTERRUPT_GRACE_SECONDS: Final[float] = 600.0
+# The MCP call around `devops tf apply` waits longer: the nested devops stops `tofu` first.
+DEFAULT_MCP_TF_INTERRUPT_GRACE_SECONDS: Final[float] = DEFAULT_TF_INTERRUPT_GRACE_SECONDS + 30.0
+
 # ── Service Mode Defaults ─────────────────────────────────────────────────────
 # The GitHub requests the installation sends in any one hour, all pods and repositories together
 # (#2161, #4563). GitHub suspended the roadmap's former machine account at 800 to 1,700 requests an

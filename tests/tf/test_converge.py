@@ -19,6 +19,7 @@ import devops_cli.tf.converge as converge_mod
 from devops_cli.commands.tf import app
 from devops_cli.config import constants
 from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
+from devops_cli.config.defaults import DEFAULT_TF_INTERRUPT_GRACE_SECONDS
 from devops_cli.core.repo import user_data_root
 from devops_cli.exceptions import (
     DevOpsCLIError,
@@ -758,6 +759,23 @@ def test_an_agent_runs_every_step_in_order(
     ]
     assert result.counts.imports == 2
     assert not any(request.method == "DELETE" for request in github_api.sent)
+
+
+def test_only_the_apply_gets_time_to_save_the_state_after_an_interrupt(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """A Ctrl+C or the time limit in the apply must not lose a resource in flight."""
+    run()
+
+    graces = {
+        call.argv[1]: call.interrupt_grace for call in host.fake.calls if call.argv[0] == "tofu"
+    }
+    assert graces == {
+        "init": None,
+        "plan": None,
+        "show": None,
+        "apply": DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+    }
 
 
 def test_the_run_gives_tofu_the_token_and_the_kube_settings(

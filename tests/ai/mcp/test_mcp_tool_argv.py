@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from devops_cli.exceptions import ValidationError
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
+from tests.support.workspace_clone import make_workspace_clone
 
 
 def test_fastmcp_ast_tools(mcp_dispatcher: DispatcherFake) -> None:
@@ -129,6 +133,58 @@ def test_fastmcp_ai_read_tool(mcp_dispatcher: DispatcherFake) -> None:
         ],
     )
     assert mcp_dispatcher.last.timeout == DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("name", ["workspace", "clone", "worktree"])
+def test_a_relative_path_names_a_file_of_the_checkout_the_server_runs_in(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mcp_dispatcher: DispatcherFake
+) -> None:
+    """A server that runs in a clone under `repos/`, or in a worktree of the clone, gives the
+    file of that checkout, and not the file of the same name in the workspace around it."""
+    from devops_cli.ai.mcp.server import ai_read
+
+    tree = getattr(make_workspace_clone(tmp_path), name)
+    monkeypatch.chdir(tree / "src")
+
+    ai_read(target_path="pyproject.toml")
+
+    assert str(tree / "pyproject.toml") in mcp_dispatcher.last.argv
+
+
+@pytest.mark.parametrize("outside", ["workspace", "clone"])
+def test_a_server_in_a_worktree_of_a_clone_refuses_a_path_of_the_folders_around_it(
+    outside: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handler_runner: DispatcherFake
+) -> None:
+    """The work tree of the server confines the path, so a file of the clone or of the workspace
+    that holds the worktree is refused before a command starts."""
+    from devops_cli.ai.mcp.server import ai_read
+
+    trees = make_workspace_clone(tmp_path)
+    monkeypatch.chdir(trees.worktree)
+
+    with pytest.raises(ValidationError) as caught:
+        ai_read(target_path=str(getattr(trees, outside) / "pyproject.toml"))
+
+    assert caught.value.details["field"] == "target_path"
+
+
+def test_a_server_in_a_project_without_git_refuses_a_path_of_the_repository_around_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handler_runner: DispatcherFake
+) -> None:
+    """A project folder with no `.git` below a home folder that is a Git repository confines the
+    path to the project, so the server opens no other file of the home folder."""
+    from devops_cli.ai.mcp.server import ai_read
+
+    project = tmp_path / "home" / "project"
+    project.mkdir(parents=True)
+    (tmp_path / "home" / ".git").mkdir()
+    (project / "pyproject.toml").write_text('[project]\nname = "project"\n', encoding="utf-8")
+    monkeypatch.chdir(project)
+
+    with pytest.raises(ValidationError) as caught:
+        ai_read(target_path=str(tmp_path / "home" / "notes.md"))
+
+    assert caught.value.details["field"] == "target_path"
 
 
 def test_fastmcp_ai_rag_drift_tool(mcp_dispatcher: DispatcherFake) -> None:
