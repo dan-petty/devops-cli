@@ -501,3 +501,23 @@ def test_kubeconform_skips_each_kustomization_document_of_a_mixed_file(
     mixed.write_text("---\n".join([_POD, *documents]), encoding="utf-8")
 
     assert KubeconformScanner().build_command(tmp_path)[6:] == ["-skip", skips, str(mixed)]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "apiVersion: kustomize.config.k8s.io/v1beta1\n",
+        'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: "a,Pod"\n',
+        'apiVersion: "kustomize.config.k8s.io/v1,Pod,b"\nkind: Kustomization\n',
+    ],
+    ids=["no-kind", "comma-in-kind", "comma-in-version"],
+)
+def test_a_kustomization_document_that_skip_cannot_name_is_not_skipped(
+    tmp_path: Path, git: Callable[..., None], fields: str
+) -> None:
+    """kubeconform splits `-skip` at each comma, so `a,Pod` would skip each Pod of the target."""
+    git(tmp_path, "init", "-q")
+    mixed = tmp_path / "mixed.yaml"
+    mixed.write_text(f"{_POD}---\n{fields}", encoding="utf-8")
+
+    assert KubeconformScanner().build_command(tmp_path)[6:] == [str(mixed)]

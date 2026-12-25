@@ -829,7 +829,7 @@ devops k8s validate [OPTIONS] <manifest_path>
 | :--- | :--- | :--- | :--- |
 | `--kubernetes-version`, `-v` | `string` | `master` | Target Kubernetes OpenAPI version. |
 | `--strict` / `--no-strict` | `boolean` | `True` | Disallow additional undeclared properties. |
-| `--schema-location` | `string` | - | Schema location of kubeconform: a URL, a path or `default`. Give the option again for each more location. The default location stays in use, and comes first unless you give `default` in another place. |
+| `--schema-location` | `string` | - | Schema location of kubeconform: a URL, a path or `default`. Repeat the option to give more than one location. The default location stays in use, and comes first unless you give `default` in another place. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |

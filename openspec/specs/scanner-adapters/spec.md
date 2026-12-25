@@ -397,7 +397,7 @@ When `schema_locations` is empty, the kubeconform adapter SHALL pass no `-schema
 - **THEN** the command contains `-schema-location default` followed by one `-schema-location https://schema-a.example`
 
 ### Requirement: kubeconform leaves out kustomization documents by API group
-The kubeconform adapter SHALL leave out a file whose Kubernetes manifest documents all have the API group `kustomize.config.k8s.io`, whatever its file name and also when a document has no `kind`. A file that also holds a manifest document of another group SHALL stay in the command, and the adapter SHALL pass `-skip <apiVersion>/<Kind>` for each kustomization document of that file that has a `kind`.
+The kubeconform adapter SHALL leave out a file whose Kubernetes manifest documents all have the API group `kustomize.config.k8s.io`, whatever its file name and also when a document has no `kind`. A file that also holds a manifest document of another group SHALL stay in the command, and the adapter SHALL pass `-skip <apiVersion>/<Kind>` for each kustomization document of that file that has a `kind` and no comma in its `apiVersion` or `kind`.
 
 #### Scenario: A target holds a kustomization file beside a manifest
 - **WHEN** `run_kubeconform_validation` builds the kubeconform command for a target with a Pod manifest and a `kustomization.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
@@ -418,3 +418,7 @@ The kubeconform adapter SHALL leave out a file whose Kubernetes manifest documen
 #### Scenario: A mixed file holds two kustomization document versions
 - **WHEN** `run_kubeconform_validation` builds the kubeconform command for a target with `mixed.yaml` holding a Pod and kustomization documents with `apiVersion: kustomize.config.k8s.io/v1beta1` and `apiVersion: kustomize.config.k8s.io/v1alpha1`, both with `kind: Kustomization`
 - **THEN** the `-skip` value names `kustomize.config.k8s.io/v1beta1/Kustomization` and `kustomize.config.k8s.io/v1alpha1/Kustomization`
+
+#### Scenario: A kustomization document names another kind after a comma
+- **WHEN** `run_kubeconform_validation` builds the kubeconform command for a target with `mixed.yaml` holding a Pod and a document with `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: "a,Pod"`
+- **THEN** the command contains the path of `mixed.yaml` and no `-skip`, so kubeconform validates the Pod

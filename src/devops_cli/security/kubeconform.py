@@ -146,15 +146,17 @@ def _is_kustomization_only(path: Path) -> bool:
 
 
 def _kustomization_skips(paths: Sequence[Path]) -> list[str]:
-    """The distinct `<apiVersion>/<kind>` of the kustomization documents of the files, in order."""
-    return list(
-        dict.fromkeys(
-            f"{doc['apiVersion']}/{doc['kind']}"
-            for path in paths
-            for doc in _documents_naming_kustomize(path)
-            if _is_kustomization_document(doc) and isinstance(doc.get("kind"), str) and doc["kind"]
-        )
+    """The distinct `<apiVersion>/<kind>` of the kustomization documents of the files, in order.
+
+    kubeconform splits `-skip` at each comma, so a name with a comma could skip another kind, such
+    as each Pod of the target. Such a document gets no skip (#11463)."""
+    names = (
+        f"{doc['apiVersion']}/{doc['kind']}"
+        for path in paths
+        for doc in _documents_naming_kustomize(path)
+        if _is_kustomization_document(doc) and isinstance(doc.get("kind"), str) and doc["kind"]
     )
+    return list(dict.fromkeys(name for name in names if "," not in name))
 
 
 def kubernetes_manifests(target: Path) -> list[Path]:

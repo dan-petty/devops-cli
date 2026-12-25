@@ -71,7 +71,7 @@ The MCP tool `k8s_validate` SHALL publish no `schema_locations` parameter and SH
 - **THEN** the reply is an error of the kind `HALLUCINATED_PARAM`, and no kubeconform starts
 
 ### Requirement: Kustomization document gives no finding
-`devops k8s validate` SHALL report no finding for a file that holds only kustomization documents of group `kustomize.config.k8s.io`, whatever its file name, and for a kustomization document with a `kind` in a file that also holds another manifest. It SHALL exit 0 when the remaining manifests are valid. When no manifest remains, it SHALL say that the validation is `not_applicable` and SHALL exit 1.
+`devops k8s validate` SHALL report no finding for a file that holds only kustomization documents of group `kustomize.config.k8s.io`, whatever its file name, and for a kustomization document that has a `kind` and no comma in its `apiVersion` or `kind`, in a file that also holds another manifest. It SHALL exit 0 when the remaining manifests are valid. When no manifest remains, it SHALL say that the validation is `not_applicable` and SHALL exit 1.
 
 #### Scenario: A correct Pod beside a kustomization file
 - **WHEN** a test runs `devops k8s validate` on a folder with a correct Pod manifest and a `kustomization.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
