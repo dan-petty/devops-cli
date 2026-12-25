@@ -54,7 +54,7 @@ The decision uses only `item.job_record`, `MESSAGES.roadmap.implement_step_names
 decision first, then the fresh read, then the decision again on the fresh item. A stop that no rule
 accepts returns before the fresh read (`src/devops_cli/roadmap/stop_clear.py:224-230`).
 
-### Identify the plan pull request from `stage.pr` and `implement.pr`
+### Identify the plan pull request from `stage.pr`, `implement.pr` and `implement.stop_step`
 
 The record does not hold a separate stop pull request key. The rule therefore reads the pull
 requests that the record already holds. It accepts the stop when all these hold:
@@ -62,12 +62,23 @@ requests that the record already holds. It accepts the stop when all these hold:
 1. `implement.stopped` equals the display name of `ImplementStep.PULL_REQUEST` (`pull request`).
 2. `stage.pr` is on record and is a decimal number.
 3. `implement.pr` is absent, or its value equals `stage.pr`.
-4. `plan_merged(item, planned)` is true.
+4. `implement.stop_step` is absent.
+5. `plan_merged(item, planned)` is true.
 
 Condition 3 rejects a separate delivery pull request: a delivery stop after the plan merged has a
 different `implement.pr` (`src/devops_cli/roadmap/implement/implement_report.py:242-250`). The rule
 takes the plan pull request number from `stage.pr` for its comment. A record with no `stage.pr`
-keeps its stop, so the rule never clears a stop it cannot attribute to the plan.
+keeps its stop.
+
+Condition 4 rejects a stop of a runner Job. A delivery run can stop at `pull request` before its
+draft exists: `prepare` writes no `implement.pr` for a Planned item
+(`src/devops_cli/roadmap/implement/implement_phases.py:383-394`), and `_body` raises a stop with the
+step `ImplementStep.PULL_REQUEST` before the push (`implement_phases.py:716-732`). The record of that
+stop holds `stage.pr` and no `implement.pr`, as the stop of a plan pull request does. Without
+condition 4, the rule clears that stop, the next round makes a new Job, and the Job stops at the same
+place, with no limit. The record holds the difference: only the runner writes `implement.stop_step`
+(`src/devops_cli/roadmap/implement/implement_report.py:355-356`), the watch row writes a stop without
+it (`src/devops_cli/roadmap/watch_row.py:832-842`), and each clear removes it.
 
 ### Use the present clear path and comment
 
@@ -94,7 +105,8 @@ stops specification requires.
 
 Extend `tests/roadmap/test_roadmap_stop_clear.py` with the fake store. Update the source and member
 list test at `tests/roadmap/test_roadmap_stop_clear.py:113-130` to the three rules. Add cases for a
-cleared plan pull request stop, no change folder, a separate delivery pull request, another step, a
+cleared plan pull request stop, no change folder, a separate delivery pull request, a stop of a runner
+Job with no delivery draft, another step, a
 claimed item, a held Job, a person-set Blocked label and a stop that sends no fresh read. The fake
 store records item and issue reads in `store.reads` (`tests/support/fakes/roadmap_store.py:1105-1117`),
 so the no-request case asserts that list stays empty and records no write.
@@ -126,6 +138,9 @@ forbidden cause and keeps the scenario for a stop at another step.
 - **A record with no `stage.pr` keeps its stop.** A stop that cannot be attributed to a plan pull
   request needs a retry. The rule is conservative: it clears no stop that it cannot prove is the
   plan pull request.
+- **A runner stop on a pull request that is both the plan and the delivery keeps its stop.** The
+  runner wrote `implement.stop_step`, so the item waits for a retry as today. The run itself failed
+  there, and a merge of the plan does not show that its cause is gone.
 - **An old `implement.pr` equal to `stage.pr` passes.** The two keys with one number mean one pull
   request is both the plan and the delivery (`tests/roadmap/test_roadmap_watch_row.py:2132-2146`);
   clearing that stop after the merge is correct.

@@ -25,7 +25,7 @@ The module text of `src/devops_cli/roadmap/stop_clear.py` MUST name the clear ru
 A new runner image SHALL clear no stop. The stop pass MUST clear no stop of class `provider` because the item records a Job digest. The rules `retry` and `merged` clear a stop of each class.
 
 #### Scenario: A stop of class provider with a recorded Job digest
-- **WHEN** a test calls `clear_stops` for an item with a stop of class `provider` at a step other than `pull request` and a recorded `implement.job_digest`, with no digest argument
+- **WHEN** a test calls `clear_stops` for an item with a stop of class `provider` at `group 1` and a recorded `implement.job_digest`, with no digest argument
 - **THEN** the pass clears no item and writes no comment
 
 ## ADDED Requirements
@@ -45,11 +45,15 @@ The `merged` rule SHALL keep a stop at `pull request` when the change folder of 
 - **THEN** the item stays Blocked and the record keeps the stop
 
 ### Requirement: Merged rule keeps a delivery pull request stop
-The `merged` rule MUST NOT clear a stop at `pull request` when the stop names a separate delivery pull request and the plan of the item is on the default branch.
+The `merged` rule MUST NOT clear a stop at `pull request` when the stop names a separate delivery pull request, or when a runner Job wrote the stop (`implement.stop_step` is on record), also when the plan of the item is on the default branch.
 
 #### Scenario: A delivery pull request stop after the plan merge
 - **WHEN** a test runs `clear_stops` on an item whose record holds `stage.pr`, a different `implement.pr`, and a stop at `pull request`, and whose change folder is in `planned`
 - **THEN** the item stays Blocked and the record keeps the stop
+
+#### Scenario: A runner Job stops before its delivery draft exists
+- **WHEN** a test runs `clear_stops` on an item whose record holds `stage.pr`, no `implement.pr`, a stop at `pull request` and `implement.stop_step`, and whose change folder is in `planned`
+- **THEN** the item stays Blocked, the record keeps the stop, and the pass posts no comment
 
 ### Requirement: Merged rule keeps a stop at another step
 The `merged` rule MUST NOT clear a stop at a step other than `pull request`, also when the change folder of the item is on the default branch.

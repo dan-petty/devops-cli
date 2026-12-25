@@ -20,8 +20,11 @@ that time. Clearing the stop at the merge of the plan removes the wait and the m
   `stage.pr`. The implement job writes `implement.pr` only for a pull request that is not the plan
   (`src/devops_cli/roadmap/implement/implement_phases.py:383-394`,
   `src/devops_cli/roadmap/implement/implement_report.py:139-140`, `:242-250`). The stop names the
-  plan pull request when `stage.pr` is on record and `implement.pr` is absent or equal to it. A stop
-  of a separate delivery pull request has a different `implement.pr` and keeps its stop.
+  plan pull request when `stage.pr` is on record, `implement.pr` is absent or equal to it, and
+  `implement.stop_step` is absent. A stop of a separate delivery pull request has a different
+  `implement.pr` and keeps its stop. A runner Job that stops before its delivery draft exists writes
+  `implement.stop_step`, and it keeps its stop too: a clear would start the same Job again with no
+  limit.
 - Use the present clear path: `is_service_stop` keeps a claimed item, a held Job and a person-set
   Blocked label; the pass reads the issue again before the write, `write_status` removes the stop
   and writes the derived Status (`Planned` when the plan is on the default branch), and one comment
@@ -34,8 +37,9 @@ that time. Clearing the stop at the merge of the plan removes the wait and the m
   `merged` does it too. The new text forbids the clear because of the digest only.
 - Name the rule `merged` in `docs/CLUSTER.md`, item 16, which speaks of two rules.
 - Update the stops specification requirements that name the clear rules, and update
-  `docs/ROADMAP_WORKFLOW.md` with the rule `merged` and without the statement that a plan merge
-  writes no Status for a Blocked item. The change carries a spec delta because the Service clears
+  `docs/ROADMAP_WORKFLOW.md` with the rule `merged`. Its sentence on the Status after the release of a
+  claim then says that the clear rules write the Status of a Blocked item, so no reader takes it for a
+  rule about a plan merge. The change carries a spec delta because the Service clears
   Blocked items and posts a comment, which is observable behavior.
 
 The change fits one pull request.
@@ -55,7 +59,9 @@ None.
 
 - Code: `src/devops_cli/roadmap/stop_clear.py`, `src/devops_cli/lang/en/messages.py`.
 - Tests: `tests/roadmap/test_roadmap_stop_clear.py`.
-- Documents: `docs/ROADMAP_WORKFLOW.md`, `docs/CLUSTER.md` (item 16) and the stops delta specification.
+- Documents: `docs/ROADMAP_WORKFLOW.md`, `docs/CLUSTER.md` (item 16), `CONTEXT.md`,
+  `docs/ROUTINE_TASKS.md`, the module text of `src/devops_cli/roadmap/implement/implement_submit.py`
+  and the stops delta specification.
 - No new dependency, setting, command or manifest. The change deletes no internal code; it adds one
   rule branch to the present clear pass.
 
@@ -70,7 +76,8 @@ open.
 - `src/devops_cli/roadmap/stop_clear.py:77-81` defines `ClearRule` with `retry` and `continue` only,
   and `src/devops_cli/roadmap/stop_clear.py:159-164` selects only those rules.
 - `docs/ROADMAP_WORKFLOW.md:245` says two rules take an item out of Blocked, and
-  `docs/ROADMAP_WORKFLOW.md:143` says there is no Status write for a Blocked item.
+  `docs/ROADMAP_WORKFLOW.md:143` says there is no Status write for a Blocked item when a claim is
+  released.
 - `openspec/specs/roadmap-implement-job/stops/spec.md:297-309` requires the member list
   `["retry", "continue"]` and module text with two rules.
 - `src/devops_cli/roadmap/status_sync.py:195-197` gives `plan_merged(item, planned)` from the
@@ -81,8 +88,9 @@ open.
   (`src/devops_cli/roadmap/watch_row.py:808`, `:836`) and does not change `implement.pr`.
   `src/devops_cli/roadmap/implement/implement_phases.py:383-394` and
   `src/devops_cli/roadmap/implement/implement_report.py:242-250` write `implement.pr` only for a
-  delivery pull request, so the record distinguishes a plan pull request stop from a delivery pull
-  request stop without a request.
+  delivery pull request, and `implement_report.py:355-356` writes `implement.stop_step` for each stop
+  of a runner Job, which the watch row does not write. So the record distinguishes a stop of the plan
+  pull request from a stop of a delivery without a request.
 - `tests/roadmap/test_roadmap_stop_clear.py:113-130` reads the source and asserts the present
   member list and two-rule text, so the change updates that test.
 
