@@ -351,7 +351,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("argo", "cd", "applications", "list"), 30.0, True, False),
     (("argo", "cd", "applications", "get"), 30.0, True, False),
     (("argo", "cd", "fleet", "sync"), 300.0, False, True),
-    (("argo", "rollouts", "analyze"), 300.0, False, True),
     (("branches", "list"), 60.0, True, False),
     (("brain", "add"), 60.0, False, True),
     (("brain", "digest"), 60.0, True, True),
@@ -2984,6 +2983,9 @@ CONST_ROLLOUT_FIELD_PROMOTE_FULL: Final[str] = "promoteFull"
 CONST_ROLLOUT_FIELD_PAUSE_CONDITIONS: Final[str] = "pauseConditions"
 CONST_ROLLOUT_FIELD_CONTROLLER_PAUSE: Final[str] = "controllerPause"
 CONST_ROLLOUT_FIELD_RESTART_AT: Final[str] = "restartAt"
+
+# The status of a sync that Argo CD accepted. Argo CD answers the request before the sync ends.
+CONST_ARGO_SYNC_STATUS_REQUESTED: Final = "Sync requested"
 
 # Terminal Argo Workflow phases. Closed set defined by the Argo Workflows
 # controller's `status.phase` enumeration.

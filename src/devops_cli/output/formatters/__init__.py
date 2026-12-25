@@ -31,7 +31,6 @@ from devops_cli.output.formatters.scalars import (
 from devops_cli.output.formatters.tables import (
     format_argo_apps_table,
     format_argo_fleet_sync_table,
-    format_argo_rollout_analysis_table,
     format_benchmark_category_table,
     format_benchmark_leaderboard_table,
     format_benchmark_server_table,
@@ -63,7 +62,6 @@ __all__ = [
     "format_argo_app_status_panel",
     "format_argo_apps_table",
     "format_argo_fleet_sync_table",
-    "format_argo_rollout_analysis_table",
     "format_benchmark_category_table",
     "format_benchmark_leaderboard_table",
     "format_benchmark_server_table",

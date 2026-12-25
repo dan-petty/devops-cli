@@ -1,4 +1,4 @@
-"""Tests for dry-run request plans and classifications across 22 Argo commands.
+"""Tests for dry-run request plans and classifications of the Argo commands.
 
 Issue #2240: The dry-run rule (#412) states that a dry run makes no external request and
 returns the requests that the real run would make.
@@ -24,7 +24,6 @@ from devops_cli.commands.argo import (
     gitops_sync,
     gitops_watch,
     rollouts_abort,
-    rollouts_analyze,
     rollouts_list,
     rollouts_promote,
     rollouts_restart,
@@ -63,7 +62,11 @@ REQUEST_PLAN_COMMANDS = [
         cd_apps_sync,
         ["argo", "cd", "applications", "sync", "test-app", "--dry-run"],
     ),
-    ("argo cd fleet sync", fleet_sync, ["argo", "cd", "fleet", "sync", "test-app", "--dry-run"]),
+    (
+        "argo cd fleet sync",
+        fleet_sync,
+        ["argo", "cd", "fleet", "sync", "test-app", "--clusters", "dev", "--dry-run"],
+    ),
     (
         "argo cd gitops sync",
         gitops_sync,
@@ -78,11 +81,6 @@ REQUEST_PLAN_COMMANDS = [
         "argo rollouts abort",
         rollouts_abort,
         ["argo", "rollouts", "abort", "test-rollout", "--dry-run"],
-    ),
-    (
-        "argo rollouts analyze",
-        rollouts_analyze,
-        ["argo", "rollouts", "analyze", "test-rollout", "--dry-run"],
     ),
     ("argo rollouts list", rollouts_list, ["argo", "rollouts", "list", "--dry-run"]),
     (
@@ -184,7 +182,7 @@ def test_token_request_listed_before_argocd_request(
         ["argo", "cd", "applications", "list", "--dry-run"],
         ["argo", "cd", "applications", "get", "test-app", "--dry-run"],
         ["argo", "cd", "applications", "sync", "test-app", "--dry-run"],
-        ["argo", "cd", "fleet", "sync", "test-app", "--dry-run"],
+        ["argo", "cd", "fleet", "sync", "test-app", "--clusters", "dev", "--dry-run"],
         ["argo", "cd", "gitops", "sync", "--app-name", "test-app", "--dry-run"],
     ]
     for cmd in argocd_cmds:
@@ -212,7 +210,8 @@ def test_json_dry_run_output_returns_real_result_type(
     """Criterion 4: request-plan commands with --format json or --json return real result type marked dry_run: true."""
     # 1. fleet sync
     res_fleet = runner.invoke(
-        app, ["argo", "cd", "fleet", "sync", "test-app", "--format", "json", "--dry-run"]
+        app,
+        ["argo", "cd", "fleet", "sync", "test-app", "-c", "dev", "--format", "json", "--dry-run"],
     )
     assert res_fleet.exit_code == 0, res_fleet.output
     data_fleet = json.loads(res_fleet.output)
@@ -229,16 +228,6 @@ def test_json_dry_run_output_returns_real_result_type(
     assert data_gitops.get("dry_run") is True
     assert "requests" in data_gitops
     assert data_gitops.get("app_name") == "test-app"
-
-    # 3. rollouts analyze
-    res_analyze = runner.invoke(
-        app, ["argo", "rollouts", "analyze", "test-rollout", "--format", "json", "--dry-run"]
-    )
-    assert res_analyze.exit_code == 0, res_analyze.output
-    data_analyze = json.loads(res_analyze.output)
-    assert data_analyze.get("dry_run") is True
-    assert "requests" in data_analyze
-    assert data_analyze.get("rollout_name") == "test-rollout"
 
 
 def test_dry_run_plans_match_dispatched_arguments() -> None:

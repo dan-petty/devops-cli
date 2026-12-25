@@ -962,7 +962,7 @@ def fleet_sync(
             "-c",
             help="Comma-separated list of target cluster names (e.g. dev,staging,prod)",
         ),
-    ] = "dev,staging,prod",
+    ],
     fleet_name: Annotated[
         str, typer.Option("--fleet", help="Fleet identifier group name")
     ] = "default-fleet",
@@ -988,9 +988,11 @@ def fleet_sync(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency."""
+    """Request the sync of an application on each named cluster, with bounded concurrency."""
     _validate_k8s_name(app_name, "application name")
     cluster_list = [c.strip() for c in clusters.split(",") if c.strip()]
+    if not cluster_list:
+        raise typer.BadParameter("Give at least one cluster name.", param_hint="--clusters")
     for c in cluster_list:
         _validate_k8s_name(c, "cluster name")
 
@@ -1018,8 +1020,6 @@ def fleet_sync(
                     )
                     for c in cluster_list
                 ],
-                total_synced=len(cluster_list),
-                total_failed=0,
                 success=True,
                 dry_run=True,
                 requests=[r.__dict__ for r in planned],
@@ -1041,7 +1041,6 @@ def fleet_sync(
         prune=prune,
         force=force,
         max_concurrency=concurrency,
-        dry_run=is_dry_run(),
     )
 
     resolved = resolve_format(output_format, json_output=json_output)
@@ -1151,99 +1150,6 @@ def rollouts_restart(
         print_error(f"Failed to restart rollout '{name}' in namespace '{namespace}'")
         raise typer.Exit(1)
     print_success(f"Successfully restarted rollout '{name}' in namespace '{namespace}'")
-
-
-@rollouts_app.command("analyze")
-@dry_run_class("request-plan")
-def rollouts_analyze(
-    name: Annotated[str, typer.Argument(help=HELP.argo.rollout_name)],
-    namespace: Annotated[
-        str, typer.Option("--namespace", "-n", help=HELP.options.namespace)
-    ] = "default",
-    error_rate_threshold: Annotated[
-        float,
-        typer.Option(
-            "--error-rate-threshold",
-            "-e",
-            help="Maximum allowable HTTP 5xx error rate percentage before triggering automated rollback",
-        ),
-    ] = 1.0,
-    auto_abort: Annotated[
-        bool,
-        typer.Option(
-            "--auto-abort/--no-auto-abort",
-            help="Automatically trigger rollout abort when metric analysis violates threshold",
-        ),
-    ] = True,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
-    ] = False,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Evaluate metric rollback gates and trigger automated rollback on threshold violation."""
-    if dry_run or is_dry_run():
-        from devops_cli.argo.argo_plans import plan_argo_rollouts_analyze
-        from devops_cli.models.argo import RolloutAnalysisResult
-
-        planned = plan_argo_rollouts_analyze(
-            name=name,
-            namespace=namespace,
-            error_rate_threshold=error_rate_threshold,
-            auto_abort=auto_abort,
-        )
-        resolved = resolve_format(output_format, json_output=json_output)
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            result = RolloutAnalysisResult(
-                rollout_name=name,
-                namespace=namespace,
-                passed=True,
-                metric_results=[],
-                action_taken="promoted",
-                reason="Dry run simulated rollout analysis",
-                dry_run=True,
-                requests=[r.__dict__ for r in planned],
-            )
-            emit_serialized(result.model_dump(), resolved)
-            return
-        render_request_plan(f"Plan for analyzing rollout '{name}'", planned)
-        return
-    from devops_cli.argo.rollouts import evaluate_rollout_gate, render_rollout_analysis_table
-    from devops_cli.models.argo import RolloutMetricThreshold
-
-    thresholds = [
-        RolloutMetricThreshold(
-            metric_name="http_error_rate_percentage",
-            query=f'sum(rate(http_requests_total{{status=~"5..",app="{name}"}}[2m])) / sum(rate(http_requests_total{{app="{name}"}}[2m])) * 100',
-            threshold=error_rate_threshold,
-            operator="lte",
-        )
-    ]
-
-    result = evaluate_rollout_gate(
-        rollout_name=name,
-        namespace=namespace,
-        thresholds=thresholds,
-        auto_abort=auto_abort,
-        dry_run=dry_run or is_dry_run(),
-    )
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(result.model_dump(), resolved)
-    else:
-        print(render_rollout_analysis_table(result))
-
-    if not result.passed:
-        if resolved == CONST_OUTPUT_FORMAT_TABLE:
-            print_error(f"Rollout metric analysis failed: {result.reason}")
-        raise typer.Exit(1)
 
 
 # =============================================================================
