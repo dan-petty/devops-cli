@@ -584,39 +584,16 @@ def test_benchmark_to_markdown_and_print_report(tmp_path: Path) -> None:
     assert saved_path.exists()
 
 
-def test_embedding_benchmark_runner_and_metrics(tmp_path: Path) -> None:
-    """Verify embedding math functions, dry run execution, markdown rendering, and reports."""
-    from devops_cli.ai.benchmark.embedding_runner import (
-        EmbeddingBenchmarkRunner,
-    )
+def test_cosine_similarity_of_zero_and_unequal_vectors_is_zero() -> None:
+    """Verify the cosine similarity of equal and orthogonal vectors, and 0.0 for a zero vector, an
+    empty vector and two vectors of different length."""
     from devops_cli.ai.vector_similarity import cosine_similarity
 
-    # 1. cosine_similarity edge cases
     assert cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
     assert cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
     assert cosine_similarity([0.0, 0.0], [1.0, 1.0]) == 0.0
     assert cosine_similarity([1.0], [1.0, 2.0]) == 0.0
     assert cosine_similarity([], []) == 0.0
-
-    # 2. EmbeddingBenchmarkRunner in dry-run mode
-    emb_runner = EmbeddingBenchmarkRunner(
-        models=["nomic-embed-text", "all-minilm"],
-        servers=["http://example.com:11434", "http://example.com:11435"],
-        is_dry_run=True,
-    )
-    report = emb_runner.run()
-    assert report.is_dry_run is True
-    assert len(report.models) >= 2
-
-    md = emb_runner.generate_markdown(report)
-    assert "# Embedding Model Benchmark Report" in md
-    assert "Leaderboard Summary" in md
-    assert "Server Hardware Comparison" in md
-
-    emb_runner.print_report(report)
-    emb_runner.print_report(report, format_type="json")
-    emb_runner.print_report(report, format_type="markdown")
-    emb_runner._save_report(report)
 
 
 def test_embedding_benchmark_runner_mock_engine() -> None:
@@ -634,7 +611,6 @@ def test_embedding_benchmark_runner_mock_engine() -> None:
 
     emb_runner = EmbeddingBenchmarkRunner(
         models=["custom-model@http://localhost:11434"],
-        is_dry_run=False,
     )
     with patch.object(emb_runner, "_engine_for_model", return_value=mock_engine):
         pairs = [
@@ -697,7 +673,6 @@ def test_embedding_benchmark_runner_full_run() -> None:
     runner = EmbeddingBenchmarkRunner(
         models=["model-a", "model-b"],
         servers=["http://example.com:11434", "http://example.com:11435"],
-        is_dry_run=False,
     )
     mock_task = MagicMock()
     mock_chunk = MagicMock(token_count=10)

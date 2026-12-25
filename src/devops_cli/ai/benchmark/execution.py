@@ -73,6 +73,18 @@ def render_tasks_dry_run(
         runner.render_results(report)
 
 
+def render_embedding_dry_run(planned: list[Any], corpus_summary: str, format_type: str) -> None:
+    """Render the request plan of an embedding benchmark. A dry run measures nothing, so it shows
+    no score."""
+    from devops_cli.dry_run.requests import render_request_plan
+
+    if format_type.lower() == "json":
+        data = {"is_dry_run": True, "requests": [r.__dict__ for r in planned]}
+        write_stdout(json.dumps(data, indent=2) + "\n")
+        return
+    render_request_plan("Plan for AI benchmark", planned, [corpus_summary])
+
+
 def execute_embedding_benchmark(
     model_list: list[str],
     settings: Any,
@@ -86,22 +98,34 @@ def execute_embedding_benchmark(
     output: Path | None,
     format_type: str,
 ) -> None:
-    """Execute embedding model benchmark run."""
+    """Execute embedding model benchmark run. A dry run prints its planned requests and writes no
+    report."""
     from devops_cli.ai.ai_plans import plan_ai_benchmark
+    from devops_cli.ai.benchmark.code_chunk_corpus import code_tree_digest
     from devops_cli.ai.benchmark.embedding_runner import EmbeddingBenchmarkRunner
-    from devops_cli.dry_run.requests import render_request_plan
 
     embed_runner = EmbeddingBenchmarkRunner(
         models=model_list,
         settings=settings,
         provider=provider,
-        is_dry_run=dry_run,
         concurrency=safe_concurrency,
         servers=server_list,
         document_path=document,
         code_path=code,
         sample_count=samples,
     )
+    if dry_run or is_dry_run():
+        # The run stops at a corpus that it cannot read or query, so its dry run does too.
+        _tasks, _corpus, corpus_summary = embed_runner.load_corpus()
+        planned = plan_ai_benchmark(
+            models=model_list,
+            servers=server_list,
+            benchmark_type="embedding",
+            provider=provider,
+        )
+        render_embedding_dry_run(planned, corpus_summary, format_type)
+        return
+
     embed_report = embed_runner.run()
 
     failed_cnt = (
@@ -122,35 +146,22 @@ def execute_embedding_benchmark(
         print_error("All embedding benchmark requests failed.", prefix=False)
         raise typer.Exit(1)
 
-    if not dry_run:
-        from devops_cli.ai.benchmark.code_chunk_corpus import code_tree_digest
-
-        record_benchmark(
-            "embedding",
-            embed_report,
-            setup=benchmark_setup(model_list, settings, provider, safe_concurrency, server_list),
-            subject={
-                "document": file_digest(document) if document else None,
-                "samples": samples,
-                **({"code": code_tree_digest(code)} if code else {}),
-            },
-            format_type=format_type,
-        )
+    record_benchmark(
+        "embedding",
+        embed_report,
+        setup=benchmark_setup(model_list, settings, provider, safe_concurrency, server_list),
+        subject={
+            "document": file_digest(document) if document else None,
+            "samples": samples,
+            **({"code": code_tree_digest(code)} if code else {}),
+        },
+        format_type=format_type,
+    )
 
     if output:
         resolved_output = output.resolve()
         write_text_file(resolved_output, embed_report.model_dump_json(indent=2))
         print_success(f"Exported custom report to {resolved_output}")
-
-    if dry_run or is_dry_run():
-        planned = plan_ai_benchmark(
-            models=model_list,
-            servers=server_list,
-            benchmark_type="embedding",
-            provider=provider,
-        )
-        if format_type.lower() != "json":
-            render_request_plan("Plan for AI benchmark", planned)
 
     embed_runner.print_report(embed_report, format_type=format_type)
 

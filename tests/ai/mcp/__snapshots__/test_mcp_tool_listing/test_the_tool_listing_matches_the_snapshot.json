@@ -581,7 +581,7 @@
     }
   },
   "ai_harness_offload": {
-    "description": "Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot.",
+    "description": "Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
