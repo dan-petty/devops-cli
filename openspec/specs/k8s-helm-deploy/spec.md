@@ -376,7 +376,7 @@ The stack `infra` SHALL list `aquasecurity` at `https://aquasecurity.github.io/h
 
 #### Scenario: A Helm uninstall fails
 - **WHEN** `helm uninstall qdrant` exits 1, one time with an error text and one time with no text, and `devops k8s teardown-stack --stack llm --k8s-dir <tree>` runs
-- **THEN** the command prints `Failed to uninstall qdrant: ` and the error text, or `exit code 1`, uninstalls release `open-webui`, prints no `torn down` line and exits 1
+- **THEN** the command prints a line that starts with `Failed to uninstall qdrant:` and holds the error text, or `exit code 1`, uninstalls release `open-webui`, prints no `torn down` line and exits 1
 
 #### Scenario: A namespace delete is refused
 - **WHEN** `kubectl delete namespace argocd --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack infra --k8s-dir <tree>` runs
@@ -391,11 +391,15 @@ The stack `infra` SHALL list `aquasecurity` at `https://aquasecurity.github.io/h
 - **THEN** the command prints `Failed to delete the build of Application agents` and `Failed to delete the product base: <error>`, prints no `torn down` line and exits 1
 
 ### Requirement: An absent target and a Namespace that always stays are no failed step of the teardown
-`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `helm uninstall`, as to each `kubectl delete`. It SHALL leave the Namespaces `default`, `kube-system` and `kube-public` out of the delete of the root kustomization, because the API server never deletes them.
+`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `kubectl delete`. It SHALL take a `helm uninstall` whose error ends with `release: not found` as done. It SHALL NOT give `--ignore-not-found` to Helm, because Helm then also ends with status 0 when the cluster refuses the read of the release. It SHALL leave the Namespaces `default`, `kube-system` and `kube-public` out of the delete of the root kustomization, because the API server never deletes them.
 
 #### Scenario: The stack is gone
-- **WHEN** no release and no object of stack `logging` exists, `helm uninstall` and `kubectl delete` exit 0 only with `--ignore-not-found`, and `devops k8s teardown-stack --stack logging --k8s-dir <tree>` runs
+- **WHEN** no release and no object of stack `logging` exists, `helm uninstall` exits 1 with `release: not found`, `kubectl delete` exits 0 only with `--ignore-not-found`, and `devops k8s teardown-stack --stack logging --k8s-dir <tree>` runs
 - **THEN** the command prints no failed step, prints `Kubernetes stack (logging) torn down.` and exits 0
+
+#### Scenario: The cluster refuses the read of a Helm release
+- **WHEN** `helm uninstall qdrant` exits 1 with `failed to query with labels: secrets is forbidden`, and `devops k8s teardown-stack --stack llm --k8s-dir <tree>` runs
+- **THEN** the command prints a line that starts with `Failed to uninstall qdrant:` and holds the error text, prints no `torn down` line and exits 1
 
 #### Scenario: The root kustomization holds Namespaces that always stay
 - **WHEN** the root kustomization of `<tree>` holds the Namespaces `devops`, `default`, `kube-system` and `kube-public`, and `devops k8s teardown-stack --stack all --k8s-dir <tree>` runs

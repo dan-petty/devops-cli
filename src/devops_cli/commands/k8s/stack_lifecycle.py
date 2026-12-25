@@ -2183,6 +2183,12 @@ def sync_secrets(
         raise typer.Exit(1)
 
 
+# The end of the error of `helm uninstall` for a release that is not on the cluster. Helm hides each
+# failed read of the release with `--ignore-not-found`, also a refused one, so the teardown does not
+# give that flag.
+_HELM_RELEASE_ABSENT: Final = "release: not found"
+
+
 def _delete_rendered_configmaps(kubectl_ctx: list[str], failures: _StepFailures) -> None:
     """Delete ConfigMaps devops-cli-config and its credential-free copy, which no manifest holds."""
     for name in (CONST_K8S_DEVOPS_CONFIGMAP, CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP):
@@ -2256,6 +2262,21 @@ def _teardown_namespaces(
                 capture=True,
             )
             failures.record(f"delete namespace {ns}", res)
+
+
+def _uninstall_releases(
+    releases: list[StackRelease], helm_ctx: list[str], failures: _StepFailures
+) -> None:
+    """Uninstall each Helm release. A release that is not on the cluster is no failure."""
+    for release in releases:
+        print_info(f"[bold]Uninstalling {release['name']}...[/bold]", prefix=False)
+        res = runtime._run_cmd(
+            ["helm", "uninstall", release["name"], "--namespace", release["namespace"]] + helm_ctx,
+            check=False,
+            capture=True,
+        )
+        if not res.stderr.strip().endswith(_HELM_RELEASE_ABSENT):
+            failures.record(f"uninstall {release['name']}", res)
 
 
 @dry_run_class("request-plan")
@@ -2384,16 +2405,7 @@ def teardown_stack(
         _delete_rendered_configmaps(kubectl_ctx, failures)
 
     # 3. Uninstall Helm releases in reverse order
-    for release in all_uninstalls:
-        print_info(f"[bold]Uninstalling {release['name']}...[/bold]", prefix=False)
-        res = runtime._run_cmd(
-            ["helm", "uninstall", release["name"], "--namespace", release["namespace"]]
-            + ["--ignore-not-found"]
-            + helm_ctx,
-            check=False,
-            capture=True,
-        )
-        failures.record(f"uninstall {release['name']}", res)
+    _uninstall_releases(all_uninstalls, helm_ctx, failures)
 
     # 4. Clean up namespaces
     _teardown_namespaces(stack, env.root, kubectl_ctx, failures)

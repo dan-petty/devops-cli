@@ -857,6 +857,15 @@ def _teardown_failed_configmap_delete(
     assert "Kubernetes stack (devops) torn down." not in result.output
 
 
+# The errors of `helm uninstall qdrant` (Helm v4.3.3) for a refused read of the release and for a
+# release that is not on the cluster. Helm ends with status 0 for both with `--ignore-not-found`.
+_RELEASE_READ_REFUSED = (
+    "Error: uninstall: Release not loaded: qdrant: query: failed to query with labels: "
+    "secrets is forbidden"
+)
+_RELEASE_ABSENT = "Error: uninstall: Release not loaded: {name}: release: not found\n"
+
+
 def _teardown_failed_uninstall(error: str | None) -> Callable[..., None]:
     def run(
         cluster: FakeCluster,
@@ -953,6 +962,7 @@ _TEARDOWN_FAILURE_CASES: dict[str, Callable[..., None]] = {
     "A ConfigMap delete is refused": _teardown_failed_configmap_delete,
     "A Helm uninstall fails with an error text": _teardown_failed_uninstall("denied"),
     "A Helm uninstall fails with no text": _teardown_failed_uninstall(None),
+    "The read of a Helm release is refused": _teardown_failed_uninstall(_RELEASE_READ_REFUSED),
     "A namespace delete is refused": _teardown_failed_namespace_delete,
     "The render of the root kustomization fails": _teardown_failed_root_render,
     "The delete of the root kustomization fails": _teardown_failed_root_delete,
@@ -1002,13 +1012,18 @@ def test_teardown_stack_of_a_stack_that_is_gone_exits_zero(
     process_fake: ProcessFake,
     env_tree: Path,
 ) -> None:
-    def answer(call: ProcessCall) -> ProcessAnswer:
+    def delete(call: ProcessCall) -> ProcessAnswer:
         if "--ignore-not-found" in call.argv:
             return ProcessAnswer()
         return ProcessAnswer(returncode=1, stderr="Error: not found")
 
-    process_fake.answer("helm", answer)
-    process_fake.answer("kubectl", answer)
+    def uninstall(call: ProcessCall) -> ProcessAnswer:
+        if "--ignore-not-found" in call.argv:
+            return ProcessAnswer(stdout=f'release "{call.argv[2]}" uninstalled')
+        return ProcessAnswer(returncode=1, stderr=_RELEASE_ABSENT.format(name=call.argv[2]))
+
+    process_fake.answer(("helm", "uninstall"), uninstall)
+    process_fake.answer("kubectl", delete)
     process_fake.answer(("kubectl", "kustomize"), ProcessAnswer())
     result = _teardown(env_tree, "logging")
     uninstalls = [
@@ -1019,7 +1034,7 @@ def test_teardown_stack_of_a_stack_that_is_gone_exits_zero(
     assert "Failed to " not in result.output
     assert "Kubernetes stack (logging) torn down." in result.output
     assert uninstalls
-    assert all("--ignore-not-found" in argv for argv in uninstalls)
+    assert not any("--ignore-not-found" in argv for argv in uninstalls)
 
 
 def test_teardown_stack_all_leaves_the_namespaces_that_the_api_server_keeps(
