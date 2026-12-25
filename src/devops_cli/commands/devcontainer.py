@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import tempfile
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -46,6 +47,7 @@ from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess, spawn_detached
 from devops_cli.core.serialization import strip_json_comments
 from devops_cli.core.templating import render_json_template
+from devops_cli.devcontainer import agent_state
 from devops_cli.devcontainer.devcontainer_plans import (
     _gh_hosts_file,
     _gh_plaintext_token_hosts,
@@ -53,7 +55,7 @@ from devops_cli.devcontainer.devcontainer_plans import (
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import render_request_plan
-from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions import AgentStateError, DevOpsCLIError
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
@@ -1589,3 +1591,116 @@ def bootstrap_k8s_cmd(
                 ),
                 prefix=False,
             )
+
+
+@app.command("export-state", help=HELP.devcontainer.export_state)
+@dry_run_class("no-external-request")
+@trace_span("devcontainer.export-state")
+def export_state(
+    archive: Annotated[Path, typer.Argument(help=HELP.devcontainer.export_archive)],
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Write the settings and memory notes of the agents to an archive, and no credential."""
+    dry_run = dry_run or is_dry_run()
+    if archive.exists():
+        raise AgentStateError(ERRORS.devcontainer.state_archive_exists.format(path=archive))
+    export = agent_state.collect_state()
+    if not export.files:
+        raise AgentStateError(ERRORS.devcontainer.state_nothing_to_export)
+    if not dry_run:
+        agent_state.write_archive(archive, export.files)
+
+    rebuild = agent_state.rows_of(agent_state.StateKind.REBUILD)
+    credentials = agent_state.rows_of(agent_state.StateKind.CREDENTIAL)
+    if json_output:
+        emit_serialized(
+            {
+                "archive": str(archive),
+                "dry_run": dry_run,
+                "files": [str(file.name) for file in export.files],
+                "left_out": [
+                    {"path": item.path, "reason": item.reason} for item in export.left_out
+                ],
+                "rebuild": [{"path": row.path, "reason": row.reason} for row in rebuild],
+                "credentials": [{"path": row.path, "reason": row.reason} for row in credentials],
+            },
+            "json",
+        )
+        return
+    print_table(
+        title=MESSAGES.devcontainer.state_table_title,
+        columns=[
+            (MESSAGES.devcontainer.state_col_path, "accent"),
+            MESSAGES.devcontainer.state_col_kind,
+            MESSAGES.devcontainer.state_col_next,
+        ],
+        rows=[(row.path, row.kind.value, row.reason) for row in (*rebuild, *credentials)],
+    )
+    for item in export.left_out:
+        print_warning(
+            MESSAGES.devcontainer.state_left_out.format(path=item.path, reason=item.reason)
+        )
+    done = (
+        MESSAGES.devcontainer.export_state_dry_run
+        if dry_run
+        else MESSAGES.devcontainer.export_state_done
+    )
+    print_success(done.format(count=len(export.files), path=archive))
+
+
+@app.command("import-state", help=HELP.devcontainer.import_state)
+@dry_run_class("no-external-request")
+@trace_span("devcontainer.import-state")
+def import_state(
+    archive: Annotated[Path, typer.Argument(help=HELP.devcontainer.import_archive)],
+    checkout_map: Annotated[
+        list[str] | None,
+        typer.Option("--map", metavar="OLD=NEW", help=HELP.devcontainer.import_map),
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Restore the settings and memory notes of an archive, for the new checkout paths."""
+    dry_run = dry_run or is_dry_run()
+    moves = [agent_state.CheckoutMove.parse(text) for text in checkout_map or []]
+    steps = agent_state.plan_import(agent_state.read_archive(archive), moves)
+    backup = None if dry_run else agent_state.apply_import(steps)
+
+    if json_output:
+        emit_serialized(
+            {
+                "archive": str(archive),
+                "dry_run": dry_run,
+                "backup": str(backup) if backup else None,
+                "files": [
+                    {"path": str(step.file.name), "status": step.status.value} for step in steps
+                ],
+            },
+            "json",
+        )
+        return
+    for step in steps:
+        if step.status is agent_state.ImportStatus.KEPT_NEWER:
+            print_warning(MESSAGES.devcontainer.state_kept_newer.format(path=step.target))
+    if backup:
+        print_info(MESSAGES.devcontainer.state_backup.format(path=backup))
+    counts = Counter(step.status for step in steps)
+    done = (
+        MESSAGES.devcontainer.import_state_dry_run
+        if dry_run
+        else MESSAGES.devcontainer.import_state_done
+    )
+    print_success(
+        done.format(
+            path=archive,
+            added=counts[agent_state.ImportStatus.ADDED],
+            replaced=counts[agent_state.ImportStatus.REPLACED],
+            unchanged=counts[agent_state.ImportStatus.UNCHANGED],
+            kept=counts[agent_state.ImportStatus.KEPT_NEWER],
+        )
+    )

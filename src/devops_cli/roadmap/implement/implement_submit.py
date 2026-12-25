@@ -73,6 +73,12 @@ label of each item from the record and the plans on the default branch (`status_
 Planned once the plan is merged, and In Progress as soon as the record names a Job. The round reads
 the plans once, for the sweep and for the plan. A sweep that fails for an item does not stop the
 round: the failures come back in `SubmitResult.status_failed` for the row to raise.
+
+**Effort** (#11289). Intake and split give an effort to each item that they place, but the incident
+step files its item with no effort, and the effort passes then never take it. So the round gives
+each planned bug item with no effort the effort of the size of its plan (`missing_effort`), before
+it waits for a Job and before it plans. An effort that the item holds stays. A write that fails
+comes back in `SubmitResult.status_failed` too.
 """
 
 from __future__ import annotations
@@ -82,6 +88,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -104,7 +111,11 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions.git import GitHubNotAnIssueError, GitOperationError
+from devops_cli.exceptions.git import (
+    GitHubNotAnIssueError,
+    GitHubRateLimitError,
+    GitOperationError,
+)
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
@@ -159,8 +170,8 @@ from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.round_log import log_implement_attempt
 from devops_cli.roadmap.run_record import workflow_start_recorder
-from devops_cli.roadmap.stage.stage import StageFailure
-from devops_cli.roadmap.stage.stage_size import item_class_of, recorded_bucket
+from devops_cli.roadmap.stage.stage import StageFailure, write_each
+from devops_cli.roadmap.stage.stage_size import item_class_of, missing_effort, recorded_bucket
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     clear_closed_issues,
@@ -199,8 +210,8 @@ _DEADLINE_EXIT_STATUS = 143
 class SubmitResult:
     """What a round did: the Jobs it reported, whether a running Job held it, the Job it created,
     and the item it left because an agent or a person claimed it after the plan (#2910), and the
-    items whose Status it could not set, and the items whose stop it cleared (#2912). `effort` and
-    `fallback` name the effort pass that selected the item (#3385)."""
+    items whose Status or effort it could not set, and the items whose stop it cleared (#2912).
+    `effort` and `fallback` name the effort pass that selected the item (#3385)."""
 
     reported: tuple[str, ...] = ()
     waiting: bool = False
@@ -1009,13 +1020,38 @@ def _submit_selected_targets(
     return created_jobs, left_number
 
 
+def _give_effort(store: RoadmapStore, item: Item) -> None:
+    """Write the effort that `item` lacks. The issue is read again first, as `sync_status` does: an
+    item that a person changed or closed since the listing of the round is left as it is."""
+    current = store.item(item.number, fresh=True)
+    if current is None or (effort := missing_effort(current)) is None:
+        return
+    store.set_field(current, ItemField.EFFORT, effort)
+    logger.info("The round gave #%d the effort %s from its plan size", item.number, effort)
+
+
+def _give_efforts(store: RoadmapStore) -> tuple[StageFailure, ...]:
+    """Give each planned bug item with no effort the effort of its plan (#11289), and return the
+    writes that failed. The items come from the listing that the round holds. An item that fails
+    does not stop the others; a rate limit and each error of `STOP_THE_RUN` stop the pass."""
+    failed: list[StageFailure] = []
+    writes = [
+        (item, partial(_give_effort, store, item))
+        for item in store.items()
+        if missing_effort(item) is not None
+    ]
+    write_each(writes, [], failed, also_stop=(GitHubRateLimitError,))
+    return tuple(failed)
+
+
 def run_implement_round(
     store: RoadmapStore, *, repo: str, source: Path | str, jobs: ClusterJobs | None = None
 ) -> SubmitResult:
     """One round of the `implement` row: report the Jobs that ended, wait while one runs, else
     create the Job for the first Staged or Planned item that the default filter names. Before it
-    waits, the round sets the Status of the items that the Service owns and removes the `status/*`
-    and `owner/*` labels of each closed issue (#4660).
+    waits, the round sets the Status of the items that the Service owns, removes the `status/*`
+    and `owner/*` labels of each closed issue (#4660), and gives each planned bug item with no
+    effort the effort of its plan (#11289).
 
     Raises ClusterJobError when the Kubernetes API refuses a call, other than the patch of a
     deadline (#11248), or CronJob `devops-cli-runner` is missing. Raises RoadmapImplementError
@@ -1033,7 +1069,8 @@ def run_implement_round(
     swept = sync_statuses(store, repo=repo, planned=planned).failed
     closed = clear_closed_issues(store, repo=repo).failed
     stops = clear_stops(store, planned=planned)
-    failed = (*swept, *closed, *stops.failed)
+    efforts = _give_efforts(store)
+    failed = (*swept, *closed, *stops.failed, *efforts)
     active_jobs = [job for job in held.values() if job.state is JobState.RUNNING]
     if any(job.started is None for job in active_jobs):
         return SubmitResult(
@@ -1083,7 +1120,8 @@ def run_implement_round(
         store, api, repo, selected_targets, label, source, planned, left_number
     )
 
-    failed = (*closed, *stops.failed, *sync_statuses(store, repo=repo, planned=planned).failed)
+    synced = sync_statuses(store, repo=repo, planned=planned).failed
+    failed = (*closed, *stops.failed, *efforts, *synced)
     return SubmitResult(
         reported=reported,
         waiting=not created_jobs and bool(active_jobs),

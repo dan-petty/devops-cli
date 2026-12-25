@@ -122,6 +122,7 @@ from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
+from devops_cli.roadmap.stage.stage_size import missing_effort
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -1096,9 +1097,12 @@ def _ready_after_fix(ctx: _WatchContext, item: Item, pull: int, head: str) -> bo
 
 
 def _item_effort_passes(item: Item) -> bool:
-    """Whether `item`'s effort label matches `roadmap.implement.effort` (#5505)."""
+    """Whether `item`'s effort label matches `roadmap.implement.effort` (#5505). An item whose
+    effort the next implement round writes counts with that effort, because the checks of its plan
+    can pass before that round (#11289)."""
     efforts = {value.casefold() for value in load_settings().roadmap.implement.effort}
-    if item.effort and item.effort.casefold() in efforts:
+    effort = item.effort or missing_effort(item)
+    if effort and effort.casefold() in efforts:
         return True
     return any(
         lbl.startswith("effort/") and lbl.removeprefix("effort/").casefold() in efforts

@@ -4572,16 +4572,17 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
 )
 # The source of a trigger that no GitHub delivery makes (#9817).
 CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
-# The internal key that makes the alternatives row due: intake placed a P0 or a P1 item.
-# It is no GitHub action, so a plain `opened` never makes the row due (#9817). No code sends the key
-# (#11199).
+# The internal key that makes the alternatives row due: a round gives it when a P0 or a P1 item
+# that the check can take became eligible after the last success of the row. It is no GitHub
+# action, so a plain `opened` never makes the row due (#9817, #11199).
 CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",
     "urgent_placed",
 )
-# The internal key that makes the refine row due: the alternatives check of a P0 or a P1 item is
-# written, and the bot write sends no webhook (#9817). No code sends the key (#11199).
+# The internal key that makes the refine row due: a round gives it when the check of a P0 or a P1
+# item was written after the read time of refine on the item and after the last success of the
+# row. The bot write sends no webhook (#9817, #11199).
 CONST_ROADMAP_URGENT_CHECKED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",
@@ -4722,7 +4723,7 @@ CONST_ROADMAP_P0_PRIORITIES: Final[frozenset[str]] = frozenset(
     {CONST_ROADMAP_CRITICAL_PRIORITY, CONST_ROADMAP_P0_PRIORITY}
 )
 # The Priority values of an urgent item: a P0 item, or a P1 item. A new urgent item gets its
-# alternatives check at once (#9817).
+# alternatives check when its Priority settled (#9817).
 CONST_ROADMAP_URGENT_PRIORITIES: Final[frozenset[str]] = frozenset(
     {*CONST_ROADMAP_P0_PRIORITIES, CONST_ROADMAP_P1_PRIORITY}
 )
