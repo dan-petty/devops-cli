@@ -62,10 +62,10 @@ from devops_cli.telemetry import trace_span
 
 logger = logging.getLogger(__name__)
 
-# The `.gitattributes` attribute that marks a file as the data of a third party, such as the
-# tiktoken vocabularies: text with no meaning for a search (#6717). A `linguist-generated` file
-# stays in the index: the command reference that a tool writes is a document to search, and
-# `_is_lockfile` already leaves out the lock files.
+# The `.gitattributes` attribute that marks a file as the data of a third party or a built and
+# minified bundle, such as the tiktoken vocabularies or the built UI bundle: text with no meaning
+# for a search (#6717). A `linguist-generated` file stays in the index: the command reference that
+# a tool writes is a document to search, and `_is_lockfile` already leaves out the lock files.
 _SKIPPED_ATTRIBUTES: Final = ("linguist-vendored",)
 
 # A batch that fails with a transient error gets one more attempt after a jittered wait. The new

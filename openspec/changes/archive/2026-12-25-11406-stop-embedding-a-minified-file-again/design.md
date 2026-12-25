@@ -60,7 +60,7 @@ The existing line `src/devops_cli/roadmap/project_review/assets/ui/* linguist-ge
 
 ## Risks / Trade-offs
 
-- A nested symbol, such as a method of a class or a function inside a function, no longer has a chunk of its own. A search hit gives the whole outer symbol, and its `symbol_names` hold the name of the nested one. In this repository three files of the terminal UI (`chartRenderer.ts`, `main.ts` and `theme.ts`) lose five such chunks. The points of a file that does not change stay as they are until its next change.
+- A nested symbol, such as a method of a class or a function inside a function, no longer has a chunk of its own. A search hit gives the whole outer symbol, and its `symbol_names` hold the name of the nested one. In this repository three files of the web UI (`chartRenderer.ts`, `main.ts` and `theme.ts`) lose five such chunks. The points of a file that does not change stay as they are until its next change.
 - The chunk of a minified line can hold many symbol names, and `retriever.py:527` writes all of them in the context of a hit. The UI bundle, the largest case, is no longer in the index.
 - The first run that indexes a repository after the change deletes and embeds the points of each file whose ids were duplicates, because the store holds fewer points than the chunks of that file. That run is a single re-embed of those files.
 - The points that the duplicates overwrote come back, so the search finds the symbols that it could not find before.
