@@ -40,6 +40,8 @@ from devops_cli.roadmap.resolve_answer import (
 )
 from devops_cli.roadmap.resolve_measure import (
     GoldScore,
+    GoldScoreProvenance,
+    answer_model_name,
     gold_gate_problem,
     live_run_problem,
     useful_share,
@@ -600,26 +602,87 @@ def test_a_run_that_reaches_the_cap_stops_before_the_next_item() -> None:
     assert _resolve_comments(store, first.number) == []
 
 
+def _live_score(matched: int = 58, **fields: Any) -> GoldScore:
+    """A score at the bar of a live run of the configured model, with `fields` changed."""
+    mark = {
+        "mode": "live",
+        "model": answer_model_name(),
+        "version": "1.2.3",
+        "time": NOW,
+    }
+    counts = {"p_step_matched": 19, "owner_answered": 0, "owner_failed": 0}
+    return GoldScore(
+        matched=matched,
+        **{name: fields.get(name, value) for name, value in counts.items()},
+        provenance=GoldScoreProvenance(
+            **{name: fields.get(name, value) for name, value in mark.items()}
+        ),
+    )
+
+
 def test_the_gold_gate_refuses_fifty_one_of_fifty_eight() -> None:
-    problem = gold_gate_problem(GoldScore(matched=51, p_step_matched=19, owner_answered=0))
+    problem = gold_gate_problem(_live_score(51))
 
     assert problem is not None
     assert "51 of 58" in problem
 
 
 def test_the_gold_gate_starts_at_fifty_two_of_fifty_eight() -> None:
-    assert gold_gate_problem(GoldScore(matched=52, p_step_matched=19, owner_answered=0)) is None
-    assert gold_gate_problem(GoldScore(matched=58, p_step_matched=18, owner_answered=0)) is not None
-    assert gold_gate_problem(GoldScore(matched=58, p_step_matched=19, owner_answered=1)) is not None
+    assert gold_gate_problem(_live_score(52)) is None
+    assert gold_gate_problem(_live_score(p_step_matched=18)) is not None
+    assert gold_gate_problem(_live_score(owner_answered=1)) is not None
+    assert gold_gate_problem(_live_score(owner_failed=1)) is not None
 
 
-def test_a_live_run_with_empty_data_dir_uses_packaged_gold_score(
-    cli: Callable[..., Any],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    git_repo: Path,  # noqa: F811
+def test_the_gold_gate_refuses_a_replay_score_at_the_bar() -> None:
+    problem = gold_gate_problem(_live_score(mode="replay", model=None))
+
+    assert problem is not None
+    assert "replay" in problem
+
+
+def test_the_gold_gate_refuses_a_score_with_no_provenance() -> None:
+    problem = gold_gate_problem(GoldScore(matched=58, p_step_matched=19, owner_answered=0))
+
+    assert problem is not None
+    assert "records no mode" in problem
+
+
+def test_the_gold_gate_refuses_the_score_of_another_model(
+    config: Callable[..., Path],
 ) -> None:
+    configured = _live_score()
+    assert gold_gate_problem(configured) is None
+
+    problem = gold_gate_problem(_live_score(model="other/model"))
+    assert problem is not None
+    assert "other/model" in problem
+
+    # A later change of the setting closes the gate again.
+    config(ai={"tasks": {"refine": {"model": "new/model"}}})
+    problem = gold_gate_problem(configured)
+    assert problem is not None
+    assert "new/model" in problem
+
+
+@pytest.mark.parametrize("field", ["mode", "model", "version", "time"])
+def test_a_score_file_that_lacks_a_mark_is_refused_with_its_name(
+    tmp_path: Path, field: str
+) -> None:
+    raw = _live_score().model_dump(mode="json")
+    del raw["provenance"][field]
+    path = tmp_path / "gold_score.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    assert f"records no {field}" in (live_run_problem(path) or "")
+
+
+def _run_live(
+    cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: Path
+) -> tuple[Any, list[str]]:
+    """One run in mode `on` with an empty data directory, and the stores that it opened."""
     monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path / "data"))
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_RESOLVE_MODE", "on")
     opened: list[str] = []
     store = InMemoryRoadmapStore(repo=REFINE_REPO)
 
@@ -628,11 +691,36 @@ def test_a_live_run_with_empty_data_dir_uses_packaged_gold_score(
         return store
 
     install_roadmap_store(_open)
+    return cli("roadmap", "resolve", "--repo", REFINE_REPO, "--source", str(source)), opened
 
-    result = cli("roadmap", "resolve", "--repo", REFINE_REPO, "--source", str(git_repo))
 
-    assert result.exit_code == 0
+def test_a_live_run_with_empty_data_dir_uses_a_packaged_live_score(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_repo: Path,  # noqa: F811
+) -> None:
+    pkg = tmp_path / "gold_score.json"
+    pkg.write_text(_live_score().model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr("devops_cli.roadmap.resolve_measure._PACKAGED_GOLD_SCORE_PATH", pkg)
+
+    result, opened = _run_live(cli, tmp_path, monkeypatch, git_repo)
+
+    assert result.exit_code == 0, result.output
     assert opened == [REFINE_REPO]
+
+
+def test_a_live_run_stops_on_the_packaged_replay_score(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    git_repo: Path,  # noqa: F811
+) -> None:
+    result, opened = _run_live(cli, tmp_path, monkeypatch, git_repo)
+
+    assert result.exit_code == 1
+    assert "replay" in result.output
+    assert opened == []
 
 
 def test_live_run_problem_refuses_when_neither_data_dir_nor_package_has_score(
@@ -649,10 +737,7 @@ def test_live_run_problem_refuses_when_neither_data_dir_nor_package_has_score(
 
 def test_live_run_problem_refuses_packaged_score_of_fifty_one_matches(tmp_path: Path) -> None:
     pkg = tmp_path / "gold_score.json"
-    pkg.write_text(
-        GoldScore(matched=51, p_step_matched=19, owner_answered=0).model_dump_json(),
-        encoding="utf-8",
-    )
+    pkg.write_text(_live_score(51).model_dump_json(), encoding="utf-8")
 
     problem = live_run_problem(tmp_path / "missing-data.json", packaged_path=pkg)
 
@@ -663,14 +748,8 @@ def test_live_run_problem_refuses_packaged_score_of_fifty_one_matches(tmp_path: 
 def test_live_run_problem_prefers_data_directory_score_over_packaged(tmp_path: Path) -> None:
     data = tmp_path / "data-gold-score.json"
     pkg = tmp_path / "pkg-gold-score.json"
-    data.write_text(
-        GoldScore(matched=51, p_step_matched=19, owner_answered=0).model_dump_json(),
-        encoding="utf-8",
-    )
-    pkg.write_text(
-        GoldScore(matched=58, p_step_matched=19, owner_answered=0).model_dump_json(),
-        encoding="utf-8",
-    )
+    data.write_text(_live_score(51).model_dump_json(), encoding="utf-8")
+    pkg.write_text(_live_score().model_dump_json(), encoding="utf-8")
 
     problem = live_run_problem(data, packaged_path=pkg)
 
