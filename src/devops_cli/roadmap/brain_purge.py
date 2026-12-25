@@ -361,13 +361,15 @@ def _restore_scope_entries(
 ) -> tuple[int, int, int]:
     """Synchronize live entries of `scope` to `snap_entries`, excluding `purged` identifiers. The
     writer function takes a pending field for each entry. It holds only ids, and the entry is the
-    record of the snapshot."""
+    record of the snapshot. A live field that starts `_` (the canary) is no entry and stays."""
     live_key = entries_key(scope)
     live_fields = hash_fields(live_key, client=live)
     to_keep = {ident: rec for ident, rec in snap_entries.items() if ident not in purged}
     skipped_purged = len(snap_entries) - len(to_keep)
 
-    stale_fields = [ident for ident in live_fields if ident not in to_keep]
+    stale_fields = [
+        ident for ident in live_fields if ident not in to_keep and not ident.startswith("_")
+    ]
     deleted_count = int(live.hdel(live_key, *stale_fields)) if stale_fields else 0
 
     if not to_keep:

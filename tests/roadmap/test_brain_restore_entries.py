@@ -13,12 +13,14 @@ from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_purge import restore_entries, validate_loopback_url
 from devops_cli.roadmap.brain_store import (
+    OWNER_SCOPE,
     deny_key,
     entries_key,
     entries_of,
     expire_entries,
     pending_key,
     rev_key,
+    write_canary,
 )
 from devops_cli.valkey.client import ValkeyClient
 from tests.support.fakes.valkey import valkey_client_on
@@ -106,6 +108,22 @@ def test_a_restored_entry_is_the_record_of_the_snapshot(
     waiting = live.execute("EXISTS", pending_key(GateOrigin.CURATOR, _REPO))
     assert (restored, entries, waiting) == (1, {record["identifier"]: record}, 0)
     assert live.execute("HGET", rev_key(), _REPO) == "1"
+
+
+def test_a_restore_keeps_the_canary_and_deletes_an_entry_that_the_snapshot_lacks(
+    live: ValkeyClient, snap: ValkeyClient
+) -> None:
+    """A field that starts `_` is no entry, so a restore neither deletes nor counts it (#11564)."""
+    write_canary(snap, _NOW - timedelta(days=1))
+    write_canary(live, _NOW)
+    _hold(live, _snapshot_record("active", scope=OWNER_SCOPE))
+    canary = live.execute("HGET", entries_key(OWNER_SCOPE), "_canary")
+
+    result = restore_entries("redis://127.0.0.1:6379/0", live_client=live, snapshot_client=snap)
+
+    held = live.execute("HGETALL", entries_key(OWNER_SCOPE))
+    assert (result.restored_entries, result.deleted_entries) == (0, 1)
+    assert held == ["_canary", canary]
 
 
 def test_a_restore_keeps_a_field_and_a_schema_that_this_release_does_not_name(
