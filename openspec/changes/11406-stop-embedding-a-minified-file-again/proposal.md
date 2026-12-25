@@ -8,10 +8,10 @@ On 2026-12-25 the chunker of this checkout gives `7088` chunks of `src/devops_cl
 
 ## What Changes
 
-- Make the symbol chunker of a non-Python language return one chunk for each line range, with the names of every symbol of that range in `symbol_names`, instead of one chunk for each symbol. A minified line holds many symbols, so one chunk for each symbol repeats the same lines.
+- Make the symbol chunker of a non-Python language return one chunk for each outermost line range, with the names of every symbol of that range in `symbol_names`, instead of one chunk for each symbol. A nested symbol adds its name to the chunk of its outer symbol and makes no chunk of its own, so no split piece of an outer chunk shares a line range with a nested chunk. A minified line holds many symbols, so one chunk for each symbol repeats the same lines.
 - Give each piece of a chunk that exceeds the token limit its own id, so the pieces of one long line no longer share the id of the line range.
 - Mark `src/devops_cli/roadmap/project_review/assets/ui/*.js` as `linguist-vendored` in `.gitattributes`, so `devops ai rag index` leaves the built UI bundle out of the index. The indexer already leaves out each file with that attribute (`_SKIPPED_ATTRIBUTES` at `src/devops_cli/ai/rag/indexer.py:69`).
-- Add tests in `tests/ai/rag/test_semantic_chunking.py` for the ids and the text of a JavaScript file whose functions share one line, and for the pieces of one over-limit line; add a test in `tests/ai/rag/test_index_skip_state_from_store.py` that a second run against the same store with an empty cache embeds 0 chunks of such a file.
+- Add tests in `tests/ai/rag/test_semantic_chunking.py` for the ids and the text of a JavaScript file whose functions share one line, for a nested symbol and a split outer chunk, and for the pieces of one over-limit line; add a test in `tests/ai/rag/test_index_skip_state_from_store.py` that a second run against the same store with an empty cache embeds 0 chunks of such a file.
 
 This change carries a spec delta because a chunk, its id and the set of files that a run embeds are behavior that a run and its store show. The `rag-index` capability states them.
 
@@ -23,7 +23,7 @@ None.
 
 ### Modified Capabilities
 
-- `rag-index`: the symbol chunker gives one chunk for each line range with the names of all its symbols, each piece of an over-limit chunk has an id of its own, and the repository marks the built UI bundle `linguist-vendored` so the indexer leaves it out.
+- `rag-index`: the symbol chunker gives one chunk for each outermost line range with the names of all its symbols, including nested symbols, each piece of an over-limit chunk has an id of its own, and the repository marks the built UI bundle `linguist-vendored` so the indexer leaves it out.
 
 ## Impact
 

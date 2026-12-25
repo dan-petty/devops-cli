@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
-### Requirement: The symbol chunker gives one chunk for each line range
-The symbol chunker of a file that a tree-sitter grammar parses SHALL give one chunk for each line range that holds a symbol, whose text is the lines of that range and whose `symbol_names` hold the name of each symbol of that range, in the order that the parser gives them. It SHALL NOT give one chunk for each symbol when two symbols share a line range.
+### Requirement: The symbol chunker gives one chunk for each outermost line range
+The symbol chunker of a file that a tree-sitter grammar parses SHALL give one chunk for each outermost line range that holds a symbol, whose text is the lines of that range and whose `symbol_names` hold the name of each symbol of that range, in the order that the parser gives them. It SHALL NOT give one chunk for each symbol when two symbols share a line range.
 
 #### Scenario: Two functions on one line
 - **WHEN** a test chunks a JavaScript source with two function symbols on the same line
@@ -11,11 +11,22 @@ The symbol chunker of a file that a tree-sitter grammar parses SHALL give one ch
 - **WHEN** a test chunks a JavaScript source with one function symbol on one line and one on the next line
 - **THEN** the chunker gives one chunk for each line range, and each chunk holds the name of its one function
 
+### Requirement: A nested symbol adds its name to the chunk of its outer symbol
+A symbol whose line range lies inside another symbol's line range SHALL add its name to the chunk of that outer range and SHALL NOT make a chunk of its own.
+
+#### Scenario: A nested function inside an outer function
+- **WHEN** a test chunks a JavaScript source with an outer function on lines 1 to 6 and a nested function on lines 2 to 4
+- **THEN** the chunker gives one chunk for lines 1 to 6, its `symbol_names` hold both function names, and no chunk holds lines 2 to 4 alone
+
 ### Requirement: No two chunks of a file share an id
 The chunker SHALL give each chunk of a file an id that no other chunk of that file has. Two chunks of one file that share a line range SHALL have different text.
 
 #### Scenario: JavaScript file with 100 functions on one line
 - **WHEN** a test chunks a JavaScript file with 100 functions on one line
+- **THEN** no two chunks have the same id, and no two chunks have both the same text and the same line range
+
+#### Scenario: A nested function and an over-limit outer function
+- **WHEN** a test chunks a JavaScript file whose outer function holds a nested function and has lines longer than the token limit, so the outer chunk splits
 - **THEN** no two chunks have the same id, and no two chunks have both the same text and the same line range
 
 ### Requirement: Each piece of an over-limit chunk has its own id
