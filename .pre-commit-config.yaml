@@ -169,11 +169,14 @@ repos:
         # The hook installs no package, so uv's malware check is off: a short DNS failure of
         # api.osv.dev must not stop a commit. pre-commit has no hook `env`, so the switch is set
         # through the `env` program in the entry (#4881). Commit and push runs scan changed Python
-        # files; manual runs scan all tracked Python files (#4776, #8041).
+        # files; manual runs scan all tracked Python files (#4776, #8041). Without `require_serial`,
+        # pre-commit starts one process for each batch of files: 16 ast-grep processes over the
+        # 2971 files took 5.8 s to 12.4 s each on a 2-CPU host, and `timeout 10` ended them (#11380).
         entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ast-grep scan --error=unused-suppression --error=no-suppress-all
         language: unsupported
         files: ^(src|tests|docs/assets/css/site|web/src)/
         types_or: [python, css]
+        require_serial: true
         stages: [pre-commit, pre-push, manual]
 
       - id: ast-grep-test
