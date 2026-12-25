@@ -1908,10 +1908,11 @@ class TfMessages:
         "the example of each provider in tf/examples/<provider>."
     )
     deploy_cloud_state_in_checkout: str = (
-        "{path} has no local state, but the main checkout's {checkout} does. A worktree "
-        "does not share the main checkout's untracked state, so init and apply here start "
-        "from empty state and plan to create every resource again. Deploy from the main "
-        "checkout, or move the state or configure a remote backend first."
+        "{path} has no local state, but {checkout} has a state file. An empty one can mean that "
+        "a first deploy runs there now. One checkout does not share the untracked state of "
+        "another, so init and apply here start from empty state and plan to create every "
+        "resource again. Deploy from the checkout that holds the state. Only when no deploy "
+        "runs there, you can first move that state here."
     )
     deploy_cloud_state_auto_approve_refused: str = (
         "Refusing to auto-approve a deploy from empty state; run without --auto-approve "

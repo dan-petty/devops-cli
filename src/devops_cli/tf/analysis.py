@@ -381,15 +381,19 @@ def _is_backend_configuration_cache(path: Path) -> bool:
     return isinstance(payload, dict) and CONST_TF_BACKEND_CACHE_KEY in payload
 
 
-def holds_local_resource_state(directory: Path) -> bool:
+def holds_local_resource_state(directory: Path, *, count_empty: bool = True) -> bool:
     """Report whether a configuration directory keeps resource state on local disk.
 
     With a configured backend, `init` writes `.terraform/terraform.tfstate` to cache that
     backend's settings; the resources live in the backend, so that file does not count. A
-    state file that cannot be read counts, since it may still hold resources.
+    state file that cannot be read counts, since it may still hold resources. A file of zero
+    bytes counts too: OpenTofu creates it when it takes the lock, and it stays empty while a first
+    apply runs. With `count_empty=False` it does not count: a run that starts there has no state.
     """
     return any(
-        path.is_file() and not _is_backend_configuration_cache(path)
+        path.is_file()
+        and (count_empty or path.stat().st_size > 0)
+        and not _is_backend_configuration_cache(path)
         for path in (directory / name for name in CONST_TF_STATE_FILE_NAMES)
     )
 

@@ -22,9 +22,9 @@ app = new_typer(help=HELP.uv.app, no_args_is_help=True)
 
 def _get_project_root() -> Path:
     """Find repository or worktree root containing pyproject.toml or .git."""
-    from devops_cli.core.repo import find_worktree_root
+    from devops_cli.core.repo import find_repo_root
 
-    return find_worktree_root()
+    return find_repo_root()
 
 
 def _plan(cmd: Sequence[str], *, dry_run: bool) -> bool:

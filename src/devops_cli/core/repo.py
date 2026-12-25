@@ -304,6 +304,17 @@ def find_gate_root(start_path: Path | str | None = None) -> Path:
     raise GitOperationError(MESSAGES.repos.not_in_work_tree.format(path=current))
 
 
+def _main_checkout_of(root: Path) -> Path:
+    """The main checkout of the linked worktree at `root`; `root` itself when it is no linked
+    worktree, or when its repository has no main checkout on this disk."""
+    common_dir = _linked_worktree_common_dir(root) or _stale_worktree_common_dir(root)
+    return (
+        common_dir.parent
+        if common_dir is not None and common_dir.name == CONST_GIT_DIR_NAME and common_dir.is_dir()
+        else root
+    )
+
+
 def main_worktree_root(start_path: Path | str | None = None) -> Path:
     """The main worktree of the repository at `start_path`; a linked worktree resolves to it.
 
@@ -316,13 +327,55 @@ def main_worktree_root(start_path: Path | str | None = None) -> Path:
     needs the `commondir` step. A stale one, whose git directory was pruned, reaches the shared
     git directory its `.git` file still names, while that directory exists (#617).
     """
-    root = find_top_level_repo_root(start_path)
-    common_dir = _linked_worktree_common_dir(root) or _stale_worktree_common_dir(root)
-    return (
-        common_dir.parent
-        if common_dir is not None and common_dir.name == CONST_GIT_DIR_NAME and common_dir.is_dir()
-        else root
-    )
+    return _main_checkout_of(find_top_level_repo_root(start_path))
+
+
+def _checkouts_up_to_workspace(start_path: Path | str | None) -> list[Path]:
+    """The checkouts from the nearest one at `start_path` up to its workspace, nearest first."""
+    candidates = _repo_root_candidates(start_path)
+    return candidates[: candidates.index(find_top_level_repo_root(start_path)) + 1]
+
+
+def _linked_worktrees_of(root: Path) -> list[Path]:
+    """The linked worktrees of the repository checked out at `root`, by the name of their entry.
+
+    Git keeps the path of each one in `worktrees/<name>/gitdir` of the shared git directory. The
+    files are read here, because `git worktree list` starts a process. A path that is gone or that
+    now holds another repository is left out. A worktree that names a git directory that is gone,
+    because its main checkout moved, stays in the list. `root` can be a worktree whose own entry
+    git pruned: the shared git directory that it still names lists the others.
+    """
+    found = []
+    common_dir = _stale_worktree_common_dir(root) or _own_common_dir(root)
+    for entry in sorted(common_dir.glob("worktrees/*/gitdir")):
+        try:
+            path = (entry.parent / _read_git_path_file(entry)).parent.resolve()
+        except OSError:
+            continue
+        gitdir = _gitdir_named_by(path)
+        if gitdir is not None and (gitdir == entry.parent or not gitdir.exists()):
+            found.append(path)
+    return found
+
+
+def related_checkouts(start_path: Path | str | None = None) -> list[Path]:
+    """The other checkouts that can hold an untracked file that the nearest one lacks.
+
+    These are each checkout around the nearest one up to the workspace. For each linked worktree
+    on that way, they are also the checkout at the same place in its main checkout, and each
+    checkout around that one up to its workspace. The last ones are the other linked worktrees of
+    the repository of the nearest checkout. `main_worktree_root` gives only the main checkout of
+    the workspace.
+    """
+    climbed = _checkouts_up_to_workspace(start_path)
+    nearest = climbed[0]
+    found: list[Path] = []
+    for root in climbed:
+        main = _main_checkout_of(root)
+        same_place = main / nearest.relative_to(root)
+        found += [root, *_checkouts_up_to_workspace(same_place), main]
+    found += _linked_worktrees_of(nearest)
+    return [path for path in dict.fromkeys(found) if path != nearest]
 
 
 @functools.cache
