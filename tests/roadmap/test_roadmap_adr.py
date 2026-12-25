@@ -193,6 +193,17 @@ def test_the_adrs_of_a_repository_come_newest_first_and_leave_out_a_file_that_is
     ]
 
 
+def test_all_adrs_come_from_one_read(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One request for each record filled the request window of the Service (#11445)."""
+    for number in range(1, 90):
+        store.seed_file(f"{ADR_DIRECTORY}/{number:04d}-x.md", f"# Decision {number}\n")
+    monkeypatch.setattr(store, "repository_file", pytest.fail)
+
+    assert (len(read_adrs(store)), store.listed) == (89, [ADR_DIRECTORY])
+
+
 def test_a_repository_with_no_adr_directory_has_no_adr(store: InMemoryRoadmapStore) -> None:
     store.seed_file("README.md", "# Project\n")
 

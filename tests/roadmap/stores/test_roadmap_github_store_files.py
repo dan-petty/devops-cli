@@ -154,3 +154,69 @@ def test_a_failed_read_of_the_commits_of_a_path_raises() -> None:
     store, _ = recorded_store({"path=": (1, "gh: Server Error (HTTP 502)")})
     with pytest.raises(GitHubOperationError, match=r"Could not read the commits of src/app\.py"):
         store.path_changed_at("src/app.py")
+
+
+def _tree(*entries: dict[str, object]) -> str:
+    """The GraphQL answer for a directory that holds `entries`."""
+    return json.dumps({"data": {"repository": {"object": {"entries": list(entries)}}}})
+
+
+def _blob(path: str, text: str | None, *, truncated: bool = False) -> dict[str, object]:
+    return {"path": path, "type": "blob", "object": {"text": text, "isTruncated": truncated}}
+
+
+def test_the_texts_of_a_directory_come_from_one_request() -> None:
+    answer = _tree(
+        _blob("docs/adr/0002-b.md", "# B\n"),
+        {"path": "docs/adr/old", "type": "tree", "object": {}},
+        {"path": "docs/adr/module", "type": "commit", "object": None},
+        *(_blob(f"docs/adr/{number:04d}-x.md", "# X\n") for number in range(3, 90)),
+        _blob("docs/adr/0001-a.md", "# A\n"),
+    )
+    store, runner = recorded_store({"graphql": answer})
+
+    texts = store.repository_file_texts("docs/adr")
+
+    assert (len(texts), list(texts)[:2], texts["docs/adr/0001-a.md"]) == (
+        89,
+        ["docs/adr/0001-a.md", "docs/adr/0002-b.md"],
+        "# A\n",
+    )
+    assert len(runner.calls) == 1
+    assert "expression=HEAD:docs/adr" in runner.calls[0][0]
+
+
+def test_a_file_whose_text_the_answer_does_not_hold_whole_is_read_from_the_contents() -> None:
+    answer = _tree(
+        _blob("docs/adr/0001-a.md", "# A\n"),
+        _blob("docs/adr/0002-b.md", "# B, cut", truncated=True),
+        _blob("docs/adr/0003-c.md", None),
+    )
+    store, runner = recorded_store(
+        {"graphql": answer, "contents/docs/adr/0002": "# B, whole\n", "contents/docs/adr/0003": "C"}
+    )
+
+    texts = store.repository_file_texts("docs/adr")
+
+    assert texts == {
+        "docs/adr/0001-a.md": "# A\n",
+        "docs/adr/0002-b.md": "# B, whole\n",
+        "docs/adr/0003-c.md": "C",
+    }
+    assert len(runner.calls) == 3
+
+
+def test_the_texts_of_a_missing_directory_and_of_a_failed_read_raise() -> None:
+    missing, _ = recorded_store({"graphql": json.dumps({"data": {"repository": {"object": None}}})})
+    a_file, _ = recorded_store({"graphql": json.dumps({"data": {"repository": {"object": {}}}})})
+    broken, _ = recorded_store({"graphql": (1, "gh: Server Error (HTTP 502)")})
+
+    with pytest.raises(GitHubFileNotFoundError, match=r"has no docs/adr"):
+        missing.repository_file_texts("docs/adr")
+    with pytest.raises(GitHubOperationError, match=r"malformed the files of docs/adr"):
+        a_file.repository_file_texts("docs/adr")
+    with pytest.raises(
+        GitHubOperationError, match=r"Could not read the files of docs/adr"
+    ) as failed:
+        broken.repository_file_texts("docs/adr")
+    assert type(failed.value) is GitHubOperationError

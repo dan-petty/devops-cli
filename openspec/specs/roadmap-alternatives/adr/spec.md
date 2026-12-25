@@ -6,7 +6,7 @@ How an alternatives check reads the ADRs of the repository: their decisions, the
 ## Requirements
 
 ### Requirement: The check reads the ADRs of the repository
-The check SHALL list the files of `docs/adr/` on the default branch once for a run, before it selects the items. It SHALL read each file named with four digits, a hyphen and a name that ends with `.md`, and keep its number, its title, its front matter and its `Considered Options` section. It SHALL read the status from the front matter, never from prose. A failed read SHALL stop the run, but a missing directory SHALL NOT. A front matter that is not valid SHALL leave its record out.
+The check SHALL read the files of `docs/adr/` on the default branch once for a run, in one GitHub request, before it selects the items. It SHALL keep the number, the title, the front matter and the `Considered Options` section of each file named with four digits, a hyphen and a name that ends with `.md`. It SHALL read the status from the front matter only. A failed read SHALL stop the run, but a missing directory SHALL NOT. A front matter that is not valid SHALL leave its record out.
 
 #### Scenario: A file that is no ADR
 - **WHEN** `docs/adr/` holds `README.md` and `0009-third.md`
@@ -30,7 +30,15 @@ The check SHALL list the files of `docs/adr/` on the default branch once for a r
 
 #### Scenario: A dry run
 - **WHEN** the command runs with `--dry-run`
-- **THEN** its output lists the read of `docs/adr` and the read of each file of it, with the `gh` command of each
+- **THEN** its output lists one read of the files of `docs/adr`, with its `gh` command
+
+#### Scenario: Many ADRs
+- **WHEN** `docs/adr/` holds 89 records
+- **THEN** the check reads all of them with one GitHub request
+
+#### Scenario: A text that the answer does not hold whole
+- **WHEN** the answer cuts the text of one file or gives no text for it
+- **THEN** the check reads that file from the contents of the repository, and the others from the answer
 
 ### Requirement: The check leaves out an ADR that a later ADR supersedes
 The check SHALL keep only the ADRs in force: an ADR whose `status` is `accepted`, or that has no status, whose `superseded-by` is empty and whose number no `supersedes` of another ADR names. Either ADR of a supersession can say so in its front matter. An ADR that another ADR amends SHALL stay.

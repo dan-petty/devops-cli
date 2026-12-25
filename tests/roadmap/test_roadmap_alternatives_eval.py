@@ -243,7 +243,7 @@ def test_eval_store_and_read_pyproject_purls_edge_cases(tmp_path: Path) -> None:
     with pytest.raises(GitHubFileNotFoundError, match="9999"):
         store.read_issue_body(9999)
     with pytest.raises(GitHubFileNotFoundError, match="missing-dir"):
-        store.repository_files("missing-dir")
+        store.repository_file_texts("missing-dir")
     with pytest.raises(GitHubFileNotFoundError, match=r"missing\.md"):
         store.repository_file("missing.md")
     assert store.repository_facts("dan-petty/devops-cli") is None

@@ -1300,6 +1300,21 @@ def test_the_files_of_a_directory_are_listed_at_its_ref_and_a_missing_directory_
     assert listed == (["docs/adr/0001-a.md", "docs/adr/0002-b.md"], ["docs/adr/0003-c.md"])
 
 
+def test_the_texts_of_a_directory_are_read_by_path_and_a_missing_directory_raises(
+    store: InMemoryRoadmapStore,
+) -> None:
+    store.seed_file("docs/adr/0002-b.md", "b")
+    store.seed_file("docs/adr/0001-a.md", "a")
+    store.seed_file("docs/adr/old/0000-z.md", "z")
+    store.seed_file("docs/adr/0003-c.md", "c", ref="feat/topic")
+
+    texts = store.repository_file_texts("docs/adr")
+
+    assert list(texts.items()) == [("docs/adr/0001-a.md", "a"), ("docs/adr/0002-b.md", "b")]
+    with pytest.raises(GitHubFileNotFoundError, match=r"no docs/none"):
+        store.repository_file_texts("docs/none")
+
+
 def test_a_field_write_records_marks_with_its_value_and_a_persons_records_neither(
     store: InMemoryRoadmapStore,
 ) -> None:

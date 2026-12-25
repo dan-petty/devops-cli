@@ -362,11 +362,12 @@ def _lenient_adr_of(path: str, text: str) -> Adr | None:
     return _record_of(path, text, _lenient_front_matter)
 
 
-def _read_adr(store: RoadmapStore, path: str) -> Adr | None:
-    """The ADR at `path`, or None when it is no ADR or its front matter is still not valid after
-    the lenient read. A warning names the record that the read leaves out."""
+def _read_adr(path: str, text: str) -> Adr | None:
+    """The ADR that the file `path` holds as `text`, or None when it is no ADR or its front matter
+    is still not valid after the lenient read. A warning names the record that the read leaves
+    out."""
     try:
-        return _lenient_adr_of(path, store.repository_file(path))
+        return _lenient_adr_of(path, text)
     except ValidationError as error:
         logger.warning("%s The alternatives check leaves the ADR out.", error)
         return None
@@ -379,14 +380,10 @@ def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
     matter of each record is read leniently, and a record whose front matter is still not valid is
     left out with a warning that names it."""
     try:
-        paths = store.repository_files(CONST_ROADMAP_ADR_DIRECTORY)
+        texts = store.repository_file_texts(CONST_ROADMAP_ADR_DIRECTORY)
     except GitHubFileNotFoundError:
         return ()
-    found = [
-        adr
-        for path in paths
-        if number_of(path) is not None and (adr := _read_adr(store, path)) is not None
-    ]
+    found = [adr for path, text in texts.items() if (adr := _read_adr(path, text)) is not None]
     superseded = {number for adr in found for number in adr.front_matter.supersedes}
     return tuple(
         sorted(
