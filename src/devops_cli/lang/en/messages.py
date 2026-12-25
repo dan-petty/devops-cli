@@ -764,8 +764,11 @@ class RepoMessages:
         "Drift check of {repo}: {state} ({drift} rows off the baseline, {not_readable} rows not "
         "readable)"
     )
-    onboard_only_invalid: str = "--only takes row numbers from 0 to {last}, such as 2,3,8: {value}"
-    onboard_create_visibility: str = "--create needs --visibility public or --visibility private."
+    onboard_only_invalid: str = "--only takes row numbers from 0 to {last}, such as 3,4,8: {value}"
+    onboard_only_opentofu: str = (
+        "The onboard command has no row {value}: the OpenTofu root tf/github/<owner> or "
+        "tf/github/<owner>-private of dan-petty/homelab holds these settings (ADR 0041)."
+    )
 
 
 @dataclass(frozen=True)

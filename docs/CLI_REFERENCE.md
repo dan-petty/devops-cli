@@ -61,7 +61,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops repos update [OPTIONS]` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea. |
 | | `devops repos sync [OPTIONS]` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea. |
 | | `devops repos remotes [OPTIONS]` | Ensure Gitea remotes, organizations, repositories, protections, and default branch seeds. |
-| | `devops repos onboard [OPTIONS] <repo>` | Onboard one repository from the baseline of the template repository: settings, release environment, labels, template pull request, ruleset and Service. Details: docs/repos/onboard.md. |
+| | `devops repos onboard [OPTIONS] <repo>` | Onboard one repository that an OpenTofu root created: security settings, release key, labels, template pull request, ruleset quality and Service. Details: docs/repos/onboard.md. |
 | | `devops repos worktrees COMMAND [ARGS]...` | Worktree inventory, status inspection, and safe worktree reclamation. |
 | | `devops repos gitea COMMAND [ARGS]...` | Manage Gitea forge connection, remotes, and credentials. |
 | [**ssh**](commands/ssh.md) | `devops ssh generate [OPTIONS]` | Generate a new Ed25519 SSH key with prefix and YYYYMMDD date suffix. |

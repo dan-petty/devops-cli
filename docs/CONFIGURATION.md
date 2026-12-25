@@ -32,9 +32,8 @@ GitHub authentication, default owner, and repository settings.
 | Option | Type | Default | Environment Variable | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `default_org` | `Union` | - | `DEVOPS_CLI_GITHUB_DEFAULT_ORG` | Default GitHub organization |
-| `template_repository` | `str` | `dan-petty/github-workflows` | `DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY` | owner/name of the repository that holds the Copier template and the settings baseline that `devops repos onboard` applies |
-| `leaf_repositories` | `list` | `[]` | `DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES` | GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` opens no template pull request there and requires no check of a template workflow |
-| `release_app_client_id` | `Union` | - | `DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID` | Client ID of the release App, which `devops repos onboard` writes to the variable RELEASE_APP_CLIENT_ID of the environment release |
+| `template_repository` | `str` | `dan-petty/github-workflows` | `DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY` | owner/name of the repository that holds the Copier template that `devops repos onboard` renders |
+| `leaf_repositories` | `list` | `[]` | `DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES` | GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` opens no template pull request there |
 
 ## Pr configuration (`pr`)
 
@@ -612,7 +611,7 @@ In-cluster webhook receiver and background job runner settings.
 | `github_app.installation_ids` | `dict` | `{}` | `DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS` | Map from GitHub owner login (case-insensitive) to the App's installation ID on that account |
 | `github_app.slug` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | Slug of the GitHub App; its bot's login is `<slug>[bot]` |
 | `github_app.token_repository` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. Refine files a deferred part in another repository with a token that names that repository. With it unset, a token covers every repository of the installation. It also names the task repository of the RAG search of the process |
-| `github_app.drift_check` | `bool` | `False` | `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings and the bypass actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it |
+| `github_app.drift_check` | `bool` | `False` | `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings, the bypass actors of a ruleset and the Code Quality setup. Set on the nightly drift Job. The ConfigMap does not carry it |
 | `webhook_url` | `str` | `https://hooks.example.com/webhooks/github` | `DEVOPS_CLI_SERVICE_WEBHOOK_URL` | Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config |
 | `github_requests_per_hour` | `int` | `500` | `DEVOPS_CLI_SERVICE_GITHUB_REQUESTS_PER_HOUR` | The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`, for each rate-limit resource of GitHub (`core`, `graphql`, `search`); a 304 answer keeps its place, and a request that its window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit (Bounds: > 0) |
 | `github_content_requests_per_minute` | `int` | `60` | `DEVOPS_CLI_SERVICE_GITHUB_CONTENT_REQUESTS_PER_MINUTE` | The most content-generating GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one minute in `valkey-roadmap`, under GitHub's secondary limit of 80 a minute (Bounds: > 0, <= 80) |

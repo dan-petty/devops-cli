@@ -11,20 +11,24 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+from devops_cli.github.onboard.run import ROW_NAMES
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import COMMAND_TOTAL, GITHUB_REQUESTS_TOTAL
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.otlp import FakeCollector, metric_points
 from tests.support.github_repository import (
     REPO,
-    TEMPLATE,
     WEBHOOK_URL,
     OnboardHarness,
     RepositoryState,
 )
 
 OTHER = "example-org/other"
+CRONJOB_REPOS_DRIFT = (
+    Path(__file__).resolve().parents[2] / "k8s" / "devops" / "cronjob-repos-drift.yaml"
+)
 # The token exchange of the Service App of the harness (installation 42).
 MINT = "/app/installations/42/access_tokens"
 
@@ -148,6 +152,68 @@ def test_only_one_row(cli: Callable[..., Any], onboard_github: OnboardHarness) -
     assert result.exit_code == 1
 
 
+@pytest.mark.parametrize("only", ["1", "2", "5", "0,3,5"])
+def test_only_refuses_a_row_of_the_opentofu_root(
+    cli: Callable[..., Any], onboard_github: OnboardHarness, only: str
+) -> None:
+    """An OpenTofu root holds the settings of rows 1, 2 and 5 (ADR 0041), so the command names the
+    root and sends no request."""
+    result = cli("repos", "onboard", REPO, "--only", only)
+
+    assert result.exit_code == 2, result.output
+    message = " ".join(result.output.split())
+    assert f"no row {only[-1]}:" in message
+    assert "tf/github/<owner>" in message
+    assert "dan-petty/homelab" in message
+    assert onboard_github.api.sent == []
+
+
+@pytest.mark.parametrize("option", [("--create",), ("--visibility", "public")], ids=lambda o: o[0])
+def test_the_command_creates_no_repository(
+    cli: Callable[..., Any], onboard_github: OnboardHarness, option: tuple[str, ...]
+) -> None:
+    result = cli("repos", "onboard", REPO, *option)
+
+    assert result.exit_code == 2, result.output
+    assert f"No such option: {option[0]}" in result.output
+    assert onboard_github.api.sent == []
+
+
+def test_a_missing_repository_exits_1_and_names_the_opentofu_root(
+    cli: Callable[..., Any], onboard_github: OnboardHarness
+) -> None:
+    onboard_github.state.exists = False
+
+    result = cli("repos", "onboard", REPO, "--confirm")
+
+    assert result.exit_code == 1, result.output
+    assert "0. Preflight: failed (GitHub has no repository of this name)" in result.stdout
+    assert "`tf/github/example-org`" in result.stdout
+    assert onboard_github.writes() == []
+
+
+def test_the_nightly_drift_job_passes_arguments_that_the_command_takes(
+    cli: Callable[..., Any],
+    onboard_github: OnboardHarness,
+    config: Callable[..., Any],
+    otlp: FakeCollector,
+) -> None:
+    """The arguments of CronJob `repos-drift` run each row of the drift check over
+    `service.repos`, and the check of a repository that needs no change is clean."""
+    manifest = yaml.safe_load(CRONJOB_REPOS_DRIFT.read_text(encoding="utf-8"))
+    pod = manifest["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    _onboarded(onboard_github, onboard_github.state)
+    config(service={"repos": [REPO]})
+
+    result = cli(*pod["containers"][0]["args"])
+
+    assert result.exit_code == 0, result.output
+    rows = [int(line.split(".")[0]) for line in result.stdout.splitlines() if line[:1].isdigit()]
+    assert rows == [number for number in ROW_NAMES if number <= 11]
+    assert _drift_points(otlp) == {(REPO, "drift"): 0, (REPO, "not_readable"): 0}
+    assert {request.method for request in onboard_github.api.sent} == {"GET"}
+
+
 def test_only_takes_the_openspec_row(
     cli: Callable[..., Any], onboard_github: OnboardHarness
 ) -> None:
@@ -222,7 +288,7 @@ def test_the_drift_check_reads_every_service_repository(
     onboard_github.api.serve(other.answer)
     _onboarded(onboard_github, onboard_github.state)
     _onboarded(onboard_github, other)
-    other.payload["allow_merge_commit"] = True
+    other.immutable_releases = False
     config(service={"repos": [REPO, OTHER]})
 
     result = cli("repos", "onboard", "--all", "--plan")
@@ -230,7 +296,7 @@ def test_the_drift_check_reads_every_service_repository(
     assert result.exit_code == 1, result.output
     assert f"# Onboarding of {REPO} at v0.3.0" in result.stdout
     assert f"# Onboarding of {OTHER} at v0.3.0" in result.stdout
-    assert "   - allow_merge_commit: False" in result.stdout
+    assert "   - immutable_releases: true" in result.stdout
     assert {request.method for request in onboard_github.api.sent} == {"GET"}
 
 
@@ -254,7 +320,7 @@ def test_a_pending_change_gives_the_drift_report(
     otlp: FakeCollector,
 ) -> None:
     _onboarded(onboard_github, onboard_github.state)
-    onboard_github.state.payload["allow_merge_commit"] = True
+    onboard_github.state.immutable_releases = False
     config(service={"repos": [REPO]})
 
     result = cli("repos", "onboard", "--all", "--plan")
@@ -326,7 +392,7 @@ def test_a_plan_with_a_pending_row_records_the_status_verdict(
     """Drift is the answer of the check, not a command error: exit 1 stays, status is `verdict`
     (#10632)."""
     _onboarded(onboard_github, onboard_github.state)
-    onboard_github.state.payload["allow_merge_commit"] = True
+    onboard_github.state.immutable_releases = False
 
     result = cli("repos", "onboard", REPO, "--plan")
 
@@ -363,7 +429,7 @@ def test_exit_zero_keeps_the_report_and_exits_0_on_drift(
 ) -> None:
     """The nightly Job passes `--exit-zero`: the gauge reports the drift, not the exit code."""
     _onboarded(onboard_github, onboard_github.state)
-    onboard_github.state.payload["allow_merge_commit"] = True
+    onboard_github.state.immutable_releases = False
     config(service={"repos": [REPO]})
 
     result = cli("repos", "onboard", "--all", "--plan", "--exit-zero")
@@ -455,9 +521,8 @@ def test_the_drift_check_with_a_write_token_sends_only_gets(
     (#6888), and a plan still sends GET requests only, also over a repository off its baseline."""
     state = onboard_github.state
     _onboarded(onboard_github, state)
-    state.payload["allow_merge_commit"] = True
-    state.rulesets[0]["enforcement"] = "disabled"
-    state.workflow_permissions["default_workflow_permissions"] = "write"
+    state.immutable_releases = False
+    state.code_quality = {"state": "not-configured"}
     config(service={"repos": [REPO]})
     _act_as_the_app(onboard_github, onboard_app_key, monkeypatch, drift=True)
 
@@ -466,7 +531,7 @@ def test_the_drift_check_with_a_write_token_sends_only_gets(
     mint = [request for request in onboard_github.api.sent if request.url.path == MINT]
     others = [request for request in onboard_github.api.sent if request.url.path != MINT]
     assert result.exit_code == 1, result.output
-    assert "   - allow_merge_commit: False" in result.stdout
+    assert "   - immutable_releases: true" in result.stdout
     permissions = json.loads(mint[0].content)["permissions"]
     assert (permissions["contents"], permissions["administration"]) == ("write", "write")
     assert others
@@ -505,26 +570,15 @@ def test_all_plan_prints_once_only_steps_once_with_count(
     _onboarded(onboard_github, onboard_github.state)
     _onboarded(onboard_github, other)
     for state in (onboard_github.state, other):
-        state.environments["release"].variables.clear()
         state.environments["release"].secrets.clear()
     del onboard_github.keyring.values["github_release_app_private_key"]
-    config(
-        service={"repos": [REPO, OTHER], "webhook_url": WEBHOOK_URL},
-        github={"template_repository": TEMPLATE, "release_app_client_id": None},
-    )
-    onboard_github.api.route(
-        "GET",
-        f"/repos/{TEMPLATE}/environments/release/variables/RELEASE_APP_CLIENT_ID",
-        github_json({"message": "Not Found"}, status=404),
-    )
+    config(service={"repos": [REPO, OTHER], "webhook_url": WEBHOOK_URL})
 
     result = cli("repos", "onboard", "--all", "--plan")
 
     stdout = result.stdout
     after_last_report = stdout.split(f"# Onboarding of {OTHER} at ")[-1]
-    assert stdout.count("devops config set github.release_app_client_id <value>") == 1
     assert stdout.count("devops config set github.release_app_private_key --from-file <file>") == 1
-    assert "devops config set github.release_app_client_id <value>" in after_last_report
     assert (
         "devops config set github.release_app_private_key --from-file <file>" in after_last_report
     )

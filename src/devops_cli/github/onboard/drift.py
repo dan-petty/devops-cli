@@ -1,6 +1,6 @@
 """The report of the drift check: `devops repos onboard --all --plan` over `service.repos` (#6783).
 
-The nightly Job `repos-drift` runs the check (ADR 0035). For each repository it counts the rows off
+The nightly Job `repos-drift` runs the check (ADR 0041). For each repository it counts the rows off
 the baseline and the rows that the check could not read, and it sets the gauge
 `devops_cli_repos_drift_rows` with one series for each count, zero included, so a clean run ends
 the alerts of the rule group `repos-drift`. A row that is not readable is its own state: it is no

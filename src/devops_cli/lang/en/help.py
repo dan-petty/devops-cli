@@ -783,8 +783,8 @@ class ReposCommandHelp:
         "Print elapsed time for the run, each clone, and its fetch, pull, and push steps."
     )
     onboard: str = (
-        "Onboard one repository from the baseline of the template repository: settings, release "
-        "environment, labels, template pull request, ruleset and Service. Details: "
+        "Onboard one repository that an OpenTofu root created: security settings, release key, "
+        "labels, template pull request, ruleset quality and Service. Details: "
         "docs/repos/onboard.md."
     )
     onboard_repo: str = "The repository as owner/name."
@@ -798,8 +798,6 @@ class ReposCommandHelp:
     onboard_confirm: str = (
         "Write each difference, open the template pull request and connect the Service."
     )
-    onboard_create: str = "Create the repository when it does not exist. Needs --visibility."
-    onboard_visibility: str = "The visibility of a repository that --create makes."
     onboard_scope: str = (
         "A Conventional Commit scope of the repository, for its scope/* label. Give it once for "
         "each scope. An answer: it applies before .copier-answers.yml exists."
@@ -826,7 +824,7 @@ class ReposCommandHelp:
         "Path to the Kubernetes environment directory whose rendered overrides list Service "
         "repositories."
     )
-    onboard_only: str = "Run only these rows, as numbers separated by commas, such as 2,3,8."
+    onboard_only: str = "Run only these rows, as numbers separated by commas, such as 3,4,8."
     onboard_exit_zero: str = (
         "Exit 0 also when a row is off the baseline or not readable. Takes --all only: the drift "
         "gauge holds the result."
