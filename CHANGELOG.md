@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.12](https://github.com/dan-petty/devops-cli/compare/v0.424.11...v0.424.12) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** keep cached issues complete after a webhook ([90e7bd3](https://github.com/dan-petty/devops-cli/commit/90e7bd3aab5365524a1573bcf09eefbf70abf026))
+* **roadmap:** keep cached issues complete after a webhook ([#11470](https://github.com/dan-petty/devops-cli/issues/11470)) ([90e7bd3](https://github.com/dan-petty/devops-cli/commit/90e7bd3aab5365524a1573bcf09eefbf70abf026))
+
 ## [0.424.11](https://github.com/dan-petty/devops-cli/compare/v0.424.10...v0.424.11) (2026-12-25)
 
 
