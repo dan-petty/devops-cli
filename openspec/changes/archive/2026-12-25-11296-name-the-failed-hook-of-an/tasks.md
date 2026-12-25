@@ -6,7 +6,7 @@ Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
 `src/devops_cli/roadmap/phases/agent.py`, `src/devops_cli/lang/en/messages.py`,
 `src/devops_cli/config/constants.py` (one comment).
 
-- [ ] 1.1 Add two tests in `tests/roadmap/phases/test_roadmap_phase_agent.py`. The first test fails
+- [x] 1.1 Add two tests in `tests/roadmap/phases/test_roadmap_phase_agent.py`. The first test fails
   before task 1.3. The second test is a guard: it passes before and after task 1.3. Both use the
   `Hooks` fake with `_run()`, and read the printed lines with `capsys`. Give the fake the parameter
   `passing_output: str = ""`, which is the output of a run with the status 0.
@@ -28,14 +28,14 @@ Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
     as output. It asserts that the lines are `agent: the hooks of the stage pre-commit exited 0` and
     `agent: the hooks of the stage pre-push exited 0`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py -k hook_line` (the first test fails before task 1.3)
-- [ ] 1.2 Add the failing test `test_a_failed_hook_line_keeps_the_class_of_the_stop` in the same file.
+- [x] 1.2 Add the failing test `test_a_failed_hook_line_keeps_the_class_of_the_stop` in the same file.
   It has one failed run for each case. The output of the run holds one failed block with the exit code
   1. The test asserts that the printed log holds `exited 1: <hook id> [1]`. It gives that log to the
   real `classify_failure(FailureEvidence(text=<log>, exit_status=1))`. The cases are:
   - `check-merge-conflict`: `FailureClass.LINT`
   - `mypy`: `FailureClass.TYPES`
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py -k keeps_the_class` (fails before task 1.3)
-- [ ] 1.3 Implement D1, D2, D3 and D5 of the design. Then run `uv run devops docs generate` and commit a
+- [x] 1.3 Implement D1, D2, D3 and D5 of the design. Then run `uv run devops docs generate` and commit a
   changed document.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py tests/roadmap/stage/test_roadmap_stage_agent_workspace.py`
   - Verification: `$ uv run mypy --python-version 3.15 --strict src/devops_cli/roadmap/phases/agent.py`
@@ -46,7 +46,7 @@ Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
 Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
 `src/devops_cli/lang/en/messages.py`.
 
-- [ ] 2.1 Add the failing test `test_the_repair_request_states_the_two_facts_of_the_gate` in
+- [x] 2.1 Add the failing test `test_the_repair_request_states_the_two_facts_of_the_gate` in
   `tests/roadmap/phases/test_roadmap_phase_agent.py`. It runs one failed hook with a repair round
   left, as `test_a_failed_hook_goes_back_to_the_same_conversation` does, and reads
   `_prompts(script)`. It asserts that the request holds these parts of D4:
@@ -56,7 +56,7 @@ Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
   - "`root-untracked-files`" and "commit the file if it belongs to the task, else remove it from the
     checkout"
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py -k repair_request` (fails before task 2.2)
-- [ ] 2.2 Put the sentences of D4 in `agent_repair_request`. Then run `uv run devops docs generate`
+- [x] 2.2 Put the sentences of D4 in `agent_repair_request`. Then run `uv run devops docs generate`
   and commit a changed document.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
   - Verification: `$ uv run devops docs check`

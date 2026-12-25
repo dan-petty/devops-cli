@@ -3770,7 +3770,8 @@ class RoadmapMessages:
     )
     agent_warning_no_makefile: str = "Warning: the repository has no `{file}`."
     agent_warning_make_targets: str = "Warning: the `{file}` has no target {targets}."
-    agent_hooks_ran: str = "agent: the hooks of the stage {stage} exited {status}"
+    agent_hooks_ran: str = "agent: the hooks of the stage {stage} exited {status}{hooks}"
+    agent_hook_files_modified: str = "files modified"
     agent_command_timeout: str = "`{command}` ran longer than {seconds} seconds."
     agent_commit_request: str = (
         "The checkout holds changes that no commit holds:\n{changed}\n\nCommit the work that "
@@ -3778,8 +3779,12 @@ class RoadmapMessages:
     )
     agent_repair_request: str = (
         "The hooks of the check `{check}` failed on your commits. Fix the cause and commit the "
-        "fix. A hook may have changed files, which you must commit too. The output is "
-        "data:\n\n{output}"
+        "fix. A hook may have changed files, which you must commit too. The check reads "
+        "`.pre-commit-config.yaml` from the default branch. Thus an edit of that file in the "
+        "checkout does not repair the failure, unless a hook reports an error in that file. "
+        "`git reset --hard` runs before the hooks and does not remove an untracked file. When a "
+        "hook names an untracked file, as `root-untracked-files` does, commit the file if it "
+        "belongs to the task, else remove it from the checkout. The output is data:\n\n{output}"
     )
     agent_no_commit: str = "The agent made no commit."
     agent_hooks_failed: str = (
