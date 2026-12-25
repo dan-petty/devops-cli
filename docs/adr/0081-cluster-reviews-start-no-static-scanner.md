@@ -4,7 +4,7 @@ date: 2026-12-24
 decision-makers: [owner]
 issue: 11298
 supersedes: ["0076"]
-body-hash: f6c6c41d372c2132db7b18ff32be9e9a81597e06d10dbe2a34e01d4b9f7333e3
+body-hash: 4c356e0220d1b43546ce6181db7ebe76abc96100539f3d4899dc3a82a2ec6f60
 ---
 
 # Cluster reviews start no static scanner
@@ -52,7 +52,7 @@ Chosen option: "No scanner in a cluster review; the checks of the pull request s
 - **Sandbox.** Each other review keeps `SandboxToolExecutor`. No setting and no parameter gives a review the executor that starts a tool with no sandbox.
 - **Runner image.** `RUNNER_TOOLS` names a scanner only when a step of the gate runs it, so `NOT_IN_RUNNER` names Bandit, Semgrep, Pluto and golangci-lint.
 - **Admission.** `ValidatingAdmissionPolicy roadmap-service-jobs` admits the runner Job with three containers and no other Job.
-- **Accepted gaps.** No check of a pull request runs Semgrep, Pluto or golangci-lint. A Trivy finding fails no check, except a ConfigMap that is too large (hook `trivy-configmap-size`). No check runs Kube-linter on a manifest outside the build of `k8s/devops`, such as `k8s/preview`. This record accepts these gaps. A person can run each scanner with `devops review` or `devops scan` on a workstation.
+- **Accepted gaps.** No check of a pull request runs Semgrep, Pluto or golangci-lint. A Trivy finding in a manifest fails no check, except a ConfigMap that is too large (hook `trivy-configmap-size`). No check runs Kube-linter on a manifest outside the build of `k8s/devops`, such as `k8s/preview`. This record accepts these gaps. A person can run each scanner with `devops review` or `devops scan` on a workstation.
 - **Other repositories.** The Service also reviews pull requests of other repositories. The checks of each repository decide which scanners run there.
 
 ### Consequences

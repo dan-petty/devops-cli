@@ -365,6 +365,9 @@ def test_a_scanner_of_a_review_is_a_runner_tool_only_for_a_step_of_the_gate() ->
         "pluto",
         "semgrep",
     ]
+    for tool in RUNNER_TOOLS:
+        if tool.name in analyzers:
+            assert any(need.startswith(("gate:", "hook:")) for need in tool.needed_by), tool.name
 
 
 def test_ansible_runner_in_runner_tools() -> None:
