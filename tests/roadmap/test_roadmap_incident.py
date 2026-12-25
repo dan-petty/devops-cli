@@ -164,6 +164,38 @@ def _setup_github_repo_base(
     _gh_answer(web, "GET", f"/repos/{repo}/releases?per_page=5", releases or [])
 
 
+def _setup_github_job(
+    web: WebFake,
+    repo: str,
+    job_id: int,
+    *,
+    name: str,
+    steps: list[dict[str, Any]],
+    log_lines: list[str] | None = None,
+    log_status: int = 200,
+) -> None:
+    """Answer the read of Actions job `job_id` of `repo` and the read of its log: a redirect to a
+    public log host, which holds `log_lines`, or the status `log_status` when GitHub gives no log."""
+    _gh_answer(
+        web,
+        "GET",
+        f"/repos/{repo}/actions/jobs/{job_id}",
+        {"id": job_id, "name": name, "steps": steps},
+    )
+    log_path = f"/repos/{repo}/actions/jobs/{job_id}/logs"
+    if log_status != 200:
+        _gh_answer(web, "GET", log_path, {"message": "Gone"}, status=log_status)
+        return
+    log_url = f"https://logs.example.com/job-{job_id}.log"
+    web.answer(f"{_GH_API}{log_path}", 302, headers={"location": log_url})
+    web.answer(
+        log_url,
+        200,
+        headers={"content-type": "text/plain; charset=utf-8"},
+        body="\n".join(log_lines or []),
+    )
+
+
 def _setup_github_base(
     web: WebFake,
     *,
@@ -394,6 +426,163 @@ def test_red_required_check_on_main_opens_one_incident_issue(web: WebFake) -> No
     created = _created_issues(web)
     assert result.opened == [502]
     assert "Tests & Coverage" in created[0]["body"]
+
+
+_GATE_CHECK_RUNS: list[dict[str, Any]] = [
+    {
+        "id": 9001,
+        "name": "CI gate",
+        "status": "completed",
+        "conclusion": "failure",
+        "app": {"slug": "github-actions", "name": "GitHub Actions"},
+        "started_at": "2026-11-29T11:00:00Z",
+    },
+    {
+        "id": 9002,
+        "name": "K8s / Validate",
+        "status": "completed",
+        "conclusion": "failure",
+        "app": {"slug": "github-actions", "name": "GitHub Actions"},
+        "started_at": "2026-11-29T11:00:00Z",
+    },
+]
+_KUBECONFORM_ERROR = (
+    "error: failed downloading schema at https://raw.githubusercontent.com/example/schema.json "
+    "giving up after 3 attempt(s)"
+)
+
+
+def _setup_gate_incident(web: WebFake, *, log_status: int = 200) -> None:
+    """The required check `CI gate` and its failed child job `K8s / Validate`, whose log names the
+    failed kubeconform schema download; the incident issue answer is 601."""
+    _setup_github_base(web, required_checks=["CI gate"], check_runs=_GATE_CHECK_RUNS)
+    _setup_github_job(
+        web,
+        _REPO,
+        9001,
+        name="CI gate",
+        steps=[{"name": "Run gate", "status": "completed", "conclusion": "failure"}],
+        log_lines=["##[error]Process completed with exit code 1."],
+    )
+    _setup_github_job(
+        web,
+        _REPO,
+        9002,
+        name="K8s / Validate",
+        steps=[
+            {"name": "Set up job", "status": "completed", "conclusion": "success"},
+            {"name": "Run kubeconform", "status": "completed", "conclusion": "failure"},
+        ],
+        log_lines=[
+            "2026-11-29T11:20:00Z ##[group]Run kubeconform",
+            _KUBECONFORM_ERROR,
+        ],
+        log_status=log_status,
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 601}, status=201)
+
+
+def test_gate_required_check_incident_body_names_failed_child_job_and_step(
+    web: WebFake,
+) -> None:
+    """The incident body of a failed gate check names the failed child job, its failed step and
+    its error line (#11588)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_gate_incident(web)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+    body = _created_issues(web)[0]["body"]
+    assert result.opened == [601]
+    assert "CI gate" in body
+    assert "K8s / Validate" in body
+    assert "Run kubeconform" in body
+    assert _KUBECONFORM_ERROR in body
+
+
+def test_failed_job_log_lines_are_capped_masked_and_fenced(web: WebFake) -> None:
+    """The incident details hold at most 10 masked error lines of a failed job log, in a fenced
+    code block (#11588)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.incident import evaluate_required_check_triggers, sanitize_public_text
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_github_base(web, required_checks=["CI gate"], check_runs=[_GATE_CHECK_RUNS[0]])
+    secret = "ghp_" + "A" * 36
+    secret_line = f"error line 1 token {secret}"
+    log_lines = [secret_line] + [f"error line {number}" for number in range(2, 26)]
+    _setup_github_job(
+        web,
+        _REPO,
+        9001,
+        name="CI gate",
+        steps=[{"name": "Run tests", "status": "completed", "conclusion": "failure"}],
+        log_lines=log_lines,
+    )
+
+    signals = evaluate_required_check_triggers(
+        get_github_session(), _REPO, cfg.triggers, now=_now()
+    )
+
+    details = signals[0].details
+    assert len(signals) == 1
+    assert "```" in details
+    assert "error line 1" in details
+    assert "error line 10" in details
+    assert "error line 11" not in details
+    assert secret not in details
+    assert sanitize_public_text(secret_line) in details
+
+
+def test_missing_job_log_leaves_incident_in_place_with_a_line(web: WebFake) -> None:
+    """A job log that GitHub answers 410 for keeps the signal, with a line that says so (#11588)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.incident import evaluate_required_check_triggers
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_gate_incident(web, log_status=410)
+
+    signals = evaluate_required_check_triggers(
+        get_github_session(), _REPO, cfg.triggers, now=_now()
+    )
+
+    details = signals[0].details
+    assert len(signals) == 1
+    assert "log is not available" in details
+    assert "K8s / Validate" in details
+    assert "Run kubeconform" in details
+
+
+def test_refine_input_of_an_incident_holds_failed_child_job_lines(web: WebFake) -> None:
+    """The refine proposal request of a filed incident holds the failed job, step and error lines
+    of its body (#11588)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+    from devops_cli.roadmap.refine.refine import _proposal_request
+    from devops_cli.roadmap.stores.store import Item
+    from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_gate_incident(web)
+    run_incident_job(_REPO, config=cfg, now=_now())
+    body = _created_issues(web)[0]["body"]
+    store = InMemoryRoadmapStore(repo=_REPO)
+    item = Item(
+        number=601,
+        title="fix(ci): incident on required check CI gate",
+        url=f"https://github.com/{_REPO}/issues/601",
+        body=body,
+    )
+
+    request = _proposal_request(item, body, (), None, None, None, None, store, "", None, _REPO)
+
+    assert "K8s / Validate" in request["body"]
+    assert "Run kubeconform" in request["body"]
+    assert _KUBECONFORM_ERROR in request["body"]
 
 
 def test_red_non_required_check_on_main_opens_no_issue(web: WebFake) -> None:

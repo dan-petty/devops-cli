@@ -63,7 +63,7 @@ import anyio.to_thread
 import httpx2
 from anyio.from_thread import start_blocking_portal
 from cachetools import LRUCache
-from gidgethub import HTTPException, sansio
+from gidgethub import HTTPException, RedirectionException, sansio
 from gidgethub.httpx import GitHubAPI
 
 from devops_cli.config.constants import (
@@ -332,6 +332,10 @@ _OVERRIDE_BEARER_TOKEN: ContextVar[Callable[[], str] | None] = ContextVar(
     "github_request_bearer_token", default=None
 )
 
+# Set while one request reads a redirect instead of following it: `GitHubSession.download` reads
+# the `Location` of a job-log redirect, which leaves the API origin that the client refuses.
+_NO_REDIRECT: ContextVar[bool] = ContextVar("github_request_no_redirect", default=False)
+
 
 class SessionGitHubAPI(GitHubAPI):
     """gidgethub's httpx2 adapter, paced, charged and retried on its identity's ledger, and sent
@@ -380,7 +384,18 @@ class SessionGitHubAPI(GitHubAPI):
                 token = await anyio.to_thread.run_sync(lookup, abandon_on_cancel=True)
                 sent = {**headers, "authorization": f"{scheme} {token}"}
                 req_start = time.perf_counter()
-                answer = await super()._request(method, url, sent, body)
+                response = await self._client.request(
+                    method,
+                    url,
+                    headers=dict(sent),
+                    content=body,
+                    follow_redirects=not _NO_REDIRECT.get(),
+                )
+                answer: tuple[int, Mapping[str, str], bytes] = (
+                    response.status_code,
+                    response.headers,
+                    response.content,
+                )
                 status = answer[0]
             except _LOST_CONNECTION as error:
                 if not await self._resend_after_lost(
@@ -484,6 +499,30 @@ class SessionGitHubAPI(GitHubAPI):
         """One REST request's decoded answer: JSON as Python values, any other body as text."""
         answer, _ = await self._exchange(method, path, path, accept=accept, body=body, token=token)
         return answer
+
+    async def redirect_location(self, path: str) -> str:
+        """The `Location` that GitHub answers for a GET to `path` with a redirect, sent on the API
+        origin with the session's token and with no redirect followed.
+
+        A path whose answer is no redirect, and a request that fails, raise the
+        `GitHubOperationError` of `github.error_classifier`."""
+        reset = _NO_REDIRECT.set(True)
+        try:
+            await self._make_request(
+                "GET", path.translate(_LITERAL_PATH), None, b"", sansio.accept_format()
+            )
+        except RedirectionException as error:
+            location = str(error.headers.get("location") or "").strip()
+            if location:
+                return location
+            raise classify_http_error(error, method="GET", path=path) from error
+        except DevOpsCLIError:
+            raise
+        except (HTTPException, *_UNREAD) as error:
+            raise classify_http_error(error, method="GET", path=path) from error
+        finally:
+            _NO_REDIRECT.reset(reset)
+        raise GitHubUnreadError(f"GitHub gave no redirect for GET {path}", details={"path": path})
 
     async def page(
         self, endpoint: str, url: str, *, number: int, iterable_key: str | None
@@ -643,6 +682,12 @@ class RestTransport:
         read = partial(self._api.page, endpoint, url, number=number, iterable_key=iterable_key)
         result: tuple[list[Any], str | None] = self._call("GET", endpoint, read)
         return result
+
+    def redirect_location(self, path: str) -> str:
+        """The `Location` that GitHub answers for a GET to `path` on the portal's loop, with the
+        session's token and with no redirect followed."""
+        location: str = self._call("GET", path, partial(self._api.redirect_location, path))
+        return location
 
     def read_page(
         self,

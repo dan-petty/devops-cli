@@ -28,6 +28,7 @@ from devops_cli.config.defaults import DEFAULT_GH_SERVER_ERROR_RETRY_FLOOR_SECON
 from devops_cli.core import process
 from devops_cli.core.process import GitHubIdentity
 from devops_cli.exceptions.git import (
+    GitHubOperationError,
     GitHubUnauthenticatedError,
     GitHubUnreadError,
 )
@@ -386,6 +387,41 @@ def test_a_redirect_off_the_api_origin_is_refused_before_it_is_sent(
         [f"GET {API}{_PULL}"],
         True,
         [],
+    )
+
+
+_JOB_LOGS = "/repos/owner/repo/actions/jobs/42/logs"
+_LOG_HOST = "https://pipelines.example.com/job-42.log"
+_JOB_LOG_TEXT = "error: schema download failed\n"
+
+
+def test_download_follows_a_job_log_redirect_without_the_token(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """A job-log download reads the API redirect with the token and the log host without one."""
+    github_api.route("GET", _JOB_LOGS, github_redirect(_LOG_HOST, status=302))
+    github_api.route("GET", _LOG_HOST, github_text(_JOB_LOG_TEXT, media_type="text/plain"))
+
+    text = get_github_session().download(_JOB_LOGS)
+
+    log_request = github_api.sent[1]
+    assert text == _JOB_LOG_TEXT
+    assert "authorization" not in log_request.headers
+    assert github_api.requested == [f"GET {API}{_JOB_LOGS}", f"GET {_LOG_HOST}"]
+    assert github_api.sent[0].headers["authorization"] == f"token {pin_github_session}"
+
+
+def test_download_raises_on_a_gone_job_log(github_api: GitHubApiFake) -> None:
+    """A job log that GitHub answers 410 for raises the operation error of the API and no
+    download request."""
+    github_api.route("GET", _JOB_LOGS, github_json({"message": "Gone"}, status=410))
+
+    with pytest.raises(GitHubOperationError) as raised:
+        get_github_session().download(_JOB_LOGS)
+
+    assert (raised.value.details.get("status"), github_api.requested) == (
+        410,
+        [f"GET {API}{_JOB_LOGS}"],
     )
 
 

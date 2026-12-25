@@ -18,14 +18,21 @@ from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
     CONST_MASKED_HOST,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
+    CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES,
     CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
 )
-from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
+from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE, DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
-from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubUnauthenticatedError
 from devops_cli.exceptions.http import ServiceRequestError
-from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
+from devops_cli.github.check_verdict import (
+    CheckBucket,
+    classify_check_item,
+    latest_run_of_each_check,
+    read_check_runs,
+    read_required_check_names,
+)
 from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
@@ -41,6 +48,7 @@ from devops_cli.prometheus.slo_specs import (
     load_slo_specs,
 )
 from devops_cli.roadmap.close_after import close_after_time
+from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.visibility import Visibility, visibility_of
@@ -896,6 +904,137 @@ def evaluate_slo_budget_triggers(
     return signals
 
 
+# A line of a failed job log that names an error or a failure: the evidence that a plan of the
+# incident plans from (#11588).
+_ERROR_LOG_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:errors?|fail(?:ed|ure)?|fatal|exception|traceback|panic)\b", re.IGNORECASE
+)
+# The app of a check run whose id is the id of an Actions job, whose steps and log can be read.
+_ACTIONS_APP_SLUG: Final[str] = "github-actions"
+
+
+def _is_failed_check_run(run: Mapping[str, Any]) -> bool:
+    """Whether the REST check run `run` concluded in the failed bucket."""
+    return (
+        classify_check_item(
+            name=str(run.get("name") or ""),
+            conclusion=run.get("conclusion"),
+            status=run.get("status"),
+        ).bucket
+        is CheckBucket.FAIL
+    )
+
+
+def _failed_check_runs(session: GitHubSession, repo: str, head_sha: str) -> list[dict[str, Any]]:
+    """The failed check runs of the head commit `head_sha` of `repo`: the latest run of each check
+    that GitHub reports as failed. A read that fails gives no run, and a refused token raises as
+    the read of the required checks does."""
+    path = f"/repos/{repo}/commits/{head_sha}/check-runs?per_page={DEFAULT_GH_REST_PER_PAGE}"
+    try:
+        runs = [
+            run
+            for run in session.paginate(path, iterable_key="check_runs")
+            if isinstance(run, dict)
+        ]
+    except GitHubUnauthenticatedError:
+        raise
+    except GitHubOperationError as exc:
+        logger.debug("Skipping the failed check runs of %s at %s: %s", repo, head_sha, exc)
+        return []
+    return [run for run in latest_run_of_each_check(runs) if _is_failed_check_run(run)]
+
+
+def _error_log_lines(log: str) -> list[str]:
+    """At most `CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES` error lines of `log`, each sanitized: the
+    lines that name an error or a failure, in the order the log holds them."""
+    lines = [
+        sanitize_public_text(line.strip())
+        for line in log.splitlines()
+        if _ERROR_LOG_LINE_RE.search(line)
+    ]
+    return [line for line in lines if line][:CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES]
+
+
+def _failed_steps(job: Mapping[str, Any]) -> list[str]:
+    """The names of the failed steps of the Actions job `job`, each sanitized."""
+    steps = job.get("steps")
+    if not isinstance(steps, list):
+        return []
+    names = [
+        sanitize_public_text(str(step.get("name") or "").strip())
+        for step in steps
+        if isinstance(step, Mapping)
+        and classify_check_item(
+            name=str(step.get("name") or ""),
+            conclusion=step.get("conclusion"),
+            status=step.get("status"),
+        ).bucket
+        is CheckBucket.FAIL
+    ]
+    return [name for name in names if name]
+
+
+def _failed_check_run_lines(
+    session: GitHubSession, repo: str, run: Mapping[str, Any]
+) -> tuple[str, str]:
+    """The bullet and the log block of one failed check run `run` of `repo`.
+
+    The bullet names the run and each failed step of its Actions job. The block holds at most
+    `CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES` sanitized error lines of its job log, in a fenced
+    code block. A job detail or a log that GitHub does not give gives no block, and the bullet
+    says so.
+    """
+    name = sanitize_public_text(str(run.get("name") or "unknown"))
+    app = run.get("app")
+    slug = str(app.get("slug") or "") if isinstance(app, Mapping) else ""
+    job_id = run.get("id")
+    if slug != _ACTIONS_APP_SLUG or not isinstance(job_id, int):
+        return f"- `{name}`: no failed step reported.", ""
+    try:
+        job = session.rest("GET", f"/repos/{repo}/actions/jobs/{job_id}")
+    except DevOpsCLIError as exc:
+        logger.debug("No job details of %s in %s: %s", name, repo, exc)
+        return f"- `{name}`: job details are not available.", ""
+    if not isinstance(job, Mapping):
+        return f"- `{name}`: job details are not available.", ""
+    steps = _failed_steps(job)
+    steps_text = (
+        ", ".join(f"failed step `{step}`" for step in steps) if steps else "no failed step reported"
+    )
+    try:
+        log = session.download(f"/repos/{repo}/actions/jobs/{job_id}/logs")
+    except DevOpsCLIError as exc:
+        logger.debug("No job log of %s in %s: %s", name, repo, exc)
+        return f"- `{name}`: {steps_text}; log is not available.", ""
+    error_lines = _error_log_lines(log)
+    if not error_lines:
+        reason = "log is not available" if not log.strip() else "no error line in the log"
+        return f"- `{name}`: {steps_text}; {reason}.", ""
+    text = "\n".join(error_lines)
+    fence = code_fence(text)
+    block = f"Log lines for `{name}`:\n\n{fence}\n{text}\n{fence}"
+    return f"- `{name}`: {steps_text}.", block
+
+
+def _failed_check_run_section(
+    session: GitHubSession, repo: str, runs: Sequence[Mapping[str, Any]], head_sha: str
+) -> str:
+    """The section of an incident `details` that names each failed check run `runs` of the head
+    commit `head_sha`, its failed steps and the error lines of its job log: the bullets first,
+    then one fenced log block for each job that gives error lines."""
+    if not runs:
+        return ""
+    bullets: list[str] = []
+    blocks: list[str] = []
+    for run in runs:
+        bullet, block = _failed_check_run_lines(session, repo, run)
+        bullets.append(bullet)
+        if block:
+            blocks.append(block)
+    section = f"Failed check runs on `{head_sha[:7]}`:\n\n" + "\n".join(bullets)
+    return section if not blocks else section + "\n\n" + "\n\n".join(blocks)
+
+
 def evaluate_required_check_triggers(
     session: GitHubSession,
     repo: str,
@@ -903,7 +1042,12 @@ def evaluate_required_check_triggers(
     *,
     now: datetime,
 ) -> list[IncidentSignal]:
-    """Detect failed required check runs on `main` (ignoring non-required checks)."""
+    """Detect failed required check runs on `main` (ignoring non-required checks).
+
+    The `details` of a failed required check names each failed check run of the head commit with
+    its failed steps and at most `CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES` sanitized error lines of
+    its job log in a fenced code block, so that a plan of the incident has the cause (#11588).
+    """
     if not triggers.red_required_check or "/" not in repo:
         return []
     owner, repo_name = repo.split("/", 1)
@@ -925,24 +1069,36 @@ def evaluate_required_check_triggers(
     episode_text = f"The check failed on commit `{head_sha[:7]}` of `{CONST_GIT_MAIN_BRANCH}`" + (
         f", committed at {committed}." if committed else "."
     )
+    failed_required = [
+        item for item in verdict.items if item.name in required and item.bucket == CheckBucket.FAIL
+    ]
+    section = (
+        _failed_check_run_section(
+            session, repo, _failed_check_runs(session, repo, head_sha), head_sha
+        )
+        if failed_required
+        else ""
+    )
     signals: list[IncidentSignal] = []
-    for item in verdict.items:
-        if item.name in required and item.bucket == CheckBucket.FAIL:
-            safe_name = sanitize_public_text(item.name)
-            signals.append(
-                IncidentSignal(
-                    incident_class="red_required_check",
-                    class_key=f"red-check:{safe_name}",
-                    title=sanitize_public_text(f"fix(ci): incident on required check {safe_name}"),
-                    summary=sanitize_public_text(
-                        f"Required check `{safe_name}` failed on `{CONST_GIT_MAIN_BRANCH}` ({head_sha[:7]})."
-                    ),
-                    details=f"Check `{safe_name}` concluded `{item.state or 'failure'}`",
-                    occurred_at=now.isoformat(),
-                    episode=head_sha,
-                    episode_text=episode_text,
-                )
+    for item in failed_required:
+        safe_name = sanitize_public_text(item.name)
+        details = f"Check `{safe_name}` concluded `{item.state or 'failure'}`"
+        if section:
+            details = f"{details}\n\n{section}"
+        signals.append(
+            IncidentSignal(
+                incident_class="red_required_check",
+                class_key=f"red-check:{safe_name}",
+                title=sanitize_public_text(f"fix(ci): incident on required check {safe_name}"),
+                summary=sanitize_public_text(
+                    f"Required check `{safe_name}` failed on `{CONST_GIT_MAIN_BRANCH}` ({head_sha[:7]})."
+                ),
+                details=details,
+                occurred_at=now.isoformat(),
+                episode=head_sha,
+                episode_text=episode_text,
             )
+        )
     return signals
 
 
