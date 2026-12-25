@@ -148,6 +148,20 @@ def test_remove_container_raises_a_server_error(docker_daemon: DockerEngineFake)
     assert container_id in docker_daemon.container_state
 
 
+def test_remove_container_raises_another_conflict(docker_daemon: DockerEngineFake) -> None:
+    """A conflict that is no removal in progress is an error."""
+    container_id = docker_daemon.add_container("svc")
+    docker_daemon.fail(
+        "api.remove_container",
+        docker_api_error(409, "cannot remove container: container is paused"),
+    )
+
+    with pytest.raises(DockerEngineError, match="container is paused"):
+        get_engine().remove_container(container_id)
+
+    assert container_id in docker_daemon.container_state
+
+
 def test_remove_container_tolerates_removal_in_progress(docker_daemon: DockerEngineFake) -> None:
     """A removal that is already in progress counts as done."""
     container_id = docker_daemon.add_container("svc")
