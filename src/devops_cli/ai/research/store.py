@@ -12,6 +12,7 @@ the same page again writes no vector. A page whose text changed replaces the tex
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,8 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.security.prompt_injection import scan_injection_text
+
+logger = logging.getLogger(__name__)
 
 
 def research_point_id(source_url: str) -> str:
@@ -246,3 +249,17 @@ def build_research_store(*, create_collection: bool = True) -> ResearchStore:
         expiry_days=settings.roadmap.research.answer_expiry_days,
         create_collection=create_collection,
     )
+
+
+def expire_research_pages() -> None:
+    """Delete the expired pages of the research index that the settings name (#11227).
+
+    The Service calls this once a day with its collection-scoped token, so the store creates no
+    collection. A Qdrant with no research collection holds no page to delete. An unavailable
+    Qdrant raises `QdrantClientError`.
+    """
+    store = build_research_store(create_collection=False)
+    if not store.collection_available():
+        return
+    store.expire()
+    logger.info("Deleted the expired pages of the research collection %s", store.collection_name)

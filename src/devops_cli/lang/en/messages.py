@@ -2840,6 +2840,11 @@ class ServeMessages:
         "The probe of the Job creates could not send its requests: {kind}: {error}. "
         "It runs again in {seconds} s."
     )
+    # Logged at the error level when Qdrant does not delete the expired research pages (#11227).
+    research_expiry_failed: str = (
+        "The Service could not delete the expired pages of the research index: {kind}: {error}. "
+        "It tries again in {seconds} s."
+    )
     # Logged at the error level when the pod holds the Lease and cannot read its row state (#9602).
     rows_read_failed: str = (
         "The Service holds the Lease {lease} but could not read the state of its rows: "

@@ -63,6 +63,10 @@ def task_cmd(
             request_scope(repo=target, row="task"),
             token_permissions_scope(CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS),
         ):
+            from devops_cli.core.process import acts_as_github_app
+            from devops_cli.roadmap.shared_state import install_shared_windows
+
+            install_shared_windows(target, optional=not acts_as_github_app())
             result = run_task(
                 store,
                 target,
