@@ -25,7 +25,7 @@ of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
 hold one pull request as the plan and as the delivery of its item, and `read_draft` then judges it
 as the delivery, so a task that is not ticked keeps it a draft; the row judges a refused head once
-(#6123).
+(#6123). A head that a `defects` review record holds is not judged (#11455).
 
 A pull request is the plan of an item only when the record of the item names its number and its
 head branch (`recorded_plan`, #7347). The GraphQL read gives the head branch of each open pull

@@ -31,7 +31,7 @@ None.
 
 ## Impact
 
-- Code: `src/devops_cli/github/review_records.py`, `src/devops_cli/github/merge_readiness.py`, `src/devops_cli/roadmap/implement/implement_pull.py`, `src/devops_cli/roadmap/steps/watch.py`, `src/devops_cli/roadmap/watch_row.py`, `src/devops_cli/roadmap/steps/review.py`, `src/devops_cli/lang/en/messages.py`.
+- Code: `src/devops_cli/github/review_records.py`, `src/devops_cli/github/merge_readiness.py`, `src/devops_cli/github/client.py`, `src/devops_cli/commands/pr.py`, `src/devops_cli/roadmap/implement/implement_pull.py`, `src/devops_cli/roadmap/steps/fix_checks.py`, `src/devops_cli/roadmap/steps/watch.py`, `src/devops_cli/roadmap/watch_row.py`, `src/devops_cli/roadmap/steps/review.py`, `src/devops_cli/lang/en/messages.py`.
 - Tests: `tests/github/test_review_records.py`, `tests/roadmap/test_roadmap_draft_readiness.py`, `tests/roadmap/steps/test_roadmap_due_steps.py`, `tests/roadmap/test_roadmap_watch_row.py`, `tests/roadmap/steps/test_roadmap_step_review.py`.
 - Documents: `docs/roadmap/implement.md`, `docs/ROADMAP_WORKFLOW.md`. The new message runs `devops docs generate`; it changes no generated command document.
 - APIs: one GitHub issue-comments read for each `read_draft` call that can mark a draft ready, and one more for a green draft in a watch round. No new dependency, setting or command option.

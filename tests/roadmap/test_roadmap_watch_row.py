@@ -1932,6 +1932,9 @@ def test_a_defects_record_for_the_head_holds_a_green_plan_draft(
     )
 
     assert (res.marked_ready, _ready_calls(gh)) == ((), [])
+    # The hold ends the ready step, so the ready path reads nothing after the read of the row.
+    comments = f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100"
+    assert sum(url.endswith(comments) for url in github_api.requested) == 1
 
 
 def _defects_record(lens: Persona = Persona.CHALLENGER) -> dict[str, Any]:
