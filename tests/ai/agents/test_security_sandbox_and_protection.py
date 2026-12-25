@@ -99,7 +99,7 @@ def test_difftastic_validates_git_references_and_sanitizes_stderr(
     )
     diff_res = get_structural_diff(path_a=tmp_path, branch="feature", base="main")
     assert "ghp_super_secret_token_12345" not in diff_res
-    assert "[REDACTED_SECRET]" in diff_res or "<masked" in diff_res.lower()
+    assert "<masked" in diff_res.lower()
 
 
 # 9. CLI failure telemetry secret sanitization (Finding 16)

@@ -228,7 +228,7 @@ def _inbox_repos(repo: str | None, configured: Sequence[str]) -> list[str]:
 
 # The columns of the registries table: the name of the column, its style, and the row key it shows.
 _REGISTRY_COLUMNS: Final[tuple[tuple[str, str, str], ...]] = (
-    ("Token", "cyan", "registry_token"),
+    ("Token", "cyan", "text"),
     ("Kind", "green", "kind"),
     ("Target", "white", "path"),
     ("Source", "magenta", "source"),
@@ -264,12 +264,11 @@ def _registry_rows(audit: RegistryAudit) -> list[dict[str, str]]:
     """Each declared entry of `audit` as one row: its token, its kind, its target path and its
     source `path:line`.
 
-    The key of the token is `registry_token`, not `token`: the secret masker rewrites a value
-    after the keyword `token` and a colon, so a `token` key would replace a token with
-    `<masked-token>` in the JSON and the YAML."""
+    The key of the token is `text`: a name that ends in `token` is the name of a credential, so the
+    secret masker would replace its value with `<masked-token>` in the JSON and the YAML."""
     return [
         {
-            "registry_token": entry.token,
+            "text": entry.token,
             "kind": entry.kind,
             "path": entry.path,
             "source": f"{entry.declaring_path}:{entry.line}",
