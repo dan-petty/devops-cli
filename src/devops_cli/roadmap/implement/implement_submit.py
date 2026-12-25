@@ -57,11 +57,11 @@ it. `implement.job_digest` is the digest in the template at the time of the crea
 the Job.
 
 **Hold** (#11389). A Job that ends with an error line of the CLI and records no result and no token
-failed at its start, with the class `job_start_failed`. It is no stop and no attempt of its item.
-After 3 such Jobs of the repository in a row the lane is held (`consecutive_failures.py`), and the
-round creates no Job. A new runner image, or 1 hour after the last stop, lets one test Job run at a
-time. A Job that recorded tokens ends the hold. The limit of the parallel Jobs is the one place
-that reads the hold (`_lane_limit`).
+failed at its start, with the class `job_start_failed`. It is no stop and no attempt of its item
+while the item has a continuation left. After 3 such Jobs of the repository in a row the lane is
+held (`consecutive_failures.py`), and the round creates no Job. A new runner image, or 1 hour after
+the last stop, lets one test Job run at a time. A Job that recorded tokens ends the hold. The limit
+of the parallel Jobs is the one place that reads the hold (`_lane_limit`).
 
 **Failure class** (#3065). Each Job that left a stop is counted once, in the counter
 `devops_cli_service_implement_failures_total` by `class` and `repo`, when the round reports it. The
@@ -497,8 +497,8 @@ def _report(
     the log, which is a request to the cluster: the runner can write its stop in that time, and a
     stop that it wrote keeps its class (#3476). This narrows the race and does not close it: a stop
     that the runner writes after this read can still be overwritten. A Job that failed at its start
-    is no stop and no attempt: its item goes back to the Status that its plan gives, and the round
-    writes no result line (#11389)."""
+    is no stop and no attempt while its item has a continuation left: the item goes back to the
+    Status that its plan gives, and the round writes no result line (#11389)."""
     state = ended.state.value if ended else _GONE
     log = _log_of(jobs, name, workflow=ended.workflow) if ended else ""
     pod = _pod_end_of(jobs, name, workflow=ended.workflow) if ended else PodEnd()

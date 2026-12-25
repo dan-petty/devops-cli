@@ -3476,6 +3476,23 @@ def test_a_start_failure_counts_no_attempt_of_its_item(
         True,
         False,
     )
+    assert "again with no `implement: retry` (continuation 1 of 2)" in comment
+
+
+def test_a_start_failure_with_no_continuations_in_the_settings_is_a_stop(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+) -> None:
+    config(roadmap={"implement": {"continuations_per_item": 0}})
+    number = _ready_item(store)
+    _round(store, staged_repo)
+
+    _fail_at_the_start(store, staged_repo, kube)
+
+    assert (_held(store, number).status, len(_creates(kube))) == ("Blocked", 1)
 
 
 def test_a_start_failure_of_a_closed_item_writes_no_comment(
@@ -3515,13 +3532,14 @@ def test_an_item_that_changes_during_the_report_keeps_its_status_and_the_class_o
     api: GitHubApiFake,
     kube: FakeCluster,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     tokens: int,
     status: str,
     marks: dict[ImplementRecordKey, str | None],
     failure_class: str,
 ) -> None:
     """The release counts the spend on the record, so a later count of the new tokens gives 0. A
-    stop that the runner writes in that time keeps its class."""
+    stop that the runner writes in that time keeps its class and its result line."""
     number = _ready_item(store)
     _round(store, staged_repo)
     store.set_marks(_held(store, number), {ImplementRecordKey.SPEND: _spend_of(tokens)})
@@ -3536,10 +3554,13 @@ def test_an_item_that_changes_during_the_report_keeps_its_status_and_the_class_o
 
     monkeypatch.setattr(store, "set_field", change_on_release)
 
-    _fail_at_the_start(store, staged_repo, kube)
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _fail_at_the_start(store, staged_repo, kube)
 
     counted = [name for name in ("job_start_failed", "types", "provider") if _failures(name)]
+    lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
     assert (_held(store, number).status, counted) == (status, [failure_class])
+    assert len(lines) == int(failure_class != "job_start_failed")
 
 
 # ── The hold of the implement lane (#11389) ──────────────────────────────────────────────────
@@ -3725,7 +3746,11 @@ def test_the_record_of_a_created_job_holds_the_digest_of_the_runner_image(
 
 
 def test_one_item_whose_jobs_all_fail_at_their_start_leaves_the_lane_to_the_next_item(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The item uses its 2 continuations and the next Job is a stop, so the test Job of the held
     lane runs on the other item. A model call of that Job ends the hold (#11389)."""
@@ -3734,8 +3759,10 @@ def test_one_item_whose_jobs_all_fail_at_their_start_leaves_the_lane_to_the_next
         store.set_field(_held(store, number), ItemField.STATUS, "Ready")
     _roll(kube, DIGEST_A)
     _round(store, stage_repo)
-    for index in range(3):
-        _fail_at_the_start(store, stage_repo, kube, index=index)
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        for index in range(3):
+            _fail_at_the_start(store, stage_repo, kube, index=index)
+    lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
     record = _record(store, faulty)
     held = get_consecutive_failures().hold(STAGE_REPO)
     _roll(kube, DIGEST_B)
@@ -3759,3 +3786,4 @@ def test_one_item_whose_jobs_all_fail_at_their_start_leaves_the_lane_to_the_next
     assert get_consecutive_failures().hold(STAGE_REPO) is None
     comments = [c for c in _comments(store, faulty) if "`job_start_failed`" in c]
     assert ["(continuation " in c for c in comments] == [True, True, False]
+    assert len(lines) == 1
