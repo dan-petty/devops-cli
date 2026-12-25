@@ -2546,6 +2546,10 @@ class DevcontainerMessages:
         "--context {context}. It reads the environment tree of --k8s-dir or infra.repos."
     )
     created_file: str = "Created: {path}"
+    agent_files_exist: str = "Each agent file of {path} exists already."
+    agent_files_dry_run: str = "Would write the missing agent files in {path}"
+    scaffolded_agent_file: str = "Scaffolded the {label} at {path}"
+    linked_skills: str = "Linked {count} devops-cli skills in {path}"
     no_manifest_found: str = "No devcontainer.json found: {path}"
     manifest_valid: str = "✓ DevContainer manifest is valid: {path}"
     manifest_validation_failed: str = "✗ DevContainer manifest validation failed for {path}:"
@@ -2592,6 +2596,7 @@ class DevcontainerMessages:
     import_state_done: str = (
         "Restored {path}: {added} added, {replaced} replaced, {unchanged} unchanged, {kept} kept."
     )
+    import_state_memory_folder: str = "The memory notes go to {path}."
     import_state_dry_run: str = (
         "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
         "{kept} kept."
@@ -3234,9 +3239,9 @@ class RoadmapMessages:
         "would take it above its cap of {limit:.2f} USD."
     )
     resolve_gold_bar: str = (
-        "a live run needs {min_matches} of {answers} gold answers that match in class and source, "
-        "{p_steps} of {p_steps} person steps as criteria and 0 of {owner_questions} owner "
-        "questions with an answer"
+        "a live run needs {min_matches} of {answers} gold answers that match in class, file and "
+        "content, {p_steps} of {p_steps} person steps as criteria, and a frame with no answer for "
+        "each of the {owner_questions} owner questions"
     )
     resolve_gold_gate: str = (
         "No gold-set score is stored, so {matched} of {answers} gold answers match: {bar}. Run "
@@ -3244,8 +3249,28 @@ class RoadmapMessages:
     )
     resolve_gold_gate_score: str = (
         "The gold-set score holds the live run: {matched} of {answers} answers match, "
-        "{p_step_matched} of {p_steps} person steps are criteria and {owner_answered} of "
-        "{owner_questions} owner questions got an answer, but {bar}. Run with --plan."
+        "{p_step_matched} of {p_steps} person steps are criteria, {owner_answered} of "
+        "{owner_questions} owner questions got an answer and {owner_failed} got no result, but "
+        "{bar}. Run with --plan."
+    )
+    resolve_gold_gate_replay: str = (
+        "The gold-set score holds the live run: its mode is replay, so no model gave its answers. "
+        "Run with --plan."
+    )
+    resolve_gold_gate_unmarked: str = (
+        "The gold-set score holds the live run: it records no {field}. Run with --plan."
+    )
+    resolve_gold_gate_model: str = (
+        "The gold-set score holds the live run: it is a score of the model {model}, but the task "
+        "refine uses {configured}. Run with --plan."
+    )
+    resolve_gold_made: str = (
+        "Mode {mode}, model {model}, version {version}, time {time}, spend {spend:.4f} of "
+        "{cap:.2f} USD, {run} of {total} cases with a result."
+    )
+    resolve_gold_miss: str = "Miss: {case}"
+    resolve_gold_dry_run: str = (
+        "A run with no --replay asks the model for {asked} cases and spends at most {cap:.2f} USD."
     )
     resolve_gold_invalid: str = (
         "The gold-set score {path} is not valid ({error}), so it holds the live run. Run with "
@@ -3253,6 +3278,7 @@ class RoadmapMessages:
     )
     resolve_useful_share: str = "Useful share of the measured answers: {share:.2f}"
     resolve_stopped: str = "The run stopped before its last item: {reason}."
+    resolve_item_stopped: str = "  The answer run of this item stopped with no reply."
     # The split row of stalled items (#4819): summary, skipped reasons, milestone comment, and stop bounds.
     split_summary_heading: str = "Split summary for #{number}: {action}"
     split_parent_comment: str = (

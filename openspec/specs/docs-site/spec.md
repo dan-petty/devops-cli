@@ -34,13 +34,6 @@ Every Mermaid flowchart block in tracked Markdown files SHALL start with `flowch
 - **WHEN** `uv run pre-commit run pygrep-mermaid-graph --all-files` runs over tracked files
 - **THEN** the hook exits 0 with zero matches
 
-### Requirement: Diagram generator emits flowchart
-`src/devops_cli/ai/diagram.py` SHALL emit `flowchart TD` for `generate_architecture_diagram` and `flowchart LR` for `generate_threat_diagram`.
-
-#### Scenario: Generator tests assert flowchart headers
-- **WHEN** `uv run pytest tests/ai/test_ai_diagram.py` runs
-- **THEN** both generated diagrams start with `flowchart` and contain no `graph` header
-
 ### Requirement: Pre-commit hook rejects graph headers
 `.pre-commit-config.yaml` SHALL define local hook `pygrep-mermaid-graph` with `language: pygrep`, `--multiline`, `types: [markdown]`, and `stages: [pre-commit, manual]` to fail on ` ```mermaid\s+graph\b`.
 

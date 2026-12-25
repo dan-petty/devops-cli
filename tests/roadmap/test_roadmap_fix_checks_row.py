@@ -45,6 +45,7 @@ from devops_cli.roadmap.fix_checks_row import (
     OUTCOME_NONE,
     FixDue,
     UnitRecord,
+    conflict_unit_ended,
     fix_checks_deadline,
     fix_unit,
     is_lost,
@@ -54,7 +55,11 @@ from devops_cli.roadmap.fix_checks_row import (
 )
 from devops_cli.roadmap.job_launcher import launch, model_slots, runner_job
 from devops_cli.roadmap.steps.fix_checks import restart_marks
-from devops_cli.roadmap.stores.store import FixChecksRecordKey, ItemField
+from devops_cli.roadmap.stores.store import (
+    FixChecksRecordKey,
+    FixConflictRecordKey,
+    ItemField,
+)
 from devops_cli.telemetry.instruments import SERVICE_FIX_CHECKS_JOBS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
@@ -1279,6 +1284,58 @@ def test_a_retry_of_a_person_gives_the_same_head_a_new_round_while_the_ended_job
     for days in (1, 2):
         created.append(_stored_round(store, due, at=at + timedelta(days=days)).created)
     assert created == [(_keyed(due, spent + 1),), (), (), (_keyed(due, spent + 2),), (), ()]
+
+
+def test_conflict_unit_ended_reads_a_non_resolved_unit_record() -> None:
+    """A non-resolved fix-conflict unit record of `<pull>:<base>:<head>` ends the conflict, also
+    when `fix_conflict.key` holds the base commit that the step writes (#11584)."""
+    base, head = "main", "b" * 40
+    record = {
+        FixConflictRecordKey.KEY: f"{'a' * 40}:{head}",
+        FixConflictRecordKey.RESULT: "failed",
+        FixConflictRecordKey.UNITS: json.dumps(
+            {f"7:{base}:{head}": {"attempt": 1, "outcome": "failed"}}
+        ),
+    }
+
+    assert conflict_unit_ended(record, 7, base, head, 2)
+
+
+@pytest.mark.parametrize(
+    ("key", "outcome"),
+    [
+        ("main:" + "b" * 40, "resolved"),
+        ("a" * 40 + ":" + "b" * 40, "resolved"),
+        ("main:" + "b" * 40, "no_conflict"),
+        ("a" * 40 + ":" + "b" * 40, "no_conflict"),
+    ],
+    ids=["branch-resolved", "commit-resolved", "branch-none", "commit-none"],
+)
+def test_conflict_unit_ended_keeps_a_resolved_unit_record(key: str, outcome: str) -> None:
+    """A resolved or no-conflict unit record is not ended, whatever `fix_conflict.key` holds
+    (#11584)."""
+    base, head = "main", "b" * 40
+    record = {
+        FixConflictRecordKey.KEY: key,
+        FixConflictRecordKey.RESULT: "failed",
+        FixConflictRecordKey.UNITS: json.dumps(
+            {f"7:{base}:{head}": {"attempt": 1, "outcome": outcome}}
+        ),
+    }
+
+    assert not conflict_unit_ended(record, 7, base, head, 2)
+
+
+@pytest.mark.parametrize("base_value", ["main", "a" * 40], ids=["branch", "commit"])
+def test_conflict_unit_ended_uses_no_key_when_no_unit_record(base_value: str) -> None:
+    """`fix_conflict.key` and `fix_conflict.result` alone do not end a fix-conflict unit (#11584)."""
+    base, head = "main", "b" * 40
+    record = {
+        FixConflictRecordKey.KEY: f"{base_value}:{head}",
+        FixConflictRecordKey.RESULT: "failed",
+    }
+
+    assert not conflict_unit_ended(record, 7, base, head, 2)
 
 
 @pytest.mark.parametrize("failure", [{}, {"failure": "mallory"}, {"failure": None}])

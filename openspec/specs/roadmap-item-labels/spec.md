@@ -270,7 +270,7 @@ One function SHALL derive the Status of an item, in this order: New while it wai
 - **THEN** the next sweep replaces the label with `status/blocked`
 
 #### Scenario: An item in another Status
-- **WHEN** an item is New or Blocked, or it is In Progress or In Review and holds an owner, a Job or an open pull request
+- **WHEN** an item is New or Blocked, or it is In Progress or In Review and holds an owner, a Job or an open pull request that works on it
 - **THEN** no sweep changes its label
 
 #### Scenario: The order of the facts
@@ -438,7 +438,7 @@ The roadmap store SHALL apply one start-of-body test to each issue that it lists
 - **THEN** the Items hold that issue
 
 ### Requirement: The plan draft of a staged item is no work on the item
-The Status sweep SHALL NOT count the recorded plan pull request of a Ready or Planned item as a pull request that works on the item. It SHALL count each other open pull request whose branch names the item.
+The Status sweep SHALL NOT count the recorded plan pull request of an Item that waits for its implement Job as a pull request that works on the Item. The recorded plan draft SHALL count as work on an Item in In Review, and on an Item in In Progress whose `implement.branch` is the branch of the plan and whose `implement.result` is empty or `drafted`. Each other open pull request whose branch names the Item SHALL count as work.
 
 #### Scenario: A staged item next to an item in review
 - **WHEN** a Ready bug item has an open plan draft, a second item with no owner holds In Review with an open pull request, and an implement round runs
@@ -451,3 +451,26 @@ The Status sweep SHALL NOT count the recorded plan pull request of a Ready or Pl
 #### Scenario: A plan draft that is recorded after the listing
 - **WHEN** the stage job opens and records the plan draft after the sweep listed the item and before the sweep reads the open pull requests
 - **THEN** the item keeps its Status
+
+#### Scenario: A sweep of a stuck item in In Progress
+- **WHEN** a sweep reads an open item in In Progress with no owner, no running Job, an `implement.branch` that is empty or an `implement.result` that is `stopped`, `yielded` or `skipped`, its Status equal to the Status that the job record holds, and its only open pull request is its recorded plan draft
+- **THEN** the sweep writes `status/ready`, or `status/planned` when its change folder is on the default branch
+
+#### Scenario: A staged item in In Review
+- **WHEN** a sweep reads an open item in In Review with no owner, no running Job and no open pull request other than its recorded plan draft
+- **THEN** the sweep writes nothing and the item keeps In Review
+
+#### Scenario: A plan draft that is also the delivery pull request
+- **WHEN** a sweep reads an open item in In Progress whose only open pull request is its recorded plan draft, `stage.branch` and `implement.branch` of its record hold one branch, and `implement.result` is empty or `drafted`
+- **THEN** the sweep writes nothing and the item keeps In Progress
+
+#### Scenario: A waiting item whose implement run ended on the plan branch
+- **WHEN** a sweep reads a Ready item or a Planned item whose only open pull request is its recorded plan draft, and `implement.branch` and `implement.pr` of its record name that pull request
+- **THEN** the item keeps its Status and the row `implement` can take it
+
+### Requirement: One work rule serves the Status sweep and the claim release
+The Status sweep and `devops roadmap release` SHALL call one function, `status_sync.work_is_open`, to decide whether an open pull request works on an Item. The sweep SHALL derive the facts of each Item that it owns with it, and the release SHALL use it for the open pull request fact of `released_facts`, judged by the Status that `claim.replaced_status` holds.
+
+#### Scenario: The release and the sweep give one answer for a staged item
+- **WHEN** a test calls `released_facts` for an open Item in In Progress whose record names its only open pull request as its plan draft, and then runs `sync_statuses` over that Item after the release
+- **THEN** the facts of `released_facts` hold `pull_open` false, and the sweep writes the same Status that the release wrote

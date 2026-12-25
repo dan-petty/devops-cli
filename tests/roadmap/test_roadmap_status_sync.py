@@ -23,6 +23,7 @@ import pytest
 
 from devops_cli.exceptions import GitHubOperationError, GitHubRateLimitError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError, RoadmapStatusLostError
+from devops_cli.roadmap.claim import released_facts
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
@@ -38,6 +39,7 @@ from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
     ImplementRecordKey,
+    ImplementResult,
     IssueRecord,
     Item,
     ItemField,
@@ -721,6 +723,19 @@ def test_sync_statuses_frees_unowned_delivery_status_with_no_open_pr(
     ) == ("Ready", "Planned", status, status, status, status)
 
 
+def _open_plan_draft(store: InMemoryRoadmapStore, number: int, *, implement: bool = False) -> int:
+    """Open and record the plan draft of `number`, and with `implement` an implement run on its
+    branch: `prepare` records only the branch of a run on the plan branch. The number of the pull
+    request."""
+    head_ref = f"fix/{number}-a-plan"
+    pull = store.seed_pull("plan draft", head_ref=head_ref, draft=True)
+    marks: dict[Any, str | None] = {StageRecordKey.BRANCH: head_ref, StageRecordKey.PR: str(pull)}
+    if implement:
+        marks[ImplementRecordKey.BRANCH] = head_ref
+    store.set_marks(_item(store, number), marks)
+    return pull
+
+
 def test_a_sweep_leaves_an_item_whose_job_record_changed_after_the_listing(
     store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -774,3 +789,73 @@ def test_a_sweep_leaves_a_staged_item_whose_plan_draft_is_open(
         "In Progress",
         "In Progress",
     ]
+
+
+def test_a_sweep_repairs_an_unowned_in_progress_item_with_only_its_plan_draft_open(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """An unowned Item in In Progress whose only open pull request is its recorded plan draft goes
+    back to Ready, or Planned when its change folder is on the default branch (#11547). The release
+    of a claim reads the same work rule, so it reports no open work for that draft. An implement run
+    that works on the plan branch keeps In Progress, also when no Job of the Service made it."""
+    released, merged, delivery = (_job_item(store, "In Progress") for _ in range(3))
+    for number in (released, merged):
+        _open_plan_draft(store, number)
+    _open_plan_draft(store, delivery, implement=True)
+
+    facts = released_facts(store, _item(store, released))
+    assert facts is not None
+    assert facts.pull_open is False
+
+    synced = sync_statuses(store, repo=STAGE_REPO, planned=_plans(merged))
+
+    assert synced.changed == (released, merged)
+    assert (
+        _status(store, released),
+        _status(store, merged),
+        _status(store, delivery),
+    ) == ("Ready", "Planned", "In Progress")
+
+
+@pytest.mark.parametrize(
+    ("result", "status"),
+    [
+        (ImplementResult.DRAFTED, "In Progress"),
+        (ImplementResult.STOPPED, "Ready"),
+        (ImplementResult.YIELDED, "Ready"),
+        (ImplementResult.SKIPPED, "Ready"),
+    ],
+)
+def test_a_sweep_repairs_an_in_progress_item_whose_run_on_the_plan_branch_gave_no_delivery(
+    store: InMemoryRoadmapStore, result: ImplementResult, status: str
+) -> None:
+    """The record keeps the branch of a run that ended. A run that yields to a claim gives no
+    delivery, so after the release its Item waits for the next implement Job (#11547). A run that
+    ended at its draft delivered on the plan pull request, so that Item keeps In Progress."""
+    number = _job_item(store, "In Progress")
+    _open_plan_draft(store, number, implement=True)
+    store.set_marks(_item(store, number), {ImplementRecordKey.RESULT: result.value})
+
+    sync_statuses(store, repo=STAGE_REPO, planned=NO_PLANS)
+
+    assert _status(store, number) == status
+
+
+@pytest.mark.parametrize("status", ["Ready", "Planned"])
+def test_a_sweep_leaves_a_waiting_item_whose_implement_run_ended_on_the_plan_branch(
+    store: InMemoryRoadmapStore, status: str
+) -> None:
+    """`implement: retry` gives a stopped Item back as Ready or Planned, and the record still names
+    the plan branch and the plan draft as those of the last run. The Item waits for its next implement Job, so the
+    sweep does not set In Progress: the row `implement` takes only Ready and Planned Items (#11547)."""
+    waiting, in_review = _job_item(store, status), _job_item(store, "In Review")
+    pull = _open_plan_draft(store, waiting, implement=True)
+    store.set_marks(_item(store, waiting), {ImplementRecordKey.PR: str(pull)})
+    store.seed_pull("open work", head_ref=f"fix/{in_review}-open-work")
+
+    synced = sync_statuses(
+        store, repo=STAGE_REPO, planned=_plans(waiting) if status == "Planned" else NO_PLANS
+    )
+
+    assert synced.changed == ()
+    assert _status(store, waiting) == status

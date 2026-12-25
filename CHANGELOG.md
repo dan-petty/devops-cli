@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.427.3](https://github.com/dan-petty/devops-cli/compare/v0.427.2...v0.427.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.17.18 ([#11625](https://github.com/dan-petty/devops-cli/issues/11625)) ([28d15ee](https://github.com/dan-petty/devops-cli/commit/28d15ee70336b6f67ddc660417906a51e99330e0))
+* **devcontainer:** refuse an import to a path that is no folder ([#11605](https://github.com/dan-petty/devops-cli/issues/11605)) ([99660b0](https://github.com/dan-petty/devops-cli/commit/99660b065f35f7524d9c56e8f78a159ed9ddfdf3))
+* **k8s:** keep a Helm Chart.yaml out of kubeconform ([#11609](https://github.com/dan-petty/devops-cli/issues/11609)) ([4dc2829](https://github.com/dan-petty/devops-cli/commit/4dc28298c267c0e9c5b7c3b82bfbb0f9073bff15))
+
 ## [0.427.2](https://github.com/dan-petty/devops-cli/compare/v0.427.1...v0.427.2) (2026-12-25)
 
 
