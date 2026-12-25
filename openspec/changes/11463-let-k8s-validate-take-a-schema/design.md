@@ -42,6 +42,30 @@ $ kubeconform -output json -schema-location ./schemas base.yaml
 exit=1
 ```
 
+A second probe confirmed that a kustomization document beside a Pod in one file gives a finding, and that the GVK form of `-skip` removes it while kubeconform validates the Pod:
+
+```text
+$ kubeconform -output json -kubernetes-version 1.32.0 -strict mixed.yaml
+{
+  "resources": [
+    {
+      "filename": "mixed.yaml",
+      "kind": "Kustomization",
+      "name": "",
+      "version": "kustomize.config.k8s.io/v1beta1",
+      "status": "statusError",
+      "msg": "could not find schema for Kustomization"
+    }
+  ]
+}
+exit=1
+$ kubeconform -output json -kubernetes-version 1.32.0 -strict -skip kustomize.config.k8s.io/v1beta1/Kustomization mixed.yaml
+{
+  "resources": []
+}
+exit=0
+```
+
 The census is `git grep -l 'apiVersion: kustomize.config.k8s.io' -- '*.yaml' '*.yml' | wc -l` = 12 tracked YAML files, all under `k8s/` and all named `kustomization.yaml`. `git ls-files | grep -E '(^|/)(kustomization\.ya?ml|Kustomization)$' | wc -l` = 15; the 3 other files under `tests/fixtures/` have no `apiVersion` and already stay out of `kubernetes_manifests` (`src/devops_cli/security/kubeconform.py:49-81`).
 
 `kubernetes_manifests` already reads and parses each candidate file (`src/devops_cli/security/kubeconform.py:64-81` and `:124-139`), so a check of the API group of each document adds no new parser path.
@@ -70,14 +94,14 @@ The new unknown-kind test scripts this captured `v0.8.0` report (the test starts
 **Goals:**
 
 - `devops k8s validate` takes repeated `--schema-location` values and keeps kubeconform's default location beside them.
-- A kustomization document of group `kustomize.config.k8s.io` gives no finding, whatever its file name, while a kind that no schema location knows stays a finding with exit code 1.
+- A kustomization document of group `kustomize.config.k8s.io` gives no finding, whatever its file name and whether it shares a file with another manifest, while a kind that no schema location knows stays a finding with exit code 1.
 - The dry-run plan of the command shows the same schema-location arguments as the real command.
 
 **Non-Goals:**
 
 - Replace kubeconform or add a schema registry or cache option to the CLI.
 - Change `devops k8s validate-policy`, the `Security Scan` step or the `kubeconform` pre-commit hook.
-- Change `is_kubernetes_manifest` for the review pipeline. Only the file selection of the kubeconform adapter leaves kustomization documents out.
+- Change `is_kubernetes_manifest` for the review pipeline. Only the kubeconform adapter selection and its command leave kustomization documents out.
 - Change the JSON finding shape, the table columns or the output formats.
 
 ## Decisions
@@ -108,44 +132,46 @@ Add `schema_location` to `K8sCommandHelp` in `src/devops_cli/lang/en/help.py` be
 
 Update `plan_k8s_validate` in `src/devops_cli/k8s/manifest_plans.py` to accept `schema_locations: Sequence[str] = ()` and append the helper's schema-location arguments before the target path, after `-strict`.
 
-### Leave kustomization documents out by group
+### Suppress kustomization documents by group
 
-Add `_is_kustomization_document` in `src/devops_cli/security/kubeconform.py`. It returns true when a document is a mapping whose `apiVersion` is a string with the API group `kustomize.config.k8s.io` before the slash, as in `kustomize.config.k8s.io/v1beta1`. It covers each version of the group, such as `v1beta1` and `v1alpha1`.
+Add `_is_kustomization_document` in `src/devops_cli/security/kubeconform.py`. It returns true when a document is a mapping whose `apiVersion` is a string with the API group `kustomize.config.k8s.io` before the slash, as in `kustomize.config.k8s.io/v1beta1`, and whose `kind` is a non-empty string. It covers each version of the group, such as `v1beta1` and `v1alpha1`.
 
 Add `_is_kustomization_only` beside it. It reads each document of the file with the existing `_parse_documents` path and returns true when the file holds at least one manifest document and each manifest document is a kustomization document. A file that holds a kustomization document beside a document of another group returns false, so its other document still goes to kubeconform.
 
 Change `kubernetes_manifests` to leave out a file that matches `_is_kustomization_only`. The filter uses the content of the file, not its name, so a kustomization document named `base.yaml` or `overlay.yaml` stays out of the kubeconform command. A target with no file left is not applicable and starts no kubeconform, as `KubeconformScanner.is_applicable` already decides (`src/devops_cli/security/kubeconform.py:199-204`).
 
+Add `_kustomization_skips` beside the other helpers. It takes each file path of the command and parses its documents with the existing `_parse_documents` path. For each kustomization document it collects `f"{apiVersion}/{kind}"`, as in `kustomize.config.k8s.io/v1beta1/Kustomization`, and keeps each value once in input order. `KubeconformScanner.build_command` extends the command with `["-skip", ",".join(skips)]` when the list is not empty. A file that holds a kustomization document beside a Pod therefore stays in the command with its Pod validated, and kubeconform skips the kustomization document whatever version of the group it uses. A kustomization document without a string `kind` is not a kustomization document of this check and stays a finding, as for a malformed file.
+
 The argument order becomes:
 
 ```text
 kubeconform -output json -kubernetes-version <version> [-strict]
-  [-schema-location <value> ...] <file path> ...
+  [-schema-location <value> ...] [-skip <API version>/<Kind>,...] <file path> ...
 ```
 
-The existing exact-argv assertions and the `argv[6:]` slices in `tests/security/test_security_kubeconform.py:217-247`, `:287-315`, `:340-370` and `:388-418` and in `tests/commands/test_k8s_validate.py:113-170` keep their offsets when no schema location is given, because the change adds no new argument for an empty sequence.
+The existing exact-argv assertions and the `argv[6:]` slices in `tests/security/test_security_kubeconform.py:217-247`, `:287-315`, `:340-370` and `:388-418` and in `tests/commands/test_k8s_validate.py:113-170` keep their offsets when no schema location and no kustomization skip are given, because the change adds no new argument for an empty sequence.
 
 Keep `_kubeconform_finding` untouched (`src/devops_cli/security/kubeconform.py:142-178`): a `statusError` from kubeconform still becomes a HIGH finding and the command still exits 1 (`src/devops_cli/commands/k8s/security_audit.py:402-414`).
 
 ### Test the offline edges
 
-- `tests/security/test_security_kubeconform.py` asserts the adapter command: empty locations give no `-schema-location`; one custom gives `default` then the custom; two custom values keep their order; a given `default` is not duplicated. It also asserts `kubernetes_manifests` leaves out a file named `kustomization.yaml` and a file named `base.yaml` whose documents all belong to group `kustomize.config.k8s.io`, and keeps a file that holds a Pod and a kustomization document.
-- `tests/commands/test_k8s_validate.py` uses `scanner_fake` and reads `scanner_fake.runs[0].argv`. It passes two `--schema-location` values and asserts `default`, then the two values in order; it runs on a folder with a correct Pod and a `kustomization.yaml` and asserts exit 0, no finding for `Kustomization`, and no kustomization path in the command; it runs on a folder with a correct Pod and `base.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization` and asserts exit 0 and no kustomization path in the command; it scripts the captured `Widget` report above and asserts exit 1 and a finding that names the document and reports `could not find schema for Widget`.
+- `tests/security/test_security_kubeconform.py` asserts the adapter command: empty locations give no `-schema-location`; one custom gives `default` then the custom; two custom values keep their order; a given `default` is not duplicated. It also asserts `kubernetes_manifests` leaves out a file named `kustomization.yaml` and a file named `base.yaml` whose documents all belong to group `kustomize.config.k8s.io`, and keeps a file that holds a Pod and a kustomization document. It asserts `build_command` for that mixed file contains the mixed path and `-skip kustomize.config.k8s.io/v1beta1/Kustomization`, and names both versions when the file holds a `v1beta1` and a `v1alpha1` kustomization document.
+- `tests/commands/test_k8s_validate.py` uses `scanner_fake` and reads `scanner_fake.runs[0].argv`. It passes two `--schema-location` values and asserts `default`, then the two values in order; it runs on a folder with a correct Pod and a `kustomization.yaml` and asserts exit 0, no finding for `Kustomization`, and no kustomization path in the command; it runs on a folder with a correct Pod and `base.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization` and asserts exit 0 and no kustomization path in the command; it runs on a folder with `mixed.yaml` holding a correct Pod and a kustomization document and asserts exit 0, no finding for `Kustomization`, the path of `mixed.yaml`, and `-skip kustomize.config.k8s.io/v1beta1/Kustomization` in the command; it scripts the captured `Widget` report above and asserts exit 1 and a finding that names the document and reports `could not find schema for Widget`.
 - `tests/commands/test_k8s_manifest_dry_run.py` asserts `plan_k8s_validate` includes the schema-location arguments.
-- `uv run devops docs generate` regenerates `docs/commands/k8s.md` and `docs/CLI_REFERENCE.md` from the new option.
+- `uv run devops docs generate` regenerates `docs/commands/k8s.md`, `docs/CLI_REFERENCE.md` and `docs/MCP_TOOLS.md` from the new option. The MCP tool `k8s_validate` publishes every option of the command, so `tests/ai/mcp/test_mcp_tool_listing.py` fails until its snapshot gains `schema_locations`. `uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update` updates the snapshot, and its diff gets the same review as the code.
 
 ## Rejected alternatives
 
 - **Pass `-ignore-filename-pattern` with the kustomize file names.** Rejected because the option filters by file name only. A kustomization document named `base.yaml` still goes to kubeconform and gives `could not find schema for Kustomization` with exit code 1, as the probe above shows. The issue requires no finding for a kustomization document of group `kustomize.config.k8s.io`, whatever its file name.
-- **Pass `-skip Kustomization` to kubeconform.** Rejected because the kind form also skips a `Kustomization` of any other group. The GVK form needs each API version in the list: `-skip kustomize.config.k8s.io/v1beta1/Kustomization` exits 0 on the probe file, while a future version of the group would need a new entry. The check of the API group in `kubernetes_manifests` covers each version of the group.
+- **Pass a fixed `-skip Kustomization` or a fixed `-skip` GVK list to kubeconform.** Rejected because the kind form also skips a `Kustomization` of any other group. A fixed GVK list is correct only for the versions in it: `-skip kustomize.config.k8s.io/v1beta1/Kustomization` exits 0 on the probe file, while a future version of the group would need a new entry. The adapter instead derives each `-skip` GVK from the kustomization documents of the target, so it covers each version the target holds.
 - **Add the default location in the CLI and leave `KubeconformScanner.build_command` as it is.** Rejected because the adapter is also called directly by `devops scan report`, the agent tool `k8s_validate_manifests` (`src/devops_cli/ai/tools/builtin_tools.py:541-545`) and the gate check. A default added only in `k8s_validate` would be lost for those callers, and the adapter test in `tests/security/test_security_kubeconform.py` would not prove the requirement.
 - **Pass `-ignore-missing-schemas`.** Rejected because the issue requires an unknown kind to stay a finding with exit code 1; `-ignore-missing-schemas` turns an unknown kind into `statusSkipped` (`pkg/validator/validator.go` `ValidateResource` in `v0.8.0`), which `parse_kubeconform_json` does not report (`src/devops_cli/security/kubeconform.py:181-189`).
 
 ## Risks / Trade-offs
 
-- A file that holds a kustomization document beside a document of another group still goes to kubeconform, and kubeconform reports the kustomization document as `statusError`. The repository has no such file. The finding names its file, and a follow-up can split such a file.
-- A malformed kustomization file that does not parse stays in the command as an unparseable YAML file and gives a finding. `devops k8s lint` renders kustomizations and fails on a broken kustomization, so the finding is correct for an unreadable file.
-- `is_kubernetes_manifest` still returns true for a kustomization file, so other callers keep their current result. Only `kubernetes_manifests` applies the group filter.
+- A file that holds a kustomization document beside a document of another group goes to kubeconform with a `-skip` argument for each kustomization document, so kubeconform validates the other documents and gives no finding for the kustomization document. The repository has no such file, so no current target changes its command.
+- A malformed kustomization file that does not parse stays in the command as an unparseable YAML file and gives a finding. `devops k8s lint` renders kustomizations and fails on a broken kustomization, so the finding is correct for an unreadable file. A kustomization document without a string `kind` is not a kustomization document of this check and stays a finding.
+- `is_kubernetes_manifest` still returns true for a kustomization file, so other callers keep their current result. Only `kubernetes_manifests` applies the file filter and `KubeconformScanner.build_command` applies the `-skip` arguments.
 
 ## Open Questions
 
