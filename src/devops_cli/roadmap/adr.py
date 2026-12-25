@@ -380,7 +380,9 @@ def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
     matter of each record is read leniently, and a record whose front matter is still not valid is
     left out with a warning that names it."""
     try:
-        texts = store.repository_file_texts(CONST_ROADMAP_ADR_DIRECTORY)
+        texts = store.repository_file_texts(
+            CONST_ROADMAP_ADR_DIRECTORY, wanted=lambda path: number_of(path) is not None
+        )
     except GitHubFileNotFoundError:
         return ()
     found = [adr for path, text in texts.items() if (adr := _read_adr(path, text)) is not None]

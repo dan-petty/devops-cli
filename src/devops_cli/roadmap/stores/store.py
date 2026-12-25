@@ -1836,11 +1836,13 @@ class RoadmapStore(Protocol):
         """The sorted paths of the files directly in `directory` on `ref` (the default branch when
         None), raising `GitHubFileNotFoundError` when the repository has no such directory."""
 
-    def repository_file_texts(self, directory: str) -> dict[str, str]:
-        """The text of each file directly in `directory` on the default branch, by path and in the
-        order of the paths, raising `GitHubFileNotFoundError` when the repository has no such
-        directory. It reads all of them at once, so a caller that needs most of the files sends no
-        request for each one (#11445)."""
+    def repository_file_texts(
+        self, directory: str, *, wanted: Callable[[str], bool]
+    ) -> dict[str, str]:
+        """The text of each file directly in `directory` on the default branch whose path is
+        `wanted`, by path and in the order of the paths, raising `GitHubFileNotFoundError` when the
+        repository has no such directory. It reads all of them at once, so a caller that needs most
+        of the files sends no request for each one (#11445)."""
 
     def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
         """The sorted paths of the folders directly in `directory` on `ref` (the default branch

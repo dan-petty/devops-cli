@@ -26,7 +26,9 @@ The query reads `object(expression: "HEAD:docs/adr")` with the entries of the `T
 
 ### A text that is not whole comes from the contents
 
-GitHub cuts the text of a large file and gives no text for a binary file. The store reads only these files through `repository_file`, as before. An ADR of this project has about 10 KB.
+GitHub cuts the text of a large file. The store reads such an ADR through `repository_file`, as before. An ADR of this project has about 10 KB.
+
+GitHub gives no text for a binary file, and `gh` fails on the raw contents of one. So `read_adrs` says which paths it wants, and the store reads no other file apart: a diagram beside the ADRs does not stop the run. An ADR with no text does, as each failed read.
 
 ### The errors stay
 

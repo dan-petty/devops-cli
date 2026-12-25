@@ -2045,11 +2045,13 @@ class GitHubRoadmapStore(RoadmapStore):
         entries = self._validate(text, _DIRECTORY, where)
         return sorted(entry.path for entry in entries if entry.type == _FILE_ENTRY)
 
-    def repository_file_texts(self, directory: str) -> dict[str, str]:
-        """The text of each file directly in `directory` on the default branch, in the order of
-        their paths, from one GraphQL request (#11445). A file whose text the answer does not hold
-        whole is read from the contents. A directory that is not there raises as a missing file
-        does, and a path that is a file is malformed."""
+    def repository_file_texts(
+        self, directory: str, *, wanted: Callable[[str], bool]
+    ) -> dict[str, str]:
+        """The text of each file directly in `directory` on the default branch whose path is
+        `wanted`, in the order of their paths, from one GraphQL request (#11445). A wanted file
+        whose text the answer does not hold whole is read from the contents. A directory that is not
+        there raises as a missing file does, and a path that is a file is malformed."""
         what = f"the files of {directory}"
         tree = self._read(file_texts_args(self._repo, directory), _FILE_TEXTS, what).tree
         if tree is None:
@@ -2063,7 +2065,7 @@ class GitHubRoadmapStore(RoadmapStore):
             if entry.text is None or entry.truncated
             else entry.text
             for entry in sorted(tree.entries, key=lambda entry: entry.path)
-            if entry.type == _BLOB_ENTRY
+            if entry.type == _BLOB_ENTRY and wanted(entry.path)
         }
 
     def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
@@ -2674,6 +2676,7 @@ __all__ = [
     "commit_args",
     "create_issue_args",
     "delete_branch_args",
+    "file_texts_args",
     "is_private_args",
     "issue_args",
     "issue_edit",

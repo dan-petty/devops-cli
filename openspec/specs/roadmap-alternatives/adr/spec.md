@@ -36,9 +36,13 @@ The check SHALL read the files of `docs/adr/` on the default branch once for a r
 - **WHEN** `docs/adr/` holds 89 records
 - **THEN** the check reads all of them with one GitHub request
 
-#### Scenario: A text that the answer does not hold whole
-- **WHEN** the answer cuts the text of one file or gives no text for it
-- **THEN** the check reads that file from the contents of the repository, and the others from the answer
+#### Scenario: A text that the answer cuts
+- **WHEN** the answer cuts the text of one ADR
+- **THEN** the check reads that ADR from the contents of the repository, and the others from the answer
+
+#### Scenario: A binary file beside the ADRs
+- **WHEN** `docs/adr/` holds one ADR and `diagram.png`, whose text GitHub does not give
+- **THEN** the check reads the ADR and sends no request for the diagram
 
 ### Requirement: The check leaves out an ADR that a later ADR supersedes
 The check SHALL keep only the ADRs in force: an ADR whose `status` is `accepted`, or that has no status, whose `superseded-by` is empty and whose number no `supersedes` of another ADR names. Either ADR of a supersession can say so in its front matter. An ADR that another ADR amends SHALL stay.

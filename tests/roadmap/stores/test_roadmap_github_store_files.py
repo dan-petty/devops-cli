@@ -13,6 +13,7 @@ from devops_cli.exceptions.git import (
     GitHubFileNotFoundError,
     GitHubOperationError,
 )
+from devops_cli.roadmap.adr import read_adrs
 from tests.support.roadmap_github_store import REPO, recorded_store
 
 
@@ -165,6 +166,10 @@ def _blob(path: str, text: str | None, *, truncated: bool = False) -> dict[str, 
     return {"path": path, "type": "blob", "object": {"text": text, "isTruncated": truncated}}
 
 
+def _every(_path: str) -> bool:
+    return True
+
+
 def test_the_texts_of_a_directory_come_from_one_request() -> None:
     answer = _tree(
         _blob("docs/adr/0002-b.md", "# B\n"),
@@ -175,7 +180,7 @@ def test_the_texts_of_a_directory_come_from_one_request() -> None:
     )
     store, runner = recorded_store({"graphql": answer})
 
-    texts = store.repository_file_texts("docs/adr")
+    texts = store.repository_file_texts("docs/adr", wanted=_every)
 
     assert (len(texts), list(texts)[:2], texts["docs/adr/0001-a.md"]) == (
         89,
@@ -184,26 +189,46 @@ def test_the_texts_of_a_directory_come_from_one_request() -> None:
     )
     assert len(runner.calls) == 1
     assert "expression=HEAD:docs/adr" in runner.calls[0][0]
+    assert any("isTruncated" in part for part in runner.calls[0][0])
 
 
-def test_a_file_whose_text_the_answer_does_not_hold_whole_is_read_from_the_contents() -> None:
+def test_a_file_whose_text_the_answer_cuts_is_read_from_the_contents() -> None:
     answer = _tree(
         _blob("docs/adr/0001-a.md", "# A\n"),
         _blob("docs/adr/0002-b.md", "# B, cut", truncated=True),
-        _blob("docs/adr/0003-c.md", None),
+    )
+    store, runner = recorded_store({"graphql": answer, "contents/docs/adr/0002": "# B, whole\n"})
+
+    texts = store.repository_file_texts("docs/adr", wanted=_every)
+
+    assert texts == {"docs/adr/0001-a.md": "# A\n", "docs/adr/0002-b.md": "# B, whole\n"}
+    assert len(runner.calls) == 2
+
+
+def test_a_binary_file_beside_the_adrs_is_not_read() -> None:
+    """GitHub gives no text for a binary file, and `gh` fails on its contents. A diagram beside the
+    ADRs stopped each read of them (#11445)."""
+    answer = _tree(
+        _blob("docs/adr/0001-a.md", "# One\n"),
+        _blob("docs/adr/diagram.png", None),
+        _blob("docs/adr/export.txt", "cut", truncated=True),
     )
     store, runner = recorded_store(
-        {"graphql": answer, "contents/docs/adr/0002": "# B, whole\n", "contents/docs/adr/0003": "C"}
+        {"graphql": answer, "contents/": (1, "transform: short source buffer")}
     )
 
-    texts = store.repository_file_texts("docs/adr")
+    assert [adr.title for adr in read_adrs(store)] == ["One"]
+    assert len(runner.calls) == 1
 
-    assert texts == {
-        "docs/adr/0001-a.md": "# A\n",
-        "docs/adr/0002-b.md": "# B, whole\n",
-        "docs/adr/0003-c.md": "C",
-    }
-    assert len(runner.calls) == 3
+
+def test_an_adr_that_github_gives_no_text_for_stops_the_read() -> None:
+    answer = _tree(_blob("docs/adr/0001-a.md", None))
+    store, _ = recorded_store(
+        {"graphql": answer, "contents/": (1, "transform: short source buffer")}
+    )
+
+    with pytest.raises(GitHubOperationError, match=r"Could not read docs/adr/0001-a\.md"):
+        read_adrs(store)
 
 
 def test_the_texts_of_a_missing_directory_and_of_a_failed_read_raise() -> None:
@@ -212,11 +237,11 @@ def test_the_texts_of_a_missing_directory_and_of_a_failed_read_raise() -> None:
     broken, _ = recorded_store({"graphql": (1, "gh: Server Error (HTTP 502)")})
 
     with pytest.raises(GitHubFileNotFoundError, match=r"has no docs/adr"):
-        missing.repository_file_texts("docs/adr")
+        missing.repository_file_texts("docs/adr", wanted=_every)
     with pytest.raises(GitHubOperationError, match=r"malformed the files of docs/adr"):
-        a_file.repository_file_texts("docs/adr")
+        a_file.repository_file_texts("docs/adr", wanted=_every)
     with pytest.raises(
         GitHubOperationError, match=r"Could not read the files of docs/adr"
     ) as failed:
-        broken.repository_file_texts("docs/adr")
+        broken.repository_file_texts("docs/adr", wanted=_every)
     assert type(failed.value) is GitHubOperationError

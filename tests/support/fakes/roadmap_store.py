@@ -1028,10 +1028,16 @@ class InMemoryRoadmapStore(RoadmapStore):
             )
         return found
 
-    def repository_file_texts(self, directory: str) -> dict[str, str]:
-        """The texts of the files committed directly in `directory` on the default branch, in the
-        order of their paths, raising when none is."""
-        return {path: self._roadmap.files[path, None] for path in self.repository_files(directory)}
+    def repository_file_texts(
+        self, directory: str, *, wanted: Callable[[str], bool]
+    ) -> dict[str, str]:
+        """The texts of the `wanted` files committed directly in `directory` on the default branch,
+        in the order of their paths, raising when the directory holds no file."""
+        return {
+            path: self._roadmap.files[path, None]
+            for path in self.repository_files(directory)
+            if wanted(path)
+        }
 
     def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
         """The sorted paths of the folders committed directly in `directory` on `ref`, raising when
