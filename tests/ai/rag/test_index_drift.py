@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.drift import RAGDriftDetector, RAGDriftReport
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.qdrant import QdrantClientError
@@ -97,6 +98,26 @@ def test_a_file_changed_after_it_was_indexed_is_stale(
     report = _detector(workspace, indexer).detect_drift()
 
     assert (report.stale_files, report.drift_score > 0.0) == (["service.py"], True)
+
+
+def test_a_file_that_an_earlier_chunker_version_indexed_is_stale(
+    tmp_path: Path, indexer: WorkspaceIndexer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The drift check reads the version as the index run does, so a sync ends the drift."""
+    workspace = _workspace(tmp_path)
+    (workspace / "service.py").write_text("class Service: pass\n", encoding="utf-8")
+    detector = _detector(workspace, indexer)
+    indexer.index_workspace(workspace, project=detector.project, visibility="public")
+    version = SemanticChunker.version
+
+    monkeypatch.setattr(SemanticChunker, "version", version + 1)
+    updated = detector.detect_drift()
+    synced = detector.detect_and_sync(auto_sync=True)
+    monkeypatch.setattr(SemanticChunker, "version", version)
+    earlier = detector.detect_drift()
+
+    assert (updated.stale_files, synced.reindexed_files) == (["service.py"], 1)
+    assert (earlier.stale_files, earlier.drift_score) == ([], 0.0)
 
 
 def test_a_file_deleted_after_it_was_indexed_is_reported_deleted(

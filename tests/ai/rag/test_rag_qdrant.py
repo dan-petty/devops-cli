@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 
 import pytest
@@ -142,6 +143,30 @@ def test_qdrant_delete_points_by_files_and_project(memory_qdrant_client: QdrantC
 
     assert memory_qdrant_client.delete_points_by_project("devops_rag", "other") is True
     assert memory_qdrant_client.count_points("devops_rag") == 0
+
+
+def test_a_delete_by_file_keeps_the_named_points(contract_client: QdrantProtocol) -> None:
+    contract_client.ensure_collection("devops_rag", vector_size=4)
+    ids = [str(uuid.uuid5(uuid.NAMESPACE_DNS, name)) for name in ("old", "new", "other file")]
+    paths = ["a.py", "a.py", "b.py"]
+    contract_client.upsert_points(
+        "devops_rag",
+        [
+            {
+                "id": point_id,
+                "vector": [0.1, 0.2, 0.3, 0.4],
+                "payload": {"file_path": path, "project_name": "devops"},
+            }
+            for point_id, path in zip(ids, paths, strict=True)
+        ],
+    )
+
+    contract_client.delete_points_by_files(
+        "devops_rag", ["a.py"], project_name="devops", keep_ids=[ids[1]]
+    )
+
+    left = contract_client.scroll_points("devops_rag", limit=10)
+    assert {point["id"] for point in left} == {ids[1], ids[2]}
 
 
 def test_qdrant_delete_collection(memory_qdrant_client: QdrantClient) -> None:

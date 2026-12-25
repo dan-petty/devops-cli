@@ -560,6 +560,8 @@ class QdrantProtocol(Protocol):
         file_paths: list[str],
         project_name: str | None = None,
         batch_size: int = 500,
+        *,
+        keep_ids: Sequence[str] = (),
     ) -> bool: ...
 
     def delete_points_by_project(
@@ -1354,11 +1356,14 @@ class QdrantClient:
         file_paths: Sequence[str],
         *,
         project_name: str | None = None,
+        keep_ids: Sequence[str] = (),
         wait: bool = True,
     ) -> bool:
-        """Delete all indexed chunks for multiple file paths in batches, optionally scoped to a project."""
+        """Delete the indexed chunks of multiple file paths in batches, optionally scoped to a
+        project. The points of `keep_ids` stay."""
         if not file_paths:
             return True
+        kept = [_coerce_point_id(point_id) for point_id in keep_ids]
         batch_size = 100
         for i in range(0, len(file_paths), batch_size):
             batch = list(file_paths[i : i + batch_size])
@@ -1377,7 +1382,10 @@ class QdrantClient:
                         match=qmodels.MatchValue(value=project_name),
                     )
                 )
-            file_filter = qmodels.Filter(must=must_conditions)
+            file_filter = qmodels.Filter(
+                must=must_conditions,
+                must_not=[qmodels.HasIdCondition(has_id=kept)] if kept else None,
+            )
 
             def _delete_batch(
                 client: NativeQdrantClient, current_filter: qmodels.Filter = file_filter

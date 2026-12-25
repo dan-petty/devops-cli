@@ -86,15 +86,17 @@ _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0
 # outage in a run to about 36 min, not one retry and wait for each batch of the workspace (#6717).
 _FAILED_BATCHES_IN_A_ROW: Final = 3
 
-# Each point of a file holds the content hash of the whole file and the count of the chunks of
-# that version, so a run with no cache file reads from the store which files are stored whole
-# and current (#7467). The chunk `content_hash` is the hash of one chunk only.
+# Each point of a file holds the content hash of the whole file, the count of the chunks of that
+# version and the version of the chunker that made them, so a run with no cache file reads from the
+# store which files are stored whole and current (#7467, #11649). The chunk `content_hash` is the
+# hash of one chunk only.
 _FILE_HASH_KEY: Final = "file_hash"
 _FILE_CHUNKS_KEY: Final = "file_chunks"
-_STORED_STATE_KEYS: Final = ("file_path", _FILE_HASH_KEY, _FILE_CHUNKS_KEY)
+_CHUNKER_VERSION_KEY: Final = "chunker_version"
+_STORED_STATE_KEYS: Final = ("file_path", _FILE_HASH_KEY, _FILE_CHUNKS_KEY, _CHUNKER_VERSION_KEY)
 
 # The points that one scroll request of the stored state reads. The payload of each point holds
-# three short keys, so a page is about 2 MiB, and a project of 150,000 points takes 15 requests.
+# four short keys, so a page is about 2 MiB, and a project of 150,000 points takes 15 requests.
 _STORED_STATE_PAGE_SIZE: Final = 10_000
 
 
@@ -252,6 +254,31 @@ def _without_marked_files(root: Path, files: list[Path]) -> list[Path]:
     return [p for p in files if p.relative_to(root).as_posix() not in marked]
 
 
+def _file_state(content_hash: str, chunker_version: int) -> str:
+    """The skip state of a file whose chunks are all stored: its content hash and the version of
+    the chunker that made them, as the cache holds it."""
+    return f"{content_hash}:{chunker_version}"
+
+
+def is_current_state(state: str | None, content_hash: str) -> bool:
+    """Whether a skip state says that the store holds the chunks of `content_hash`.
+
+    A state with no version is of a release before #11649, so it counts as version 0. A later
+    version than the one of this chunker is current: an older release that shares the collection
+    must not replace the chunks that a newer one makes again at its next run.
+    """
+    stored_hash, _, version = (state or "").partition(":")
+    return (
+        stored_hash == content_hash
+        and int(version if version.isdecimal() else 0) >= SemanticChunker.version
+    )
+
+
+def _file_key(chunk: CodeChunk) -> str:
+    """The cache key of the file of `chunk`."""
+    return f"{chunk.project_name}:{chunk.file_path}"
+
+
 def _update_incremental_cache(
     cache: dict[str, str] | None,
     file_hashes: dict[str, str] | None,
@@ -261,10 +288,10 @@ def _update_incremental_cache(
 ) -> None:
     """Record each file of an embedded batch in the cache, then persist.
 
-    A file is cached under its content hash once its last pending chunk is stored. Until then it
-    is cached as incomplete, a value no content hash matches: a resume without `--force` embeds
-    it again (its deterministic chunk ids overwrite the stored points), and the purges still
-    find its stored points if it is edited or deleted first (#1296).
+    A file is cached under its content hash and the version of the chunker once its last pending
+    chunk is stored. Until then it is cached as incomplete, a value no content hash matches: a
+    resume without `--force` embeds it again (its deterministic chunk ids overwrite the stored
+    points), and the deletes still find its stored points if it is edited or deleted first (#1296).
     """
     if cache is None or file_hashes is None:
         return
@@ -273,7 +300,11 @@ def _update_incremental_cache(
         pending[ckey] -= 1
         if ckey in file_hashes:
             done = pending[ckey] == 0
-            cache[ckey] = file_hashes[ckey] if done else CONST_RAG_INCOMPLETE_FILE_MARKER
+            cache[ckey] = (
+                _file_state(file_hashes[ckey], SemanticChunker.version)
+                if done
+                else CONST_RAG_INCOMPLETE_FILE_MARKER
+            )
     save_fn(cache)
 
 
@@ -423,39 +454,32 @@ def _purge_deleted_vectors(
     return total_deleted
 
 
-def _purge_obsolete_points(
+def _delete_replaced_points(
     qdrant: QdrantClient,
-    files_to_reindex: list[tuple[Path, str, str]],
     collection: str,
-    cache: dict[str, str] | None = None,
-    progress_callback: Callable[[str, int, int], None] | None = None,
+    batch: list[CodeChunk],
+    pending: Counter[str],
+    new_ids: Mapping[str, list[str]],
 ) -> None:
-    """Purge existing vectors for files that are about to be re-indexed."""
-    if not files_to_reindex:
-        return
+    """Delete the old points of each file whose last pending chunks `batch` stored.
 
-    # If cache has existing entries, only purge files that were previously indexed
-    targets = [f for f in files_to_reindex if not cache or f"{f[2]}:{f[1]}" in cache]
-    if not targets:
-        return
-
-    by_proj: dict[str, list[str]] = defaultdict(list)
-    for _, rel_fpath, fproj in targets:
-        by_proj[fproj].append(rel_fpath)
-
-    total_files = len(targets)
-    processed = 0
-    if progress_callback:
-        progress_callback("Purging obsolete vectors", 0, total_files)
-
-    for fproj, rel_paths in by_proj.items():
-        batch_size = 100
-        for i in range(0, len(rel_paths), batch_size):
-            chunk = rel_paths[i : i + batch_size]
-            qdrant.delete_points_by_files(collection, chunk, project_name=fproj, wait=True)
-            processed += len(chunk)
-            if progress_callback:
-                progress_callback("Purging obsolete vectors", processed, total_files)
+    `new_ids` holds the chunk ids of each file that had points before the run. The delete keeps
+    them: an old and a new chunk of the same lines have one id, and the new one replaced the old
+    one. So a search finds the file at each moment: through its old points until all its new ones
+    are stored, and then through the new ones (#11649).
+    """
+    by_project: dict[str, list[str]] = defaultdict(list)
+    for key, count in Counter(_file_key(c) for c in batch).items():
+        if key in new_ids and pending[key] == count:
+            by_project[key.partition(":")[0]].append(key)
+    for project, keys in by_project.items():
+        qdrant.delete_points_by_files(
+            collection,
+            [key.partition(":")[2] for key in keys],
+            project_name=project,
+            keep_ids=[point_id for key in keys for point_id in new_ids[key]],
+            wait=True,
+        )
 
 
 def _build_chunk_point(
@@ -469,7 +493,8 @@ def _build_chunk_point(
     """Construct Qdrant point dictionary with vector and chunk metadata payload.
 
     `file_hash` and `file_chunks` are the content hash of the file of the chunk and the count of
-    its chunks in this run, which a later run reads to skip the file (`_read_stored_files`).
+    its chunks in this run, which a later run reads to skip the file (`_read_stored_files`), with
+    the version of the chunker.
     """
     payload: dict[str, Any] = {
         "file_path": chunk.file_path,
@@ -486,6 +511,7 @@ def _build_chunk_point(
         "content_hash": chunk.content_hash,
         _FILE_HASH_KEY: file_hash,
         _FILE_CHUNKS_KEY: file_chunks,
+        _CHUNKER_VERSION_KEY: SemanticChunker.version,
         "indexed_at": datetime.now(UTC).isoformat(),
         "embedding_model": embedding_model or "",
         "default_excluded": chunk.default_excluded,
@@ -512,12 +538,12 @@ def _build_chunk_point(
 
 def _stored_file_versions(
     qdrant: QdrantClient, collection: str, project: str
-) -> tuple[Counter[str], dict[str, set[tuple[str, int]]]]:
-    """The count of stored points of each file of `project`, by cache key, and the pairs of file
-    hash and chunk count that its points hold. One paged scroll reads three payload keys of each
-    point of the project."""
+) -> tuple[Counter[str], dict[str, set[tuple[str, int, int]]]]:
+    """The count of stored points of each file of `project`, by cache key, and the file hashes,
+    chunk counts and chunker versions that its points hold. One paged scroll reads four payload
+    keys of each point of the project."""
     counts: Counter[str] = Counter()
-    versions: dict[str, set[tuple[str, int]]] = defaultdict(set)
+    versions: dict[str, set[tuple[str, int, int]]] = defaultdict(set)
     for payload in qdrant.scroll_payloads(
         collection,
         {"project_name": project},
@@ -530,11 +556,13 @@ def _stored_file_versions(
         key = f"{project}:{path}"
         file_hash = payload.get(_FILE_HASH_KEY)
         chunks = payload.get(_FILE_CHUNKS_KEY)
+        chunker = payload.get(_CHUNKER_VERSION_KEY)
         counts[key] += 1
         versions[key].add(
             (
                 file_hash if isinstance(file_hash, str) else "",
                 chunks if isinstance(chunks, int) else 0,
+                chunker if isinstance(chunker, int) else 0,
             )
         )
     return counts, versions
@@ -543,24 +571,27 @@ def _stored_file_versions(
 def _read_stored_files(qdrant: QdrantClient, collection: str, project: str) -> dict[str, str]:
     """The skip state of each file of `project` that the store holds, by cache key.
 
-    A file is stored whole when all its points hold one file hash and the store holds as many
-    points as that version had chunks: its value is that hash. Any other file gets the incomplete
-    marker, which no content hash matches, so the run embeds it again and its purge finds its
-    points: a file whose points hold no file hash, which a release before #7467 wrote, or a file
-    whose chunks a skipped batch left out (#1296).
+    A file is stored whole when all its points hold one file hash and one chunker version, and the
+    store holds as many points as that version had chunks: its value is that hash with that
+    version. Any other file gets the incomplete marker, which no content hash matches, so the run
+    embeds it again and deletes its old points: a file whose points hold no file hash, which a
+    release before #7467 wrote, a file whose chunks a skipped batch left out (#1296), or a file
+    whose old points a run did not delete before it stopped.
     """
     counts, versions = _stored_file_versions(qdrant, collection, project)
     state: dict[str, str] = {}
     for key, count in counts.items():
-        file_hash, chunks = next(iter(versions[key])) if len(versions[key]) == 1 else ("", 0)
+        file_hash, chunks, version = (
+            next(iter(versions[key])) if len(versions[key]) == 1 else ("", 0, 0)
+        )
         whole = bool(file_hash) and chunks == count
-        state[key] = file_hash if whole else CONST_RAG_INCOMPLETE_FILE_MARKER
+        state[key] = _file_state(file_hash, version) if whole else CONST_RAG_INCOMPLETE_FILE_MARKER
     return state
 
 
 class _StoredFiles:
     """The skip state that the store holds for the files of each project of one run. A project is
-    read once, at its first file whose content hash the cache does not hold, so a cache file that
+    read once, at its first file whose state in the cache is not current, so a cache file that
     holds every file reads nothing (#7467)."""
 
     def __init__(self, qdrant: QdrantClient, collection: str) -> None:
@@ -682,10 +713,10 @@ def _scan_single_file_for_indexing(
     commit: str = "",
     generated_map: Mapping[str, str] | None = None,
 ) -> tuple[tuple[Path, str, str], list[CodeChunk]] | None:
-    """Read and chunk a single file if content has changed or force is True.
+    """Read and chunk a single file if its content or the chunker has changed or force is True.
 
-    When the cache does not hold the content hash of the file, the skip state that the store
-    holds for the file takes its place in the cache, read from `stored_files`.
+    When the cache does not hold a current state of the file, the skip state that the store holds
+    for the file takes its place in the cache, read from `stored_files`.
     """
     proj_name, rel_base, rel_path = _resolve_indexing_target_metadata(file_path, root_dir, project)
     cache_key = f"{proj_name}:{rel_path}"
@@ -698,11 +729,15 @@ def _scan_single_file_for_indexing(
         logger.warning("Failed to read file %s for indexing: %s", file_path, exc)
         return None
 
-    if not force and cache.get(cache_key) != content_hash and stored_files is not None:
+    if (
+        not force
+        and stored_files is not None
+        and not is_current_state(cache.get(cache_key), content_hash)
+    ):
         stored = stored_files.of(proj_name).get(cache_key)
         if stored is not None:
             cache[cache_key] = stored
-    if not force and cache.get(cache_key) == content_hash:
+    if not force and is_current_state(cache.get(cache_key), content_hash):
         return None
 
     file_chunks = chunker.chunk_file(file_path, relative_to=rel_base, project_name=proj_name)
@@ -1048,7 +1083,7 @@ class WorkspaceIndexer:
         )
 
     def read_project_state(self, project: str) -> dict[str, Any]:
-        """Read the recorded ingest state (`head`, `branch`) of `project`.
+        """Read the recorded ingest state (`head`, `branch`, `chunker_version`) of `project`.
 
         The metadata of the collection holds one object for each project. A collection that Qdrant
         does not hold, and a project with no record, give `{}`.
@@ -1060,7 +1095,7 @@ class WorkspaceIndexer:
         info = self.qdrant.get_collection_info(self.collection)
         return dict(info.get("metadata", {}).get(project, {}))
 
-    def write_project_state(self, project: str, state: Mapping[str, str]) -> None:
+    def write_project_state(self, project: str, state: Mapping[str, str | int]) -> None:
         """Replace the recorded state of `project`. An empty `state` removes the record.
 
         A failed write raises `QdrantClientError`.
@@ -1218,6 +1253,9 @@ class WorkspaceIndexer:
                 file_info, file_chunks = scanned
                 files_to_reindex.append(file_info)
                 all_chunks.extend(file_chunks)
+                if not file_chunks:
+                    # No new chunk replaces its points, so the purge of the deleted files does.
+                    del file_hashes[f"{file_info[2]}:{file_info[1]}"]
 
         return file_hashes, all_chunks, files_to_reindex
 
@@ -1302,23 +1340,20 @@ class WorkspaceIndexer:
                     "skipped_files": len(files),
                 }
 
-            # Purge obsolete vectors for files that are being re-indexed (scoped to project)
-            _purge_obsolete_points(
-                self.qdrant,
-                files_to_reindex,
-                self.collection,
-                cache=cache,
-                progress_callback=progress_callback,
-            )
-
             run = _BatchRun()
-            chunk_counts = Counter(f"{c.project_name}:{c.file_path}" for c in all_chunks)
+            chunk_counts = Counter(_file_key(c) for c in all_chunks)
+            # The cache holds each file that has points, also the ones that only the store knew.
+            new_ids: dict[str, list[str]] = defaultdict(list)
+            for c in all_chunks:
+                if _file_key(c) in cache:
+                    new_ids[_file_key(c)].append(c.id)
             self._upsert_chunks(
                 all_chunks,
                 cache,
                 file_hashes,
                 pending=chunk_counts.copy(),
                 chunk_counts=chunk_counts,
+                new_ids=new_ids,
                 run=run,
                 progress_callback=progress_callback,
             )
@@ -1346,13 +1381,15 @@ class WorkspaceIndexer:
         *,
         pending: Counter[str],
         chunk_counts: Counter[str],
+        new_ids: Mapping[str, list[str]],
         run: _BatchRun,
         progress_callback: Callable[[str, int, int], None] | None = None,
     ) -> None:
         """Embed and upsert a list of chunks in batches.
 
         `pending` counts each file's chunks not yet stored, and `chunk_counts` all its chunks of
-        this run. `run` records the result of each batch, and the loop goes on after a skipped
+        this run. `new_ids` holds the chunk ids of each file whose old points the new ones
+        replace. `run` records the result of each batch, and the loop goes on after a skipped
         batch.
         """
         total = len(chunks)
@@ -1381,14 +1418,13 @@ class WorkspaceIndexer:
                             chunk,
                             vec,
                             embedding_model=embedding_model,
-                            file_hash=file_hashes.get(
-                                f"{chunk.project_name}:{chunk.file_path}", ""
-                            ),
-                            file_chunks=chunk_counts[f"{chunk.project_name}:{chunk.file_path}"],
+                            file_hash=file_hashes.get(_file_key(chunk), ""),
+                            file_chunks=chunk_counts[_file_key(chunk)],
                         )
                         for chunk, vec in zip(batch, embeddings, strict=False)
                     ]
                     self.qdrant.upsert_points(self.collection, points)
+                    _delete_replaced_points(self.qdrant, self.collection, batch, pending, new_ids)
 
                     # Persist incremental progress to cache
                     _update_incremental_cache(cache, file_hashes, batch, self._save_cache, pending)

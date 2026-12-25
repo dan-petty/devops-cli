@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.ingest import (
@@ -215,7 +216,11 @@ def test_first_run_indexes_and_records_head(tmp_path: Path) -> None:
     state_file = rag_dir / "repos" / "owner" / "repo" / "state.json"
     assert not state_file.exists()
     stored = indexer.read_project_state("owner/repo")
-    assert stored == {"head": res.head, "branch": "main"}
+    assert stored == {
+        "head": res.head,
+        "branch": "main",
+        "chunker_version": SemanticChunker.version,
+    }
 
     # Second run at same head makes no embedding calls
     embed_calls_before = embedder.call_count
@@ -2044,7 +2049,9 @@ def test_ingest_repository_sends_no_gh_call_when_visibility_is_given(tmp_path: P
             }
         ],
     )
-    indexer.write_project_state("owner/repo", {"head": "a" * 40})
+    indexer.write_project_state(
+        "owner/repo", {"head": "a" * 40, "chunker_version": SemanticChunker.version}
+    )
     gh_calls: list[list[str]] = []
 
     def fail_gh(cmd: list[str], **kwargs: Any) -> Any:
@@ -2196,6 +2203,10 @@ class _Pass:
         return {p["payload"]["file_path"] for p in self.qdrant.collections["devops_rag"]}
 
     @property
+    def texts(self) -> set[str]:
+        return {p["payload"]["content"] for p in self.qdrant.collections["devops_rag"]}
+
+    @property
     def labels(self) -> set[str]:
         return {
             p["payload"]["visibility"]
@@ -2235,7 +2246,56 @@ def test_a_pass_that_changes_one_file_writes_no_payload_on_the_points(tmp_path: 
     second = passes.run("public")
 
     assert (second.skipped, passes.qdrant.payload_writes) == (False, 0)
-    assert passes.state == {"head": second.head, "branch": "main"}
+    assert passes.state == {
+        "head": second.head,
+        "branch": "main",
+        "chunker_version": SemanticChunker.version,
+    }
+
+
+def test_a_pass_at_the_recorded_head_indexes_again_after_a_new_chunker_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchanged head says nothing about the chunks of an earlier chunker (#11649)."""
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    first = passes.run("public")
+    monkeypatch.setattr(SemanticChunker, "version", SemanticChunker.version + 1)
+    embedder = FixedVectorEngine()
+
+    second = passes.run("public", indexer=passes.indexer_with(embedder))
+    third = passes.run("public", indexer=passes.indexer_with(embedder))
+
+    assert (first.head, second.skipped, third.skipped) == (second.head, False, True)
+    assert embedder.call_count == len(_THREE_FILES)
+
+
+def test_a_recorded_head_with_no_chunker_version_is_indexed_again(tmp_path: Path) -> None:
+    """A release before #11649 recorded the head only, and its points hold no version. The next
+    pod embeds each file once and records the version."""
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    first = passes.run("public")
+    passes.indexer.write_project_state("owner/repo", {"head": first.head, "branch": "main"})
+    for point in passes.qdrant.collections["devops_rag"]:
+        del point["payload"]["chunker_version"]
+    passes.rag_dir = tmp_path / "new-pod"
+    embedder = FixedVectorEngine()
+
+    second = passes.run("public", indexer=passes.indexer_with(embedder))
+    third = passes.run("public", indexer=passes.indexer_with(embedder))
+
+    assert (second.skipped, third.skipped, embedder.call_count) == (False, True, 3)
+
+
+def test_a_pass_of_an_earlier_release_skips_the_head_that_a_later_one_indexed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    earlier = SemanticChunker.version
+    monkeypatch.setattr(SemanticChunker, "version", earlier + 1)
+    passes.run("public")
+    monkeypatch.setattr(SemanticChunker, "version", earlier)
+
+    assert passes.run("public").skipped is True
 
 
 def test_a_rewrite_that_stops_midway_is_repeated_when_the_repository_flips_back(
@@ -2259,15 +2319,16 @@ def test_a_rewrite_that_stops_midway_is_repeated_when_the_repository_flips_back(
 
 
 def test_a_head_that_comes_back_after_a_failed_pass_is_indexed_again(tmp_path: Path) -> None:
-    """A pass for a new head deletes the points of a changed file and dies. A force-push then puts
-    the old head back. The next pod must not take the older record of that head for a full index."""
+    """A pass for a new head stores the new points of a changed file and dies. A force-push then
+    puts the old head back. The next pod must not take the older record of that head for a full
+    index."""
     passes = _Pass(tmp_path, FakeQdrantClient())
     first = passes.run("public")
     passes.push("f0.py", "def changed(): pass\n")
-    passes.qdrant.fail_operation("upsert_points")
-    with pytest.raises(QdrantClientError, match="Simulated upsert_points failure"):
+    passes.qdrant.fail_operation("delete_points_by_files")
+    with pytest.raises(QdrantClientError, match="Simulated delete_points_by_files failure"):
         passes.run("public")
-    after_the_failure = passes.files
+    after_the_failure = passes.texts
     passes.qdrant.recover()
     for args in (["reset", "--hard", first.head], ["push", "--force"]):
         subprocess.run(["git", *args], cwd=passes.work, check=True, capture_output=True)
@@ -2275,8 +2336,8 @@ def test_a_head_that_comes_back_after_a_failed_pass_is_indexed_again(tmp_path: P
 
     again = passes.run("public")
 
-    assert (after_the_failure, again.head) == ({"f1.py", "f2.py"}, first.head)
-    assert (again.skipped, passes.files) == (False, set(_THREE_FILES))
+    assert ("def changed(): pass" in after_the_failure, again.head) == (True, first.head)
+    assert (again.skipped, passes.texts) == (False, {f"def f{n}(): pass" for n in range(3)})
 
 
 @pytest.mark.parametrize("collection_exists", [False, True])

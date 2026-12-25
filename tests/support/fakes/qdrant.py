@@ -514,6 +514,8 @@ class FakeQdrantClient(QdrantProtocol):
         project_name: str | None = None,
         batch_size: int = 500,
         wait: bool = True,
+        *,
+        keep_ids: Sequence[str] = (),
     ) -> bool:
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
@@ -524,14 +526,17 @@ class FakeQdrantClient(QdrantProtocol):
             project_name=project_name,
             batch_size=batch_size,
             wait=wait,
+            keep_ids=list(keep_ids),
         )
         if name in self.collections:
             path_set = set(file_paths)
+            kept = set(keep_ids)
             self.collections[name] = [
                 p
                 for p in self.collections[name]
                 if not (
-                    p.get("payload", {}).get("file_path") in path_set
+                    p.get("id") not in kept
+                    and p.get("payload", {}).get("file_path") in path_set
                     and (
                         project_name is None
                         or p.get("payload", {}).get("project_name") == project_name
