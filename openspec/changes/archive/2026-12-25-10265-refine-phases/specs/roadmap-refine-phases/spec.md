@@ -18,6 +18,13 @@ Keep the model key and the GitHub App key of the refine unit in different contai
 - **WHEN** the phases run for an item that a round does not take
 - **THEN** no model call happens, `publish` writes what the selection owes the item, and each phase exits 0
 
+### Requirement: The MCP tool leaves out the options of the pod
+The MCP tool `roadmap_refine` SHALL NOT publish the options `--phase` and `--work`, because the phases run only in the cluster pod.
+
+#### Scenario: Options of the tool
+- **WHEN** `tests/ai/mcp/test_mcp_tool_listing.py` reads the schema of the tool `roadmap_refine`
+- **THEN** the schema holds `job_item`, and it holds no `phase` and no `work`
+
 ### Requirement: A model phase of refine holds no GitHub credential and makes no GitHub request
 `agent` and `judge` SHALL stop before their first model call when the environment holds the App key, `GH_TOKEN` or `GITHUB_TOKEN`. They SHALL open no roadmap and no GitHub session. Their containers SHALL set `GIT_NO_LAZY_FETCH=1`, SHALL mount the clone read only and SHALL NOT mount the volume `state`.
 

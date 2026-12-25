@@ -2130,7 +2130,7 @@ class RoadmapCommandHelp:
         "still take it, and writes what the selection owes it when they make it wait. It "
         "excludes --item. Without --source, makes a blobless clone of the repository in the "
         "data folder to read the file tree and the commit times of the cited paths. A cluster pod "
-        "runs the unit in 5 containers, one for each --phase."
+        "runs the unit in 5 containers, one for each phase."
     )
     refine_phase: str = (
         "Run one phase of the --job-item unit on the run folder of --work, in this order: prepare, "
