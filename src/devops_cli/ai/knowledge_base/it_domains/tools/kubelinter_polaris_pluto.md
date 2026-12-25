@@ -66,8 +66,9 @@ polaris audit --audit-path k8s/ --format json --output-file polaris-report.json
 # Pluto: Scan local directory for deprecated APIs against target Kubernetes version
 pluto detect-files -d k8s/ --target-versions k8s=v1.31.0
 
-# Pluto: Scan live Helm releases in the cluster
-pluto detect-helm -A
+# Pluto: Scan the live Helm releases of all namespaces
+# (`-n <namespace>` limits the scan to one namespace)
+pluto detect-helm
 ```
 
 ---

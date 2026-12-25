@@ -4,7 +4,8 @@
 # the server's old kubernetes-pods job) are in each normal case, and the rules must not count them.
 #
 # The cases of RoadmapServiceAlternativesNotSearching run for days, so they are in
-# roadmap_service_activity_hourly_tests.yaml, which promtool evaluates once each hour.
+# roadmap_service_activity_hourly_tests.yaml, which promtool evaluates once each hour. One case of
+# that alert is here, because it needs an evaluation between two steps of 5 minutes.
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts
@@ -318,3 +319,26 @@ tests:
             exp_annotations:
               summary: "The provider duckduckgo refused web searches of the roadmap Service with HTTP 429 in the last hour"
               description: "The provider duckduckgo refused a web search of the roadmap Service with HTTP 429: 402 when the account has no credits, 429 at its rate limit. The search goes on to the next provider (docs/CLUSTER.md, Roadmap service)."
+
+  # The subquery of the rule has a step of 5 minutes, at 90m and 95m, and the sample of the newest
+  # pod is at 91m. The rule must read it at 91m and not at the next step (#11416).
+  - name: The sample of the newest sweep pod ends the alert at once, also between two steps of the subquery
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '9x80'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x91 0'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "The alternatives check of example/app ran no web search in 3 days, and 9 open items have no check"
+              description: "The roadmap Service made no web search for 3 days, while example/app has open items with no alternatives check. A search of refine counts too. The check can be off, suspended or failing (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 91m
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts: []
