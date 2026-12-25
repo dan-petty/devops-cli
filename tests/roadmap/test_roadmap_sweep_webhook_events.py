@@ -563,7 +563,7 @@ def test_a_sweep_that_the_maintenance_pause_stops_names_the_event(
 
 
 def test_the_wait_for_the_lock_leaves_half_of_the_deadline_for_the_rows() -> None:
-    """The wait is also not shorter than the time that a stopped sweep keeps its lock."""
+    """The wait is also not shorter than the time that a killed sweep keeps its lock."""
     deadline = _template()["spec"]["activeDeadlineSeconds"]
 
     assert sweep.SWEEP_LOCK_TIMEOUT_SECONDS <= sweep.SWEEP_EVENT_LOCK_WAIT_SECONDS <= deadline / 2

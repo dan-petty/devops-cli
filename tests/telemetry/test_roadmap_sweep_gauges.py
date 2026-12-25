@@ -20,11 +20,10 @@ import yaml
 
 from devops_cli.prometheus.promql import selectors
 from devops_cli.roadmap import pause as pause_mod
+from devops_cli.roadmap.attempt_kill import AttemptKilled
 from devops_cli.roadmap.sweep import run_sweep_for_repo
-from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
-from devops_cli.telemetry.sigterm_export import install_sigterm_export
-from tests.support.fakes.otlp import FakeCollector, metric_points
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.paths import REPO_ROOT
 
 LAST_SUCCESS = "devops_cli_roadmap_sweep_last_success_timestamp_seconds"
@@ -87,19 +86,22 @@ def test_the_deadline_in_a_later_repository_keeps_the_time_of_the_earlier_one(
     otlp: FakeCollector,
 ) -> None:
     """The deadline of the Workflow sends SIGTERM while the pod sweeps its second repository. The
-    export at the signal holds the time of the first."""
-    install_sigterm_export()
-    at_signal: list[list[dict[str, Any]]] = []
+    stop raises `AttemptKilled` and ends the sweep. The fixture keeps a Python handler of SIGTERM
+    in place, so a missing handler fails the test and does not end the test worker."""
 
     def stop(_name: str) -> None:
         signal.raise_signal(signal.SIGTERM)
-        points = metric_points(otlp.received(OtlpSignal.METRICS), LAST_SUCCESS)
-        at_signal.append([attributes for attributes, _value in points])
 
     run_sweep_for_repo("example/first", client=_valkey(), due_names=("watch",))
-    run_sweep_for_repo("example/second", client=_valkey(), due_names=("watch",), step_runner=stop)
+    with pytest.raises(AttemptKilled) as killed:
+        run_sweep_for_repo(
+            "example/second", client=_valkey(), due_names=("watch",), step_runner=stop
+        )
 
-    assert at_signal == [[{"repo": "example/first"}]]
+    assert killed.value.exit_status == 143
+    assert [attributes for attributes, _value in otlp.points(LAST_SUCCESS)] == [
+        {"repo": "example/first"}
+    ]
 
 
 @pytest.mark.usefixtures("keyring_store", "roadmap_state_valkey", "shared_valkey")
