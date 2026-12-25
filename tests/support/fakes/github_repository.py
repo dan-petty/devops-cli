@@ -812,7 +812,9 @@ class GitHubFake:
             return [self._comment_payload(number, index) for index in held]
         if method == "PATCH":
             fields_to_apply = json.loads(stdin) if stdin else fields
+            was = issue["state"]
             self._edit(issue, fields_to_apply)
+            self._count_completed(issue, was)
             if "body" in fields_to_apply:
                 self._record_body_edit(number, str(fields_to_apply["body"]))
         return issue
@@ -866,7 +868,18 @@ class GitHubFake:
 
     def close(self, number: int, reason: str) -> None:
         """Close issue `number` for `reason`."""
-        self.issues[number].update(state="closed", state_reason=reason)
+        issue = self.issues[number]
+        was = issue["state"]
+        issue.update(state="closed", state_reason=reason)
+        self._count_completed(issue, was)
+
+    def _count_completed(self, issue: Mapping[str, Any], was: str) -> None:
+        """Count `issue`, whose state was `was`, in the closed sub-issues of its parent."""
+        step = (issue["state"] == "closed") - (was == "closed")
+        url = issue.get("parent_issue_url") or ""
+        parent = self.issues.get(int(url.rsplit("/", 1)[-1])) if url and step else None
+        if parent is not None and f"repos/{self.repo}/" in url:
+            parent["sub_issues_summary"]["completed"] += step
 
     def _milestone(self, title: str | None) -> dict[str, Any] | None:
         found = next((m for m in self.milestones if m["title"] == title), None)

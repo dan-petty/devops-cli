@@ -3250,6 +3250,11 @@ class RoadmapMessages:
         "{marker}\nSplit review for #{number}: reason={reason}, parts={parts}, window={days} days."
     )
     split_stopped: str = "The split run stopped before the next item: {reason}."
+    split_parts_closed: str = (
+        "  Its parts are closed. If they cover each criterion, close the item. If not, file an "
+        "issue for each missing criterion. To plan the item again and file all parts new, set "
+        "roadmap.split.mode to on and run `devops roadmap split --repo {repo} --item {number}`."
+    )
     # The rows over `service.repos` (#8884).
     resolve_no_repos: str = "No repository in service.repos: nothing to resolve."
     split_no_repos: str = "No repository in service.repos: nothing to split."
