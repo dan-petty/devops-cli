@@ -58,7 +58,7 @@ Its end is `succeeded`, with no failure.
 - 143 (`deadline`): SIGTERM after the time budget, or a time budget that ends before a model call.
   The Job records the failure with the class `timeout` and checks in with the result `deadline`.
 
-A stage Job has no run tool; the Service uses the isolated scan Job template for review scans (ADR 0076, #8730).
+A stage Job has no run tool.
 """
 
 from __future__ import annotations

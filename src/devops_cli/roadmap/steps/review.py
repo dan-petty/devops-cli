@@ -78,12 +78,10 @@ from __future__ import annotations
 
 import json
 import logging
-import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from devops_cli.config.constants import CONST_ROADMAP_REVIEW_COMMENT_MARKER
@@ -202,191 +200,6 @@ _BACK_TO_DRAFT: Final[frozenset[Verdict]] = frozenset({Verdict.NEEDS_FIX, Verdic
 _DRAFT_AGAIN: Final[str] = "make the pull request a draft again; "
 
 
-SCAN_FINDINGS_MARKER: Final[str] = "DEVOPS_CLI_SCAN_FINDINGS="
-_BLOCKING_SCAN_SEVERITIES: Final[frozenset[str]] = frozenset({"HIGH", "CRITICAL"})
-_DIFF_HUNK_RE: Final[re.Pattern[str]] = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-
-
-@dataclass(frozen=True)
-class ScanFinding:
-    """One admitted scanner finding emitted by a review scan Job pod (ADR 0053, ADR 0076)."""
-
-    file: str
-    line: int | None
-    severity: str
-    producer: str
-    rule_id: str
-    title: str
-    on_changed_line: bool = True
-
-    @property
-    def is_blocking(self) -> bool:
-        return self.on_changed_line and self.severity.upper() in _BLOCKING_SCAN_SEVERITIES
-
-    def format_line(self) -> str:
-        loc = f"{self.file}:{self.line}" if self.line is not None else self.file
-        rule = f"/{self.rule_id}" if self.rule_id else ""
-        return f"`{safe(loc, 300)}` [{self.severity.upper()} {self.producer}{rule}]: {safe(self.title, 300)}"
-
-
-@dataclass(frozen=True)
-class ScanStatus:
-    """State of the scan Job for one judged head: still running, or finished with findings."""
-
-    running: bool
-    job_name: str = ""
-    findings: tuple[ScanFinding, ...] = ()
-
-
-class ReviewScanner(Protocol):
-    """Starts or reads the review scan Job for a judged head (ADR 0076, #8730)."""
-
-    def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
-        """Start one scan Job if none exists, return running=True while active, or return
-        admitted findings parsed from the completed Job's pod log."""
-        ...
-
-
-def _changed_lines_by_file(repo_path: Path, base: str) -> dict[str, set[int]]:
-    """Map each changed file path to the set of new-side line numbers touched since `base`."""
-    from devops_cli.core.process import run_subprocess
-
-    proc = run_subprocess(
-        ["git", "-C", str(repo_path), "diff", "--unified=0", f"{base}...HEAD"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0:
-        return {}
-    changed: dict[str, set[int]] = {}
-    current_file: str | None = None
-    for line in proc.stdout.splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line.removeprefix("+++ b/").strip()
-            changed.setdefault(current_file, set())
-        elif current_file is not None and (match := _DIFF_HUNK_RE.match(line)):
-            start = int(match.group(1))
-            count = int(match.group(2)) if match.group(2) is not None else 1
-            if count > 0:
-                changed[current_file].update(range(start, start + count))
-    return changed
-
-
-def _extract_location(location: str, citation_line: int | None) -> tuple[str, int | None]:
-    file_part, sep, rest = location.partition(":")
-    if citation_line is not None:
-        return file_part.strip(), citation_line
-    if sep:
-        head = rest.split("-", 1)[0].strip()
-        if head.isdigit():
-            return file_part.strip(), int(head)
-    return file_part.strip(), None
-
-
-def emit_scan_findings_line(results: Sequence[Any], *, repo_path: Path, base: str) -> None:
-    """Emit one machine-readable JSON marker line of admitted findings to stdout for `pods/log`."""
-    changed = _changed_lines_by_file(repo_path, base)
-    records: list[dict[str, Any]] = []
-    for result in results:
-        for finding in getattr(result, "findings", ()):
-            file_path, line_num = _extract_location(
-                str(getattr(finding, "location", "")),
-                getattr(finding, "citation_line", None),
-            )
-            file_lines = changed.get(file_path, set())
-            on_changed = (
-                (line_num in file_lines)
-                if (line_num is not None and changed)
-                else bool(file_path in changed)
-            )
-            records.append(
-                {
-                    "file": file_path,
-                    "line": line_num,
-                    "severity": str(getattr(finding, "severity", "MEDIUM")).upper(),
-                    "producer": str(getattr(finding, "producer", "scanner")),
-                    "rule_id": str(getattr(finding, "rule_id", "")),
-                    "title": str(getattr(finding, "title", "")),
-                    "on_changed_line": on_changed,
-                }
-            )
-    print(f"{SCAN_FINDINGS_MARKER}{json.dumps(records, separators=(',', ':'))}", flush=True)
-
-
-def parse_scan_findings_log(log_text: str) -> tuple[ScanFinding, ...]:
-    """Parse admitted findings from the `DEVOPS_CLI_SCAN_FINDINGS=` line of a scan Job pod log."""
-    payload: list[dict[str, Any]] = []
-    for raw_line in log_text.splitlines():
-        if raw_line.startswith(SCAN_FINDINGS_MARKER):
-            raw_json = raw_line[len(SCAN_FINDINGS_MARKER) :].strip()
-            try:
-                parsed = json.loads(raw_json)
-            except ValueError:
-                continue
-            if isinstance(parsed, list):
-                payload = [entry for entry in parsed if isinstance(entry, dict)]
-    return tuple(
-        ScanFinding(
-            file=str(item.get("file", "")),
-            line=int(item["line"]) if isinstance(item.get("line"), int) else None,
-            severity=str(item.get("severity", "MEDIUM")).upper(),
-            producer=str(item.get("producer", "scanner")),
-            rule_id=str(item.get("rule_id", "")),
-            title=str(item.get("title", "")),
-            on_changed_line=bool(item.get("on_changed_line", False)),
-        )
-        for item in payload
-    )
-
-
-class ClusterReviewScanner:
-    """Service-backed scanner that starts one scan Job per head and reads `pods/log` (ADR 0076)."""
-
-    def __init__(self, *, jobs: Any | None = None, data_dir: Path | None = None) -> None:
-        self._jobs = jobs
-        self._data_dir = data_dir
-
-    def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
-        from devops_cli.exceptions.k8s import ClusterJobExistsError
-        from devops_cli.github.repo_ref import RepoRef
-        from devops_cli.k8s.cluster_job import (
-            JOB_NAME_LABEL,
-            SCAN_NAME_LABEL_VALUE,
-            scan_job_name,
-        )
-        from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
-        from devops_cli.roadmap.job_launcher import ScanUnit, launch_scan
-        from devops_cli.roadmap.run import _resolve_data_dir, ensure_checkout, ensure_scan_worktree
-
-        api = self._jobs or ClusterJobs()
-        name = scan_job_name(pull, head)
-        existing = {job.name: job for job in api.list_jobs({JOB_NAME_LABEL: SCAN_NAME_LABEL_VALUE})}
-        job = existing.get(name)
-        if job is None:
-            data_dir = _resolve_data_dir(self._data_dir)
-            clone_path = ensure_checkout(repo, data_dir)
-            worktree = ensure_scan_worktree(clone_path, head, pull=pull)
-            rel_path = worktree.relative_to(data_dir.parent).as_posix()
-            unit = ScanUnit(
-                repo=RepoRef(repo),
-                pull=pull,
-                head=head,
-                base=base,
-                worktree_rel=rel_path,
-                name=name,
-            )
-            try:
-                launch_scan(api, unit)
-            except ClusterJobExistsError:
-                pass
-            return ScanStatus(running=True, job_name=name)
-        if job.state is JobState.RUNNING:
-            return ScanStatus(running=True, job_name=name)
-        log_text = api.log_tail(name, 200)
-        return ScanStatus(running=False, job_name=name, findings=parse_scan_findings_log(log_text))
-
-
 @dataclass(frozen=True)
 class Judgement:
     """One verdict with its reason, its evidence and the fix it leaves. `source` is `rule` or
@@ -397,7 +210,6 @@ class Judgement:
     evidence: tuple[str, ...] = ()
     due: DueFix | None = None
     source: str = "rule"
-    scan_notes: tuple[str, ...] = ()
     reviews: tuple[tuple[Reviewer, Judgement], ...] = ()
 
 
@@ -788,8 +600,6 @@ def _verdict_text(call: ReviewCall, judgement: Judgement, label: str) -> str:
     ]
     if judgement.evidence:
         lines += ["", "Evidence:", *(f"- {line}" for line in judgement.evidence)]
-    if judgement.scan_notes:
-        lines += ["", "Additional scan findings:", *(f"- {line}" for line in judgement.scan_notes)]
     lines += ["", f"Next step: {_planned(call, judgement)}."]
     return "\n".join(lines)
 
@@ -816,9 +626,6 @@ def _review_bodies(call: ReviewCall, judgement: Judgement, label: str) -> dict[s
         ]
         if judged.evidence:
             lines += ["", "Evidence:", *(f"- {line}" for line in judged.evidence)]
-        if reviewer is Reviewer.DEFECTS and judgement.scan_notes:
-            notes = (f"- {line}" for line in judgement.scan_notes)
-            lines += ["", "Additional scan findings:", *notes]
         bodies[f"{call.key}:{reviewer.value}{again}"] = "\n".join([*lines, "", result])
     return bodies
 
@@ -1079,56 +886,6 @@ def _holds(call: ReviewCall, judgement: Judgement | None) -> bool:
     )
 
 
-def _scan_outcome(
-    call: ReviewCall, scanner: ReviewScanner | None
-) -> tuple[Judgement | Waiting | None, tuple[str, ...]]:
-    """Run or inspect the scan Job for `call` when `scanner` is configured (ADR 0076, #8730)."""
-    if scanner is None:
-        return None, ()
-    base = call.status.base_ref or call.status.default_branch or "main"
-    scan = scanner.check_or_start(call.repo, call.pull, call.status.head_sha, base)
-    if scan.running:
-        return Waiting(f"Review scan Job `{scan.job_name}` is running."), ()
-    blocking = [f for f in scan.findings if f.is_blocking]
-    advisory = tuple(f.format_line() for f in scan.findings if not f.is_blocking)[:EVIDENCE_LINES]
-    if blocking:
-        return (
-            Judgement(
-                Verdict.NEEDS_FIX,
-                f"Scan Job `{scan.job_name}` reported {len(blocking)} high or critical "
-                "finding(s) on changed lines.",
-                tuple(f.format_line() for f in blocking[:EVIDENCE_LINES]),
-                source="rule",
-                scan_notes=advisory,
-            ),
-            advisory,
-        )
-    return None, advisory
-
-
-def _deliver_verdict(
-    call: ReviewCall,
-    judged: Judgement,
-    *,
-    scan_notes: tuple[str, ...],
-    withdraw: Withdraw | None,
-) -> ReviewReport:
-    if scan_notes and not judged.scan_notes:
-        judged = replace(judged, scan_notes=scan_notes)
-    _log(call, judged)
-    if not call.writes:
-        return call.report(
-            ReviewResult.JUDGED,
-            judged.reason,
-            verdict=judged.verdict,
-            label=verdict_label(call.kind, judged.verdict) or "",
-            due=judged.due,
-            evidence=judged.evidence,
-            action=f"Plan: {_planned(call, judged)}",
-        )
-    return write_verdict(call, judged, withdraw=withdraw)
-
-
 def run_review(
     store: RoadmapStore,
     repo: str,
@@ -1140,7 +897,6 @@ def run_review(
     withdraw: Withdraw | None = None,
     mode: RowMode | None = None,
     now: datetime | None = None,
-    scanner: ReviewScanner | None = None,
 ) -> ReviewReport:
     """Give pull request `pull` of `repo` one verdict (#5969), as the module text says. The step
     writes only with `confirm` in the mode `on`, and a discard of a rule then needs `withdraw`.
@@ -1157,7 +913,6 @@ def run_review(
             withdraw=withdraw,
             mode=mode,
             now=now,
-            scanner=scanner,
         )
 
 
@@ -1172,7 +927,6 @@ def _run_review(
     withdraw: Withdraw | None,
     mode: RowMode | None,
     now: datetime | None,
-    scanner: ReviewScanner | None,
 ) -> ReviewReport:
     """The body of `run_review`, inside the attempt context."""
     settings = load_settings().roadmap.review
@@ -1200,9 +954,6 @@ def _run_review(
         ready_by=facts.ready_by,
     )
     outcome = rule_judgement(facts)
-    scan_notes: tuple[str, ...] = ()
-    if outcome is None:
-        outcome, scan_notes = _scan_outcome(call, scanner)
     if isinstance(outcome, Waiting):
         return _wait(call, outcome, now or datetime.now(UTC))
     if _holds(call, outcome):
@@ -1212,28 +963,32 @@ def _run_review(
     judged = outcome if outcome is not None else _judge(call, facts, judge)
     if isinstance(judged, ReviewReport):
         return judged
-    return _deliver_verdict(call, judged, scan_notes=scan_notes, withdraw=withdraw)
+    _log(call, judged)
+    if not call.writes:
+        return call.report(
+            ReviewResult.JUDGED,
+            judged.reason,
+            verdict=judged.verdict,
+            label=verdict_label(call.kind, judged.verdict) or "",
+            due=judged.due,
+            evidence=judged.evidence,
+            action=f"Plan: {_planned(call, judged)}",
+        )
+    return write_verdict(call, judged, withdraw=withdraw)
 
 
 __all__ = [
     "OWN_LABELS",
-    "SCAN_FINDINGS_MARKER",
-    "ClusterReviewScanner",
     "DueFix",
     "Judgement",
     "ReviewCall",
     "ReviewJudge",
     "ReviewReport",
     "ReviewResult",
-    "ReviewScanner",
-    "ScanFinding",
-    "ScanStatus",
     "Waiting",
     "Withdraw",
     "combined_judgement",
-    "emit_scan_findings_line",
     "model_judgement",
-    "parse_scan_findings_log",
     "rule_judgement",
     "run_review",
     "write_verdict",

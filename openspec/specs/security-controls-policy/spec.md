@@ -11,7 +11,7 @@ Rules, conditions, never-changed invariants, role list, and exception control ta
 
 #### Scenario: The section holds each rule and the table
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs.
-- **THEN** the test passes only when the section holds the `**Default.**`, `**Conditions.**`, `**Never changed.**` and `**Approval.**` lead-ins, names the owner as the approver, names the homelab, the devcontainer, the project-owned test namespaces and repositories, RuntimeClass `gvisor`, the review sandbox and the planner run Job, and holds the table header `Control | Scope | Compensating control | Evidence | Approved by | Reviewed`.
+- **THEN** the test passes only when the section holds the `**Default.**`, `**Conditions.**`, `**Never changed.**` and `**Approval.**` lead-ins, names the owner as the approver, names the homelab, the devcontainer, the project-owned test namespaces and repositories, RuntimeClass `gvisor` and the review sandbox, and holds the table header `Control | Scope | Compensating control | Evidence | Approved by | Reviewed`.
 
 ### Requirement: Control table row fields
 Every data row of the control table SHALL have a non-empty `Control`, `Scope`, `Compensating control`, `Evidence`, `Approved by` and `Reviewed` cell.

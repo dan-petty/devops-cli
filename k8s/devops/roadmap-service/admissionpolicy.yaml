@@ -4,8 +4,8 @@
 # namespace, any other Secret and any volume that `restricted` admits. This policy refuses such a
 # Job when the Service makes it. It matches no other user: the CLI user, Argo CD and the CronJob
 # controller are never evaluated. It uses only standard CEL, so any CEL runner can evaluate
-# the same expressions against the Jobs that CronJobs `devops-cli-runner` and
-# `devops-cli-scan-run` make. Every Job runs the runner image (#6417). The stage unit of an
+# the same expressions against the Jobs that CronJob `devops-cli-runner` makes. Every Job is a
+# runner Job and runs the runner image (#6417, ADR 0081). The stage unit of an
 # item is no Job any more: it is an Argo Workflow of WorkflowTemplate `roadmap-stage` (#6594), which
 # the policy `roadmap-service-workflows` limits to a template name and arguments. So this policy
 # has no rule for a stage Job, and it refuses the component `roadmap-stage` on the pod of every Job.
@@ -60,14 +60,6 @@ spec:
         has(object.metadata.name) &&
         object.metadata.name.startsWith("roadmap-"))
   variables:
-    # The review scan Job carries its own pod label, so no egress allow policy selects it and the
-    # deny-all policy applies (ADR 0076, #8730).
-    - name: scan
-      expression: >-
-        object.kind == "Job" &&
-        has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
-        "app.kubernetes.io/name" in object.spec.template.metadata.labels &&
-        object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-scan-run"
     # The containers of the pod in the order that they run: the init containers, then the
     # containers. Each rule of a container reads this list, so an init container meets each rule.
     - name: containers
@@ -79,7 +71,7 @@ spec:
     # A runner Job of the three containers (#3700, #6814).
     - name: phases
       expression: >-
-        object.kind == "Job" && !variables.scan &&
+        object.kind == "Job" &&
         has(object.spec.template.spec.initContainers) &&
         size(object.spec.template.spec.initContainers) > 0
     # The rows infra-plan and infra-apply (#9286). Their pods reach the cluster nodes over SSH, so
@@ -204,15 +196,10 @@ spec:
       reason: Forbidden
     - expression: >-
         object.kind != "Job" ||
-        ((size(object.spec.template.spec.containers) == 1 &&
-        (!has(object.spec.template.spec.initContainers) ||
-        size(object.spec.template.spec.initContainers) == 0) &&
-        variables.scan) ||
-        (!variables.scan &&
-        has(object.spec.template.spec.initContainers) &&
+        (has(object.spec.template.spec.initContainers) &&
         object.spec.template.spec.initContainers.map(c, c.name) == ["prepare", "agent"] &&
-        object.spec.template.spec.containers.map(c, c.name) == ["publish"]))
-      message: A scan Job must have one container and no init container. A runner Job must have the init containers prepare and agent and the container publish.
+        object.spec.template.spec.containers.map(c, c.name) == ["publish"])
+      message: A Job must have the init containers prepare and agent and the container publish.
       reason: Forbidden
     # A container that restarts runs at the same time as another one (a native sidecar), or runs
     # `publish` again, which pushes and comments twice.
@@ -310,22 +297,6 @@ spec:
         variables.containers.all(c, !has(c.envFrom))
       message: A Job must not use envFrom.
       reason: Forbidden
-    # Only the scan Job pod may set DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB (ADR 0076, #8730).
-    - expression: >-
-        (object.kind == "Job" && variables.scan) ||
-        (object.kind == "Job" && variables.containers.all(c, !has(c.env) || c.env.all(e,
-        e.name != "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB"))) ||
-        (object.kind == "WorkflowTemplate" && (!has(object.spec.templates) ||
-        object.spec.templates.all(t,
-        (!has(t.initContainers) || t.initContainers.all(c, !has(c.env) || c.env.all(e,
-        e.name != "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB"))) &&
-        (!has(t.container) || !has(t.container.env) || t.container.env.all(e,
-        e.name != "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB")) &&
-        (!has(t.containerSet) || !has(t.containerSet.containers) ||
-        t.containerSet.containers.all(c, !has(c.env) || c.env.all(e,
-        e.name != "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB"))))))
-      message: Only a scan Job (app.kubernetes.io/name=devops-cli-scan-run) may set DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB.
-      reason: Forbidden
     # `valueFrom` reads one key of any Secret, which `envFrom` does not allow. A runner Job (#6518,
     # #7075) reads the GitHub App key and Valkey passwords from Secret devops-cli,
     # the scoped virtual gateway key DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key
@@ -333,10 +304,10 @@ spec:
     # state Valkey, from Secret valkey-roadmap-auth (key sweep, #9397). On the three
     # containers, only `agent` reads the model key, and only `prepare` and `publish` read the App
     # key (#3700), the password of the cache Valkey (#7293, owner decision of 2026-11-26) and the
-    # password of the roadmap state Valkey. A scan Job reads no key.
+    # password of the roadmap state Valkey.
     - expression: >-
         variables.containers.all(c, !has(c.env) ||
-        c.env.all(e, !has(e.valueFrom) || (!variables.scan &&
+        c.env.all(e, !has(e.valueFrom) || (
         has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.fieldRef) &&
         !has(e.valueFrom.configMapKeyRef) && !has(e.valueFrom.resourceFieldRef) &&
         ((e.valueFrom.secretKeyRef.name == "devops-cli" &&
@@ -357,8 +328,6 @@ spec:
         (e.name == "DEVOPS_CLI_AI_API_KEY")))))
       message: An env entry must not use valueFrom, except that runner Jobs read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and Valkey password keys from Secret devops-cli and DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key) and DEVOPS_CLI_ROADMAP_STATE_PASSWORD from Secret valkey-roadmap-auth (key sweep). On the three containers, only agent reads DEVOPS_CLI_AI_API_KEY, and only prepare and publish read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY, the Valkey password key and DEVOPS_CLI_ROADMAP_STATE_PASSWORD.
       reason: Forbidden
-    # CronJob devops-cli-scan-run sets the 512Mi emptyDir.sizeLimit directly because
-    # Kubernetes CEL drops EmptyDirVolumeSource.sizeLimit (Quantity uses oneOf, #7713).
     # Volume `config` holds a third projected ConfigMap source named `brain-private-rules` on a
     # runner Job whose `roadmap.brain.private_rules_path` is set (#10892). That ConfigMap is the
     # only admitted third source, so the brain gate reads the private rule file and the Service
@@ -367,7 +336,6 @@ spec:
         object.kind != "Job" ||
         (!has(object.spec.template.spec.volumes) ||
         object.spec.template.spec.volumes.all(v,
-        ((v.name == "tmp" || v.name == "home") && has(v.emptyDir)) ||
         (variables.phases &&
         v.name in ["run", "state", "prepare-tmp", "prepare-home", "agent-tmp", "agent-home",
         "publish-tmp", "publish-home"] && has(v.emptyDir)) ||
@@ -391,18 +359,14 @@ spec:
         v.configMap.name == "devops-cli-infra-kubeconfig") ||
         (v.name == "config" && has(v.projected) && has(v.projected.sources) &&
         has(v.projected.sources[0].configMap) &&
-        ((!variables.scan && v.projected.sources[0].configMap.name == "devops-cli-config") ||
-        (variables.scan && v.projected.sources[0].configMap.name == "devops-cli-config-sandbox")) &&
+        v.projected.sources[0].configMap.name == "devops-cli-config" &&
         has(v.projected.sources[1].configMap) &&
         v.projected.sources[1].configMap.name == "devops-cli-config-overrides" &&
         (size(v.projected.sources) == 2 ||
         (size(v.projected.sources) == 3 &&
         has(v.projected.sources[2].configMap) &&
-        v.projected.sources[2].configMap.name == "brain-private-rules"))) ||
-        (variables.scan && v.name == "repo" && has(v.persistentVolumeClaim) &&
-        v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
-        has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly)))
-      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides, and ConfigMap brain-private-rules as its only admitted third source), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row), infra-token (projected token and kube-root-ca.crt, on infra-apply), kubeconfig (ConfigMap devops-cli-infra-kubeconfig, on infra-apply) and, for a scan Job, repo (claim roadmap-service-home, read only). Volume config admits no other third source and no fourth source.
+        v.projected.sources[2].configMap.name == "brain-private-rules")))))
+      message: The pod may have only the volumes run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config with devops-cli-config-overrides, and ConfigMap brain-private-rules as its only admitted third source), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row), infra-token (projected token and kube-root-ca.crt, on infra-apply) and kubeconfig (ConfigMap devops-cli-infra-kubeconfig, on infra-apply). Volume config admits no other third source and no fourth source.
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
@@ -459,18 +423,15 @@ spec:
         object.kind != "Job" ||
         (has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
         "app.kubernetes.io/name" in object.spec.template.metadata.labels &&
-        (variables.scan ?
-        (object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-scan-run" &&
-        !("app.kubernetes.io/component" in object.spec.template.metadata.labels)) :
-        (object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-job" &&
+        object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-job" &&
         (!("app.kubernetes.io/component" in object.spec.template.metadata.labels) ||
         (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-stage" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "outcome-fit" &&
-        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-brain")))))
-      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-scan-run for a scan Job with no component label, and the pod label app.kubernetes.io/component is never roadmap-stage, project-review, grade-check, roadmap-usage-errors, outcome-fit, or roadmap-brain.
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-brain")))
+      message: The pod label app.kubernetes.io/name must be devops-cli-job, and the pod label app.kubernetes.io/component is never roadmap-stage, project-review, grade-check, roadmap-usage-errors, outcome-fit, or roadmap-brain.
       reason: Forbidden
     # `argo-workflow-egress` allows pods with `workflows.argoproj.io/workflow` to reach TCP 6443
     # and namespace `object-store` (#7364, #7412), so no Service Job pod may carry that key.
@@ -537,39 +498,6 @@ spec:
         (!has(object.spec.parallelism) || object.spec.parallelism == 1))
       message: The Job must run its pod once, so completions and parallelism are 1 or not set.
       reason: Forbidden
-    # The seven isolation controls of ADR 0076: the pod runs as UID and GID 1000 with no privilege
-    # and the default seccomp profile, and the container mounts the two writable volumes and the
-    # two read-only ones at their fixed paths.
-    - expression: >-
-        !variables.scan || (has(object.spec.template.spec.securityContext) &&
-        has(object.spec.template.spec.securityContext.runAsNonRoot) &&
-        object.spec.template.spec.securityContext.runAsNonRoot == true &&
-        has(object.spec.template.spec.securityContext.runAsUser) &&
-        object.spec.template.spec.securityContext.runAsUser == 1000 &&
-        has(object.spec.template.spec.securityContext.runAsGroup) &&
-        object.spec.template.spec.securityContext.runAsGroup == 1000 &&
-        has(object.spec.template.spec.securityContext.seccompProfile) &&
-        object.spec.template.spec.securityContext.seccompProfile.type == "RuntimeDefault" &&
-        object.spec.template.spec.containers.all(c, has(c.securityContext) &&
-        has(c.securityContext.allowPrivilegeEscalation) &&
-        c.securityContext.allowPrivilegeEscalation == false &&
-        has(c.securityContext.readOnlyRootFilesystem) &&
-        c.securityContext.readOnlyRootFilesystem == true &&
-        has(c.securityContext.capabilities) &&
-        has(c.securityContext.capabilities.drop) &&
-        c.securityContext.capabilities.drop.all(d, d == "ALL")))
-      message: A scan Job must run as UID 1000 and GID 1000 with runAsNonRoot and the RuntimeDefault seccomp profile, and its container must set allowPrivilegeEscalation false, readOnlyRootFilesystem true and drop all capabilities.
-      reason: Forbidden
-    - expression: >-
-        !variables.scan || object.spec.template.spec.containers.all(c, has(c.volumeMounts) &&
-        c.volumeMounts.exists(m, m.name == "tmp" && m.mountPath == "/tmp") &&
-        c.volumeMounts.exists(m, m.name == "home" && m.mountPath == "/home/devops") &&
-        c.volumeMounts.exists(m, m.name == "config" && m.mountPath == "/config" &&
-        has(m.readOnly) && m.readOnly) &&
-        c.volumeMounts.exists(m, m.name == "repo" && m.mountPath == "/repo" &&
-        has(m.readOnly) && m.readOnly))
-      message: A scan Job must mount tmp at /tmp, home at /home/devops, config at /config read only and repo at /repo read only.
-      reason: Forbidden
     # A runner Job that changed GitHub never runs twice (runner-sizes/base/cronjob-runner.yaml).
     - expression: >-
         object.kind != "Job" ||
@@ -582,10 +510,9 @@ spec:
     # (`CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS`); a test holds both.
     - expression: >-
         object.kind != "Job" ||
-        (has(object.spec.activeDeadlineSeconds) && (variables.scan ?
-        object.spec.activeDeadlineSeconds == 120 :
-        (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
-      message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, and a scan Job the deadline of 120 seconds of its template.
+        (has(object.spec.activeDeadlineSeconds) &&
+        object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)
+      message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most.
       reason: Forbidden
     # The four runner CronJob templates under `k8s/devops/runner-sizes/`: CPU 4 with 23Gi, 3 with
     # 6Gi, 1 with 1Gi and 1 with 512Mi (#8213, #8488, #9813, #10535, #10536). The expression lists
@@ -605,10 +532,7 @@ spec:
         has(c.resources.requests) && has(c.resources.limits) &&
         has(c.resources.requests.cpu) && has(c.resources.requests.memory) &&
         has(c.resources.limits.cpu) && has(c.resources.limits.memory) &&
-        (variables.scan ?
-        (c.resources.requests.cpu == "1" && c.resources.limits.cpu == "1" &&
-        c.resources.requests.memory == "2Gi" && c.resources.limits.memory == "2Gi") :
-        (variables.phases && c.name != "agent") ?
+        ((variables.phases && c.name != "agent") ?
         (c.resources.requests.cpu == "250m" && c.resources.requests.memory == "512Mi" &&
         c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
         (c.resources.requests.cpu == c.resources.limits.cpu &&
@@ -619,7 +543,7 @@ spec:
         has(e.value) && e.value == c.resources.limits.cpu) &&
         c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
         (has(e.value) && e.value == c.resources.limits.cpu)))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 23Gi, 3 CPU with 6Gi, 1 CPU with 1Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi, and a scan Job requests and limits 1 CPU and 2Gi.
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 23Gi, 3 CPU with 6Gi, 1 CPU with 1Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

@@ -61,3 +61,4 @@ Chosen option: "Findings from tools and checked facts; models explain and plan",
 - 2026-12-06 (#8242): `devops review verify` records `verified_by="agent"` when `is_agent_caller()` is true and `verified_by="human"` when a person runs it. Review history (`ai/review/history.py`) and the feedback exporter (`ai/review/exporter.py`) count an agent verdict in neither tier: a second agent check does not promote it, and only a human verdict is ground truth.
 - 2026-12-14: Fact out of date: the `ai ingest` commands (`src/devops_cli/commands/ai_ingest.py`) are removed (#8437).
 - 2026-12-15: Fact out of date: ADR 0076 supersedes ADR 0031 and moves direct scanner execution to the scan Job (#8730).
+- 2026-12-24: Fact out of date: ADR 0081 supersedes ADR 0076. No review runs a tool outside the sandbox, and a review in a runner pod starts none (#11298).

@@ -1,13 +1,12 @@
 misconfigurations:
   - id: KSV-0020
     paths: &uid-1000-workloads
-      - k8s/devops/roadmap-service/cronjob-planner-run.yaml
       - k8s/devops/roadmap-service/deployment.yaml
-    statement: 'The planner run Job must run as 1000 by the admission policy roadmap-service-jobs, and the Service pod keeps 1000 for its local-path volume, which ignores fsGroup (#8954); owner decision 2026-12-12 on #9386: renew to 2027-03-12'
+    statement: 'The Service pod keeps 1000 for its local-path volume, which ignores fsGroup (#8954); owner decision 2026-12-12 on #9386: renew to 2027-03-12'
     expired_at: 2027-03-12
   - id: KSV-0021
     paths: *uid-1000-workloads
-    statement: 'Same cause as KSV-0020; the planner run Job and the Service pod run as group 1000 (#8954); owner decision 2026-12-12 on #9386: renew to 2027-03-12'
+    statement: 'Same cause as KSV-0020; the Service pod runs as group 1000 (#8954); owner decision 2026-12-12 on #9386: renew to 2027-03-12'
     expired_at: 2027-03-12
   - id: KSV-0048
     paths:

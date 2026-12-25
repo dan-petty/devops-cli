@@ -72,8 +72,6 @@ resources:
 - networkpolicy-branch-gate.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
-- workflowtemplate-review-data.yaml
-- cronworkflow-review-data.yaml
 - workflowtemplate-infra-drift.yaml
 - cronworkflow-infra-drift.yaml
 - workflowtemplate-github-settings-drift.yaml

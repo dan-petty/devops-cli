@@ -513,6 +513,28 @@ def test_a_job_that_a_person_starts_after_the_plan_gets_no_second_job_from_the_r
     )
 
 
+def test_a_round_takes_a_staged_item_while_another_item_is_in_review(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The plan draft of the item is open, and the item in In Review makes the Status sweep read
+    the open pull requests. The sweep leaves the staged item, so the round creates its Job
+    (#11405)."""
+    staged = seed_staged(store, status="New")
+    in_review = seed_staged(store, status="New")
+    for number, label in ((staged, "Ready"), (in_review, "In Review")):
+        pull = store.seed_pull("plan", head_ref=branch_of(number), draft=True)
+        marks = {StageRecordKey.PR: str(pull)}
+        store.set_field(_held(store, number), ItemField.STATUS, label, marks=marks)
+        route_pull_status(api, pull=pull, branch=branch_of(number))
+
+    _round(store, staged_repo)
+
+    assert (
+        [_workflow_params(job)["item"] for job in _jobs(kube)],
+        _held(store, in_review).status,
+    ) == ([str(staged)], "In Review")
+
+
 def test_a_job_that_finished_its_item_is_recorded_with_no_second_report(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:

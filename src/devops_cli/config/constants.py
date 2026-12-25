@@ -1263,7 +1263,7 @@ CONST_RAG_INCOMPLETE_FILE_MARKER: Final[str] = "incomplete"
 CONST_K8S_DEVOPS_CONFIGMAP: Final[str] = "devops-cli-config"
 """The ConfigMap `devops k8s deploy-stack` renders from config.yaml; no Argo CD Application owns it."""
 CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP: Final[str] = "devops-cli-config-sandbox"
-"""The credential-free copy of the devops ConfigMap that the planner run Job mounts (#4147)."""
+"""The credential-free copy of the devops ConfigMap (#4147)."""
 CONST_K8S_DEVOPS_CONFIGMAP_HISTORY: Final[str] = "devops-cli-config-changes"
 """The ConfigMap in namespace `devops` that holds a 30-day history of live `devops-cli-config` changes (#5221)."""
 CONST_K8S_DEVOPS_NAMESPACE: Final[str] = "devops"
@@ -4263,7 +4263,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 48 ADRs in force keep newest ADR 0080 at 110 tokens of options; the cap keeps at least a 1000-token margin.
+# The 48 ADRs in force keep newest ADR 0081 at 228 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

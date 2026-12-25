@@ -213,7 +213,7 @@ spec:
               cpu: 500m
               memory: 64Mi
         - name: prepare
-          # The runner image, as the implement, fix-checks and planner run Jobs (#6417). The
+          # The runner image, as the implement and fix-checks Jobs (#6417). The
           # unit runs no bootstrap of its checkout: it starts git, gh and openspec of the image.
           image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
           imagePullPolicy: IfNotPresent

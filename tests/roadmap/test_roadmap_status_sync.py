@@ -41,6 +41,7 @@ from devops_cli.roadmap.stores.store import (
     IssueRecord,
     Item,
     ItemField,
+    StageRecordKey,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -718,3 +719,58 @@ def test_sync_statuses_frees_unowned_delivery_status_with_no_open_pr(
         _status(store, with_job),
         _status(store, manual),
     ) == ("Ready", "Planned", status, status, status, status)
+
+
+def test_a_sweep_leaves_an_item_whose_job_record_changed_after_the_listing(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stage job can open and record its plan draft after the round listed the items. The open
+    pull requests then hold the draft and the listed item does not name it, so the sweep leaves the
+    item for the next round (#11405)."""
+    in_review, staged = _job_item(store, "In Review"), _job_item(store, "Ready")
+    store.seed_pull("open work", head_ref=f"fix/{in_review}-open-work")
+    listed = store.items()
+    draft = store.seed_pull("plan", head_ref=f"fix/{staged}-a-plan", draft=True)
+    store.set_marks(
+        _item(store, staged),
+        {StageRecordKey.BRANCH: f"fix/{staged}-a-plan", StageRecordKey.PR: str(draft)},
+    )
+    monkeypatch.setattr(store, "items", lambda **_: listed)
+
+    synced = sync_statuses(store, repo=STAGE_REPO, planned=NO_PLANS)
+
+    assert synced.changed == ()
+    assert _status(store, staged) == "Ready"
+
+
+def test_a_sweep_leaves_a_staged_item_whose_plan_draft_is_open(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The sweep reads the open pull requests for the item in In Review. The plan draft of a staged
+    item is open too, and no Job works on it: the item keeps Ready, so the implement job takes it
+    (#11405). Another open pull request of a Ready or Planned item is work on the item."""
+    in_review, staged, by_hand, planned = (
+        _job_item(store, status) for status in ("In Review", "Ready", "Ready", "Planned")
+    )
+    pulls = {
+        number: store.seed_pull("open work", head_ref=f"fix/{number}-open-work")
+        for number in (in_review, staged, by_hand, planned)
+    }
+    for number in (in_review, staged):
+        store.set_marks(
+            _item(store, number),
+            {
+                StageRecordKey.BRANCH: f"fix/{number}-open-work",
+                StageRecordKey.PR: str(pulls[number]),
+            },
+        )
+
+    synced = sync_statuses(store, repo=STAGE_REPO, planned=_plans(planned))
+
+    assert synced.changed == (by_hand, planned)
+    assert [_status(store, number) for number in pulls] == [
+        "In Review",
+        "Ready",
+        "In Progress",
+        "In Progress",
+    ]

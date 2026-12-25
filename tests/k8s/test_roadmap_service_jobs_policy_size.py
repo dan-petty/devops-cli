@@ -36,8 +36,7 @@ REPO_ROOT = Path(__file__).parents[2]
 RUNNER_SIZES_DIR = REPO_ROOT / "k8s" / "devops" / "runner-sizes"
 OVERLAY_DIRS = ("base", "docs-audit", "fix-conflict", "infra-plan")
 POLICY = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy.yaml"
-# A text that only the rule of the sizes holds: it keeps a size rule of a stage Job and of a
-# planner run Job, and the rule of the runner Job of the three containers.
+# A text that only the rule of the sizes of the runner Job holds.
 SIZE_RULE_MARKER = "object.spec.template == oldObject.spec.template"
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
 CPUS = ("1", "2", "3", "4", "8")
@@ -112,8 +111,6 @@ def _admits(job: dict[str, Any]) -> bool:
         "object": job,
         "oldObject": None,
         "variables": {
-            "stage": False,
-            "scan": False,
             "phases": True,
             "containers": [*pod_spec["initContainers"], *pod_spec["containers"]],
         },
