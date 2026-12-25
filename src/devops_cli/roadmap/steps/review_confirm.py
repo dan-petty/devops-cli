@@ -244,13 +244,14 @@ def _settled(
 
 
 def _run[T: StructuredReply](
-    name: str,
     prompt_file: str,
     request: str,
     reply: type[T],
     tools: InvestigationTools,
     pull: int,
     check: Callable[[T], str | None] | None = None,
+    *,
+    name: str,
 ) -> T:
     """The reply of one run with read tools. A run that stops with no reply raises."""
     outcome = investigate(
@@ -295,7 +296,7 @@ def settled_replies(
     tools = InvestigationTools(source=source, sha=head, web=False)
     request = review_request(case, task_window(_TASK))
     search = _run(
-        "review_search", "roadmap_review_search.md", request, ClaimReview, tools, case.pull
+        "roadmap_review_search.md", request, ClaimReview, tools, case.pull, name="review_search"
     )
     claims = [each for each in search.claims if each.blocking and not each.holds]
     statements = _statements(replies, claims, case.files)
@@ -308,13 +309,13 @@ def settled_replies(
         request = f"{request}\n\nStatements:\n{json.dumps(listed, indent=1)}"
         heard: list[Checked] = []
         last = _run(
-            "review_confirm",
             "roadmap_review_confirm.md",
             request,
             Checks,
             tools,
             case.pull,
             partial(_missing_answers, statements, heard),
+            name="review_confirm",
         )
         away = _taken_away([*heard, *last.checked])
     return {
