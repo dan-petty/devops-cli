@@ -353,13 +353,18 @@ def test_main_checks_the_tools_of_the_image_and_no_tool_of_the_checkout(
 
 def test_a_scanner_of_a_review_is_a_runner_tool_only_for_a_step_of_the_gate() -> None:
     """A review in a runner pod starts no scanner, so the runner counts on a scanner only when a
-    hook or a job of the gate runs it. The three that no step runs are left out with a reason."""
+    hook or a job of the gate runs it. The four that no step runs are left out with a reason."""
     from devops_cli.ai.review.pipeline import STATIC_ANALYZERS
 
     analyzers = {binary for _, binary, _ in STATIC_ANALYZERS}
 
     assert sorted(analyzers - DECIDED) == []
-    assert sorted(analyzers & set(NOT_IN_RUNNER)) == ["golangci-lint", "pluto", "semgrep"]
+    assert sorted(analyzers & set(NOT_IN_RUNNER)) == [
+        "bandit",
+        "golangci-lint",
+        "pluto",
+        "semgrep",
+    ]
 
 
 def test_ansible_runner_in_runner_tools() -> None:

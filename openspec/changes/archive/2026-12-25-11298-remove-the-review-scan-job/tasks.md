@@ -5,7 +5,7 @@
 - [x] 1.1 Change `tests/ai/review/test_review_runner_executor.py`. The executor choice has one input. A review in a runner pod starts no command and says so. Each other review keeps the sandbox. The test fails while `review_tool_executor` takes `in_scan_job`
 - [x] 1.2 Pin the text of the posted reviews in `tests/roadmap/steps/test_roadmap_step_review.py`. It passes before and after the change
 - [x] 1.3 Remove `ClusterReviewScanner`, the scan wait, the scan findings, `launch_scan`, `build_scan_job`, `ensure_scan_worktree`, `ReviewScannerMissingError` and the setting `roadmap.review.in_scan_job`
-- [x] 1.4 Move Semgrep, Pluto and golangci-lint to `NOT_IN_RUNNER`, with a test that reads the analyzer table of the review
+- [x] 1.4 Move Bandit, Semgrep, Pluto and golangci-lint to `NOT_IN_RUNNER`, with a test that reads the analyzer table of the review
 
 ## 2. Remove the manifests
 

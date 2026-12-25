@@ -7,7 +7,7 @@
 - **The rule of the variable `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` leaves.** No code reads the variable any more. On a runner Job, the list of admitted variables still refuses it. On a WorkflowTemplate, the name has no effect.
 - **`get` on `pods/log` stays in the Role.** The implement, stage and fix-checks rows read a pod log with `ClusterJobs.log_tail` (`src/devops_cli/roadmap/fix_checks_row.py`, `src/devops_cli/roadmap/stage/stage_submit.py`).
 - **ConfigMap `devops-cli-config-sandbox` stays.** `devops k8s deploy-stack` renders it, and a cluster repository names it. Its removal is a change of that command, and this change removes only the scan Job.
-- **The three scanners move to `NOT_IN_RUNNER`.** `RUNNER_TOOLS` holds the programs that a Job needs, and no step of a Job starts Semgrep, Pluto or golangci-lint now. The devtools image still holds them.
+- **Four scanners move to `NOT_IN_RUNNER`.** `RUNNER_TOOLS` holds the programs that a Job needs, and no step of a Job starts Bandit, Semgrep, Pluto or golangci-lint now. The devtools image still holds them.
 
 ## Rejected alternatives
 

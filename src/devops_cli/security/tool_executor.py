@@ -969,7 +969,7 @@ class RunnerPodRefusedToolExecutor:
 
     _REASON = (
         "Review scanners do not run in a runner pod (ADR 0081); run `devops review` on a "
-        "workstation to scan the change."
+        "workstation to scan the change"
     )
 
     def __init__(self) -> None:

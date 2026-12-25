@@ -4,7 +4,7 @@ date: 2026-12-24
 decision-makers: [owner]
 issue: 11298
 supersedes: ["0076"]
-body-hash: 887dcac99563cfb3e7eaeb6811f2230c2197e9cd5c5b84cfc2d1744c965c4249
+body-hash: f6c6c41d372c2132db7b18ff32be9e9a81597e06d10dbe2a34e01d4b9f7333e3
 ---
 
 # Cluster reviews start no static scanner
@@ -38,7 +38,7 @@ The step `devops scan report` sends its findings to code scanning, and a finding
 
 - **No scanner in a cluster review; the checks of the pull request scan the change**: chosen.
 - **Start the scan Job of ADR 0076**: rejected, because it gives the review pod Job rights, a kubeconfig and the claim of the Service, and it repeats five of the eight scanners.
-- **Start the scan Job from the watch round of the Service**: rejected. The pod of the round has the claim, the account and the network path, so no pod gets a new right. But the Job shape, the data Workflow and the wait stay, for the three scanners that no check runs.
+- **Start the scan Job from the watch round of the Service**: rejected, because the Job shape, the data Workflow and the wait stay, for the three scanners that no check runs. The pod of the round has the claim, the account and the network path, so no pod gets a new right.
 - **Direct executor in the runner Job pod**: rejected, because scanners must not run in the shell of the runner pod.
 - **`bubblewrap` in a cluster Job pod**: rejected, because the `RuntimeDefault` seccomp profile refuses the `unshare` that user namespaces need.
 - **Rootless container runtime inside the pod**: rejected, because cluster Job pods hold no container engine.
@@ -50,7 +50,7 @@ Chosen option: "No scanner in a cluster review; the checks of the pull request s
 - **Review step.** The review step of the Service judges the diff. It starts no scanner and waits for no Job.
 - **Runner pod.** A review in a runner pod starts no scanner and reports each scanner as not run. The setting `roadmap.implement.in_runner`, which only a runner pod sets, selects this answer.
 - **Sandbox.** Each other review keeps `SandboxToolExecutor`. No setting and no parameter gives a review the executor that starts a tool with no sandbox.
-- **Runner image.** `RUNNER_TOOLS` names a scanner only when a step of the gate runs it, so `NOT_IN_RUNNER` names Semgrep, Pluto and golangci-lint.
+- **Runner image.** `RUNNER_TOOLS` names a scanner only when a step of the gate runs it, so `NOT_IN_RUNNER` names Bandit, Semgrep, Pluto and golangci-lint.
 - **Admission.** `ValidatingAdmissionPolicy roadmap-service-jobs` admits the runner Job with three containers and no other Job.
 - **Accepted gaps.** No check of a pull request runs Semgrep, Pluto or golangci-lint. A Trivy finding fails no check, except a ConfigMap that is too large (hook `trivy-configmap-size`). No check runs Kube-linter on a manifest outside the build of `k8s/devops`, such as `k8s/preview`. This record accepts these gaps. A person can run each scanner with `devops review` or `devops scan` on a workstation.
 - **Other repositories.** The Service also reviews pull requests of other repositories. The checks of each repository decide which scanners run there.

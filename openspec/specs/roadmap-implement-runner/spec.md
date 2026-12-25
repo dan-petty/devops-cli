@@ -730,11 +730,11 @@ The container of the template `agent` of WorkflowTemplate `roadmap-implement` SH
 - **THEN** a manifest test fails
 
 ### Requirement: The runner tools table holds a scanner only for a step of the gate
-Each binary of the analyzer table of the review SHALL be a decided program of the runner: an entry of `RUNNER_TOOLS` when a hook or a job of the gate runs it, and an entry of `NOT_IN_RUNNER` with the reason when none does. `NOT_IN_RUNNER` SHALL hold Semgrep, Pluto and golangci-lint, because a review in a runner pod starts no scanner (ADR 0081).
+Each binary of the analyzer table of the review SHALL be a decided program of the runner: an entry of `RUNNER_TOOLS` when a hook or a job of the gate runs it, and an entry of `NOT_IN_RUNNER` with the reason when none does. `NOT_IN_RUNNER` SHALL hold Bandit, Semgrep, Pluto and golangci-lint, because a review in a runner pod starts no scanner (ADR 0081).
 
 #### Scenario: Each analyzer binary has a decision
 - **WHEN** `test_a_scanner_of_a_review_is_a_runner_tool_only_for_a_step_of_the_gate` in `tests/roadmap/test_roadmap_runner_tools.py` reads `STATIC_ANALYZERS` and the two tables
-- **THEN** each binary is in one of the two tables, and `NOT_IN_RUNNER` holds only `golangci-lint`, `pluto` and `semgrep` of them
+- **THEN** each binary is in one of the two tables, and `NOT_IN_RUNNER` holds only `bandit`, `golangci-lint`, `pluto` and `semgrep` of them
 
 ### Requirement: The runner Job builder adds the brain private rules to volume config
 The Service Job builder SHALL add a third projected ConfigMap source named `brain-private-rules` to volume `config` of a runner Job only when `roadmap.brain.private_rules_path` is set.

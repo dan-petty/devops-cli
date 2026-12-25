@@ -122,7 +122,6 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _checkout("pytest", "make:test", "make:test-bwrap", "make:test-openspec", "make:test-browser"),
     _checkout("ruff", "hook:ruff-check", "hook:ruff-format"),
     _checkout("mypy", "hook:mypy"),
-    _checkout("bandit", "job"),
     _checkout("deptry", "hook:deptry"),
     _checkout("ast-grep", "hook:ast-grep-scan"),
     _checkout("zizmor", "hook:zizmor"),
@@ -229,6 +228,10 @@ NOT_IN_RUNNER: dict[str, str] = {
     ),
     "polaris": _SCANNER,
     "tflint": _SCANNER,
+    "bandit": (
+        "The Static Analysis job of `ci.yml` leaves it out of `devops scan report`. The Ruff rules `S` "
+        "of the hook `ruff-check` replace it (#11113)."
+    ),
     "pluto": _SCANNER,
     "golangci-lint": _SCANNER,
     "semgrep": _SCANNER,

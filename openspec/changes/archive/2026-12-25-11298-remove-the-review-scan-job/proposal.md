@@ -12,7 +12,7 @@ A start of the Job costs a second shape in the admission policy, a claim mount a
 - `review_tool_executor` takes only `in_runner`. A review in a runner pod starts no scanner and says so, and each other review keeps the sandbox. The setting `roadmap.review.in_scan_job` and `ReviewScannerMissingError` leave.
 - CronJob and NetworkPolicy `devops-cli-scan-run`, and WorkflowTemplate and CronWorkflow `review-data`, leave `k8s/devops`. The two perimeter policies select each pod with that label again.
 - `ValidatingAdmissionPolicy roadmap-service-jobs` admits only the runner Job of three containers. Role `roadmap-service-jobs` loses `get` on CronJob `devops-cli-scan-run`.
-- `RUNNER_TOOLS` names a scanner only when a step of the gate runs it. Semgrep, Pluto and golangci-lint move to `NOT_IN_RUNNER`.
+- `RUNNER_TOOLS` names a scanner only when a step of the gate runs it. Bandit, Semgrep, Pluto and golangci-lint move to `NOT_IN_RUNNER`.
 - ConfigMap `devops-cli-config-sandbox` stays, and no pod of the stack mounts it.
 
 The change fits one pull request.
