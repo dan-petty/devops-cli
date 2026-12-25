@@ -57,3 +57,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-12-05: Fact out of date: [ADR 0054](0054-zensical-builds-the-docs-site-through-github-pages.md) holds the Zensical docs site builder decision, replacing the Jekyll reason (#5254).
 
 2026-12-14: Amended by ADR 0075, section Decision Outcome.
+
+2026-12-24: Fact out of date: the devtools image is the one source of Style Dictionary, and the root package.json does not hold it (#11423).

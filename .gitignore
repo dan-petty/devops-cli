@@ -25,7 +25,7 @@ env/
 # uv
 .uv/
 
-# npm: `npm ci --ignore-scripts` installs the devDependencies of package-lock.json here
+# npm: `npm ci --ignore-scripts` installs the packages of package-lock.json here
 /node_modules/
 
 # mypy
