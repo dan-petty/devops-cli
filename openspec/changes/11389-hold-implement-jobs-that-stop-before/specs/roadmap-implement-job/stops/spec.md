@@ -17,11 +17,11 @@
 - **THEN** the class is `oom`, because the rules of the causes that a pod reports run first
 
 #### Scenario: A stop after a model call
-- **WHEN** a Job spent more than 0 tokens and its log holds the line `✗ UNEXPECTED_ERROR: any text`
+- **WHEN** a Job has an empty result, spent more than 0 tokens, and its log holds the line `✗ UNEXPECTED_ERROR: any text`
 - **THEN** the class is not `job_start_failed`, the count of `job_start_failed` in the consecutive record stays 0, and no hold is set
 
 #### Scenario: A message that the CLI prints without an error code
-- **WHEN** the log holds the line `✗ Failed: the checks did not pass` and no line with an uppercase error code, and the Job spent no token
+- **WHEN** the log holds the line `✗ Failed: the checks did not pass` and no line with an uppercase error code, and the caller supplies an empty result and 0 tokens
 - **THEN** the class is not `job_start_failed`, because the pattern reads the error code in capitals and no `re.IGNORECASE`
 - **AND** the class comes from the rules of the cause and of the check tools
 
