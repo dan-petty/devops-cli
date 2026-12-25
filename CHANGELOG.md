@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.5](https://github.com/dan-petty/devops-cli/compare/v0.428.4...v0.428.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** tell what a delivery changes in its body ([#11571](https://github.com/dan-petty/devops-cli/issues/11571)) ([efbd21c](https://github.com/dan-petty/devops-cli/commit/efbd21cc180216fe02dd80eeeed5c32a81ef9994))
+* **roadmap:** try a cancelled check again before a stop ([#11621](https://github.com/dan-petty/devops-cli/issues/11621)) ([7f359cf](https://github.com/dan-petty/devops-cli/commit/7f359cfe67a61999e98001481cfcad7d820b9ed5))
+
 ## [0.428.4](https://github.com/dan-petty/devops-cli/compare/v0.428.3...v0.428.4) (2026-12-25)
 
 
