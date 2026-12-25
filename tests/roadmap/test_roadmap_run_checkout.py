@@ -8,6 +8,7 @@ import ast
 import inspect
 import logging
 import shutil
+import subprocess
 import textwrap
 from collections.abc import Callable
 from pathlib import Path
@@ -19,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RUN_CLONE_DIRNAME,
 )
 from devops_cli.exceptions import (
+    GitNetworkError,
     GitOperationError,
     RoadmapRunError,
 )
@@ -176,6 +178,22 @@ def test_checkout_raises_when_the_fetch_fails_and_keeps_the_branch_it_had(
         "does not appear to be a git repository" in message,
         head_of_clone(clone_path),
     ) == (True, True, before)
+
+
+def test_checkout_names_an_origin_that_does_not_answer_a_network_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller tries again later on a fault of the network, and not on a refusal (#11368)."""
+
+    def no_network(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(
+            128, argv, stderr="fatal: unable to access: Could not resolve host: github.com"
+        )
+
+    monkeypatch.setattr("devops_cli.roadmap.run.run_subprocess", no_network)
+
+    with pytest.raises(GitNetworkError, match="Could not resolve host"):
+        ensure_checkout(REPO, tmp_path / "data")
 
 
 def test_checkout_discards_a_tracked_change_a_failed_job_left_in_the_clone(

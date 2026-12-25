@@ -71,7 +71,7 @@ from devops_cli.roadmap.inbox_kind import COUNTED_KINDS, InboxKind
 from devops_cli.roadmap.intake.intake_flag import flag_holds, recorded_flag
 from devops_cli.roadmap.planned import active_folders, planned_count, planned_limit_priorities
 from devops_cli.roadmap.pull_labels import declared_specs
-from devops_cli.roadmap.refine.refine import NextStep, agent_commands
+from devops_cli.roadmap.refine.refine import NextStep, agent_commands, cycle_text
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.stop_state import StopState, stop_state_of
 from devops_cli.roadmap.stores.store import (
@@ -84,6 +84,7 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     StageRecordKey,
 )
+from devops_cli.roadmap.task_due import task_cycles, task_wait
 from devops_cli.telemetry.instruments import ROADMAP_INBOX_ITEMS, emit
 
 # The kinds whose lines wait on a person: they go in the people's list, apart from the jobs'.
@@ -358,6 +359,24 @@ def _alternatives_lines(items: Iterable[Item], now: datetime) -> list[InboxLine]
                 item=item.number,
             )
         )
+    return lines
+
+
+def _task_lines(items: Sequence[Item], repo: str, now: datetime) -> list[InboxLine]:
+    """One line for each task item that the task job does not take before a person acts
+    (`task_wait`, `task_cycles`, #11368)."""
+    texts = MESSAGES.roadmap
+    cycles = task_cycles(items)
+    lines: list[InboxLine] = []
+    for item in items:
+        cycle = cycles.get(item.number)
+        kind = "task_cycle" if cycle is not None else task_wait(item)
+        if kind is None:
+            continue
+        subject = texts.inbox_subjects[kind].format(title=item.title, cycle=cycle_text(cycle or ()))
+        clear = texts.inbox_clears[kind].format(number=item.number, repo=repo)
+        age = _age(now, item.updated_at)
+        lines.append(InboxLine(InboxKind.TASK, item.number, age, subject, clear, item=item.number))
     return lines
 
 
@@ -762,6 +781,7 @@ def read_inbox(
         *_refine_lines(items, repo, now),
         *_split_lines(items, now),
         *_alternatives_lines(items, now),
+        *_task_lines(items, repo, now),
         *_failed_lines(items, repo, now),
         *_stage_retry_lines(items, repo, now),
         *_duplicate_flag_lines(items, repo, now),

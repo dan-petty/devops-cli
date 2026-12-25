@@ -9,6 +9,7 @@ import pytest
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import (
     GitHubOperationError,
+    GitHubUnreadError,
 )
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.intake.intake import (
@@ -104,7 +105,7 @@ def test_a_labels_read_github_fails_stays_a_github_error() -> None:
     model = FakeModel()
     with pytest.raises(GitHubOperationError) as raised:
         plan_intake(store, repo=REPO, model=model)
-    assert type(raised.value) is GitHubOperationError
+    assert type(raised.value) is GitHubUnreadError
     assert "HTTP 502" in str(raised.value)
     assert model.embedded == []
     assert model.requests == []

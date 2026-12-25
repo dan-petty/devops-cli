@@ -332,7 +332,7 @@ devops roadmap inbox [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--kind` | `choice (plan|implement|release|blocked|refine|split|alternatives|failed|stage_retry|duplicate_flag|draft|claim|stalled|labels|queue|stale_change|digest|agent|person|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. The class stalled lists the items that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run reads the label events of each open item and the Jobs of the cluster. |
+| `--kind` | `choice (plan|implement|release|blocked|refine|split|alternatives|task|failed|stage_retry|duplicate_flag|draft|claim|stalled|labels|queue|stale_change|digest|agent|person|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. The class stalled lists the items that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run reads the label events of each open item and the Jobs of the cluster. |
 | `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
 
 ---
@@ -1415,7 +1415,7 @@ devops roadmap step review [OPTIONS]
 
 ### `devops roadmap step task`
 
-**Work one ready type/task item: in the mode on, run the read-only agent and publish its reply (#10747).**
+**Work one due type/task item: in the mode on, run the read-only agent and publish its reply (#10747).**
 
 ```bash
 devops roadmap step task [OPTIONS]

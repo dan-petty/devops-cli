@@ -149,9 +149,10 @@ def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fau
     later = round_of(NOW + timedelta(hours=1, minutes=10))
 
     assert (same_hour, later, len(calls)) == (
-        ("recover", "watch", "retitle", "open", "redeliver"),
+        ("recover", "task", "watch", "retitle", "open", "redeliver"),
         (
             "recover",
+            "task",
             "metrics",
             "implement",
             "watch",

@@ -65,7 +65,7 @@ When roadmap intake requests a candidate proposal, the LLM client SHALL use conf
 - **THEN** intake initializes its LLM client with the global `ai.model` setting
 
 ### Requirement: Each model role of a roadmap job reads a task of its own
-Each model role of a roadmap job SHALL read a task of its own in `ai.tasks`: `intake`, `retitle`, `refine`, `refine_review`, `alternatives`, `consolidate`, `stage`, `fix_checks`, `implement`. A field that a task leaves unset SHALL take the value of `ai`, and of no other task. No roadmap job SHALL read the tasks `analysis`, `verification` or `triage`, and a config that sets them SHALL still load.
+Each model role of a roadmap job SHALL read a task of its own in `ai.tasks`: `intake`, `retitle`, `refine`, `refine_review`, `alternatives`, `consolidate`, `stage`, `task`, `fix_checks`, `implement`. A field that a task leaves unset SHALL take the value of `ai`, and of no other task. No roadmap job SHALL read the tasks `analysis`, `verification` or `triage`, and a config that sets them SHALL still load.
 
 #### Scenario: A model for refine alone
 - **WHEN** the config sets `ai.model` and `ai.tasks.refine.model`, and no other task
