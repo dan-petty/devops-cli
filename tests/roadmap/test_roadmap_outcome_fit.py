@@ -421,6 +421,66 @@ def test_pinned_value_wins_for_cut_and_soft_cap(caplog: pytest.LogCaptureFixture
     assert any("source=pinned" in r.message for r in caplog.records)
 
 
+def test_pinned_cut_keeps_value_without_pinning_the_point(caplog: pytest.LogCaptureFixture) -> None:
+    """A pinned cut keeps its value when another cut of the same point is fitted."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.outcome_fit")
+    prev = Thresholds(
+        step="brain.reference_relevance",
+        model="typesafe/jev-1.14",
+        fitted="2026-11-26",
+        cases=0,
+        cuts={
+            "off_need": Cut(continue_below=0.45, flag_at=0.88, pinned=True),
+            "second": Cut(continue_below=0.5, flag_at=0.9, pinned=False),
+        },
+        pinned=False,
+        report={"source": "default"},
+    )
+    decisions: list[DecisionRecord] = []
+    outcomes: list[OutcomeRecord] = []
+    for idx in range(40):
+        must_run = idx >= 20
+        prob = 0.9 if must_run else 0.1
+        cid = f"c-{idx}"
+        decisions.append(
+            DecisionRecord(
+                id=cid,
+                point="brain.reference_relevance",
+                subject=str(idx),
+                mode=Mode.SHADOW,
+                resolver=Resolver.MODEL,
+                band=Band.REVIEW if must_run else Band.CONTINUE,
+                answers={"off_need": prob, "second": prob},
+            )
+        )
+        outcomes.append(
+            OutcomeRecord(
+                id=cid,
+                point="brain.reference_relevance",
+                must_run=must_run,
+                weight=1,
+                result="miss" if must_run else "ok",
+            )
+        )
+
+    res = fit_point_cuts(
+        "brain.reference_relevance",
+        prev,
+        decisions,
+        outcomes,
+        window_days=14,
+        today=NOW.date(),
+    )
+
+    assert res.thresholds.cuts["off_need"].continue_below == 0.45
+    assert any(
+        "off_need.continue_below" in r.message and "source=pinned" in r.message
+        for r in caplog.records
+    )
+
+
 def test_wilson_fix_rate_matches_22_of_25_and_uses_only_job_grade_wilson() -> None:
     """22/25 refits to point=0.88, interval=[0.70, 0.96] using job_grade.wilson_interval only."""
     from devops_cli.roadmap.outcome_fit import CodeOutcome, refit_fix_rates
