@@ -12,9 +12,16 @@ The consecutive failure record of field `consecutive` of `roadmap:v1:failures:<o
 - **WHEN** the value of the key holds `{"class": "types", "count": 2}` and no time
 - **THEN** the read gives the class `types`, count 2, no time and no digest, and no hold is active
 
+### Requirement: A hold ends only after a model call
+A stop of a Job that spent 0 tokens SHALL keep an existing `hold_since`, also when the class of the stop is another class. A stop of a Job that spent more than 0 tokens SHALL clear `hold_since`. A delivery SHALL clear the record.
+
 #### Scenario: The hold ends
-- **WHEN** the record of a hold is cleared by a Job that delivered, or is replaced by a stop of another class
+- **WHEN** the record of a hold is cleared by a Job that delivered, or replaced by a stop of a Job that spent more than 0 tokens
 - **THEN** the record holds no `hold_since`
+
+#### Scenario: A stop of another class before a model call keeps the hold
+- **WHEN** the record holds a `hold_since` and a round reports a stop of another class for a Job that spent 0 tokens
+- **THEN** the record keeps the `hold_since` and moves the time and the digest to that Job
 
 ### Requirement: The hold gauge names the start time
 The implement row SHALL send the gauge `devops_cli_service_implement_hold_seconds` with the labels `repo` and `class` at the start time of an active hold in Unix seconds, and the value 0 when the lane of the repository is not held. The gauge SHALL be sent when the record is written and when a record is read at the start of the round, so that a hold that ends is sent with the value 0.

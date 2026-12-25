@@ -31,20 +31,20 @@ Non-goals:
 - `ACTION_BY_CLASS[FailureClass.JOB_START_FAILED] = FailureAction.RETRY` (`failure.py:162-222`), so `action_for` gives `retry`.
 - `RETRY_AFTER[FailureClass.JOB_START_FAILED] = timedelta(hours=1)` (`failure.py:229-243`), the wait of the stage and refine lanes for this class. Without the entry `retry_after` falls back to the `ci_infra` wait, also 1 hour; the entry states the wait and keeps the fallback out of the table's meaning.
 - `_CLI_ERROR_LINE: Final[re.Pattern[str]] = re.compile(r"^✗ [A-Z][A-Z0-9_]*: ", re.MULTILINE)`. It holds no `re.IGNORECASE`: the CLI prints the error code in capitals (`src/devops_cli/exceptions/base.py:47-48`, `src/devops_cli/main.py:159`), and a mixed-case line such as `✗ Failed: ...` is not an error of the CLI. The pattern reads the line that `print_error` writes (`src/devops_cli/output/console.py:360`, `src/devops_cli/main.py:435`).
-- `classify_failure` (`failure.py:469-487`) reads `_CAUSE_RULES`, then the new rule, then `_CHECK_RULES`. The new rule returns `JOB_START_FAILED` when `evidence.tokens == 0`, `evidence.result == ""` and `_CLI_ERROR_LINE` matches `evidence.text` or `evidence.log`. A cause that the pod reports (`_CAUSE_RULES`: OOM, image pull, quota) keeps its class, because that cause names what happened to the Job.
+- `classify_failure` (`failure.py:469-487`) reads `_CAUSE_RULES`, then the new rule, then `_CHECK_RULES`. The new rule returns `JOB_START_FAILED` when `evidence.tokens == 0`, `evidence.result == ""`, both supplied and not `None`, and `_CLI_ERROR_LINE` matches `evidence.text` or `evidence.log`. A caller that leaves `tokens` or `result` at `None` does not match the rule and keeps its class. A cause that the pod reports (`_CAUSE_RULES`: OOM, image pull, quota) keeps its class, because that cause names what happened to the Job.
 
 The rule comes before `_CHECK_RULES` so the names of the check tools in the log no longer decide the class. A hook log with a real mypy or pyright failure has no error line of the CLI and, in the runner, has `result` set (Decision 2), so it keeps `types` through `_CHECK_RULES`.
 
 ### Decision 2: the evidence of a Job that spent no token
 
-`FailureEvidence` (`failure.py:282-320`) gains `result: str = ""` and `tokens: int = 0`, documented as the result the Job recorded and the tokens the Job spent since its start, where the empty string and 0 mean that the Job recorded no result and spent no token.
+`FailureEvidence` (`failure.py:282-320`) gains `result: str | None = None` and `tokens: int | None = None`, documented as the result the Job recorded and the tokens the Job spent since its start. `None` means that the caller did not supply the value, so the rule for `job_start_failed` does not match it. The empty string and 0 mean that the Job recorded no result and spent no token.
 
 The one caller that knows both values is the report of the implement round:
 
 - `_report` (`implement_submit.py:436-560`, the evidence at `469`, the token count at `509`) builds the evidence through `_failure_of` (`implement_submit.py:314-345`). Move the computation of `new_tokens` (`implement_submit.py:509`) above the call and pass `result=_record(item, ImplementRecordKey.RESULT) or ""` and `tokens=new_tokens` into `_failure_of`, which puts them into `FailureEvidence`.
-- `implement_report.stop` (`src/devops_cli/roadmap/implement/implement_report.py:303`) passes `result=ImplementResult.STOPPED.value`, so the class of a stop that the runner writes never comes from the new rule: a stop that the runner writes is an attempt.
+- `implement_report.stop` (`src/devops_cli/roadmap/implement/implement_report.py:303`) passes `result=ImplementResult.STOPPED.value` and leaves `tokens=None`, so the class of a stop that the runner writes never comes from the new rule: a stop that the runner writes is an attempt.
 
-The count of the call sites of `classify_failure` outside its definition, with `grep -rn "classify_failure(" src/devops_cli/ --include=*.py`, is 14 at the branch point. 5 of them pass only `check=`, so the new rule, which reads `text` and `log`, cannot change them. The other 9 pass text or a log and keep their class unless that text holds a line that starts with `✗ ` and an uppercase code; a hook log written by `pre-commit` holds no such line.
+The count of the call sites of `classify_failure` outside its definition, with `grep -rn "classify_failure(" src/devops_cli/ --include=*.py`, is 14 at the branch point. 5 of them pass only `check=`, so the new rule, which reads `text` and `log`, cannot change them. The other 9 pass text or a log and leave `result` and `tokens` at `None`, so the new rule cannot match them and each keeps its class.
 
 ### Decision 3: the hold in the consecutive failure record
 
@@ -64,10 +64,10 @@ class ConsecutiveFailure:
 
 `src/devops_cli/roadmap/implement/consecutive_failures.py`:
 
-- `failed(repo, failure_class, *, at: datetime | None = None, job_digest: str = "")` writes the record: `count` as today, `last_at = at or datetime.now(UTC)`, `job_digest` of the caller. `hold_since` begins when `failure_class` is `JOB_START_FAILED` and `count` reaches `CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS`; a further stop of the same class keeps the `hold_since` of the record and moves `last_at` and `job_digest`; a stop of another class clears `hold_since` and resets `count`.
-- `hold(repo) -> ImplementHold | None` reads the record and returns `ImplementHold(cause=FailureClass.JOB_START_FAILED, count, since, last_at, job_digest)` when `hold_since` is set and `failure_class` is `JOB_START_FAILED`, else None. `hold` reads through `active_state_client` (`state_stores.py:46-52`), so a workstation with no `roadmap.state.url` sees no hold.
+- `failed(repo, failure_class, *, at: datetime | None = None, job_digest: str = "", tokens: int = 0)` writes the record: `count` as today, `last_at = at or datetime.now(UTC)`, `job_digest` of the caller. `tokens` is the count of tokens that the Job spent; more than 0 means that the Job made a model call. `hold_since` begins when `failure_class` is `JOB_START_FAILED` and `count` reaches `CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS`. A stop of the same class keeps the `hold_since` of the record and moves `last_at` and `job_digest`. A stop with `tokens == 0` keeps an existing `hold_since`, also when the class is another class: it keeps `hold_since` and moves `last_at` and `job_digest`. A stop with `tokens > 0` clears `hold_since` and resets `count` for another class as today.
+- `hold(repo) -> ImplementHold | None` reads the record and returns `ImplementHold(cause=FailureClass.JOB_START_FAILED, count, since, last_at, job_digest)` when `hold_since` is set, else None. `hold` reads through `active_state_client` (`state_stores.py:46-52`), so a workstation with no `roadmap.state.url` sees no hold.
 - `hold_refuses(hold, *, digest, now) -> bool` is a pure function: False with no hold; False when `digest` and `hold.job_digest` are both set and differ (a new runner image, one test Job); False when `now - hold.last_at` is at least `CONST_ROADMAP_IMPLEMENT_START_FAILURE_HOLD_SECONDS` (1 hour, one test Job); True otherwise, including when one of the two digests is absent, because the lane then cannot show that the image changed.
-- `delivered(repo)` and a `failed` of another class end the hold through the record itself: `delivered` clears the record as today, and another class replaces `failure_class` with a record whose `hold_since` is None.
+- `delivered(repo)` ends the hold through the record itself: it clears the record as today. A `failed` with `tokens > 0` ends the hold: `hold_since` is None and the record holds the class and count as today.
 
 The gauge `CONST_SERVICE_METRIC_IMPLEMENT_HOLD_SECONDS = "devops_cli_service_implement_hold_seconds"` (labels `repo` and `class`) is emitted where the consecutive gauge is emitted: the start time in Unix seconds while the lane is held, 0 when it is not. The Service's `/metrics` route serves only the 8 series of the Service pod (`docs/CLUSTER.md:55`); the row sends this gauge over OTLP like the consecutive gauge, so it appears in Prometheus under `job="roadmap-sweep"`.
 
@@ -91,9 +91,9 @@ The create path then:
 The hold ends through the record, with no extra flag:
 
 - A test Job is created when the hold no longer refuses in `_create`. While it runs, no second Job starts: the round reports the Jobs that ended and then returns `waiting=True` when any Job of the repository is RUNNING, before it plans an item (`implement_submit.py:1068-1086`). The report of the test Job comes before the next plan of the round, so no second test Job starts in the same round.
-- A model call of the test Job gives `new_tokens > 0`, so its class is not `job_start_failed` and the report either clears the record (`delivered`, no failure) or writes the class it got (`failed`, another class): both drop `hold_since`.
-- A further stop before a model call writes `JOB_START_FAILED` again, keeps the hold and moves `last_at` and `job_digest` to the time and image of the test Job: the 1 hour starts again.
-- A stop after a model call cannot start the hold: the new rule needs `tokens == 0`, so the class comes from the cause and check rules, and `failed` of another class writes no `hold_since`.
+- A model call of the test Job gives `new_tokens > 0`. The report either clears the record (`delivered`, no failure) or calls `failed` with `tokens=new_tokens > 0`, and both drop `hold_since`.
+- A stop before a model call, of `JOB_START_FAILED` or of another class, gives `tokens == 0`. It keeps the hold and moves `last_at` and `job_digest` to the time and image of the test Job: the 1 hour starts again. The hold ends only after a model call or a delivery.
+- A stop after a model call cannot start the hold: the new rule needs `tokens == 0` and `result == ""`, so the class comes from the cause and check rules, and `failed` with `tokens > 0` writes no `hold_since`.
 
 ### Decision 6: a stop before the first model call counts no attempt
 
@@ -118,7 +118,7 @@ In `_report` (`implement_submit.py:436-560`), when `failure is FailureClass.JOB_
 
 ## Risks / Trade-offs
 
-- A call site of `classify_failure` outside the implement report that passes text from a check log holding a line `✗ <UPPERCASE_CODE>: ` would get `job_start_failed` instead of the check class. Both give the action `retry`. The count of the call sites and the 5 that pass only `check=` are in Decision 2; the probe is `grep -rn "classify_failure(" src/devops_cli/ --include=*.py` (14 lines).
+- A caller that needs the class `job_start_failed` must supply both `result` and `tokens`. A new report that supplies neither gets the class of the cause and check rules, as before. The count of the call sites, the 5 that pass only `check=` and the 9 that leave the two fields at `None` are in Decision 2; the probe is `grep -rn "classify_failure(" src/devops_cli/ --include=*.py` (14 lines).
 - The digest of the CronJob `devops-cli-runner` stands for the image of the implement Jobs. A release that pinned the WorkflowTemplate image and the CronJob image to different digests would let a test Job run on the old image and keep the hold; the kustomize entry pins both.
 - The hold reads Valkey on every create: one read of the record. The digest read is one read of the CronJob per create attempt, the same call the release roll makes.
 - A record written before this change holds no digest, so the lane stays held until the 1 hour passes or a stop writes a digest. The first stop after the change writes the digest.

@@ -21,7 +21,7 @@ The create path of the implement round SHALL create no Job for an item of a repo
 - **THEN** the error is a `RoadmapImplementHeldError` and not a `ClusterJobRefusedError`, so the alert `RoadmapServiceJobCreateRefused` does not fire
 
 ### Requirement: One test Job runs on a new image or after 1 hour
-While the lane of a repository is held, the create path SHALL allow one Job when the digest of the runner image of CronJob `devops-cli-runner` differs from the digest in the record, or when 1 hour has passed since the last stop in the record. The create path SHALL refuse the Job otherwise. A model call of the test Job, or a stop of another class, SHALL end the hold; a further stop before a model call SHALL keep the hold and restart the hour.
+While the lane of a repository is held, the create path SHALL allow one Job when the digest of the runner image of CronJob `devops-cli-runner` differs from the digest in the record, or when 1 hour has passed since the last stop in the record. The create path SHALL refuse the Job otherwise. A model call of the test Job SHALL end the hold. A further stop before a model call SHALL keep the hold and restart the hour, also when the class of that stop is another class.
 
 #### Scenario: A new runner image
 - **WHEN** the record holds a hold with the digest of the old runner image and the CronJob names another digest
@@ -33,12 +33,16 @@ While the lane of a repository is held, the create path SHALL allow one Job when
 - **THEN** `hold_refuses` gives False and one Job is created
 
 #### Scenario: A model call of the test Job
-- **WHEN** the test Job makes a model call and its report counts more than 0 tokens, or it ends with another class
+- **WHEN** the test Job makes a model call and its report counts more than 0 tokens
 - **THEN** the record holds no `hold_since` and the lane is not held
 
 #### Scenario: A test Job that stops again before a model call
 - **WHEN** the test Job stops before its first model call with the line `✗ UNEXPECTED_ERROR: any text`
 - **THEN** the record keeps the `hold_since`, moves the time to the stop of the test Job, and the lane stays held
+
+#### Scenario: A test Job that stops with another class before a model call
+- **WHEN** the test Job stops before its first model call with another class, such as `oom`, and spent 0 tokens
+- **THEN** the record keeps the `hold_since`, moves the time and the digest to the stop of the test Job, and the lane stays held
 
 #### Scenario: Less than 1 hour and the same image
 - **WHEN** the record holds a hold with the digest of the runner image and the time of the last stop is 20 minutes before the create
