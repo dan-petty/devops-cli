@@ -751,7 +751,6 @@ RUNTIME_PREFIX = "fix(deps):"
 # The packages of `package.json` that change no byte of the bundle and of its Chart.js copy, each
 # with its reason. Each other package is a package of the bundle.
 NOT_IN_BUNDLE = {
-    "@conventional-commits/parser": "reads the squash message in the check `Semantic PR title`",
     "@fission-ai/openspec": "checks and archives the changes of openspec/",
     "style-dictionary": "writes the token files, and the build reads them from git",
     "typescript": "is the type checker of an editor; Vite removes the types itself",
