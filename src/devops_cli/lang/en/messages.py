@@ -3250,6 +3250,11 @@ class RoadmapMessages:
         "{marker}\nSplit review for #{number}: reason={reason}, parts={parts}, window={days} days."
     )
     split_stopped: str = "The split run stopped before the next item: {reason}."
+    split_parts_closed: str = (
+        "  Its parts are closed. If they cover each criterion, close the item. If not, file an "
+        "issue for each missing criterion. To plan the item again and file all parts new, set "
+        "roadmap.split.mode to on and run `devops roadmap split --repo {repo} --item {number}`."
+    )
     # The rows over `service.repos` (#8884).
     resolve_no_repos: str = "No repository in service.repos: nothing to resolve."
     split_no_repos: str = "No repository in service.repos: nothing to split."
@@ -3439,8 +3444,8 @@ class RoadmapMessages:
     )
     refine_failure_open: str = "Open: {question}"
     refine_failure_dependency: str = (
-        'The Dependencies section names "{title}", and no single issue has this title. '
-        "Write the dependency as #<number>."
+        'The Dependencies section names "{title}", and no single issue of a trusted account has '
+        "this title. Write the dependency as #<number>."
     )
     refine_failure_searched: str = "Searched: {calls}"
     refine_failure_none_searched: str = "Searched: nothing"

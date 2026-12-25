@@ -134,6 +134,7 @@ from devops_cli.lang import MESSAGES
 # `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
 from devops_cli.roadmap.alternatives import fast_lane_due
 from devops_cli.roadmap.alternatives_submit import run_alternatives_round
+from devops_cli.roadmap.attempt_kill import raise_if_killed
 from devops_cli.roadmap.clone_git import default_branch
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
@@ -1977,7 +1978,9 @@ def _execute_due_rows(
     person (#2754). A refusal of the identity ends the round at once: no later job sends a
     request. Each row runs in the request scope of its name, so its GitHub requests count under
     it (#2475). Once the Service stops, no due row starts: the round ends with the stop, and the
-    rows it did not start stay due for the next pod (#4485). A row with a cadence that succeeds keeps
+    rows it did not start stay due for the next pod (#4485). A row that SIGTERM stops ends the round
+    with no result, also when the row changed or caught the stop: it stays due, and it counts as no
+    failure (#11456). A row with a cadence that succeeds keeps
     the queue of its outcome in `cadences` (#5470). No row writes a due mark (#4565, ADR 0049)."""
     succeeded_jobs: list[str] = []
     failed_jobs: list[str] = []
@@ -2035,6 +2038,7 @@ def _execute_due_rows(
                         subjects=tuple(subjects),
                     )
                 warnings = warned_of()
+            raise_if_killed()
             outcome = outcome or JobOutcome()
             cadences.keep(repo, row.name, outcome.queue)
             succeeded_jobs.append(row.name)
@@ -2048,6 +2052,7 @@ def _execute_due_rows(
             )
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
         except Exception as exc:  # noqa: BLE001
+            raise_if_killed()
             failed_jobs.append(row.name)
             _count_job(repo, row.name, failed_result(exc), failed_severity(exc), failed_class(exc))
             _observe_row(repo, lane, row.name, started, failed_result(exc))

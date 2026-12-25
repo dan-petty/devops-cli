@@ -167,7 +167,7 @@ The dry-run plan of a round without `--item` SHALL list the read of the issue an
 - **THEN** only the first plan lists the record of the waiting item
 
 ### Requirement: Refine reads a dependency that the body names by its title
-Refine SHALL add to the dependencies of a proposal each issue that the Dependencies section of the body names by a quoted Conventional Commit title: the one open Item with that exact title, else the one closed Item with it. A list item that names `#N` SHALL name its issue by the number. A title that names no Item or two Items SHALL fail the round with the job check `dependencies`, and the error SHALL ask for `#<number>`.
+Refine SHALL add to the dependencies of a proposal each issue that the Dependencies section of the body names by a quoted Conventional Commit title: the one open Item of a trusted account with that exact title, else the one closed one (`roadmap-author-trust`). A list item that names `#N` SHALL name its issue by the number. A title that names no such Item or two of them SHALL fail the round with the job check `dependencies`, and the error SHALL ask for `#<number>`.
 
 #### Scenario: An open issue named by its title
 - **WHEN** the Dependencies section names the quoted title of an open issue and the proposal names no dependency
@@ -178,7 +178,7 @@ Refine SHALL add to the dependencies of a proposal each issue that the Dependenc
 - **THEN** the item reaches Ready, and the refine section lists the issue under Dependencies
 
 #### Scenario: A title that names no single issue
-- **WHEN** the Dependencies section names a quoted title that no issue has, or that two open issues have
+- **WHEN** the Dependencies section names a quoted title that no issue has, that two open issues have, or that only an issue of an outside account has
 - **THEN** the item has the next step `retry`, `refine.failed_check` is `dependencies`, `refine.failure` names the title and asks for `#<number>`, and refine wrote no comment
 
 #### Scenario: Quoted text that is no title, and an item with a number

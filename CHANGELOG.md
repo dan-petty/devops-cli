@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.425.1](https://github.com/dan-petty/devops-cli/compare/v0.425.0...v0.425.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** check the clamped cut against the fit bar ([#11529](https://github.com/dan-petty/devops-cli/issues/11529)) ([337f0a9](https://github.com/dan-petty/devops-cli/commit/337f0a99d6f03bc71a8276686f3d768876f5cff0))
+
 ## [0.425.0](https://github.com/dan-petty/devops-cli/compare/v0.424.13...v0.425.0) (2026-12-25)
 
 

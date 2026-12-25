@@ -283,19 +283,34 @@ def test_a_recorded_wait_on_another_tracker_names_its_open_sub_issues(
 _DEPENDENCY_TITLE = "feat(roadmap): keep schedules, intake and ledgers in Valkey"
 
 
+@pytest.mark.parametrize("copied", [False, True], ids=["one-issue", "outside-copy"])
 @pytest.mark.parametrize(
     ("closed", "step"), [(False, "blocked"), (True, "ready")], ids=["open", "closed"]
 )
 def test_an_issue_that_the_body_names_by_its_quoted_title_is_a_dependency(
-    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake, closed: bool, step: str
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    closed: bool,
+    step: str,
+    copied: bool,
 ) -> None:
     """The Dependencies section of the body names an issue by its quoted title, and the proposal
     names no dependency. Refine records the issue in the Dependencies part of its section. An open
-    issue blocks the item, and a closed one holds nothing back (#4803)."""
+    issue blocks the item, and a closed one holds nothing back (#4803). An open issue of an outside
+    account with the same title changes neither (#11483)."""
     store.seed_visibility(is_private=True)
     dependency = seed_item(store, "In Progress", "P1-High", title=_DEPENDENCY_TITLE)
     if closed:
         store.as_actor("alice").close_by_hand(dependency, CloseReason.COMPLETED)
+    if copied:
+        store.seed_issue(
+            _DEPENDENCY_TITLE,
+            body="Body",
+            fields={ItemField.STATUS: "In Progress", ItemField.PRIORITY: "P1-High"},
+            author_association="NONE",
+            author_login="someone",
+        )
     body = f'### Dependencies\n\n- "{_DEPENDENCY_TITLE}".\n'
     number = seed_item(store, "New", "P1-High", body=body)
     model_fake.answer(READY)

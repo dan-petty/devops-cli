@@ -55,7 +55,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.attempt_kill import sigterm_raises
+from devops_cli.roadmap.attempt_kill import raise_if_killed, sigterm_raises
 from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.record_lock import (
     _RENEW_JOIN_TIMEOUT_SECONDS,
@@ -179,10 +179,15 @@ def keep_going(failed: list[str], part: str, repo: str | None = None) -> Iterato
     request too. When `valkey-roadmap` does not answer, no cap or lock holds. That error leaves
     its `RoadmapRunError`, so the exit status is 75 and the engine starts the run again. The log
     names the part that ended the run. A row ends its repository too, so each of the two has a line.
+
+    A stop of the sweep ends the run too, also when the part changed or caught it (#11456). The
+    part did not fail, so it has no line.
     """
     try:
         yield
+        raise_if_killed()
     except Exception as exc:
+        raise_if_killed()
         name = part if repo is None else f"{part} of {repo}"
         extra = {} if repo is None else {"repo": repo}
         outage = _shared_state_outage(exc)
