@@ -418,6 +418,8 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "allowed": frozenset({"secret_name", "namespace", "context", "dry_run"}),
         "required": frozenset({"secret_name"}),
     },
+    # No `schema_locations`: kubeconform would read a URL or a path that the model gives (#11463).
+    ("k8s", "validate"): {"denied": frozenset({"schema_locations"})},
     # No `tls_dir`: the command reads the certificate from its configured store.
     ("k8s", "enable-tls"): {
         "allowed": frozenset({"context", "secret_name", "stack", "overwrite", "dry_run"}),

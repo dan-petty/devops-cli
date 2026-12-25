@@ -14,6 +14,7 @@ import devops_cli.commands.k8s.cluster_runtime as runtime
 from devops_cli.config.commands import BIN_KUBECTL
 from devops_cli.config.constants import (
     CONST_KUBE_LINTER_CONFIG_FILE,
+    CONST_KUBECONFORM_DEFAULT_SCHEMA_LOCATION,
     CONST_OUTPUT_FORMAT_TABLE,
     CONST_POLARIS_CONFIG_FILE,
 )
@@ -342,6 +343,19 @@ def k8s_check_deprecated(
     )
 
 
+def _schema_locations(values: list[str] | None) -> tuple[str, ...]:
+    """The given schema locations, each local path absolute from the directory of the caller.
+
+    kubeconform starts in the folder of the manifests, so it would look for a relative path there.
+    `absolute` keeps a path template and a symlink as the person wrote them."""
+    return tuple(
+        value
+        if value == CONST_KUBECONFORM_DEFAULT_SCHEMA_LOCATION or value.startswith("http")
+        else str(Path(value).absolute())
+        for value in values or ()
+    )
+
+
 @dry_run_class("request-plan")
 def k8s_validate(
     manifest_path: Annotated[
@@ -356,6 +370,10 @@ def k8s_validate(
         bool,
         typer.Option("--strict/--no-strict", help=HELP.k8s.strict_schema),
     ] = True,
+    schema_locations: Annotated[
+        list[str] | None,
+        typer.Option("--schema-location", help=HELP.k8s.schema_location),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -371,6 +389,7 @@ def k8s_validate(
 ) -> None:
     """Validate Kubernetes YAML manifests against OpenAPI schemas using Kubeconform."""
     target_path = manifest_path.resolve()
+    locations = _schema_locations(schema_locations)
     if dry_run or is_dry_run():
         from devops_cli.dry_run.requests import render_request_plan
         from devops_cli.k8s.manifest_plans import plan_k8s_validate
@@ -379,6 +398,7 @@ def k8s_validate(
             manifest_path=target_path,
             k8s_version=k8s_version,
             strict=strict,
+            schema_locations=locations,
         )
         render_request_plan("devops k8s validate", requests)
         return
@@ -390,6 +410,7 @@ def k8s_validate(
         manifest_path=target_path,
         k8s_version=k8s_version,
         strict=strict,
+        schema_locations=locations,
     )
 
     if findings.status != "ran":

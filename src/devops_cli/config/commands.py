@@ -8,6 +8,7 @@ from pathlib import Path
 
 from devops_cli.config.constants import (
     CONST_K8S_MANIFEST_EXTENSIONS,
+    CONST_KUBECONFORM_DEFAULT_SCHEMA_LOCATION,
     CONST_SEMGREP_JOBS,
     CONST_TRIVY_CONFIG_SCAN_TYPE,
     CONST_TRIVY_CONFIG_SKIP_DIRS,
@@ -71,6 +72,16 @@ def build_kubectl_cmd(args: Sequence[str], context: str | None = None) -> list[s
         cmd.extend(["--context", context])
     cmd.extend(args)
     return cmd
+
+
+def build_kubeconform_schema_args(locations: Sequence[str]) -> list[str]:
+    """The `-schema-location` arguments of kubeconform: none for no location, else each distinct
+    location in the given order, after the default one when the locations do not hold it (#11463)."""
+    default = CONST_KUBECONFORM_DEFAULT_SCHEMA_LOCATION
+    if not locations:
+        return []
+    ordered = locations if default in locations else (default, *locations)
+    return [part for value in dict.fromkeys(ordered) for part in ("-schema-location", value)]
 
 
 def build_kustomize_build_cmd(target_path: Path | str) -> list[str]:

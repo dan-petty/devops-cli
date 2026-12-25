@@ -1,0 +1,58 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Repeated schema location option
+`devops k8s validate` SHALL accept `--schema-location` more than once and SHALL pass each distinct value to the kubeconform command in the given order. When a person gives `default` as one of the values, it SHALL keep its place. When a person gives values but not `default`, the command SHALL pass `default` before them.
+
+#### Scenario: Two schema locations
+- **WHEN** a test runs `devops k8s validate <folder> --schema-location https://schema-a.example --schema-location https://schema-b.example`
+- **THEN** the kubeconform command contains `-schema-location default`, `-schema-location https://schema-a.example` and `-schema-location https://schema-b.example` in that order
+
+#### Scenario: No schema location
+- **WHEN** a test runs `devops k8s validate <folder>` with no `--schema-location`
+- **THEN** the kubeconform command contains no `-schema-location` argument and keeps the default schema location of kubeconform
+
+### Requirement: A local schema location is a path of the caller
+`devops k8s validate` SHALL read a `--schema-location` value that is not `default` and does not start with `http` as a path of the directory in which the person runs the command. It SHALL pass the absolute path to kubeconform and SHALL keep the text of a path template. The dry-run plan SHALL print the same values.
+
+#### Scenario: A relative path template and the default given last
+- **WHEN** a test runs `devops k8s validate manifests --schema-location ./schemas/{{.ResourceKind}}.json --schema-location default` in the parent directory of `manifests`
+- **THEN** the kubeconform command contains `-schema-location <parent directory>/schemas/{{.ResourceKind}}.json` and then `-schema-location default`, and no other schema location
+
+#### Scenario: The dry-run plan of a relative path
+- **WHEN** a test runs the same command with `--dry-run`
+- **THEN** the plan prints `-schema-location <parent directory>/schemas/{{.ResourceKind}}.json`, and no kubeconform starts
+
+### Requirement: The MCP tool takes no schema location
+The MCP tool `k8s_validate` SHALL publish no `schema_locations` parameter and SHALL refuse a call that gives one, because a URL or a path that a model gives is untrusted input. The command `devops k8s validate` SHALL keep the option `--schema-location` for a person.
+
+#### Scenario: A call with a schema location
+- **WHEN** a client calls the MCP tool `k8s_validate` with `schema_locations` holding `https://schema-a.example`
+- **THEN** the reply is an error of the kind `HALLUCINATED_PARAM`, and no kubeconform starts
+
+### Requirement: Kustomization document gives no finding
+`devops k8s validate` SHALL report no finding for a file that holds only kustomization documents of group `kustomize.config.k8s.io`, whatever its file name, and for a kustomization document that has a `kind` and no comma in its `apiVersion` or `kind`, in a file that also holds another manifest. It SHALL exit 0 when the remaining manifests are valid. When no manifest remains, it SHALL say that the validation is `not_applicable` and SHALL exit 1.
+
+#### Scenario: A correct Pod beside a kustomization file
+- **WHEN** a test runs `devops k8s validate` on a folder with a correct Pod manifest and a `kustomization.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
+- **THEN** the command exits 0, reports no finding for `Kustomization`, and the kubeconform command contains no path of the kustomization file
+
+#### Scenario: A correct Pod beside a kustomization document with another file name
+- **WHEN** a test runs `devops k8s validate` on a folder with a correct Pod manifest and `base.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
+- **THEN** the command exits 0, reports no finding for `Kustomization`, and the kubeconform command contains no path of `base.yaml`
+
+#### Scenario: A correct Pod beside a kustomization document in one file
+- **WHEN** a test runs `devops k8s validate` on a folder with `mixed.yaml` holding a correct Pod and a kustomization document of `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
+- **THEN** the command exits 0, reports no finding for `Kustomization`, and the kubeconform command contains the path of `mixed.yaml` and `-skip kustomize.config.k8s.io/v1beta1/Kustomization`
+
+#### Scenario: A target with only kustomization files
+- **WHEN** a test runs `devops k8s validate` on a folder that holds only a `kustomization.yaml` with `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
+- **THEN** the command says that the validation is `not_applicable` because `No Kubernetes manifest in the target`, says no pass, starts no kubeconform, and exits 1
+
+### Requirement: Unknown kind stays a finding
+`devops k8s validate` SHALL keep a document whose kind has no schema in the default location or in any given `--schema-location` as a finding and SHALL exit 1. The finding SHALL name the document, and its description SHALL say that kubeconform found no schema.
+
+#### Scenario: Kind absent from all schema locations
+- **WHEN** a test runs `devops k8s validate` with `--json` on a correct document of the kind `Widget`, and this kind is absent from the default schema location and from each given `--schema-location`
+- **THEN** the command exits 1 and prints a finding whose location names the document and whose description is `could not find schema for Widget`

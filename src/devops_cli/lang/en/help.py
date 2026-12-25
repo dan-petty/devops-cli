@@ -574,6 +574,11 @@ class K8sCommandHelp:
     )
     k8s_version: str = "Target Kubernetes OpenAPI version."
     strict_schema: str = "Disallow additional undeclared properties."
+    schema_location: str = (
+        "Schema location of kubeconform: a URL, a path or `default`. Repeat the option to "
+        "give more than one location. The default location stays in use, and comes first unless "
+        "you give `default` in another place."
+    )
     policy_path: str = "Path to Kyverno policy or OPA rule file."
     policy_engine: str = "Policy evaluation engine (kyverno, opa)."
     pod_query: str = "Regex pattern or query to match pod names."

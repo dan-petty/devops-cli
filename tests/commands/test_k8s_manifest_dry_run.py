@@ -210,6 +210,16 @@ def test_plan_k8s_validate() -> None:
 
     plan = plan_k8s_validate("deploy.yaml", k8s_version="1.31.0", strict=True)
     assert plan[0].method == "kubeconform"
+    location = "https://schema-a.example"
+    located = plan_k8s_validate("deploy.yaml", schema_locations=(location,))
+    assert located[0].argv[3:] == (
+        "-strict",
+        "-schema-location",
+        "default",
+        "-schema-location",
+        location,
+        "deploy.yaml",
+    )
 
 
 def test_plan_kustomize_variations() -> None:
