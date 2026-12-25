@@ -6,7 +6,7 @@ At a push, the hook `gitleaks-domain` starts gitleaks two times, one after the o
 
 ## What Changes
 
-- `.pre-commit-config.yaml`: the scan of the diffs runs in the background while the hook reads the messages and the names and scans them. The limit of the hook goes from 5 s to 8 s.
+- `.pre-commit-config.yaml`: the scan of the diffs and the scan of the messages and the names run at the same time, and the hook reads the result of both from one pipe. The limit of the hook goes from 5 s to 8 s.
 
 ## Capabilities
 

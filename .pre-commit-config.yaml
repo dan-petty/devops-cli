@@ -256,7 +256,9 @@ repos:
       # out the path of a file when that path holds the match. `always_run` is for a range with no
       # changed file, such as a commit and its revert.
       # gitleaks needs some seconds of CPU to start on a busy host, so the two scans of a push run at
-      # the same time (#11574). The first one writes its redacted output to a temporary file.
+      # the same time (#11574). Both write to one pipe, and the push passes only when that text is
+      # exactly two exit codes of 0 and an empty report. A temporary file is not safe here: on a full
+      # disk it stays empty, as after a scan with no finding.
       # pre-commit runs the hook for the first ref of a push that has new commits, and for no other.
       - id: gitleaks-domain
         name: gitleaks-domain (scan staged changes or pushed commits for the configured domain)
@@ -290,9 +292,6 @@ repos:
             range="$(git rev-parse "$to" --not "$base")" || exit 1
             range="$(echo $range)"
             scan() { gitleaks "$@" --redact --no-banner --no-color --log-level error --config "$config" 2>&1; }
-            found="$(mktemp)" || exit 1
-            trap 'rm -f "$found"' EXIT
-            scan git --verbose --log-opts="--no-color --diff-merges=remerge $range" >"$found" &
             texts="$(
               printf '%s\n' "name of the ref" "$PRE_COMMIT_REMOTE_BRANCH" "message of the tag"
               git cat-file tag "$to" 2>/dev/null | sed '1,/^$/d'
@@ -301,15 +300,18 @@ repos:
               git log -U0 --no-color --cc --min-parents=3 --format='resolution of commit %H' $range
             )"
 
-            status=0
-            report="$(printf '%s\n' "$texts" | scan stdin --report-format json --report-path -)" || status=1
-            wait "$!" || status=1
-            diffs="$(cat "$found")" || status=1
-            [ "$status" -eq 0 ] && [ -z "$diffs" ] && [ "$report" = "[]" ] && exit 0
+            scans="$(
+              scan git --verbose --log-opts="--no-color --diff-merges=remerge $range" &
+              report="$(printf '%s\n' "$texts" | scan stdin --report-format json --report-path -)"
+              status=$?
+              wait "$!"
+              printf 'exit codes: %s %s\n%s\n' "$?" "$status" "$report"
+            )"
+            [ "$scans" = "$(printf 'exit codes: 0 0\n[]')" ] && exit 0
 
-            diffs="$(printf '%s\n' "$diffs" | grep -E '^(RuleID|File|Commit): | (ERR|FTL) ')"
+            diffs="$(printf '%s\n' "$scans" | sed '/^exit codes: /,$d' | grep -E '^(RuleID|File|Commit): | (ERR|FTL) ')"
             printf '%s\n' "$diffs" | scan stdin >/dev/null || diffs="$(printf '%s\n' "$diffs" | grep -E '^(RuleID|Commit): ')"
-            hits="$(printf '%s\n' "$report" | tr -d '",' | awk '$1 == "RuleID:" { rule = $2 } $1 == "StartLine:" { print $2 "=" rule }')"
+            hits="$(printf '%s\n' "$scans" | sed -n '/^exit codes: /,$p' | tr -d '",' | awk '$1 == "RuleID:" { rule = $2 } $1 == "StartLine:" { print $2 "=" rule }')"
             places="$(printf '%s\n' "$texts" | awk -v hits="$(echo $hits)" '
               BEGIN { n = split(hits, hit, " "); for (i = 1; i <= n; i++) { split(hit[i], part, "="); rule[part[1]] = part[2] } }
               /^((message|file name|resolution) of commit [0-9a-f]+|name of the ref|message of the tag)$/ { at = $0 }
