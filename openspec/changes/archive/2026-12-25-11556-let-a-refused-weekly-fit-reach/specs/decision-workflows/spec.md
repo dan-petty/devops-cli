@@ -21,8 +21,8 @@ A fitted value SHALL move at most 25% from its previous value in one run. For th
 - **WHEN** A fixture holds two questions with previous cuts `continue_below` 0.5, and the clamped cuts lose 10 cases of weight 5 while the previous cuts lose 10 other cases of weight 1.
 - **THEN** The fit keeps the previous cuts and reports `changed` false.
 
-#### Scenario: The previous cuts hold a question that no record answers
-- **WHEN** The previous cuts hold a question that the records do not answer, and the clamped cuts miss the bar.
+#### Scenario: The previous cuts and the records hold other questions
+- **WHEN** The previous cuts hold a question that the records do not answer, or the records answer a question that the previous cuts do not hold, and the clamped cuts miss the bar.
 - **THEN** The fit keeps the previous cuts, reports `halves_passed` false and `changed` false, and stops with no error.
 
 #### Scenario: The clamped cut meets the bar

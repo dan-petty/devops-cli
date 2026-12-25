@@ -6,7 +6,7 @@ Since `#11502` closed as completed, `fit_point_cuts` in `src/devops_cli/roadmap/
 
 ## What Changes
 
-- `fit_point_cuts` writes the refused clamped cuts with `halves_passed` false when they lose no more cases that must run, and no more of their weight, than the cuts that they replace. Else it keeps the previous cuts. It also keeps previous cuts that hold a question that no record answers, because no case can score them. Every path still writes one log line per signal and the `outcome_fit clamped_bar` line.
+- `fit_point_cuts` writes the refused clamped cuts with `halves_passed` false when they lose no more cases that must run, and no more of their weight, than the cuts that they replace. Else it keeps the previous cuts. When the clamped cuts miss the bar, it also keeps the previous cuts if these and the records hold other questions, because no case can score a new question and a removed question must not come back. Every path still writes one log line per signal and the `outcome_fit clamped_bar` line.
 - `CutFitResult` carries `clamped_lost`, the count of cases that must run that the refused clamped cut loses, and the fit report that the weekly pull request shows (`_build_pr_body`) names each point whose clamped cut missed the bar with its lost count, and tells for a point of `FIT_BAR_POINTS` that mode `on` refuses the written file. This is observable behavior: a cuts file whose `halves_passed` is false refuses mode `on`, and the pull request body is what a person reads.
 - `docs/roadmap/decision-points.md` tells how a person fits a point by hand: the fit writes a refused clamped cut when it loses no more cases, the point stays `off` while `halves_passed` is false, and the previous cuts stay when the clamped cut loses more.
 

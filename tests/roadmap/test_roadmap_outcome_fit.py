@@ -351,15 +351,21 @@ def test_clamped_cut_losing_more_cases_keeps_previous_cuts(
     assert any("clamped_bar" in m and "lost=20" in m for m in caplog.messages)
 
 
-def test_clamped_cut_losing_more_weight_keeps_previous_cuts() -> None:
-    """The clamped cuts lose 10 cases as the previous cuts do, but of weight 5 and not 1."""
+@pytest.mark.parametrize(
+    ("q1_cases", "q1_weight", "q2_cases", "q2_weight"), [(10, 5, 10, 1), (10, 1, 4, 5)]
+)
+def test_clamped_cut_losing_more_weight_or_more_cases_keeps_previous_cuts(
+    q1_cases: int, q1_weight: int, q2_cases: int, q2_weight: int
+) -> None:
+    """The clamped cuts lose the cases of `q1` and find those of `q2`: as many cases with more
+    weight, or more cases with less weight."""
     from devops_cli.roadmap.outcome_fit import fit_point_cuts
 
     prev = _two_question_thresholds(continue_below=0.5, flag_at=0.9)
     decisions, outcomes = _answer_pairs(
         "resolve.question_class",
-        [({"q1": 0.55, "q2": 0.1}, True, 5)] * 10
-        + [({"q1": 0.1, "q2": 0.4}, True, 1)] * 10
+        [({"q1": 0.55, "q2": 0.1}, True, q1_weight)] * q1_cases
+        + [({"q1": 0.1, "q2": 0.4}, True, q2_weight)] * q2_cases
         + [({"q1": 0.55, "q2": 0.05}, False, 1)] * 20,
     )
     res = fit_point_cuts(
@@ -368,7 +374,27 @@ def test_clamped_cut_losing_more_weight_keeps_previous_cuts() -> None:
 
     assert res.thresholds.cuts == prev.cuts
     assert res.changed is False
-    assert res.clamped_lost == 10
+    assert res.clamped_lost == q1_cases
+
+
+def test_refused_clamp_brings_no_removed_question_back() -> None:
+    """The records are older than the removal of the question `q2`, so they still answer it."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    both = _two_question_thresholds(continue_below=0.5, flag_at=0.9)
+    prev = both.model_copy(update={"cuts": {"q1": both.cuts["q1"]}})
+    decisions, outcomes = _answer_pairs(
+        "resolve.question_class",
+        [({"q1": 0.35, "q2": 0.1}, True, 1)] * 4
+        + [({"q1": 0.9, "q2": 0.1}, True, 1)] * 16
+        + [({"q1": 0.1, "q2": 0.1}, False, 1)] * 20,
+    )
+    res = fit_point_cuts(
+        "resolve.question_class", prev, decisions, outcomes, window_days=14, today=NOW.date()
+    )
+
+    assert res.thresholds.cuts == prev.cuts
+    assert res.changed is False
 
 
 def test_refused_clamp_keeps_previous_cuts_with_a_question_of_no_record() -> None:

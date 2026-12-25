@@ -421,9 +421,10 @@ def _loses_no_more(
     updated_cuts: Mapping[str, Cut],
 ) -> bool:
     """Whether the refused `updated_cuts`, with their `score`, lose no more than `previous_cuts`:
-    not more cases that must run and not more of their weight. False when the previous cuts hold a
-    question that the records do not answer, because no case can then score them (#11556)."""
-    if not previous_cuts.keys() <= updated_cuts.keys():
+    not more cases that must run and not more of their weight. False when the two hold other
+    questions: no case can score a question that the records do not answer, and a question that the
+    point removed must not come back (#11556)."""
+    if previous_cuts and previous_cuts.keys() != updated_cuts.keys():
         return False
     previous = evaluate_cuts(fit_cases, previous_cuts)
     return score.lost <= previous.lost and score.lost_weight <= previous.lost_weight
