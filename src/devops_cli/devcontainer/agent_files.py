@@ -3,7 +3,8 @@
 A folder is a project, or a workspace that holds clones under `repos.base_dir` and has no
 `pyproject.toml` (a repos workspace). The server of a project starts with `uv run` in the project.
 A repos workspace has no project to run in, so its server is the `devops` on PATH, which the
-published devcontainer image installs.
+published devcontainer image installs. The skill links depend on the clones only, so a project that
+holds clones gets them also.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_CLAUDE_MCP_JSON_NAME,
     CONST_CLAUDE_SETTINGS_PATH,
     CONST_CLAUDE_SKILLS_PATH,
+    CONST_GIT_DIR_NAME,
     CONST_KILO_CONFIG_NAME,
     CONST_MCP_JSON_NAME,
     CONST_PYPROJECT_FILENAME,
@@ -70,19 +72,19 @@ def safe_project_name(name: str) -> str:
 
 
 def clones_folder(workspace_dir: Path) -> Path | None:
-    """The folder of the clones when `workspace_dir` is a repos workspace, else None."""
+    """The folder of the clones when it is in `workspace_dir`, else None."""
     workspace = workspace_dir.resolve()
-    if (workspace / CONST_PYPROJECT_FILENAME).exists():
-        return None
     clones = (workspace / load_settings().repos.base_dir).resolve()
     return clones if clones.is_dir() and workspace in clones.parents else None
 
 
+def _is_project(workspace_dir: Path) -> bool:
+    return (workspace_dir / CONST_PYPROJECT_FILENAME).exists()
+
+
 def takes_agent_files(workspace_dir: Path) -> bool:
     """Whether `workspace_dir` is a project or a repos workspace, so a start writes its files."""
-    return (workspace_dir / CONST_PYPROJECT_FILENAME).exists() or clones_folder(
-        workspace_dir
-    ) is not None
+    return _is_project(workspace_dir) or clones_folder(workspace_dir) is not None
 
 
 def write_agent_files(
@@ -97,7 +99,8 @@ def write_agent_files(
     Returns the label and the path of each file that the call wrote, or would write in a dry run.
     """
     name = project_name or safe_project_name(workspace_dir.resolve().name)
-    files = _PROJECT_FILES if clones_folder(workspace_dir) is None else _REPOS_WORKSPACE_FILES
+    is_repos_workspace = not _is_project(workspace_dir) and clones_folder(workspace_dir) is not None
+    files = _REPOS_WORKSPACE_FILES if is_repos_workspace else _PROJECT_FILES
     written: list[tuple[str, Path]] = []
     for file in files:
         target = workspace_dir / file.path
@@ -130,12 +133,16 @@ def _devops_cli_clone(clones: Path) -> Path | None:
 
 
 def link_workspace_skills(workspace_dir: Path, *, dry_run: bool = False) -> list[Path]:
-    """Link the skills of `CONST_WORKSPACE_SKILLS` from the devops-cli clone of a repos workspace.
+    """Link the skills of `CONST_WORKSPACE_SKILLS` from the devops-cli clone in `workspace_dir`.
 
-    A link whose clone moved resolves to nothing, so the call replaces it. It keeps each other
-    file. The links are relative, so they hold when the workspace has another path.
+    The folder can also be a project. A link whose clone moved resolves to nothing, so the call
+    replaces it. It keeps each other file. The links are relative, so they hold when the workspace
+    has another path. A git checkout gets no link: git does not track the clone, so the link would
+    show as a new file, and be broken in each other checkout after a commit.
     """
     workspace = workspace_dir.resolve()
+    if any((folder / CONST_GIT_DIR_NAME).exists() for folder in (workspace, *workspace.parents)):
+        return []
     clones = clones_folder(workspace)
     clone = _devops_cli_clone(clones) if clones is not None else None
     if clone is None:

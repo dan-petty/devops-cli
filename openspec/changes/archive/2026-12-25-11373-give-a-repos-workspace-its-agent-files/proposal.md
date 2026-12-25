@@ -7,7 +7,7 @@ A workspace folder that holds clones under `repos/` got no Claude Code setup (#1
 ## What Changes
 
 - `post-start` and `post-create` find a repos workspace: a folder with no `pyproject.toml` that holds `repos.base_dir`. They write a missing `.claude/settings.json` from the present template and a missing `.mcp.json`, which starts the `devops` on `PATH`.
-- They link the 11 skills that apply to more than one repository from the clone of devops-cli to `.claude/skills/`. They replace a link that resolves to nothing.
+- They link the 11 skills that apply to more than one repository from the clone of devops-cli to `.claude/skills/`. They replace a link that resolves to nothing. This depends on the clones only, so a folder with a `pyproject.toml` gets the links also. A git checkout gets none.
 - `devops devcontainer init --agent-files` writes only the missing agent files. It leaves `devcontainer.json` unchanged.
 - `init` and `post-start` write the agent files with one function. So `init` in a repos workspace also gives the server that starts there, and writes neither `.vscode/mcp.json` nor `kilo.jsonc`, whose servers need a Python project.
 
@@ -17,7 +17,7 @@ The change fits one pull request.
 
 ### Modified Capabilities
 
-- `devcontainer-agent-config`: the agent files of a repos workspace, the skill links and the option `--agent-files`.
+- `devcontainer-agent-config`: the agent files of a repos workspace, the skill links of a folder that holds clones and the option `--agent-files`.
 
 ## Impact
 

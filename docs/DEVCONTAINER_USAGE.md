@@ -88,7 +88,8 @@ A repos workspace is a folder that has no `pyproject.toml` and holds clones unde
 
 - `.claude/settings.json`: the same settings as in a project.
 - `.mcp.json`: the server `devops-cli`, which starts the `devops` on `PATH`. The published image installs it.
-- `.claude/skills/<skill>`: a relative link to each skill of devops-cli that applies to more than one repository. The links need a clone of `dan-petty/devops-cli`, or of a fork in `github.default_org`, at `repos/<owner>/<name>`. After the clone moves, the next start repairs them.
+
+Each folder that holds clones, also one with a `pyproject.toml`, gets `.claude/skills/<skill>`: a relative link to each skill of devops-cli that applies to more than one repository. The links need a clone of `dan-petty/devops-cli`, or of a fork in `github.default_org`, at `repos/<owner>/<name>`. After the clone moves, the next start repairs them. A git checkout gets no link, because git does not track the clone: the links would show as new files, and be broken in each other checkout.
 
 A start writes none of these files in a folder with no `pyproject.toml` and no `repos/`.
 
