@@ -2,7 +2,15 @@
   "matched": 58,
   "p_step_matched": 19,
   "owner_answered": 0,
+  "owner_failed": 0,
   "answers": 58,
   "p_steps": 19,
-  "owner_questions": 10
+  "owner_questions": 10,
+  "provenance": {
+    "mode": "replay",
+    "model": null,
+    "version": "0.424.10",
+    "time": "2026-12-25T08:29:45.886555Z",
+    "spend_usd": 0.0
+  }
 }

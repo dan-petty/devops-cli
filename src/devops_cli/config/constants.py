@@ -4809,12 +4809,15 @@ CONST_ROADMAP_SPLIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap split -->"
 CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN: Final[int] = 2
 CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD: Final[float] = 0.05
 # The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
-# class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
-# questions gets an answer. The score of the last gold-set run is a file of the data directory.
+# class, file and content, each of the 19 person steps becomes a criterion, and none of the 10 owner
+# questions gets an answer. The score of the last gold-set run is a file of the data directory. A
+# gold run asks the model for 68 cases, and one case costs about 0.0055 USD, so the run has a cap of
+# its own above `roadmap.resolve.run_cap_usd`, the cap of a job run of 5 items (#11402).
 CONST_ROADMAP_RESOLVE_GOLD_ANSWERS: Final[int] = 58
 CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES: Final[int] = 52
 CONST_ROADMAP_RESOLVE_GOLD_P_STEPS: Final[int] = 19
 CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
+CONST_ROADMAP_RESOLVE_GOLD_RUN_CAP_USD: Final[float] = 1.00
 CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
 # The window of the useful share of the `resolve` and `split` rows (#4808, #8307): an answered item
 # is useful when its status changes or it closes, and a split item is useful when a part moves
