@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.427.1](https://github.com/dan-petty/devops-cli/compare/v0.427.0...v0.427.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** give the browser check more than its usual run time ([#11600](https://github.com/dan-petty/devops-cli/issues/11600)) ([d26db36](https://github.com/dan-petty/devops-cli/commit/d26db36cf5790d70c1a10c929c93bb2137042858))
+* **deps:** update @openuidev/vue-lang to v1.3.2 ([#11576](https://github.com/dan-petty/devops-cli/issues/11576)) ([314e5d5](https://github.com/dan-petty/devops-cli/commit/314e5d59b2785b6af0341736eb950cd4d2b7e3e7))
+* **deps:** update dan-petty/devtools Docker tag to v1.17.17 ([#11604](https://github.com/dan-petty/devops-cli/issues/11604)) ([b385618](https://github.com/dan-petty/devops-cli/commit/b385618ffe3d5c576d6909fb8547b7c9225903cf))
+* **roadmap:** count the stop of a plan draft for stage ([#11580](https://github.com/dan-petty/devops-cli/issues/11580)) ([b0e6f4d](https://github.com/dan-petty/devops-cli/commit/b0e6f4d9617f1b9b7d17dcedf0cbd9f319cd63cc))
+* **security:** run both scans of gitleaks-domain at once ([#11577](https://github.com/dan-petty/devops-cli/issues/11577)) ([c0eba6b](https://github.com/dan-petty/devops-cli/commit/c0eba6b1336e589bd643daf501e1755eab55bdce))
+
 ## [0.427.0](https://github.com/dan-petty/devops-cli/compare/v0.426.3...v0.427.0) (2026-12-25)
 
 
