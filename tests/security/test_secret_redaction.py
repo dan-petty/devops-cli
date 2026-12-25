@@ -1554,6 +1554,63 @@ def test_a_json_key_with_a_separator_and_an_indented_line_stay(text: str) -> Non
     assert redact_text(text) == text
 
 
+@pytest.mark.parametrize("name", ["password", "token", "db_password", "client_secret", "api_key"])
+@pytest.mark.parametrize("mark", ["'", '"'])
+@pytest.mark.parametrize("start", [":", ":[", ":{", ":5", ":true"])
+@pytest.mark.parametrize("end", ["", " next", "\nstatus=ok", "'", '"'])
+def test_a_quoted_value_that_starts_with_a_colon_is_masked(
+    name: str, mark: str, start: str, end: str
+) -> None:
+    """A log can cut the closing mark, and the mark of a JSON key has a whole item after it."""
+    masked = redact_text(f"{name}={mark}{start}{_VALUE}{end}")
+
+    assert _VALUE not in masked
+    assert masked.startswith(name)
+    assert masked.endswith(end.strip("'\""))
+
+
+@pytest.mark.parametrize("name", ["password", "passwd", "token", "auth_token", "db_password"])
+@pytest.mark.parametrize("space", [" ", ", ", "; ", "}", "]", '\\"'])
+@pytest.mark.parametrize("depth", [0, 1])
+def test_a_closed_value_that_starts_with_a_colon_is_masked_whole(
+    name: str, space: str, depth: int
+) -> None:
+    """The value ends at its closing mark, and not at a space or a comma in it."""
+    text = f'{name}=":{_VALUE}{space}{_VALUE}" next'
+    for _ in range(depth):
+        text = json.dumps({"log": text, "n": 1})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert " next" in masked
+
+
+@pytest.mark.parametrize("name", ["password", "token", "db_password"])
+@pytest.mark.parametrize("start", [":}", ":]", ":}]"])
+def test_a_closing_bracket_alone_is_no_json_item(name: str, start: str) -> None:
+    """A JSON key has an item after its colon, so a mark with no item after it opens a value."""
+    assert _VALUE not in redact_text(f'{name}="{start}{_VALUE}')
+
+
+@pytest.mark.parametrize("name", ["password", "token", "db_password", "client_secret"])
+@pytest.mark.parametrize(
+    "item",
+    [1735000000, -1.5e-9, [[1735000000, "x"]], [[[[[[[[]]]]]]]], [[[[[[[["x"]]]]]]]], {}, None],
+)
+@pytest.mark.parametrize("separators", [(",", ":"), (", ", ": ")])
+@pytest.mark.parametrize("depth", [0, 1, 2, 3])
+def test_a_json_key_that_ends_with_a_separator_leaves_its_item_alone(
+    name: str, item: object, separators: tuple[str, str], depth: int
+) -> None:
+    """The mark after the separator ends the key, so the item after it is no value of the name."""
+    text = json.dumps({"a": [[[[[[{f"{name}=": item}]]]]]], "n": 1}, separators=separators)
+    for _ in range(depth):
+        text = json.dumps({"log": text, "n": 1}, separators=separators)
+
+    assert redact_text(text) == text
+
+
 @pytest.mark.parametrize("value", ["C:\\Temp\\New:" + _VALUE, "Zq7\\Tx9=" + _VALUE])
 @pytest.mark.parametrize("name", ["password", "DB_PASSWORD"])
 def test_a_backslash_before_a_capital_letter_ends_no_value(name: str, value: str) -> None:
