@@ -577,6 +577,7 @@ def prepare_stage_job(
         settings = load_settings().roadmap.stage
         windows = install_shared_windows(repo, optional=not acts_as_github_app())
         known = known_job(store, item, settings.job)
+        # Fresh read: count the attempt at the start of the prepare phase.
         attempt = (
             current_attempt(store.item(item, fresh=True), CheckoutJob.STAGE) if known else None
         )

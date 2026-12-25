@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import subprocess
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -753,14 +754,36 @@ def _build_helm_repo_cmds(selected_stacks: Sequence[str]) -> list[list[str]]:
     return cmds
 
 
-def _deploy_helm_repos(selected_stacks: Sequence[str]) -> None:
+@dataclass
+class _StepFailures:
+    """Each failed step of a stack command, with its error, printed when it occurs."""
+
+    failed: bool = False
+
+    def add(self, step: str, error: str) -> None:
+        self.failed = True
+        print_error(f"Failed to {step}: {error}", prefix=False, safe=True)
+
+    def record(self, step: str, result: subprocess.CompletedProcess[str]) -> None:
+        if result.returncode == 0:
+            return
+        error = (result.stderr or result.stdout or "").strip() or f"exit code {result.returncode}"
+        self.add(step, error)
+
+    def exit_if_failed(self) -> None:
+        if self.failed:
+            raise typer.Exit(1)
+
+
+def _deploy_helm_repos(selected_stacks: Sequence[str], failures: _StepFailures) -> None:
     """Add and update Helm repositories required for the selected stacks."""
     cmds = _build_helm_repo_cmds(selected_stacks)
     if not cmds:
         return
     print_info(MESSAGES.k8s.adding_helm_repos, prefix=False)
     for cmd in cmds[:-1]:
-        runtime._run_cmd(cmd, check=False)
+        result = runtime._run_cmd(cmd, check=False, capture=True)
+        failures.record(f"add Helm repository {cmd[3]}", result)
     runtime._run_cmd(cmds[-1])
 
 
@@ -768,6 +791,7 @@ def _apply_single_manifest(
     manifest_path: str,
     kubectl_ctx: list[str],
     domain: str | None,
+    failures: _StepFailures,
 ) -> None:
     """Apply one manifest file, rendering templates if a domain is available, or one kustomization
     directory with `kubectl apply -k`."""
@@ -783,13 +807,18 @@ def _apply_single_manifest(
         raw_text = p.read_text(encoding="utf-8")
         rendered = render_manifest_template(raw_text, domain=domain)
         if rendered != raw_text:
-            runtime._run_cmd(
+            result = runtime._run_cmd(
                 ["kubectl", "apply", "-f", "-"] + kubectl_ctx,
                 input=rendered,
                 check=False,
+                capture=True,
             )
+            failures.record(f"apply manifest {p.name}", result)
             return
-    runtime._run_cmd(["kubectl", "apply", "-f", manifest_path] + kubectl_ctx, check=False)
+    result = runtime._run_cmd(
+        ["kubectl", "apply", "-f", manifest_path] + kubectl_ctx, check=False, capture=True
+    )
+    failures.record(f"apply manifest {p.name}", result)
 
 
 def _apply_manifest_files(
@@ -797,6 +826,8 @@ def _apply_manifest_files(
     kubectl_ctx: list[str],
     domain: str | None = None,
     builds: Sequence[_PathBuild] = (),
+    *,
+    failures: _StepFailures,
 ) -> None:
     """Apply Kubernetes native manifest files, then the builds of path sources, rendering
     templates if a domain is resolved."""
@@ -810,7 +841,7 @@ def _apply_manifest_files(
             effective_domain = None
 
     for manifest_path in manifests:
-        _apply_single_manifest(manifest_path, kubectl_ctx, effective_domain)
+        _apply_single_manifest(manifest_path, kubectl_ctx, effective_domain, failures)
     for build in builds:
         _apply_build(build, kubectl_ctx, effective_domain)
 
@@ -842,9 +873,9 @@ def _apply_build(build: _PathBuild, kubectl_ctx: list[str], domain: str | None) 
         raise typer.Exit(1)
 
 
-def _delete_build(build: _PathBuild, kubectl_ctx: list[str]) -> None:
-    """Delete the objects of the build of a path source with `kubectl delete -f -`, or warn with
-    kubectl's reason, so the teardown goes on to the other objects (#6681)."""
+def _delete_build(build: _PathBuild, kubectl_ctx: list[str], failures: _StepFailures) -> None:
+    """Delete the objects of the build of a path source with `kubectl delete -f -`, or record the
+    failure with kubectl's reason, so the teardown goes on to the other objects (#6681)."""
     if build.text is None or not build.objects():
         return
     print_info(
@@ -857,11 +888,7 @@ def _delete_build(build: _PathBuild, kubectl_ctx: list[str]) -> None:
         check=False,
         capture=True,
     )
-    if res.returncode != 0:
-        print_warning(
-            f"Could not delete the build of Application {build.application} ({build.path}): "
-            f"{(res.stderr or res.stdout).strip()}"
-        )
+    failures.record(f"delete the build of Application {build.application} ({build.path})", res)
 
 
 def _install_single_release(
@@ -870,6 +897,7 @@ def _install_single_release(
     wait: bool,
     timeout: str,
     *,
+    failures: _StepFailures,
     is_v4: bool,
     pending: Mapping[tuple[str, str], str],
     unready_nodes: Sequence[str] = (),
@@ -896,8 +924,7 @@ def _install_single_release(
     helm_cmd = _build_helm_upgrade_cmd(release, helm_ctx, effective_wait, timeout, is_v4=is_v4)
     result = runtime._run_cmd(helm_cmd, check=False, capture=True, timeout=child_timeout)
     if result.returncode != 0:
-        err_details = (result.stderr or result.stdout or "").strip()
-        print_error(f"Failed to install {release['name']}: {err_details}", prefix=False)
+        failures.record(f"install {release['name']}", result)
     else:
         print_success(f"{release['name']} installed")
 
@@ -1226,8 +1253,6 @@ def _cluster_serves_kind(api_version: str, kind: str, kubectl_ctx: list[str]) ->
         cmd.append(f"--api-group={api_group}")
     cmd.extend(kubectl_ctx)
     res = runtime._run_cmd(cmd, check=False, capture=True)
-    if res.returncode != 0:
-        return False
     for line in res.stdout.splitlines():
         tokens = line.split()
         if len(tokens) >= 4 and tokens[0] != "NAME":
@@ -1274,6 +1299,8 @@ def _apply_post_helm_paths(
     paths: Sequence[Path],
     kubectl_ctx: list[str],
     domain: str | None = None,
+    *,
+    failures: _StepFailures,
 ) -> None:
     """Apply post-Helm kustomizations (`-k`) and manifest files (`-f`), in order (#1367, #1391)."""
     for path in paths:
@@ -1289,7 +1316,7 @@ def _apply_post_helm_paths(
                         )
                     )
                 continue
-            _apply_manifest_files([str(path)], kubectl_ctx, domain=domain)
+            _apply_manifest_files([str(path)], kubectl_ctx, domain=domain, failures=failures)
 
 
 def _delete_post_helm_paths(paths: Sequence[Path], kubectl_ctx: list[str]) -> None:
@@ -1442,12 +1469,13 @@ def _apply_product_base(
         raise typer.Exit(1)
 
 
-def _apply_product_base_after_helm(
-    documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str], domain: str | None
-) -> None:
-    """Apply the objects of the build of the product base that wait for the Helm step, with the
-    warning and the skip of `_apply_post_helm_paths` for each kind that the cluster does not serve,
-    so a cluster without the chart still gets the rest (#8452)."""
+def _served_documents(
+    documents: Sequence[Mapping[str, Any]],
+    kubectl_ctx: list[str],
+    warning: Callable[[str, str], str],
+) -> list[Mapping[str, Any]]:
+    """The objects of `documents` whose kind the cluster serves, and the warning of each kind that
+    it does not serve, as `warning(api_version, kind)`."""
     served: list[Mapping[str, Any]] = []
     checked: dict[tuple[str, str], bool] = {}
     for document in documents:
@@ -1458,18 +1486,32 @@ def _apply_product_base_after_helm(
             served.append(document)
     for (api_version, kind), is_served in checked.items():
         if not is_served:
-            print_warning(
-                MESSAGES.k8s.post_helm_apply_failed.format(
-                    path="the product base", kind=kind, api_version=api_version
-                )
-            )
+            print_warning(warning(api_version, kind))
+    return served
+
+
+def _apply_product_base_after_helm(
+    documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str], domain: str | None
+) -> None:
+    """Apply the objects of the build of the product base that wait for the Helm step, with the
+    warning and the skip of `_apply_post_helm_paths` for each kind that the cluster does not serve,
+    so a cluster without the chart still gets the rest (#8452)."""
+    served = _served_documents(
+        documents,
+        kubectl_ctx,
+        lambda api_version, kind: MESSAGES.k8s.post_helm_apply_failed.format(
+            path="the product base", kind=kind, api_version=api_version
+        ),
+    )
     _apply_product_base(served, kubectl_ctx, domain)
 
 
-def _delete_product_base(documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str]) -> None:
+def _delete_product_base(
+    documents: Sequence[Mapping[str, Any]], kubectl_ctx: list[str], failures: _StepFailures
+) -> None:
     """Delete the objects of the build of the product base in the reverse of their order with
-    `kubectl delete -f -`, or warn with kubectl's reason, so the teardown goes on to the other
-    objects (#8452)."""
+    `kubectl delete -f -`, or record the failure with kubectl's reason, so the teardown goes on to
+    the other objects (#8452)."""
     if not documents:
         return
     print_info(
@@ -1481,8 +1523,7 @@ def _delete_product_base(documents: Sequence[Mapping[str, Any]], kubectl_ctx: li
         check=False,
         capture=True,
     )
-    if res.returncode != 0:
-        print_warning(f"Could not delete the product base: {(res.stderr or res.stdout).strip()}")
+    failures.record("delete the product base", res)
 
 
 @dataclass(frozen=True)
@@ -1712,6 +1753,7 @@ def _deploy_native_manifests(
     kubectl_ctx: list[str],
     domain: str | None,
     *,
+    failures: _StepFailures,
     product_base: Sequence[Mapping[str, Any]] = (),
     product: Path | None = None,
     reason: str | None = None,
@@ -1719,7 +1761,9 @@ def _deploy_native_manifests(
     """Apply the product base, then the native manifests and builds, then overlay active devops
     ConfigMaps on non-Argo clusters so workstation overrides are preserved."""
     _apply_product_base(product_base, kubectl_ctx, domain)
-    _apply_manifest_files(all_manifests, kubectl_ctx, domain=domain, builds=all_builds)
+    _apply_manifest_files(
+        all_manifests, kubectl_ctx, domain=domain, builds=all_builds, failures=failures
+    )
     _apply_devops_configmap(config_map, sandbox_config_map, product, kubectl_ctx, reason=reason)
 
 
@@ -2015,6 +2059,7 @@ def deploy_stack(
             return
 
         kubectl_ctx = ["--context", effective_context] if effective_context else []
+        failures = _StepFailures()
 
         # 4. Apply kustomize base (namespaces), then the stacks' kustomizations the base leaves out
         print_info("[bold]Applying namespaces...[/bold]", prefix=False)
@@ -2037,7 +2082,7 @@ def deploy_stack(
         pending = _pending_helm_releases(all_releases, helm_ctx) if all_releases else {}
 
         # 6. Add Helm repos for selected stacks
-        _deploy_helm_repos(selected_stacks)
+        _deploy_helm_repos(selected_stacks, failures)
 
         # 7. Install native manifests
         _deploy_native_manifests(
@@ -2047,6 +2092,7 @@ def deploy_stack(
             sandbox_config_map,
             kubectl_ctx,
             domain,
+            failures=failures,
             product_base=product_base.before_helm,
             product=product,
             reason=reason,
@@ -2066,23 +2112,32 @@ def deploy_stack(
                 helm_ctx,
                 wait,
                 timeout,
+                failures=failures,
                 is_v4=is_v4,
                 pending=pending,
                 unready_nodes=unready_nodes,
             )
 
         # 9b. Apply post-Helm custom resources and kustomizations whose CRDs the charts installed
-        _apply_post_helm_paths(all_post_helm, kubectl_ctx, domain=domain)
+        _apply_post_helm_paths(all_post_helm, kubectl_ctx, domain=domain, failures=failures)
         _apply_product_base_after_helm(product_base.after_helm, kubectl_ctx, domain)
 
         # 10. Post-deployment networking & credentials
-        write_stdout("\n")
-        print_success(f"Kubernetes stack ({stack}) deployed.")
-        write_stdout("\n")
+        _report_deployed(stack, failures)
         _post_deploy_networking(stack, effective_context, port_forward, configure_urls)
         _post_deploy_credentials(selected_stacks, effective_context)
 
         _apply_stack_config_writes(selected_stacks)
+        failures.exit_if_failed()
+
+
+def _report_deployed(stack: str, failures: _StepFailures) -> None:
+    """Print the success line of `deploy-stack` when no step failed."""
+    if failures.failed:
+        return
+    write_stdout("\n")
+    print_success(f"Kubernetes stack ({stack}) deployed.")
+    write_stdout("\n")
 
 
 @dry_run_class("request-plan")
@@ -2128,28 +2183,68 @@ def sync_secrets(
         raise typer.Exit(1)
 
 
-def _delete_rendered_configmaps(kubectl_ctx: list[str]) -> None:
+# The end of the error of `helm uninstall` for a release that is not on the cluster. Helm hides each
+# failed read of the release with `--ignore-not-found`, also a refused one, so the teardown does not
+# give that flag.
+_HELM_RELEASE_ABSENT: Final = "release: not found"
+
+
+def _delete_rendered_configmaps(kubectl_ctx: list[str], failures: _StepFailures) -> None:
     """Delete ConfigMaps devops-cli-config and its credential-free copy, which no manifest holds."""
     for name in (CONST_K8S_DEVOPS_CONFIGMAP, CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP):
         print_info(f"[bold]Deleting ConfigMap {name}...[/bold]", prefix=False)
-        runtime._run_cmd(
+        res = runtime._run_cmd(
             ["kubectl", "delete", "configmap", name, "-n", "devops"]
             + ["--ignore-not-found"]
             + kubectl_ctx,
             check=False,
+            capture=True,
         )
+        failures.record(f"delete ConfigMap devops/{name}", res)
 
 
-def _teardown_namespaces(stack: str, k8s_dir: Path, kubectl_ctx: list[str]) -> None:
+# The Namespaces that the API server never deletes, so the delete of the root kustomization leaves
+# them out.
+_KEPT_NAMESPACES: Final[tuple[str, ...]] = ("default", "kube-system", "kube-public")
+
+
+def _delete_root_kustomization(
+    k8s_dir: Path, kubectl_ctx: list[str], failures: _StepFailures
+) -> None:
+    """Delete the objects of the root kustomization except the Namespaces that always stay, with
+    the build rendered first."""
+    try:
+        text = build_manifest_path(k8s_dir)
+    except KubernetesContextError as exc:
+        failures.add("delete the root kustomization", str(exc))
+        return
+    documents = [
+        document
+        for document in _documents(text)
+        if not (
+            document.get("kind") == "Namespace"
+            and (document.get("metadata") or {}).get("name") in _KEPT_NAMESPACES
+        )
+    ]
+    if not documents:
+        return
+    res = runtime._run_cmd(
+        ["kubectl", "delete", "-f", "-", "--ignore-not-found"] + kubectl_ctx,
+        input=_yaml_stream(documents),
+        check=False,
+        capture=True,
+    )
+    failures.record("delete the root kustomization", res)
+
+
+def _teardown_namespaces(
+    stack: str, k8s_dir: Path, kubectl_ctx: list[str], failures: _StepFailures
+) -> None:
     """Delete Kubernetes namespaces corresponding to torn-down stacks."""
     normalized_stack = stack.lower()
     if normalized_stack == "all":
         print_info(MESSAGES.k8s.removing_stack_namespaces, prefix=False)
-        runtime._run_cmd(
-            ["kubectl", "delete", "-k", str(k8s_dir), "--ignore-not-found"] + kubectl_ctx,
-            check=False,
-            private_tmpdir=True,
-        )
+        _delete_root_kustomization(k8s_dir, kubectl_ctx, failures)
         return
 
     ns_map: dict[str, tuple[str, ...]] = {
@@ -2161,10 +2256,27 @@ def _teardown_namespaces(stack: str, k8s_dir: Path, kubectl_ctx: list[str]) -> N
     if targets:
         print_info(f"Removing {normalized_stack} namespace(s)...", prefix=False)
         for ns in targets:
-            runtime._run_cmd(
+            res = runtime._run_cmd(
                 ["kubectl", "delete", "namespace", ns, "--ignore-not-found"] + kubectl_ctx,
                 check=False,
+                capture=True,
             )
+            failures.record(f"delete namespace {ns}", res)
+
+
+def _uninstall_releases(
+    releases: list[StackRelease], helm_ctx: list[str], failures: _StepFailures
+) -> None:
+    """Uninstall each Helm release. A release that is not on the cluster is no failure."""
+    for release in releases:
+        print_info(f"[bold]Uninstalling {release['name']}...[/bold]", prefix=False)
+        res = runtime._run_cmd(
+            ["helm", "uninstall", release["name"], "--namespace", release["namespace"]] + helm_ctx,
+            check=False,
+            capture=True,
+        )
+        if not res.stderr.strip().endswith(_HELM_RELEASE_ABSENT):
+            failures.record(f"uninstall {release['name']}", res)
 
 
 @dry_run_class("request-plan")
@@ -2258,39 +2370,45 @@ def teardown_stack(
 
     kubectl_ctx = ["--context", effective_context] if effective_context else []
     helm_ctx = ["--kube-context", effective_context] if effective_context else []
+    failures = _StepFailures()
 
     # 1. Delete post-Helm custom resources and kustomizations while their operators still run,
     # then the builds of the path sources, then native manifests
-    _delete_product_base(product_base.after_helm, kubectl_ctx)
+    after_helm = _served_documents(
+        product_base.after_helm,
+        kubectl_ctx,
+        lambda api_version, kind: MESSAGES.k8s.post_helm_delete_skipped.format(
+            path="the product base", kind=kind, api_version=api_version
+        ),
+    )
+    _delete_product_base(after_helm, kubectl_ctx, failures)
     _delete_post_helm_paths(all_post_helm_deletes, kubectl_ctx)
     for build in all_build_deletes:
-        _delete_build(build, kubectl_ctx)
+        _delete_build(build, kubectl_ctx, failures)
     for manifest_path in all_manifest_deletes:
         flag = "-k" if Path(manifest_path).is_dir() else "-f"
         print_info(
             f"[bold]Deleting manifest {Path(manifest_path).name}...[/bold]",
             prefix=False,
         )
-        runtime._run_cmd(
+        res = runtime._run_cmd(
             ["kubectl", "delete", flag, manifest_path, "--ignore-not-found"] + kubectl_ctx,
             check=False,
+            capture=True,
             private_tmpdir=flag == "-k",
         )
-    _delete_product_base(product_base.before_helm, kubectl_ctx)
+        failures.record(f"delete manifest {Path(manifest_path).name}", res)
+    _delete_product_base(product_base.before_helm, kubectl_ctx, failures)
 
     # 2. Delete any legacy history/sandbox ConfigMaps not covered by manifests
     if "devops" in selected_stacks:
-        _delete_rendered_configmaps(kubectl_ctx)
+        _delete_rendered_configmaps(kubectl_ctx, failures)
 
     # 3. Uninstall Helm releases in reverse order
-    for release in all_uninstalls:
-        print_info(f"[bold]Uninstalling {release['name']}...[/bold]", prefix=False)
-        runtime._run_cmd(
-            ["helm", "uninstall", release["name"], "--namespace", release["namespace"]] + helm_ctx,
-            check=False,
-        )
+    _uninstall_releases(all_uninstalls, helm_ctx, failures)
 
     # 4. Clean up namespaces
-    _teardown_namespaces(stack, env.root, kubectl_ctx)
+    _teardown_namespaces(stack, env.root, kubectl_ctx, failures)
+    failures.exit_if_failed()
 
     print_success(f"Kubernetes stack ({stack}) torn down.")

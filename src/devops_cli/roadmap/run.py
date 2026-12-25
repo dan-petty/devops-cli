@@ -118,6 +118,7 @@ from devops_cli.core.paths import (
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import (
     DevOpsCLIError,
+    GitNetworkError,
     GitOperationError,
     RoadmapRunError,
     SecurityError,
@@ -125,7 +126,7 @@ from devops_cli.exceptions import (
     ended_by_stop,
 )
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
-from devops_cli.git.network import run_git_network
+from devops_cli.git.network import is_network_failure, run_git_network
 from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import MESSAGES
@@ -510,8 +511,8 @@ def ensure_checkout(
       account, `<id>+<login>@users.noreply.github.com`, written at clone time and on the first sync
       of each clone in a process.
     - A git command that exits non-zero raises `GitOperationError` naming the command and git's
-      reason, credentials masked. A timeout or a missing `git` binary propagates as
-      `run_subprocess` raises it.
+      reason, credentials masked, and `GitNetworkError` when the reason is the network (#11368). A
+      timeout or a missing `git` binary propagates as `run_subprocess` raises it.
     """
     clone_dir = repo_clone_path(data_dir, repo, dirname)
     clone_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -538,7 +539,8 @@ def ensure_checkout(
             _CONFIGURED_CLONES.add(resolved_clone)
     except subprocess.CalledProcessError as exc:
         reason = str(exc.stderr or exc.stdout or "").strip()
-        raise GitOperationError(
+        error = GitNetworkError if is_network_failure(reason) else GitOperationError
+        raise error(
             mask_secrets(f"{shlex.join(exc.cmd)} failed: {reason}"),
             operation=_git_subcommand_name(exc.cmd),
         ) from exc
@@ -864,16 +866,14 @@ def _run_task_adapter(
     jobs: ClusterJobs | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Submit one `roadmap-task` Workflow for the due `type/task` item, and none when the mode of
+    """Submit one `roadmap-task` Workflow for a due `type/task` item, and none when the mode of
     the row `task` is `off` (#10748). The Service makes no model call and writes nothing here."""
     if load_settings().roadmap.task.mode == "off":
         return JobOutcome()
-    from devops_cli.roadmap.task_due import task_candidate
+    from devops_cli.roadmap.task_due import runnable_tasks
     from devops_cli.roadmap.task_submit import submit_task
 
-    picked = task_candidate(store.open_items())
-    if picked is not None:
-        submit_task(repo, picked.number, jobs=jobs)
+    submit_task(repo, runnable_tasks(store), jobs=jobs)
     return JobOutcome()
 
 
@@ -1094,6 +1094,12 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
     JobRow(
+        name="task",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
+        runner=_run_task_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
         name="metrics",
         cadence=attrgetter("metrics"),
         runner=_run_metrics_adapter,
@@ -1191,8 +1197,8 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows that call no model: the one that refreshes the metrics, the one that submits the
-implement Job, which only talks to the Kubernetes API and GitHub, the one that checks plan drift,
+"""The rows that call no model: the one that submits the Workflow of the task job (#10748), the one
+that refreshes the metrics, the one that submits the implement Job, which only talks to the Kubernetes API and GitHub, the one that checks plan drift,
 the one that watches open roadmap pull requests with single-query GraphQL batching and routes
 lifecycle steps, which reads the clone to judge the authors of a head branch (#5024, #11293),
 the one that submits the stage Jobs, which talks to the Kubernetes API and GitHub and reads the clone (#4559),
@@ -1203,6 +1209,8 @@ the one that evaluates the required-check, revert-commit and SLO-budget triggers
 reads no Alertmanager state (#9192, #9469),
 and the two that read the GitHub and the Cloudflare status page, one row each, so a failed read fails its own row (#4052).
 The model runs in the Job, so a slow model row never delays these rows (#2757, #2865).
+`task` follows `recover`: it reads only the open items and submits, so it runs before the rows that
+can use up the deadline or the request window of a sweep (#11368).
 `watch` follows `implement`, `stage` follows `watch`, `cleanup` follows `stage`, and `open` follows `cleanup`. `release_comments` and the two status reads come last."""
 
 INTAKE_ROWS: tuple[JobRow, ...] = (
@@ -1234,14 +1242,8 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         needs_clone=True,
         first_run_due=True,
     ),
-    JobRow(
-        name="task",
-        interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
-        runner=_run_task_adapter,
-        first_run_due=True,
-    ),
 )
-"""The rows in `MODEL_ROWS`: refine, alternatives and task (#10748) (#2652; alternatives submits per-item
+"""The rows in `MODEL_ROWS`: refine and alternatives (#2652; alternatives submits per-item
 Workflows since #4573). A stage Job plans in a pod of its own, so stage holds no place in
 `MODEL_ROWS` (#4559). The split row runs only as CronWorkflow `roadmap-split`, which starts in
 `plan` mode, so it holds no place either (#8884)."""

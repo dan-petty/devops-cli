@@ -128,6 +128,8 @@ def test_scan_json_stdout_is_valid_json(
 ) -> None:
     """stdout of --json and --format json is valid JSON for each scan command (#2216)."""
     process_fake.answer("zizmor", ProcessAnswer(stdout="[]", returncode=0))
+    if sub in {"complexity", "injection"}:
+        (tmp_path / "sample.py").write_text("def ok() -> None:\n    pass\n", encoding="utf-8")
     res = runner.invoke(scan_app, [sub, str(tmp_path), *flags])
     assert res.exit_code == 0, res.output
     json.loads(res.stdout)

@@ -214,6 +214,43 @@ def test_a_run_with_its_cache_file_reads_no_store_state(
     assert (second, reads) == (_unchanged_run(skipped=1), [])
 
 
+def _functions_on_one_line() -> str:
+    return "".join(f"function f{i}(){{return {i}}}" for i in range(100)) + "\n"
+
+
+def _functions_that_meet_on_one_long_line() -> str:
+    terms = "".join(f" + {i}" for i in range(8000))
+    return f"function a(){{\nreturn 1{terms}}}function b(){{return 2{terms}\n}}\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("many.js", _functions_on_one_line()),
+        ("meet.js", _functions_that_meet_on_one_long_line()),
+    ],
+)
+def test_a_second_run_embeds_no_chunk_of_a_file_whose_functions_share_a_line(
+    tmp_path: Path, qdrant: Any, embedder: Any, name: str, content: str
+) -> None:
+    repo = _repo(tmp_path, {name: content})
+    indexer = _indexer(tmp_path / "pod-1", qdrant, embedder)
+    indexer.index_workspace(repo, project=_PROJECT, visibility="public")
+
+    chunks = _chunks(indexer, repo, name)
+    stored = _stored_ids(qdrant, name)
+    assert len(stored) == len(chunks)
+    assert stored == {chunk.id for chunk in chunks}
+    embedded, requests = len(embedder.calls), len(qdrant.calls)
+
+    second = _indexer(tmp_path / "pod-2", qdrant, embedder).index_workspace(
+        repo, project=_PROJECT, visibility="public"
+    )
+
+    assert second == _unchanged_run(skipped=1)
+    assert (_embedded_since(embedder, embedded), _upserts_since(qdrant, requests)) == ([], [])
+
+
 def test_the_stored_state_is_read_in_pages_of_10000_points_with_three_payload_keys(
     tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:

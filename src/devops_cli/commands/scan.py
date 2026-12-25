@@ -29,6 +29,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.dry_run.state import is_dry_run
+from devops_cli.exceptions.security import ScanReadNoFilesError
 from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
@@ -54,6 +55,7 @@ from devops_cli.security.pipeline import (
     gate_report,
     report_from_findings,
 )
+from devops_cli.security.prompt_injection import scan_injection_target
 from devops_cli.security.registry import global_scanner_registry
 from devops_cli.security.sarif import SarifError, read_sarif, write_sarif
 from devops_cli.security.sbom import run_trivy_sbom
@@ -472,20 +474,35 @@ def scan_complexity(
     if resolved == CONST_OUTPUT_FORMAT_TABLE:
         print_muted(f"Analyzing code complexity in {target_abs}...")
 
-    findings = run_complexity_scan(target_path=target_abs, max_complexity=max_complexity)
+    result = run_complexity_scan(target_path=target_abs, max_complexity=max_complexity)
+
+    if resolved == CONST_OUTPUT_FORMAT_TABLE:
+        print_muted(MESSAGES.scan.files_read.format(count=result.files_read))
+        for path in result.unparseable:
+            print_warning(MESSAGES.scan.complexity_unparseable.format(path=path), safe=True)
+    else:
+        print_muted(MESSAGES.scan.files_read.format(count=result.files_read), to_stderr=True)
+        for path in result.unparseable:
+            print_warning(
+                MESSAGES.scan.complexity_unparseable.format(path=path),
+                to_stderr=True,
+                safe=True,
+            )
+
+    _require_files_read(result.files_read, target_abs)
 
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        data = [f.model_dump() for f in findings]
+        data = [f.model_dump() for f in result.findings]
         emit_serialized(data, resolved)
         return
 
-    if not findings:
+    if not result.findings:
         print_success("Code complexity within standard limits.")
         return
 
     _render_scan_results_table(
         title=f"Code Complexity Analysis: {target_abs.name or target_abs}",
-        findings=findings,
+        findings=result.findings,
     )
     return
 
@@ -673,13 +690,10 @@ def _enforce_gate(
         raise typer.Exit(1)
 
 
-def _collect_injection_findings(target_abs: Path) -> list[Finding]:
-    """Scan target path or file for injection findings."""
-    from devops_cli.security.prompt_injection import scan_injection_file, scan_injection_paths
-
-    if target_abs.is_file():
-        return scan_injection_file(target_abs)
-    return scan_injection_paths([target_abs])
+def _require_files_read(files_read: int, target: Path) -> None:
+    """Raise a domain error when a scan read no file under its target."""
+    if files_read == 0:
+        raise ScanReadNoFilesError(target)
 
 
 def _render_injection_report(
@@ -744,9 +758,15 @@ def scan_injection(
     if resolved == CONST_OUTPUT_FORMAT_TABLE:
         print_muted(MESSAGES.scan.injection_executing.format(target=target_abs))
 
-    raw_findings = _collect_injection_findings(target_abs)
+    result = scan_injection_target(target_abs)
+    if resolved == CONST_OUTPUT_FORMAT_TABLE:
+        print_muted(MESSAGES.scan.files_read.format(count=result.files_read))
+    else:
+        print_muted(MESSAGES.scan.files_read.format(count=result.files_read), to_stderr=True)
+    _require_files_read(result.files_read, target_abs)
+
     report = build_report(
-        {"injection": raw_findings},
+        {"injection": result.findings},
         target_abs,
         min_severity=min_severity,
     )

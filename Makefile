@@ -5,7 +5,7 @@
 # calls an open tool through its own command line, so a person and a CI job run the same command.
 
 # `install` sets up the checkout: the Python environment of uv.lock, the Node tools that
-# package-lock.json pins (OpenSpec and Style Dictionary, #6409) and the git hooks of
+# package-lock.json pins (OpenSpec and the packages of the UI bundle, #6409) and the git hooks of
 # `.pre-commit-config.yaml`.
 .PHONY: install
 install:
@@ -69,8 +69,8 @@ mutate:
 build:
 	uv build --quiet
 
-# Style Dictionary on PATH (the devtools image installs it in /usr/local/bin, and the devcontainer
-# puts node_modules/.bin first on PATH, #8137). docs/DESIGN.md gives the steps.
+# Style Dictionary on PATH: the devtools image installs it in /usr/local/bin (#8137).
+# docs/DESIGN.md gives the steps.
 STYLE_DICTIONARY ?= style-dictionary
 
 # The token build: design/tokens/*.tokens.json to docs/assets/css/tokens-*.css,

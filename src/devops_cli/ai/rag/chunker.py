@@ -12,6 +12,7 @@ from pathlib import Path
 
 from devops_cli.ai.analyze.scanner import detect_language
 from devops_cli.ai.ast.engine import TreeSitterEngine
+from devops_cli.ai.ast.models import PolyglotSymbol
 from devops_cli.ai.context_budget import get_tiktoken_encoding
 from devops_cli.ai.rag.metadata import extract_code_metadata, extract_doc_metadata
 from devops_cli.ai.rag.models import CodeChunk
@@ -191,6 +192,43 @@ def _extract_yaml_symbols(doc: object) -> list[str]:
     if name_val:
         symbols.append(name_val)
     return symbols
+
+
+def _symbol_ranges(symbols: list[PolyglotSymbol], line_count: int) -> list[tuple[int, int, int]]:
+    """Return each symbol's line range with its parser index, skipping invalid spans."""
+    ranges: list[tuple[int, int, int]] = []
+    for order, sym in enumerate(symbols):
+        start_line = sym.span.line_start
+        end_line = min(line_count, sym.span.line_end)
+        if start_line > line_count or end_line < start_line:
+            continue
+        ranges.append((start_line, end_line, order))
+    return ranges
+
+
+def _join_symbol_ranges(
+    ranges: list[tuple[int, int, int]],
+) -> list[tuple[int, int, list[int]]]:
+    """Join symbol line ranges that share a line, keeping each range's parser indices."""
+    joined: list[tuple[int, int, list[int]]] = []
+    for start, end, order in sorted(ranges, key=lambda item: (item[0], item[1], item[2])):
+        if joined and start <= joined[-1][1]:
+            last_start, last_end, orders = joined[-1]
+            joined[-1] = (last_start, max(last_end, end), [*orders, order])
+        else:
+            joined.append((start, end, [order]))
+    return joined
+
+
+def _symbol_names(symbols: list[PolyglotSymbol], orders: list[int]) -> list[str]:
+    """Return the names of the symbols at `orders`, in the order of the parser."""
+    names: list[str] = []
+    for order in sorted(orders):
+        sym = symbols[order]
+        if sym.parent_scope:
+            names.append(f"{sym.parent_scope}.{sym.name}")
+        names.append(sym.name)
+    return names
 
 
 def _uncovered_line_spans(total_lines: int, covered_lines: set[int]) -> list[tuple[int, int]]:
@@ -486,19 +524,11 @@ class SemanticChunker:
         chunks: list[CodeChunk] = []
         covered_lines: set[int] = set()
 
-        for sym in file_map.symbols:
-            start_line = sym.span.line_start
-            end_line = min(len(lines), sym.span.line_end)
-            if start_line > len(lines) or end_line < start_line:
-                continue
-            chunk_lines = lines[start_line - 1 : end_line]
-            chunk_content = "\n".join(chunk_lines).strip()
+        ranges = _symbol_ranges(file_map.symbols, len(lines))
+        for start_line, end_line, orders in _join_symbol_ranges(ranges):
+            chunk_content = "\n".join(lines[start_line - 1 : end_line]).strip()
             if not chunk_content:
                 continue
-
-            symbols = [sym.name]
-            if sym.parent_scope:
-                symbols.insert(0, f"{sym.parent_scope}.{sym.name}")
 
             chunks.append(
                 self._make_code_chunk(
@@ -509,7 +539,7 @@ class SemanticChunker:
                     language=language,
                     category=category,
                     project_name=project_name,
-                    symbols=symbols,
+                    symbols=_symbol_names(file_map.symbols, orders),
                 )
             )
             covered_lines.update(range(start_line, end_line + 1))
@@ -696,23 +726,30 @@ class SemanticChunker:
         sub_windows = _split_window_by_token_limit(
             lines, chunk.start_line, self.max_tokens, model=self.embedding_model
         )
-        return [
-            CodeChunk(
-                id=self._generate_id(chunk.file_path, s, e, project_name=chunk.project_name),
-                file_path=chunk.file_path,
-                start_line=s,
-                end_line=e,
-                content=cnt,
-                language=chunk.language,
-                doc_type=chunk.doc_type,
-                category=chunk.category,
-                project_name=chunk.project_name,
-                symbol_names=chunk.symbol_names,
-                metadata=chunk.metadata,
-                content_hash=self._hash_content(cnt),
+        seen_ranges: dict[tuple[int, int], int] = {}
+        pieces: list[CodeChunk] = []
+        for s, e, cnt in sub_windows:
+            part = seen_ranges.get((s, e), 0)
+            seen_ranges[(s, e)] = part + 1
+            pieces.append(
+                CodeChunk(
+                    id=self._generate_id(
+                        chunk.file_path, s, e, project_name=chunk.project_name, part=part
+                    ),
+                    file_path=chunk.file_path,
+                    start_line=s,
+                    end_line=e,
+                    content=cnt,
+                    language=chunk.language,
+                    doc_type=chunk.doc_type,
+                    category=chunk.category,
+                    project_name=chunk.project_name,
+                    symbol_names=chunk.symbol_names,
+                    metadata=chunk.metadata,
+                    content_hash=self._hash_content(cnt),
+                )
             )
-            for s, e, cnt in sub_windows
-        ]
+        return pieces
 
     def _emit_window_slice(
         self,

@@ -31,9 +31,10 @@ CLAUDE.md linguist-generated=true
 GEMINI.md linguist-generated=true
 .github/copilot-instructions.md linguist-generated=true
 
-# Vendored files: the data of a third party, which nobody edits. GitHub leaves them out of the
-# language counts, and `devops ai rag index` leaves them out of the index. The tiktoken
-# vocabularies are the data of tiktoken.
+# Vendored files: the data of a third party or a built and minified bundle, which nobody edits.
+# GitHub leaves them out of the language counts, and `devops ai rag index` leaves them out of
+# the index. The tiktoken vocabularies are the data of tiktoken.
 tests/fixtures/tiktoken/*.tiktoken linguist-vendored
 src/devops_cli/roadmap/project_review/assets/vendor/*.js linguist-vendored
+src/devops_cli/roadmap/project_review/assets/ui/*.js linguist-vendored
 src/devops_cli/roadmap/project_review/assets/ui/* linguist-generated=true

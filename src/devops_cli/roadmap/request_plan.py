@@ -198,9 +198,13 @@ class StoreRequests:
     def backlog(self) -> Requests:
         return self._issues("milestone=none&state=open")
 
+    def open_issues(self) -> Requests:
+        """The listing of the open issues, which `open_issues` reads."""
+        return self._issues("state=open")
+
     def open_items(self) -> Requests:
         """The listing of the open issues, which `open_items` reads (#2915)."""
-        return self._issues("state=open")
+        return self.open_issues()
 
     def open_pulls(self) -> Requests:
         """The listing of the open pull requests (#2915)."""

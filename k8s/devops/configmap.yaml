@@ -344,6 +344,14 @@ data:
       # Scheduled stalled-item splitter (#8629, #4574): CronWorkflow roadmap-split is its one runner.
       split:
         mode: "on"
+      # The task row works one `type/task` item at a time (docs/roadmap/task.md). `off` makes no
+      # Workflow, `plan` makes no model call, and `on` runs the read-only agent and writes its
+      # reply. It is `on` since #11368, by the owner goal of 2026-12-24 that this job works its items.
+      # To stop the row, set `off`. To hold one item, give it the label `owner/human`. The time limit
+      # leaves room under the 3600 s deadline of the Workflow for the last model request and the writes.
+      task:
+        mode: "on"
+        time_limit_minutes: 30
       # Docs-audit turned on: each family with 5 or more findings reached 90% precision (#5161).
       docs_audit:
         mode: "on"

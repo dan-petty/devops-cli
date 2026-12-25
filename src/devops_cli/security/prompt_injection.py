@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 import secrets
 import unicodedata
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from devops_cli.ai.review_schema import Finding
+from devops_cli.exceptions.security import ScanTargetMissingError
 
 DEFAULT_CANARY_PREFIX: Final[str] = "canary_devops"
 
@@ -258,47 +260,56 @@ def scan_injection_text(
     return findings
 
 
-def scan_injection_file(
-    file_path: Path,
-    canaries: Sequence[str] = (),
-) -> list[Finding]:
-    """Read and scan single file for prompt injection vectors."""
+@dataclass(frozen=True)
+class InjectionScanResult:
+    """Findings of an injection scan and the number of files whose text it read."""
+
+    findings: list[Finding]
+    files_read: int
+
+
+def _read_text(path: Path) -> str | None:
+    """Return the text of a file, or None when the read raises OSError."""
     try:
-        content = file_path.read_text(encoding="utf-8", errors="replace")
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return []
-    return scan_injection_text(content, location=str(file_path), canaries=canaries)
+        return None
 
 
-def _is_unpruned_file(path: Path) -> bool:
-    """Check whether file is not hidden and not under pruned directories."""
+def _is_unpruned_file(path: Path, base: Path) -> bool:
+    """Check whether the path below the scan target is neither hidden nor pruned."""
     if not path.is_file():
         return False
-    parts = set(path.parts)
+    parts = set(path.relative_to(base).parts)
     if parts & PRUNED_DIR_NAMES:
         return False
-    return not any(part.startswith(".") for part in path.parts)
+    return not any(part.startswith(".") for part in parts)
 
 
 def _collect_target_files(path: Path) -> Iterator[Path]:
-    """Yield unpruned target files under directory path."""
+    """Yield the target files below a scan target, without a rule on a named file."""
     if path.is_file():
-        if _is_unpruned_file(path):
-            yield path
+        yield path
         return
     if path.is_dir():
         for child in path.rglob("*"):
-            if _is_unpruned_file(child):
+            if _is_unpruned_file(child, path):
                 yield child
 
 
-def scan_injection_paths(
-    paths: Iterable[Path],
+def scan_injection_target(
+    target: Path,
     canaries: Sequence[str] = (),
-) -> list[Finding]:
-    """Resolve and scan target files across specified paths."""
+) -> InjectionScanResult:
+    """Scan the files below a target and count the files whose text the scan read."""
+    if not target.exists():
+        raise ScanTargetMissingError(target)
     findings: list[Finding] = []
-    for path in paths:
-        for file_path in _collect_target_files(path):
-            findings.extend(scan_injection_file(file_path, canaries=canaries))
-    return findings
+    files_read = 0
+    for file_path in _collect_target_files(target):
+        content = _read_text(file_path)
+        if content is None:
+            continue
+        files_read += 1
+        findings.extend(scan_injection_text(content, location=str(file_path), canaries=canaries))
+    return InjectionScanResult(findings=findings, files_read=files_read)

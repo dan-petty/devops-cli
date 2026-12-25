@@ -274,9 +274,11 @@ def claim_request_lines(repo: str, number: int) -> list[str]:
 
 
 def _item_or_candidate(store: RoadmapStore, number: int) -> Item:
+    # Fresh read: must see an item that another lane claimed.
     found = store.item(number, fresh=True)
     if found is not None:
         return found
+    # Fresh read: must see an unplaced issue that another lane filed.
     issue = store.issue(number, fresh=True)
     if issue is not None:
         return roadmap_store.item_of(issue)

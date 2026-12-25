@@ -18,6 +18,7 @@ class InboxKind(StrEnum):
     REFINE = "refine"
     SPLIT = "split"
     ALTERNATIVES = "alternatives"
+    TASK = "task"
     FAILED = "failed"
     STAGE_RETRY = "stage_retry"
     DUPLICATE_FLAG = "duplicate_flag"

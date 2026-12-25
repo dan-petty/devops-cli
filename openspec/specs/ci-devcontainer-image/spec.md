@@ -9,7 +9,8 @@ The DevContainer Image check proves that the devcontainer image builds and start
 The workflow `.github/workflows/devcontainer-image.yml` SHALL hold the `workflow_dispatch` trigger only. It SHALL hold
 no `pull_request` trigger and no `schedule` trigger, so it starts no job for a pull request and no job for a schedule. A
 pull request that changes an input of the devcontainer image SHALL start no job of it, and the published devcontainer
-image SHALL keep its scan on a pull request through `.github/workflows/image-scan-pr.yml`.
+image SHALL keep its scan on a pull request through the job `devcontainer-image-scan` of
+`.github/workflows/image.yml`.
 
 #### Scenario: A pull request changes only src
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/commits/<head sha>/check-runs?per_page=100' --jq '.check_runs[].name'` for a pull request that changes only files under `src/`
@@ -89,7 +90,7 @@ The action SHALL pass `cache-from` to both builds and `cache-to` to the Feature 
 - **THEN** the Feature build reports a cache hit for the Feature layers and the job completes in under 5 minutes plus 1 minute
 
 ### Requirement: A pull request scans the published DevContainer image
-The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request to `main` that changes one of the paths of `on.pull_request.paths` of `image.yml`, and on a manual dispatch. Its job `devcontainer-image-scan` SHALL scan `ghcr.io/<repository>/devcontainer:latest` with `.github/actions/image-scan` under the category `trivy-image-devcontainer`, the exit code `0` and a `timeout-minutes` above 3 on that step.
+The job `devcontainer-image-scan` of `.github/workflows/image.yml` SHALL start together with the image jobs of that workflow: on a pull request to `main` that changes one of its `on.pull_request.paths`, and on a manual dispatch. It SHALL scan `ghcr.io/<repository>/devcontainer:latest` with `.github/actions/image-scan` under the category `trivy-image-devcontainer`, the exit code `0` and a `timeout-minutes` above 3 on that step.
 
 #### Scenario: A pull request that changes only src uploads one analysis
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/merge&tool_name=Trivy&per_page=100' --jq '[.[] | select(.category=="trivy-image-devcontainer" and .commit_sha=="<head sha>")] | length'` for a pull request that changes only files under `src/`
@@ -104,7 +105,7 @@ The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request t
 - **THEN** the list holds no `DevContainer Image Scan` check run and no `Trivy` check run, so no `Trivy` check ends `neutral` with `configurations not found`
 
 #### Scenario: The manual run on main uploads the category
-- **WHEN** a person runs `uv run devops gh api --method POST 'repos/dan-petty/devops-cli/actions/workflows/image-scan-pr.yml/dispatches' -f ref=main` after the workflow file is on `main`, and reads the analyses of `refs/heads/main` for the tool `Trivy`
+- **WHEN** a person runs `uv run devops gh api --method POST 'repos/dan-petty/devops-cli/actions/workflows/image.yml/dispatches' -f ref=main`, and reads the analyses of `refs/heads/main` for the tool `Trivy`
 - **THEN** the newest analysis of the category `trivy-image-devcontainer` has a `created_at` after the dispatch
 
 #### Scenario: A pull request with no image input uploads nothing
@@ -112,23 +113,12 @@ The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request t
 - **THEN** the list holds no `DevContainer Image Scan` check run
 
 #### Scenario: The run stays under the limit of AGENTS.md rule 5
-- **WHEN** a person reads the run of `Image Scan (Pull Request)` of a pull request that changes an image input
-- **THEN** the run ends in less than 5 minutes plus 1 minute, and its log shows the step `Scan the DevContainer Image`
+- **WHEN** a person reads the run of `Image` of a pull request that changes an image input
+- **THEN** the job `DevContainer Image Scan` ends in less than 5 minutes plus 1 minute, and its log shows the step `Scan the DevContainer Image`
 
-### Requirement: The pull request scan takes the permissions it uses
-The job `devcontainer-image-scan` SHALL hold `contents: read`, `packages: read` and `security-events: write` and no other permission, and SHALL run no step for a branch of this repository whose name starts with `release-please--`. The job skips with a job `if`, so GitHub can still list a run of the workflow for that branch, with the job skipped.
-
-#### Scenario: The release pull request runs no step
-- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/actions/workflows/image-scan-pr.yml/runs?per_page=100' --jq '[.workflow_runs[] | select((.head_branch | startswith("release-please--")) and .conclusion != "skipped")] | length'`
-- **THEN** the command prints `0`
-
-#### Scenario: The workflow paths match the image inputs of image.yml
-- **WHEN** a person runs `uv run pre-commit run image-scan-paths --hook-stage manual --all-files`
-- **THEN** the hook exits 0, and it exits 1 and prints the path when `on.pull_request.paths` of `.github/workflows/image-scan-pr.yml` and `on.pull_request.paths` of `.github/workflows/image.yml` name different paths
-
-#### Scenario: The workflow passes its checks
-- **WHEN** a person runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
-- **THEN** both rows pass for `.github/workflows/image-scan-pr.yml`
+#### Scenario: The scan starts together with the image jobs
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/commits/<head sha>/check-runs?per_page=100' --jq '.check_runs[].name'` for the head of a pull request that changes only files under `src/`
+- **THEN** the list holds `Service Image / Image`, `Runner Image / Image` and `DevContainer Image Scan`
 
 ### Requirement: The Dev Containers CLI build keeps its own registry cache
 The action SHALL give the `cache-from-cli` input to the `docker buildx build` of the `devcontainers-cli` stage and the
@@ -166,3 +156,14 @@ The action SHALL take the input `attest` with the default `true`. The step
 - **THEN** the log of the step `Build the project layer and push the final image by digest` shows `--sbom=true` and
   `--provenance=mode=max`, and `uv run devops gh api repos/:owner/:repo/attestations/<digest>` names
   `.github/workflows/publish.yml@refs/heads/main`
+
+### Requirement: The pull request scan holds three permissions and skips a release pull request
+The job `devcontainer-image-scan` SHALL hold `contents: read`, `packages: read` and `security-events: write` and no other permission, and SHALL run no step for a branch of this repository whose name starts with `release-please--`. The job skips with a job `if`, so GitHub can still list a run of the workflow for that branch, with the job skipped.
+
+#### Scenario: The release pull request runs no step
+- **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/actions/workflows/image.yml/runs?per_page=100' --jq '[.workflow_runs[] | select((.head_branch | startswith("release-please--")) and .conclusion != "skipped")] | length'`
+- **THEN** the command prints `0`
+
+#### Scenario: The workflow passes its checks
+- **WHEN** a person runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
+- **THEN** both rows pass for `.github/workflows/image.yml`
