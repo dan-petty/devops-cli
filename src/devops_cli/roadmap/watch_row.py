@@ -1045,6 +1045,7 @@ def _ready_plan(
             readiness.reason,
         )
         return False
+    # Fresh read: see whether another lane created a Job before this ready write.
     held = ctx.store.item(item.number, fresh=True)
     if held is None or _has_live_unit(held):
         # A row of another lane created a Job for the item after this row read it (#8001).

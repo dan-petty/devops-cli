@@ -321,6 +321,7 @@ def _run_action(
         return posted.posted
     if action.kind is ActionKind.FILE_ISSUE:
         return _file_issue(store, number, index, action, run)
+    # Fresh read: rewrite the body of the target issue as it is now.
     target = store.issue(action.number, fresh=True)
     if target is None or target.pull_request:
         logger.warning("The task action %s names #%s, which is no issue.", index, action.number)

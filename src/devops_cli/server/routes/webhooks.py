@@ -50,7 +50,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import load_settings
 from devops_cli.github.repo_ref import RepoRef, metric_repo_value
 from devops_cli.lang import MESSAGES
-from devops_cli.models.webhooks import GitHubWebhookPayload, WebhookComment, issue_left
+from devops_cli.models.webhooks import GitHubWebhookPayload, WebhookComment
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.repo_context import repo_scope
@@ -280,23 +280,13 @@ def _handle_and_filter_infra(
     return False
 
 
-def _remember_delivery_issue(repo: str, payload: GitHubWebhookPayload | None) -> None:
-    """Remember the delivery issue if present. The shared tier holds the issues of a public
-    repository only (#7292), and the route sends no GitHub read: the visibility is the one that
-    the signed delivery carries (`repository.private`), else the answer of the visibility check
-    that the process holds. With neither, the cache writes nothing."""
-    if payload is not None and payload.issue and payload.issue.number is not None:
-        from devops_cli.roadmap.stores.brain_issues import issue_from_event, remember_issue
-
-        private = payload.repository.private if payload.repository is not None else None
-        remember_issue(repo, issue_from_event(repo, payload.issue), private=private)
-
-
-def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
-    """Remove the entry of the issue of a delivery that says that the issue left the repository
-    (`issue_left`, #7337). The payload still holds the issue, and no entry is written from it. The
-    removal takes the visibility as `_remember_delivery_issue` does, and sends no GitHub read."""
-    if payload.issue is not None and payload.issue.number is not None:
+def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload | None) -> None:
+    """Remove the cached issue entry of the issue of a delivery (#11307). The payload holds 8
+    fields of the issue only, and cannot give the other fields of the record, so the route writes
+    no entry from it and the next read of the issue is a miss that reads GitHub. The removal takes
+    the visibility from `repository.private`, else from the answer that the process holds, and
+    sends no GitHub read."""
+    if payload is not None and payload.issue is not None and payload.issue.number is not None:
         from devops_cli.roadmap.stores.brain_issues import forget_issue
 
         private = payload.repository.private if payload.repository is not None else None
@@ -305,7 +295,7 @@ def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
 
 def _remember_delivery_pull_request(repo: str, payload: GitHubWebhookPayload | None) -> None:
     """Remember the delivery pull request when its `updated_at` is strictly newer than any stored
-    entry (#6630). Uses the same visibility rule as `_remember_delivery_issue` so private and
+    entry (#6630). Uses the same visibility rule as `_forget_delivery_issue` so private and
     unknown repositories write no entry."""
     if payload is None or payload.pull_request is None or payload.pull_request.number is None:
         return
@@ -330,65 +320,42 @@ def _remember_delivery_pull_request(repo: str, payload: GitHubWebhookPayload | N
 def _keep_delivery_issue(
     repo: str, event: str, action: str, payload: GitHubWebhookPayload | None
 ) -> None:
-    """Bring the brain entry and Valkey read model of the issue or pull request of a delivery up
-    to date before the consumer creates a Workflow: remove an issue that left the repository, else
-    write it."""
+    """Bring the Valkey read model of the issue or pull request of a delivery up to date before
+    the consumer creates a Workflow: unlink the item hash of an issue delivery, remove the brain
+    entry of the issue of the delivery, and write the pull request of the delivery."""
     from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
 
     update_item_from_webhook(repo, event, action, payload)
-    if payload is not None and issue_left(event, action):
-        _forget_delivery_issue(repo, payload)
-    else:
-        _remember_delivery_issue(repo, payload)
+    _forget_delivery_issue(repo, payload)
     _remember_delivery_pull_request(repo, payload)
 
 
-def _remember_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
-    """Refresh the cached issue from an App bot `issues` webhook only when its `updated_at` time
-    is strictly newer than the stored entry, so stale or same-second hooks cannot replace newer
-    writes (#7063). The read and the write take the visibility as `_remember_delivery_issue`
-    does, so the issue of a private repository stays out of the shared tier (#7292). A payload
-    that says that the issue left the repository writes no entry: the route removes the entry of
-    the number (#7337)."""
+def _forget_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
+    """Remove the cached issue entry of an App-bot delivery (#11307). The payload holds 8 fields
+    of the issue only, so the route writes no entry from it, also when its `updated_at` is newer
+    than the stored one. A comment delivery carries the issue object and moves `updated_at` and
+    the comment count, so its entry goes too. A payload that carries no comment also unlinks the
+    item hash through `update_item_from_webhook`. The removal takes the visibility from
+    `repository.private`, else from the answer that the process holds, and sends no GitHub
+    read."""
     issue = payload.issue
-    if (
-        payload.comment is not None
-        or issue is None
-        or issue.number is None
-        or issue.pull_request is not None
-    ):
+    if issue is None or issue.number is None:
         return
-    if payload.says_issue_left:
+    if payload.comment is None:
         from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
 
         update_item_from_webhook(repo, "issues", payload.action, payload)
-        _forget_delivery_issue(repo, payload)
-        return
-    from devops_cli.roadmap.stores.brain_issues import (
-        cached_issue,
-        issue_from_event,
-        remember_issue,
-    )
-    from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
-
-    update_item_from_webhook(repo, "issues", payload.action, payload)
-
-    private = payload.repository.private if payload.repository is not None else None
-    existing = cached_issue(repo, issue.number, private=private)
-    if existing is not None and existing.record.updated_at is not None:
-        if issue.updated_at is None or issue.updated_at <= existing.record.updated_at:
-            return
-    remember_issue(repo, issue_from_event(repo, issue), private=private)
+    _forget_delivery_issue(repo, payload)
 
 
 def _own_write_refusal(bot: str | None, payload: GitHubWebhookPayload) -> str | None:
-    """Refuse webhooks authored by the Service bot after refreshing newer `issues` and
-    `pull_request` payloads."""
+    """Refuse webhooks authored by the Service bot after removing the cached issue entry of an
+    `issues` or `issue_comment` payload and refreshing its `pull_request` payload."""
     sender = payload.sender
     if not (bot and sender and sender.login.lower() == bot.lower()):
         return None
     if payload.repository is not None:
-        _remember_own_delivery_issue(payload.repository.full_name, payload)
+        _forget_own_delivery_issue(payload.repository.full_name, payload)
         _remember_delivery_pull_request(payload.repository.full_name, payload)
     return CONST_SERVICE_STATUS_OWN_WRITE
 
@@ -427,8 +394,8 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
     The writes of the GitHub App's own bot are refused. A comment delivery is taken only when a
     person with write access created it on an issue (#4415): a retry command makes the `implement`
     row due, and another comment makes the `refine` row due. A release delivery is taken only when
-    it is a published release that carries its publication time (#4416). An `issues` delivery with
-    the action `transferred` or `deleted` removes the brain entry of its issue (#7337)."""
+    it is a published release that carries its publication time (#4416). A delivery whose payload
+    carries an issue removes the cached issue entry of that issue (#11307)."""
 
     def deliver(
         repo: str,
