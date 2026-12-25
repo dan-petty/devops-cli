@@ -6,6 +6,7 @@ Ruff's PLR1702 caps nesting in `ruff check` (#1876), so the scanner reports no n
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from devops_cli.config.constants import CONST_COMPLEXITY_SOURCE
 from devops_cli.config.defaults import DEFAULT_MAX_COMPLEXITY
 from devops_cli.core.code_metrics import FunctionComplexity, measure_tree
 from devops_cli.core.repo import find_worktree_root, list_repo_files
+from devops_cli.exceptions.security import ScanTargetMissingError
 
 
 def _evaluate_function_findings(
@@ -42,42 +44,78 @@ def _evaluate_function_findings(
     return findings
 
 
+@dataclass(frozen=True)
+class ComplexityScanResult:
+    """Findings of a complexity scan, files it read, and files it could not parse."""
+
+    findings: list[Finding]
+    files_read: int
+    unparseable: tuple[str, ...]
+
+
+def _python_files(target: Path) -> list[Path]:
+    """Return the Python files of a file or directory target, with no symlink."""
+    if target.is_file() and target.suffix == ".py":
+        return [target]
+    if target.is_dir():
+        return [p for p in list_repo_files(target) if p.suffix == ".py" and not p.is_symlink()]
+    return []
+
+
+def _read_and_parse(py_file: Path) -> tuple[ast.Module | None, bool]:
+    """Return the syntax tree and whether the scan read the text of the file."""
+    try:
+        text = py_file.read_text(encoding="utf-8")
+    except OSError, ValueError:
+        return None, False
+    try:
+        return ast.parse(text, filename=str(py_file)), True
+    except SyntaxError, ValueError, RecursionError, MemoryError:
+        # ValueError covers a file that is not UTF-8; the scan still read the text.
+        return None, True
+
+
+def _display_path(py_file: Path, root: Path) -> str:
+    """Return the path of a file relative to the worktree root, or its name."""
+    try:
+        return str(py_file.resolve().relative_to(root))
+    except ValueError:
+        return py_file.name
+
+
 def run_complexity_scan(
     target_path: Path,
     *,
     max_complexity: int = DEFAULT_MAX_COMPLEXITY,
-) -> list[Finding]:
+) -> ComplexityScanResult:
     """Scan a target path (file or directory) for complexity violations."""
-    findings: list[Finding] = []
+    if not target_path.exists():
+        raise ScanTargetMissingError(target_path)
+
     target = target_path.resolve()
-
     if target_path.is_symlink():
-        return findings
+        return ComplexityScanResult(findings=[], files_read=0, unparseable=())
 
-    if target.is_file() and target.suffix == ".py":
-        files = [target]
-        root = find_worktree_root(target)
-    elif target.is_dir():
-        root = find_worktree_root(target)
-        files = [p for p in list_repo_files(target) if p.suffix == ".py" and not p.is_symlink()]
-    else:
-        return findings
+    files = _python_files(target)
+    root = find_worktree_root(target)
+    findings: list[Finding] = []
+    files_read = 0
+    unparseable: list[str] = []
     for py_file in files:
-        try:
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-        except OSError, SyntaxError, ValueError, RecursionError, MemoryError:
-            # An unreadable or unparseable file has no functions to measure; the scan reports
-            # the rest. ValueError covers a file that is not UTF-8.
+        tree, read = _read_and_parse(py_file)
+        files_read += int(read)
+        if tree is None:
+            unparseable.append(_display_path(py_file, root))
             continue
-        try:
-            rel_path = str(py_file.resolve().relative_to(root))
-        except ValueError:
-            rel_path = py_file.name
-
+        rel_path = _display_path(py_file, root)
         for fn in measure_tree(tree):
             findings.extend(_evaluate_function_findings(fn, rel_path, max_complexity))
 
-    return findings
+    return ComplexityScanResult(
+        findings=findings,
+        files_read=files_read,
+        unparseable=tuple(unparseable),
+    )
 
 
 def measure_python_text_complexity(

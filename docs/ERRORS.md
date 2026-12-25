@@ -158,6 +158,8 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `SandboxPortAllocationError` | `SANDBOX_PORT_ALLOCATION_ERROR` | `1` | Sandbox | Raised when host port allocation encounters collisions or range exhaustion. |
 | `SandboxUnavailableError` | `SANDBOX_UNAVAILABLE_ERROR` | `1` | Sandbox | Raised when this host cannot start the sandbox of a review tool, so the tool does not run. |
 | `SandboxValidationError` | `SANDBOX_VALIDATION_ERROR` | `1` | Sandbox | Raised when sandbox configuration or directory mount paths violate security boundaries. |
+| `ScanReadNoFilesError` | `SCAN_READ_NO_FILES` | `1` | Security | Raised when a file scan reads no file under its target. |
+| `ScanTargetMissingError` | `SCAN_TARGET_MISSING` | `1` | Security | Raised when the target of a file scan does not exist. |
 | `SearchFailed` | `WEB_SEARCH_FAILED` | `1` | Ai | Raised when no provider of a web search answered: each one failed, was skipped, or the deadline ended the search. |
 | `SearchQueryRefused` | `WEB_SEARCH_QUERY_REFUSED` | `1` | Ai | Raised when the guard stops a web search query before any provider runs. The message names the rule and never holds the query. |
 | `SecurityError` | `SECURITY_ERROR` | `1` | Security | Base exception for all security, policy, and egress violations. |

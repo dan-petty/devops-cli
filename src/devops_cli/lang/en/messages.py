@@ -2341,6 +2341,8 @@ class ScanMessages:
     semgrep_file_not_scanned: str = "Semgrep did not list the file as scanned"
     injection_executing: str = "Scanning '{target}' for prompt-injection smuggling vectors..."
     injection_passed: str = "✓ No prompt-injection smuggling vectors detected."
+    files_read: str = "Files read: {count}."
+    complexity_unparseable: str = "Could not parse {path}."
 
 
 @dataclass(frozen=True)
