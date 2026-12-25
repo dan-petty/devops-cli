@@ -6,8 +6,9 @@
   tombstone line (never entry text).
 - `restore_entries`: validates `--from` is strictly loopback before any request, reads
   `brain-entries*` and `brain-deny*` hashes from the snapshot, preserves live `purged` denies,
-  deletes live entry fields absent from the snapshot or purged, writes restored entries through
-  `brain_store.write_entries`, bumps `brain-rev` once per scope, and touches no coordination key.
+  deletes live entry fields absent from the snapshot or purged, writes each entry of the snapshot as
+  it is, with its state and its dates (#11537), through `brain_store.write_entries`, bumps
+  `brain-rev` once per scope, and touches no coordination key.
 """
 
 from __future__ import annotations
@@ -357,9 +358,10 @@ def _restore_scope_entries(
     scope: str,
     snap_entries: Mapping[str, dict[str, Any]],
     purged: set[str],
-    moment: datetime,
 ) -> tuple[int, int, int]:
-    """Synchronize live entries of `scope` to `snap_entries`, excluding `purged` identifiers."""
+    """Synchronize live entries of `scope` to `snap_entries`, excluding `purged` identifiers. The
+    writer function takes a pending field for each entry. It holds only ids, and the entry is the
+    record of the snapshot."""
     live_key = entries_key(scope)
     live_fields = hash_fields(live_key, client=live)
     to_keep = {ident: rec for ident, rec in snap_entries.items() if ident not in purged}
@@ -373,7 +375,7 @@ def _restore_scope_entries(
 
     wait_key = pending_key(GateOrigin.CURATOR, scope)
     batch: list[dict[str, Any]] = []
-    for ident, rec in sorted(to_keep.items()):
+    for ident in sorted(to_keep):
         pid = f"restore:{ident}"
         pending = {
             "id": pid,
@@ -381,20 +383,11 @@ def _restore_scope_entries(
             "op": "add",
             "origin_class": GateOrigin.CURATOR.value,
             "scope": scope,
-            "kind": rec.get("kind", "lesson"),
-            "title": rec.get("title", ""),
-            "body": rec.get("body", ""),
-            "rev": rec.get("rev", ""),
-            "links": list(rec.get("links", [])),
-            "provenance": dict(rec.get("provenance", {})),
-            "marks": list(rec.get("marks", [])),
-            "gate_private": bool(rec.get("gate_private", False)),
-            "created_at": rec.get("created_at", moment.isoformat()),
         }
         live.execute("HSET", wait_key, pid, json.dumps(pending))
         batch.append(pending)
 
-    outcomes = write_entries(batch, now=moment)
+    outcomes = write_entries(batch, snapshot=to_keep)
     restored = sum(1 for item in outcomes if item.status == "written")
     return restored, deleted_count, skipped_purged
 
@@ -405,7 +398,6 @@ def restore_entries(
     live_client: ValkeyClient | None = None,
     snapshot_client: ValkeyClient | None = None,
     dry_run: bool = False,
-    now: datetime | None = None,
 ) -> RestoreResult:
     """Restore `brain-entries*` and `brain-deny*` from a loopback snapshot, touching no other key."""
     validate_loopback_url(from_url)
@@ -414,7 +406,6 @@ def restore_entries(
 
     live = live_client or store_client()
     snap = snapshot_client or _open_snapshot_client(from_url)
-    moment = now or datetime.now(UTC)
 
     snap_denies: dict[str, dict[str, str]] = {}
     for key in _scan_keys(snap, f"{_DENY_PREFIX}*"):
@@ -451,9 +442,7 @@ def restore_entries(
             if not ident.startswith("_")
         }
         purged = _purged_ids(live_denies.get(scope, {}))
-        restored, deleted, skipped = _restore_scope_entries(
-            live, scope, parsed_entries, purged, moment
-        )
+        restored, deleted, skipped = _restore_scope_entries(live, scope, parsed_entries, purged)
         restored_total += restored
         deleted_total += deleted
         skipped_total += skipped

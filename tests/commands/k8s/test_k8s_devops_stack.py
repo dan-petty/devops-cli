@@ -541,7 +541,7 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
             ("devops-jobs-llm-key", "api-key"),
             ("devops-cli", "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"),
             ("devops-cli", "VALKEY_SWEEP_PASSWORD"),
-            ("valkey-roadmap-auth", "agent"),
+            ("valkey-roadmap-auth", "sweep"),
         },
         {
             "app.kubernetes.io/name": "devops-cli-job",
@@ -554,7 +554,7 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
     assert (
         spec["templates"][0]["metadata"]["labels"]["valkey-client"],
         [env for env in container["env"] if env["name"] == "DEVOPS_CLI_ROADMAP_STATE_USER"],
-    ) == ("true", [{"name": "DEVOPS_CLI_ROADMAP_STATE_USER", "value": "agent"}])
+    ) == ("true", [{"name": "DEVOPS_CLI_ROADMAP_STATE_USER", "value": "sweep"}])
     assert (
         cron["kind"],
         cron["metadata"]["name"],
