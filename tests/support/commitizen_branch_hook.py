@@ -9,12 +9,18 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from tests.support.paths import REPO_ROOT
+
+# A `timeout` that runs its command with no limit, and one that exits 124 at once, as coreutils
+# `timeout` does when its limit ends.
+_NO_LIMIT = '#!/bin/sh\nshift\nexec "$@"\n'
+_LIMIT_ENDED = "#!/bin/sh\nexit 124\n"
 
 
 def commitizen_branch_hook() -> dict[str, Any]:
@@ -33,11 +39,14 @@ def run_commitizen_branch_hook(
     *,
     to_ref: str | None = None,
     local_branch: str | None = None,
-    path: Path | None = None,
+    limit_ended: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run the hook in `repo`, with `PRE_COMMIT_TO_REF` set to `to_ref` and `PRE_COMMIT_LOCAL_BRANCH`
-    set to `local_branch`, or unset for `None`. A `path` directory goes first on `PATH`, so that it
-    can hold a stub program.
+    set to `local_branch`, or unset for `None`.
+
+    The entry gives `cz` a limit of some seconds, and a busy host can need more time for a correct
+    `cz` (#11541). So a stub `timeout` is first on `PATH`: it runs `cz` with no limit, or it ends the
+    limit at once for `limit_ended`. No result depends on the speed of the host.
 
     pre-commit sets both variables for a push that sends new commits to a remote ref. For the first
     push of a whole history to a remote that holds no ref, it sets only `PRE_COMMIT_LOCAL_BRANCH`,
@@ -56,23 +65,17 @@ def run_commitizen_branch_hook(
         env["PRE_COMMIT_TO_REF"] = to_ref
     if local_branch is not None:
         env["PRE_COMMIT_LOCAL_BRANCH"] = local_branch
-    if path is not None:
-        env["PATH"] = f"{path}{os.pathsep}{env['PATH']}"
     argv = [*shlex.split(str(hook["entry"])), *map(str, hook.get("args", []))]
-    return subprocess.run(
-        argv,
-        cwd=repo,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-def stub_timeout(directory: Path) -> Path:
-    """A `timeout` that exits 124 at once, as coreutils `timeout` does when its limit ends."""
-    directory.mkdir()
-    stub = directory / "timeout"
-    stub.write_text("#!/bin/sh\nexit 124\n", encoding="utf-8")
-    stub.chmod(0o755)
-    return directory
+    with tempfile.TemporaryDirectory() as programs:
+        stub = Path(programs) / "timeout"
+        stub.write_text(_LIMIT_ENDED if limit_ended else _NO_LIMIT, encoding="utf-8")
+        stub.chmod(0o755)
+        env["PATH"] = f"{programs}{os.pathsep}{env['PATH']}"
+        return subprocess.run(
+            argv,
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
