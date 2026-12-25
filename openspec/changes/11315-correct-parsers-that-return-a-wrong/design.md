@@ -120,12 +120,12 @@ The tests use `PricingRegistry` and `get_pricing`.
 - **Extend the parser of one unit with `ms` and `w`.** Rejected because it still gives 0.0 for `1h30m`, and 60.0 for `1M`.
 - **Read only the `diff --git` header.** Rejected because a path that holds ` b/` is ambiguous there. The `+++ b/` line holds one path.
 - **Give no name for a header that the regex does not match.** Rejected because a review then loses each quoted file. See decision 3.
-- **Return `None` for an `NxM` model name.** Rejected because the probe printed `22` for `mixtral:8x22b` (`src/devops_cli/ai/spend/pricing.py:263-267`), and the issue table gives 176 as the correct value.
+- **Return `None` for an `NxM` model name.** Rejected because the issue table gives 176 for `mixtral:8x22b`.
 - **Keep `text-embedding-3-small` for `all-minilm` and `qwen3-embedding:0.6b`.** Rejected because the vectors then come from another model than the configured one.
 - **Raise an error for a model with no known dimension.** Rejected because it stops direct servers and the benchmark, which work today. See decision 7.
 - **Catch only `GitIgnorePatternError`.** Rejected because `[z-a]` and `[[:digit:]]` raise other classes. See decision 5.
-- **Keep one `"qwen3-embedding": 1024` entry.** Rejected because `src/devops_cli/config/constants.py:3309` and `embeddings.py:820-823` cannot distinguish 4B and 8B; the Qwen3-Embedding model card gives 2560 and 4096.
-- **Keep the reset `self._overrides = {}` on a bad price entry.** Rejected because `src/devops_cli/ai/spend/pricing.py:739-746` drops good entries with no warning; the issue asks that good entries stay and a warning name the bad entry.
+- **Keep one `"qwen3-embedding": 1024` entry.** Rejected because the 4B and 8B sizes then get 1024. The model card gives 2560 and 4096.
+- **Keep the reset `self._overrides = {}` on a bad price entry.** Rejected because it drops the good entries with no warning.
 - **Keep only the two old Rust forms.** Rejected because no Rust release after 1.72 prints them.
 
 ## Open Questions
