@@ -760,23 +760,6 @@ def auth_headless(
 
 
 # =============================================================================
-# Command: devops config audit-stream
-# =============================================================================
-
-
-@app.command("audit-stream")
-@dry_run_class("no-external-request")
-def audit_stream(
-    destination: Annotated[str, typer.Argument(help=HELP.config.destination)],
-) -> None:
-    """Stream stored audit records to SIEM destination URL."""
-    from devops_cli.core.audit import stream_audit_records
-
-    count = stream_audit_records(destination_url=destination)
-    print_success(f"Streamed {count} audit record(s) → [bold]{destination}[/bold]")
-
-
-# =============================================================================
 # Command: devops config audit-keys
 # =============================================================================
 

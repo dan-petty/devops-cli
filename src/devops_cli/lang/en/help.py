@@ -61,14 +61,8 @@ class OptionHelp:
     workspace_dir: str = "Workspace root directory path."
     watch: str = "Continuously watch target paths for changes and review only the changed files."
     debounce_ms: str = "Debounce window in milliseconds for filesystem watcher."
-    chaos_mode: str = (
-        "Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all)."
-    )
-    chaos_latency_ms: str = "Synthetic network latency to inject in milliseconds."
-    chaos_error_rate: str = "Probability of fault injection between 0.0 and 1.0."
     fallback_provider: str = "Fallback AI provider to route execution to upon fault."
     fallback_model: str = "Fallback AI model to route execution to upon fault."
-    prompt: str = "Prompt text or workload payload to evaluate."
     quiesce_reason: str = "Reason recorded with the constellation quiesce flag."
     concurrency: str = "Maximum number of concurrent review workers."
     parallel: str = "Execute multi-file review stages concurrently."
@@ -142,14 +136,10 @@ class AICommandHelp:
     cost_task: str = "Task name (e.g. review, scan)."
     est_tokens: str = "Estimated tokens."
     route: str = "Evaluate task complexity and determine the optimal LLM provider and model route."
-    verify_spec: str = "Verify codebase implementation against architecture contract."
-    spec_path: str = "Path to markdown architecture specification contract."
     target_dir: str = "Target source directory to verify or analyze."
     repomap: str = "Generate structural symbol and reference map for codebase."
     max_files: str = "Maximum source files to include."
     include_tests: str = "Include test modules in symbol map."
-    diagram: str = "Generate Mermaid architecture topology or STRIDE threat model diagram."
-    diagram_type: str = "Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model."
     eval_review: str = "Producer whose recorded verdicts to count."
     include_deterministic: str = (
         "Also count records a deterministic check labelled; they are a machine's labels, not a "
@@ -164,7 +154,6 @@ class AICommandHelp:
     test_function: str = "Specific function to generate a test scaffold for."
     target_file: str = "Target source file to generate unit test scaffolds for."
     harness: str = "Manage agent harness slots, sub-agent local offloading, and tiered synthesis."
-    chaos_model: str = "Model dependency chaos engineering suite simulating provider faults and validating local failovers."
     quiesce: str = "Set the constellation quiesce flag with a reason; it stops nothing."
     failover: str = (
         "Record a fallback route in the constellation flag; `devops ai gateway failover` "
@@ -2960,7 +2949,6 @@ class ConfigCommandHelp:
     json_env: str = "Print environment variables as JSON."
     secret_key: str = "Dotted secret key, e.g. grafana.token."
     secret_token: str = "Secret token string."
-    destination: str = "Destination Syslog or HTTP URL."
 
 
 @dataclass(frozen=True)
