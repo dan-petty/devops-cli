@@ -371,7 +371,6 @@ def chaos_cmd(
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized(result.model_dump(), resolved)
-        return
 
     if not result.recovered_successfully:
         raise typer.Exit(1)

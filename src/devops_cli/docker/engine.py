@@ -280,6 +280,20 @@ def _log_frames(response: Any, *, tty: bool) -> Iterator[tuple[bytes | None, byt
         response.close()
 
 
+def _removal_complete(exc: BaseException) -> bool:
+    """Whether a removal error means the container is absent or its removal is underway."""
+    from docker.errors import NotFound
+
+    if isinstance(exc, NotFound):
+        return True
+    explanation = getattr(exc, "explanation", None) or ""
+    return (
+        getattr(getattr(exc, "response", None), "status_code", None) == 409
+        and explanation.startswith("removal of container ")
+        and explanation.endswith(" is already in progress")
+    )
+
+
 def _podman_rootless_socket_path() -> Path:
     """Derive the rootless Podman socket path from XDG_RUNTIME_DIR or the /run/user base."""
     xdg = os.environ.get("XDG_RUNTIME_DIR")
@@ -760,11 +774,15 @@ class DockerEngineService:
             ) from exc
 
     def remove_container(self, container_id: str, *, force: bool = True) -> None:
-        """Remove a container via a direct Engine API call, tolerating an already-reaped one."""
+        """Remove a container; an absent or already-removing container counts as removed."""
         try:
             self.client().api.remove_container(container_id, force=force)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Container %s removal failed: %s", container_id, exc)
+        except Exception as exc:
+            if _removal_complete(exc):
+                return
+            raise DockerEngineError(
+                f"Container removal failed: {exc}", container_id=container_id
+            ) from exc
 
     def stop_container(
         self, container_id: str, *, timeout: int = DEFAULT_DOCKER_STOP_TIMEOUT_SECONDS

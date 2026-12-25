@@ -7,6 +7,7 @@ and reads the container creation and removal from the fake's recorded calls.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_SANDBOX_TIMEOUT_EXIT_CODE,
     CONST_TRACEPARENT_ENV_VAR,
     CONST_TRACESTATE_ENV_VAR,
 )
@@ -26,7 +28,7 @@ from devops_cli.exceptions.docker import DockerSandboxError
 from devops_cli.sandbox.models import SandboxNetworkConfig
 from devops_cli.telemetry import extract_env, get_recent_spans
 from tests.support.fakes.dns import DnsFake
-from tests.support.fakes.docker_engine import DockerEngineFake
+from tests.support.fakes.docker_engine import DockerEngineFake, docker_api_error
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +79,25 @@ def test_sandbox_runner_docker_execution_success(
         create_kwargs.get("security_opt"),
         create_kwargs.get("pids_limit"),
     ) == (["ALL"], ["no-new-privileges:true"], 256)
+
+
+def test_a_failed_removal_in_the_workload_runner_logs_a_warning_and_keeps_the_timeout(
+    tmp_path: Path, docker_daemon: DockerEngineFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A cleanup removal that fails warns, and the timeout result stays."""
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"))
+    cfg = WorkloadSandboxConfig(workspace_dir=tmp_path, command=["true"], image="alpine:3")
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.docker.sandbox"):
+        res = WorkloadSandboxRunner(cfg).run()
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert res.exit_code == CONST_SANDBOX_TIMEOUT_EXIT_CODE
+    assert "timed out" in res.stderr
+    assert any(
+        res.container_id in message and "Container removal failed" in message
+        for message in warnings
+    )
 
 
 def test_sandbox_runner_docker_execution_failure(

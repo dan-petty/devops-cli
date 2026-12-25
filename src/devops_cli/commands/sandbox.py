@@ -16,6 +16,7 @@ from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.models import CommandDryRunResult
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.dry_run.state import is_dry_run, set_dry_run
+from devops_cli.exceptions.docker import DockerError
 from devops_cli.exceptions.sandbox import (
     SandboxError,
     SandboxNotFoundError,
@@ -293,6 +294,7 @@ def stop(
         else ([instance_id] if instance_id else [])
     )
 
+    failures: list[str] = []
     for target in stop_targets:
         try:
             stopped = engine.stop(target, timeout=timeout)
@@ -301,6 +303,10 @@ def stop(
             )
         except SandboxNotFoundError as exc:
             print_error(f"Cannot stop '{target}': {exc}")
+        except DockerError as exc:
+            failures.append(f"Cannot stop '{target}': {exc}")
+    if failures:
+        raise SandboxError("; ".join(failures))
     return None
 
 
