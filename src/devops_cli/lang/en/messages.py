@@ -1736,6 +1736,7 @@ class InfraMessages:
     apply_node_not_ready: str = "{node} is not Ready ({ready})"
     apply_node_pressure: str = "{node} has {condition}"
     apply_no_node: str = "the cluster has no node {node}"
+    apply_pod_no_node: str = "the read of the pod {pod} gave no node"
     apply_kubectl_failed: str = "kubectl {command} stopped with exit code {code}: {detail}"
     apply_gpu_differs: str = "{node} has {now} GPUs, not the {before} that it had before the run"
     apply_alert_firing: str = "the critical alert {name} fires"
@@ -2569,6 +2570,26 @@ class DevcontainerMessages:
     keyring_copy_kept: str = "Kept a copy of the keyring: {path}"
     keyring_copy_failed: str = "Warning: Could not keep a copy of the keyring: {error}"
     gh_token_moved: str = "✓ Moved the gh token for {host} from hosts.yml into the keyring."
+    state_table_title: str = "Not in the archive"
+    state_col_path: str = "Path in the home folder"
+    state_col_kind: str = "Kind"
+    state_col_next: str = "What to do on the new workstation"
+    state_reason_link: str = "It is a link."
+    state_reason_secret: str = "Line {line} holds a secret ({label})."
+    state_left_out: str = "Left out {path}: {reason} Move it yourself."
+    state_kept_newer: str = "Kept {path}: it is newer than the file of the archive."
+    state_backup: str = "The replaced files are in {path}."
+    export_state_done: str = (
+        "Wrote {count} files to {path}. The notes are private: delete the archive after the import."
+    )
+    export_state_dry_run: str = "A run writes {count} files to {path}."
+    import_state_done: str = (
+        "Restored {path}: {added} added, {replaced} replaced, {unchanged} unchanged, {kept} kept."
+    )
+    import_state_dry_run: str = (
+        "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
+        "{kept} kept."
+    )
 
 
 @dataclass(frozen=True)
@@ -5135,6 +5156,7 @@ class RoadmapMessages:
                 "the record holds `implement.result` equal to `drafted` and `implement.pr`"
             ),
             "check_on": "the repository is public and a search provider is configured",
+            "urgent_unchecked": "an open P0 or P1 item that the check can take has no check",
             "item_not_skip_class": "the item is no skip class",
             "check_changed": (
                 "the check is the first one of the item, or its verdict or its tool differs "
@@ -5244,6 +5266,7 @@ class RoadmapMessages:
             "implement_item": "for each item the run implements, up to the limit",
             "claim": "for each open agent-claimed item without claim.at",
             "branch": "for each branch naming an idle-claim candidate item",
+            "urgent_item": "for each such item",
         }
     )
     # `devops roadmap repair` (#3478).

@@ -606,7 +606,8 @@ class FakeCluster:
     cordons the node, an uncordon makes it schedulable, a drain check of a node in `blocked` fails
     as a PodDisruptionBudget makes it fail, and while `down` is above zero each call fails as
     during a restart of the API server, and counts it down. Each change and drain check is added to
-    `steps`."""
+    `steps`. `failing_node_reads` holds the number of reads of a node that fail, and `pod_nodes`
+    the node of a named pod."""
 
     nodes: dict[str, FakeNode]
     steps: list[str] = field(default_factory=list)
@@ -622,8 +623,12 @@ class FakeCluster:
     extra_pods: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # The RuntimeClass objects of the cluster, by name.
     runtimeclasses: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # The resource kinds of a `kubectl get` read that fail.
+    # The resource kinds of a `kubectl get` read that fail; each read of a kind in the set fails.
     failing: set[str] = field(default_factory=set)
+    # The number of reads of each node that fail; each read counts down.
+    failing_node_reads: dict[str, int] = field(default_factory=dict)
+    # The node of each named pod, as `kubectl get pod <name> -o json` prints it.
+    pod_nodes: dict[str, str] = field(default_factory=dict)
     # The CloudNativePG clusters in the Kubernetes cluster.
     cnpg_clusters: dict[str, FakeCNPGCluster] = field(default_factory=dict)
     # The Argo CD Application objects in the cluster.
@@ -686,12 +691,18 @@ class FakeCluster:
 
     def _read_pod_single(self, args: tuple[str, ...]) -> ProcessAnswer:
         name = args[2]
+        if name in self.pod_nodes:
+            item = {"metadata": {"name": name}, "spec": {"nodeName": self.pod_nodes[name]}}
+            return ProcessAnswer(stdout=json.dumps(item))
         found_pod_c = next((c for c in self.cnpg_clusters.values() if f"{c.name}-1" == name), None)
         if found_pod_c is not None:
             return ProcessAnswer(stdout=json.dumps(found_pod_c.primary_pod_item()))
         return ProcessAnswer(returncode=1, stderr=f'pods "{name}" not found\n')
 
     def _read_node_single(self, name: str) -> ProcessAnswer:
+        if self.failing_node_reads.get(name, 0) > 0:
+            self.failing_node_reads[name] -= 1
+            return ProcessAnswer(returncode=1, stderr=f'error: the read of node "{name}" failed\n')
         found = self.nodes.get(name)
         if found is None:
             return ProcessAnswer(returncode=1, stderr=f'nodes "{name}" not found\n')

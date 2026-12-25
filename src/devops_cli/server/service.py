@@ -12,7 +12,6 @@ from collections.abc import (
     Callable,
     Collection,
     Coroutine,
-    Iterable,
     Mapping,
     Sequence,
 )
@@ -428,27 +427,6 @@ def _repo_span_attributes(repo: str) -> dict[str, str]:
     `owner/name` (#4576)."""
     ref = repo_ref_or_none(repo)
     return {} if ref is None else ref.span_attributes
-
-
-class LaneWaker:
-    """The way for a round of one lane to wake other lanes of its repository: the Service binds
-    the enqueue of its manager, and a round gives the lanes and the internal key to wake. A waker
-    with no enqueue wakes nothing, as in a run of the command line (#9817)."""
-
-    def __init__(self) -> None:
-        self._enqueue: Callable[..., bool] | None = None
-
-    def bind(self, enqueue: Callable[..., bool]) -> None:
-        """Take `enqueue`, the `enqueue_trigger` of the manager."""
-        self._enqueue = enqueue
-
-    def wake(self, repo: str, key: tuple[str, str, str], lanes: Iterable[str]) -> None:
-        """Enqueue `key` on each of `lanes` of `repo`."""
-        enqueue = self._enqueue
-        if enqueue is None:
-            return
-        for lane in lanes:
-            enqueue(repo, *key, lane=lane)
 
 
 class IdleRepos:
@@ -1029,7 +1007,6 @@ def create_service_app(
     shared_state_sleep: Callable[[float], None] | None = None,
     start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
     job_probe: Callable[[], object] | None = None,
-    waker: LaneWaker | None = None,
     roadmap_reader: Any = None,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
@@ -1041,8 +1018,7 @@ def create_service_app(
     events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
     window across a restart, which then keeps the halt until a person removes its record.
     `rows_lease`, `read_row_state`, `start_gate_seconds` and `job_probe` go to `ServiceManager`
-    (#6058, #9468, #9493). `waker` takes the enqueue of the manager, so a round of one lane can
-    wake another (#9817).
+    (#6058, #9468, #9493).
     With a `metrics_port`, the start calls `start_metrics` to serve `GLOBAL_METRICS` on
     `metrics_host` and that port until the process exits, and the stop waits
     `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain, so a scrape reads the counts of the
@@ -1077,8 +1053,6 @@ def create_service_app(
         start_gate_seconds=start_gate_seconds,
         job_probe=job_probe,
     )
-    if waker is not None:
-        waker.bind(manager.enqueue_trigger)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
