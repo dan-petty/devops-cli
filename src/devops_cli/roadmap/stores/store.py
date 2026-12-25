@@ -48,10 +48,28 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Final,
+    NamedTuple,
+    Protocol,
+    cast,
+    get_args,
+    runtime_checkable,
+)
 
 from markdown_it import MarkdownIt
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    TypeAdapter,
+    field_validator,
+)
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
@@ -649,27 +667,34 @@ class PremiseRecordKey(StrEnum):
     CAUSE = "premise.cause"
 
 
-JobRecord = dict[
-    ItemField
-    | RefineRecordKey
-    | AlternativesRecordKey
-    | StageRecordKey
-    | FixChecksRecordKey
-    | ReviewRecordKey
-    | ImplementRecordKey
-    | RetitleRecordKey
-    | IntakeRecordKey
-    | ConsolidateRecordKey
-    | OwnerQuestionRecordKey
-    | FixConflictRecordKey
-    | ClaimRecordKey
-    | ResolveRecordKey
-    | SplitRecordKey
-    | InheritRecordKey
-    | WatchRecordKey
-    | PremiseRecordKey,
-    str | None,
-]
+_RecordKey = (
+    Annotated[ItemField, Tag("ItemField")]
+    | Annotated[RefineRecordKey, Tag("RefineRecordKey")]
+    | Annotated[AlternativesRecordKey, Tag("AlternativesRecordKey")]
+    | Annotated[StageRecordKey, Tag("StageRecordKey")]
+    | Annotated[FixChecksRecordKey, Tag("FixChecksRecordKey")]
+    | Annotated[ReviewRecordKey, Tag("ReviewRecordKey")]
+    | Annotated[ImplementRecordKey, Tag("ImplementRecordKey")]
+    | Annotated[RetitleRecordKey, Tag("RetitleRecordKey")]
+    | Annotated[IntakeRecordKey, Tag("IntakeRecordKey")]
+    | Annotated[ConsolidateRecordKey, Tag("ConsolidateRecordKey")]
+    | Annotated[OwnerQuestionRecordKey, Tag("OwnerQuestionRecordKey")]
+    | Annotated[FixConflictRecordKey, Tag("FixConflictRecordKey")]
+    | Annotated[ClaimRecordKey, Tag("ClaimRecordKey")]
+    | Annotated[ResolveRecordKey, Tag("ResolveRecordKey")]
+    | Annotated[SplitRecordKey, Tag("SplitRecordKey")]
+    | Annotated[InheritRecordKey, Tag("InheritRecordKey")]
+    | Annotated[WatchRecordKey, Tag("WatchRecordKey")]
+    | Annotated[PremiseRecordKey, Tag("PremiseRecordKey")]
+)
+# The tag of the enum that holds each key this version reads. The other keys are another version's,
+# kept as they are.
+_FAMILY_OF_KEY: Final = {
+    key.value: tag.tag for family, tag in map(get_args, get_args(_RecordKey)) for key in family
+}
+# `Discriminator` finds the enum of a key with one lookup. A plain union asks one enum after the
+# other, and each enum that does not hold the key raises (#11437).
+JobRecord = dict[Annotated[_RecordKey, Discriminator(_FAMILY_OF_KEY.get)], str | None]
 
 # ── Models ────────────────────────────────────────────────────────────────────
 
@@ -1145,30 +1170,6 @@ _LAST_LINE_BREAK = re.compile(r"(?:\r\n|\r|\n)\Z")
 _BODY_MARKDOWN: Final = MarkdownIt("commonmark").disable("inline")
 _RECORD_SEPARATORS = ("\r\n\r\n", "\n\n")
 _JOB_RECORD = TypeAdapter(JobRecord)
-# The job record keys this version reads; the others are another version's, kept as they are.
-_JOB_RECORD_KEYS = frozenset(
-    key.value
-    for key in (
-        *ItemField,
-        *RefineRecordKey,
-        *AlternativesRecordKey,
-        *StageRecordKey,
-        *ImplementRecordKey,
-        *FixChecksRecordKey,
-        *ReviewRecordKey,
-        *RetitleRecordKey,
-        *IntakeRecordKey,
-        *ConsolidateRecordKey,
-        *OwnerQuestionRecordKey,
-        *FixConflictRecordKey,
-        *ClaimRecordKey,
-        *ResolveRecordKey,
-        *SplitRecordKey,
-        *InheritRecordKey,
-        *WatchRecordKey,
-        *PremiseRecordKey,
-    )
-)
 
 
 def _record_block_span(body: str) -> tuple[int, int] | None:
@@ -1317,7 +1318,7 @@ def decode_job_record(
         else value
         for key, value in held.items()
     }
-    known = {key: value for key, value in converted.items() if key in _JOB_RECORD_KEYS}
+    known = {key: value for key, value in converted.items() if key in _FAMILY_OF_KEY}
     try:
         return _JOB_RECORD.validate_python(known)
     except MalformedRecordError:
