@@ -1846,6 +1846,7 @@ def metrics_cmd(
         return
 
     from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.run import (
         _resolve_data_dir,
         _resolve_roadmap_repo_path,
@@ -1876,14 +1877,17 @@ def metrics_cmd(
             emit_service_status_telemetry(status, source)  # type: ignore[arg-type]
 
     def _collect(repo_name: str) -> None:
-        install_shared_windows(repo_name, optional=True)
-        store = get_roadmap_store(repo_name, listing=listing)
-        _run_metrics_adapter(
-            store,
-            repo=repo_name,
-            clone_path=repo_clone_path(data_dir, repo_name),
-            repo_dir=_resolve_roadmap_repo_path(data_dir, repo_name, ITEM_LABEL_TIMES_FILE).parent,
-        )
+        with request_scope(repo=repo_name, row="metrics"):
+            install_shared_windows(repo_name, optional=True)
+            store = get_roadmap_store(repo_name, listing=listing)
+            _run_metrics_adapter(
+                store,
+                repo=repo_name,
+                clone_path=repo_clone_path(data_dir, repo_name),
+                repo_dir=_resolve_roadmap_repo_path(
+                    data_dir, repo_name, ITEM_LABEL_TIMES_FILE
+                ).parent,
+            )
 
     result = run_metrics_sweep(
         targets,
