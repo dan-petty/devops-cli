@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.11](https://github.com/dan-petty/devops-cli/compare/v0.424.10...v0.424.11) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** give each split part the type label of its title ([#11472](https://github.com/dan-petty/devops-cli/issues/11472)) ([ed50baa](https://github.com/dan-petty/devops-cli/commit/ed50baa3f89df1efc346dab427f8e88bf93b55ba))
+
 ## [0.424.10](https://github.com/dan-petty/devops-cli/compare/v0.424.9...v0.424.10) (2026-12-25)
 
 
