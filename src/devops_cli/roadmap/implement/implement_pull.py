@@ -329,6 +329,8 @@ def read_draft(
     store: RoadmapStore | None = None,
     client: GitHubClient | None = None,
     repo_root: Path | None = None,
+    review_records: ReviewRecordsSummary | None = None,
+    read_records: bool = True,
 ) -> Draft:
     """Read a draft pull request and its context for draft_readiness.
 
@@ -336,12 +338,15 @@ def read_draft(
     which is the diff a squash merge applies (#2530). A compare answer that holds GitHub's limit
     of files is completed with the local three-dot diff at the compare's merge base (#7321); when
     that diff lists no file, `files_truncated` remains True so the change folder is not looked for.
+    A caller that already read the review records passes them with `read_records=False`, so the
+    read runs once.
     """
     if client is None:
         client = get_github_session().client
     if pull is None:
         pull = client.get_pull_status(repo, number)
-    review_records = read_pr_review_records(repo, number, client=client, head=pull.head_sha)
+    if read_records:
+        review_records = read_pr_review_records(repo, number, client=client, head=pull.head_sha)
 
     # The compare is the merge-base diff of the draft.
     compared = complete_compare_files(
