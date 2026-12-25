@@ -25,7 +25,7 @@ The row `task` runs in a lane of its own. In a sweep it runs second, after `reco
 - hold no claim of the family `owner/*` (`owner/service`, `owner/agent` or `owner/human`, see `roadmap/claim.py`),
 - are not stopped (`has_person_cause`),
 - are no tracker (`Item.is_tracker`): the sub-issues deliver a tracker, and
-- depend on no open issue (`open_dependency`), placed by intake or not. A quoted title names no issue of an outside account that intake did not place, because any account can copy a title.
+- depend on no open issue (`open_dependency`), placed by intake or not. A quoted title names no issue of an outside account, because any account can copy a title.
 
 A build item is never due. Refine gives no proposal to a task item, so a New item needs no `status/ready` (#11368). After a run that left the item open, the same text is not due again. Edit the text, or set `status/ready` for one more run. To get another answer after the job closed the item, reopen it. A task item that the task job itself filed is due with `status/ready` only, so a task starts no chain of tasks. The [inbox](inbox.md) lists each task item that waits for a person, in the class `task`.
 

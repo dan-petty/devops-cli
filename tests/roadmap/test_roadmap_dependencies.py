@@ -5,14 +5,25 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import pytest
+
+from devops_cli.config.constants import CONST_ROADMAP_ACTIONS_BOT_LOGIN
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.dependencies import TrackerEntry, TrackerWork, open_dependency, tracker_work
+from devops_cli.roadmap.dependencies import (
+    BlockerReads,
+    TrackerEntry,
+    TrackerWork,
+    open_dependency,
+    tracker_work,
+)
 from devops_cli.roadmap.refine.refine import DependencyGraph
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     ItemField,
     RefineRecordKey,
     encode_job_record,
+    install_roadmap_store,
+    reset_roadmap_store,
     with_record,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -27,14 +38,17 @@ def _seed(
     body: str = "",
     record: Mapping[str, Any] | None = None,
     state: GitHubState = GitHubState.OPEN,
+    **author: Any,
 ) -> int:
-    """An issue whose body holds `body` and the job record `record`."""
+    """An issue whose body holds `body` and the job record `record`, opened by the owner unless
+    `author` names another account."""
     block = encode_job_record({}, record) if record else None
     return store.seed_issue(
         title,
         body=with_record(body, block),
         fields={ItemField.PRIORITY: PRIORITY},
         state=state,
+        **author,
     )
 
 
@@ -327,4 +341,113 @@ def test_tracker_work_lists_open_sub_issues_with_blockers_and_open_related_issue
                 blockers=(),
             ),
         ),
+    )
+
+
+# ── An outside account changes no wait (#11483) ────────────────────────────────────────────
+
+TITLE = "feat(roadmap): collect the numbers"
+NAMES_TITLE = f'### Dependencies\n\n- "{TITLE}".\n'
+OUTSIDE: dict[str, Any] = {"author_association": "NONE", "author_login": "someone"}
+APP, INFRA = "example/app", "example/infra"
+
+
+def _reasons(store: InMemoryRoadmapStore, number: int) -> tuple[str | None, str | None]:
+    """The reason of issue `number` over every Item and over the open Items: some jobs read the
+    first, and some the second."""
+    item = store.item(number)
+    assert item is not None
+    every, still_open = (
+        open_dependency(item, store, items, graph=lambda read=items: DependencyGraph.of(read))
+        for items in (store.items(), store.open_items())
+    )
+    return every, still_open
+
+
+@pytest.mark.parametrize(
+    ("title", "state", "waits"),
+    [
+        pytest.param(TITLE, GitHubState.OPEN, True, id="open-blocker"),
+        pytest.param(TITLE, GitHubState.CLOSED, False, id="closed-blocker"),
+        pytest.param("feat(roadmap): the new title", GitHubState.OPEN, False, id="renamed-blocker"),
+    ],
+)
+def test_an_outside_account_that_takes_the_title_of_a_blocker_changes_no_wait(
+    title: str, state: GitHubState, waits: bool
+) -> None:
+    """The copy hides no open blocker, holds no item whose blocker closed, and takes no title that
+    the blocker had before a rename. The copy that names the item back makes no cycle. The number
+    of the copy still names it (#11483)."""
+    store = InMemoryRoadmapStore()
+    blocker = _seed(store, title, state=state)
+    waiting = _seed(store, "fix(roadmap): the waiting item", body=NAMES_TITLE)
+    expected = _dependency_reason(blocker) if waits else None
+    assert _reasons(store, waiting) == (expected, expected)
+
+    copy = _seed(store, TITLE, body=f"### Dependencies\n\n- #{waiting}\n", **OUTSIDE)
+    assert _reasons(store, waiting) == (expected, expected)
+
+    store.write_issue_body(copy, "No dependency.")
+    store.write_issue_body(waiting, f"### Dependencies\n\n- #{copy}\n")
+    assert _reasons(store, waiting) == (_dependency_reason(copy), _dependency_reason(copy))
+
+
+def test_a_title_names_an_issue_that_a_trusted_bot_filed_and_not_one_of_a_like_login() -> None:
+    """GitHub gives a bot the association CONTRIBUTOR, as it gives an outside account, so the exact
+    login decides (#11483)."""
+    store = InMemoryRoadmapStore()
+    login, like = CONST_ROADMAP_ACTIONS_BOT_LOGIN, f"x-{CONST_ROADMAP_ACTIONS_BOT_LOGIN}"
+    blocker = _seed(store, TITLE, author_association="CONTRIBUTOR", author_login=login)
+    waiting = _seed(store, "fix(roadmap): the waiting item", body=NAMES_TITLE)
+    _seed(store, TITLE, author_association="CONTRIBUTOR", author_login=like)
+
+    assert _reasons(store, waiting) == (_dependency_reason(blocker), _dependency_reason(blocker))
+
+
+def test_a_title_names_no_issue_of_another_repository() -> None:
+    """An issue of another repository is named as `owner/name#N` only, so an account that opens an
+    issue with the title there, or a copy of the title here, holds nothing back (#11483)."""
+    app, infra = InMemoryRoadmapStore(repo=APP), InMemoryRoadmapStore(repo=INFRA)
+    named = _seed(infra, TITLE)
+    by_title = _seed(app, "fix(roadmap): names the title", body=NAMES_TITLE)
+    by_number = _seed(
+        app,
+        "fix(roadmap): names the number",
+        body=f'### Dependencies\n\n- {INFRA}#{named} "{TITLE}".\n',
+    )
+    _seed(app, TITLE, **OUTSIDE)
+    items = app.items()
+    reads = BlockerReads((APP, INFRA))
+    install_roadmap_store(lambda repo, **_: {APP: app, INFRA: infra}[repo])
+    try:
+        found = {
+            item.number: open_dependency(
+                item, app, items, graph=lambda: DependencyGraph.of(items), reads=reads
+            )
+            for item in items
+            if item.number in (by_title, by_number)
+        }
+    finally:
+        reset_roadmap_store()
+
+    assert found == {
+        by_title: None,
+        by_number: MESSAGES.roadmap.stage_left_dependency.format(issues=f"{INFRA}#{named}"),
+    }
+
+
+def test_tracker_work_names_no_copy_of_an_outside_account_as_a_blocker() -> None:
+    """The sub-issue of a tracker whose blocker closed has no blocker, also when an outside account
+    opened an issue with the title of the blocker (#11483)."""
+    store = InMemoryRoadmapStore()
+    _seed(store, TITLE, state=GitHubState.CLOSED)
+    child = _seed(store, "fix(roadmap): the child", body=NAMES_TITLE)
+    tracker = _seed(store, "feat(roadmap): the tracker")
+    _under(store, tracker, child)
+    _seed(store, TITLE, **OUTSIDE)
+    item = store.item(tracker)
+    assert item is not None
+
+    assert tracker_work(item, store.open_items()) == TrackerWork(
+        sub_issues=(TrackerEntry(number=child, title="fix(roadmap): the child"),)
     )

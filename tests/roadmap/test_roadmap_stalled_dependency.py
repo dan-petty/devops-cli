@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from devops_cli.github.metrics import get_item_age_metrics, stalled_items
 from devops_cli.roadmap.dependencies import items_with_open_dependency
 from devops_cli.roadmap.phase import is_stalled
-from devops_cli.roadmap.stores.store import CloseReason, ItemField
+from devops_cli.roadmap.stores.store import CloseReason, GitHubState, ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 REPO = "example/app"
@@ -86,3 +86,20 @@ def test_open_dependency_excludes_item_from_stalled_items_and_metrics() -> None:
     ready_phase = next(p for p in phases if p.phase == "ready")
     assert ready_phase.count == 5
     assert ready_phase.stalled_count == 3
+
+
+def test_a_copy_of_an_outside_account_hides_no_stalled_item() -> None:
+    """An item whose blocker closed is stalled, also when an outside account opened an issue with
+    the title of the blocker (#11483)."""
+    clock = _Clock(START)
+    store = InMemoryRoadmapStore(clock=clock)
+    title = "fix(roadmap): the blocker"
+    placed = {ItemField.PRIORITY: "P2-Medium"}
+    store.seed_issue(title, state=GitHubState.CLOSED, fields=placed)
+    stalled = _ready_item(store, "Real stall", body=f'### Dependencies\n- "{title}"\n')
+    copy = store.seed_issue(title, fields=placed, author_association="NONE", author_login="someone")
+    clock.advance(48)
+
+    assert items_with_open_dependency(store, store.items()) == set()
+    found = {entry.item.number for entry in stalled_items(store, REPO, clock, running_units=set())}
+    assert found - {copy} == {stalled}

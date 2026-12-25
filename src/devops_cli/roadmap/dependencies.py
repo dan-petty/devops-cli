@@ -2,10 +2,11 @@
 
 The stage job and the implement job read the same declaration: a blocker `#N` in the Dependencies
 section of the body (#2654, #6451), a blocker `owner/name#N` of another `service.repos` repository
-(#6519), or a quoted title of another item (#4803). A dependency that is still open holds both jobs
-back, and the message is the same in both. An item that a dependency leads back to gets the reason
-of its cycle, so the jobs name the cycle and not only the next open issue (#6449). Each job builds
-the dependency graph at most once for each selection and gives it to each item (#6516).
+(#6519), or a quoted title of another item of a trusted account (#4803, #11483). A dependency that
+is still open holds both jobs back, and the message is the same in both. An item that a dependency
+leads back to gets the reason of its cycle, so the jobs name the cycle and not only the next open
+issue (#6449). Each job builds the dependency graph at most once for each selection and gives it to
+each item (#6516).
 
 One rule decides which open dependency is a blocker, for refine, stage, implement and the
 dependency graph (`open_blockers`, #6450). No job closes a tracker: it closes after its

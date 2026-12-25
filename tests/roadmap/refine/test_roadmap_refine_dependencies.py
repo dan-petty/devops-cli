@@ -18,7 +18,13 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
 )
-from devops_cli.roadmap.refine.refine import body_dependencies
+from devops_cli.roadmap.refine.refine import (
+    TitleDependencies,
+    body_dependencies,
+    title_dependencies,
+)
+from devops_cli.roadmap.stores.store import GitHubState, ItemField
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 # The hold line that the freeze of #6519 writes as the first item of a Dependencies section.
 HOLD = (
@@ -266,3 +272,66 @@ def test_a_qualified_reference_outside_service_repos_names_no_blocker(
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", '["example/roadmap"]')
 
     assert body_dependencies("### Dependencies\n\nacme/other#9\n") == []
+
+
+# ── A quoted title names an issue of a trusted account (#11483) ────────────────────────────
+
+TITLE = "feat(roadmap): collect the numbers"
+OPEN, CLOSED = GitHubState.OPEN, GitHubState.CLOSED
+
+
+def _seed_title(store: InMemoryRoadmapStore, *states: GitHubState, author: str) -> list[int]:
+    """One Item with the title `TITLE` for each of `states`, opened by an account whose relation to
+    the repository is `author`."""
+    return [
+        store.seed_issue(
+            TITLE,
+            state=state,
+            fields={ItemField.PRIORITY: "P2-Medium"},
+            author_association=author,
+            author_login="someone",
+        )
+        for state in states
+    ]
+
+
+@pytest.mark.parametrize("copies_first", [True, False], ids=["older-copy", "newer-copy"])
+@pytest.mark.parametrize(
+    "copies",
+    [(OPEN,), (CLOSED,), (OPEN, CLOSED), (OPEN, OPEN)],
+    ids=["open-copy", "closed-copy", "open-and-closed-copy", "two-open-copies"],
+)
+@pytest.mark.parametrize(
+    ("trusted", "named"),
+    [
+        pytest.param((), None, id="no-trusted-issue"),
+        pytest.param((OPEN,), 0, id="open"),
+        pytest.param((CLOSED,), 0, id="closed"),
+        pytest.param((CLOSED, OPEN), 1, id="closed-then-open"),
+        pytest.param((OPEN, OPEN), None, id="two-open"),
+        pytest.param((CLOSED, CLOSED), None, id="two-closed"),
+    ],
+)
+def test_a_copy_of_an_outside_account_never_changes_what_a_title_names(
+    trusted: tuple[GitHubState, ...],
+    named: int | None,
+    copies: tuple[GitHubState, ...],
+    copies_first: bool,
+) -> None:
+    """Any account can open an issue with the title of another one, before it or after it, and
+    close it again. A title names the one open issue of a trusted account, else the one closed
+    issue, and a title that no such issue has, or that two have, names none (#11483)."""
+    store = InMemoryRoadmapStore()
+    if copies_first:
+        _seed_title(store, *copies, author="NONE")
+    numbers = _seed_title(store, *trusted, author="OWNER")
+    if not copies_first:
+        _seed_title(store, *copies, author="CONTRIBUTOR")
+
+    found = title_dependencies(f'## Dependencies\n\n- "{TITLE}".\n', store.items())
+
+    assert found == (
+        TitleDependencies(unmatched=(TITLE,))
+        if named is None
+        else TitleDependencies(numbers=(numbers[named],))
+    )

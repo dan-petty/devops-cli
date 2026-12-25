@@ -1960,13 +1960,19 @@ def title_dependencies(body: str, items: Sequence[Item]) -> TitleDependencies:
     """The issues that the person's Dependencies section names by a quoted Conventional Commit
     title (#4803). A title names the one open Item with that exact title, else the one closed Item
     with it: a delivered dependency holds nothing back. A title that no Item has, or that two
-    Items have, is unmatched, and only `#N` names that issue."""
+    Items have, is unmatched, and only `#N` names that issue.
+
+    Only an Item of a trusted account (`is_trusted`) has a title here. Any account can give its
+    issue the title of another one, or a title that another one had before a rename, so a copy
+    could hide an open blocker or hold back a free item (#11483). A closed Item holds nothing back,
+    so a read of the open Items gives the same blockers as a read of every Item."""
     titles = _quoted_titles(body)
     if not titles:
         return TitleDependencies()
     by_title: dict[str, list[Item]] = {}
     for item in items:
-        by_title.setdefault(item.title, []).append(item)
+        if item.title in titles and is_trusted(item):
+            by_title.setdefault(item.title, []).append(item)
     numbers: list[int] = []
     unmatched: list[str] = []
     for title in titles:

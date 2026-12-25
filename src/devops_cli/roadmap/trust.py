@@ -18,7 +18,8 @@ it (`is_person_comment`, #2754): no bot and no outside account can start a job w
 The stage job reads other issues and pull requests for its model. The same rule decides those
 reads: `is_trusted` decides whose title, body and patch text the model gets, and `trusted_replies`
 decides whose comments it gets. So each rule takes any record that holds the relation and the login
-of an author (`Authored`), not only an item of the store.
+of an author (`Authored`), not only an item of the store. A quoted title of a Dependencies section
+names an issue only when `is_trusted` takes its author (`refine.title_dependencies`, #11483).
 """
 
 from __future__ import annotations
