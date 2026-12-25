@@ -55,6 +55,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.attempt_kill import sigterm_raises
 from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.record_lock import (
     _RENEW_JOIN_TIMEOUT_SECONDS,
@@ -84,7 +85,7 @@ ABSENT_REPO_WAIT_DAYS: Final[int] = 7
 SWEEP_TICK_MINUTES: Final[int] = 5
 SWEEP_LOCK_TIMEOUT_SECONDS: Final[int] = 300
 SWEEP_LOCK_RENEW_INTERVAL_SECONDS: Final[float] = 60.0
-# How long the sweep of an event waits for the lock of another sweep: the time that a stopped sweep
+# How long the sweep of an event waits for the lock of another sweep: the time that a killed sweep
 # keeps its lock. It is half of the `activeDeadlineSeconds` of the WorkflowTemplate (#11132).
 SWEEP_EVENT_LOCK_WAIT_SECONDS: Final[float] = 300.0
 SWEEP_EVENT_LOCK_POLL_SECONDS: Final[float] = 1.0
@@ -245,7 +246,9 @@ def acquire_sweep_lock(
     """Acquire the Valkey lock for `repo`, failing closed on Valkey errors.
 
     Yields `True` when this sweep owns the lock, or `False` when another sweep holds it. The
-    acquire is non-blocking, or waits at most `wait` seconds for the other sweep (#11132).
+    acquire is non-blocking, or waits at most `wait` seconds for the other sweep (#11132). A
+    SIGTERM while the block holds the lock raises `AttemptKilled`, so the lock is released before
+    the process ends (#11404).
     """
     active_client = _resolve_state_client(client)
     if active_client is None:
@@ -276,7 +279,8 @@ def acquire_sweep_lock(
     )
     renewer.start()
     try:
-        yield True
+        with sigterm_raises():
+            yield True
     finally:
         stop_event.set()
         renewer.join(timeout=_RENEW_JOIN_TIMEOUT_SECONDS)
