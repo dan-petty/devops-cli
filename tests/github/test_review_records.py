@@ -13,10 +13,13 @@ from devops_cli.ai.personas import Persona
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.review_records import (
     ReviewRecord,
+    ReviewRecordsSummary,
     ReviewVerdict,
     format_review_record_body,
+    open_defect_lenses,
     parse_review_records,
     read_pr_review_records,
+    record_last_write,
     record_pr_review,
 )
 from devops_cli.roadmap.stores.comment_registry import (
@@ -504,3 +507,90 @@ def test_writers_at_the_same_time_lose_no_record(github_api: GitHubApiFake) -> N
 
     assert len(comments) == 1
     assert read_pr_review_records(_REPO, 42).clean_lens_count == len(Persona)
+
+
+def _record_at(
+    lens: Persona,
+    verdict: ReviewVerdict,
+    at: datetime,
+    *,
+    head: str = _SHA1,
+    stale: bool = False,
+) -> ReviewRecord:
+    """One review record of `lens` on `head` with the last-write time `at`."""
+    return ReviewRecord(head=head, verdict=verdict, lens=lens, updated_at=at, stale=stale)
+
+
+def _summary(*records: ReviewRecord, head: str = _SHA1) -> ReviewRecordsSummary:
+    return ReviewRecordsSummary(pull_request=42, repo=_REPO, head=head, records=tuple(records))
+
+
+def test_open_defect_lenses_holds_for_a_current_head_defects_record() -> None:
+    summary = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW),
+        _record_at(Persona.QA, ReviewVerdict.CLEAN, _NOW),
+    )
+
+    assert open_defect_lenses(summary, _SHA1) == ("challenger",)
+
+
+def test_open_defect_lenses_ignores_an_older_head_and_a_stale_record() -> None:
+    older = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW, head=_SHA2), head=_SHA1
+    )
+    stale = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW, stale=True), head=_SHA1
+    )
+
+    assert (open_defect_lenses(older, _SHA1), open_defect_lenses(stale, _SHA1)) == ((), ())
+
+
+def test_open_defect_lenses_clears_after_a_later_clean_record_of_the_same_lens() -> None:
+    summary = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW),
+        _record_at(Persona.CHALLENGER, ReviewVerdict.CLEAN, _NOW + timedelta(minutes=1)),
+    )
+
+    assert open_defect_lenses(summary, _SHA1) == ()
+
+
+def test_open_defect_lenses_keeps_the_lens_open_for_a_clean_record_of_another_lens() -> None:
+    summary = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW),
+        _record_at(Persona.QA, ReviewVerdict.CLEAN, _NOW + timedelta(minutes=1)),
+    )
+
+    assert open_defect_lenses(summary, _SHA1) == ("challenger",)
+
+
+def test_open_defect_lenses_holds_on_equal_times_for_defects_and_clean() -> None:
+    summary = _summary(
+        _record_at(Persona.CHALLENGER, ReviewVerdict.DEFECTS, _NOW),
+        _record_at(Persona.CHALLENGER, ReviewVerdict.CLEAN, _NOW),
+    )
+
+    assert open_defect_lenses(summary, _SHA1) == ("challenger",)
+
+
+def test_open_defect_lenses_answers_empty_with_no_records() -> None:
+    assert (open_defect_lenses(None, _SHA1), open_defect_lenses(_summary(), _SHA1)) == ((), ())
+
+
+def test_record_last_write_prefers_updated_at_and_takes_utc() -> None:
+    both = ReviewRecord(
+        head=_SHA1,
+        verdict=ReviewVerdict.CLEAN,
+        lens=Persona.QA,
+        created_at=_NOW,
+        updated_at=_NOW + timedelta(hours=1),
+    )
+    created_only = ReviewRecord(
+        head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.QA, created_at=_NOW
+    )
+    no_time = ReviewRecord(head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.QA)
+
+    assert (
+        record_last_write(both),
+        record_last_write(created_only),
+        record_last_write(no_time),
+    ) == (_NOW + timedelta(hours=1), _NOW, datetime.min.replace(tzinfo=UTC))

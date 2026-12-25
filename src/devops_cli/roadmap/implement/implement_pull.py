@@ -30,6 +30,11 @@ from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.client import GitHubClient, PullRequestFile, PullStatus
 from devops_cli.github.merge_readiness import complete_compare_files
+from devops_cli.github.review_records import (
+    ReviewRecordsSummary,
+    open_defect_lenses,
+    read_pr_review_records,
+)
 from devops_cli.github.run_view import fetch_workflow_run_view
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -98,6 +103,7 @@ class Draft:
     declared: bool = False
     files: tuple[PullRequestFile, ...] = ()
     files_truncated: bool = False
+    review_records: ReviewRecordsSummary | None = None
 
 
 def store_has_spec_scope(store: RoadmapStore, *, ref: str | None) -> bool:
@@ -254,13 +260,27 @@ def _judge_checks(checks: CheckVerdictSummary) -> Readiness | None:
     return None
 
 
+def _judge_review_records(draft: Draft) -> Readiness | None:
+    """A draft whose current head has an open `defects` review record stays a draft (#11455)."""
+    lenses = open_defect_lenses(draft.review_records, draft.pull.head_sha)
+    if not lenses:
+        return None
+    return Readiness(
+        Answer.REFUSE,
+        MESSAGES.roadmap.draft_review_defects.format(
+            head=draft.pull.head_sha, lenses=", ".join(lenses)
+        ),
+    )
+
+
 def draft_readiness(
     draft: Draft,
     extra_checks: Sequence[Callable[[Draft], Readiness]] = (),
 ) -> Readiness:
     """One function decides when any draft pull request is ready for review (#2916).
 
-    Completeness is checked first, then check runs when given, then each extra check.
+    Completeness is checked first, then check runs when given, then the review records, then each
+    extra check.
     """
     completeness = _judge_completeness(draft)
     if completeness is not None:
@@ -270,6 +290,10 @@ def draft_readiness(
         checks_outcome = _judge_checks(draft.checks)
         if checks_outcome is not None:
             return checks_outcome
+
+    review_outcome = _judge_review_records(draft)
+    if review_outcome is not None:
+        return review_outcome
 
     for extra_check in extra_checks:
         outcome = extra_check(draft)
@@ -317,6 +341,7 @@ def read_draft(
         client = get_github_session().client
     if pull is None:
         pull = client.get_pull_status(repo, number)
+    review_records = read_pr_review_records(repo, number, client=client, head=pull.head_sha)
 
     # The compare is the merge-base diff of the draft.
     compared = complete_compare_files(
@@ -336,6 +361,7 @@ def read_draft(
             declared=declared,
             files=files,
             files_truncated=compared.truncated,
+            review_records=review_records,
         )
 
     store = store or roadmap_store.get_roadmap_store(repo)
@@ -352,6 +378,7 @@ def read_draft(
             declared=declared,
             files=files,
             files_truncated=compared.truncated,
+            review_records=review_records,
         )
 
     found = None if compared.truncated else _find_tasks_path(compared.files, issue)
@@ -370,6 +397,7 @@ def read_draft(
         change=change,
         declared=declared,
         files_truncated=compared.truncated,
+        review_records=review_records,
     )
 
 

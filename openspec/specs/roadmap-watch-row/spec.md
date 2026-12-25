@@ -648,3 +648,14 @@ When no stop and no runner Job holds an item, its draft of `implement.pr` with n
 #### Scenario: A green draft with a conflict after a retry
 - **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
 - **THEN** the row does not stop the item, and the implement Job takes that draft when its branch holds only commits of the App
+
+### Requirement: A defects record holds the ready step
+The watch row SHALL NOT return `DueStep.READY` for a green pull request whose current head has an open `defects` review record.
+
+#### Scenario: Green draft with a defects record
+- **WHEN** a test on the GitHub API fake reads a `defects` review record for the head of a green bot draft with the label `verdict/mergeable` and calls `due_steps` on its state
+- **THEN** `due_steps` returns no `DueStep.READY` for the pull request
+
+#### Scenario: Green draft with no review record
+- **WHEN** a test on the GitHub API fake reads no review record for the head of a green bot draft with the label `verdict/mergeable` and calls `due_steps`
+- **THEN** `due_steps` returns `DueStep.READY`

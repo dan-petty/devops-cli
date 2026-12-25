@@ -20,6 +20,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.merge_readiness import merge_conflict
 from devops_cli.github.pr_threads import ReviewThread
+from devops_cli.github.review_records import ReviewRecordsSummary, open_defect_lenses
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import (
@@ -139,6 +140,9 @@ class WatchState:
     # The first author of the head branch that is not the App, from `branch_person_author`
     # (#11293). None when the branch holds no commit by a person, or when the row reads no branch.
     branch_author: str | None = None
+    # The review records of the head, read from the pull request comments (#11455). None when the
+    # row reads no record, as in the pure tests that give no record.
+    review_records: ReviewRecordsSummary | None = None
 
     @property
     def bot(self) -> bool:
@@ -470,6 +474,8 @@ _REVIEW_STEPS: Final[Mapping[ReviewNext, DueStep]] = {
 def _ready_steps(state: WatchState) -> tuple[DueStep, ...]:
     """The due step of a green bot pull request (#6024, #5521). Where the reviews gate the ready
     mark, `review_next` says what the head needs."""
+    if open_defect_lenses(state.review_records, state.head_sha):
+        return ()
     if state.review is None:
         return () if ready_held(state.labels) else (DueStep.READY,)
     if state.review is ReviewNext.READY:

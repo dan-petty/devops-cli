@@ -20,6 +20,7 @@ from typing import Any, Final
 import httpx2
 import pytest
 
+from devops_cli.ai.personas import Persona
 from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_ROADMAP_IMPLEMENT_JOB_STEP,
@@ -27,6 +28,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
+from devops_cli.github.review_records import ReviewVerdict
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
     JOB_NAME_LABEL,
@@ -64,6 +66,7 @@ from devops_cli.telemetry.instruments import (
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
+    review_record_comment,
     route_compare_files,
     route_file,
 )
@@ -204,6 +207,7 @@ def _route_draft(
         changed.append({"filename": tasks[0], "status": "added"})
         route_file(api, REPO, tasks[0], HEAD_PASS, tasks[1])
     route_compare_files(api, REPO, "main", HEAD_PASS, *changed, merge_base="c" * 40)
+    api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
 
 
 def test_watch_row_sends_one_graphql_request_and_backs_off_failed_head(
@@ -521,6 +525,7 @@ def test_a_green_delivery_draft_gets_the_ready_path_after_a_fix_or_a_drafted_end
     }
     store.set_marks(held, marks)
     pr_num = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv", draft=True)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     if staged:
         store.set_marks(
             held,
@@ -575,6 +580,7 @@ def test_a_green_delivery_draft_gets_the_ready_path_after_a_fix_or_a_drafted_end
         if (r.method, r.url.path) != ("POST", "/graphql")
         and not (staged and (r.method, r.url.path) == plan_read)
         and "/compare/" not in r.url.path
+        and not r.url.path.endswith("/comments")
     ] == []
 
 
@@ -603,6 +609,7 @@ def test_a_ready_path_that_raises_runs_again_for_the_same_head(
         },
     )
     pr_num = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv", draft=True)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     node = _graphql_pr_node(
         number=pr_num,
         head=HEAD_PASS,
@@ -930,6 +937,7 @@ def test_a_green_delivery_draft_goes_through_its_reviews_before_the_ready_mark(
 
     config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
     issue, pr_num = _drafted_delivery(store)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     item = store.item(issue)
     assert item is not None
     if record:
@@ -1681,6 +1689,7 @@ def test_a_staged_delivery_draft_gets_the_ready_mark_only_in_mode_on(
 
     config(roadmap={"fix_checks": {"mode": mode}})
     issue, pr_num = _drafted_delivery(store, staged=True)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     github_api.route(
         "GET",
         f"/repos/{REPO}/pulls/{pr_num}",
@@ -1798,6 +1807,7 @@ def test_a_cancelled_run_beside_a_newer_passing_run_of_the_same_check_stops_noth
     from devops_cli.roadmap.stores.store import FixChecksResult
 
     issue, pr_num = _drafted_delivery(store)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     calls: list[int] = []
 
     def ready_path(store: Any, repo: str, pull: int, **kwargs: Any) -> FixChecksReport:
@@ -1870,6 +1880,119 @@ def test_watch_row_marks_ready_bot_plan_draft(
     updated_item = store.item(issue_num)
     assert updated_item is not None
     assert updated_item.job_record.get(StageRecordKey.READY) == str(pr_num)
+
+
+def test_a_defects_record_for_the_head_holds_a_green_plan_draft(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+) -> None:
+    """A green bot plan draft with `verdict/mergeable` and a `defects` record for its head gets no
+    ready mark and no `gh pr ready` call (#11455)."""
+    _, gh = github_api_and_gh
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        number=pr_num,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        labels=("verdict/mergeable",),
+    )
+    _route_graphql(github_api, [node])
+    _route_draft(github_api, pr_num, branch)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100",
+        github_json(
+            [
+                review_record_comment(
+                    31,
+                    head=HEAD_PASS,
+                    verdict=ReviewVerdict.DEFECTS,
+                    lens=Persona.CHALLENGER,
+                    author="reviewer-a",
+                    repo=REPO,
+                )
+            ]
+        ),
+    )
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (res.marked_ready, _ready_calls(gh)) == ((), [])
+
+
+def test_the_ready_path_leaves_a_draft_whose_record_appears_after_the_row_read(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+) -> None:
+    """A `defects` record that appears between the read of the row and the ready mark posts the
+    draft-readiness comment that names the lens, and sends no `gh pr ready` (#11455)."""
+    _, gh = github_api_and_gh
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        number=pr_num,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        labels=("verdict/mergeable",),
+    )
+    _route_graphql(github_api, [node])
+    _route_draft(github_api, pr_num, branch)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100",
+        github_json([]),
+        github_json(
+            [
+                review_record_comment(
+                    31,
+                    head=HEAD_PASS,
+                    verdict=ReviewVerdict.DEFECTS,
+                    lens=Persona.CHALLENGER,
+                    author="reviewer-a",
+                    repo=REPO,
+                )
+            ]
+        ),
+    )
+    github_api.route(
+        "POST", f"/repos/{REPO}/issues/{pr_num}/comments", github_json({"id": 41}, status=201)
+    )
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    bodies = [
+        json.loads(sent.content)["body"]
+        for sent in github_api.sent
+        if sent.method == "POST" and sent.url.path == f"/repos/{REPO}/issues/{pr_num}/comments"
+    ]
+    assert (res.marked_ready, _ready_calls(gh)) == ((), [])
+    assert len(bodies) == 1
+    assert "challenger" in bodies[0]
 
 
 def _plan_draft(store: InMemoryRoadmapStore, title: str) -> tuple[int, str]:
@@ -2647,6 +2770,7 @@ def test_watch_row_comments_once_when_leaving_a_refused_green_draft(
     github_api.route(
         "POST", f"/repos/{REPO}/issues/{pull}/comments", github_json({"id": 41}, status=201)
     )
+    github_api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
     first = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
     writes_after_first = [
         (sent.method, sent.url.path, json.loads(sent.content)["body"])

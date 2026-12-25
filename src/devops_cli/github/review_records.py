@@ -178,6 +178,36 @@ def _merge_record(existing: IssueComment, record: ReviewRecord) -> str:
     return format_review_record_body(record.head, [record, *others])
 
 
+def record_last_write(record: ReviewRecord) -> datetime:
+    """UTC last-write time of `record`, preferring `updated_at` over `created_at` (#9907)."""
+    ts = record.updated_at or record.created_at
+    if ts is None:
+        return _NO_TIME
+    return ts.astimezone(UTC) if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
+
+
+def open_defect_lenses(summary: ReviewRecordsSummary | None, head: str) -> tuple[str, ...]:
+    """The lenses that hold the draft `head` with an open `defects` review record.
+
+    A lens is open when its latest record for `head` has the verdict `defects`. A record of another
+    head or a stale record does not count, and a later `clean` record of the same lens removes the
+    hold. Records of one lens at equal last-write time hold on `defects`.
+    """
+    if summary is None:
+        return ()
+    current = [record for record in summary.records if record.head == head and not record.stale]
+    latest: dict[Persona, datetime] = {}
+    for record in current:
+        latest[record.lens] = max(latest.get(record.lens, _NO_TIME), record_last_write(record))
+    open_lenses = {
+        record.lens.value
+        for record in current
+        if record.verdict is ReviewVerdict.DEFECTS
+        and record_last_write(record) == latest[record.lens]
+    }
+    return tuple(sorted(open_lenses))
+
+
 def _latest_of_each_lens(records: Sequence[ReviewRecord]) -> list[ReviewRecord]:
     """Drop each record that a later record of the same login, lens and head replaces.
 
@@ -334,9 +364,11 @@ __all__ = [
     "ReviewRecordsSummary",
     "ReviewVerdict",
     "format_review_record_body",
+    "open_defect_lenses",
     "parse_review_records",
     "plan_pr_review_record",
     "plan_pr_review_records",
     "read_pr_review_records",
+    "record_last_write",
     "record_pr_review",
 ]

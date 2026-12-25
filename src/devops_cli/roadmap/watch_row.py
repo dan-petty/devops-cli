@@ -87,6 +87,7 @@ from devops_cli.github.check_verdict import (
 from devops_cli.github.client import GitHubClient, PullStatus
 from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
 from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, get_github_rate_limiter
+from devops_cli.github.review_records import read_pr_review_records
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import branch_person_author
@@ -550,6 +551,33 @@ def _record_verdict_entry(
     return previous
 
 
+def _with_review_records(
+    ctx: _WatchContext,
+    state: WatchState,
+    steps: tuple[DueStep, ...],
+    pr_number: int,
+    head_sha: str,
+) -> tuple[WatchState, tuple[DueStep, ...]]:
+    """`state` with the review records of the head when `steps` holds `DueStep.READY`, and the steps
+    that the records give (ADR 0049; #11455). A failed read drops the ready step, so the row sends
+    no ready mark."""
+    if DueStep.READY not in steps:
+        return state, steps
+    try:
+        review_records = read_pr_review_records(ctx.repo, pr_number, head=head_sha)
+    except (DevOpsCLIError, OSError) as exc:
+        logger.warning(
+            "The watch row cannot read the review records of %s#%d at %s: %s",
+            ctx.repo,
+            pr_number,
+            head_sha[:12],
+            exc,
+        )
+        return state, tuple(step for step in steps if step is not DueStep.READY)
+    held = replace(state, review_records=review_records)
+    return held, due_steps(held)
+
+
 def _evaluate_pull(
     ctx: _WatchContext,
     *,
@@ -637,6 +665,7 @@ def _evaluate_pull(
 
     v = verdict(state)
     steps = due_steps(state)
+    state, steps = _with_review_records(ctx, state, steps, pr_number, head_sha)
     state, steps = _skip_person_branch_steps(
         ctx,
         state,
