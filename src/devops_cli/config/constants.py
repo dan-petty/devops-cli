@@ -262,6 +262,23 @@ CONST_MCP_JSON_NAME = "mcp.json"
 # copy of the VS Code file would hand the server a literal `${workspaceFolder}` on PATH.
 CONST_CLAUDE_MCP_JSON_NAME = ".mcp.json"
 CONST_CLAUDE_SETTINGS_PATH = ".claude/settings.json"
+CONST_CLAUDE_SKILLS_PATH: Final[str] = ".claude/skills"
+CONST_SKILL_FILENAME: Final[str] = "SKILL.md"
+# The skills of devops-cli that an agent can use in each repository of a workspace. `new-scaffold`
+# is not one of them, because it writes only files of `src/devops_cli`.
+CONST_WORKSPACE_SKILLS: Final[tuple[str, ...]] = (
+    "ask-jev",
+    "devops-openspec-new",
+    "devops-pr-ci",
+    "devops-pr-review",
+    "devops-review",
+    "devops-roadmap",
+    "openspec-apply-change",
+    "openspec-explore",
+    "openspec-propose",
+    "openspec-update-change",
+    "project-brain",
+)
 # Kilo Code reads project-scoped MCP servers from `kilo.jsonc` at the repository root. It reads
 # neither `.mcp.json` nor `.vscode/mcp.json`, and `.kilo/kilo.jsonc` is left out of git.
 CONST_KILO_CONFIG_NAME = "kilo.jsonc"

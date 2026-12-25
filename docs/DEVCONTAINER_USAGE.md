@@ -78,6 +78,19 @@ This scaffolds:
 3. `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md`: The rules for every agent task, and a table that routes each task to its document.
 4. `.mcp.json`: the same MCP server for Claude Code.
 5. `kilo.jsonc`: the same MCP server for Kilo Code. Kilo Code reads `AGENTS.md` itself, so it needs no pointer stub.
+6. `.claude/settings.json`: the plugins, the permissions and the variables of Claude Code.
+
+`init` refuses a folder that has a `.devcontainer/devcontainer.json`. To add only the missing files of the coding agents (items 2 to 6) and leave the manifest unchanged, run `devops devcontainer init --agent-files`.
+
+### A workspace that holds clones
+
+A repos workspace is a folder that has no `pyproject.toml` and holds clones under `repos.base_dir` (`repos/`). It is no Python project, so `uv run` cannot start a server there. `devops devcontainer post-start` and `init --agent-files` give it these files, and leave each file that exists unchanged:
+
+- `.claude/settings.json`: the same settings as in a project.
+- `.mcp.json`: the server `devops-cli`, which starts the `devops` on `PATH`. The published image installs it.
+- `.claude/skills/<skill>`: a relative link to each skill of devops-cli that applies to more than one repository. The links need a clone of `dan-petty/devops-cli`, or of a fork in `github.default_org`, at `repos/<owner>/<name>`. After the clone moves, the next start repairs them.
+
+A start writes none of these files in a folder with no `pyproject.toml` and no `repos/`.
 
 ---
 
@@ -362,6 +375,8 @@ To connect external IDE tools (Cursor, Claude Desktop, Antigravity IDE, VS Code)
   }
 }
 ```
+
+The Antigravity IDE reads a copy with the paths of the clone, which each container start writes: `~/.gemini/config/mcp_config.json`, `~/.gemini/antigravity-ide/mcp_config.json` and, when the clone has the folder `.agents/`, `mcp_config.json` in it. Keep the last copy out of git, as `.gitignore` of devops-cli does, because its paths are correct only in one clone.
 
 ---
 
