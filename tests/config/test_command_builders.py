@@ -10,6 +10,8 @@ from devops_cli.config.commands import (
     BIN_KUBECTL,
     BIN_KUBELINTER,
     BIN_KUSTOMIZE,
+    BIN_KYVERNO,
+    BIN_OPA,
     BIN_PLUTO,
     BIN_POLARIS,
     BIN_SEMGREP,
@@ -20,6 +22,8 @@ from devops_cli.config.commands import (
     build_kubectl_cmd,
     build_kubelinter_cmd,
     build_kustomize_build_cmd,
+    build_kyverno_validate_cmd,
+    build_opa_eval_cmd,
     build_pluto_cmd,
     build_polaris_cmd,
     build_semgrep_cmd,
@@ -138,3 +142,36 @@ def test_build_trivy_scan_cmd_config_skips_third_party_and_fixture_dirs() -> Non
 
     skip_dirs = [cmd[idx + 1] for idx, token in enumerate(cmd) if token == "--skip-dirs"]
     assert skip_dirs == [".venv", "**/.venv", "**/node_modules", "tests/fixtures"]
+
+
+def test_the_kyverno_command_builder_asks_for_a_policy_report() -> None:
+    """Kyverno CLI writes the JSON policy report only with `--policy-report` and
+    `--output-format json`. `--output` names a file or folder for the generated resources
+    (#11303)."""
+    cmd = build_kyverno_validate_cmd("k8s/app.yaml", "policies/policy.yaml")
+
+    assert cmd == [
+        BIN_KYVERNO,
+        "apply",
+        "policies/policy.yaml",
+        "--resource",
+        "k8s/app.yaml",
+        "--policy-report",
+        "--output-format",
+        "json",
+    ]
+    assert "--output" not in cmd
+
+
+def test_the_opa_command_builder_queries_the_deny_rule_by_default() -> None:
+    """With no query, `opa eval` queries the `deny` rule alone, so `allow` cannot fail the check
+    (#11303)."""
+    assert build_opa_eval_cmd("policy.rego") == [
+        BIN_OPA,
+        "eval",
+        "--data",
+        "policy.rego",
+        "--format",
+        "json",
+        "data.deny",
+    ]
