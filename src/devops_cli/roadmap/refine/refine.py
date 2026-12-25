@@ -1933,11 +1933,10 @@ def _ref_of(word: str) -> BlockerRef:
     return int(word[1:]) if word.startswith("#") else word
 
 
-def _issues(token: Token) -> list[int]:
-    """The issues of this repository that an inline token names as `#` and digits, with list
-    punctuation around. A qualified `owner/name#N` names an issue of another repository (#6519)."""
-    words = (word.strip(_REFERENCE_PUNCTUATION) for word in token.content.split())
-    return [int(word[1:]) for word in words if word.startswith("#") and word[1:].isdigit()]
+def _names_an_issue(token: Token) -> bool:
+    """Whether an inline token names an issue by its number, of this repository or of another one
+    (`_is_reference`), with list punctuation around."""
+    return any(_is_reference(word.strip(_REFERENCE_PUNCTUATION)) for word in token.content.split())
 
 
 @dataclass(frozen=True)
@@ -1951,14 +1950,14 @@ class TitleDependencies:
 
 def _quoted_titles(body: str) -> list[str]:
     """The quoted Conventional Commit titles of the person's Dependencies section, in order. A
-    list item or a paragraph that names an issue as `#N` names its issues by number, so its
-    quoted text is no title."""
+    list item or a paragraph that names an issue as `#N` or `owner/name#N` names its issues by
+    number, so its quoted text is no title (#11554)."""
     persons_text, _ = extract_section_and_outside(body)
     section = _section_tokens(commonmark_parser().parse(persons_text), _DEPENDENCIES_TITLE_RE)
     quoted = (
         " ".join(next(text for text in match.groups() if text is not None).split())
         for token in section
-        if token.type == "inline" and not _issues(token)
+        if token.type == "inline" and not _names_an_issue(token)
         for match in _QUOTED_RE.finditer(token.content)
     )
     return [text for text in quoted if commit_type(text) is not None]
