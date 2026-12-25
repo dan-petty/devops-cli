@@ -619,7 +619,7 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **THEN** the item is Blocked with the class `oom`, and its stop comment names `oom` and `raise_limit`
 
 ### Requirement: A retry gives a draft with a failed check back to the watch row
-When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check, after the one cancel try of a cancelled check. With a conflict too, the row SHALL start the fix-conflict unit that the retry restarted.
+When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL be a delivery draft while a check failed or was cancelled, but not when `implement.result` is `yielded`. `implement: retry` gives the draft back to the row. The implement Job leaves out such a draft, so the row SHALL stop it again when no unit repairs the check, after the one cancel try of a cancelled check. A conflict SHALL start the fix-conflict unit that the retry restarted.
 
 #### Scenario: The unit ends again after a retry
 - **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
