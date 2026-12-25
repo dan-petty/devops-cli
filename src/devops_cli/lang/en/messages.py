@@ -2479,6 +2479,10 @@ class ToolMessages:
     scan_findings: str = "Findings ({count}):"
     scan_finding: str = "- [{severity}] {location}: {title}"
     scan_finding_fix: str = "{finding} ({fix})"
+    child_interrupted: str = (
+        "{program} got an interrupt and has up to {seconds:.0f} s to save its work. "
+        "A second Ctrl+C stops it now, and can lose that work."
+    )
 
 
 @dataclass(frozen=True)

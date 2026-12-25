@@ -39,6 +39,7 @@ When the handler before is the default action or None, that branch ends the proc
 children that devops started would run on as orphans (#8514). So the handler refuses a new child
 and starts the export on its thread. Then it runs the stop of the recorded children itself: the
 walk, SIGTERM, the stop grace, SIGKILL to each survivor and the removal of the private folders.
+A child with an `interrupt_grace`, such as `tofu apply`, gets one SIGINT and its own, longer grace.
 The stop takes no lock (#9818). Only after the stop does the handler wait for the export, set the
 default action and send SIGTERM again. So the steps run in sequence, and the process ends only
 after the SIGKILL and the removal (#9816). A stalled export never delays the stop, and a stalled

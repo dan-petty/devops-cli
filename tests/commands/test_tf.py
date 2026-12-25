@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from signal import SIGINT, raise_signal
+from subprocess import TimeoutExpired
 from typing import Any
 
 import pytest
@@ -19,9 +23,13 @@ from devops_cli.commands.tf import (
     app,
 )
 from devops_cli.config.constants import CONST_TF_AWS_DIR
+from devops_cli.config.defaults import (
+    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+)
 from devops_cli.core.validation import validate_dir
-from devops_cli.lang import MESSAGES
-from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from devops_cli.lang import ERRORS, MESSAGES
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 runner = CliRunner()
 
@@ -189,6 +197,206 @@ def test_a_tofu_child_that_succeeds_shows_its_output(
     assert result.exit_code == 0, result.output
     assert "aws_s3_bucket.logs" in result.output
     assert "Warning: deprecated" in result.output
+
+
+@pytest.fixture
+def infra_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tf_binaries: None) -> Path:
+    """An infra checkout as the working folder, with an example for `aws` and a saved plan."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / CONST_TF_AWS_DIR).mkdir(parents=True)
+    (tmp_path / "saved.tfplan").touch()
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+_ASKING_COMMANDS = [["apply"], ["destroy"], ["deploy-cloud", "--provider", "aws"]]
+
+
+@pytest.mark.parametrize("argv", _ASKING_COMMANDS, ids=lambda argv: argv[0])
+@pytest.mark.parametrize(
+    ("terminal", "caller", "expected"),
+    [
+        (True, "person_caller", (False, None)),
+        (False, "person_caller", (True, "")),
+        (True, "agent_caller", (True, "")),
+    ],
+    ids=["tty", "no-tty", "tty-of-an-agent"],
+)
+def test_a_run_that_asks_for_an_approval_gets_the_terminal_or_an_empty_input(
+    terminal: bool,
+    caller: str,
+    expected: tuple[bool, str | None],
+    argv: list[str],
+    request: pytest.FixtureRequest,
+    infra_checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """On a terminal, the child writes the plan and the question there itself, so the person sees
+    them before the answer. With no terminal, and in the pseudo terminal of an agent tool, it reads
+    an empty input: it neither waits nor gets an approval, and its output is masked."""
+    request.getfixturevalue(caller)
+    monkeypatch.setattr(os, "isatty", lambda fd: terminal)
+
+    result = cli("tf", *argv)
+
+    asking = process_fake.calls[-1]
+    assert (result.exit_code, asking.capture_output, asking.stdin) == (0, *expected)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [*([*argv, "--auto-approve"] for argv in _ASKING_COMMANDS), ["apply", "--plan-file"]],
+    ids=lambda argv: f"{argv[0]} {argv[-1]}",
+)
+def test_a_run_that_asks_nothing_keeps_its_output_captured_on_a_terminal(
+    argv: list[str],
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """An approved run has no question, so its error lines still go into the error (#9323)."""
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    value = ["saved.tfplan"] if argv[-1] == "--plan-file" else []
+
+    result = cli("tf", *argv, *value)
+
+    calls = {(call.capture_output, call.stdin) for call in process_fake.calls}
+    assert (result.exit_code, calls) == (0, {(True, None)})
+
+
+def test_a_slow_answer_does_not_use_up_the_time_of_the_apply(
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """The limit counts from the start of `tofu`. A person can read a plan for longer than the
+    limit of a command that asks nothing, and the stop at a limit cuts off an apply that has begun."""
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+
+    result = cli("tf", "deploy-cloud", "--provider", "aws")
+
+    init, apply = (call.timeout for call in process_fake.calls)
+    assert (result.exit_code, init) == (0, DEFAULT_SUBPROCESS_TIMEOUT_SECONDS)
+    assert apply >= 24 * 3600
+
+
+def test_ctrl_c_on_the_terminal_leaves_the_stop_to_tofu(
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    default_signal_dispositions: None,
+) -> None:
+    """The terminal sends Ctrl+C to `tofu` too, which then saves its state and frees the lock. The
+    command waits for this end, and then stops with the exit code of a Ctrl+C."""
+    ended = []
+
+    def interrupted(call: ProcessCall) -> ProcessAnswer:
+        raise_signal(SIGINT)
+        ended.append(call.argv[1])
+        return ProcessAnswer(returncode=1)
+
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    process_fake.answer("tofu", interrupted)
+
+    result = cli("tf", "apply")
+
+    assert (ended, result.exit_code) == (["apply"], 130)
+
+
+@pytest.mark.parametrize("terminal", [True, False], ids=["tty", "no-tty"])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["apply"],
+        ["apply", "--auto-approve"],
+        ["apply", "--plan-file", "saved.tfplan"],
+        ["destroy", "--auto-approve"],
+        ["deploy-cloud", "--provider", "aws", "--auto-approve"],
+        ["import", ".", "a.b", "id"],
+        ["state", ".", "rm", "a.b"],
+    ],
+    ids=lambda argv: " ".join(argv[:2]),
+)
+def test_a_run_that_writes_the_state_gets_time_to_save_it(
+    argv: list[str],
+    terminal: bool,
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A stop of such a run sends one interrupt and waits. The `init` of `deploy-cloud` and each
+    other command keep the plain stop."""
+    monkeypatch.setattr(os, "isatty", lambda fd: terminal)
+
+    result = cli("tf", *argv)
+
+    *before, last = (call.interrupt_grace for call in process_fake.calls)
+    assert (result.exit_code, set(before) - {None}, last) == (
+        0,
+        set(),
+        DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "stop", "expected"),
+    [
+        (["apply", "--auto-approve"], KeyboardInterrupt(), (130, [True, True])),
+        (["apply", "--auto-approve"], TimeoutExpired(["tofu"], 1800), (1, [True, True])),
+        (["plan"], KeyboardInterrupt(), (130, [False, False])),
+    ],
+    ids=["ctrl-c", "limit", "ctrl-c-of-a-read"],
+)
+def test_a_stopped_run_that_writes_the_state_shows_what_tofu_wrote_up_to_its_end(
+    argv: list[str],
+    stop: BaseException,
+    expected: tuple[int, list[bool]],
+    infra_checkout: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """The captured output says which resources are done. It is masked, as after a normal end."""
+    token = "ghp_" + "a" * 36
+    process_fake.answer(
+        "tofu",
+        ProcessAnswer(
+            side_effect=stop, stdout=f"a.b: Creation complete {token}\n", stderr="Error: halted\n"
+        ),
+    )
+
+    result = cli("tf", *argv)
+
+    shown = [text in result.output for text in ("Creation complete", "Error: halted")]
+    assert (result.exit_code, shown, token in result.output) == (*expected, False)
+
+
+def test_a_failed_run_on_the_terminal_says_where_its_error_lines_are(
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """The child wrote its error to the terminal, so the error does not say that it wrote none."""
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    process_fake.answer("tofu", ProcessAnswer(returncode=3))
+
+    result = cli("tf", "apply")
+
+    expected = ERRORS.tf.child_failed.format(
+        command="tofu apply", code=3, detail=ERRORS.tf.child_wrote_to_terminal
+    )
+    assert (result.exit_code, expected in " ".join(result.output.split())) == (3, True)
 
 
 def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_two(

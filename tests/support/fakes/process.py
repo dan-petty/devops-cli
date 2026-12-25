@@ -59,6 +59,8 @@ class ProcessCall:
     private_tmpdir: bool = False
     # Optional cancellation probe passed to `run_subprocess` (#9787).
     cancel_probe: Callable[[], None] | None = None
+    # How long the real runner would let the child go on after one interrupt.
+    interrupt_grace: float | None = None
 
 
 @dataclass(frozen=True)
@@ -331,6 +333,14 @@ def _reporting(
     return start
 
 
+def _with_output(error: BaseException, ans: ProcessAnswer, call: ProcessCall) -> BaseException:
+    """`error` with the output of `ans`, as the real runner keeps what a captured child with an
+    `interrupt_grace` wrote up to its end."""
+    if call.interrupt_grace is not None and call.capture_output:
+        core_process._put_stopped_output(error, ans.stdout, ans.stderr)
+    return error
+
+
 class ProcessFake:
     """A fake process runner that records calls and returns scripted answers."""
 
@@ -553,6 +563,7 @@ class ProcessFake:
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
         private_tmpdir: bool = False,
         cancel_probe: Callable[[], None] | None = None,
+        interrupt_grace: float | None = None,
     ) -> ProcessCall:
         """Validate env overrides through `build_subprocess_env`, record the call, and return it."""
         core_process.build_subprocess_env(
@@ -578,6 +589,7 @@ class ProcessFake:
             extra_allowed_env=frozenset(extra_allowed_env or ()),
             private_tmpdir=private_tmpdir,
             cancel_probe=cancel_probe,
+            interrupt_grace=interrupt_grace,
         )
         self.calls.append(call)
         if cancel_probe is not None:
@@ -597,6 +609,7 @@ class ProcessFake:
         local_read: bool = False,
         stdin: str | bytes | None = None,
         check: bool = False,
+        interrupt_grace: float | None = None,
         **kwargs: Any,
     ) -> subprocess.CompletedProcess[str]:
         """Record and execute a synchronous subprocess command.
@@ -621,6 +634,7 @@ class ProcessFake:
             extra_allowed_env=kwargs.get("extra_allowed_env"),
             private_tmpdir=kwargs.get("private_tmpdir", False),
             cancel_probe=kwargs.get("cancel_probe"),
+            interrupt_grace=interrupt_grace,
         )
 
         if is_dry_run() and not (local_read or intent in ("read", "local_read")):
@@ -643,7 +657,7 @@ class ProcessFake:
 
         if ans.side_effect is not None:
             if isinstance(ans.side_effect, BaseException):
-                raise ans.side_effect
+                raise _with_output(ans.side_effect, ans, call)
             if isinstance(ans.side_effect, type) and issubclass(ans.side_effect, BaseException):
                 raise ans.side_effect()
             if callable(ans.side_effect):
