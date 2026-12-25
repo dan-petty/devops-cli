@@ -72,7 +72,9 @@ _SKIPPED_ATTRIBUTES: Final = ("linguist-vendored",)
 # `embed_texts` call splits the texts at the batch size that the embedder lowered after a timeout.
 # The batch transport retries only network errors within a 30 s budget, and gateway status replies
 # fail after one request, so this retry stays the single backoff layer for Ollama and status errors.
-# The engine of an index does not wait for the rate limit of the gateway, as intake's does (#11229).
+# The scheduled `rag-ingest` pass asks the engine to wait for the gateway embedding request limit,
+# as intake and refine do (#11229, #11560). Manual `devops ai rag index` keeps the default of no
+# wait.
 _BATCH_ATTEMPTS: Final = 2
 _BATCH_RETRY_WAIT_SECONDS: Final = 10.0
 _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0
@@ -807,12 +809,16 @@ def rag_collection_name(settings: Settings | None = None) -> str:
     return f"{prefix}_rag"
 
 
-def resolve_rag_components(settings: Settings | None = None) -> RagComponents:
+def resolve_rag_components(
+    settings: Settings | None = None, *, wait_for_rate_limit: bool = False
+) -> RagComponents:
     """Build the configured Qdrant client, embedder and collection name, once for every caller.
 
     The settings default to the loaded settings. The Qdrant client and the embedder come from
-    their seams, so an installed override replaces each. Raises `ConfigurationError` when
-    `qdrant.url` is not set and no Qdrant client is installed.
+    their seams, so an installed override replaces each. `wait_for_rate_limit` asks the engine to
+    wait on the gateway embedding request limit: the scheduled ingest asks for it, and manual
+    `devops ai rag index` keeps the default. Raises `ConfigurationError` when `qdrant.url` is not
+    set and no Qdrant client is installed.
     """
     from devops_cli.ai.rag.embeddings import create_embedder
     from devops_cli.config.settings import get_ai_api_key, load_settings
@@ -820,7 +826,12 @@ def resolve_rag_components(settings: Settings | None = None) -> RagComponents:
     settings = settings or load_settings()
     qdrant = resolve_qdrant_client(settings=settings)
     embedder = cast(
-        "EmbeddingsEngine", create_embedder(settings.ai, api_key=get_ai_api_key(settings))
+        "EmbeddingsEngine",
+        create_embedder(
+            settings.ai,
+            api_key=get_ai_api_key(settings),
+            wait_for_rate_limit=wait_for_rate_limit,
+        ),
     )
     return RagComponents(qdrant=qdrant, embedder=embedder, collection=rag_collection_name(settings))
 

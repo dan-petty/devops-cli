@@ -522,7 +522,6 @@ def test_service_app_strict_routes() -> None:
         expected_api = {
             "/api/v1/roadmap/health",
             "/api/v1/roadmap/repos",
-            "/api/v1/roadmap/repos/{owner}/{name}/insights",
             "/api/v1/roadmap/repos/{owner}/{name}/items",
             "/api/v1/roadmap/repos/{owner}/{name}/items/{number}",
             "/api/v1/roadmap/claims",

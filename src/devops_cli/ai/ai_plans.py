@@ -101,29 +101,6 @@ def plan_ai_benchmark(
     return requests
 
 
-def plan_ai_chaos_model(
-    mode: str = "all",
-    primary_provider: str = "openai",
-    primary_model: str = "gpt-4o",
-    fallback_provider: str = "ollama",
-    fallback_model: str = "deepseek-coder:6.7b",
-) -> list[PlannedRequest]:
-    """Plan model dependency chaos fault injection and fallback requests."""
-    return [
-        PlannedRequest(
-            method="POST",
-            target=f"{primary_provider}/{primary_model}",
-            stdin='{"prompt": "<chaos-test-prompt>"}',
-        ),
-        PlannedRequest(
-            method="POST",
-            target=f"{fallback_provider}/{fallback_model}",
-            stdin='{"prompt": "<chaos-test-prompt>"}',
-            condition=f"on {primary_provider} simulated {mode} fault",
-        ),
-    ]
-
-
 def plan_ai_chat(
     persona: str = "architect",
     model: str | None = None,

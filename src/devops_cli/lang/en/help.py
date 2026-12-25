@@ -61,14 +61,8 @@ class OptionHelp:
     workspace_dir: str = "Workspace root directory path."
     watch: str = "Continuously watch target paths for changes and review only the changed files."
     debounce_ms: str = "Debounce window in milliseconds for filesystem watcher."
-    chaos_mode: str = (
-        "Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all)."
-    )
-    chaos_latency_ms: str = "Synthetic network latency to inject in milliseconds."
-    chaos_error_rate: str = "Probability of fault injection between 0.0 and 1.0."
     fallback_provider: str = "Fallback AI provider to route execution to upon fault."
     fallback_model: str = "Fallback AI model to route execution to upon fault."
-    prompt: str = "Prompt text or workload payload to evaluate."
     quiesce_reason: str = "Reason recorded with the constellation quiesce flag."
     concurrency: str = "Maximum number of concurrent review workers."
     parallel: str = "Execute multi-file review stages concurrently."
@@ -142,14 +136,10 @@ class AICommandHelp:
     cost_task: str = "Task name (e.g. review, scan)."
     est_tokens: str = "Estimated tokens."
     route: str = "Evaluate task complexity and determine the optimal LLM provider and model route."
-    verify_spec: str = "Verify codebase implementation against architecture contract."
-    spec_path: str = "Path to markdown architecture specification contract."
     target_dir: str = "Target source directory to verify or analyze."
     repomap: str = "Generate structural symbol and reference map for codebase."
     max_files: str = "Maximum source files to include."
     include_tests: str = "Include test modules in symbol map."
-    diagram: str = "Generate Mermaid architecture topology or STRIDE threat model diagram."
-    diagram_type: str = "Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model."
     eval_review: str = "Producer whose recorded verdicts to count."
     include_deterministic: str = (
         "Also count records a deterministic check labelled; they are a machine's labels, not a "
@@ -164,7 +154,6 @@ class AICommandHelp:
     test_function: str = "Specific function to generate a test scaffold for."
     target_file: str = "Target source file to generate unit test scaffolds for."
     harness: str = "Manage agent harness slots, sub-agent local offloading, and tiered synthesis."
-    chaos_model: str = "Model dependency chaos engineering suite simulating provider faults and validating local failovers."
     quiesce: str = "Set the constellation quiesce flag with a reason; it stops nothing."
     failover: str = (
         "Record a fallback route in the constellation flag; `devops ai gateway failover` "
@@ -1157,6 +1146,10 @@ class DevcontainerCommandHelp:
     image: str = "Base container image (defaults to published devops-cli image)."
     volume_name: str = "Custom volume name for /home/vscode (defaults to `<project_name>-home`)."
     overwrite: str = "Overwrite existing devcontainer.json and configurations."
+    agent_files: str = (
+        "Write only the files of the coding agents (MCP servers, Claude Code settings, "
+        "instructions and skill links) that are missing, and leave devcontainer.json unchanged."
+    )
     workspace_dir: str = "Path to workspace directory containing .devcontainer."
     config_file: str = "Direct path to devcontainer.json."
     validate_dry_run: str = "Simulate DevContainer manifest validation."
@@ -1733,13 +1726,18 @@ class RoadmapCommandHelp:
         "Make no request: list the cases and the intake call that a run makes for each."
     )
     eval_resolve: str = (
-        "Run the resolve gold set in plan mode, write gold_score.json in the data directory, "
-        "and fit threshold cuts for resolve.question_class when requested."
+        "Ask the model of the task refine the questions of the resolve gold set, and write the "
+        "score to gold_score.json in the data directory. Each case runs at its base commit. The "
+        "run stops at its spend cap of 1.00 USD. It can fit the threshold cuts of "
+        "resolve.question_class too."
     )
     eval_resolve_source: str = (
         "Checkout root holding tests/fixtures/roadmap_eval/resolve/gold_answers.json."
     )
-    eval_resolve_replay: str = "Replay recorded replies from gold_answers.json with no model call."
+    eval_resolve_replay: str = (
+        "Replay recorded replies from gold_answers.json with no model call. The gold-set gate "
+        "refuses the score of a replay."
+    )
     eval_resolve_write_cuts: str = "Fit and write question_class_cuts.json from the gold set."
     eval_resolve_dry_run: str = "Make no request and write no file: report gold-set counts only."
     eval_alternatives: str = (
@@ -2218,9 +2216,10 @@ class RoadmapCommandHelp:
         "any write. One agent run for each item reads the checkout at its HEAD with the read-only "
         "tools of refine. A run stops before a model call that would take its spend above "
         "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged "
-        "gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is "
-        "absent. Without --repo, --source and --item, the run covers each repository of "
-        "service.repos, and the limit and the spend cap count all of them."
+        "gold-set score of 52 of 58 from a live run of the model of the task refine, and selects "
+        "up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and "
+        "--item, the run covers each repository of service.repos, and the limit and the spend cap "
+        "count all of them."
     )
     resolve_repo: str = (
         "Repository as owner/name (default: each repository of service.repos; with --source, the "
@@ -2958,7 +2957,6 @@ class ConfigCommandHelp:
     json_env: str = "Print environment variables as JSON."
     secret_key: str = "Dotted secret key, e.g. grafana.token."
     secret_token: str = "Secret token string."
-    destination: str = "Destination Syslog or HTTP URL."
 
 
 @dataclass(frozen=True)

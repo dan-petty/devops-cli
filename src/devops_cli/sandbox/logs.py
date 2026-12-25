@@ -49,8 +49,15 @@ _RE_JAVA_FRAME: Final[re.Pattern[str]] = re.compile(
     r"^\s+at\s+[a-zA-Z0-9_.$]+\(.*\)|^\s+\.\.\.\s+\d+\s+more"
 )
 
+# Rust 1.73 and later print `panicked at <file>:<line>:<column>:` and put the message on the next
+# line. Rust 1.91 and later add the thread id `(<id>)` after the thread name. The two older forms
+# have a quoted or an unquoted message before the location, so a line that ends with
+# `, <file>:<line>` is an older form, also when its message holds a text such as `12:34:56:`.
 _RE_RUST_START: Final[re.Pattern[str]] = re.compile(
-    r"^thread '.*' panicked at (?:'(.*)'|([^,]+)), (.*)"
+    r"^thread '.*'(?: \(\d+\))? panicked at "
+    r"(?:'(?P<quoted>.*)', .*"
+    r"|(?!.*, [^,]+:\d+$).+?:\d+:\d+:(?:\s*(?P<inline>.*))?"
+    r"|(?P<bare>.+), .*)$"
 )
 _RE_RUST_FRAME: Final[re.Pattern[str]] = re.compile(
     r"^(?:stack backtrace:|\s*\d+:\s+.*|\s*at\s+.*)"
@@ -191,7 +198,7 @@ def _extract_java_panic_message(match: re.Match[str]) -> str:
 
 def _extract_rust_panic_message(match: re.Match[str], raw: str) -> str:
     """Extract message from Rust panic header."""
-    return (match.group(1) or match.group(2) or raw).strip()
+    return (match["quoted"] or match["inline"] or match["bare"] or raw).strip()
 
 
 class PanicDetector:

@@ -2,9 +2,12 @@
 live `resolve` run, and the useful share of the items that a row acted on.
 
 **Gold-set gate.** A live run writes answers to GitHub, so it starts only when the score of the
-last gold-set run passes: at least 52 of the 58 gold answers match in class and source, each of the
-19 person steps becomes a criterion, and none of the 10 owner questions gets an answer. The score
-is a file of the data directory. With no file, 0 answers match and the gate refuses.
+last gold-set run passes: at least 52 of the 58 gold answers match in class, file and content, each
+of the 19 person steps becomes a criterion, and each of the 10 owner questions gets a frame and no
+answer.
+The score records how it was made, and the gate takes only the score of a live run of the model that
+the task `refine` uses now (#11402). The score is a file of the data directory, or the packaged file
+when there is none. With no file, 0 answers match and the gate refuses.
 
 **Useful share.** An answered item is useful when its status changes or it closes within 7 days of
 the answer. A split item is useful when a part gets a Status label other than `status/new`, or
@@ -25,7 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -56,27 +59,68 @@ _LABEL_KINDS: Final[frozenset[ChangeKind]] = frozenset({ChangeKind.LABELED, Chan
 _PACKAGED_GOLD_SCORE_PATH: Final[Path] = Path(__file__).parent / "gold_score.json"
 
 
+class GoldScoreProvenance(BaseModel):
+    """How a gold-set score was made. A replay asks no model, so it names none. Each mark is
+    optional here, so that the gate can name the mark that a file does not hold."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mode: Literal["live", "replay"] | None = None
+    model: str | None = None
+    version: str | None = None
+    time: datetime | None = None
+    spend_usd: float = 0.0
+
+
 class GoldScore(BaseModel):
-    """The score of one gold-set run: the matches and the size of each part of the gold set."""
+    """The score of one gold-set run: the matches and the size of each part of the gold set, and
+    how the run made it. `owner_failed` counts the owner questions that got no frame and no
+    answer, because their answer run stopped or failed."""
 
     model_config = ConfigDict(frozen=True)
 
     matched: int
     p_step_matched: int
     owner_answered: int
+    owner_failed: int = 0
     answers: int = CONST_ROADMAP_RESOLVE_GOLD_ANSWERS
     p_steps: int = CONST_ROADMAP_RESOLVE_GOLD_P_STEPS
     owner_questions: int = CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS
+    provenance: GoldScoreProvenance = GoldScoreProvenance()
+
+
+def answer_model_name() -> str:
+    """The model of the task `refine`, which runs the answer step of `resolve`."""
+    from devops_cli.config.settings import load_settings
+
+    return load_settings().ai.for_task("refine").model
+
+
+def _provenance_problem(mark: GoldScoreProvenance) -> str | None:
+    """Why the gate does not take a score that was made as `mark` says, or None."""
+    texts = MESSAGES.roadmap
+    if mark.mode == "replay":
+        return texts.resolve_gold_gate_replay
+    for name in ("mode", "model", "version", "time"):
+        if not getattr(mark, name):
+            return texts.resolve_gold_gate_unmarked.format(field=name)
+    configured = answer_model_name()
+    if mark.model != configured:
+        return texts.resolve_gold_gate_model.format(model=mark.model, configured=configured)
+    return None
 
 
 def gold_gate_problem(score: GoldScore | None) -> str | None:
-    """Why `score` holds a live run, or None when it passes. No score is 0 matches. A score of a
+    """Why `score` holds a live run, or None when it passes. No score is 0 matches. A score that
+    no live run of the configured model made holds the run, whatever its counts are. A score of a
     gold set of another size holds the run too, so a smaller set cannot pass the bar."""
     texts = MESSAGES.roadmap
     if score is None:
         return texts.resolve_gold_gate.format(
             matched=0, answers=CONST_ROADMAP_RESOLVE_GOLD_ANSWERS, bar=_bar()
         )
+    if (problem := _provenance_problem(score.provenance)) is not None:
+        return problem
     sized = (
         score.answers == CONST_ROADMAP_RESOLVE_GOLD_ANSWERS
         and score.p_steps == CONST_ROADMAP_RESOLVE_GOLD_P_STEPS
@@ -87,6 +131,7 @@ def gold_gate_problem(score: GoldScore | None) -> str | None:
         and score.matched >= CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES
         and score.p_step_matched == score.p_steps
         and score.owner_answered == 0
+        and score.owner_failed == 0
     )
     if passes:
         return None
@@ -96,6 +141,7 @@ def gold_gate_problem(score: GoldScore | None) -> str | None:
         p_step_matched=score.p_step_matched,
         p_steps=score.p_steps,
         owner_answered=score.owner_answered,
+        owner_failed=score.owner_failed,
         owner_questions=score.owner_questions,
         bar=_bar(),
     )
@@ -269,7 +315,9 @@ def measure_useful(
 
 __all__ = [
     "GoldScore",
+    "GoldScoreProvenance",
     "UsefulRow",
+    "answer_model_name",
     "gold_gate_problem",
     "gold_score_path",
     "live_run_problem",

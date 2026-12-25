@@ -99,7 +99,7 @@ devops roadmap alternatives [OPTIONS]
 
 ## `devops roadmap resolve`
 
-**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and --item, the run covers each repository of service.repos, and the limit and the spend cap count all of them.**
+**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58 from a live run of the model of the task refine, and selects up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and --item, the run covers each repository of service.repos, and the limit and the spend cap count all of them.**
 
 ```bash
 devops roadmap resolve [OPTIONS]
@@ -822,7 +822,7 @@ devops roadmap eval funnel [OPTIONS]
 
 ### `devops roadmap eval resolve`
 
-**Run the resolve gold set in plan mode, write gold_score.json in the data directory, and fit threshold cuts for resolve.question_class when requested.**
+**Ask the model of the task refine the questions of the resolve gold set, and write the score to gold_score.json in the data directory. Each case runs at its base commit. The run stops at its spend cap of 1.00 USD. It can fit the threshold cuts of resolve.question_class too.**
 
 ```bash
 devops roadmap eval resolve [OPTIONS]
@@ -833,7 +833,7 @@ devops roadmap eval resolve [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--source` | `path` | - | Checkout root holding tests/fixtures/roadmap_eval/resolve/gold_answers.json. |
-| `--replay` | `boolean` | - | Replay recorded replies from gold_answers.json with no model call. |
+| `--replay` | `boolean` | - | Replay recorded replies from gold_answers.json with no model call. The gold-set gate refuses the score of a replay. |
 | `--write-cuts` | `boolean` | - | Fit and write question_class_cuts.json from the gold set. |
 | `--dry-run` | `boolean` | - | Make no request and write no file: report gold-set counts only. |
 

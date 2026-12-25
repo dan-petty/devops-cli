@@ -219,11 +219,11 @@ def test_vectors_of_a_new_length_remove_the_rows_of_the_old_length(
     )
 
 
-def test_a_vector_of_the_model_that_a_direct_openai_request_names_is_a_miss_at_the_gateway(
+def test_a_vector_of_a_direct_openai_request_is_a_miss_at_the_gateway(
     tmp_path: Path, web: WebFake
 ) -> None:
-    """A direct OpenAI request sends `text-embedding-3-small` for `qwen3-embedding:0.6b`; the
-    gateway gets the configured name, so the vector of the one is no hit for the other."""
+    """A direct request and the gateway can answer one model name with different models, so the
+    provider in the key makes the direct vector a miss at the gateway."""
     sent = serve(web, _distinct_reply)
     path = tmp_path / "embeddings.db"
     direct = AIConfig(
@@ -237,7 +237,7 @@ def test_a_vector_of_the_model_that_a_direct_openai_request_names_is_a_miss_at_t
     _run(path, ["same text"], gateway)
 
     assert [json.loads(request.content)["model"] for request in sent] == [
-        "text-embedding-3-small",
+        "qwen3-embedding:0.6b",
         "qwen3-embedding:0.6b",
     ]
 

@@ -32,7 +32,11 @@ line says.
 The watch row logs a `stopped` line with the name of `WATCH_STOP` when it stops the item of a draft
 (#8183). The Job of that draft logged `drafted`, so one delivery has two lines. The stop is the
 outcome of that hand-off: for each such stop line the report takes one `drafted` line of the same
-pull request out of the attempts, and the stop line counts as written.
+pull request out of the attempts, and the stop line counts as written. The watch row also logs a
+`stopped` line of `stage` for the plan draft that it stops (#11558). The stage Job logged `staged`
+with the pull request in `plan`, so for each such stop line the report takes one `staged` line of
+the same repository, item and plan out of the window attempts, successes and first passes, and the
+stop line counts as written.
 """
 
 from __future__ import annotations
@@ -127,6 +131,8 @@ class GradeQueryKind(StrEnum):
     SECONDS_SUM = "seconds_sum"
     DRAFTED = "drafted"
     WATCH_STOPS = "watch_stops"
+    STAGED = "staged"
+    STAGE_WATCH_STOPS = "stage_watch_stops"
     TOOL_CALLS = "tool_calls"
     TOOL_ERRORS = "tool_errors"
     FAILED_CHECKS = "failed_checks"
@@ -330,6 +336,10 @@ _DRAFTED_KEEP: Final = "repo, item, pull, first_pass"
 # The `stopped` lines of implement that the watch row wrote (#8183), by their pull request.
 _WATCH_STOP_KEEP: Final = "repo, item, pull"
 _WATCH_STOP_FILTER: Final = " ".join(f"{name}={value}" for name, value in WATCH_STOP.items())
+# The `staged` lines of stage, by their plan (#11558), and the `stopped` lines of stage that the
+# watch row wrote for a plan draft (#11558), by their pull request.
+_STAGED_KEEP: Final = "repo, item, plan, first_pass"
+_STAGE_WATCH_STOP_KEEP: Final = "repo, item, pull"
 _COUNT_KINDS: Final = frozenset(
     {
         GradeQueryKind.COUNTS,
@@ -338,6 +348,8 @@ _COUNT_KINDS: Final = frozenset(
         GradeQueryKind.FIRST_PASSES,
         GradeQueryKind.DRAFTED,
         GradeQueryKind.WATCH_STOPS,
+        GradeQueryKind.STAGED,
+        GradeQueryKind.STAGE_WATCH_STOPS,
         GradeQueryKind.TOOL_CALLS,
         GradeQueryKind.TOOL_ERRORS,
         GradeQueryKind.EVALUATION_CAUSES,
@@ -785,8 +797,52 @@ def _count_label(count: str) -> str:
     return count_label(count)
 
 
+def _item_result_query_expr(
+    kind: GradeQueryKind, duration: str, repo: RepoRef | None
+) -> str | None:
+    """The item result queries of implement and stage, or None for another kind."""
+    match kind:
+        case GradeQueryKind.DRAFTED:
+            return (
+                f"sum by ({_DRAFTED_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
+                f'| result="drafted" '
+                f'| infra="false" '
+                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
+                f"{_count_label('pull')} "
+                f"| keep {_DRAFTED_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.WATCH_STOPS:
+            return (
+                f"sum by ({_WATCH_STOP_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
+                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
+                f"| keep {_WATCH_STOP_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.STAGED:
+            return (
+                f"sum by ({_STAGED_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.STAGE}" '
+                f'| result="staged" | infra="false" '
+                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
+                f"{_count_label('plan')} "
+                f"| keep {_STAGED_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.STAGE_WATCH_STOPS:
+            return (
+                f"sum by ({_STAGE_WATCH_STOP_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.STAGE}" '
+                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
+                f"| keep {_STAGE_WATCH_STOP_KEEP} [{duration}]))"
+            )
+        case _:
+            return None
+
+
 def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> str:
     """Build the LogQL metric expression for `kind` over `duration`, retaining only used labels."""
+    if (item_expr := _item_result_query_expr(kind, duration, repo)) is not None:
+        return item_expr
     lines = _lines(repo)
     match kind:
         case GradeQueryKind.COUNTS:
@@ -805,23 +861,6 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 f'{lines} | roadmap_job="{RoadmapJob.REFINE}" | success="false" | infra="false" '
                 r'|= " failed_1=" | regexp ` failed_1=(?P<failed_1>\S+) ` '
                 f"| keep {by}, success, infra [{duration}]))"
-            )
-        case GradeQueryKind.DRAFTED:
-            return (
-                f"sum by ({_DRAFTED_KEEP}) (count_over_time("
-                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
-                f'| result="drafted" '
-                f'| infra="false" '
-                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
-                f"{_count_label('pull')} "
-                f"| keep {_DRAFTED_KEEP} [{duration}]))"
-            )
-        case GradeQueryKind.WATCH_STOPS:
-            return (
-                f"sum by ({_WATCH_STOP_KEEP}) (count_over_time("
-                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
-                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
-                f"| keep {_WATCH_STOP_KEEP} [{duration}]))"
             )
         case GradeQueryKind.FIRST_PASSES:
             return (
@@ -1196,6 +1235,18 @@ class _Drafted:
 
 
 @dataclass(frozen=True)
+class _Staged:
+    """The `staged` lines of stage on one item: the count, the plan pull request that the lines
+    name (#11558), and whether they had no repair round, so a success of theirs is a first pass."""
+
+    repo: str
+    item: int
+    plan: int | None
+    lines: int
+    first_pass: bool
+
+
+@dataclass(frozen=True)
 class _ToolErrorEntry:
     version: str
     tool: str
@@ -1217,6 +1268,8 @@ class _Answers:
     efficiency: Mapping[GradeQueryKind, dict[_Key, float]]
     drafted: list[_Drafted]
     watch_stops: Counter[_Delivery]
+    staged: list[_Staged]
+    stage_watch_stops: Counter[_Delivery]
     tool_calls: dict[_Key, dict[str, int]]
     tool_errors: dict[_Key, list[_ToolErrorEntry]]
     evaluation_causes: dict[_Key, list[CauseShare]]
@@ -1257,7 +1310,8 @@ def _drafted(answer: PrometheusQueryResult) -> list[_Drafted]:
 
 
 def _watch_stops(answer: PrometheusQueryResult) -> Counter[_Delivery]:
-    """The count of the `stopped` lines that the watch row wrote for each pull request (#8183)."""
+    """The count of the `stopped` lines that the watch row wrote for each pull request (#8183,
+    #11558)."""
     stops: Counter[_Delivery] = Counter()
     for series in answer.series:
         labels = series.labels
@@ -1265,6 +1319,53 @@ def _watch_stops(answer: PrometheusQueryResult) -> Counter[_Delivery]:
             delivery = labels.get("repo", "").casefold(), int(labels["item"]), int(labels["pull"])
             stops[delivery] += round(_number(series.value))
     return stops
+
+
+def _staged(answer: PrometheusQueryResult) -> list[_Staged]:
+    """The `staged` lines of stage with the plan pull request of each line (#11558)."""
+    return [
+        _Staged(
+            repo=series.labels.get("repo", ""),
+            item=int(series.labels["item"]),
+            plan=(int(series.labels["plan"]) if series.labels.get("plan", "").isdigit() else None),
+            lines=round(_number(series.value)),
+            first_pass=series.labels.get("first_pass") == "true",
+        )
+        for series in answer.series
+        if series.labels.get("item", "").isdigit()
+    ]
+
+
+@dataclass(frozen=True)
+class _StageLinked:
+    """The `staged` lines that a stage watch-row stop counts in its place (#11558): all of them and
+    the first passes among them."""
+
+    removed: int = 0
+    removed_first_pass: int = 0
+
+
+def _link_stage(
+    staged: Sequence[_Staged], stops: Mapping[_Delivery, int], repo: str | None
+) -> _StageLinked:
+    """Take one `staged` line of `repo`, item and plan out of the attempts for each stage
+    watch-row stop of that plan, capped by the `staged` lines of the plan (#11558)."""
+    linked = _StageLinked()
+    folded = (repo or "").casefold()
+    by_plan: defaultdict[tuple[int, int], list[_Staged]] = defaultdict(list)
+    for lines in staged:
+        if lines.repo.casefold() != folded or lines.plan is None:
+            continue
+        by_plan[lines.item, lines.plan].append(lines)
+    for (item, plan), group in by_plan.items():
+        count = sum(lines.lines for lines in group)
+        taken = min(stops.get((folded, item, plan), 0), count)
+        first_lines = sum(lines.lines for lines in group if lines.first_pass)
+        linked = _StageLinked(
+            removed=linked.removed + taken,
+            removed_first_pass=linked.removed_first_pass + min(taken, first_lines),
+        )
+    return linked
 
 
 @dataclass
@@ -1435,6 +1536,8 @@ def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) ->
         efficiency={kind: _by_key(answer(kind)) for kind in _EFFICIENCY},
         drafted=_drafted(answer(GradeQueryKind.DRAFTED)),
         watch_stops=_watch_stops(answer(GradeQueryKind.WATCH_STOPS)),
+        staged=_staged(answer(GradeQueryKind.STAGED)),
+        stage_watch_stops=_watch_stops(answer(GradeQueryKind.STAGE_WATCH_STOPS)),
         tool_calls=_tool_call_totals(answer(GradeQueryKind.TOOL_CALLS)),
         tool_errors=_tool_error_rows(answer(GradeQueryKind.TOOL_ERRORS)),
         evaluation_causes=_evaluation_causes(answer(GradeQueryKind.EVALUATION_CAUSES)),
@@ -1517,6 +1620,16 @@ def _workflow(
         pending = linked.pending
         if first_pass is not None:
             first_pass += linked.first_successes - linked.first_lines
+    if job == RoadmapJob.STAGE:
+        stage_linked = _link_stage(parsed.staged, parsed.stage_watch_stops, repo)
+        counts = _Counts(
+            attempts=counts.attempts - stage_linked.removed,
+            successes=counts.successes - stage_linked.removed,
+            infra=counts.infra,
+            all_successes=counts.all_successes - stage_linked.removed,
+        )
+        if first_pass is not None:
+            first_pass -= stage_linked.removed_first_pass
     if job == RoadmapJob.REFINE_JUDGE:
         measure, judge_summary = _judge_row_grade(repo, counts, first_pass, judge_outcomes)
     else:

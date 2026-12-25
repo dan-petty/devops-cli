@@ -281,8 +281,8 @@ def test_a_text_that_only_valkey_holds_counts_as_a_valkey_hit(
 def test_a_direct_openai_key_is_no_hit_for_the_gateway(
     valkey_client: ValkeyClient, web: WebFake
 ) -> None:
-    """A direct OpenAI request sends `text-embedding-3-small`, and the gateway sends the
-    configured name, so the direct vector is no hit for the gateway (#4569)."""
+    """A direct request and the gateway can answer one model name with different models, so the
+    provider in the key keeps the direct vector apart from the gateway (#4569)."""
     from devops_cli.config.settings import AIConfig
 
     sent = serve(web, gateway_reply)
@@ -299,6 +299,6 @@ def test_a_direct_openai_key_is_no_hit_for_the_gateway(
     )
 
     assert [json.loads(request.content)["model"] for request in sent] == [
-        "text-embedding-3-small",
+        "qwen3-embedding:0.6b",
         "qwen3-embedding:0.6b",
     ]

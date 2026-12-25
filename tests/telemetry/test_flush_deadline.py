@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from devops_cli.config.defaults import DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS
+from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.tracer import OTelTelemetryClient
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
@@ -140,3 +142,63 @@ def test_the_flush_of_a_closed_client_exports_nothing_and_says_so() -> None:
     client.shutdown()
 
     assert client.flush() is False
+
+
+def test_a_read_of_the_fake_gives_the_flush_more_time_than_the_product(
+    otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slow runner can need more than the product's deadline to export, and a read that went on
+    at that deadline saw no span of a test that recorded one (#11545)."""
+    deadlines: list[float] = []
+
+    def _flush(
+        self: OTelTelemetryClient, timeout: float = DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS
+    ) -> bool:
+        deadlines.append(timeout)
+        return True
+
+    with_own_client = FakeCollector()
+    client = with_own_client.client()
+    monkeypatch.setattr(OTelTelemetryClient, "flush", _flush)
+
+    reads = (otlp.spans, with_own_client.spans)
+    otlp.clear()
+    client.shutdown()
+
+    assert reads == ([], [])
+    assert deadlines[:3] == [THREAD_HANDOFF_BOUND_SECONDS] * 3
+    assert THREAD_HANDOFF_BOUND_SECONDS > DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS
+
+
+class _HeldCollector(FakeCollector):
+    """A collector that answers no export until the test releases it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = threading.Event()
+
+    def export(self, signal: OtlpSignal, body: bytes, content_type: str) -> None:
+        self.release.wait(THREAD_HANDOFF_BOUND_SECONDS * 2)
+        super().export(signal, body, content_type)
+
+
+def test_a_read_of_the_fake_fails_when_its_flush_does_not_end() -> None:
+    """A read that goes on with exports still queued shows a part of them as all of them, so the
+    test fails far from the cause (#11545). The next read, after the export, sees the span."""
+    collector = _HeldCollector()
+    client = collector.client()
+    collector.flush_before_reads(lambda: client.flush(timeout=0.05))
+    with client.span("held"):
+        pass
+    try:
+        with pytest.raises(TimeoutError, match="flush before this read did not end"):
+            _ = collector.spans
+        with pytest.raises(TimeoutError, match="flush before this read did not end"):
+            collector.clear()
+    finally:
+        collector.release.set()
+    collector.flush_before_reads(lambda: client.flush(THREAD_HANDOFF_BOUND_SECONDS))
+    spans = [span.name for span in collector.spans]
+    client.shutdown()
+
+    assert spans == ["held"]

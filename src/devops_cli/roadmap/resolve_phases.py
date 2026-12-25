@@ -10,6 +10,8 @@ Follows the ADR 0061 / #5506 credential-isolation pattern:
 - `publish` (App key + Valkey password; `run` and `state` mounted read-only) reads `state/state.json`
   and `out/result.json` with `read_run_file`, validates the typed answer model, enforces the
   gold-set gate in mode `on`, and applies only declared write kinds on unit items within per-kind caps.
+  The plan that it prints takes the title and the questions of an item from the private state, and
+  the results from the entries of the agent output that name one of these questions (#11402).
 """
 
 from __future__ import annotations
@@ -62,10 +64,16 @@ from devops_cli.roadmap.resolve import (
 from devops_cli.roadmap.resolve_answer import (
     READ_ONLY_TOOLS,
     AgentAnswerer,
+    AnswerClass,
+    AnswerEntry,
     Answerer,
     AnswerReply,
+    AnswerResult,
+    ItemAnswers,
+    SourceKind,
     SpendCap,
     SpendCapReachedError,
+    VerifiedSource,
     answer_item,
     last_answers_hash,
     render_answers_comment,
@@ -155,11 +163,21 @@ class ResolvePrepareInput(OutputModel):
     repos: tuple[ResolveRepoInput, ...] = ()
 
 
+class ResolveItemState(OutputModel):
+    """The title, the causes and the questions of one allowed item, as `prepare` read them."""
+
+    number: int
+    title: str
+    causes: tuple[str, ...] = ()
+    questions: tuple[ResolveQuestionInput, ...] = ()
+
+
 class ResolveRepoState(OutputModel):
     """Private unit state per repository written by `prepare` and trusted by `publish`."""
 
     repo: str
     allowed_items: tuple[int, ...] = ()
+    items: tuple[ResolveItemState, ...] = ()
     input_hashes: dict[int, str] = Field(default_factory=dict)
     last_answers_hashes: dict[int, str] = Field(default_factory=dict)
 
@@ -182,6 +200,26 @@ class ResolveWriteProposal(OutputModel):
     answers_hash: str = ""
 
 
+class ResolveSourceInput(OutputModel):
+    """One verified source of an answer: what it names, and the digest of its text."""
+
+    kind: SourceKind
+    ref: str
+    digest: str
+
+
+class ResolveAnswerEntryInput(OutputModel):
+    """What the answer step did with one question, handed from `agent` to `publish`."""
+
+    index: int = Field(ge=0)
+    text: str
+    result: AnswerResult
+    answer_class: AnswerClass | None = None
+    answer: str | None = None
+    recommendation: str | None = None
+    sources: tuple[ResolveSourceInput, ...] = ()
+
+
 class ResolveItemResult(OutputModel):
     """Typed output for one resolved item, embedding `AnswerReply` from `resolve_answer`."""
 
@@ -190,6 +228,7 @@ class ResolveItemResult(OutputModel):
     title: str
     stopped: bool = False
     answer_reply: AnswerReply | None = None
+    answers: tuple[ResolveAnswerEntryInput, ...] = ()
     answers_hash: str = ""
     writes: tuple[ResolveWriteProposal, ...] = ()
 
@@ -212,8 +251,9 @@ class ResolvePublishReport:
     results_by_repo: dict[str, ResolveResult]
 
 
-class _OfflineSources:
-    """`SourceReader` backed solely by the prepared checkout at `sha` and serialized comments."""
+class OfflineSources:
+    """`SourceReader` backed solely by the prepared checkout at `sha` and serialized comments. It
+    reads each file one time, because `sha` pins its text."""
 
     def __init__(self, source: Path, sha: str, comments: Sequence[ResolveCommentInput]) -> None:
         from devops_cli.roadmap.refine.refine_investigation import InvestigationTools
@@ -221,11 +261,14 @@ class _OfflineSources:
         self._source = source
         self._sha = sha
         self._comments = tuple(comments)
+        self._files: dict[str, str | None] = {}
         self._tools = InvestigationTools(source=source, sha=sha)
 
     def file(self, path: str) -> str | None:
-        code, content = git_result(self._source, "show", f"{self._sha}:{path}")
-        return content if code == 0 else None
+        if path not in self._files:
+            code, content = git_result(self._source, "show", f"{self._sha}:{path}")
+            self._files[path] = content if code == 0 else None
+        return self._files[path]
 
     def comment(self, url: str) -> str | None:
         for entry in self._comments:
@@ -293,6 +336,24 @@ def _prepare_checkout(repo: str, source: Path | None, work_dir: Path) -> tuple[P
     return checkout, sha
 
 
+def _question_input(question: ClassifiedQuestion) -> ResolveQuestionInput:
+    return ResolveQuestionInput(
+        text=question.text,
+        source=question.source,
+        question_class=question.question_class,
+        owner_class=question.owner_class,
+    )
+
+
+def _question_of(entry: ResolveQuestionInput) -> ClassifiedQuestion:
+    return ClassifiedQuestion(
+        text=entry.text,
+        source=entry.source,
+        question_class=entry.question_class,
+        owner_class=entry.owner_class,
+    )
+
+
 def prepare_resolve(
     targets: Sequence[str],
     *,
@@ -327,6 +388,7 @@ def prepare_resolve(
             now=current_now,
         )
         prepared_items: list[ResolveItemInput] = []
+        item_states: list[ResolveItemState] = []
         allowed_numbers: list[int] = []
         input_hashes: dict[int, str] = {}
         last_hashes: dict[int, str] = {}
@@ -345,6 +407,15 @@ def prepare_resolve(
                 allowed_numbers.append(candidate.number)
                 input_hashes[candidate.number] = digest
                 last_hashes[candidate.number] = prev_hash
+                questions = tuple(_question_input(q) for q in classified)
+                item_states.append(
+                    ResolveItemState(
+                        number=candidate.number,
+                        title=candidate.title,
+                        causes=tuple(causes),
+                        questions=questions,
+                    )
+                )
                 prepared_items.append(
                     ResolveItemInput(
                         number=candidate.number,
@@ -365,15 +436,7 @@ def prepare_resolve(
                             for c in comments
                         ),
                         causes=tuple(causes),
-                        questions=tuple(
-                            ResolveQuestionInput(
-                                text=q.text,
-                                source=q.source,
-                                question_class=q.question_class,
-                                owner_class=q.owner_class,
-                            )
-                            for q in classified
-                        ),
+                        questions=questions,
                     )
                 )
             remaining -= len(candidates)
@@ -389,6 +452,7 @@ def prepare_resolve(
             ResolveRepoState(
                 repo=target,
                 allowed_items=tuple(allowed_numbers),
+                items=tuple(item_states),
                 input_hashes=input_hashes,
                 last_answers_hashes=last_hashes,
             )
@@ -490,6 +554,58 @@ def _build_item_writes(
     return writes
 
 
+def _entry_inputs(answers: ItemAnswers) -> tuple[ResolveAnswerEntryInput, ...]:
+    return tuple(
+        ResolveAnswerEntryInput(
+            index=index,
+            text=entry.question.text,
+            result=entry.result,
+            answer_class=entry.answer_class,
+            answer=entry.answer,
+            recommendation=entry.recommendation,
+            sources=tuple(
+                ResolveSourceInput(kind=s.kind, ref=s.ref, digest=s.digest) for s in entry.sources
+            ),
+        )
+        for index, entry in enumerate(answers.entries)
+    )
+
+
+def _answer_entry(
+    entry: ResolveAnswerEntryInput, questions: Sequence[ClassifiedQuestion]
+) -> AnswerEntry | None:
+    """`entry` on the question of the private state that it names, or None when it names none."""
+    if entry.index >= len(questions) or questions[entry.index].text != entry.text:
+        return None
+    return AnswerEntry(
+        question=questions[entry.index],
+        result=entry.result,
+        answer_class=entry.answer_class,
+        answer=entry.answer,
+        recommendation=entry.recommendation,
+        sources=tuple(
+            VerifiedSource(kind=s.kind, ref=s.ref, digest=s.digest) for s in entry.sources
+        ),
+    )
+
+
+def _item_plan(state: ResolveItemState, result: ResolveItemResult) -> ResolvedItemPlan:
+    """The plan of one item: the title and the questions of the private state, with the results of
+    the agent output."""
+    questions = tuple(_question_of(q) for q in state.questions)
+    entries = (_answer_entry(entry, questions) for entry in result.answers)
+    return ResolvedItemPlan(
+        number=state.number,
+        title=state.title,
+        causes=state.causes,
+        questions=questions,
+        answers=ItemAnswers(
+            entries=tuple(entry for entry in entries if entry is not None),
+            stopped=result.stopped,
+        ),
+    )
+
+
 def agent_resolve(
     *,
     work_dir: Path,
@@ -543,16 +659,8 @@ def agent_resolve(
         inner_answerer = build_answerer(checkout, repo_entry.sha, cap)
         for item_entry in repo_entry.items:
             item = _item_from_input(item_entry, repo_entry.repo)
-            classified = tuple(
-                ClassifiedQuestion(
-                    text=q.text,
-                    source=q.source,
-                    question_class=q.question_class,
-                    owner_class=q.owner_class,
-                )
-                for q in item_entry.questions
-            )
-            reader = _OfflineSources(checkout, repo_entry.sha, item_entry.comments)
+            classified = tuple(_question_of(q) for q in item_entry.questions)
+            reader = OfflineSources(checkout, repo_entry.sha, item_entry.comments)
             recorder = _RecordingAnswerer(inner_answerer)
             try:
                 answers = answer_item(
@@ -577,6 +685,7 @@ def agent_resolve(
                     title=item_entry.title,
                     stopped=answers.stopped,
                     answer_reply=recorder.last_reply,
+                    answers=_entry_inputs(answers),
                     answers_hash=answers.answers_hash,
                     writes=tuple(item_writes),
                 )
@@ -749,16 +858,11 @@ def publish_resolve(
 
     results_by_repo: dict[str, ResolveResult] = {}
     for repo_state in state.repos:
+        states = {item_state.number: item_state for item_state in repo_state.items}
         repo_items = tuple(
-            ResolvedItemPlan(
-                number=it.number,
-                title=it.title,
-                causes=(),
-                questions=(),
-                answers=None,
-            )
+            _item_plan(states[it.number], it)
             for it in agent_result.items
-            if it.repo == repo_state.repo
+            if it.repo == repo_state.repo and it.number in states
         )
         store = stores.setdefault(repo_state.repo, store_factory(repo_state.repo))
         share = measure_useful(store, now=current_now, write=effective_mode == "on")
@@ -781,16 +885,20 @@ def publish_resolve(
 __all__ = [
     "RESOLVE_RESULT_FILE",
     "RESOLVE_WRITE_CAPS",
+    "OfflineSources",
     "ResolveAgentResult",
+    "ResolveAnswerEntryInput",
     "ResolveCommentInput",
     "ResolveItemInput",
     "ResolveItemResult",
+    "ResolveItemState",
     "ResolvePrepareInput",
     "ResolvePrepareState",
     "ResolvePublishReport",
     "ResolveQuestionInput",
     "ResolveRepoInput",
     "ResolveRepoState",
+    "ResolveSourceInput",
     "ResolveWriteKind",
     "ResolveWriteProposal",
     "agent_resolve",

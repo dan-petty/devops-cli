@@ -744,6 +744,26 @@ def test_renovate_config_enables_automerge_without_approval_gates() -> None:
     assert all(rule.get("platformAutomerge") is not False for rule in rules)
 
 
+def test_renovate_opens_the_updates_of_the_base_images_first() -> None:
+    """Renovate opens 2 pull requests in a run and sorts by `prPriority`, then patch before minor.
+    Without a priority, the update of a base image waits behind each patch update (#11586)."""
+    rules = json.loads((GITHUB_DIR / "renovate.json").read_text(encoding="utf-8"))["packageRules"]
+    froms = re.findall(
+        r"^FROM ([^\s:@]+)[:@]", Path("Dockerfile").read_text(encoding="utf-8"), re.MULTILINE
+    )
+    base_image_rules = [
+        rule
+        for rule in rules
+        if rule.get("matchFileNames") == ["Dockerfile"]
+        or set(froms) & set(rule.get("matchPackageNames", []))
+    ]
+
+    grouped = {name for rule in base_image_rules for name in rule.get("matchPackageNames", [])}
+    assert set(froms) <= grouped, "a base image has no rule of its own"
+    assert [rule for rule in base_image_rules if rule.get("prPriority", 0) <= 0] == []
+    assert [rule for rule in rules if "prPriority" in rule and rule not in base_image_rules] == []
+
+
 # ── The title of a Renovate update of the UI bundle (#11050) ──────────────────
 
 RUNTIME_PREFIX = "fix(deps):"

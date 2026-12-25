@@ -352,7 +352,7 @@ The source, the tests, the manifests, the documents and the spec SHALL hold no n
 - **THEN** the Job line holds `Step: push` and `Error: PublishRefusedError`
 
 ### Requirement: The result line of a stop names its step and its error
-The `stopped` result line of implement SHALL hold `step=<step key>` and `error=<exception class>` and no reason text. The runner SHALL record the step key in `implement.stop_step` and the error in `implement.stop_error`, and each clear of `implement.stopped` SHALL clear them. A stop that the runner did not record SHALL write `step=none` and `error=none`. The `stopped` line of the watch row SHALL write `step=pull_request` and `error=none`.
+The `stopped` result line of implement SHALL hold `step=<step key>` and `error=<exception class>` and no reason text. The runner SHALL record the step key in `implement.stop_step` and the error in `implement.stop_error`, and each clear of `implement.stopped` SHALL clear them. A stop that the runner did not record SHALL write `step=none` and `error=none`. The `stopped` line of the watch row for a delivery draft SHALL write `step=pull_request` and `error=none`.
 
 #### Scenario: A stopped run at the pull request step
 - **WHEN** a test reports an implement Job whose record holds the step key `pull_request` and the error `PublishRefusedError`
@@ -367,7 +367,7 @@ The `stopped` result line of implement SHALL hold `step=<step key>` and `error=<
 - **THEN** its `stopped` line holds `step=pull_request` and `error=none`
 
 ### Requirement: A retry from a person gives the same head a new fix round
-When a comment `implement: retry` clears a stop, the clear SHALL remove the end of the last fix-checks round from the item record, and it SHALL start the count of attempts again for each fix-checks unit of the item that pushed no repair. A continuation, which the Service starts itself, SHALL change no fix-checks key.
+When a comment `implement: retry` clears a stop, the clear SHALL remove the end of the last fix-checks round and start the count of attempts again for each fix-checks unit that pushed no repair and each fix-conflict unit that did not resolve. A resolved fix-conflict unit SHALL keep its outcome. A continuation SHALL change no fix-checks or fix-conflict key.
 
 #### Scenario: A retry of a stop for a failed check
 - **WHEN** the fix-checks unit of a failed check of the head of a draft ended with no repair, its branch holds only commits of the App, the watch row stopped the item, and the owner comments `implement: retry`
@@ -388,6 +388,14 @@ When a comment `implement: retry` clears a stop, the clear SHALL remove the end 
 #### Scenario: A retry of a unit that ended for its memory
 - **WHEN** the fix-checks unit of a failed check of the head of a draft ended with the outcome `none` and the class `oom`, the watch row stopped the item, and the owner comments `implement: retry`
 - **THEN** the next round of the watch row creates the next attempt of that unit with no implement Job before it
+
+#### Scenario: A retry of an ended fix-conflict unit
+- **WHEN** the fix-conflict unit of the head and base of a delivery draft ended without resolving, the watch row stopped the item, and the owner comments `implement: retry`
+- **THEN** the clear restarts that unit and the next watch row round creates the next attempt of the unit with no implement Job before it
+
+#### Scenario: A retry keeps a resolved fix-conflict unit
+- **WHEN** the item record holds a fix-conflict unit with the outcome `resolved` or `no_conflict`, and the owner comments `implement: retry`
+- **THEN** the clear keeps that unit unchanged
 
 ### Requirement: A Job that fails at its start gets the class job_start_failed
 `classify_failure` SHALL return the class `job_start_failed`, with the action `retry`, when the text holds an error line of the CLI (`✗ <CODE>: `, with the code in capitals) and the caller supplies an empty result and 0 tokens. The names of the check tools in the text SHALL NOT change that class. The rule SHALL run after the rules of the causes and before the rules of the check tools. Evidence with no result or no token count SHALL NOT match the rule.
@@ -493,3 +501,14 @@ The stops specification and `docs/ROADMAP_WORKFLOW.md` SHALL name the clear rule
 #### Scenario: The workflow document and stops specification name the rule
 - **WHEN** a check reads `docs/ROADMAP_WORKFLOW.md` and `openspec/specs/roadmap-implement-job/stops/spec.md`
 - **THEN** both name the clear rule `merged`, and the workflow document holds no statement that a plan merge writes no Status for a Blocked item
+
+### Requirement: A stop of a plan draft is a stage result
+When the watch row stops an item whose pull request is its plan and not its delivery, the `stopped` result line SHALL be for `stage` with `row=watch` and the pull request in `pull`, and the grade report SHALL count one stopped stage attempt for that plan. A stop of a delivery draft SHALL stay an `implement` result, also when the delivery uses the plan branch.
+
+#### Scenario: A plan draft stop after its review fix rounds
+- **WHEN** the reviews of an open plan draft use up their fix rounds and the watch row stops its item
+- **THEN** the round logs one `job=stage` `result=stopped` line with `row=watch` and the plan pull request, writes no `job=implement` line for the item, and keeps the stop comment, Status Blocked and `implement.result` stopped
+
+#### Scenario: A delivery stop on the plan branch
+- **WHEN** a delivery draft whose `implement.pr` names its pull request uses the plan branch and the watch row stops its item
+- **THEN** the round logs one `job=implement` `result=stopped` line with `step=pull_request` and `error=none` and no `job=stage` line
