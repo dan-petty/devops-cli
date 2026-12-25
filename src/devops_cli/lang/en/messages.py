@@ -2592,6 +2592,7 @@ class DevcontainerMessages:
     import_state_done: str = (
         "Restored {path}: {added} added, {replaced} replaced, {unchanged} unchanged, {kept} kept."
     )
+    import_state_memory_folder: str = "The memory notes go to {path}."
     import_state_dry_run: str = (
         "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
         "{kept} kept."

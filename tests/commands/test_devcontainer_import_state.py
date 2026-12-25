@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
+import re
 import tarfile
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,14 +16,11 @@ from typing import Any
 import pytest
 
 OLD = "/workspaces/app"
-NEW = "/workspaces/dev/repos/my_app.v2"
 SETTINGS = ".claude/settings.json"
 OLD_NOTES = ".claude/projects/-workspaces-app/memory"
-# The documented folder names of Claude Code (each other character becomes `-`) and of Kilo (the
-# name of the checkout and the first 12 digits of `printf %s <path> | sha1sum`).
-NEW_NOTES = ".claude/projects/-workspaces-dev-repos-my-app-v2/memory"
+# `OLD` and the Kilo folder name: the name of the checkout and the first 12 digits of
+# `printf %s <path> | sha1sum`.
 OLD_KILO = ".local/share/kilo/memory/app-927df4a80bbe"
-NEW_KILO = ".local/share/kilo/memory/my_app.v2-2e2ef2fb9672"
 ARCHIVED_AT = 1_700_000_000.5
 
 
@@ -33,6 +33,26 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     return folder
+
+
+def _checkout(tmp_path: Path, name: str) -> Path:
+    """A folder of a new checkout path on this workstation."""
+    path = tmp_path / "repos" / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _memory_folders(checkout: Path) -> tuple[str, str]:
+    """The Claude Code and Kilo memory folders of `checkout` under the home folder.
+
+    Claude Code turns each other character into `-`. Kilo uses the name of the checkout and the
+    first 12 digits of `printf %s <path> | sha1sum`.
+    """
+    claude = re.sub(r"[^a-zA-Z0-9]", "-", str(checkout))
+    label = re.sub(r"[^\w.-]+", "_", unicodedata.normalize("NFKC", checkout.name)).strip("_")
+    digest = hashlib.sha1(str(checkout).encode(), usedforsecurity=False).hexdigest()
+    kilo = f"{label[:96] or 'project'}-{digest[:12]}"
+    return f".claude/projects/{claude}/memory", f".local/share/kilo/memory/{kilo}"
 
 
 def _archive(path: Path, files: dict[str, str]) -> Path:
@@ -66,6 +86,8 @@ def _place(home: Path, name: str, text: str, *, age: float) -> Path:
 def test_import_puts_the_notes_in_the_folder_of_the_new_checkout(
     cli: Callable[..., Any], home: Path, tmp_path: Path
 ) -> None:
+    new = _checkout(tmp_path, "my_app.v2")
+    claude_notes, kilo_notes = _memory_folders(new)
     archive = _archive(
         tmp_path / "state.tar.gz",
         {
@@ -76,37 +98,41 @@ def test_import_puts_the_notes_in_the_folder_of_the_new_checkout(
         },
     )
 
-    result = cli("devcontainer", "import-state", str(archive), "--map", f"{OLD}={NEW}")
+    result = cli("devcontainer", "import-state", str(archive), "--map", f"{OLD}={new}")
 
     assert result.exit_code == 0, result.output
     assert {name: data.decode() for name, (data, _) in _files(home).items()} == {
         SETTINGS: "{}",
-        f"{NEW_NOTES}/topic.md": "note",
+        f"{claude_notes}/topic.md": "note",
         ".claude/projects/-workspaces-app-two/memory/topic.md": "other project",
-        f"{NEW_KILO}/project.md": "kilo",
+        f"{kilo_notes}/project.md": "kilo",
     }
 
 
 def test_two_maps_do_not_move_one_folder_twice(
     cli: Callable[..., Any], home: Path, tmp_path: Path
 ) -> None:
+    first = _checkout(tmp_path, "first")
+    second = _checkout(tmp_path, "second")
+    first_notes, _ = _memory_folders(first)
+    second_notes, _ = _memory_folders(second)
     archive = _archive(
         tmp_path / "state.tar.gz",
         {
             f"{OLD_NOTES}/topic.md": "first",
-            ".claude/projects/-workspaces-two/memory/topic.md": "second",
+            f"{first_notes}/topic.md": "second",
         },
     )
 
     result = cli(
         *("devcontainer", "import-state", str(archive)),
-        *("--map", f"{OLD}=/workspaces/two", "--map", f"/workspaces/two={OLD}"),
+        *("--map", f"{OLD}={first}", "--map", f"{first}={second}"),
     )
 
     assert result.exit_code == 0, result.output
     assert {name: data.decode() for name, (data, _) in _files(home).items()} == {
-        ".claude/projects/-workspaces-two/memory/topic.md": "first",
-        f"{OLD_NOTES}/topic.md": "second",
+        f"{first_notes}/topic.md": "first",
+        f"{second_notes}/topic.md": "second",
     }
 
 
@@ -129,9 +155,10 @@ def test_import_reads_what_export_writes(
 def test_a_second_import_changes_no_file(
     cli: Callable[..., Any], home: Path, tmp_path: Path
 ) -> None:
+    new = _checkout(tmp_path, "my_app.v2")
     _place(home, SETTINGS, "before", age=5)
     archive = _archive(tmp_path / "state.tar.gz", {SETTINGS: "{}", f"{OLD_NOTES}/topic.md": "note"})
-    arguments = ("devcontainer", "import-state", str(archive), "--map", f"{OLD}={NEW}")
+    arguments = ("devcontainer", "import-state", str(archive), "--map", f"{OLD}={new}")
     assert cli(*arguments).exit_code == 0
     before = _files(tmp_path)
 
@@ -209,27 +236,28 @@ def test_import_refuses_a_link(cli: Callable[..., Any], home: Path, tmp_path: Pa
     assert _files(home) == {}
 
 
+def test_import_refuses_a_map_to_an_unused_old_path(
+    cli: Callable[..., Any], home: Path, tmp_path: Path
+) -> None:
+    new = _checkout(tmp_path, "new")
+    archive = _archive(tmp_path / "state.tar.gz", {f"{OLD_NOTES}/topic.md": "note"})
+
+    result = cli("devcontainer", "import-state", str(archive), "--map", f"/workspaces/other={new}")
+
+    assert result.exit_code == 1
+    assert "/workspaces/other" in result.output
+    assert _files(home) == {}
+
+
 @pytest.mark.parametrize(
     ("mapping", "words"),
-    [
-        ("/workspaces/other=/workspaces/app", "/workspaces/other"),
-        ("/workspaces/app", "OLD=NEW"),
-        ("app=/workspaces/new", "OLD=NEW"),
-        (f"{OLD}=/{'long/' * 60}", "200"),
-        (f"{OLD}=/workspaces/app/two", "-workspaces-app-two"),
-    ],
-    ids=["not-in-archive", "no-new-path", "relative", "too-long", "collision"],
+    [("/workspaces/app", "OLD=NEW"), ("app=/workspaces/new", "OLD=NEW")],
+    ids=["no-new-path", "relative"],
 )
-def test_import_refuses_a_map_that_loses_notes(
+def test_import_refuses_a_map_with_another_form(
     cli: Callable[..., Any], home: Path, tmp_path: Path, mapping: str, words: str
 ) -> None:
-    archive = _archive(
-        tmp_path / "state.tar.gz",
-        {
-            f"{OLD_NOTES}/topic.md": "note",
-            ".claude/projects/-workspaces-app-two/memory/topic.md": "other project",
-        },
-    )
+    archive = _archive(tmp_path / "state.tar.gz", {f"{OLD_NOTES}/topic.md": "note"})
 
     result = cli("devcontainer", "import-state", str(archive), "--map", mapping)
 
@@ -238,16 +266,96 @@ def test_import_refuses_a_map_that_loses_notes(
     assert _files(home) == {}
 
 
+def test_import_refuses_a_new_path_with_too_long_a_folder_name(
+    cli: Callable[..., Any], home: Path, tmp_path: Path
+) -> None:
+    long_path = tmp_path.joinpath(*(["long"] * 60))
+    long_path.mkdir(parents=True)
+    archive = _archive(tmp_path / "state.tar.gz", {f"{OLD_NOTES}/topic.md": "note"})
+
+    result = cli("devcontainer", "import-state", str(archive), "--map", f"{OLD}={long_path}")
+
+    assert result.exit_code == 1
+    assert "200" in result.output
+    assert _files(home) == {}
+
+
+def test_import_refuses_two_files_that_go_to_one_path(
+    cli: Callable[..., Any], home: Path, tmp_path: Path
+) -> None:
+    new = _checkout(tmp_path, "two")
+    notes, _ = _memory_folders(new)
+    archive = _archive(
+        tmp_path / "state.tar.gz",
+        {f"{OLD_NOTES}/topic.md": "first", f"{notes}/topic.md": "second"},
+    )
+
+    result = cli("devcontainer", "import-state", str(archive), "--map", f"{OLD}={new}")
+
+    assert result.exit_code == 1
+    assert notes in result.output
+    assert _files(home) == {}
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_import_refuses_a_missing_new_path(
+    cli: Callable[..., Any], home: Path, tmp_path: Path, dry_run: bool
+) -> None:
+    missing = tmp_path / "missing"
+    archive = _archive(tmp_path / "state.tar.gz", {f"{OLD_NOTES}/topic.md": "note"})
+    arguments = (
+        "devcontainer",
+        "import-state",
+        str(archive),
+        "--map",
+        f"{OLD}={missing}",
+        *(["--dry-run"] if dry_run else []),
+    )
+
+    result = cli(*arguments)
+
+    assert result.exit_code == 1
+    assert str(missing) in result.output
+    assert _files(home) == {}
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_import_output_names_each_memory_folder(
+    cli: Callable[..., Any], home: Path, tmp_path: Path, dry_run: bool
+) -> None:
+    new = _checkout(tmp_path, "my_app.v2")
+    claude_notes, kilo_notes = _memory_folders(new)
+    archive = _archive(
+        tmp_path / "state.tar.gz",
+        {f"{OLD_NOTES}/topic.md": "note", f"{OLD_KILO}/project.md": "kilo"},
+    )
+
+    result = cli(
+        "devcontainer",
+        "import-state",
+        str(archive),
+        "--map",
+        f"{OLD}={new}",
+        *(["--dry-run"] if dry_run else []),
+    )
+
+    assert result.exit_code == 0, result.output
+    assert claude_notes in result.output
+    assert kilo_notes in result.output
+
+
 def test_import_dry_run_writes_no_file(cli: Callable[..., Any], home: Path, tmp_path: Path) -> None:
+    new = _checkout(tmp_path, "my_app.v2")
+    notes, _ = _memory_folders(new)
     archive = _archive(tmp_path / "state.tar.gz", {f"{OLD_NOTES}/topic.md": "note"})
 
     result = cli(
-        "devcontainer", "import-state", str(archive), "--map", f"{OLD}={NEW}", "--dry-run", "--json"
+        "devcontainer", "import-state", str(archive), "--map", f"{OLD}={new}", "--dry-run", "--json"
     )
 
     payload = json.loads(result.output)
     assert payload["dry_run"] is True
-    assert payload["files"] == [{"path": f"{NEW_NOTES}/topic.md", "status": "added"}]
+    assert payload["files"] == [{"path": f"{notes}/topic.md", "status": "added"}]
     assert _files(home) == {}
 
 

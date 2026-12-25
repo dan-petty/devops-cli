@@ -1689,6 +1689,8 @@ def import_state(
             print_warning(MESSAGES.devcontainer.state_kept_newer.format(path=step.target))
     if backup:
         print_info(MESSAGES.devcontainer.state_backup.format(path=backup))
+    for folder in agent_state.target_memory_folders(steps):
+        print_info(MESSAGES.devcontainer.import_state_memory_folder.format(path=folder))
     counts = Counter(step.status for step in steps)
     done = (
         MESSAGES.devcontainer.import_state_dry_run
