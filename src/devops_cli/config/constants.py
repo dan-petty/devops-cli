@@ -1289,13 +1289,6 @@ CONST_K8S_CONFIGMAP_CHANGED_EVENT: Final[str] = "configmap_changed"
 """INFO log message emitted when `devops k8s deploy-stack` applies changed `devops-cli-config` data."""
 CONST_K8S_CONFIGMAP_CHANGED_LOGGER: Final[str] = "devops_cli.k8s.configmap"
 """Logger name used for `configmap_changed` INFO records exported by `OTelLoggingHandler`."""
-CONST_K8S_PLACEHOLDER_HOST_APPLICATIONS: Final[tuple[str, ...]] = (
-    "devops",
-    "ingress",
-    "mattermost",
-)
-"""The Argo CD Applications that can render a placeholder host: the infra repo sets their real
-hosts with Kustomize patches of the Application (#7257)."""
 CONST_K8S_KUSTOMIZATION_NAMES: Final[tuple[str, ...]] = (
     "kustomization.yaml",
     "kustomization.yml",
@@ -4187,7 +4180,7 @@ CONST_ROADMAP_STAGE_BODY_MAX_TOKENS: Final[int] = 8_192
 # The comments of the item in the first plan request (#6167): they take the room that the body
 # leaves under its cap, and at most this many tokens of the context cap (at most half of it), so
 # the request is no larger than before. The newest comments come whole; the older ones get a line
-# of an index, and `read_comment` reads any comment whole. The longest comment of a person on
+# of an index. The longest comment of a person on
 # #6058 counts 2,018 tokens, and the comments of #3827 count about 11,000 tokens with one report of
 # a job of 6,791 tokens, so the most recent comments of both fit whole.
 CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS: Final[int] = 6_144
@@ -4313,14 +4306,11 @@ CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS: Final[int] = 8000
 # The most tokens of the comments of the item in the inputs of a step (#6167), as much as one
 # packed file. The comments get at most the room that the other inputs leave under the window, so
 # they never take a step over it. The newest comments come whole, the older ones get a line of an
-# index, and the tool `read_comment` reads any comment whole.
+# index.
 CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS: Final[int] = 8000
 # The index of the comments of an item (#6167): each line names a comment by its number, author
-# and time, and shows the first line of its text, cut to this many characters, as a label. The
-# comment itself is never cut: `read_comment` reads it whole, in lines of at most
-# `CONST_ROADMAP_COMMENT_LINE_CHARS` characters, so that a page of a tool answer holds whole lines.
+# and time, and shows the first line of its text, cut to this many characters, as a label.
 CONST_ROADMAP_COMMENT_INDEX_CHARS: Final[int] = 120
-CONST_ROADMAP_COMMENT_LINE_CHARS: Final[int] = 1000
 # How many lines of the output of a failed command a job reports.
 CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES: Final[int] = 20
 # The job of `devops roadmap implement` (#2665). The longest log of a failed check, in characters
@@ -4862,7 +4852,6 @@ CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER: Final[str] = "<!-- devops roadmap grad
 CONST_ROADMAP_INHERIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap inherit -->"
 CONST_ROADMAP_TASK_COMMENT_MARKER: Final[str] = "<!-- devops roadmap task -->"
 CONST_ROADMAP_SUPERSEDED_COMMENT_MARKER: Final[str] = "<!-- devops roadmap superseded -->"
-CONST_ROADMAP_ALERT_LABELS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap alert-labels -->"
 CONST_ROADMAP_ALERT_CAUSE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap alert-cause -->"
 CONST_ROADMAP_TASK_UPDATE_START_MARKER: Final[str] = "<!-- devops-roadmap-task-update:start -->"
 CONST_ROADMAP_TASK_UPDATE_END_MARKER: Final[str] = "<!-- devops-roadmap-task-update:end -->"

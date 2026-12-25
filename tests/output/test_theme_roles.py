@@ -8,12 +8,13 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from rich.style import Style
+from rich.syntax import Syntax
 
 from devops_cli.commands import review as review_cmd
 from devops_cli.commands import scan as scan_cmd
-from devops_cli.config.defaults import DEFAULT_SYNTAX_THEME
-from devops_cli.config.settings import Settings
+from devops_cli.config.settings import Settings, reset_settings_cache
 from devops_cli.output import (
     MarkdownPayload,
     SecurityStatus,
@@ -23,6 +24,15 @@ from devops_cli.output import (
     format_status,
     get_console,
     reset_console,
+)
+from devops_cli.output.console import (
+    print as print_output,
+)
+from devops_cli.output.console import (
+    print_markdown,
+    print_syntax,
+    print_syntax_panel,
+    render_chat_response,
 )
 from devops_cli.output.formatters import scalars
 from devops_cli.review import report as review_report
@@ -97,14 +107,42 @@ def test_status_logic_has_zero_emoji_comparisons() -> None:
     assert offenders == []
 
 
-def test_syntax_theme_defaults_to_ansi_dark_and_honors_setting() -> None:
-    """Syntax defaults to ansi_dark and switches cleanly to ansi_light via settings."""
-    assert DEFAULT_SYNTAX_THEME == "ansi_dark"
-    assert MarkdownPayload(content="# Hi").code_theme == "ansi_dark"
-    assert SyntaxPayload(code="x = 1").theme == "ansi_dark"
-    assert Settings().output.syntax_theme == "ansi_dark"
-    light = Settings(output={"syntax_theme": "ansi_light"})
-    assert light.output.syntax_theme == "ansi_light"
+@pytest.mark.parametrize(
+    ("theme", "expected"),
+    [("ansi_dark", "ansi_dark"), ("ansi_light", "ansi_light")],
+)
+def test_syntax_theme_comes_from_the_settings(
+    theme: str,
+    expected: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each console renderer takes output.syntax_theme when the caller names no theme."""
+    config = tmp_path / "config.yaml"
+    config.write_text(f"output:\n  syntax_theme: {theme}\n", encoding="utf-8")
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG", str(config))
+    reset_settings_cache()
+    try:
+        assert Settings(output={"syntax_theme": theme}).output.syntax_theme == theme
+        seen: list[str] = []
+        original = Syntax.get_theme.__func__
+
+        def record(cls: type[Syntax], name: object) -> object:
+            seen.append(str(name))
+            return original(cls, name)
+
+        console = get_console(file=io.StringIO(), color_system=None)
+        code = "```python\nx = 1\n```"
+        with patch.object(Syntax, "get_theme", classmethod(record)):
+            print_syntax("x = 1", "python", console=console)
+            print_syntax_panel("x = 1", "python", console=console)
+            print_output(SyntaxPayload(code="x = 1", language="python"), console=console)
+            print_output(MarkdownPayload(content=code), console=console)
+            print_markdown(code, console=console)
+            render_chat_response(code, console=console)
+        assert seen == [expected] * 6
+    finally:
+        reset_settings_cache()
 
 
 def test_no_color_status_output_keeps_marks_words_without_color_escapes() -> None:

@@ -17,11 +17,12 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_STALL_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS,
-    DEFAULT_SERVICE_POLL_INTERVAL_SECONDS,
 )
 from devops_cli.exceptions import ConfigurationError
 from tests.support.paths import REPO_ROOT
 
+# The schedule `*/5 * * * *` of `k8s/devops/cronworkflow-roadmap-sweep.yaml`, in seconds.
+SWEEP_INTERVAL_SECONDS = 300
 VARIABLES = (
     "DEVOPS_CLI_ROADMAP_IMPLEMENT_DEADLINE_STALL_SECONDS",
     "DEVOPS_CLI_ROADMAP_IMPLEMENT_DEADLINE_EXTENSION_SECONDS",
@@ -104,7 +105,7 @@ def test_the_default_stall_covers_the_longest_wait_in_which_the_runner_writes_no
 def test_the_default_extension_outlasts_the_stall_by_the_delay_of_the_row_and_the_tick() -> None:
     delay = (
         timedelta(minutes=DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES).total_seconds()
-        + DEFAULT_SERVICE_POLL_INTERVAL_SECONDS
+        + SWEEP_INTERVAL_SECONDS
     )
 
     assert DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_EXTENSION_SECONDS >= (

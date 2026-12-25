@@ -111,17 +111,6 @@ A git source that does not name the origin of the repository that holds the tree
 - **WHEN** `collect_image_pins` runs under a dry run with a path source of another repository
 - **THEN** the planned commands hold the fetch of that repository at its revision, and no fetch starts
 
-### Requirement: The Argo CD gate reads the sources of another repository
-The Argo CD gate (`check_argocd_gate`) SHALL check the Applications of an environment tree, and SHALL read each git source and each `$<ref>` value file as `devops k8s image-pins` reads them. A fetch that fails SHALL fail the Application and name the repository, the revision and git's error.
-
-#### Scenario: The gate builds the sources of another repository
-- **WHEN** the gate checks a tree whose Application `devops` names another repository and whose Application `prometheus` has two refs
-- **THEN** the gate fetches the other repository once and passes
-
-#### Scenario: A fetch that fails
-- **WHEN** git refuses the fetch of the other repository
-- **THEN** the gate fails the Application with `The fetch of <repository> at main failed:` and git's error
-
 ### Requirement: A kustomization folder renders in place of the Applications
 `devops k8s image-pins <folder>` SHALL build the kustomization folder `<folder>`, such as the product base `k8s/devops`, as a path source of an Application builds, and SHALL check and resolve its images with the folder as the name of the Application. It SHALL read no environment tree. A folder holds no `ImageUpdater` object, so the option `--managed <repository>` SHALL name a repository whose tag the deploy sets: the command SHALL NOT refuse or resolve its images, and SHALL name the repository.
 
@@ -154,13 +143,6 @@ The Argo CD gate (`check_argocd_gate`) SHALL check the Applications of an enviro
 #### Scenario: A dry run of a chart of an OCI registry
 - **WHEN** a dry run reads a tree with such a chart source
 - **THEN** the `helm template` command with the `oci://` reference is a planned command of the run, which the process runner prints and does not start, and the image of the chart is no pin of the run
-
-### Requirement: The Argo CD gate reads a plain equals of a path build as a string
-The Argo CD gate (`check_argocd_gate`) SHALL load the Kustomize build of a path source with the shared safe loader, which reads a plain scalar `=` as the string `"="`, as Kubernetes reads it.
-
-#### Scenario: A path source builds a CRD with a plain equals
-- **WHEN** the path source of an Application builds a CustomResourceDefinition whose enum lists `- =` and `- =~`
-- **THEN** the gate passes and names the Application as built
 
 ### Requirement: An untagged image of a Plan takes the version of the Plan
 For an object with `apiVersion: upgrade.cattle.io/v1` and `kind: Plan` that sets `spec.version`, the check SHALL read the image of `spec.prepare` or `spec.upgrade` that names no tag and no digest as `<image>:<version>`, where `<version>` is `spec.version` with each `+` replaced by `-`, as system-upgrade-controller pulls it. An image that names a tag or a digest SHALL keep it. A Plan that sets no `spec.version` SHALL give its images no tag.

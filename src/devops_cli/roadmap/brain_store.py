@@ -810,12 +810,6 @@ def record_deny(scope: str, identifier: str, reason: str, rev: str = "") -> None
         _send(client, "HSET", key, identifier, payload)
 
 
-def lift_deny(scope: str, identifier: str) -> int:
-    """Clear the deny of `identifier` in `scope`, and give the count of fields deleted. Only the
-    accept step calls it, for a curator op `restore`."""
-    return int(_send(store_client(), "HDEL", deny_key(scope.casefold()), identifier) or 0)
-
-
 # ── links ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -1135,7 +1129,6 @@ __all__ = [
     "expire_entries",
     "h16",
     "known_scopes",
-    "lift_deny",
     "measure_hashes",
     "pending_key",
     "propose",
