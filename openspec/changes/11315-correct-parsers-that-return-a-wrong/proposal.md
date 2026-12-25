@@ -6,7 +6,7 @@ Ten small parsers and lookup tables in devops-cli return a wrong value with no e
 
 ## What Changes
 
-- `parse_duration` (`src/devops_cli/prometheus/client.py`) reads the Prometheus duration grammar: one or more `<number><unit>` components with the units `ms`, `s`, `m`, `h`, `d`, `w` and `y`, plus a plain number of seconds. `1h30m`, `500ms` and `1w` give 5400.0, 0.5 and 604800.0 seconds. **BREAKING**: text that the grammar does not accept, such as `1M` or an empty text, raises `ValidationError` naming the input instead of returning 0.0. Callers that accepted an invalid duration as 0 handle the error: the Grafana linter returns 0 for an invalid `timeFrom` and treats an invalid panel window as shorter than one hour.
+- `parse_duration` (`src/devops_cli/prometheus/client.py`) reads the Prometheus duration grammar: whole numbers with the units `y`, `w`, `d`, `h`, `m`, `s` and `ms`, in this order and each at most one time, plus a plain number of seconds. `1h30m`, `500ms` and `1w` give 5400.0, 0.5 and 604800.0 seconds. **BREAKING**: text that the grammar does not accept, such as `1M`, `1.5h`, `1m1h` or an empty text, raises `ValidationError` naming the input instead of returning 0.0. Callers that accepted an invalid duration as 0 handle the error: the Grafana linter returns 0 for an invalid `timeFrom` and treats an invalid panel window as shorter than one hour.
 - `validate_promql` (`src/devops_cli/prometheus/promql.py`) ignores a `#` comment to the end of the line when it checks strings, bracket balance and duration literals. `up # it's fine` and `up # (todo` are valid.
 - `diff_file_names` and `extract_file_diff_hunks` (`src/devops_cli/review/diff.py`) take each file name from the `+++ b/` line of its file block, and parse the `diff --git` header without splitting at spaces for a block that has no `+++ b/` line. A path with a space, such as `docs/my guide.md`, stays whole.
 - `_extract_param_size_b` (`src/devops_cli/ai/spend/pricing.py`) returns a float count in billions: it multiplies the two factors of an `NxM` name (`mixtral:8x22b` gives 176.0) and reads an `m` suffix as one thousandth of a billion (`gemma3:270m` gives 0.27). A name with no size gives `None`.
@@ -31,6 +31,7 @@ Ten small parsers and lookup tables in devops-cli return a wrong value with no e
 - `monitoring-api-commands`: the Prometheus range time-option requirement no longer says that `parse_duration` stays unchanged.
 - `core-gitignore-performance`: an ignore file with one invalid line keeps the valid lines.
 - `ai-spend-pricing`: the price override file keeps the valid entries and warns for each bad entry.
+- `embedding-disk-cache`: a direct OpenAI request now names the configured model, so the scenario of the direct request and the gateway changes. The provider in the key still makes the second run a miss.
 
 ## Impact
 

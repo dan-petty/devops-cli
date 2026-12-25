@@ -10,12 +10,12 @@ See proposal.md for the motivation and the ten wrong values. The affected functi
 
 - Each of the ten functions returns the correct value for the input of the issue table, or raises or logs an error that names the input or entry.
 - Tests use the public interface of each module, so a test never imports a private name (`docs/TESTING.md`).
-- Existing valid behavior stays: `parse_time_option`, `duration_seconds`, `validate_promql` selector analysis, gitignore verdicts, old Rust panic lines, old `diff --git` blocks and gateway embedding requests.
+- Existing valid behavior stays: `parse_time_option` with a lowercase unit, `duration_seconds`, `validate_promql` selector analysis, gitignore verdicts, old Rust panic lines, old `diff --git` blocks and gateway embedding requests.
 
 **Non-Goals:**
 
 - No new dependency, no new command and no new option.
-- No change to `parse_time_option`'s accepted options or to the gateway request model rule.
+- No change to `parse_time_option`'s own code or to the gateway request model rule. An uppercase unit is an error there too, because `parse_duration` reads the text.
 - No change to the Qdrant search model check or the other model metadata in `CONST_KNOWN_EMBEDDING_DIMENSIONS`.
 - No change to the panic frame-continuation pattern; this change handles the panic header only.
 
@@ -23,16 +23,16 @@ See proposal.md for the motivation and the ten wrong values. The affected functi
 
 ### 1. Prometheus duration grammar
 
-`parse_duration` uses the Prometheus duration units `ms`, `s`, `m`, `h`, `d`, `w` and `y`, case-sensitive, in `_DURATION_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0, "w": 604800.0, "y": 31536000.0}`. A component regex reads `<number><unit>` where the number is `\d+(?:\.\d+)?` and the unit is `ms|[smhdwy]`; the text must be one or more complete components (for example `1h30m`, `500ms`, `1w`) or a plain decimal number of seconds (for example `90`). The value is the sum of `float(number) * _DURATION_UNITS[unit]`. Any other text, including the empty text and `1M`, raises `ValidationError(ERRORS.prometheus.invalid_duration.format(value=text))`, which is a `ValueError` and names the input. The existing `DurationTooLongError` stays for a readable duration above `MAX_DURATION_SECONDS` (365 days). The docstring states the grammar and the error.
+`parse_duration` uses the Prometheus duration units `ms`, `s`, `m`, `h`, `d`, `w` and `y`, case-sensitive, in `_DURATION_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0, "w": 604800.0, "y": 31536000.0}`. The grammar of Prometheus (`ParseDuration` of `prometheus/common`, `model/time.go`) takes whole numbers only, takes each unit at most one time, and takes the units only in the order `y`, `w`, `d`, `h`, `m`, `s`, `ms`. One regex holds these rules: `(?:(?P<y>\d+)y)?(?:(?P<w>\d+)w)?(?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?(?:(?P<ms>\d+)ms)?`, read with `fullmatch` on a text that is not empty. The text must match it (for example `1h30m`, `500ms`, `1w`) or be a plain decimal number of seconds (for example `90`). The value is the sum of `int(number) * _DURATION_UNITS[unit]` of the groups that matched. Any other text, including the empty text, `1M`, the decimal component `1.5h` and the wrong unit order `1m1h`, raises `ValidationError(ERRORS.prometheus.invalid_duration.format(value=text))`, which is a `ValueError` and names the input. The existing `DurationTooLongError` stays for a readable duration above `MAX_DURATION_SECONDS` (365 days). The docstring states the grammar and the error.
 
 The callers that formerly relied on the 0.0 return handle the new error explicitly:
 
 - `src/devops_cli/grafana/linter.py:361-373` (`_github_time_from_seconds`) catches `ValidationError` and returns 0.0 (invalid input), catches `DurationTooLongError` and returns `_MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS + 1.0`, and deletes its duplicate `w` branch because `parse_duration` now reads `1w`.
 - `src/devops_cli/grafana/pipeline_dashboard.py:102-110` (`_window_at_least_one_hour`) catches `ValidationError` and returns `False`, so an invalid window is reported as shorter than one hour instead of raising through the linter.
 - `src/devops_cli/prometheus/dashboard_queries.py:34-38` lets the `ValidationError` from `parse_duration` propagate; its caller already maps a bad duration to `ValidationError`.
-- `parse_time_option` keeps its existing regex guard (`src/devops_cli/prometheus/client.py:39,107-110`); a text such as `1M` that reaches `parse_duration` raises `ValidationError` naming `1M`.
+- `parse_time_option` keeps its existing regex guard (`src/devops_cli/prometheus/client.py:39,107-110`). The guard ignores the case, so a text such as `1M` or `2H` goes to `parse_duration`, which now raises `ValidationError` naming the text. Before, `--start 1M` gave one minute and `--start 2H` gave two hours.
 
-Add `PrometheusErrorMessages.invalid_duration` beside `invalid_time_option` in `src/devops_cli/lang/en/errors.py:546-553`, in ASD-STE100: "Invalid Prometheus duration '{value}'. Use one or more <number><unit> components with units ms, s, m, h, d, w or y, or a number of seconds."
+Add `PrometheusErrorMessages.invalid_duration` beside `invalid_time_option` in `src/devops_cli/lang/en/errors.py:546-553`, in ASD-STE100: "Invalid Prometheus duration '{value}'. Use whole numbers with the units y, w, d, h, m, s and ms in this order, such as 1h30m, or a number of seconds."
 
 ### 2. PromQL comments
 
@@ -73,7 +73,7 @@ In `src/devops_cli/config/constants.py:3299-3311`, add `"qwen3-embedding-0.6b": 
 
 Add a private helper `_known_embedding_dimension(model: str) -> int | None` in `src/devops_cli/ai/rag/embeddings.py`: normalize with `model.strip().lower().replace(":", "-").replace("_", "-").replace("/", "-")`, then return the value of the longest key of `CONST_KNOWN_EMBEDDING_DIMENSIONS` that is a substring of the normalized model. `EmbeddingsEngine.dimension` (`embeddings.py:808-826`) calls this helper on `self.model` before falling back to `DEFAULT_DRY_RUN_EMBEDDING_DIMENSION`, instead of splitting at `:` and checking the bare family name. This makes `qwen3-embedding:4b` and `Qwen3-Embedding-8B` resolve to 2560 and 4096, while `qwen3-embedding:0.6b` stays 1024 and other model names keep their current lookups.
 
-`_openai_request_model` (`embeddings.py:1262-1267`) keeps the configured model for a gateway. For a request with no gateway it returns `model` when `_known_embedding_dimension(model)` is not `None`; otherwise it raises `ConfigurationError(ERRORS.rag.embedding_unknown_model.format(model=model), key="ai.tasks.embedding.model")`. Delete the `text-embedding-3-small` branch. Add `RAGErrorMessages.embedding_unknown_model` in `src/devops_cli/lang/en/errors.py:599-607` in ASD-STE100: "Embedding model {model} has no known vector dimension, so a direct OpenAI-compatible request cannot name it. Set ai.tasks.embedding.model or use the AI gateway." Update the two direct-request cache tests (`tests/ai/rag/test_embedding_cache.py:284-303` and `tests/ai/rag/test_embedding_disk_cache.py:225-242`) to expect `qwen3-embedding:0.6b` instead of `text-embedding-3-small`; their provider separation still makes the vector a miss.
+`_openai_request_model` (`embeddings.py:1262-1267`) keeps the configured model for a gateway. For a request with no gateway it returns `model` when `_known_embedding_dimension(model)` is not `None`; otherwise it raises `ConfigurationError(ERRORS.rag.embedding_unknown_model.format(model=model), key="ai.tasks.embedding.model")`. Delete the `text-embedding-3-small` branch. Add `RAGErrorMessages.embedding_unknown_model` in `src/devops_cli/lang/en/errors.py:599-607` in ASD-STE100: "Embedding model {model} has no known vector dimension, so a direct OpenAI-compatible request cannot name it. Set ai.tasks.embedding.model or use the AI gateway." Update the two direct-request cache tests (`tests/ai/rag/test_embedding_cache.py:284-303` and `tests/ai/rag/test_embedding_disk_cache.py:225-242`) to expect `qwen3-embedding:0.6b` instead of `text-embedding-3-small`; the provider in the cache key (`openai` and `gateway`, `_disk_cache_model`, `embeddings.py:1103-1114`) still makes the vector a miss. The docstrings of `_disk_cache_model` and `_valkey_key` give the other request name as the reason of the miss, so they change to the provider. The living requirement "The disk cache key holds the provider, the model and the text" of `embedding-disk-cache` has a scenario whose direct request names `text-embedding-3-small`; the delta changes that scenario.
 
 ### 8. Persisted price overrides
 

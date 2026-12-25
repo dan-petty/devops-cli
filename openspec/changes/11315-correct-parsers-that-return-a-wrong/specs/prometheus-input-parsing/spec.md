@@ -8,7 +8,7 @@ Keep the checks before a Prometheus request and the CLI time options honest: par
 
 ### Requirement: Prometheus duration components and units
 
-`parse_duration` SHALL accept the Prometheus duration grammar: one or more `<number><unit>` components with the units `ms`, `s`, `m`, `h`, `d`, `w` and `y`, and a plain number of seconds. It SHALL return the total in seconds as a float.
+`parse_duration` SHALL accept the Prometheus duration grammar: whole numbers with the units `y`, `w`, `d`, `h`, `m`, `s` and `ms`, in this order and each at most one time. It SHALL also accept a plain number of seconds. It SHALL return the total in seconds as a float.
 
 #### Scenario: Compound and short-unit durations
 - **WHEN** the test calls `parse_duration` with `1h30m`, `500ms` and `1w`
@@ -29,6 +29,10 @@ Keep the checks before a Prometheus request and the CLI time options honest: par
 #### Scenario: Empty and unreadable text
 - **WHEN** the test calls `parse_duration` with an empty text and with `soon`
 - **THEN** each call raises a `ValueError` that names its input, and neither returns 0.0.
+
+#### Scenario: A decimal component, a wrong unit order and a repeated unit
+- **WHEN** the test calls `parse_duration` with `1.5h`, `1m1h` and `1h1h`
+- **THEN** each call raises a `ValueError` that names its input.
 
 ### Requirement: PromQL comments start with hash
 
