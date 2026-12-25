@@ -11,7 +11,7 @@ from devops_cli.config.defaults import DEFAULT_CHAOS_DURATION_SECONDS, DEFAULT_K
 from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.validation import validate_k8s_identifier
-from devops_cli.output import print_info, print_success, print_warning
+from devops_cli.output import print_error, print_info, print_success, print_warning
 from devops_cli.telemetry.tracer import trace_span
 
 
@@ -88,7 +88,23 @@ def execute_chaos_experiment(
 
         # 2. Delete target pod to simulate sudden failure
         del_cmd = build_kubectl_cmd(["delete", target_pod, "-n", namespace, "--now"])
-        run_subprocess(del_cmd, check=False)
+        del_res = run_subprocess(del_cmd, check=False)
+        if del_res.returncode != 0:
+            detail = del_res.stderr.strip() or del_res.stdout.strip()
+            print_error(
+                f"Chaos experiment failed: could not delete pod '{target_pod}': "
+                f"{detail} (0 pods affected).",
+                safe=True,
+            )
+            return ChaosExperimentResult(
+                experiment_name=experiment_name,
+                target_deployment=target_deployment,
+                namespace=namespace,
+                duration_seconds=duration_seconds,
+                pods_affected=0,
+                recovered_successfully=False,
+                details={"error": "pod_delete_failed", "delete_error": detail},
+            )
 
         # 3. Wait and monitor recovery
         print_info(
