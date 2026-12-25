@@ -739,7 +739,7 @@ def test_a_drafted_delivery_draft_that_no_unit_takes_stops_its_item_once(
     names the cause (#6559). A Staged item whose plan pull request is also its delivery draft gets
     the same stop: the record, not the kind of the pull request, says that it is the delivery."""
     issue, pr_num = _drafted_delivery(store, staged=staged)
-    if conclusion == "CANCELLED":
+    if klass == "ci_infra":
         held = store.item(issue)
         assert held is not None
         store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_PASS}"})
@@ -782,7 +782,7 @@ def test_a_cancelled_check_of_a_delivery_draft_gets_one_new_head_and_no_stop(
         check_name="OpenSpec",
     )
     branch = f"feat/{issue}-deliv"
-    _route_cancel_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
 
     _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
 
@@ -812,6 +812,298 @@ def test_a_cancelled_check_of_a_delivery_draft_gets_one_new_head_and_no_stop(
     assert store.comments_on(issue) == []
 
 
+def test_a_failed_infrastructure_check_of_a_delivery_draft_gets_one_new_head_and_no_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A delivery draft with one failed check of class `ci_infra` and each other check passed gets
+    one new try: the row writes `implement.cancel_try` and pushes one empty commit on the head
+    branch, with no stop comment, no Status change and no result line (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="K8s / Validate",
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == _NOT_STOPPED
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    posts = [
+        request
+        for request in github_api.sent
+        if request.method == "POST" and request.url.path == f"/repos/{REPO}/git/commits"
+    ]
+    patches = [
+        request
+        for request in github_api.sent
+        if request.method == "PATCH"
+        and request.url.path == f"/repos/{REPO}/git/refs/heads/{branch}"
+    ]
+    assert len(posts) == 1
+    assert len(patches) == 1
+    commit_body = json.loads(posts[0].content)
+    assert commit_body["parents"] == [HEAD_FAIL]
+    assert commit_body["tree"] == "t" * 40
+    ref_body = json.loads(patches[0].content)
+    assert ref_body["sha"] == HEAD_NEW
+    assert ref_body["force"] is False
+    assert store.comments_on(issue) == []
+
+
+def test_a_failed_infrastructure_check_on_the_new_head_stops_with_ci_infra_and_names_the_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A check of class `ci_infra` that fails again on the head after the one try stops the item
+    with the class `ci_infra`, and the stop comment names the one new try (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
+    node = _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_NEW,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="K8s / Validate",
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert "one new try" in store.comments_on(issue)[0].body
+    assert not any(
+        "git/commits" in request or "git/refs" in request for request in github_api.requested
+    )
+
+
+def test_a_cancelled_check_after_a_failed_infrastructure_try_stops_with_no_second_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A cancelled check on a later head after the try of a failed infrastructure check stops the
+    item with the class `ci_infra` and gets no second try: the item has one try count only
+    (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
+    node = _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_NEW,
+        check_state="FAILURE",
+        check_conclusion="CANCELLED",
+        check_name="OpenSpec",
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert "one new try" in store.comments_on(issue)[0].body
+    assert not any(
+        "git/commits" in request or "git/refs" in request for request in github_api.requested
+    )
+
+
+def test_a_failed_infrastructure_check_after_a_cancelled_try_stops_with_no_second_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A failed check of class `ci_infra` on a later head after the try of a cancelled check stops
+    the item with the class `ci_infra` and gets no second try: the item has one try count only
+    (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
+    node = _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_NEW,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="K8s / Validate",
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert "one new try" in store.comments_on(issue)[0].body
+    assert not any(
+        "git/commits" in request or "git/refs" in request for request in github_api.requested
+    )
+
+
+@pytest.mark.parametrize(
+    "contexts",
+    [
+        [
+            {
+                "__typename": "CheckRun",
+                "name": "K8s / Validate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "Tests & Coverage",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+        ],
+        [
+            {
+                "__typename": "CheckRun",
+                "name": "Tests & Coverage",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "K8s / Validate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+        ],
+    ],
+    ids=["infra-first", "fix-first"],
+)
+def test_a_failed_fix_check_beside_a_failed_infrastructure_check_keeps_the_fix_path(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+    contexts: list[dict[str, Any]],
+) -> None:
+    """A failed check of `FIX_CHECK_CLASSES` keeps the fix-checks path in either order of the
+    rollup, also beside a failed check of class `ci_infra`, with no stop and no try (#11652)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.fix_checks_row import FixChecksRound
+
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    handed: list[tuple[int, str, str]] = []
+
+    def fix_round(repo: str, due: Sequence[Any], **kwargs: Any) -> FixChecksRound:
+        handed.extend((unit.pull, unit.head, unit.check) for unit in due)
+        return FixChecksRound()
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", fix_round)
+    node = _delivery_node(pr_num, issue, check_state="FAILURE", contexts=contexts)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    held = store.item(issue)
+    assert held is not None
+    assert (handed, _stop_facts(store, issue)) == (
+        [(pr_num, HEAD_FAIL, "Tests & Coverage")],
+        _NOT_STOPPED,
+    )
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+    assert not any("git/commits" in request for request in github_api.requested)
+
+
+def test_a_failed_join_gate_beside_a_failed_infrastructure_check_does_not_prevent_the_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A failed `CI gate` beside a failed check of class `ci_infra` does not hide the cause: the
+    row starts the one try for `K8s / Validate`, with no stop and no comment (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        contexts=[
+            {
+                "__typename": "CheckRun",
+                "name": "CI gate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "K8s / Validate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+        ],
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == _NOT_STOPPED
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    posts = [
+        request
+        for request in github_api.sent
+        if request.method == "POST" and request.url.path == f"/repos/{REPO}/git/commits"
+    ]
+    patches = [
+        request
+        for request in github_api.sent
+        if request.method == "PATCH"
+        and request.url.path == f"/repos/{REPO}/git/refs/heads/{branch}"
+    ]
+    assert (len(posts), len(patches), store.comments_on(issue)) == (1, 1, [])
+
+
+def test_the_try_of_a_failed_infrastructure_check_sends_no_request_that_needs_new_permission(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """The try makes its new head with the permissions that the Service token holds today: it
+    sends only the read of the head commit, the create of the commit and the update of the branch,
+    and no Actions request (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="K8s / Validate",
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    assert sorted(github_api.requested) == sorted(
+        [
+            "POST https://api.github.com/graphql",
+            f"GET https://api.github.com/repos/{REPO}/compare/main...{HEAD_FAIL}?per_page=1",
+            f"GET https://api.github.com/repos/{REPO}/git/commits/{HEAD_FAIL}",
+            f"POST https://api.github.com/repos/{REPO}/git/commits",
+            f"PATCH https://api.github.com/repos/{REPO}/git/refs/heads/{branch}",
+        ]
+    )
+    assert not [request for request in github_api.requested if "actions" in request]
+
+
 @pytest.mark.parametrize(
     ("method", "path", "status"),
     [("POST", "git/commits", 502), ("PATCH", "git/refs/heads/feat/{issue}-deliv", 422)],
@@ -836,7 +1128,7 @@ def test_a_cancel_try_that_github_does_not_take_stops_the_item(
         check_conclusion="CANCELLED",
         check_name="OpenSpec",
     )
-    _route_cancel_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    _route_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
     refused = github_json({"message": "refused"}, status=status)
     github_api.route(method, f"/repos/{REPO}/{path.format(issue=issue)}", refused)
 
@@ -883,8 +1175,8 @@ def test_a_failed_check_beside_a_cancelled_check_keeps_its_path(
     github_api: GitHubApiFake,
     tmp_path: Path,
 ) -> None:
-    """A failed check beside a cancelled check keeps the failed-check path, and requests no cancel
-    try (#11599)."""
+    """A failed check of `FIX_CHECK_CLASSES` beside a cancelled check keeps the failed-check path,
+    and requests no try (#11599, #11652)."""
     issue, pr_num = _drafted_delivery(store)
     node = _delivery_node(
         pr_num,
@@ -893,7 +1185,7 @@ def test_a_failed_check_beside_a_cancelled_check_keeps_its_path(
         contexts=[
             {
                 "__typename": "CheckRun",
-                "name": "Semantic PR title",
+                "name": "Tests & Coverage",
                 "status": "COMPLETED",
                 "conclusion": "FAILURE",
             },
@@ -910,7 +1202,7 @@ def test_a_failed_check_beside_a_cancelled_check_keeps_its_path(
 
     held = store.item(issue)
     assert held is not None
-    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "test", "stopped", 1)
     assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) is None
     assert not any("git/commits" in request for request in github_api.requested)
 
@@ -1316,15 +1608,15 @@ def _route_head(github_api: GitHubApiFake, pr_num: int, issue: int, head: str) -
     github_api.route("GET", f"/repos/{REPO}/pulls/{pr_num}", github_json(status))
 
 
-def _route_cancel_try(
+def _route_try(
     github_api: GitHubApiFake,
     branch: str,
     head: str,
     new_head: str,
     tree: str = "t" * 40,
 ) -> None:
-    """GitHub answers the three requests of a cancel try: the head commit, the new commit and the
-    update of the branch ref (#11599)."""
+    """GitHub answers the three requests of a try: the head commit, the new commit and the update
+    of the branch ref (#11599, #11652)."""
     github_api.route(
         "GET", f"/repos/{REPO}/git/commits/{head}", github_json({"tree": {"sha": tree}})
     )
@@ -1709,7 +2001,11 @@ def test_after_a_retry_the_row_owns_only_a_draft_that_the_implement_job_leaves_o
     issue, pr_num = _drafted_delivery(store)
     _after_retry(store, issue, marks)
     if node.get("check_conclusion") == "CANCELLED" and not marks:
-        _route_cancel_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+        _route_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    if node.get("check_name") == "Semantic PR title":
+        held = store.item(issue)
+        assert held is not None
+        store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_PASS}"})
 
     ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
     _rounds(store, github_api, ledger, [_delivery_node(pr_num, issue, **node)] * 3)
