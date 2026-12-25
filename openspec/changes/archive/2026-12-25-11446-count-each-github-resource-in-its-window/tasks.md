@@ -19,11 +19,20 @@ Kind: behavior. Changes: `src/devops_cli/server/roadmap_reader.py`, `tests/serve
 - [x] 2.2 Run the ACL scenario of the window commands with the keys of `core` and `graphql`, and record it again with Valkey 9.2.2.
   - Verification: `$ uv run pytest -n 4 tests/valkey tests/commands/k8s/test_valkey_roadmap_check.py`
 
-## 3. The documents
+## 3. The metrics and the alert
+
+Kind: behavior. Changes: `src/devops_cli/roadmap/shared_state.py`, `tests/roadmap/test_shared_state.py`, `k8s/devops/monitoring/prometheus-rules-values.yaml`, `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`, `k8s/README.md`, `k8s/devops/dashboards/devops-cli.json`, `src/devops_cli/lang/en/messages.py`.
+
+- [x] 3.1 Write `test_a_hold_counts_one_time_when_another_resource_passes`, and keep the names of the held windows in place of one flag.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_shared_state.py`
+- [x] 3.2 Add 240 GraphQL requests to the first stage case of the rule tests, and select `resource="core"` in `RoadmapStageGitHubRequestsHigh`.
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` (the case fires before the change)
+
+## 4. The documents
 
 Kind: docs. Changes: `docs/CLUSTER.md`, `docs/SERVICE_PATTERNS.md`, `src/devops_cli/config/settings.py`, `docs/CONFIGURATION.md`, `docs/ENV_VARS.md`, ADR 0021 and ADR 0047.
 
-- [x] 3.1 Name one window for each resource in each text, and generate the documents of the setting.
+- [x] 4.1 Name one window for each resource in each text, and generate the documents of the setting.
   - Verification: `$ uv run devops docs check && uv run pytest -n 4 tests/invariants/test_adr_records.py`
 
 ## Workflow follow-up

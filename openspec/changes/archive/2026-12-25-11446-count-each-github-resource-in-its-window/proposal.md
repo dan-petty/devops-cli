@@ -20,6 +20,8 @@ GraphQL and search requests take 19 % of the window. The jobs waited 2,000 to 11
 - The request gate gets the resource of the request, which the rate limiter already knows.
 - The windows of the requests that make content count each such request as before, whatever its resource is.
 - `spent`, `remaining_ratio`, the metric of the spent budget and the near-cap skip of the sweep read the window of `core`. The alert `RoadmapServiceGitHubRequestsHigh` keeps its meaning.
+- The alert `RoadmapStageGitHubRequestsHigh` compares only the `core` requests of a stage Job with the limit.
+- The counter of the holds adds 1 for each hold of a window, also when a request of another resource passes during the hold.
 - `GET` of the budgets in the read API gives one row for each resource, such as `core_per_hour`, in place of `all_per_hour`.
 
 ## Capabilities
@@ -28,6 +30,8 @@ GraphQL and search requests take 19 % of the window. The jobs waited 2,000 to 11
 
 - `roadmap-state/coordination`: the windows of an installation and the line of a long wait.
 - `roadmap-sweep`: the near-cap skip and the key in the scenario of the cleanup.
+- `roadmap-service-limits`: the spent requests are the ones of `core`, and a hold of a window counts one time.
+- `roadmap-stage/job`: the request alert of the stage Jobs reads `core`.
 
 ## Impact
 

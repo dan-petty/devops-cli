@@ -35,7 +35,7 @@ The key of a window is `roadmap:v1:limits:LIMITER/<installation>/<scope>/<limit>
 
 ### The old key ends by itself
 
-The first pods of the new release start with empty windows, while the last pods of the old release still count in `all/hour`. For one hour, the installation can send more than the setting. GitHub permits 5,000 requests, the headers of GitHub pace each pod, and `limits` gives the old key a time to live of one hour. ADR 0021 accepts the same effect for a release with a new key name.
+The first pods of the new release start with empty windows, while the last pods of the old release still count in `all/hour`. Until the last old pod ends, the installation can send more than the setting. An implement Job can run for 4 hours. GitHub permits 5,000 requests, the headers of GitHub pace each pod, and `limits` gives the old key a time to live of one hour. ADR 0021 accepts the same effect for a release with a new key name.
 
 ## Rejected alternatives
 
@@ -45,4 +45,4 @@ The first pods of the new release start with empty windows, while the last pods 
 
 ## Risks / Trade-offs
 
-- [`core` gets the places that GraphQL and search used] → the jobs can send up to 4,000 `core` requests in one hour, 80 % of the limit of GitHub.
+- [`core` gets the places that GraphQL and search used] → the jobs can send up to 4,000 counted `core` requests in one hour. GitHub counted 4,167 at most while the window was shared, so some requests do not count in the window. The rate limit headers of GitHub still pace each pod before its limit.

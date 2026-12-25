@@ -265,7 +265,7 @@ class RequestWindows:
         self._closed = threading.Event()
         self._cut = threading.Event()
         self._sleep = sleep
-        self._holding = False
+        self._holding: set[str] = set()
         GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT, float(limits.per_hour))
 
     @property
@@ -298,15 +298,16 @@ class RequestWindows:
             spent = self._hourly.amount - stats[0].remaining
             if resets:
                 _report_spent(resource, spent)
-                if not self._holding:
-                    self._holding = True
+                full = {name for _, name in resets}
+                if not full & self._holding:
                     GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
+                self._holding |= full
                 reset_time, window = max(resets)
                 return window, max(reset_time - time.time(), 0.0)
             for item, scope in windows:
                 if not self._client.call(self._limiter.hit, item, self.installation, scope):
                     return _name(item, scope), 0.0
-            self._holding = False
+            self._holding -= {_name(item, scope) for item, scope in windows}
             _report_spent(resource, min(spent + 1, self._hourly.amount))
         return None
 

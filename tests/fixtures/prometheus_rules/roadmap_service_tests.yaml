@@ -595,11 +595,14 @@ tests:
       # sends its telemetry as job="roadmap-stage" (#4559), and the Service reports the shared
       # budget of service.github_requests_per_hour (500) in
       # devops_cli_service_budget_limit_requests{job="roadmap-service"} (#10342), which
-      # RoadmapStageGitHubRequestsHigh watches: 300 of 500.
+      # RoadmapStageGitHubRequestsHigh watches: 300 of 500. Its 240 GraphQL requests have their own
+      # limit and do not count here (#11446).
       - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
         values: '0.6x120'
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="roadmap-stage", resource="core", status="200"}'
         values: '0+5x90'
+      - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="roadmap-stage", resource="graphql", status="200"}'
+        values: '0+4x90'
       - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service"}'
         values: '500x120'
     alert_rule_test:
@@ -628,8 +631,8 @@ tests:
               severity: warning
               instance: devops-cli-stage-one
             exp_annotations:
-              summary: "The stage Jobs sent 960 GitHub requests in the last hour"
-              description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The stage Jobs sent 960 GitHub REST requests in the last hour"
+              description: "The stage Jobs sent more than 90% of the shared hourly budget for GitHub REST requests (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 90m
         alertname: RoadmapServiceGitHubRequestsHigh
         exp_alerts: []
@@ -660,8 +663,8 @@ tests:
               severity: warning
               instance: devops-cli-stage-c
             exp_annotations:
-              summary: "The stage Jobs sent 960 GitHub requests in the last hour"
-              description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The stage Jobs sent 960 GitHub REST requests in the last hour"
+              description: "The stage Jobs sent more than 90% of the shared hourly budget for GitHub REST requests (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
 
   - name: A pod change keeps the true total of the failure counter, because each pod starts at zero
     interval: 1m

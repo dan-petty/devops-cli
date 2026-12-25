@@ -225,7 +225,7 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-Each rule of the roadmap Service on model requests, GitHub writes, throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
+Each Service rule on model requests, GitHub writes, throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare the `core` requests of each stage `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of the Service and 300 of a stage Job in an hour, with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
@@ -237,6 +237,10 @@ Each rule of the roadmap Service on model requests, GitHub writes, throttles or 
 
 #### Scenario: Stage requests below 90% of the Service limit stay quiet
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of a stage Job in an hour with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
+- **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
+
+#### Scenario: The GraphQL requests of a stage Job do not count
+- **WHEN** `promtool test rules` evaluates 300 `core` and 240 GraphQL requests of a stage Job in an hour with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
 - **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
 
 #### Scenario: Two concurrent stage Jobs below the shared budget

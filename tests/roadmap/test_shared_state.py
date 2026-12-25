@@ -17,7 +17,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fakeredis import FakeServer
 
-from devops_cli.config.constants import CONST_SERVICE_METRIC_BUDGET_SPENT
+from devops_cli.config.constants import (
+    CONST_SERVICE_METRIC_BUDGET_HOLDS,
+    CONST_SERVICE_METRIC_BUDGET_SPENT,
+)
 from devops_cli.exceptions import ServiceStoppingError, SharedStateUnavailableError
 from devops_cli.github.request_scope import request_scope
 from devops_cli.roadmap.shared_state import (
@@ -275,7 +278,8 @@ def test_the_budget_reads_only_the_requests_of_core(server: FakeServer) -> None:
     the budget alert compares with the limit (#11446)."""
     windows = _windows(server)
     windows.admit()
-    for resource in ("graphql", "graphql", "search"):
+    windows.close()
+    for resource in ("search", "graphql", "graphql"):
         windows.admit(resource=resource)
 
     assert (
@@ -283,6 +287,29 @@ def test_the_budget_reads_only_the_requests_of_core(server: FakeServer) -> None:
         windows.remaining_ratio(),
         GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_BUDGET_SPENT),
     ) == (1, pytest.approx(2 / 3), 1.0)
+
+
+def test_a_hold_counts_one_time_when_another_resource_passes(server: FakeServer) -> None:
+    """A GraphQL request and a search pass while a `core` request waits. The wait stays one hold
+    (#11446)."""
+    passing = iter(("graphql", "search"))
+
+    def sleep(_seconds: float) -> None:
+        resource = next(passing, None)
+        if resource is None:
+            windows.close()
+        else:
+            windows.admit(resource=resource)
+
+    windows = RequestWindows(valkey_client_on(server), _INSTALLATION, _LIMITS, sleep=sleep)
+    for _ in range(_LIMITS.per_hour):
+        windows.admit()
+    before = GLOBAL_METRICS.get_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
+
+    with pytest.raises(ServiceStoppingError, match="does not wait"):
+        windows.admit()
+
+    assert GLOBAL_METRICS.get_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS) - before == 1
 
 
 def test_a_graphql_write_counts_in_the_windows_of_the_requests_that_make_content(
