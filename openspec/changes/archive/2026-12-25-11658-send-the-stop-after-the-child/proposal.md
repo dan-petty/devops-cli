@@ -4,6 +4,8 @@
 
 `test_a_stop_on_the_thread_that_waits_for_the_child_does_not_block_its_output` in `tests/core/test_process.py` fails at times in CI. On 2026-12-25 it made one run on `main` and one run of a pull request red, with no change to its code. The child writes its pid file as soon as it runs, and the test then sends the stop signal. On a busy runner the signal can come before the runner recorded the child. The stop then finds no child, and the test ends at its limit of 60 s with `TimeoutExpired`.
 
+The test has a second race with the same sign: a signal that comes just before the main thread starts to wait is handled only at the limit. #11637 has that case. This change does not touch it.
+
 ## What Changes
 
 - `tests/core/test_process.py`: the child of this test reads one line of input before it writes its pids. The runner writes the input after it records the child, so the signal comes only when the stop can find the child.
