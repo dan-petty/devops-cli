@@ -7,9 +7,10 @@
 ## Decisions
 
 - **Settings of git.** `GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME` end an HTTP transfer that is too slow for too long. A local git server that sends no answer to the first `fetch` command shows it: without the variables, the fetch waits until the server ends the connection. With them, it fails after 31 s with exit status 128, and the second fetch passes.
-- **30 seconds.** The longest usual checkout step took 20 s in all. 30 s with almost no data is therefore no usual fetch. A hung fetch and a second try take less than one minute, and the shortest job limit in `ci.yml` is 5 minutes.
+- **30 seconds.** The longest usual checkout step took 20 s in all. 30 s with almost no data is therefore no usual fetch. A hung fetch and a second try take about one minute, and the shortest job limit in `ci.yml` is 5 minutes.
 - **1000 bytes a second.** The limit must be more than the small packets that a server sends to keep the connection open.
 - **The top-level `env`.** One place for all the jobs of a workflow, so a new job gets the values too.
+- **No `git fetch` in a step.** The two steps that had one ran it after a checkout with `fetch-depth: 0`, which had fetched `origin/main` some seconds before. A second try in each step is more code for a fetch that no step needs.
 
 ## Rejected alternatives
 

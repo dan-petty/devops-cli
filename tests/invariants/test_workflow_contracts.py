@@ -95,6 +95,19 @@ def test_git_ends_a_stalled_checkout_in_each_pull_request_workflow() -> None:
     ] == []
 
 
+def test_no_step_of_a_pull_request_workflow_fetches_with_no_second_try() -> None:
+    """The two variables end a slow `git fetch` of a step too, and only `actions/checkout` tries
+    again. Its `fetch-depth: 0` gets each branch, so a step needs no fetch of its own (#11615)."""
+    assert [
+        f"{path.name}:{job_id}:{step.get('name')}"
+        for path in sorted(WORKFLOWS_DIR.glob("*.yml"))
+        if "pull_request" in (workflow := _load_workflow(path))["on"]
+        for job_id, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if "git fetch" in step.get("run", "")
+    ] == []
+
+
 def _assert_attest_build_provenance_contract(workflow: dict[str, Any]) -> None:
     """Assert that each actions/attest step with a subject-digest specifies subject-name."""
     attest_steps = _extract_steps_with_action(workflow, "actions/attest")

@@ -81,5 +81,4 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags origin "$BASE_REF"
           uv run devops test fail-to-pass --base "origin/${BASE_REF}"
