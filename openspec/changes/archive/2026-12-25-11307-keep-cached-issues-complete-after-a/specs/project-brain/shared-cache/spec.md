@@ -16,10 +16,10 @@ entry, and the next read of the issue reads GitHub.
 ## MODIFIED Requirements
 
 ### Requirement: A delivery that carries an issue removes its cached entry
-For each delivery that it takes and whose payload carries an issue with a number, the roadmap
-consumer of the webhook route SHALL remove that brain entry before it creates the intake unit or the sweep of the delivery,
-and SHALL write no entry from the payload. It SHALL send no GitHub request for the
-delivery.
+For each delivery that it takes, and each own write of the App bot, whose payload carries an
+issue with a number, the roadmap consumer of the webhook route SHALL remove that brain entry
+before it creates the intake unit or the sweep of the delivery, and SHALL write no entry from the
+payload. It SHALL send no GitHub request for the delivery.
 
 #### Scenario: A newer delivery over a complete entry
 - **WHEN** the `valkey_server` fake holds a complete entry of issue 42 of a public repository, with
@@ -44,7 +44,7 @@ delivery.
 
 #### Scenario: A comment delivery of a person
 - **WHEN** the `valkey_server` fake holds an entry of issue 42 of a public repository, and a signed
-  delivery `issue_comment` whose sender is a person comes for issue 42
+  delivery `issue_comment` whose sender is a person with write access comes for issue 42
 - **THEN** the fake holds no entry of issue 42 after the delivery
 
 #### Scenario: A delivery with no issue number

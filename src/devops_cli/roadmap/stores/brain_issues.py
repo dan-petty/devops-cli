@@ -27,7 +27,10 @@ read and each write counts one result on `devops_cli_brain_reads_total` or
 
 `forget_issue` removes the entry of a number that is no issue of the repository: GitHub answered
 its read with no issue, or with another issue (#7331). The store that reads the issue also leaves
-an entry unused, and removes it, when its record names another number or another repository.
+an entry unused, and removes it, when its record names another number or another repository. A
+webhook delivery of an issue of the repository removes the entry too: the payload holds 8 fields
+of the issue only, so no code path writes an entry from it (#11307), and the next read of the
+issue is a miss that reads GitHub.
 """
 
 from __future__ import annotations
@@ -50,14 +53,8 @@ from devops_cli.config.defaults import (
     DEFAULT_BRAIN_ISSUE_TTL_SECONDS,
 )
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.models.webhooks import WebhookIssue, WebhookPullRequest
-from devops_cli.roadmap.stores.store import (
-    GitHubState,
-    IssueRecord,
-    decode_job_record,
-    split_record,
-    written_elsewhere,
-)
+from devops_cli.models.webhooks import WebhookPullRequest
+from devops_cli.roadmap.stores.store import GitHubState, IssueRecord
 
 # The modules `visibility`, `valkey.cache` and `valkey.tiered` are imported in the functions that
 # use them: the GitHub store imports this module, and the help of a command loads no cachetools.
@@ -413,39 +410,14 @@ def forget_issue(
     is_private: Callable[[], bool] | None = None,
 ) -> None:
     """Remove the entry of issue `number` from the brain cache: GitHub answered a read of that
-    number with no issue of the repository (#7331). The cache sends the removal only when the
+    number with no issue of the repository (#7331), or a webhook delivery of an issue of the
+    repository arrived (#11307). The cache sends the removal only when the
     shared tier takes the entries of the repository from this process, by the rule of
     `cached_issue`: else the tier holds no entry to remove. `private` is the answer that the
     caller holds, and `is_private` is its read of GitHub (see the module docstring). A removal
     counts no result."""
     if _refusal(repo, private, is_private) is None:
         del _issue_cache(repo)[str(number)]
-
-
-def issue_from_event(repo: str | RepoRef, issue: WebhookIssue) -> CachedIssue:
-    """Build a `CachedIssue` from the `WebhookIssue` of an issue event. The block of the body is
-    read as the record of this issue, as the GitHub store reads it: a block that was written for
-    another issue gives an empty job record and `foreign_record` (#7347)."""
-    ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
-    number = issue.number or 0
-    clean_body, held = split_record(issue.body, issue=f"#{issue.number}")
-    job_record = decode_job_record(held, issue=f"#{issue.number}", number=number)
-    state = GitHubState.CLOSED if issue.state.lower() == "closed" else GitHubState.OPEN
-    labels = tuple(lbl.name for lbl in issue.labels if lbl.name)
-    record = IssueRecord(
-        number=number,
-        title=issue.title,
-        url=f"https://github.com/{ref.display}/issues/{issue.number}",
-        body=clean_body,
-        state=state,
-        state_reason=issue.state_reason,
-        labels=labels,
-        pull_request=issue.pull_request is not None,
-        updated_at=issue.updated_at,
-        job_record=job_record,
-        foreign_record=written_elsewhere(held, number=number),
-    )
-    return CachedIssue(record=record, etag=None, checked_at=datetime.now(UTC))
 
 
 def cached_pull_request(

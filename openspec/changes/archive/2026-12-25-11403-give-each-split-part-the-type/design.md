@@ -17,6 +17,7 @@ See `proposal.md` for the defect and its impact. `_file_part` at `src/devops_cli
 - No scope label (`scope/*`) is added to split parts. The issue asks only for the `type/*` label.
 - No change to how split validates part titles, to `run_split` bounds, or to the split prompt.
 - A part title with no recognized conventional type still gets no type label.
+- The Status does not change. The split files a task part as New, as intake does. The row `task` takes it when its Status is Ready.
 
 ## Decisions
 

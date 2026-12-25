@@ -29,6 +29,7 @@ from devops_cli.roadmap.stores.store import (
     SplitRecordKey,
     StageRecordKey,
 )
+from devops_cli.roadmap.task_due import task_candidate
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -592,6 +593,57 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
         lambda *_a, **_k: SplitResult(repo=REPO),
     )
     assert cli(["roadmap", "split", "--plan", "-R", REPO]).exit_code == 0
+
+
+def test_split_parts_hold_the_type_label_of_their_title(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """Each split part holds the `type/*` label of its title, and a task part is due for `task`."""
+    _seed_stalled(store, "feat(cli): typed split", criteria=("Crit A", "Crit B"))
+    plan = SplitPlan(
+        parts=(
+            SplitPart(
+                title="task(research): read the docs of X",
+                body="Research Crit A.",
+                criteria_ids=("Crit A",),
+                task_groups=(),
+                depends_on_parts=(),
+            ),
+            SplitPart(
+                title="fix(cli): do y",
+                body="Fix Crit B.",
+                criteria_ids=("Crit B",),
+                task_groups=(("src/y.py",),),
+                depends_on_parts=(),
+            ),
+        )
+    )
+    model_fake.answer(plan)
+
+    res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
+
+    task_number, fix_number = res.entries[0].filed_numbers
+    task_item = store.item(task_number)
+    assert task_item is not None
+    fix_item = store.item(fix_number)
+    assert fix_item is not None
+    assert "type/task" in task_item.labels
+    assert task_item.is_task
+    assert "type/bug" in fix_item.labels
+    assert not fix_item.is_task
+    for item in (task_item, fix_item):
+        assert "status/new" in item.labels
+        assert "priority/p2-medium" in item.labels
+        assert "value/medium" in item.labels
+        assert "effort/medium" in item.labels
+        assert item.status == "New"
+        assert item.priority == "P2-Medium"
+        assert item.value == "Medium"
+        assert item.effort == "Medium"
+    store.set_fields(task_item, {ItemField.STATUS: "Ready"})
+    ready_task = store.item(task_number)
+    assert ready_task is not None
+    assert task_candidate(store.open_items()) == ready_task
 
 
 def _install_fake_github_split_repo(
