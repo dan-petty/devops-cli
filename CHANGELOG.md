@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 * **cli:** correct parsers that return a wrong value ([#11535](https://github.com/dan-petty/devops-cli/issues/11535)) ([30d4c11](https://github.com/dan-petty/devops-cli/commit/30d4c11a0d1afdee1aea2ba1bb27eb0060818ebf))
+* **k8s:** fail a policy check that did not read its input ([#11510](https://github.com/dan-petty/devops-cli/issues/11510)) ([2e5f154](https://github.com/dan-petty/devops-cli/commit/2e5f154895a99aac9662f0fe5ce6c76f885c6ba8))
 * **service:** remove the insights route that no job fills ([#11566](https://github.com/dan-petty/devops-cli/issues/11566)) ([b0e8959](https://github.com/dan-petty/devops-cli/commit/b0e89594770b593e82ba45d5824590ce543f0af3))
 
 ## [0.426.3](https://github.com/dan-petty/devops-cli/compare/v0.426.2...v0.426.3) (2026-12-25)
