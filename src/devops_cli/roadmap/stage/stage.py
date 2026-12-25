@@ -2190,12 +2190,15 @@ class StageWriter:
 
 
 class StageResult(StrEnum):
-    """How a run handled an item, as `devops_cli_roadmap_stage_total` labels it."""
+    """How a run handled an item, as `devops_cli_roadmap_stage_total` labels it. The watch row
+    logs `stopped` when it stops the item of a plan draft whose review fix rounds are used up
+    (#11558)."""
 
     STAGED = "staged"
     FAILED = "failed"
     DEGENERATE = "degenerate"
     SKIPPED = "skipped"
+    STOPPED = "stopped"
 
 
 def stage_results(plan: StagePlan, applied: StageApplied) -> dict[int, StageResult]:

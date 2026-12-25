@@ -818,6 +818,110 @@ def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
     ]
 
 
+def test_a_plan_draft_stop_logs_one_stage_result_line_and_no_implement_line(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    config: Any,
+) -> None:
+    """The watch row stops a plan draft whose review fix rounds are used up. The plan has no
+    implement Job, so the stop is one `stage` result line and no `implement` line (#11558)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue = store.seed_issue("Issue 1", fields={ItemField.PRIORITY: "P1-High"})
+    branch = f"feat/{issue}-plan"
+    pr_num = store.seed_pull(f"docs(spec): plan #{issue} x", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            StageRecordKey.PR: str(pr_num),
+            StageRecordKey.BRANCH: branch,
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "3",
+        },
+    )
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
+    node = _green_node(pr_num, issue, "verdict/fix-implementation") | {
+        "headRefName": branch,
+        "title": f"docs(spec): plan #{issue} x",
+        "body": "The plan of the item.",
+    }
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert result_fields(caplog) == [
+        {
+            "job": "stage",
+            "repo": REPO,
+            "item": f"#{issue}",
+            "result": "stopped",
+            "success": "false",
+            "class": "no_change_in_fix",
+            "infra": "false",
+            "first_pass": "false",
+            "effort": "none",
+            "pull": str(pr_num),
+            "row": "watch",
+            "pipeline": "1",
+            "unit": "-",
+        }
+    ]
+
+
+def test_a_delivery_stop_on_the_plan_branch_logs_the_implement_result_line(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    config: Any,
+) -> None:
+    """A delivery on its plan branch has both `is_plan` and `implement.pr`. The record decides:
+    the stop is one `implement` result line and no `stage` line (#11558)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store, staged=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "3",
+        },
+    )
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
+    node = _green_node(pr_num, issue, "verdict/fix-implementation")
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert result_fields(caplog) == [
+        {
+            "job": "implement",
+            "repo": REPO,
+            "item": f"#{issue}",
+            "result": "stopped",
+            "success": "false",
+            "class": "no_change_in_fix",
+            "infra": "false",
+            "first_pass": "false",
+            "effort": "none",
+            "pull": str(pr_num),
+            "row": "watch",
+            "step": "pull_request",
+            "error": "none",
+            "pipeline": "1",
+            "unit": "-",
+        }
+    ]
+
+
 @pytest.mark.parametrize(
     ("mode", "record"),
     [

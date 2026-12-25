@@ -348,7 +348,7 @@ The source, the tests, the manifests, the documents and the spec SHALL hold no n
 - **THEN** the Job line holds `Step: push` and `Error: PublishRefusedError`
 
 ### Requirement: The result line of a stop names its step and its error
-The `stopped` result line of implement SHALL hold `step=<step key>` and `error=<exception class>` and no reason text. The runner SHALL record the step key in `implement.stop_step` and the error in `implement.stop_error`, and each clear of `implement.stopped` SHALL clear them. A stop that the runner did not record SHALL write `step=none` and `error=none`. The `stopped` line of the watch row SHALL write `step=pull_request` and `error=none`.
+The `stopped` result line of implement SHALL hold `step=<step key>` and `error=<exception class>` and no reason text. The runner SHALL record the step key in `implement.stop_step` and the error in `implement.stop_error`, and each clear of `implement.stopped` SHALL clear them. A stop that the runner did not record SHALL write `step=none` and `error=none`. The `stopped` line of the watch row for a delivery draft SHALL write `step=pull_request` and `error=none`.
 
 #### Scenario: A stopped run at the pull request step
 - **WHEN** a test reports an implement Job whose record holds the step key `pull_request` and the error `PublishRefusedError`
@@ -441,3 +441,14 @@ The stops specification and `docs/ROADMAP_WORKFLOW.md` SHALL name the clear rule
 #### Scenario: The workflow document and stops specification name the rule
 - **WHEN** a check reads `docs/ROADMAP_WORKFLOW.md` and `openspec/specs/roadmap-implement-job/stops/spec.md`
 - **THEN** both name the clear rule `merged`, and the workflow document holds no statement that a plan merge writes no Status for a Blocked item
+
+### Requirement: A stop of a plan draft is a stage result
+When the watch row stops an item whose pull request is its plan and not its delivery, the `stopped` result line SHALL be for `stage` with `row=watch` and the pull request in `pull`, and the grade report SHALL count one stopped stage attempt for that plan. A stop of a delivery draft SHALL stay an `implement` result, also when the delivery uses the plan branch.
+
+#### Scenario: A plan draft stop after its review fix rounds
+- **WHEN** the reviews of an open plan draft use up their fix rounds and the watch row stops its item
+- **THEN** the round logs one `job=stage` `result=stopped` line with `row=watch` and the plan pull request, writes no `job=implement` line for the item, and keeps the stop comment, Status Blocked and `implement.result` stopped
+
+#### Scenario: A delivery stop on the plan branch
+- **WHEN** a delivery draft whose `implement.pr` names its pull request uses the plan branch and the watch row stops its item
+- **THEN** the round logs one `job=implement` `result=stopped` line with `step=pull_request` and `error=none` and no `job=stage` line

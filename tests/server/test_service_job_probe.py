@@ -138,7 +138,7 @@ def test_an_unexpected_error_in_a_round_is_logged_with_its_trace_and_the_next_ro
     errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
     assert (run.calls, len(errors), "KeyError" in errors[0].getMessage()) == ([1, 2], 1, True)
     assert errors[0].exc_info is not None
-    assert run.manager.job_probe_task is not None
+    assert len(run.manager.periodic_tasks) == 1
 
 
 def test_a_service_with_no_probe_starts_no_task() -> None:
@@ -150,4 +150,4 @@ def test_a_service_with_no_probe_starts_no_task() -> None:
 
     asyncio.run(start())
 
-    assert manager.job_probe_task is None
+    assert manager.periodic_tasks == []
