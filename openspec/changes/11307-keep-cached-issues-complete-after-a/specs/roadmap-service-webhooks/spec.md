@@ -15,8 +15,8 @@ requirement "Own-write deliveries remove the cached issue and create no Workflow
 ## ADDED Requirements
 
 ### Requirement: The roadmap consumer removes the cached issue of a delivery
-For each delivery whose payload carries an issue with a number, the roadmap consumer MUST remove the
-cached issue entry of that issue before it creates the intake unit or the sweep of the delivery, and
+For each delivery that it takes and whose payload carries an issue with a number, the roadmap
+consumer MUST remove the cached issue entry of that issue before it creates the intake unit or the sweep of the delivery, and
 MUST write no cached issue record from the payload. It MUST send no GitHub request for the removal,
 MUST write nothing for a repository that the shared tier does not take from the process, and MUST
 create the Workflow as before.
@@ -66,7 +66,7 @@ The model `WebhookRepository` SHALL parse the optional `private` field of the de
 The roadmap consumer SHALL take the visibility from that field, else from the held answer of the
 visibility check, and as unknown when it has neither. It SHALL remove the cached issue entry only
 for a public repository or a private one under the ACL user `sweep`, SHALL remove nothing for an
-unknown visibility, and SHALL send no GitHub request and count no result.
+unknown visibility, and SHALL send no GitHub request.
 
 #### Scenario: A delivery of a private repository writes no key
 - **WHEN** the roadmap consumer receives a signed `issues` delivery whose payload holds

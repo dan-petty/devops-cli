@@ -11,9 +11,9 @@ deliveries remove the item hash" replaces it.
 ### Requirement: Signed issues deliveries remove the item hash
 The webhook router MUST remove the item hash `roadmap:v1:item:<owner>/<name>:<n>` from
 `roadmap_state_tier()` for each signed `issues` delivery that carries an issue with no pull request
-marker, with no GitHub request, and MUST NOT write a hash record from the payload. A delivery of an
-issue that left the repository MUST also take the number out of the open set. The open set MUST
-keep the number of each other delivery, and the next listing round MUST write the hash again.
+marker, with no GitHub request, and MUST NOT write a hash record from the payload. The open
+set MUST follow the payload: it holds the number of an open issue, and not the number of an issue
+that is closed or that left the repository. The next listing round MUST write the hash again.
 
 #### Scenario: A labeled delivery removes the item hash
 - **WHEN** the read model holds a complete item hash of an open item, with a milestone, a parent, a
@@ -32,6 +32,16 @@ keep the number of each other delivery, and the next listing round MUST write th
 - **WHEN** the read model holds the item hash and the open number of an item, and a signed `issues`
   `deleted` delivery arrives for that item
 - **THEN** the item hash and the number in the open set are gone
+
+#### Scenario: A closed delivery takes the number out of the open set
+- **WHEN** the read model holds the item hash and the open number of an item, and a signed `issues`
+  `closed` delivery with the state `closed` arrives for that item
+- **THEN** the item hash and the number in the open set are gone
+
+#### Scenario: An opened delivery puts the number into the open set
+- **WHEN** the read model holds no key of an issue, and a signed `issues` `opened` delivery arrives
+  for it
+- **THEN** the open set holds the number, and the item hash holds no field
 
 #### Scenario: A listing round after a delivery writes the item again
 - **WHEN** a delivery removed the item hash and the next listing round writes the open items

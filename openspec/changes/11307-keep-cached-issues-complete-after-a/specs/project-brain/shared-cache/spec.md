@@ -8,18 +8,18 @@
 ### Requirement: Webhook issue caching decodes job records
 **Reason**: A webhook delivery builds no cached issue record now, so no delivery decodes the job
 record of a payload body. The store decodes the job record of each issue that it reads from GitHub
-with `decode_job_record`, and the tests of `tests/roadmap/stores/test_brain_issues.py` hold that
-decode.
+with `decode_job_record`, and `tests/roadmap/implement/test_roadmap_implement_records.py` holds the
+tests of that decode.
 **Migration**: None. The payload body of a delivery reaches no cache entry: the delivery removes the
 entry, and the next read of the issue reads GitHub.
 
 ## MODIFIED Requirements
 
 ### Requirement: A delivery that carries an issue removes its cached entry
-For each delivery whose payload carries an issue with a number, the roadmap consumer of the webhook
-route SHALL remove that brain entry before it creates the intake unit or the sweep of the delivery,
-and SHALL write no entry from the payload. It SHALL send no GitHub request and count no result for
-the delivery.
+For each delivery that it takes and whose payload carries an issue with a number, the roadmap
+consumer of the webhook route SHALL remove that brain entry before it creates the intake unit or the sweep of the delivery,
+and SHALL write no entry from the payload. It SHALL send no GitHub request for the
+delivery.
 
 #### Scenario: A newer delivery over a complete entry
 - **WHEN** the `valkey_server` fake holds a complete entry of issue 42 of a public repository, with

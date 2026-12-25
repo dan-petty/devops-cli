@@ -58,7 +58,8 @@ the approach:
 ### A delivery removes the entry, and the cost is one issue read at the next miss
 
 `_forget_delivery_issue(repo, payload)` removes the entry when `payload.issue` holds a number, and
-the route calls it for each delivery of the roadmap consumer, whatever the event or the action. The
+the route calls it for each delivery that the roadmap consumer takes, whatever the event or the
+action. A comment that the route refuses (`refuse_comment`) reaches no consumer, so its entry stays. The
 `issue_left` branch of `_keep_delivery_issue` disappears with it, and `_remember_delivery_issue`
 and `issue_from_event` are deleted.
 
@@ -69,7 +70,7 @@ Cost in GitHub requests:
 | A delivery that writes, today | 0 |
 | A delivery after this change | 0 (one `UNLINK` of the key, and one `GET` of the `valkey:roadmap:v1:issue` prefix when the process holds no visibility answer) |
 | The next read of the issue after a delivery | 1 issue read (`store.issue` records a cache miss, `github_store.py:1299-1309`) |
-| A read of the issue with a newer entry from a store or listing read | 0 |
+| A read of the issue after a store read wrote the entry again | 0 |
 
 The earlier write also cost 0 requests, but the entry it wrote held wrong values until its 1-hour
 age ran out or a store revalidated it. With removal, the one request of the next read carries each
@@ -93,17 +94,20 @@ hash on the own-write path that returns before `deliver`. Two reasons:
 `_own_write_refusal` keeps its answer `CONST_SERVICE_STATUS_OWN_WRITE`, the outcome `self` and no
 Workflow, so the counters of the delivery do not change.
 
-### `update_item_from_webhook` unlinks the item hash and keeps the number in the open set
+### `update_item_from_webhook` unlinks the item hash, and the open set follows the state
 
 `update_item_from_webhook` sends `["UNLINK", key]` for each `issues` delivery whose issue carries no
-pull request marker, and adds `["SREM", set_key, str(issue.number)]` only for a delivery of an issue
-that left the repository (`issue_left`, `item_read_model.py:195-199`). `_keep_delivery_issue` calls
+pull request marker. It adds `["SREM", set_key, str(issue.number)]` for a delivery of an issue that
+left the repository (`issue_left`, `item_read_model.py:195-199`) or whose state is `closed`, and
+`["SADD", set_key, str(issue.number)]` for each other delivery, as today (`:216-221`). `_keep_delivery_issue` calls
 it for each delivery of the roadmap consumer, and `_forget_own_delivery_issue` calls it for the
 App-bot `issues` path that the route refuses before `deliver`. The webhook branch that builds an
 `IssueRecord`, the helper `_webhook_labels` and the imports that only they use go.
 
-The number stays in the open set for a delivery of an open issue, because the issue is still open
-and `list_repos` counts the open set with `SCARD` (`roadmap_reader.py:338`). The reader drops the
+The payload carries the state of the issue, so the open set takes no default value, and `list_repos`
+counts it with `SCARD` (`roadmap_reader.py:338`). Without the two commands a closed issue would count
+as open, and a new issue would not count, until the next listing round. A delivery of the App bot
+starts no sweep, so that can take longer than one round. The reader drops the
 row with no hash (`roadmap_reader.py:359`), and `get_item` answers None
 (`roadmap_reader.py:365-372`), so the read model gives no entry and no wrong value. The cost is one
 row absent from `list_items` and one count higher than the rows until the next listing round writes
@@ -158,7 +162,8 @@ the tree.
 | `implement/implement_submit.py:1026` `_give_effort` | `4dea037f5` | Reads the item again before it writes the effort, so an item that a person changed or closed since the listing is left. |
 | `intake/intake.py:2223` `_reconcile_changed_candidate` | `1d95c28e1` | Re-reads a newly filed issue after `RoadmapItemChangedError`, to see whether another writer placed it. |
 | `repair.py:206` `_repair_one` | `8e6bd0408` | Reads the issue again before it rewrites the body (`openspec/specs/roadmap-repair/spec.md:99`). |
-| `stage/stage_job.py:245` `check_in`, `:340`, `:397` `known_job` | `7179d2542` | Reads the check-out that the Service wrote and the attempt of a stage Job that another process ran. |
+| `stage/stage_job.py:245` `check_in`, `:397` `known_job` | `7179d2542` | Reads the check-out that the Service wrote and the attempt of a stage Job that another process ran. |
+| `stage/stage_job.py:340` `_return_for_split` | `7179d2542` | Checks the owner of the item after its return and before the release of the claim. |
 | `stage/stage_job.py:428`, `:504` | `60db1a405` | Reads the job record to count the attempt across unit and row retries. |
 | `stage/stage_job_phases.py:581` | `60db1a405` | The same attempt count at the start of the prepare phase. |
 | `status_sync.py:176` `_read_back` | `7179d2542` | Checks a Status write against GitHub, not against the entry that the store wrote through (`openspec/specs/project-brain/shared-cache/spec.md:332`). |
@@ -184,8 +189,9 @@ to the tree gets the same comment and a row of the table.
   makes a listing round due in that sweep.
 - **One more issue read for each delivery.** The next read of an issue after a delivery is a miss
   and costs one request of GitHub. The route stays at 0 requests, so the request budget of a quiet
-  repository does not move: one delivery and one read cost the same one request as the read alone
-  would after a write that held wrong values.
+  repository moves only with the reads: a read after a delivery costs 1 request where it cost 0 before.
+  That holds also after an own write, because its delivery removes the entry that the answer of the
+  `PATCH` wrote.
 - **The webhook no longer carries the labels of a delivery into the read model.** A person's
   `labeled` delivery now unlinks the row instead of setting the new label set; the row shows the
   labels of the next listing round. The trade is accepted: a wrong row that looks right is worse

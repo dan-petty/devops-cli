@@ -21,12 +21,13 @@ applies the item rules, such as `roadmap.skip_authors`, to that record (**#11307
   writing a record built from `WebhookIssue`. The same rule holds for the delivery of a comment on
   an issue and for the delivery that the App bot sends as its own write.
 - A delivery sends no GitHub request for the cache and counts no result of
-  `devops_cli_brain_reads_total` or `devops_cli_brain_writes_total`. The next read of the issue is a
+  `devops_cli_brain_reads_total`. `devops_cli_brain_writes_total` counts only `removed`, when the
+  process learns from a delivery that a repository with cached entries is private, as today. The next read of the issue is a
   cache miss, and a miss costs one issue read of GitHub.
 - `update_item_from_webhook` unlinks the item hash of the payload issue in place of writing it, and
   writes no default value. The route calls it on the delivery path and on the App-bot path, which
-  returns before `deliver`. A delivery of an issue that left the repository keeps its removal of the
-  number from the open set.
+  returns before `deliver`. The open set still follows the state of the payload: a closed issue and an
+  issue that left the repository leave it, and an open issue is in it.
 - Code deleted: `issue_from_event` of `src/devops_cli/roadmap/stores/brain_issues.py` and, in
   `src/devops_cli/roadmap/stores/item_read_model.py`, the webhook branch that builds an
   `IssueRecord` and the helper `_webhook_labels`. The route loses `_remember_delivery_issue`; one
@@ -62,8 +63,7 @@ None.
   refresh the cached issue and create no Workflow", are removed. Two requirements take their place:
   "The roadmap consumer removes the cached issue of a delivery" and "Own-write deliveries remove the
   cached issue and create no Workflow". The requirement "A delivery gives the visibility of its
-  repository" now states that the removal follows the visibility rule, sends no GitHub request and
-  counts no result.
+  repository" now states that the removal follows the visibility rule and sends no GitHub request.
 - `roadmap-item-read-model`: the requirement "Signed issues deliveries update the item hash" is
   removed, and "Signed issues deliveries remove the item hash" takes its place. No other
   requirement changes.
@@ -82,7 +82,7 @@ None.
   `tests/roadmap/stores/test_github_store_brain.py`.
 - The 15 modules of `src/devops_cli/roadmap` that hold a call with `fresh=True`: one comment above
   each call, and no other change.
-- Documents: `docs/CLUSTER.md` step 25.
+- Documents: `docs/CLUSTER.md` step 25 and the rule `ST4` of `docs/SERVICE_PATTERNS.md`.
 - No new dependency, no new setting, no new message, no manifest and no cluster change. The cache
   takes public repositories only, and the visibility rule of `forget_issue` sends no entry command
   for an unknown repository, or for a private one unless the process sends the `sweep` ACL user.
