@@ -25,6 +25,7 @@ from devops_cli.k8s.app_sources import (
     repository_origin,
 )
 from devops_cli.k8s.argocd_gate import discover_argocd_applications
+from devops_cli.k8s.cluster_job import OWNER_LABEL, REPO_LABEL
 from devops_cli.k8s.environment import EnvironmentTree
 from devops_cli.k8s.image_pins import application_chart_commands, application_renders
 from devops_cli.k8s.workers import map_stopping_at_failure, render_worker_count
@@ -59,12 +60,13 @@ _UI_KINDS: Final[frozenset[str]] = frozenset({"Ingress", "IngressRoute", "HTTPRo
 
 
 class CatalogServiceEntry(BaseModel):
-    """One `[[service]]` entry from `catalog.toml`."""
+    """One `[[service]]` entry from `catalog.toml`. A service that no Application of the tree
+    deploys has an empty `applications`."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(min_length=1)
-    applications: tuple[str, ...] = Field(min_length=1)
+    applications: tuple[str, ...]
     workloads: tuple[str, ...] = ()
     description: str | None = None
     tier: int = Field(ge=1, le=3)
@@ -235,9 +237,13 @@ class DashboardSummary:
 
 @dataclass(frozen=True)
 class ResolvedService:
-    """A resolved catalog service row with workloads, UI descriptions, SLOs, and dashboards."""
+    """A resolved catalog service row with workloads, UI descriptions, SLOs, and dashboards.
+    `repositories` are the repositories that the labels of its Applications name, and `unlabelled`
+    are its Applications with no such labels (#11567)."""
 
     entry: CatalogServiceEntry
+    repositories: tuple[str, ...]
+    unlabelled: tuple[str, ...]
     descriptions: tuple[str, ...]
     namespaces: tuple[str, ...]
     workloads: tuple[WorkloadSummary, ...]
@@ -252,6 +258,7 @@ class ResolvedService:
             "tier": self.entry.tier,
             "data_class": self.entry.data_class,
             "applications": list(self.entry.applications),
+            "repositories": list(self.repositories),
             "depends_on": list(self.entry.depends_on),
             "descriptions": list(self.descriptions),
             "namespaces": list(self.namespaces),
@@ -773,6 +780,29 @@ def _render_app_objects(
     )
 
 
+def _application_repository(doc: Mapping[str, Any]) -> str | None:
+    """The `owner/repo` that the two repository labels of an Application name, or None when one of
+    the labels is absent or empty."""
+    labels = _sub(_sub(doc, "metadata"), "labels")
+    owner, repo = (str(labels.get(label) or "") for label in (OWNER_LABEL, REPO_LABEL))
+    return f"{owner}/{repo}" if owner and repo else None
+
+
+def check_repository_labels(catalog: ServiceCatalog) -> None:
+    """Raise a `CatalogError` that names each service with an Application that has no repository
+    labels, and those Applications."""
+    missing = [
+        f"service '{service.entry.name}': Application '{application}'"
+        for service in catalog.services
+        for application in service.unlabelled
+    ]
+    if missing:
+        raise CatalogError(
+            f"No labels `{OWNER_LABEL}` and `{REPO_LABEL}` with a value on: {'; '.join(missing)}. "
+            "Set both labels in the manifest of each Application."
+        )
+
+
 def _match_entry_workloads(
     entry: CatalogServiceEntry,
     rendered_apps: frozenset[str],
@@ -1122,10 +1152,15 @@ def build_catalog(
     slos_by_service, all_slos = _load_and_join_slos(env, entries, product_root=product_root)
     gateways = {(obj.application, *gateway) for obj in app_objects for gateway in obj.gateways}
     dashboards_by_service = _load_and_join_dashboards(env, entries, workload_owners, gateways)
+    repositories = {name: _application_repository(doc) for name, doc in documents}
 
     resolved_services = tuple(
         ResolvedService(
             entry=entry,
+            repositories=tuple(
+                sorted({repo for app in entry.applications if (repo := repositories[app])})
+            ),
+            unlabelled=tuple(app for app in entry.applications if repositories[app] is None),
             descriptions=descriptions[entry.name],
             namespaces=tuple(sorted({w.namespace for w in claimed_by_entry[entry.name]})),
             workloads=claimed_by_entry[entry.name],
@@ -1188,8 +1223,8 @@ def render_catalog_markdown(catalog: ServiceCatalog) -> str:
         "",
         "## Services",
         "",
-        "| Service | Tier | Data class | Applications | Namespaces | Replicas | Stores | Dashboards | SLOs | Depends on | Description |",
-        "| :--- | ---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        "| Service | Tier | Data class | Applications | Repository | Namespaces | Replicas | Stores | Dashboards | SLOs | Depends on | Description |",
+        "| :--- | ---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
 
     for svc in catalog.services:
@@ -1201,7 +1236,8 @@ def render_catalog_markdown(catalog: ServiceCatalog) -> str:
         desc_txt = "<br>".join(_cell(line) for line in svc.descriptions)
         lines.append(
             f"| {_cell(svc.entry.name)} | {svc.entry.tier} | {_cell(svc.entry.data_class)} | "
-            f"{_cell(', '.join(svc.entry.applications))} | {_cell(ns_txt)} | "
+            f"{_cell(', '.join(svc.entry.applications) or '-')} | "
+            f"{_cell(', '.join(svc.repositories))} | {_cell(ns_txt)} | "
             f"{_cell(_replicas_text(svc.workloads))} | {_cell(stores_txt)} | "
             f"{_cell(dash_txt)} | {_cell(slo_txt)} | {_cell(deps_txt)} | {desc_txt} |"
         )

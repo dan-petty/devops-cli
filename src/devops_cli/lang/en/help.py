@@ -532,7 +532,8 @@ class K8sCommandHelp:
     )
     catalog_check: str = (
         "Compare the generated Markdown catalog against CATALOG.md without writing it, and exit "
-        "1 when missing or out of date."
+        "1 when it is missing or out of date, or when an Application of a service does not have "
+        "the labels roadmap.devops-cli/owner and roadmap.devops-cli/repo."
     )
     catalog_format: str = "Output format for `devops k8s catalog`: markdown or json."
     rbac_namespace: str = (
