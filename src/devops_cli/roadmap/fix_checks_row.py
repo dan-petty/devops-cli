@@ -35,14 +35,17 @@ refused checkout, and `none` for each other end: a pod that an eviction or a dra
 75, or that left no status. The alert `RoadmapFixChecksJobWithoutResult` reads the three.
 
 **Next attempt.** A unit whose last round was lost gets the next attempt as a new Job, named from
-`<pr>:<head>:<check>#<n>`. A lost round did not judge the work (`is_lost`, #11284): its Job has the
-outcome `none`, or its result line says `failed` with a class whose action in `ACTION_BY_CLASS` is
-`retry`, such as `provider` for a model gateway that gave no answer. The step then records no end
-of the round. The attempts after the first are at most `roadmap.implement.continuations_per_item`,
-and each waits after the end of the last Job, from `CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`,
-doubled at each attempt, up to `CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. Each other result
-line, and the outcome `error` or `deadline`, ends the unit: the step records what it did, and an
-error or a slow step would come again. A new head or another check is a new unit.
+`<pr>:<head>:<check>#<n>`. A lost round did not judge the work (`is_lost`, #11284, #11524): its Job
+has the outcome `none` with no failure class or with a class whose action in `ACTION_BY_CLASS` is
+`retry`, or its result line says `failed` with a class whose action is `retry`, such as `provider`
+for a model gateway that gave no answer. The step then records no end of the round. An outcome
+`none` with a class whose action is another action, such as `oom` with `raise_limit`, ends the unit
+and gets no next attempt. The attempts after the first are at most
+`roadmap.implement.continuations_per_item`, and each waits after the end of the last Job, from
+`CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`, doubled at each attempt, up to
+`CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. Each other result line, and the outcome `error` or
+`deadline`, ends the unit: the step records what it did, and an error or a slow step would come
+again. A new head or another check is a new unit.
 
 **Unit record.** In mode `on`, the round writes the attempt, the outcome, the failure class and the
 next allowed time of each reported unit in the item record, `fix_checks.units`, keyed by the unit.
@@ -219,12 +222,13 @@ def class_of(value: object) -> FailureClass | None:
 
 def is_lost(outcome: str, failure: FailureClass | None) -> bool:
     """Whether a round with `outcome` and the class `failure` is lost: it did not judge the work, so
-    the same head gets the next attempt (#11284). A Job with no result line is lost, and so is a
-    round that `failed` with a class whose action in `ACTION_BY_CLASS` is `retry`. The row and the
-    step read this one rule."""
-    if outcome == OUTCOME_NONE:
-        return True
+    the same head gets the next attempt (#11284, #11524). A round that `failed` is lost only with a
+    class whose action in `ACTION_BY_CLASS` is `retry`. A Job with no result line is lost with no
+    failure class or with a class whose action is `retry`; a class with another action, such as
+    `oom` with `raise_limit`, ends its unit. The row and the step read this one rule."""
     retried = failure is not None and ACTION_BY_CLASS[failure] is FailureAction.RETRY
+    if outcome == OUTCOME_NONE:
+        return failure is None or retried
     return outcome == FixChecksResult.FAILED.value and retried
 
 
@@ -440,6 +444,15 @@ def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extr
     ):
         return True
     return conflict_units_ended(record.get(FixConflictRecordKey.UNITS), pull, base, head, extra)
+
+
+def last_conflict_failure(
+    record: JobRecord, pull: int, base: str, head: str
+) -> FailureClass | None:
+    """The failure class of the last attempt of the fix-conflict unit `<pull>:<base>:<head>`, or None
+    when it has none, as for a Job that gave a result line (#11524)."""
+    unit = unit_records(record.get(FixConflictRecordKey.UNITS)).get(f"{pull}:{base}:{head}")
+    return unit.failure if unit is not None else None
 
 
 @dataclass(frozen=True)
@@ -693,9 +706,7 @@ def _report(
     return reported
 
 
-def _last_try(
-    jobs: Sequence[ClusterJob], outcomes: Mapping[str, str], record: UnitRecord | None
-) -> UnitRecord | None:
+def _last_try(jobs: Sequence[ClusterJob], record: UnitRecord | None) -> UnitRecord | None:
     """The last attempt of a unit: from its unit record, or from its last Job in the cluster when
     the record holds an earlier attempt or none. The record of the last attempt wins: it holds the
     failure class and a count that started again, and the annotation of the Job holds neither."""
@@ -708,7 +719,7 @@ def _last_try(
     counted_from = record.counted_from if record is not None else 0
     return UnitRecord(
         attempt=attempt,
-        outcome=outcomes.get(last.name) or last.annotations.get(OUTCOME_ANNOTATION, ""),
+        outcome=last.annotations.get(OUTCOME_ANNOTATION, ""),
         retry_at=_retry_at(last.ended, attempt - counted_from),
         counted_from=counted_from,
     )
@@ -723,10 +734,11 @@ def _next_attempt(
 ) -> int | None:
     """The attempt to create for a unit whose Jobs are `jobs` and whose unit record is `record`,
     or None: 1 with no attempt, else the attempt after the last when the unit goes on with `extra`
-    more attempts, after its wait."""
-    if any(job.state is JobState.RUNNING for job in jobs):
+    more attempts, after its wait. A unit with a Job in `outcomes`, which this round reported, waits
+    for the next round: `record` is older than that report and has no failure class of it (#11524)."""
+    if any(job.state is JobState.RUNNING or job.name in outcomes for job in jobs):
         return None
-    last = _last_try(jobs, outcomes, record)
+    last = _last_try(jobs, record)
     if last is None:
         return 1
     if not last.goes_on(extra) or now.timestamp() < last.retry_at:
@@ -1081,6 +1093,7 @@ __all__ = [
     "fix_conflict_unit",
     "fix_unit",
     "is_lost",
+    "last_conflict_failure",
     "result_of",
     "round_failed",
     "run_fix_checks_round",

@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
@@ -60,10 +59,10 @@ from devops_cli.github.pr_threads import (
 )
 from devops_cli.github.rate_limiter import run_gh
 from devops_cli.github.review_records import (
-    ReviewRecord,
     ReviewRecordsSummary,
     ReviewVerdict,
     read_pr_review_records,
+    record_last_write,
 )
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.lang import MESSAGES
@@ -755,14 +754,6 @@ def perimeter_advisory(files: list[PullRequestFile], repo_root: Path) -> Advisor
     return Advisory(AdvisoryLevel.WARNING, format_covering_suppressions(covering))
 
 
-def _record_last_write(record: ReviewRecord) -> datetime:
-    """UTC last-write time of `record`, preferring `updated_at` over `created_at` (#9907)."""
-    ts = record.updated_at or record.created_at
-    if ts is None:
-        return datetime.min.replace(tzinfo=UTC)
-    return ts.astimezone(UTC) if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
-
-
 def _judge_defects(
     verdict: _Verdict,
     head_sha: str,
@@ -793,8 +784,8 @@ def _judge_defects(
     if not current:
         verdict.defect_state = "clear"
         return
-    latest_time = max(_record_last_write(rec) for rec in current)
-    latest = [rec for rec in current if _record_last_write(rec) == latest_time]
+    latest_time = max(record_last_write(rec) for rec in current)
+    latest = [rec for rec in current if record_last_write(rec) == latest_time]
     if any(rec.verdict is ReviewVerdict.DEFECTS for rec in latest):
         verdict.defect_state = "open"
         verdict.block(

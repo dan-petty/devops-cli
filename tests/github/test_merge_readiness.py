@@ -1475,6 +1475,7 @@ def test_the_newest_record_of_a_shared_comment_decides(
         {
             "id": 1,
             "user": {"login": "reviewer-a"},
+            "author_association": "MEMBER",
             "body": f"{CONST_PR_REVIEW_RECORD_MARKER}\n{format_review_record_body(_HEAD, records)}",
             "created_at": "2026-12-23T12:00:00Z",
             "updated_at": "2026-12-23T12:01:00Z",

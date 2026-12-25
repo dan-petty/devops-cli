@@ -214,6 +214,32 @@ def test_a_retry_of_a_person_starts_the_ended_fix_units_of_the_item_again(
     ) == (key, result, failure, 3, used, klass)
 
 
+def test_a_retry_of_a_person_starts_an_ended_unit_that_ended_for_its_memory(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The unit ended with the outcome `none` and the class `oom`, so it gets no next attempt on
+    its own. `implement: retry` clears the stop and starts it again (#11524)."""
+    number = _blocked(store, stopped="job", implement_failure="oom")
+    spent = {"attempt": 2, "outcome": "none", "failure": "oom", "retry_at": 0}
+    store.set_marks(
+        _item(store, number),
+        {FixChecksRecordKey.UNITS: json.dumps({"7:a:lint": spent})},
+    )
+    _ask_retry(store, number)
+
+    _clear(store)
+
+    record = _record(store, number)
+    [unit] = unit_records(record["fix_checks.units"]).values()
+    assert (unit.attempt, unit.outcome, unit.failure, unit.counted_from, unit.goes_on(2)) == (
+        2,
+        "none",
+        None,
+        2,
+        True,
+    )
+
+
 def test_a_retry_keeps_the_mark_of_a_pushed_repair(store: InMemoryRoadmapStore) -> None:
     """The ready path of a draft reads the result of a pushed repair (`takes_ready_path`). The unit
     of that repair does not start again."""

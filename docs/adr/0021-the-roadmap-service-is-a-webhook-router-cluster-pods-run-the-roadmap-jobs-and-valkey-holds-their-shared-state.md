@@ -366,3 +366,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-12-25: Fact out of date: section 8, row `split`, Skips. A run ends a stopped split although its own parts make the item a tracker (#11491).
 
 2026-12-25: Fact out of date: section 8, row `split`, Idempotency key. A new input hash starts no second split of an item with parts; `--item` does (#11496).
+
+2026-12-25: Fact out of date: section 8, row `fix-checks`, Marker. A no-result round whose failure class has another action than `retry`, such as `oom`, ends its unit and gets no next attempt (#11524).

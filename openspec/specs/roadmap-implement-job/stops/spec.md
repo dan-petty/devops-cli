@@ -385,6 +385,10 @@ When a comment `implement: retry` clears a stop, the clear SHALL remove the end 
 - **WHEN** the Service continues a stop of the kind `job` with no comment of a person
 - **THEN** the fix-checks keys of the item record stay as they are
 
+#### Scenario: A retry of a unit that ended for its memory
+- **WHEN** the fix-checks unit of a failed check of the head of a draft ended with the outcome `none` and the class `oom`, the watch row stopped the item, and the owner comments `implement: retry`
+- **THEN** the next round of the watch row creates the next attempt of that unit with no implement Job before it
+
 ### Requirement: A Job that fails at its start gets the class job_start_failed
 `classify_failure` SHALL return the class `job_start_failed`, with the action `retry`, when the text holds an error line of the CLI (`✗ <CODE>: `, with the code in capitals) and the caller supplies an empty result and 0 tokens. The names of the check tools in the text SHALL NOT change that class. The rule SHALL run after the rules of the causes and before the rules of the check tools. Evidence with no result or no token count SHALL NOT match the rule.
 
