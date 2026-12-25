@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.5](https://github.com/dan-petty/devops-cli/compare/v0.424.4...v0.424.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **monitoring:** name the repo when RagIngestBehind fires ([#11436](https://github.com/dan-petty/devops-cli/issues/11436)) ([95df2de](https://github.com/dan-petty/devops-cli/commit/95df2deea4b3d9e9c8ef0a25a5f587e7444f3ba0))
+* **roadmap:** close an alert issue when its own alert is quiet ([#11432](https://github.com/dan-petty/devops-cli/issues/11432)) ([ebe8538](https://github.com/dan-petty/devops-cli/commit/ebe853854ae0fe9f473a030c16c2f7717b5036f4))
+* **roadmap:** confirm the findings of a plan review [#11411](https://github.com/dan-petty/devops-cli/issues/11411) ([#11431](https://github.com/dan-petty/devops-cli/issues/11431)) ([c37e413](https://github.com/dan-petty/devops-cli/commit/c37e41322b4559ae1a696fa08bab92b5b753f30b))
+
 ## [0.424.4](https://github.com/dan-petty/devops-cli/compare/v0.424.3...v0.424.4) (2026-12-25)
 
 
