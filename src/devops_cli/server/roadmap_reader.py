@@ -28,7 +28,6 @@ from pydantic import BaseModel, Field
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef, service_key
-from devops_cli.roadmap.brain_weekly import public_insights_key
 from devops_cli.roadmap.run_record import RunRecord, read_run, read_runs
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, WINDOW_KEY_PREFIX
 from devops_cli.roadmap.stores.item_read_model import item_key, open_items_key
@@ -91,18 +90,6 @@ class ClaimSummary(BaseModel):
     updated_at: str = ""
 
 
-class InsightSummary(BaseModel):
-    """Public-only project insight projection (no body text, #6599, Option A)."""
-
-    id: str
-    title: str
-    kind: str = "insight"
-    score: float = 0.0
-    state: str = ""
-    member_count: int = 0
-    issue_link: str = ""
-
-
 class InstallationBudget(BaseModel):
     """Shared GitHub rate-limit windows, GraphQL hold, and halt state of one installation."""
 
@@ -144,8 +131,6 @@ class RoadmapReader(Protocol):
     ) -> list[RunRecord]: ...
 
     def get_run(self, repo: str, run_id: str) -> RunRecord | None: ...
-
-    def list_insights(self, repo: str) -> list[InsightSummary]: ...
 
 
 def _decode(raw: Any) -> str:
@@ -387,45 +372,6 @@ class ValkeyReader:
         except (ValkeyError, ConnectionError, OSError) as exc:
             raise ValkeyReadError(f"valkey-roadmap read failed: {exc}") from exc
 
-    def list_insights(self, repo: str) -> list[InsightSummary]:
-        tier = self._require_tier()
-        ref = RepoRef(repo)
-        try:
-            raw = tier.client.execute("HGETALL", public_insights_key(ref.key))
-        except (ValkeyError, ConnectionError, OSError) as exc:
-            raise ValkeyReadError(f"valkey-roadmap read failed: {exc}") from exc
-        fields = _decode_hash(raw)
-        insights: list[InsightSummary] = []
-        for field_id, raw_json in fields.items():
-            try:
-                data = json.loads(raw_json)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(data, dict):
-                continue
-            raw_score = data.get("score", 0.0)
-            try:
-                score = float(raw_score)
-            except TypeError, ValueError:
-                score = 0.0
-            raw_count = data.get("member_count", 0)
-            try:
-                member_count = int(raw_count)
-            except TypeError, ValueError:
-                member_count = 0
-            insights.append(
-                InsightSummary(
-                    id=str(data.get("id") or field_id),
-                    title=str(data.get("title") or ""),
-                    kind=str(data.get("kind") or "insight"),
-                    score=score,
-                    state=str(data.get("state") or ""),
-                    member_count=member_count,
-                    issue_link=str(data.get("issue_link") or ""),
-                )
-            )
-        return sorted(insights, key=lambda ins: (-ins.score, ins.id))
-
     def list_claims(self) -> list[ClaimSummary]:
         claims: list[ClaimSummary] = []
         for ref in self._managed_repos():
@@ -475,7 +421,6 @@ class ValkeyReader:
 __all__ = [
     "ClaimSummary",
     "HealthSnapshot",
-    "InsightSummary",
     "InstallationBudget",
     "ItemSummary",
     "RepoSummary",
