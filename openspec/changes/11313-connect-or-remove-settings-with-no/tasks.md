@@ -68,7 +68,7 @@
 
 ## Workflow follow-up
 
-- An item filed with `devops roadmap intake` covers the two items this change leaves: the second requirement of `openspec/specs/roadmap-service-loops/spec.md` on a poll loop that no module of `src/devops_cli/server/` runs, and the message `MESSAGES.serve.poll_failed`, which no module reads.
+- An item filed with `devops roadmap intake` covers the requirement that this change leaves: the second requirement of `openspec/specs/roadmap-service-loops/spec.md` on a poll loop that no module of `src/devops_cli/server/` runs.
 - An item filed with `devops roadmap intake` covers the read route `GET /api/v1/roadmap/repos/{owner}/{name}/insights`, which serves the key `roadmap:v1:brain-insight-public:<owner>/<name>` that no writer fills after this change.
 - Pending an agent: after the merge and before the release that ships this change, run `kubectl -n devops get configmap devops-cli-config-overrides devops-cli-config -o yaml` for each live settings ConfigMap, remove any of the keys `data.logs_dir`, `gitea.argocd_username`, `roadmap.brain.deny_bytes_max`, `roadmap.brain.jobdigest_bytes_max`, `service.poll_interval_seconds` and `service.poll_interval_idle_seconds` from the homelab manifest that renders that ConfigMap, and sync; the review agent posts in one comment the command output lines that show none of the six keys in each ConfigMap.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

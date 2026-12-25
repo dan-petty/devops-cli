@@ -92,4 +92,4 @@ One pull request: the settings, the writer, the console resolver, the two option
 
 ## Open Questions
 
-- `openspec/specs/roadmap-service-loops/spec.md` holds a second requirement on the poll loop, "A stop ends the poll loop with no poll and no error record", and `src/devops_cli/lang/en/messages.py:2810-2812` holds the message `poll_failed` that no module uses. Neither names a removed setting, so this change leaves both. An item filed with `devops roadmap intake` covers them.
+- `openspec/specs/roadmap-service-loops/spec.md` holds a second requirement on the poll loop, "A stop ends the poll loop with no poll and no error record". It names no removed setting, so this change leaves it. An item filed with `devops roadmap intake` covers it. The message `MESSAGES.serve.poll_failed` has no reader, and task 4.8 deletes it.
