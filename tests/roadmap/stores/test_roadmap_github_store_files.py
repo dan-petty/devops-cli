@@ -12,6 +12,7 @@ import pytest
 from devops_cli.exceptions.git import (
     GitHubFileNotFoundError,
     GitHubOperationError,
+    GitHubUnreadError,
 )
 from devops_cli.roadmap.adr import read_adrs
 from tests.support.roadmap_github_store import REPO, recorded_store
@@ -51,7 +52,7 @@ def test_a_missing_file_raises_not_found_and_another_failure_raises_as_a_failed_
         GitHubOperationError, match=r"Could not read \.github/labels\.yml"
     ) as failed:
         broken.repository_file(".github/labels.yml", ref="main")
-    assert type(failed.value) is GitHubOperationError
+    assert type(failed.value) is GitHubUnreadError
 
 
 def test_repository_files_lists_the_files_of_a_directory_through_the_contents_request() -> None:
@@ -86,7 +87,7 @@ def test_a_missing_directory_raises_not_found_and_another_failure_raises_as_a_fa
         missing.repository_files("docs/adr", ref="main")
     with pytest.raises(GitHubOperationError, match=r"Could not read docs/adr") as failed:
         broken.repository_files("docs/adr", ref="main")
-    assert type(failed.value) is GitHubOperationError
+    assert type(failed.value) is GitHubUnreadError
 
 
 def test_repository_directories_lists_the_folders_of_a_directory_through_the_contents_request() -> (
@@ -125,7 +126,7 @@ def test_a_missing_directory_of_folders_raises_not_found_and_another_failure_rai
         missing.repository_directories("openspec/changes", ref="main")
     with pytest.raises(GitHubOperationError, match=r"Could not read openspec/changes") as failed:
         broken.repository_directories("openspec/changes", ref="main")
-    assert type(failed.value) is GitHubOperationError
+    assert type(failed.value) is GitHubUnreadError
 
 
 def test_a_path_that_is_a_file_is_no_directory_listing() -> None:
@@ -244,4 +245,4 @@ def test_the_texts_of_a_missing_directory_and_of_a_failed_read_raise() -> None:
         GitHubOperationError, match=r"Could not read the files of docs/adr"
     ) as failed:
         broken.repository_file_texts("docs/adr", wanted=_every)
-    assert type(failed.value) is GitHubOperationError
+    assert type(failed.value) is GitHubUnreadError

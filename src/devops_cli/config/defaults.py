@@ -138,6 +138,13 @@ DEFAULT_AI_REVIEW_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_AI_REVIEW_CONTEXT_WINDOW: int = 256000
 # With no effort, 11 of 45 review calls spent the whole output limit on reasoning (#5521).
 DEFAULT_AI_REVIEW_REASONING_EFFORT: Final = "medium"
+# The model of the task `task`, the agent of the task job (#11368). It reads many files for one
+# answer, so it has the model, the window and the reply limit of refine. The code holds them for the
+# reason of the task `review`.
+DEFAULT_AI_TASK_JOB_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_AI_TASK_JOB_CONTEXT_WINDOW: int = 256000
+DEFAULT_AI_TASK_JOB_REASONING_EFFORT: Final = "medium"
+DEFAULT_AI_TASK_JOB_MAX_TOKENS: int = 64000
 DEFAULT_OLLAMA_MAX_PARALLEL: int = 2
 DEFAULT_OLLAMA_SLOT_TIMEOUT_SECONDS: float = 900.0
 DEFAULT_OLLAMA_SLOT_POLL_INTERVAL_SECONDS: float = 2.0

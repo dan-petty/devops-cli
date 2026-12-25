@@ -593,6 +593,30 @@ def test_a_refusal_by_the_token_is_a_403_that_names_the_integration() -> None:
     ] == [True, True, False, False, False, False]
 
 
+@pytest.mark.parametrize(
+    ("output", "unread"),
+    [
+        ("gh: Bad Gateway (HTTP 502)", True),
+        ("error connecting to api.github.com\ncheck your internet connection", True),
+        ('Post "https://api.github.com/graphql": dial tcp: lookup api.github.com', True),
+        ("read: connection reset by peer", True),
+        ("unexpected end of JSON input", True),
+        ('Post "https://api.github.com/repos/o/r/issues": EOF', True),
+        ("http2: server sent GOAWAY and closed the connection", True),
+        ("net/http: request canceled (Client.Timeout exceeded while awaiting headers)", True),
+        ("stream error: stream ID 1; INTERNAL_ERROR; received from peer", True),
+        ("gh: Validation Failed (HTTP 422)", False),
+        ("gh: Not Found (HTTP 404)", False),
+        ("unknown flag: --label", False),
+    ],
+)
+def test_the_output_of_gh_shows_whether_it_got_an_answer(output: str, unread: bool) -> None:
+    """A write whose answer is lost can have landed; a refused write did not (#11368)."""
+    from devops_cli.github.error_classifier import is_gh_unread
+
+    assert is_gh_unread(output) is unread
+
+
 def test_is_gh_truncated_reply_matches_only_the_decode_text() -> None:
     """A reply that ended early makes gh write `unexpected end of JSON input`, in any case and
     behind its prefix. A 5xx, a rate limit and no stderr are no truncated reply (#9355)."""

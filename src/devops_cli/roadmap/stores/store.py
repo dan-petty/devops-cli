@@ -667,6 +667,13 @@ class PremiseRecordKey(StrEnum):
     CAUSE = "premise.cause"
 
 
+class TaskRecordKey(StrEnum):
+    """Job record keys written by the task job (#11368): `task.body_hash` is the hash of the text
+    that the last run read, when that run left the item open."""
+
+    BODY_HASH = "task.body_hash"
+
+
 _RecordKey = (
     Annotated[ItemField, Tag("ItemField")]
     | Annotated[RefineRecordKey, Tag("RefineRecordKey")]
@@ -686,6 +693,7 @@ _RecordKey = (
     | Annotated[InheritRecordKey, Tag("InheritRecordKey")]
     | Annotated[WatchRecordKey, Tag("WatchRecordKey")]
     | Annotated[PremiseRecordKey, Tag("PremiseRecordKey")]
+    | Annotated[TaskRecordKey, Tag("TaskRecordKey")]
 )
 # The tag of the enum that holds each key this version reads. The other keys are another version's,
 # kept as they are.
@@ -1697,6 +1705,9 @@ class RoadmapStore(Protocol):
     def backlog(self) -> list[Item]:
         """The open Items in no milestone."""
 
+    def open_issues(self) -> list[IssueRecord]:
+        """The open issues, Item or not, from the read of `open_items`; never pull requests."""
+
     def open_items(self) -> list[Item]:
         """The open Items, in every milestone or none. It reads the open issues only, so its cost
         does not grow with the closed ones (#2915)."""
@@ -2046,6 +2057,7 @@ __all__ = [
     "RoadmapStore",
     "SplitRecordKey",
     "StageRecordKey",
+    "TaskRecordKey",
     "Verdict",
     "WatchRecordKey",
     "as_utc",

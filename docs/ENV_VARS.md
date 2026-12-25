@@ -110,6 +110,12 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_TASK_STAGE_OLLAMA_URLS` | `ai.tasks.stage.ollama_urls` | No | Ollama service URLs of this task, in place of `ai.ollama_urls` |
 | `DEVOPS_CLI_AI_TASK_STAGE_PROVIDER` | `ai.tasks.stage.provider` | No | AI provider of this task, in place of `ai.provider` |
 | `DEVOPS_CLI_AI_TASK_STAGE_REASONING_EFFORT` | `ai.tasks.stage.reasoning_effort` | No | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `DEVOPS_CLI_AI_TASK_TASK_CONTEXT_WINDOW` | `ai.tasks.task.context_window` | No | Context window of this task in tokens, in place of `ai.context_window` |
+| `DEVOPS_CLI_AI_TASK_TASK_MAX_TOKENS` | `ai.tasks.task.max_tokens` | No | Limit of the reply of this task in tokens, in place of `ai.max_tokens` |
+| `DEVOPS_CLI_AI_TASK_TASK_MODEL` | `ai.tasks.task.model` | No | AI model of this task, in place of `ai.model` |
+| `DEVOPS_CLI_AI_TASK_TASK_OLLAMA_URLS` | `ai.tasks.task.ollama_urls` | No | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `DEVOPS_CLI_AI_TASK_TASK_PROVIDER` | `ai.tasks.task.provider` | No | AI provider of this task, in place of `ai.provider` |
+| `DEVOPS_CLI_AI_TASK_TASK_REASONING_EFFORT` | `ai.tasks.task.reasoning_effort` | No | Reasoning effort of this task, in place of `ai.reasoning_effort` |
 | `DEVOPS_CLI_AI_TASK_VERIFICATION_CONTEXT_WINDOW` | `ai.tasks.verification.context_window` | No | Context window of this task in tokens, in place of `ai.context_window` |
 | `DEVOPS_CLI_AI_TASK_VERIFICATION_MAX_TOKENS` | `ai.tasks.verification.max_tokens` | No | Limit of the reply of this task in tokens, in place of `ai.max_tokens` |
 | `DEVOPS_CLI_ANTHROPIC_API_KEY` | `anthropic.api_key` | Yes | Anthropic API key that `devops k8s push-secrets` writes to the LLM gateway Secret (stored in OS keyring) |
@@ -395,10 +401,10 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ROADMAP_STATE_URL` | `roadmap.state.url` | No | The Valkey endpoint of the shared state of the roadmap jobs, such as `valkey://valkey-roadmap.devops.svc.cluster.local:6379/0`, in the form of `valkey.url`. With no value, a process has no shared roadmap state, and each read of it is a miss. The URL holds no password: `roadmap.state.password` is in the OS keyring |
 | `DEVOPS_CLI_ROADMAP_STATE_USER` | `roadmap.state.username` | No | The ACL user that a client of the roadmap state Valkey sends, such as `brain` or `agent`. The default user of that Valkey is off, so a client with no user reads nothing |
 | `DEVOPS_CLI_ROADMAP_TASK_MAX_ACTIONS` | `roadmap.task.max_actions` | No | The most actions of one reply that the publish step makes. It skips the rest |
-| `DEVOPS_CLI_ROADMAP_TASK_MODE` | `roadmap.task.mode` | No | Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). `off` creates no Workflow; `plan` and `on` create one Workflow for one ready `type/task` item. The command runs the read-only agent in `on` and ends with its verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. In `on` it then writes the evidence comment and the actions of the reply |
+| `DEVOPS_CLI_ROADMAP_TASK_MODE` | `roadmap.task.mode` | No | Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). `off` creates no Workflow; `plan` and `on` create one Workflow for one due `type/task` item. The command runs the read-only agent in `on` and ends with its verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. In `on` it then writes the evidence comment and the actions of the reply |
 | `DEVOPS_CLI_ROADMAP_TASK_READ_MAX_CHARS` | `roadmap.task.read_max_chars` | No | The most characters of one answer of a GitHub read tool of the task agent (`read_issue`, `read_pull_request`, `search_issues`). A longer answer is cut and says so |
 | `DEVOPS_CLI_ROADMAP_TASK_TIME_LIMIT_MINUTES` | `roadmap.task.time_limit_minutes` | No | The most minutes that one task run may take |
-| `DEVOPS_CLI_ROADMAP_TASK_TOKEN_BUDGET` | `roadmap.task.token_budget` | No | The most new tokens that the agent of one task run may use |
+| `DEVOPS_CLI_ROADMAP_TASK_TOKEN_BUDGET` | `roadmap.task.token_budget` | No | The most new tokens that the agent of one task run may use; cached input does not count |
 | `DEVOPS_CLI_ROADMAP_USAGE_ERRORS_MODE` | `roadmap.usage_errors.mode` | No | Mode of `devops roadmap step usage-errors` (`off`, `plan`, or `on`). `off` sends no request; `plan` ranks Loki usage errors without writing; `on` reconciles finding issues when `--confirm` is passed |
 | `DEVOPS_CLI_ROADMAP_VERDICT_PARTIAL_SCORE` | `roadmap.verdict_partial_score` | No | The score of the verdict needs fix in the verdict score of stage and implement that `devops roadmap eval grades` gives. Mergeable scores 1, and a discard of the work of the job scores 0 |
 | `DEVOPS_CLI_SANDBOX_EXCLUDE_HOME_DIR` | `sandbox.exclude_home_dir` | No | Exclude user home directory entirely from sandbox access (/home/**/* and ~/**/*) |

@@ -38,9 +38,11 @@ from devops_cli.roadmap.stores.store import (
     OwnerQuestionRecordKey,
     RefineRecordKey,
     StageRecordKey,
+    TaskRecordKey,
     encode_job_record,
     with_record,
 )
+from devops_cli.roadmap.task_due import task_action_marker, task_text_hash
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
@@ -147,6 +149,52 @@ def test_every_category_is_listed_once_in_the_order_of_the_gates(
         (InboxKind.LABELS, None),
     ]
     assert inbox.people == ()
+
+
+def test_a_task_that_the_job_left_open_has_one_line_and_a_due_task_has_none(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The task job takes the item no more, so the inbox says what a person can do (#11368)."""
+    fields = {ItemField.STATUS: "New", ItemField.PRIORITY: "P2-Medium"}
+    due, left = (
+        store.seed_issue(title, body="Find out.", labels=["type/task"], fields=fields)
+        for title in ("due", "left")
+    )
+    item = store.item(left)
+    assert item is not None
+    store.set_marks(item, {TaskRecordKey.BODY_HASH: task_text_hash(item.body)})
+
+    lines = _lines(_read(store), InboxKind.TASK)
+
+    assert [(line.number, line.subject) for line in lines] == [
+        (left, "left: the task job left it open")
+    ]
+    assert f"devops gh issue edit {left} --repo {REPO} --add-label status/ready" in lines[0].clear
+    assert due not in [line.number for line in _read(store).jobs]
+
+
+def test_a_task_that_waits_for_itself_or_that_the_job_filed_says_what_to_do(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """An edit starts no run of a filed task, and no run of a task whose dependencies lead back to
+    it, so each has a step of its own (#11368)."""
+    fields = {ItemField.STATUS: "New", ItemField.PRIORITY: "P2-Medium"}
+
+    def seed(title: str, body: str) -> int:
+        return store.seed_issue(title, body=body, labels=["type/task"], fields=fields)
+
+    filed = seed("filed", f"{task_action_marker(9, 0, '0123456789ab')}\nLook at it.")
+    first = seed("first", "Judge it.")
+    second = seed("second", f"Judge it.\n\n## Dependencies\n\n- #{first}\n")
+    store.write_issue_body(first, f"Judge it.\n\n## Dependencies\n\n- #{second}\n")
+
+    lines = {line.number: line for line in _lines(_read(store), InboxKind.TASK)}
+
+    assert set(lines) == {filed, first, second}
+    assert "edit its body" not in lines[filed].clear
+    assert "--add-label status/ready" in lines[filed].clear
+    assert lines[first].subject == f"first: it waits for itself, #{first} → #{second} → #{first}"
+    assert f"the body of #{first}" in lines[first].clear
 
 
 def test_a_job_draft_that_waits_for_checks_and_is_newer_has_no_line(

@@ -90,6 +90,7 @@ from devops_cli.github.error_classifier import (
     classify_gh_failure,
     gh_http_status,
     is_gh_refused_by_token,
+    is_gh_unread,
 )
 from devops_cli.github.issue_answer import (
     NO_ISSUE_STATUSES,
@@ -1418,15 +1419,20 @@ class GitHubRoadmapStore(RoadmapStore):
         """The open Items in no milestone."""
         return select_items(self._read_issues("milestone=none&state=open"))
 
+    def open_issues(self) -> list[IssueRecord]:
+        """The open issues, Item or not: selected from the held incremental listing when the store
+        uses one (#9199), else from the `state=open` listing: one page for each 100 open issues and
+        pull requests, and no read of the closed ones."""
+        found = (
+            self._read_issues("state=open")
+            if self._incremental is None
+            else [issue for issue in self._every_issue() if issue.state is GitHubState.OPEN]
+        )
+        return [issue for issue in found if not issue.pull_request]
+
     def open_items(self) -> list[Item]:
-        """The open Items: selected from the held incremental listing when the store uses one
-        (#9199), else from the `state=open` listing: one page for each 100 open issues and pull
-        requests, and no read of the closed ones."""
-        if self._incremental is not None:
-            return select_items(
-                issue for issue in self._every_issue() if issue.state is GitHubState.OPEN
-            )
-        return select_items(self._read_issues("state=open"))
+        """The open Items among `open_issues`."""
+        return select_items(self.open_issues())
 
     def open_pulls(self) -> list[OpenPull]:
         """The open pull requests, one page for each 100."""
@@ -1695,6 +1701,9 @@ class GitHubRoadmapStore(RoadmapStore):
             found = self._reconcile_timed_out_create(title, labels)
             if found is not None:
                 return self._kept(found)
+        # GitHub can hold the issue when its answer was lost, so the next read of the listing asks
+        # GitHub again (#11368).
+        self._all = None
         raise self._failure(proc, args, action, "roadmap.write")
 
     def blocked_by(
@@ -2651,7 +2660,8 @@ class GitHubRoadmapStore(RoadmapStore):
                     "exit_code": proc.returncode,
                 },
             )
-        return GitHubOperationError(
+        error = GitHubUnreadError if is_gh_unread(stderr) else GitHubOperationError
+        return error(
             f"Could not {action} in {self._repo} (exit {proc.returncode}): "
             f"{gh_command_name(args)}; stderr: {stderr[:256] or '(empty)'}",
             operation=operation,

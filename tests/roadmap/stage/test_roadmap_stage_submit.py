@@ -286,6 +286,7 @@ def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_r
     ) == (
         [
             "recover",
+            "task",
             "metrics",
             "implement",
             "watch",
@@ -301,7 +302,7 @@ def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_r
             "github_status",
             "cloudflare_status",
         ],
-        ["refine", "alternatives", "task"],
+        ["refine", "alternatives"],
         True,
         True,
         37,

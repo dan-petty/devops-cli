@@ -1,6 +1,6 @@
 # Roadmap task WorkflowTemplate (#10745, ADR 0049, ADR 0022). The Service job `task` (#10743) makes
 # one Workflow per task item through `workflowTemplateRef` and `arguments` (admission policy
-# `roadmap-service-workflows`, #6592). The template may stay unused until #10743 lands.
+# `roadmap-service-workflows`, #6592).
 #
 # One container holds the model key and the GitHub App key, as `roadmap-intake` and `roadmap-split`
 # do. A task run reads pages and holds more text than one intake call, so the limits follow
@@ -8,11 +8,12 @@
 # run reads sources on the internet. Each resource value stays a literal here: the memory-fit check
 # reads the largest request from the template (#10655, #10535).
 #
-# Egress: the pod gets no policy of its own. `devops-default-perimeter-egress` (networkpolicy.yaml)
-# selects every pod of the namespace and gives CoreDNS, the LLM gateway, the OTLP collector and
-# public HTTPS on TCP 443 (no private range), the same path as `research-sweep` and the other
-# jobs that fetch pages. The run reaches the internet through `devops_cli.http.entry` (SSRF
-# checks, SECURITY.md).
+# Egress: `devops-default-perimeter-egress` (networkpolicy.yaml) selects every pod of the namespace and
+# gives CoreDNS, the LLM gateway, the OTLP collector and public HTTPS on TCP 443 (no private range).
+# The run clones the repository and fetches pages over that path through `devops_cli.http.entry`
+# (SSRF checks, SECURITY.md). Two more policies give the paths of the refine pod
+# (networkpolicy-research.yaml, #11368): the label `browser-client: "true"` for the browser server,
+# and the component label for SearXNG. The pod gets no Qdrant key: the agent only reads.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -62,6 +63,7 @@ spec:
       app.kubernetes.io/part-of: devops-cli-stack
       app.kubernetes.io/managed-by: devops-cli
       valkey-client: "true"
+      browser-client: "true"
   securityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -78,6 +80,7 @@ spec:
           app.kubernetes.io/part-of: devops-cli-stack
           app.kubernetes.io/managed-by: devops-cli
           valkey-client: "true"
+          browser-client: "true"
           roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
           roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
           roadmap.devops-cli/item: "{{workflow.parameters.item}}"
