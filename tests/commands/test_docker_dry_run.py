@@ -1,4 +1,4 @@
-"""Tests for dry-run request plans and classifications across 9 docker commands.
+"""Tests for dry-run request plans and classifications across 7 docker commands.
 
 Issue #2251: The dry-run rule (#412) states that a dry run makes zero external requests and
 returns the requests that the real run would make.
@@ -21,8 +21,6 @@ from devops_cli.commands.docker import (
 )
 from devops_cli.commands.docker import (
     docker_sandbox,
-    docker_sign,
-    docker_verify,
 )
 from devops_cli.commands.docker import (
     list_images as docker_images,
@@ -51,8 +49,6 @@ DOCKER_REQUEST_PLAN_COMMANDS = [
     ("docker stats", docker_stats, ["docker", "stats", "--dry-run"]),
     ("docker cache", docker_cache, ["docker", "cache", "--dry-run"]),
     ("docker sandbox", docker_sandbox, ["docker", "sandbox", "echo", "hello", "--dry-run"]),
-    ("docker sign", docker_sign, ["docker", "sign", "example.com/org/repo:1.0", "--dry-run"]),
-    ("docker verify", docker_verify, ["docker", "verify", "example.com/org/repo:1.0", "--dry-run"]),
 ]
 
 
@@ -163,23 +159,3 @@ def test_docker_sandbox_plan_content(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "DOCKER POST /containers/create" in result.output
     assert "DOCKER POST /containers/<container-id>/start" in result.output
-
-
-@pytest.mark.usefixtures("block_docker_and_subprocesses")
-def test_docker_sign_plan_content() -> None:
-    """Verify docker sign dry run shows planned cosign sign request."""
-    result = runner.invoke(
-        app, ["docker", "sign", "example.com/test:latest", "--key", "cosign.key", "--dry-run"]
-    )
-    assert result.exit_code == 0
-    assert "cosign sign" in result.output
-
-
-@pytest.mark.usefixtures("block_docker_and_subprocesses")
-def test_docker_verify_plan_content() -> None:
-    """Verify docker verify dry run shows planned cosign verify request."""
-    result = runner.invoke(
-        app, ["docker", "verify", "example.com/test:latest", "--key", "cosign.pub", "--dry-run"]
-    )
-    assert result.exit_code == 0
-    assert "cosign verify" in result.output

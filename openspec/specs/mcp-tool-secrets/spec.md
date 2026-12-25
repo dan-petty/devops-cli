@@ -21,19 +21,6 @@ No registered MCP tool SHALL publish a text parameter whose name holds a word of
 - **WHEN** an MCP client reads the schema of `vault_read`
 - **THEN** its parameters are `path`, `key` and `dry_run`
 
-### Requirement: The sign tool takes the OIDC token as a keyring reference only
-The MCP tool `docker_sign` SHALL accept `oidc_token` only when the value starts with `keyring:`. A call with any other value SHALL fail before any command runs, with an error that names `oidc_token` and does not repeat the value. The reference SHALL go to the command as `--oidc-token keyring:<name>`, and the tool SHALL set no environment variable for the token.
-
-#### Scenario: A token in the argument
-- **WHEN** a client calls `docker_sign` with `oidc_token` set to a JSON Web Token
-- **THEN** the call fails with an error that names `oidc_token`
-- **AND** the error text does not hold the token, and no command runs
-
-#### Scenario: A keyring reference
-- **WHEN** a client calls `docker_sign` with `oidc_token` set to `keyring:cosign_oidc`
-- **THEN** the command line holds `--oidc-token keyring:cosign_oidc`
-- **AND** the call sets no environment variable for the command
-
 ### Requirement: The run trace hides an argument by its name
 `RunTrace` SHALL replace the value of a tool-call argument with `<redacted>` when the name of the argument holds a word of `CONST_MCP_SECRET_PARAMETER_WORDS`, at any depth of objects and lists, whatever the form of the value. It SHALL mask the rest of the argument text with `mask_secrets` and cut it to the limit of the trace.
 

@@ -702,21 +702,6 @@ def _check_model_endpoints(path: tuple[str, ...], kwargs: dict[str, Any]) -> Non
         raise ValidationError(ERRORS.mcp.model_names_endpoint, field="models")
 
 
-def _check_oidc_token_reference(path: tuple[str, ...], kwargs: dict[str, Any]) -> None:
-    """Refuse an OIDC token of the sign tool that is not a `keyring:<name>` reference.
-
-    The model writes the arguments of a call, so a token in one passes through the model context,
-    the provider and the run trace. The command resolves the reference from the OS keyring (#3222).
-    """
-    if path != ("docker", "sign") or not (token := kwargs.get("oidc_token")):
-        return
-    if not str(token).startswith("keyring:"):
-        from devops_cli.exceptions import ValidationError
-        from devops_cli.lang import ERRORS
-
-        raise ValidationError(ERRORS.mcp.oidc_token_not_reference, field="oidc_token")
-
-
 def _check_path_confinement(tool_name: str, arguments: dict[str, Any]) -> None:
     """Resolve each kept path argument under the work tree, and refuse an escape (#3300)."""
     from devops_cli.ai.mcp.path_confinement import confine_tool_paths
@@ -816,7 +801,6 @@ def _create_tool_function(
         _check_path_confinement(tool_name, bound.arguments)
         _check_sandbox_preconditions(path, bound.arguments)
         _check_model_endpoints(path, bound.arguments)
-        _check_oidc_token_reference(path, bound.arguments)
         _check_repo_argument(path, bound.arguments)
         argv = _build_command_argv(path, click_cmd, format_json, bound.arguments)
         return _run_mcp_cmd(["uv", "run", "devops", *argv], timeout=timeout)

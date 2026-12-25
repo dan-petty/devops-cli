@@ -374,7 +374,6 @@ DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS: int = 2
 
 # ── Docker Defaults ───────────────────────────────────────────────────────────
 DEFAULT_DOCKER_TIMEOUT_SECONDS: float = 300.0
-DEFAULT_COSIGN_TIMEOUT_SECONDS: float = 60.0
 
 # ── Vault Lease Lifecycle Defaults ───────────────────────────────────────────
 # Bound on a single Vault HTTP API call.

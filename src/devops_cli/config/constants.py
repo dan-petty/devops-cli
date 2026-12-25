@@ -364,8 +364,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("config", "show"), 30.0, True, False),
     (("docker", "images"), 30.0, True, False),
     (("docker", "sandbox"), 300.0, False, False),
-    (("docker", "sign"), 300.0, False, False),
-    (("docker", "verify"), 300.0, True, False),
     (("gh", "issue", "close"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("gh", "issue", "comment"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("gh", "issue", "create"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
@@ -669,10 +667,6 @@ CONST_MCP_SECRET_PARAMETER_WORDS: Final[tuple[str, ...]] = (
 # The text parameters of the MCP tools whose name holds a secret word and whose value is no secret,
 # as (tool, parameter): the reason. A new entry needs a reason.
 CONST_MCP_SECRET_PARAMETER_ALLOWLIST: Final[dict[tuple[str, str], str]] = {
-    ("docker_sign", "oidc_token"): (
-        "Takes only `keyring:<name>`, a reference that the command resolves from the OS keyring. "
-        "The tool refuses the token itself."
-    ),
     ("k8s_create_tls_secret", "secret_name"): (
         "Names the Kubernetes Secret object to write. It holds no secret value."
     ),

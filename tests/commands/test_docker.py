@@ -130,6 +130,14 @@ def test_docker_has_no_analyze_layers_command() -> None:
     assert (result.exit_code, "No such command" in result.output) == (2, True)
 
 
+@pytest.mark.parametrize("command", ["sign", "verify"])
+def test_docker_has_no_signature_command(command: str) -> None:
+    """The release signs each image with actions/attest, and `gh attestation verify` checks it."""
+    result = runner.invoke(docker_app, [command, "alpine:latest"])
+
+    assert (result.exit_code, f"No such command '{command}'" in result.output) == (2, True)
+
+
 def test_docker_client_and_error_branches(
     tmp_path: Path, docker_engine: Any, docker_client: Any
 ) -> None:

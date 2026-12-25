@@ -7,10 +7,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from devops_cli.config.commands import (
-    build_cosign_sign_cmd,
-    build_cosign_verify_cmd,
-)
 from devops_cli.config.defaults import default_python_image
 from devops_cli.dry_run.requests import PlannedRequest
 
@@ -138,56 +134,4 @@ def plan_docker_sandbox(
             method="DOCKER",
             target="DELETE /containers/<container-id>",
         ),
-    ]
-
-
-def plan_docker_sign(
-    image: str,
-    key: str | None = None,
-    keyless: bool = True,
-    upload: bool = True,
-    annotations: list[str] | None = None,
-) -> list[PlannedRequest]:
-    """Generate planned request for cosign container image signing."""
-    cmd = build_cosign_sign_cmd(
-        image,
-        key=key,
-        keyless=keyless,
-        upload=upload,
-        annotations=annotations,
-    )
-    return [
-        PlannedRequest(
-            method="EXEC",
-            target="cosign sign",
-            argv=tuple(cmd),
-        )
-    ]
-
-
-def plan_docker_verify(
-    image: str,
-    key: str | None = None,
-    cert_identity: str | None = None,
-    cert_issuer: str | None = None,
-    attestation: bool = False,
-    predicate_type: str | None = None,
-    insecure_ignore_tlog: bool = False,
-) -> list[PlannedRequest]:
-    """Generate planned request for cosign container image verification."""
-    cmd = build_cosign_verify_cmd(
-        image,
-        key=key,
-        cert_identity=cert_identity,
-        cert_issuer=cert_issuer,
-        attestation=attestation,
-        predicate_type=predicate_type,
-        insecure_ignore_tlog=insecure_ignore_tlog,
-    )
-    return [
-        PlannedRequest(
-            method="EXEC",
-            target="cosign verify",
-            argv=tuple(cmd),
-        )
     ]

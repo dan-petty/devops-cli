@@ -50,8 +50,6 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`config_show`](#config_show) | `true` | Print every setting that a variable sets and every credential. A credential shows as set or not set, never its value. |
 | [`docker_images`](#docker_images) | `true` | List local Docker images. |
 | [`docker_sandbox`](#docker_sandbox) | `false` | Execute workload inside an isolated, disposable Docker container sandbox. |
-| [`docker_sign`](#docker_sign) | `false` | Sign a container image using Sigstore Cosign (keyless or keyed). |
-| [`docker_verify`](#docker_verify) | `true` | Verify container image signature or attestation using Sigstore Cosign. |
 | [`gh_issue_close`](#gh_issue_close) | `false` | Close an issue via gh issue close with reason 'completed', 'not planned', or 'duplicate' (with --duplicate-of and --confirm) and optional -c comment (#5226, #8345). |
 | [`gh_issue_comment`](#gh_issue_comment) | `false` | Post a comment on a GitHub issue. |
 | [`gh_issue_create`](#gh_issue_create) | `false` | Create a new issue with title, body or body file, assignees, milestone, labels, and projects. |
@@ -827,43 +825,6 @@ Execute workload inside an isolated, disposable Docker container sandbox.
 | `read_only` | `boolean` | No | `False` | Mount workspace as read-only |
 | `rootless` | `boolean` | No | `True` | Run container with host user UID/GID |
 | `seccomp_profile` | `string` | No | - | Seccomp profile file for the container, in the JSON format of `docker --security-opt seccomp=<file>`, in place of the engine's default profile. Its defaultAction must refuse the system calls that it does not name. |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `docker_sign`
-
-Sign a container image using Sigstore Cosign (keyless or keyed).
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `image` | `string` | Yes | - | Target container image reference (name:tag or digest) |
-| `key` | `string` | No | - | Path to private key or keyring:\<name\> |
-| `keyless` | `boolean` | No | `True` | Sign keylessly using OIDC/Fulcio |
-| `oidc_token` | `string` | No | - | OIDC identity token or keyring:\<name\> for keyless signing |
-| `annotation` | `array[string]` | No | - | Custom supply chain key=value annotations |
-| `upload` | `boolean` | No | `True` | Upload signature to remote registry |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `docker_verify`
-
-Verify container image signature or attestation using Sigstore Cosign.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `image` | `string` | Yes | - | Target container image reference to verify |
-| `key` | `string` | No | - | Path to public key or keyring:\<name\> |
-| `certificate_identity` | `string` | No | - | Expected signer certificate identity (SAN/email/URI) |
-| `certificate_oidc_issuer` | `string` | No | - | Expected OIDC certificate issuer URL |
-| `attestation` | `boolean` | No | `False` | Verify in-toto attestation predicate instead of signature |
-| `predicate_type` | `string` | No | - | Attestation predicate type (e.g. slsaprovenance, spdx, custom) |
-| `insecure_ignore_tlog` | `boolean` | No | `False` | Ignore Rekor transparency log verification |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `gh_issue_close`

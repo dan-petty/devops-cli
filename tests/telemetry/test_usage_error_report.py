@@ -1011,7 +1011,7 @@ def test_passthrough_candidate_below_threshold_sets_is_proposal_false(
 
 @pytest.mark.parametrize(
     "group",
-    ["k8s", "kustomize", "tf", "uv", "test", "pipeline", "docker sign", "docker verify"],
+    ["k8s", "kustomize", "tf", "uv", "test", "pipeline"],
 )
 def test_mapped_group_unknown_command_proposes_passthrough_with_tool_name(
     group: str,
