@@ -298,6 +298,7 @@ Agents keep their settings and memory notes in the home folder, not in the repos
    - Sign in to the providers of Kilo. In each project with Kilo notes, run `/memory on`, which writes the new path in the manifest of the folder.
 5. Delete the archive on both workstations.
 
+- **A new checkout path**: each `--map` new path must be an existing folder on the workstation. If it is not, `import-state` exits 1 and writes no file. The output of an import and of a `--dry-run` names each memory folder that gets files.
 - **An existing file**: `import-state` copies a file to the folder that it prints before it replaces the file. It replaces `settings.json` even if the file on the new workstation is newer. It keeps a memory note that is newer, and names it.
 - **A kept `MEMORY.md`**: Claude Code reads this index at the start of a session. If the import kept a newer index, add a line for each restored note.
 - **A preview**: both commands have `--dry-run`, which writes no file, and `--json`.
