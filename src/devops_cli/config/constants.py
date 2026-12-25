@@ -2071,6 +2071,11 @@ CONST_SERVICE_METRIC_IMPLEMENT_TOKENS: Final[str] = "devops_cli_service_implemen
 CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: Final[str] = (
     "devops_cli_service_implement_consecutive_failures"
 )
+# The time when the hold of the implement lane of a repository began, by `repo` and `class`
+# (#11389). A round sends it only while the lane is held, so a sweep stays in its series budget.
+CONST_SERVICE_METRIC_IMPLEMENT_HOLD_START: Final[str] = (
+    "devops_cli_service_implement_hold_start_timestamp_seconds"
+)
 # The Service's window for its GitHub request budget (#2161).
 CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
 # The stateless webhook router waits for no lane round and holds no Lease (#4575).
@@ -4383,6 +4388,11 @@ CONST_ROADMAP_IMPLEMENT_JOB_STEP: Final[str] = "job"
 # The Jobs of one item in a row that may leave it out and count no attempt (#8001). The next one
 # stops the item: the selection of the Service and that of the Job do not agree.
 CONST_ROADMAP_IMPLEMENT_FREE_SKIPS: Final[int] = 3
+# The implement Jobs of a repository in a row that fail at their start before the Service holds the
+# lane, and the seconds after the last such stop when one test Job may run on the same image
+# (#11389).
+CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS: Final[int] = 3
+CONST_ROADMAP_IMPLEMENT_START_FAILURE_HOLD_SECONDS: Final[int] = 3600
 # The deadline of a runner Job follows its progress (#3063). The most that a deadline may be, the
 # value in the admission policy `roadmap-service-jobs`; the lines of the log whose digest shows
 # progress; and the annotations of the Job that hold the state: the digest of that tail, the time

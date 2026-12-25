@@ -78,6 +78,10 @@ EXCERPT_2924 = (
     "Fail-to-pass run (`uv run devops test fail-to-pass --base origin/main`): 10 tests failed on "
     "the base and pass now"
 )
+# #11389, the log of the implement Jobs of 2026-12-14: a warning quotes a source line of a library,
+# and the CLI stopped at its first model call.
+ERROR_LINE = "✗ UNEXPECTED_ERROR: The request deadline must be set before the stream is iterated"
+EXCERPT_11389 = f"    return self.x()  # pyright: ignore[reportPrivateUsage]\n{ERROR_LINE}"
 
 
 REAL = [
@@ -407,10 +411,9 @@ TYPED_BY_SITE = {
 def test_the_classifier_never_returns_a_class_that_a_site_sets() -> None:
     from_classifier = {case.values[1] for case in [*REAL, *FROM_THE_JOB]}
     from_stops = {case.values[0].expected for case in STOPS}
+    of_own_tests = {FailureClass.READ_ONLY_PATH, FailureClass.JOB_START_FAILED}
     assert not (from_classifier | from_stops) & TYPED_BY_SITE
-    assert from_classifier | from_stops | TYPED_BY_SITE | {FailureClass.READ_ONLY_PATH} == set(
-        FailureClass
-    )
+    assert from_classifier | from_stops | TYPED_BY_SITE | of_own_tests == set(FailureClass)
 
 
 @pytest.mark.parametrize(
@@ -428,6 +431,49 @@ def test_a_write_to_a_read_only_path_is_the_class_read_only_path_and_is_not_retr
 
     assert klass is FailureClass.READ_ONLY_PATH
     assert action_for(klass) is FailureAction.WAIT
+
+
+def _ended_job(text: str, *, result: str | None = "", tokens: int | None = 0) -> FailureClass:
+    """The class of a Job that exited with status 1 and the log `text`, with the report values."""
+    return classify_failure(FailureEvidence(text=text, exit_status=1, result=result, tokens=tokens))
+
+
+def test_the_log_of_2026_12_14_gives_job_start_failed() -> None:
+    """The names of the check tools in the log do not change the class (#11389)."""
+    assert (_ended_job(EXCERPT_11389), _ended_job(ERROR_LINE)) == (
+        FailureClass.JOB_START_FAILED,
+        FailureClass.JOB_START_FAILED,
+    )
+    assert action_for(FailureClass.JOB_START_FAILED) is FailureAction.RETRY
+
+
+@pytest.mark.parametrize(
+    ("text", "result", "tokens", "expected"),
+    [
+        pytest.param(EXCERPT_11389, None, None, FailureClass.TYPES, id="no-report-values"),
+        pytest.param(EXCERPT_11389, "", None, FailureClass.TYPES, id="no-token-count"),
+        pytest.param(ERROR_LINE, "", 40, FailureClass.CI_INFRA, id="a-model-call"),
+        pytest.param(ERROR_LINE, "stopped", 0, FailureClass.CI_INFRA, id="a-recorded-result"),
+        pytest.param(
+            "✗ Failed: the checks did not pass", "", 0, FailureClass.CI_INFRA, id="no-error-code"
+        ),
+        pytest.param(
+            f"MemoryError\n{ERROR_LINE}", "", 0, FailureClass.OOM, id="a-cause-goes-first"
+        ),
+        pytest.param(
+            "src/a.py:3: error: Incompatible return value type [return-value]",
+            "",
+            0,
+            FailureClass.TYPES,
+            id="a-real-type-error",
+        ),
+    ],
+)
+def test_a_log_that_shows_no_start_failure_keeps_its_class(
+    text: str, result: str | None, tokens: int | None, expected: FailureClass
+) -> None:
+    """The class needs an error line with a code, an empty result and 0 tokens (#11389)."""
+    assert _ended_job(text, result=result, tokens=tokens) is expected
 
 
 # The stop of #7654: `publish` refused a workflow file that the plan did not name (#9265).
