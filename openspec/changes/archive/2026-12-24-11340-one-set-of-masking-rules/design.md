@@ -7,7 +7,7 @@
 - **The rule for names runs last.** The rules of known formats run first, so `GITHUB_TOKEN=<masked-github-token>` keeps the more exact label.
 - **A value in quote marks ends at the mark that opened it.** The pattern reads an escaped mark as a part of the value, at two levels: a JSON string, and a JSON document inside a string. The end of the outer JSON string also ends the value, because a log can cut the inner document or the inner Python dictionary. A deeper level is not read: each level more makes the marks of the levels harder to tell apart, and a wrong end breaks the JSON text.
 - **The group of the value is atomic, a mark has one backslash at most, and no check reads further than the value.** So the time of this rule grows with the length of the text and not faster, also for a text with many marks that have no end. A test masks a line of 400,000 characters for each kind of mark.
-- **In JSON text, a bare value ends at the escape of a line break with a name and a separator after it.** Without this end, a reference such as `$(command)` hid the credential on the next line.
+- **In JSON text, a bare value ends at the escape of a line break with a name and a separator after it.** Without this end, a value took the name of the next line, and the credential after that name stayed. The rule for names and the rules for the words `password` and `token` use one definition, `_NEXT_LINE`.
 - **A bare value after a key in quote marks gets the quote marks of the key.** A JSON number is such a value, and a mask with no quote marks is not JSON.
 - **The exceptions name what a value is.** A reference, a number, a call and a name of a program each have a pattern. Each pattern allows only the characters that such a value has. The name of a Kubernetes Secret looks like a passphrase, so its place decides too: a `secret` or `key` word and a colon in a manifest, or the label of a metric.
 - **A shell script has data syntax.** An unquoted word in it is a literal value, and a name has a `$`. The scanner of `src/devops_cli/ai/analyze/scanner.py` takes the list of code languages from the masker, so one list decides.
@@ -29,14 +29,14 @@
 - A constant that holds the name of a Secret, such as `SSH_SECRET = "infra-ssh-key"`, is masked. The one-word label of a metric, such as `{secret="cloudflared"}`, is masked too.
 - Only the first item of a list is masked.
 - A sentence after a `token` or `key` word and a colon stays, also in JSON, because a schema or an error message has that form. So the passphrase in `{"secret_key": "correct horse battery"}` stays.
-- In data syntax, a name that a program joins to a string with no space, such as `"client_secret="+name+"&page=2"`, is masked. In code syntax it stays.
-- After a name with no quote marks, a value in `"` stays when it starts as the text after a JSON string does: a comma or a closing bracket, and then a mark or a whole item of JSON, such as `,"` or `,5]`.
+- In data syntax, a name that a program joins to a string with no space, such as `"client_secret="+clientSecret+"&page=2"`, is masked. In code syntax it stays.
+- After a name with no quote marks, a value in quote marks stays when it starts as the text after a JSON string does: a comma or a closing bracket, and then a mark or a whole item of JSON, such as `,"` or `,5]`.
 - An argument after a comma, such as `connect(user, secret="correct-horse-battery")`, stays when its value has the form of a resource name, because it looks like the label of a metric.
 - A bare value that looks like a call stays, such as `DB_PASSWORD=correcthorse(1987)`.
-- A bare password that holds `\n`, `\r` or `\t` with a word and a separator after it is masked only before these characters, because JSON text has the same form.
+- A bare password that holds `\n`, `\r` or `\t` with a word and a separator after it ends before these characters, because JSON text has the same form. The part after them stays, and the part before them stays too when it has fewer than 8 characters.
 - A value with spaces that a log cut before its closing quote mark is masked only after a key in quote marks. After another name, the rule reads only its first word.
 - The rule does not read a Markdown name in a code span or in bold text with the value outside of it, such as `**Password:** value`.
 - The rule does not read a shell value that joins two kinds of quote marks, such as `'a'"'"'b'`, to its end, and it does not read a value in `'\''` marks inside a longer string in `'`.
-- The rule does not read a Python string with three quote marks or with the letter `r` or `f` before it. After a name with no quote marks, it does not read a value with a space after its first quote mark.
+- The rule does not read a Python string with three `"` marks or with the letter `r` or `f` before it. After a name with no quote marks, it does not read a value with a space after its first quote mark.
 - When a log cuts a value in `'` that holds `''` or `'\''`, and the value is inside a JSON string, the mask can take the end of that string. The value is masked, but the text is no longer JSON.
 - Basic authentication with a user name that is not ASCII stays.

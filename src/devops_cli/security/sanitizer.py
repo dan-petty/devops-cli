@@ -250,6 +250,11 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # character, so a value never splits it.
 _VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\|\\(?![\\\"']))"""
 
+# The next line of a text in a JSON string: the escape of a line break, a name and a separator. It
+# ends a value with no quote marks, so the value does not take the name of the next one.
+_NEXT_LINE = r"""\\{1,2}[nrt][^\s\\"',;:=]+[^\S\r\n]*[:=]"""
+_KEYWORD_VALUE = rf"(?!<masked-)(?P<value>(?:(?(quote)|(?!{_NEXT_LINE})){_VALUE_CHAR}){{8,}})"
+
 
 def _at_word_start(first: str) -> str:
     """Match the first characters of a word, and check that a word starts there.
@@ -312,7 +317,7 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     + _JSON_STRING_END
     + r""")))
       (?P<open>(?(key_escape)\\|\\?)(?P<mark>["']))(?!<masked-)
-      (?(key_quote)|(?!,?\s|,(?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)[,}\]])|[}\]]+(?:[,\s]|\Z)))
+      (?(key_quote)|(?!,?\s|,(?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]])|[}\]]+(?:[,\s]|\Z)))
       (?:
         # The first `"` of a value in `'` can be the end of the outer JSON string. Then an apostrophe
         # further on does not end the value. The check ends at the end of the value, so it reads
@@ -329,8 +334,10 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
       )
       |(?P<unclosed>(?(key_escape)\\|\\?)["'])?(?!<masked-)
       # A bracket ends a bare value after a key in quote marks, as in `{"password": 12345678}`. The
-      # next parameter of a query ends each bare value. In JSON text, the next line with a name does.
-      (?P<bare>(?:(?!&[\w.-]{1,40}=|\\{1,2}[nrt][\w.-]{1,40}[:=])(?:(?(key_quote)[^\s"',;\\()\[\]{}]|"""
+      # next parameter of a query ends each bare value, and the next line of a JSON string does.
+      (?P<bare>(?:(?!&[\w.-]{1,40}=|"""
+    + _NEXT_LINE
+    + r""")(?:(?(key_quote)[^\s"',;\\()\[\]{}]|"""
     + _VALUE_CHAR
     + r""")))+)
     )""",
@@ -530,7 +537,7 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         (
             re.compile(
                 r"\b(?:password|passwd|pwd)[^\S\r\n]*(?P<sep>[:=])[^\S\r\n]*"
-                + _quoted(rf"(?!<masked-)(?P<value>{_VALUE_CHAR}{{8,}})"),
+                + _quoted(_KEYWORD_VALUE),
                 re.IGNORECASE,
             ),
             lambda match: _mask_literal(match, "password=<masked-password>", is_code=is_code),
@@ -547,7 +554,7 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         (
             re.compile(
                 r"\b(?:token|auth_token)[^\S\r\n]*(?P<sep>[:=])[^\S\r\n]*"
-                + _quoted(rf"(?!<masked-)(?P<value>{_VALUE_CHAR}{{8,}})"),
+                + _quoted(_KEYWORD_VALUE),
                 re.IGNORECASE,
             ),
             lambda match: _mask_literal(match, "token=<masked-token>", is_code=is_code),

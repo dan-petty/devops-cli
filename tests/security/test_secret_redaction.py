@@ -1433,11 +1433,13 @@ def test_text_after_an_empty_value_and_a_windows_path_stay(text: str, syntax: st
 
 @pytest.mark.parametrize("name", ["token", "access_token", "password", "db_password"])
 @pytest.mark.parametrize("items", [[1735000000, "user"], [-1.5e3, True, "x"], [None, False, "x"]])
+@pytest.mark.parametrize("space", ["", " "])
 def test_a_json_string_that_ends_with_a_name_leaves_the_next_items_alone(
-    name: str, items: list[object]
+    name: str, items: list[object], space: str
 ) -> None:
     """The mark that ends the string opens no value, also before a number, `true` or `null`."""
-    text = json.dumps([f"{name}=", *items], separators=(",", ":"))
+    first, *others = map(json.dumps, items)
+    text = f'["{name}=",{first}{space},{",".join(others)}]'
 
     assert redact_text(text) == text
 
@@ -1448,16 +1450,28 @@ def test_a_value_that_starts_like_a_json_item_is_masked(start: str) -> None:
     assert redact_text(f'DB_PASSWORD="{start}{_VALUE}"') == 'DB_PASSWORD="<masked-password>"'
 
 
+# A line with a credential, as a file of settings or a diff writes it.
+_NEXT_LINES = [
+    "DB_PASSWORD={}",
+    "db_password: {}",
+    "db_password = {}",
+    "+DB_PASSWORD={}",
+    "db[0].password={}",
+    "SPRING_DATASOURCE_HIKARI_CONNECTION_POOL_PASSWORD={}",
+]
+
+
 @pytest.mark.parametrize(
     "before",
     [
         "VAULT_TOKEN=$(vault-login)",
+        "api_token = var.token",
         "API_KEY=${API_KEY:?missing}",
         "API_KEY=get_key(x)",
         "vault_token: $(vault-login)",
     ],
 )
-@pytest.mark.parametrize("line", ["DB_PASSWORD={}", "db_password: {}"])
+@pytest.mark.parametrize("line", _NEXT_LINES)
 @pytest.mark.parametrize("depth", [1, 2])
 def test_a_reference_on_the_line_before_hides_no_credential_in_a_json_string(
     before: str, line: str, depth: int
@@ -1471,6 +1485,33 @@ def test_a_reference_on_the_line_before_hides_no_credential_in_a_json_string(
         return text
 
     assert redact_text(document(_VALUE)) == document("<masked-password>")
+
+
+@pytest.mark.parametrize(
+    ("before", "masked"),
+    [
+        ("api_token = {}", "api_token = <masked-token>"),
+        ("DB_PASSWORD={}", "DB_PASSWORD=<masked-password>"),
+        ("password = {}", "password=<masked-password>"),
+        ("token={}", "token=<masked-token>"),
+    ],
+)
+@pytest.mark.parametrize("line", _NEXT_LINES)
+def test_each_line_of_a_json_string_keeps_its_name_and_loses_its_credential(
+    before: str, masked: str, line: str
+) -> None:
+    """A value does not take the next line, also in the rules for `password` and `token` alone."""
+    text = json.dumps({"env": f"{before.format(_VALUE)}\n{line.format(_VALUE)}\nstatus=ok"})
+    want = f"{masked}\n{line.format('<masked-password>')}\nstatus=ok"
+
+    assert json.loads(redact_text(text)) == {"env": want}
+
+
+def test_a_quoted_password_that_looks_like_two_lines_is_masked_whole() -> None:
+    """Quote marks show where the value ends."""
+    text = f"password='{_VALUE}\\nname={_VALUE}' x"
+
+    assert redact_text(text) == "password=<masked-password> x"
 
 
 def test_a_gcp_key_after_a_line_break_in_a_json_string_is_masked() -> None:

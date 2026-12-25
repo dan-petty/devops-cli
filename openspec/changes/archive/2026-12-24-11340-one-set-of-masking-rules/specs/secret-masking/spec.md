@@ -54,11 +54,15 @@ The secret masking system SHALL apply the rule above to a key in quote marks, al
 - **THEN** the result is `{"password": "<masked-password>"}`
 
 ### Requirement: A bare value in JSON text ends at the end of its line
-In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with a name and a separator after it. The mark that ends a JSON string SHALL open no value.
+In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with a name and a separator after it. A value in quote marks SHALL end at its closing mark. In a JSON document, the mark that ends a string SHALL open no value.
 
 #### Scenario: A reference on the line before a password in a JSON string
 - **WHEN** secret masking processes `{"env": "VAULT_TOKEN=$(vault-login)\nDB_PASSWORD=hunter2hunter2"}`
 - **THEN** the result is `{"env": "VAULT_TOKEN=$(vault-login)\nDB_PASSWORD=<masked-password>"}`
+
+#### Scenario: Two lines with credentials in a JSON string
+- **WHEN** secret masking processes `{"env": "api_token = hunter2hunter2\ndb_password = hunter2hunter2"}`
+- **THEN** the result is `{"env": "api_token = <masked-token>\ndb_password = <masked-password>"}`
 
 #### Scenario: A JSON string that ends with a name
 - **WHEN** secret masking processes `["token=",1735000000,"user"]`

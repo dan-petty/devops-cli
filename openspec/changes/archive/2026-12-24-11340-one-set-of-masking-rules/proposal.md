@@ -23,6 +23,7 @@ The project has two lists of masking rules (#11340). `redact_text` in `src/devop
 - Tests: `tests/security/test_secret_redaction.py`, `tests/security/test_redaction_properties.py`, `tests/ai/diff/test_difftastic.py`, `tests/commands/test_roadmap_registries.py`, `tests/review/test_review_syntax_masking.py`
 - The label `[REDACTED_SECRET]` is no longer in the output. No other code reads it.
 - A structural diff now follows the rules of the main list also where the second list masked more: a plain word after a colon (`password: correcthorse`), the name of a Kubernetes Secret in a manifest, a value on the line after its name, a name of a program with `_` (`client_secret = my_shared_secret`), a number after `token` or `bearer`, and a key format inside a longer word. `openspec/specs/secret-masking/spec.md` states these rules.
+- In a JSON string with more than one line, the rules for `password` and `token` now end a value at the end of its line. So the next line stays, and a value of fewer than 8 characters stays as it does at the end of a line of a file. Before, `password=abc123\nstatus=ok` was masked together with the next line.
 - The JSON and YAML key `registry_token` of `devops roadmap registries` becomes `text`, because its value is the text of a table and no credential.
 - No option, setting or dependency changes. The change fits one pull request.
 
@@ -32,8 +33,8 @@ The project has two lists of masking rules (#11340). `redact_text` in `src/devop
 
 - `mask_secrets('password = "correcthorse"')` gives `password=<masked-password>`, and `sanitize_diff_output` gives `[REDACTED_SECRET]` for the same line.
 - The new and the old main list gave their results for each line of the Python sources and scripts (431,473 lines), the manifests (178,591 lines) and the documents (565,926 lines). Outside the lines with an invented credential, one line changes: the constant `INFRA_SSH_SECRET` of `src/devops_cli/k8s/cluster_job.py`, which holds the name of a Secret.
-- 86,019 JSON documents of random characters, some with a cut document or a cut Python dictionary inside a string, are valid JSON after the mask, and a second pass changes none of them.
-- Of 100,687 JSON documents of parts that look like credentials, 22 are not valid JSON after the mask. In 20 of them a log cut a value with `''` in it (see the limits in `design.md`), and in 2 an older rule for `api_key` or for a URL is the cause. A second pass changes 15 of the documents.
+- 73,543 JSON documents of random characters, some with a cut document or a cut Python dictionary inside a string, are valid JSON after the mask, and a second pass changes none of them.
+- Of 122,062 JSON documents of parts that look like credentials, 31 are not valid JSON after the mask. In 25 of them a log cut a value with `''` in it (see the limits in `design.md`), and in 6 an older rule for `api_key` or for a URL is the cause (#11397, #11350). A second pass changes 18 of the documents.
 - A log line of 90 characters takes 18.6 µs of processor time, and it took 16.5 µs before (the mean of 3 runs on a quiet host). The time grows with the length of the text and not faster, up to 1.28 million characters.
 
 ## Existing Tool Considered
