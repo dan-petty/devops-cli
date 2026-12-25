@@ -141,15 +141,15 @@ The watch row SHALL give no `fix_checks` to the pull request that the record of 
 - **THEN** the row hands no unit to the fix round, and the item stays Blocked
 
 ### Requirement: The watch row stops the item of a delivery draft that no actor takes
-A delivery draft is the draft of `implement.pr` that the ready path takes, with no owner label. Its failed check has a repair owner only in mode `on`, for a class in FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. For each other failed or cancelled check, the latest run of each name, and for a conflict, the `stop` due step SHALL stop the item once: one stop comment, Status Blocked, `implement.stopped`, the class and `implement.result` stopped.
+A delivery draft is the draft of `implement.pr` that the ready path takes, with no owner label. Its failed check has a repair owner only in mode `on`, for a class in FIX_CHECK_CLASSES, while its unit has not ended with no repair. For each other failed check, for a cancelled check that spent the cancel try, the latest run of each name, and for a conflict, the `stop` due step SHALL stop the item once: one stop comment, Status Blocked, `implement.stopped`, the class and `implement.result` stopped.
 
 #### Scenario: A failed check that no unit repairs
 - **WHEN** the `Semantic PR title` check of a drafted delivery draft fails, and the row runs three rounds
 - **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names `Semantic PR title`
 
 #### Scenario: A cancelled check
-- **WHEN** the `Tests & Coverage` check of a drafted delivery draft is cancelled
-- **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names the check
+- **WHEN** the `Tests & Coverage` check of a drafted delivery draft is cancelled on a head that is not the head of the `implement.cancel_try` mark of the item
+- **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names the check and the one new try
 
 #### Scenario: A conflict
 - **WHEN** a drafted delivery draft has passing checks and a conflict with its base
@@ -168,7 +168,7 @@ A delivery draft is the draft of `implement.pr` that the ready path takes, with 
 - **THEN** the row starts a fix Job with `--confirm`, and the item stays In Review
 
 #### Scenario: A Staged item delivers on its plan pull request
-- **WHEN** the drafted delivery draft is also the plan pull request of its item, and it has a cancelled check or a conflict
+- **WHEN** the drafted delivery draft is also the plan pull request of its item, and it has a cancelled check that spent the cancel try or a conflict
 - **THEN** the item is Blocked, as for another delivery draft
 
 #### Scenario: A claimed item
@@ -619,7 +619,7 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **THEN** the item is Blocked with the class `oom`, and its stop comment names `oom` and `raise_limit`
 
 ### Requirement: A retry gives a draft with a failed check back to the watch row
-When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. `implement: retry` then gives the draft back to the row for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check. With a conflict too, the row SHALL start the fix-conflict unit that the retry restarted.
+When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check, after the one cancel try of a cancelled check. With a conflict too, the row SHALL start the fix-conflict unit that the retry restarted.
 
 #### Scenario: The unit ends again after a retry
 - **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
@@ -638,7 +638,7 @@ When no stop and no runner Job holds an item, its draft of `implement.pr` with n
 - **THEN** the row creates no fix Job and does not stop the item, and the one comment on the pull request says why no fix round runs
 
 #### Scenario: A Job runs or waits after a retry
-- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs, waits or has no report
+- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits on a model place, or an implement Job of the item runs, waits or has no report
 - **THEN** the row does not stop the item
 
 #### Scenario: A retry before the report of the last Job
@@ -647,7 +647,7 @@ When no stop and no runner Job holds an item, its draft of `implement.pr` with n
 
 #### Scenario: A check that no unit takes after a retry
 - **WHEN** `implement: retry` cleared the stop, and a check of the head is cancelled or has a class that no unit repairs
-- **THEN** the item is Blocked again with the class `ci_infra`
+- **THEN** a cancelled check gets one new try first and the item stops with the class `ci_infra` when the check is cancelled again on that new head, while a check of a class that no unit repairs stops the item with the class `ci_infra` in that round
 
 #### Scenario: A green draft with a conflict after a retry
 - **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
@@ -722,3 +722,22 @@ when there was none, and SHALL propagate the error.
 - **WHEN** a test runs `watch_round` with a fake GitHub and `DevOpsCLIError` is raised in
   `_apply_due_steps` for that pull request
 - **THEN** `DevOpsCLIError` propagates and the ledger holds the entry from before the round
+
+### Requirement: A cancelled check of a delivery draft gets one cancel try
+The watch row SHALL give the first cancelled check of a delivery draft one new try before the stop: it SHALL write `implement.cancel_try` with the pull request and the head of the cancelled check, then add one empty commit on the head branch of the pull request, and it SHALL post no stop comment, set no Status and write no result line. A check that is cancelled again on a later head SHALL stop the item with the class `ci_infra`, and that stop comment SHALL name the try.
+
+#### Scenario: One cancelled check on a head with no try
+- **WHEN** a watch round reads a drafted delivery draft whose checks hold one check in the `CANCEL` bucket and no check in the `FAIL` bucket, and the record of the item holds no `implement.cancel_try`
+- **THEN** the round sends one commit on the head branch of the pull request with the head as its parent and one update of the branch ref, writes `implement.cancel_try` as `<pull>:<head sha>`, posts no comment, writes no result line and leaves the Status In Review
+
+#### Scenario: The check is cancelled again on a later head
+- **WHEN** a watch round reads a drafted delivery draft on a head that is not the head in its `implement.cancel_try` mark, and a check is in the `CANCEL` bucket
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names the one new try, and sends no commit and no update of the branch ref
+
+#### Scenario: A repeated round on the same head
+- **WHEN** a second watch round reads the same head and the same check in the `CANCEL` bucket after the first round wrote `implement.cancel_try` for that head
+- **THEN** the round sends no commit, no update of the branch ref, no second `implement.cancel_try` write, no comment and no stop
+
+#### Scenario: A failed check beside a cancelled check
+- **WHEN** a watch round reads a drafted delivery draft whose checks hold one check in the `FAIL` bucket and one check in the `CANCEL` bucket
+- **THEN** the round follows the failed-check path of the item: it starts a fix-checks unit when the mode is `on` and the class of the failed check is in `FIX_CHECK_CLASSES`, else it stops the item, and it writes no commit and no `implement.cancel_try`

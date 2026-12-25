@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.personas import Persona
-from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
+from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.review_records import (
     ReviewRecordsSummary,
     ReviewVerdict,
@@ -22,6 +22,7 @@ from devops_cli.roadmap.steps.watch import (
     PRVerdict,
     WatchState,
     WatchVerdict,
+    cancel_retry_check,
     due_steps,
     fix_checks_check,
     review_due,
@@ -373,6 +374,98 @@ def test_due_steps_a_cancelled_check_of_a_delivery_draft_stops_the_item(
         repairs=True,
     )
     assert due_steps(state) == expected_steps
+
+
+def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
+    """A delivery draft at `"a" * 40` whose checks are `checks`, with `fields` on top."""
+    values: dict[str, Any] = {
+        "pull": 120,
+        "head_sha": "a" * 40,
+        "checks": checks,
+        "is_bot": True,
+        "draft": True,
+        "delivery": True,
+    }
+    values |= fields
+    return WatchState(**values)
+
+
+@pytest.mark.parametrize(
+    ("checks", "fields", "expected"),
+    [
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="Semantic PR title", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+                PRCheckItem(name="Browser", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {"draft": False},
+            None,
+        ),
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {"is_cross_repository": True},
+            None,
+        ),
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {"mergeable": False},
+            None,
+        ),
+        (
+            CheckVerdictSummary(
+                items=[PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+                unread_reason="GitHub could not read the checks.",
+            ),
+            {},
+            None,
+        ),
+    ],
+    ids=[
+        "one-cancelled",
+        "failed-fix-check",
+        "failed-infra-check",
+        "two-cancelled",
+        "not-draft",
+        "cross-repository",
+        "conflict",
+        "unread",
+    ],
+)
+def test_cancel_retry_check_names_only_a_cancelled_check_of_a_delivery_draft(
+    checks: Any, fields: dict[str, Any], expected: str | None
+) -> None:
+    """The first cancelled check of a delivery draft gets one cancel try (#11599). A failed check
+    keeps its path, a conflict stays on the conflict path, and an unread or non-draft pull request
+    waits."""
+    state = _delivery_watch_state(checks, **fields)
+
+    assert cancel_retry_check(state) == expected
 
 
 def test_due_steps_a_check_that_cannot_be_read_stops_nothing() -> None:

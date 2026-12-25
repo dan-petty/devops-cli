@@ -4041,6 +4041,10 @@ class RoadmapMessages:
         "The check `{check}` of the draft pull request #{pull} failed or was cancelled, and no "
         "fix-checks Job repairs it."
     )
+    watch_stop_cancel_try: str = (
+        " The row started one new try of the check on a new head before this stop, and the check "
+        "is cancelled again. The item has no more cancel tries."
+    )
     watch_stop_conflict: str = (
         "The draft pull request #{pull} has a merge conflict with the base branch `{base}`."
     )
