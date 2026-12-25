@@ -111,7 +111,7 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the command exits 0, and the alert stays quiet, though the ended pod reported 5
 
 ### Requirement: Each alert on a row pod series has a case with the job of that pod
-The promtool cases SHALL hold a firing case with raw series of the job of the pod that sends each series, for the 10 alerts named in the scenarios, and a quiet case with `job="devops-cli"` for each. No case of a series that a row pod sends SHALL give it only `job="roadmap-service"`.
+The promtool cases SHALL hold a firing case with raw series of the job of the pod that sends each series, for the 10 alerts named in the scenarios, and a quiet case with `job="devops-cli"` for each. A firing case of a series that a row pod sends SHALL NOT give that series only `job="roadmap-service"`. Each of the four alerts of this change SHALL hold a quiet case whose row-pod series carries only `job="roadmap-service"`, and the alert SHALL stay quiet in that case.
 
 #### Scenario: The six alerts fire for the series of their pods
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool cases
