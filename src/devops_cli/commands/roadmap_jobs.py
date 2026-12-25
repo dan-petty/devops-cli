@@ -324,17 +324,19 @@ def refine_cmd(
         _, store = _open_store(target_repo)
         plan = plan_refine(store, repo=target_repo, source=folder, item_number=item, limit=limit)
     write_stdout(render_refine_plan(plan) + "\n")
+    unwritten: tuple[int, ...] = ()
     if not confirm:
         print_info(MESSAGES.roadmap.preview_only)
     elif plan.has_writes:
         with _exit_on_failure("Could not apply refinement"):
             applied = apply_refine(store, plan)
+            unwritten = applied.unwritten
             print_success(
                 f"Refined {applied.refined_count} item(s): {applied.readied_count} set to "
                 f"Ready, {applied.split_count} marked for split."
             )
     with _exit_on_failure("Refinement incomplete"):
-        raise_for_failed_items(plan)
+        raise_for_failed_items(plan, unwritten=unwritten)
 
 
 def _run_alternatives_phase(

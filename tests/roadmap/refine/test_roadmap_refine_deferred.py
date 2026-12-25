@@ -8,20 +8,33 @@ by test doubles, and git runs on a temporary repository.
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import ValidationError
 
 from devops_cli.ai.rag.embedding_disk_cache import EmbeddingDiskCache
+from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.settings import Settings
-from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.core.process import github_token
+from devops_cli.exceptions.git import (
+    GitHubOperationError,
+    GitHubRateLimitError,
+    GitHubScopeError,
+)
+from devops_cli.exceptions.roadmap import RoadmapRefineError
+from devops_cli.github.session import reset_github_session
 from devops_cli.roadmap.body_hash import body_hashes
+from devops_cli.roadmap.checkout import CheckoutResult
 from devops_cli.roadmap.intake.intake_model import (
     GatewayIntakeModel,
     ModelProposal,
@@ -35,23 +48,28 @@ from devops_cli.roadmap.refine.refine import (
     NextStep,
     QuestionAnswer,
     RefinementProposal,
+    RefineWriter,
     apply_refine,
     plan_refine,
 )
 from devops_cli.roadmap.stores.store import (
     CloseReason,
+    CommentTarget,
     GitHubState,
     IssueRecord,
     Item,
     ItemField,
+    JobComment,
     RefineRecordKey,
     install_roadmap_store,
     reset_roadmap_store,
 )
 from tests.support.embedding_replies import gateway_config, gateway_engine, gateway_reply, serve
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_job_result import result_fields
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
@@ -178,10 +196,11 @@ class _Proposer:
 
 class _Intake:
     """Intake's two model calls: one vector for each text, and the same proposal for each
-    candidate, or no usable proposal for a title in `unusable`."""
+    candidate, with `changes` made, or no usable proposal for a title in `unusable`."""
 
-    def __init__(self, unusable: Sequence[str] = ()) -> None:
+    def __init__(self, unusable: Sequence[str] = (), **changes: str) -> None:
         self.unusable = set(unusable)
+        self.fields = {**_PROPOSAL_FIELDS, **changes}
         self.titles: list[str] = []
         self.shortlists: list[list[int]] = []
 
@@ -193,7 +212,7 @@ class _Intake:
         self.shortlists.append([n.number for n in request.shortlist])
         if request.title in self.unusable:
             raise UnusableProposalError("no usable proposal")
-        return ModelProposal.model_validate(_PROPOSAL_FIELDS)
+        return ModelProposal.model_validate(self.fields)
 
 
 class _ProposalClient:
@@ -952,3 +971,266 @@ def test_deferred_a_large_comparison_set_with_a_gateway_rate_limit_files_the_par
         clock.waits,
         f"### Moved to new items\n#{filed[0].number}\n" in store.read_issue_body(1),
     ) == (1, [_STORAGE.title], [(10_502, 10_502)], [60.0, 60.0], True)
+
+
+# ── A part of another repository, with the token of a refine pod (#11230) ─────
+
+TARGET = "example/infra"
+_FOREIGN = DeferredPart(
+    title="feat(infra): deploy the DNS rule",
+    problem="The report needs a DNS rule.",
+    why_deferred="The infra repository owns the rule.",
+    acceptance_criteria=["The DNS rule is deployed."],
+    repository=TARGET,
+)
+
+
+class _ScopedStore(_Store):
+    """A roadmap whose writes to an issue that exists need a token that names its repository, as
+    GitHub answers for a public repository: any installation token reads it and opens an issue
+    there (#11230). `comment_error` fails each comment."""
+
+    def __init__(self, repo: str, *, is_private: bool) -> None:
+        super().__init__(repo=repo, is_private=is_private)
+        self.repo = repo
+        self.comment_error: Exception | None = None
+
+    def _require_scope(self, action: str, number: int) -> None:
+        if github_token() != f"ghs_{self.repo.partition('/')[2]}":
+            raise GitHubScopeError(
+                f"The GitHub token lacks `issues: write` to {action} #{number} in {self.repo} "
+                "(gh: Resource not accessible by integration (HTTP 403)).",
+                operation="roadmap.write",
+            )
+
+    def job_comment(self, target: CommentTarget, comment: JobComment) -> Any:
+        self._require_scope("comment on", target.number)
+        if self.comment_error is not None:
+            raise self.comment_error
+        return super().job_comment(target, comment)
+
+    def set_field(self, item: Item, field: ItemField, value: str | None, **options: Any) -> None:
+        self._require_scope("edit", item.number)
+        super().set_field(item, field, value, **options)
+
+    def set_marks(
+        self,
+        item: Item,
+        marks: Mapping[Any, str | None],
+        *,
+        body: str | None = None,
+        **options: Any,
+    ) -> None:
+        self._require_scope("edit", item.number)
+        super().set_marks(item, marks, body=body, **options)
+
+
+@pytest.fixture
+def pod_stores(
+    github_api: GitHubApiFake,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[_ScopedStore, _ScopedStore]]:
+    """The stores of `REPO`, with one New item, and of `TARGET`, in a process with the settings of
+    a refine pod for `REPO`: it holds the App's key, and `token_repository` names `REPO`. GitHub
+    gives each exchange a token named after the one repository that the request names."""
+
+    def mint(request: httpx2.Request) -> httpx2.Response | None:
+        if not request.url.path.endswith("/access_tokens"):
+            return None
+        (name,) = json.loads(request.content)["repositories"]
+        expires_at = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return github_json({"token": f"ghs_{name}", "expires_at": expires_at}, status=201)
+
+    github_api.serve(mint)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    config(
+        service={
+            "repos": [REPO, TARGET],
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"example": 42},
+                "slug": "devops-roadmap",
+                "token_repository": REPO,
+            },
+        }
+    )
+    monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, pem)
+    reset_github_session()
+    item_store = _ScopedStore(REPO, is_private=True)
+    target_store = _ScopedStore(TARGET, is_private=False)
+    for each in (item_store, target_store):
+        each.seed_file(".github/labels.yml", LABELS_YML)
+    item_store.seed_issue(
+        "feat(roadmap): a report",
+        body="Make a report.",
+        fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"},
+    )
+    stores = {REPO: item_store, TARGET: target_store}
+    install_roadmap_store(lambda requested, **_: stores[requested])
+    yield item_store, target_store
+    reset_roadmap_store()
+
+
+def _run_unit(
+    store: InMemoryRoadmapStore, git_repo: Path, *parts: DeferredPart
+) -> tuple[RefineWriter, str]:
+    """Refine item 1 as a refine pod does: `RefineWriter` writes the result of the item. The
+    proposal defers `parts`, and intake writes a comment on each new issue, because its Priority
+    is not P2-Medium. Return the writer and the request to the proposal model."""
+    from tests.support.roadmap_refine import ApprovingVerifier
+
+    writer = RefineWriter(store, REPO)
+    proposer = _Proposer(_PROPOSAL.model_copy(update={"deferred": list(parts)}))
+    plan_refine(
+        store,
+        repo=REPO,
+        source=git_repo,
+        item_number=1,
+        model=proposer,
+        intake_model=_Intake(priority="P3-Low"),
+        verifier=ApprovingVerifier(),
+        writer=writer,
+    )
+    return writer, proposer.prompts[0]
+
+
+def test_deferred_a_foreign_part_gets_each_write_with_a_token_of_its_repository(
+    pod_stores: tuple[_ScopedStore, _ScopedStore],
+    git_repo: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store, target_store = pod_stores
+
+    with caplog.at_level(logging.INFO):
+        writer, _ = _run_unit(store, git_repo, _FOREIGN)
+    writer.raise_for_failures()
+
+    (filed,) = target_store.issues()
+    placed = target_store.item(filed.number)
+    assert placed is not None
+    (line,) = [each for each in result_fields(caplog) if each["job"] == "refine"]
+    assert (
+        placed.priority,
+        len(target_store.comments_on(filed.number)),
+        _record(store, 1, RefineRecordKey.DEFERRED),
+        _status(store, 1),
+        (line["result"], line["success"]),
+    ) == ("P3-Low", 1, f"{TARGET}#{filed.number}", "Ready", ("ready", "true"))
+
+
+def test_deferred_a_refused_comment_records_the_new_issue_and_fails_the_unit(
+    pod_stores: tuple[_ScopedStore, _ScopedStore],
+    git_repo: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """GitHub refuses the comment on the new issue. The item records the issue and the unit fails.
+    The next unit names the issue to the model, files no second one and sets the item Ready."""
+    store, target_store = pod_stores
+    target_store.comment_error = GitHubScopeError(
+        "The GitHub token lacks `issues: write` (HTTP 403).", operation="roadmap.write"
+    )
+
+    with caplog.at_level(logging.INFO):
+        writer, _ = _run_unit(store, git_repo, _FOREIGN)
+
+    with pytest.raises(RoadmapRefineError) as raised:
+        writer.raise_for_failures()
+    (filed,) = target_store.issues()
+    (line,) = [each for each in result_fields(caplog) if each["job"] == "refine"]
+    checked_in = CheckoutResult.model_validate_json(
+        _record(store, 1, RefineRecordKey.JOB_RESULT) or ""
+    )
+    assert (
+        raised.value.failed_items,
+        (line["result"], line["success"], line["class"]),
+        checked_in.result,
+        _record(store, 1, RefineRecordKey.JOB),
+        _record(store, 1, RefineRecordKey.DEFERRED),
+        store.read_issue_body(1),
+        _status(store, 1),
+    ) == (
+        (1,),
+        ("error", "false", "ci_infra"),
+        "error",
+        None,
+        f"{TARGET}#{filed.number}",
+        "Make a report.",
+        "New",
+    )
+
+    retry, request = _run_unit(store, git_repo, _FOREIGN)
+    retry.raise_for_failures()
+
+    assert (
+        f'"repository": "{TARGET}",\n   "title": "{_FOREIGN.title}"' in request,
+        [issue.number for issue in target_store.issues()],
+        _record(store, 1, RefineRecordKey.DEFERRED),
+        _status(store, 1),
+    ) == (True, [filed.number], f"{TARGET}#{filed.number}", "Ready")
+
+
+def test_deferred_the_record_names_the_new_issue_when_a_rate_limit_ends_the_filing(
+    pod_stores: tuple[_ScopedStore, _ScopedStore], git_repo: Path
+) -> None:
+    """A rate limit ends the filing at once, so only a record that refine writes before the later
+    writes of the issue names it."""
+    store, target_store = pod_stores
+    target_store.comment_error = GitHubRateLimitError(
+        "API rate limit exceeded", operation="roadmap.write"
+    )
+
+    writer, _ = _run_unit(store, git_repo, _STORAGE, _FOREIGN)
+
+    with pytest.raises(RoadmapRefineError) as raised:
+        writer.raise_for_failures()
+    (own,) = [issue for issue in store.issues() if issue.number != 1]
+    (filed,) = target_store.issues()
+    assert (
+        raised.value.failed_items,
+        _record(store, 1, RefineRecordKey.DEFERRED),
+        _status(store, 1),
+    ) == ((1,), f"{own.number},{TARGET}#{filed.number}", "New")
+
+
+def test_deferred_a_round_writes_the_next_item_after_an_item_with_an_unfiled_part(
+    store: _Store, git_repo: Path
+) -> None:
+    """`devops roadmap refine --confirm` leaves the item whose part it did not file, writes the
+    other items of the round, and then names the item that it left."""
+    from tests.support.roadmap_refine import ApprovingVerifier
+
+    second = store.seed_issue(
+        "feat(roadmap): a second report",
+        body="Make a second report.",
+        fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P2-Medium"},
+    )
+    plan = plan_refine(
+        store,
+        repo=REPO,
+        source=git_repo,
+        limit=2,
+        model=_Proposer(_PROPOSAL.model_copy(update={"deferred": [_STORAGE]})),
+        intake_model=_Intake(),
+        verifier=ApprovingVerifier(),
+    )
+    store.refuse_creation = {1}
+
+    applied = apply_refine(store, plan)
+
+    assert (
+        applied.unwritten,
+        applied.readied_count,
+        _status(store, 1),
+        _status(store, second),
+    ) == (
+        (1,),
+        1,
+        "New",
+        "Ready",
+    )

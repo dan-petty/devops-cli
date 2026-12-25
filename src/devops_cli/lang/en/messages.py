@@ -3270,8 +3270,8 @@ class RoadmapMessages:
         "out of the item."
     )
     refine_deferred_incomplete: str = (
-        "Refine filed {filed} of the {count} deferred parts of #{number} and left the item as it "
-        "was. The next round files the rest."
+        "A write failed when refine filed the deferred parts of #{number}: {filed} of {count} parts "
+        "have an issue in the record, and the item stays as it was. The next round files the rest."
     )
     # The first line of the part of refine's section that names the files whose change ends a
     # wait (#2005, #6196).
