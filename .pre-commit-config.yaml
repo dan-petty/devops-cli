@@ -140,30 +140,6 @@ repos:
         pass_filenames: false
         always_run: true
 
-      # The domain of the cluster is a value of the local config and of a repository secret, and of
-      # no file of this repository. The private config holds one rule and extends no file: the
-      # allowlist of .gitleaks.toml skips tests/, so an extending config would miss a domain there
-      # (#8538). Git ignores the file, so a linked worktree has none: the hook then reads the file of
-      # the main checkout, the parent of the common git directory (#10295).
-      - id: gitleaks-domain
-        name: gitleaks-domain (scan staged changes for the configured domain)
-        entry: sh -c
-        args:
-          - |
-            config="${GITLEAKS_DOMAIN_CONFIG:-.data/gitleaks/domain.toml}"
-            if [ -z "$GITLEAKS_DOMAIN_CONFIG" ] && [ ! -s "$config" ]; then
-              common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-              [ -n "$common" ] && config="${common%/.git}/.data/gitleaks/domain.toml"
-            fi
-            if [ ! -s "$config" ]; then
-              echo "The hook gitleaks-domain cannot read the private config at $config. Set GITLEAKS_DOMAIN_CONFIG to the path of a gitleaks config that holds the rule of the configured domain, or write that file. The domain check did not run."
-              exit 0
-            fi
-            gitleaks git --pre-commit --redact --staged --verbose --config "$config"
-        language: unsupported
-        pass_filenames: false
-        verbose: true
-
       - id: ast-grep-scan
         name: ast-grep scan (rules in .ast-grep/rules)
         # The hook installs no package, so uv's malware check is off: a short DNS failure of
@@ -258,6 +234,92 @@ repos:
         pass_filenames: false
         always_run: true
         fail_fast: true
+
+      # The domain of the cluster is a value of the local config and of a repository secret, and of
+      # no file of this repository. The private config holds one rule and extends no file: the
+      # allowlist of .gitleaks.toml skips tests/, so an extending config would miss a domain there
+      # (#8538). Git ignores the file, so a linked worktree has none: the hook then reads the file of
+      # the main checkout, the parent of the common git directory (#10295). `devops devcontainer
+      # post-start` writes the file in the workspace folder, so for a clone below a workspace the hook
+      # goes up from the main checkout to the nearest folder that holds the file. There it skips a file
+      # of another user, such as one in /tmp: its allowlist could stop the scan with no warning.
+      #
+      # At a commit, the hook scans the staged changes. Git runs no commit hook for a rebase, a
+      # cherry-pick, an `am` and a merge with no conflict, so at a push the hook scans each pushed
+      # commit that `origin/main` does not have. Without `origin/main`, it scans each commit that no
+      # branch of the remote has. `gitleaks git` reads only the added lines of a diff, and `remerge`
+      # adds those of a merge commit. `gitleaks stdin` reads the commit messages, the names of the
+      # added files, the name of the ref, the message of a tag and the combined diff of a merge of
+      # three or more parents, which `remerge` skips. gitleaks exits 0 when its `git log` fails, so any
+      # output of the first scan refuses the push. It also exits 0, with no output, when `color.diff`
+      # is `always`, so the scan sets `--no-color`. The hook prints the rule and the place. It leaves
+      # out the path of a file when that path holds the match. `always_run` is for a range with no
+      # changed file, such as a commit and its revert.
+      # pre-commit runs the hook for the first ref of a push that has new commits, and for no other.
+      - id: gitleaks-domain
+        name: gitleaks-domain (scan staged changes or pushed commits for the configured domain)
+        entry: timeout 5 sh -c
+        args:
+          - |
+            config="${GITLEAKS_DOMAIN_CONFIG:-.data/gitleaks/domain.toml}"
+            if [ -z "$GITLEAKS_DOMAIN_CONFIG" ] && [ ! -s "$config" ]; then
+              common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+              folder="${common%/.git}"
+              [ -n "$common" ] && config="$folder/.data/gitleaks/domain.toml"
+              while [ ! -s "$config" ] && [ "$folder" != "${folder%/*}" ]; do
+                folder="${folder%/*}"
+                above="$folder/.data/gitleaks/domain.toml"
+                [ -s "$above" ] && [ -O "$above" ] && config="$above"
+              done
+            fi
+            if [ ! -s "$config" ]; then
+              echo "The hook gitleaks-domain cannot read the private config at $config. Set GITLEAKS_DOMAIN_CONFIG to the path of a gitleaks config that holds the rule of the configured domain, or write that file. The domain check did not run."
+              exit 0
+            fi
+            trap 'echo "The hook gitleaks-domain stopped at its time limit before its scan ended. Try again when the host is less busy. A push of many hundred commits over origin/main needs more time than the limit: squash them first."; exit 1' TERM
+            to="${PRE_COMMIT_TO_REF:-$PRE_COMMIT_LOCAL_BRANCH}"
+            if [ -z "$to" ]; then
+              gitleaks git --pre-commit --redact --staged --verbose --config "$config"
+              exit
+            fi
+
+            base=refs/remotes/origin/main
+            git rev-parse --verify --quiet "$base" >/dev/null || base="--remotes=${PRE_COMMIT_REMOTE_NAME:-origin}"
+            range="$(git rev-parse "$to" --not "$base")" || exit 1
+            range="$(echo $range)"
+            texts="$(
+              printf '%s\n' "name of the ref" "$PRE_COMMIT_REMOTE_BRANCH" "message of the tag"
+              git cat-file tag "$to" 2>/dev/null | sed '1,/^$/d'
+              git log --format='message of commit %H%n%B' $range
+              git log -z --format='file name of commit %H' --name-only --diff-filter=ACR --diff-merges=remerge $range | tr '\0' '\n'
+              git log -U0 --no-color --cc --min-parents=3 --format='resolution of commit %H' $range
+            )"
+
+            scan() { gitleaks "$@" --redact --no-banner --no-color --log-level error --config "$config" 2>&1; }
+            status=0
+            diffs="$(scan git --verbose --log-opts="--no-color --diff-merges=remerge $range")" || status=1
+            report="$(printf '%s\n' "$texts" | scan stdin --report-format json --report-path -)" || status=1
+            [ "$status" -eq 0 ] && [ -z "$diffs" ] && [ "$report" = "[]" ] && exit 0
+
+            diffs="$(printf '%s\n' "$diffs" | grep -E '^(RuleID|File|Commit): | (ERR|FTL) ')"
+            printf '%s\n' "$diffs" | scan stdin >/dev/null || diffs="$(printf '%s\n' "$diffs" | grep -E '^(RuleID|Commit): ')"
+            hits="$(printf '%s\n' "$report" | tr -d '",' | awk '$1 == "RuleID:" { rule = $2 } $1 == "StartLine:" { print $2 "=" rule }')"
+            places="$(printf '%s\n' "$texts" | awk -v hits="$(echo $hits)" '
+              BEGIN { n = split(hits, hit, " "); for (i = 1; i <= n; i++) { split(hit[i], part, "="); rule[part[1]] = part[2] } }
+              /^((message|file name|resolution) of commit [0-9a-f]+|name of the ref|message of the tag)$/ { at = $0 }
+              NR in rule { print "RuleID:      " rule[NR]; print "Place:       " at }')"
+            printf '%s\n' "$diffs" "$places" | grep .
+            if [ -n "$places" ] || printf '%s\n' "$diffs" | grep -q '^RuleID:'; then
+              echo "The hook gitleaks-domain refused the push: the pushed commits name the configured domain at each place above. Remove it from these commits, then push again."
+            else
+              echo "The hook gitleaks-domain refused the push, because its scan failed. Make sure that gitleaks is installed and can read the config and the commits, then push again."
+            fi
+            exit 1
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        stages: [pre-commit, pre-push]
 
       # A push runs the fast static checks of the files that it changes, and `manual` is the run of
       # CI over all files: `pre-commit run --all-files --hook-stage manual`. Each check is one hook
@@ -465,7 +527,7 @@ repos:
 
       - id: zizmor
         name: zizmor (workflows and actions)
-        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync zizmor --offline .github
+        entry: timeout 5 env UV_MALWARE_CHECK=0 uv run --no-sync zizmor --offline .github
         language: unsupported
         files: ^\.github/(workflows|actions)/
         pass_filenames: false
