@@ -60,16 +60,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # OpenSpec and only the npm packages that it needs, at the version that the package-lock.json of
 # the project pins (#6409), for the Service and MCP server images. The OpenSpec of the devtools
-# image has no effect on them. `npm ci` installs the lockfile and runs no install script. The stage
-# then keeps OpenSpec alone in the package.json of the tree, and `npm prune` removes each package
-# that OpenSpec does not need. The prune reads only the tree on disk (`--offline`).
+# image has no effect on them. OpenSpec is the one entry of `dependencies` in package.json, so
+# `npm ci --omit=dev` leaves out the packages of the UI bundle. It runs no install script.
 FROM node AS openspec
 WORKDIR /usr/local/lib/openspec
 COPY package.json package-lock.json ./
-RUN npm ci --omit=optional --ignore-scripts --no-audit --no-fund && \
-    npm pkg delete devDependencies.style-dictionary overrides.style-dictionary && \
-    npm prune --offline --ignore-scripts --no-audit --no-fund && \
-    find node_modules -mindepth 1 -maxdepth 1 -type d -empty -delete
+RUN npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
 
 # The program copier of the onboard rows, for the Service and MCP server images (#7785), in a venv
 # of its own on the Python of these images. `python/copier.txt` holds its requirements with their

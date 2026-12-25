@@ -1,5 +1,5 @@
 """The Node pins: each package of the `package-lock.json` at the root, which pins the Node tools of
-the project as devDependencies (#3896, #6409).
+the project (#3896, #6409).
 """
 
 from __future__ import annotations
