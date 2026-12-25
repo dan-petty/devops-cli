@@ -6,16 +6,18 @@ Issue #11313: `src/devops_cli` holds settings, two CLI options and eight functio
 
 ## What Changes
 
-- Remove the six settings with no reader: `data.logs_dir`, `gitea.argocd_username`, `roadmap.brain.deny_bytes_max`, `roadmap.brain.jobdigest_bytes_max`, `service.poll_interval_seconds` and `service.poll_interval_idle_seconds`, with their defaults, the `_idle_interval_not_shorter` validator, and the `DEFAULT_SERVICE_POLL_INTERVAL_SECONDS`, `DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS` and `DEFAULT_LOGS_DATA_DIR` constants. **BREAKING**: a config file or a settings ConfigMap that still sets one of these keys loads and drops the key, and `devops config set <key>` refuses it as an unknown key. The key stops the Service in no section of these six, which all read `extra="ignore"`; each live settings ConfigMap still clears the key, as the issue asks, so no live override claims an effect it does not have.
+- Remove the five settings with no reader: `data.logs_dir`, `roadmap.brain.deny_bytes_max`, `roadmap.brain.jobdigest_bytes_max`, `service.poll_interval_seconds` and `service.poll_interval_idle_seconds`, with their default constants and the `_idle_interval_not_shorter` validator. **BREAKING**: a config file or a settings ConfigMap that still sets one of these keys loads and drops the key, and `devops config set <key>` refuses it as an unknown key. No such key stops the Service, because the sections `data`, `roadmap.brain` and `service` read `extra="ignore"`. Each live settings ConfigMap still clears the key, as the issue asks, so no live override claims an effect it does not have.
+- Keep `gitea.argocd_username`. It has a reader that a search of the Python source does not show: `devops k8s push-secrets` reads the setting that a `[secret.entry.setting]` row of `cluster-secrets.toml` names. The allowlist of the new guard gives this reason.
 - Stop `src/devops_cli/k8s/configmap.py` writing `service.poll_interval_seconds` into the ConfigMap.
 - Connect `output.syntax_theme`: `src/devops_cli/output/console.py` and `src/devops_cli/output/models.py` take the theme of rendered syntax from the loaded settings instead of the constant `DEFAULT_SYNTAX_THEME`.
 - Keep `roadmap.stage.branch_runs`, `roadmap.implement.branch_runs` and `roadmap.refine.branch_runs`. #11390 builds the reader for `refine`, makes the settings of `stage` and `implement` accept only 1, and deletes the code of `src/devops_cli/roadmap/branch_runs.py` that still has no caller. The trial #8396 adds no code and waits for #11390. The new guard names them in its allowlist.
-- Remove the two options with no effect: `--update-all` of `devops analyze pr` and `--scratch-max-age` of `devops repos worktrees add`. **BREAKING**: a caller that passes either option now gets a usage error.
+- Remove the two options with no effect: `--update-all` of `devops ai analyze pr` and `--scratch-max-age` of `devops repos worktrees add`. **BREAKING**: a caller that passes either option now gets a usage error.
 - Remove the eight functions that no product code calls, with each helper, exception, message constant and test that only they used: `publish_public_insights`, `refresh_alert_triage` (the module `roadmap/alert_triage.py`), `CommentReader`, `evaluate_trial`, `lift_deny`, `check_argocd_gate`, `import_cycle_violations` and `interface_layer_violations`.
-- Add `tests/config/test_every_setting_has_a_reader.py`: it walks the declared settings fields and fails when the name of a field appears nowhere in `src/devops_cli` outside `config/settings.py`, except the keys of a written allowlist that name #11390.
-- Change the OpenSpec requirements and the module text that name removed code, and regenerate `docs/commands/*.md`, `docs/CONFIGURATION.md` and `docs/ENV_VARS.md` with `uv run devops docs generate`.
+- Remove the keys `min_attempts`, `max_days` and `reason` of an entry of `roadmap.model_trials`, which only `evaluate_trial` reads. **BREAKING**: an entry that still holds one of them stops the settings from loading. The default list is empty, and no manifest of this repository or of homelab sets an entry.
+- Add `tests/config/test_every_setting_has_a_reader.py`: it walks the declared settings fields and fails when the name of a field appears nowhere in `src/devops_cli` outside `config/settings.py`, except the keys of a written allowlist: the three `branch_runs` keys (#11390) and `gitea.argocd_username` (its reader).
+- Change the OpenSpec requirements and the module text that name removed code, and regenerate `docs/commands/*.md`, `docs/CONFIGURATION.md`, `docs/ENV_VARS.md` and `docs/ERRORS.md` with `uv run devops docs generate`.
 
-The change carries a spec delta, because a consumer observes each removal and the connection: `devops config set data.logs_dir` becomes an unknown key, `devops config env` and `devops config show` list no removed setting, `devops analyze pr --update-all` and `devops repos worktrees add --scratch-max-age` become usage errors, and the rendered syntax follows `output.syntax_theme`.
+The change carries a spec delta, because a consumer observes each removal and the connection: `devops config set data.logs_dir` becomes an unknown key, `devops config env` and `devops config show` list no removed setting, `devops ai analyze pr --update-all` and `devops repos worktrees add --scratch-max-age` become usage errors, and the rendered syntax follows `output.syntax_theme`.
 
 ## Capabilities
 
@@ -35,10 +37,15 @@ None.
 - `k8s-image-pins`: REMOVED "The Argo CD gate reads the sources of another repository" and "The Argo CD gate reads a plain equals of a path build as a string", which name `check_argocd_gate`.
 - `gitops-host-overrides`: REMOVED "The Argo CD gate permits the placeholder only in host fields".
 - `httproute-service-discovery`: REMOVED "HTTPRoute hostnames are patched host fields".
+- `roadmap-model-trials`: MODIFIED "Model trial settings", which names the three removed keys, and REMOVED the five requirements of the decision rule: "Revert on a worse candidate", "Revert on a window with no success", "Move only when the grade holds", "Local move reaches grade 80" and "Compare only after the minimum sample".
+
+The Purpose of `gitops-host-overrides`, `project-brain-insights-api` and `roadmap-model-trials` changes too, by hand, because a delta cannot change it.
 
 ## Impact
 
-`src/devops_cli/config/settings.py`, `config/defaults.py`, `k8s/configmap.py`, `output/console.py`, `output/models.py`, `commands/analyze.py`, `commands/repos.py`, `roadmap/brain_weekly.py`, `roadmap/alert_triage.py` (deleted), `roadmap/item_comments.py`, `roadmap/model_trials.py`, `roadmap/brain_store.py`, `k8s/argocd_gate.py`, `exceptions/k8s.py`, `core/import_graph.py`, `lang/en/`; the tests of each; `docs/roadmap/stage.md`; the generated command and configuration documents; ten capability specs. An operator clears the removed keys from each live settings ConfigMap before the release that ships this change.
+`src/devops_cli/config/settings.py`, `config/defaults.py`, `config/constants.py`, `k8s/configmap.py`, `k8s/template.py`, `output/console.py`, `output/models.py`, `commands/analyze.py`, `commands/repos.py`, `roadmap/brain_weekly.py`, `roadmap/alert_triage.py` (deleted), `roadmap/item_comments.py`, `roadmap/model_trials.py`, `roadmap/brain_store.py`, `k8s/argocd_gate.py`, `exceptions/k8s.py`, `core/import_graph.py`, `lang/en/`; the tests of each; `docs/roadmap/stage.md` and `k8s/README.md`; the generated documents; eleven capability specs. After the merge, an agent clears the removed keys from each live settings ConfigMap.
+
+#11324 (open) asks for one row of this issue, the deletion of `roadmap/alert_triage.py`. The row stays here, because #11313 names it. After the merge an agent closes #11324 as completed.
 
 The change fits one pull request.
 
@@ -46,11 +53,14 @@ The change fits one pull request.
 
 **Premise verdict:** holds
 
+One row of the issue does not hold: `gitea.argocd_username` has a reader, so it stays.
+
 Each row of the issue was confirmed on the tree at `365a1bc3e` with the issue's own repro, `git grep -nw '<name>' -- src`:
 
-- The six settings of the table appear only in `src/devops_cli/config/settings.py` (plus `src/devops_cli/k8s/configmap.py:241`, which writes `service.poll_interval_seconds` into the ConfigMap, and `src/devops_cli/argo/gitops.py:445`, a constructor parameter of the same name that reads no setting).
-- `devops analyze pr` declares `update_all` at `src/devops_cli/commands/analyze.py:482` and its body never reads it; `devops repos worktrees add` declares `scratch_max_age` at `src/devops_cli/commands/repos.py:1026` and its body never reads it, while `worktrees prune` at line 1118 does.
-- The eight functions appear in `src/devops_cli/` only at their definition and in `__all__`; the tests of each name them.
+- The settings of the table that this change removes appear only in `src/devops_cli/config/settings.py` (plus `src/devops_cli/k8s/configmap.py:241`, which writes `service.poll_interval_seconds` into the ConfigMap, and `src/devops_cli/argo/gitops.py:445`, a constructor parameter of the same name that reads no setting).
+- `gitea.argocd_username` also appears only there, but the row is wrong. `_setting` (`src/devops_cli/k8s/secret_push.py:386`) reads the setting whose name a `[secret.entry.setting]` row of `cluster-secrets.toml` gives, and the row `username` of the Argo CD repository credential names this one (`tests/fixtures/cluster-secrets.toml:268`; the file of homelab holds the same row). With the field removed, `devops k8s push-secrets` fails with an `AttributeError`.
+- `devops ai analyze pr` declares `update_all` at `src/devops_cli/commands/analyze.py:482` and its body never reads it; `devops repos worktrees add` declares `scratch_max_age` at `src/devops_cli/commands/repos.py:1026` and its body never reads it, while `worktrees prune` at line 1118 does.
+- The eight functions appear in `src/devops_cli/` only at their definition and in `__all__`. Tests call the first six of the issue's table, and nothing calls `import_cycle_violations` and `interface_layer_violations`.
 
 The census of the settings, run against this tree, gives 633 declared keys and 6 keys whose field name appears nowhere in `src/devops_cli` outside `config/settings.py`:
 
@@ -66,29 +76,22 @@ print(len(keys), [k for k in keys if not re.search(r"\b%s\b" % k.rsplit(".", 1)[
 633 ['gitea.argocd_username', 'data.logs_dir', 'service.poll_interval_idle_seconds', 'roadmap.brain.deny_bytes_max', 'roadmap.brain.jobdigest_bytes_max', 'output.syntax_theme']
 ```
 
-The census resolves a name, so it misses the two rows whose field name another module also uses: `roadmap.<job>.branch_runs` (the name of the setting is the name of `src/devops_cli/roadmap/branch_runs.py`) and `service.poll_interval_seconds` (the parameter of `src/devops_cli/argo/gitops.py:445`). The issue found both by reading, and this change decides both: `branch_runs` stays for #11390, which builds the `refine` reader and deletes the code of `branch_runs.py` that still has no caller (the trial #8396 waits for #11390), and `service.poll_interval_seconds` is removed.
+The census resolves a name, so it misses the two rows whose field name another module also uses: `roadmap.<job>.branch_runs` (the name of the setting is the name of `src/devops_cli/roadmap/branch_runs.py`) and `service.poll_interval_seconds` (the parameter of `src/devops_cli/argo/gitops.py:445`). The issue found both by reading. The census also cannot see a reader that a data file names, such as the one of `gitea.argocd_username`. This change decides the two rows: `branch_runs` stays for #11390, which builds the `refine` reader and deletes the code of `branch_runs.py` that still has no caller (the trial #8396 waits for #11390), and `service.poll_interval_seconds` is removed.
 
 `output.syntax_theme` denies the console-output requirement "Syntax theme setting" today: `src/devops_cli/output/console.py:619` and `:726` default the theme to `DEFAULT_SYNTAX_THEME`, and `:311` reads `theme or DEFAULT_SYNTAX_THEME`, while no module of `src/devops_cli/output/` reads a setting. Connecting the setting makes the code meet the requirement that already exists, so that capability carries no delta.
 
-One side detail of the issue does not hold, and it changes no row: the issue says an unknown key of a removed setting can stop the Service. The six settings sit in the sections `data`, `gitea`, `roadmap.brain`, `service` and `output`, and each of them reads `extra="ignore"` (`src/devops_cli/config/settings.py:1881` for `service`), so a key that no longer exists is dropped:
+One side detail of the issue does not hold, and it changes no row: the issue says an unknown key of a removed setting can stop the Service. The five removed settings sit in the sections `data`, `roadmap.brain` and `service`, and each of them reads `extra="ignore"` (`src/devops_cli/config/settings.py:1881` for `service`), so a key that no longer exists is dropped:
 
 ```
 $ uv run python -c '
 from devops_cli.config.settings import Settings
-for section in ("data", "gitea", "service", "output"):
-    try:
-        s = Settings(**{section: {"zz_unknown_key": 1}})
-        print(section, "ignored")
-    except Exception as e:
-        print(section, type(e).__name__, str(e)[:80])
+Settings(data={"zz": 1}, service={"zz": 1}, roadmap={"brain": {"zz": 1}})
+print("ignored")
 '
-data ignored
-gitea ignored
-service ignored
-output ignored
+ignored
 ```
 
-The sections that refuse an unknown key are `ai` and its subsections, `service.github_app`, `infra.repos` and `roadmap.model_trials` (`extra="forbid"`), and no row of this issue is in one of them. So the live ConfigMap edit of the issue's acceptance criteria is cleanup, not a stop-loss, and it stays a post-merge step.
+The sections that refuse an unknown key are `ai` and its subsections, `service.github_app`, `infra.repos` and `roadmap.model_trials` (`extra="forbid"`). No row of this issue is in one of them, but three keys of an entry of `roadmap.model_trials` go with `evaluate_trial`, and no manifest sets such an entry. So the live ConfigMap edit of the issue's acceptance criteria is cleanup, not a stop-loss, and it stays a post-merge step.
 
 Out of scope, as the issue states: the metrics and alerts with no writer, which #11126 (open) carries.
 
@@ -99,6 +102,6 @@ The issue asks for a check that fails when a setting has no reader, and names `v
 - It reports 2394 findings over `src`: 1517 `unused variable`, 516 `unused function`, 240 `unused method`, 70 `unused class`, 34 `unused attribute`. A gate on that list needs an allowlist of about 2394 entries before it passes, and `--ignore-decorators` over the 22 framework decorator patterns of this tree still leaves 344 `unused function` and 110 `unused method` rows.
 - It resolves names, not fields of a settings model. It reports 5 of the 8 setting rows of the issue (`gitea.argocd_username`, `roadmap.brain.deny_bytes_max`, `roadmap.brain.jobdigest_bytes_max`, `data.logs_dir`, `output.syntax_theme`) and misses `service.poll_interval_seconds`, `service.poll_interval_idle_seconds` (read by the settings validator, so vulture counts the name used) and the three `branch_runs` fields.
 
-No other open Python tool reads a settings model for fields that no module reads; `ruff` has no rule for a class attribute of a settings model. The gate is therefore a test that reuses the walk of `_field_keys` in `src/devops_cli/config/settings.py:4490`: about 60 lines in one test file, one hour to write, some 2000 tokens, and near zero to keep, because it reads the declared fields and needs no list of settings. Its limit is the one the census has: it finds a setting whose field name no module uses, and it misses a setting whose field name another module uses for another purpose. The allowlist holds the three `branch_runs` keys, so a name-based miss that the issue names stays visible.
+No other open Python tool reads a settings model for fields that no module reads; `ruff` has no rule for a class attribute of a settings model. The gate is therefore a test that reuses the walk of `_field_keys` in `src/devops_cli/config/settings.py:4486`: about 40 lines in one test file, one hour to write, some 2000 tokens, and near zero to keep, because it reads the declared fields and needs no list of settings. Its limit is the one the census has: it finds a setting whose field name no module uses, and it misses a setting whose field name another module uses for another purpose. The allowlist holds the three `branch_runs` keys and `gitea.argocd_username`, so the known exceptions stay visible.
 
-Internal code the change deletes, per row of the issue: the six settings fields, the two `_brain_cap` calls of the removed brain caps, `_idle_interval_not_shorter`, `DEFAULT_SERVICE_POLL_INTERVAL_SECONDS`, `DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS`, the `poll_interval_seconds` argument of `render_devops_configmap_content` and `_service_block` in `src/devops_cli/k8s/configmap.py`, the two CLI options, `publish_public_insights` with `project_public_insight` and its helpers, the module `src/devops_cli/roadmap/alert_triage.py`, `CommentReader`, `evaluate_trial` with its exclusive model types, `lift_deny`, `check_argocd_gate` with `ArgoCDGateError` and the helpers that only it calls, and `import_cycle_violations` and `interface_layer_violations` with the helpers that only they call.
+Internal code the change deletes, per row of the issue: the five settings fields with their five default constants, `_idle_interval_not_shorter`, `DEFAULT_SYNTAX_THEME`, the `poll_interval_seconds` argument of `render_devops_configmap_content` and `_service_block` in `src/devops_cli/k8s/configmap.py`, the two CLI options, `publish_public_insights` with `project_public_insight` and its helpers, the module `src/devops_cli/roadmap/alert_triage.py`, `CommentReader`, `evaluate_trial` with its model types, helpers and constants and the three trial keys, `lift_deny`, `check_argocd_gate` with `ArgoCDGateError` and the helpers that only it calls, and `import_cycle_violations` and `interface_layer_violations` with the helpers that only they call.
