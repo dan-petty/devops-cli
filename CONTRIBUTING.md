@@ -129,7 +129,7 @@ A rule matches the full command line in each directory, so the rules also apply 
    ```
    `make lint` runs every hook of `.pre-commit-config.yaml` over all files (the stage `manual`): linting, formatting, strict typing, dependency audit, security scanning, workflow actionlint and zizmor, the OpenSpec check and documentation freshness. `make test` runs the tests with the coverage floor, and `make build` builds the wheel and the sdist.
 
-   Several agents share one host, and the full test suite starts one pytest worker for each CPU, so test runs that start at once make each other several times slower (11189 tests took 247 s alone and 440 s each beside a second run). No gate slot limits the runs. Use `uv run pytest -n 4 <test-file>` for a change of one module.
+   Several agents share one host, and the full test suite starts up to one pytest worker for each CPU, limited by the free memory ([rule](docs/TESTING.md#run-time)), so test runs that start at once make each other several times slower (11189 tests took 247 s alone and 440 s each beside a second run). No gate slot limits the runs. Use `uv run pytest -n 4 <test-file>` for a change of one module.
 
 ### Shell notes for agents
 

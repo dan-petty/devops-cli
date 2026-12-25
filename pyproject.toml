@@ -281,7 +281,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["src"]
-# Pytest workers: logical cores (ext4 benchmark: 8 workers ~4.2s vs 4 workers ~6.8s)
+# Pytest workers: logical cores (ext4 benchmark: 8 workers ~4.2s vs 4 workers ~6.8s), limited by
+# the free memory: the hook `pytest_xdist_auto_num_workers` of `tests/conftest.py` (#11400).
 # `--dist worksteal` (#1725): `load` hands each worker blocks of consecutive tests that it alone
 # then runs, so a block of slow tests handed out late keeps one worker busy after the rest are
 # done; under `worksteal` a worker that runs dry takes half of another's unstarted tests. Over a

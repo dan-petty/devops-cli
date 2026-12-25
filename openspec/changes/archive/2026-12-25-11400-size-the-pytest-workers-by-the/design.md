@@ -44,7 +44,7 @@ The 4 GiB reserve leaves memory for the host and its containers. The 2 GiB per w
 
 ### The hook composes the readers and the rule
 
-`tests/conftest.py` adds `pytest_xdist_auto_num_workers()` below `pytest_plugins`. It imports `read_cgroup_headroom`, `read_mem_available` and `worker_count` from `tests.support.pytest_workers` inside the function body, because the module docstring requires `tests/conftest.py` to import no `tests.support` module at its top level. It passes:
+`tests/conftest.py` adds `pytest_xdist_auto_num_workers()` below `pytest_plugins`. It imports the module `tests.support.pytest_workers` inside the function body, because the module docstring requires `tests/conftest.py` to import no `tests.support` module at its top level. It passes:
 
 - `os.process_cpu_count() or os.cpu_count() or 1` as `cpu_count`. `os.process_cpu_count()` is the count that xdist uses for `-n logical` (`xdist/plugin.py:64-79`) and follows `PYTHON_CPU_COUNT` and `-X cpu_count`.
 - `read_mem_available()` as `mem_available`.
