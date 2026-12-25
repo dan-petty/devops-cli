@@ -2,7 +2,7 @@
 
 ## 1. Behavior: the quiet query reads the class of the issue
 
-- [ ] 1.1 Change `tests/roadmap/test_roadmap_incident_close_quiet.py` first. The new cases fail until task 1.2 is done.
+- [x] 1.1 Change `tests/roadmap/test_roadmap_incident_close_quiet.py` first. The new cases fail until task 1.2 is done.
   - Add `_body(class_key, labels)`, which writes the heading, the line `Labels: {labels}` and the class marker. Use the class key `warning:KubePodNotReady` for `BODY`, because the incident job writes no key `warning_alert:`.
   - Replace the parameter `firing` of `_series` with `*series`, the label sets that `ALERTS` had in 24 hours. The fake gives a series when one label set holds the value of each matcher in the query. A query with a missing matcher then reads too much, and a query with a wrong matcher reads nothing.
   - Query cases. Each one asserts that the step sends the `Watchdog` query and the expected full query, and no other query. The issue closes, and the comment holds the full query. The class keys are `warning:KubePodNotReady`, `warning:TargetDown:ns=web`, `warning:TargetDown:node=node-1`, `warning:TargetDown:ns=web:node=node-1`, `warning:TargetDown:node=metrics.example.com:8080`, `warning:TargetDown:ns=monitoring:node=https://grafana.example.com/`, `alert:NodeNotReady:node-1`, `ci-job-time:CI Quality Gate:gate:main` (a key can hold a space) and the two masked keys. Make the masked values with `mask_private_hosts`. One key has `ns=web` and the masked text of `localhost:8443` as the node. The other key has the masked text of `localhost` as the namespace and `node=node-1`.
@@ -10,7 +10,7 @@
   - Unsafe cases. Each one asserts that the `Watchdog` query is the only query, and that the step closes nothing and writes no comment. Use a double quote, a backslash and a space in the alert name, in the namespace and in the node, and the class key `warning:Alert` with labels that have no `alertname`.
   - Keep the present cases of the reopen, the pull request, the closed issue, the missing marker and the close-after marker.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_incident_close_quiet.py`
-- [ ] 1.2 Build the query from the class.
+- [x] 1.2 Build the query from the class.
   - Add `CONST_MASKED_HOST` with the value `<masked-host>` to `src/devops_cli/config/constants.py`, and use it in `mask_private_hosts` (`src/devops_cli/security/sanitizer.py:450`).
   - In `src/devops_cli/roadmap/incident.py`, add the pattern of D1 and a helper beside `_QUIET_WINDOW` (`:1188`). The helper takes the body and the alert name, and gives the query of D3 or None. It gives None when the alert name fails the present check or the body has no class key. It also gives None when a key that starts with `warning:` does not match D1.
   - In `close_quiet_alert_issues`, replace the check and the query of `:1246-1249` with the helper, and correct the docstring (`:1228-1235`). An issue with no query stays open.
@@ -21,7 +21,7 @@
 
 ## 2. Documents: the rule of the quiet query
 
-- [ ] 2.1 In `docs/ROADMAP_WORKFLOW.md:153`, replace the condition "when no series of the alert existed in the last 24 hours" of the incident step. Say that the quiet query counts only series with `alertstate="firing"`. Say that the query of a warning issue reads only the namespace and the node of its class. Say that a value with `<masked-host>` gives no matcher. Say that an unsafe value closes nothing. Keep the other conditions.
+- [x] 2.1 In `docs/ROADMAP_WORKFLOW.md:153`, replace the condition "when no series of the alert existed in the last 24 hours" of the incident step. Say that the quiet query counts only series with `alertstate="firing"`. Say that the query of a warning issue reads only the namespace and the node of its class. Say that a value with `<masked-host>` gives no matcher. Say that an unsafe value closes nothing. Keep the other conditions.
   - Verification: `$ git grep -q 'alertstate="firing"' docs/ROADMAP_WORKFLOW.md`
   - Verification: `$ git grep -q '<masked-host>' docs/ROADMAP_WORKFLOW.md`
   - Verification: `$ uv run devops docs check`
