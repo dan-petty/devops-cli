@@ -1472,7 +1472,7 @@ _NEXT_LINES = [
     ],
 )
 @pytest.mark.parametrize("line", _NEXT_LINES)
-@pytest.mark.parametrize("depth", [1, 2])
+@pytest.mark.parametrize("depth", [1, 2, 3, 4])
 def test_a_reference_on_the_line_before_hides_no_credential_in_a_json_string(
     before: str, line: str, depth: int
 ) -> None:
@@ -1512,6 +1512,53 @@ def test_a_quoted_password_that_looks_like_two_lines_is_masked_whole() -> None:
     text = f"password='{_VALUE}\\nname={_VALUE}' x"
 
     assert redact_text(text) == "password=<masked-password> x"
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3, 4])
+@pytest.mark.parametrize(
+    ("name", "mask"),
+    [
+        ("DB_PASSWORD", "<masked-password>"),
+        ("password", "<masked-password>"),
+        ("token", "<masked-token>"),
+    ],
+)
+def test_the_quote_mark_after_a_bare_value_stays_at_each_depth_of_json(
+    name: str, mask: str, depth: int
+) -> None:
+    """Each document inside a string stays valid, so the mask takes no backslash of the mark."""
+
+    def document(value: str) -> str:
+        text = f'export "{name}={value}" now'
+        for _ in range(depth):
+            text = json.dumps({"log": text, "n": 1})
+        return text
+
+    assert redact_text(document(_VALUE)) == document(mask)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"db_password:": null, "user": "ada"}',
+        '{"Password:": 1234567890, "x": 1}',
+        '{"db_password=":1234567890,"x":1}',
+        '{"password:":1234567890,"x":1}',
+        '{"token=":1234567890,"x":1}',
+        '{"db_password:":"it stays","x":1}',
+        json.dumps({"y": "env:\n  secret: devops-cli\n  key: x"}),
+    ],
+)
+def test_a_json_key_with_a_separator_and_an_indented_line_stay(text: str) -> None:
+    """The mark that ends a key opens no value, and a line of a manifest keeps its line break."""
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize("value", ["C:\\Temp\\New:" + _VALUE, "Zq7\\Tx9=" + _VALUE])
+@pytest.mark.parametrize("name", ["password", "DB_PASSWORD"])
+def test_a_backslash_before_a_capital_letter_ends_no_value(name: str, value: str) -> None:
+    """JSON writes the escape of a line break in lower case only."""
+    assert redact_text(f"{name}={value}") == f"{name}=<masked-password>"
 
 
 def test_a_gcp_key_after_a_line_break_in_a_json_string_is_masked() -> None:

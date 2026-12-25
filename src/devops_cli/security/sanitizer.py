@@ -247,13 +247,17 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # One character of an assigned value. A backslash that starts an escaped quote mark, `\"` or `\'`,
 # ends the value. JSON text writes a quote mark inside a string in that way. A mask of the
 # backslash alone leaves a quote mark that ends the string early (#2569). A double backslash is one
-# character, so a value never splits it.
-_VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\|\\(?![\\\"']))"""
+# character, so a value never splits it. A document inside a string of another one has more
+# backslashes before the mark, and the value ends before the first of them.
+_VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\(?!\\{1,15}["'])|\\(?![\\\"']))"""
 
-# The next line of a text in a JSON string: the escape of a line break, a name and a separator. It
-# ends a value with no quote marks, so the value does not take the name of the next one.
-_NEXT_LINE = r"""\\{1,2}[nrt][^\s\\"',;:=]+[^\S\r\n]*[:=]"""
-_KEYWORD_VALUE = rf"(?!<masked-)(?P<value>(?:(?(quote)|(?!{_NEXT_LINE})){_VALUE_CHAR}){{8,}})"
+# The next line of a text in a JSON string: the escape of a line break, and white space or a name
+# with a separator. It ends a value with no quote marks, so the value does not take the name of the
+# next one. The escape has more backslashes in a document inside a string of another one.
+_NEXT_LINE = r"""\\{1,15}(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
+_KEYWORD_VALUE = (
+    rf"(?!<masked-)(?(quote)(?!:))(?P<value>(?:(?(quote)|(?!{_NEXT_LINE})){_VALUE_CHAR}){{8,}})"
+)
 
 
 def _at_word_start(first: str) -> str:
@@ -317,7 +321,7 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     + _JSON_STRING_END
     + r""")))
       (?P<open>(?(key_escape)\\|\\?)(?P<mark>["']))(?!<masked-)
-      (?(key_quote)|(?!,?\s|,(?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]])|[}\]]+(?:[,\s]|\Z)))
+      (?(key_quote)|(?![,:]?\s|[,:](?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]])|[}\]]+(?:[,\s]|\Z)))
       (?:
         # The first `"` of a value in `'` can be the end of the outer JSON string. Then an apostrophe
         # further on does not end the value. The check ends at the end of the value, so it reads
@@ -332,7 +336,7 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
         |(?(key_quote)(?P<cut>(?>(?:(?!"[^\S\r\n]?(?:[,}\]\r\n]|\Z)|(?P=open))
           (?:\\\\\\[^\r\n]|\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))+))|(?!))
       )
-      |(?P<unclosed>(?(key_escape)\\|\\?)["'])?(?!<masked-)
+      |(?P<unclosed>(?(key_escape)\\|\\?)["'](?!:))?(?!<masked-)
       # A bracket ends a bare value after a key in quote marks, as in `{"password": 12345678}`. The
       # next parameter of a query ends each bare value, and the next line of a JSON string does.
       (?P<bare>(?:(?!&[\w.-]{1,40}=|"""

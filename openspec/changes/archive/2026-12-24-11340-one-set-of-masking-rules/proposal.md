@@ -33,8 +33,9 @@ The project has two lists of masking rules (#11340). `redact_text` in `src/devop
 
 - `mask_secrets('password = "correcthorse"')` gives `password=<masked-password>`, and `sanitize_diff_output` gives `[REDACTED_SECRET]` for the same line.
 - The new and the old main list gave their results for each line of the Python sources and scripts (431,473 lines), the manifests (178,591 lines) and the documents (565,926 lines). Outside the lines with an invented credential, one line changes: the constant `INFRA_SSH_SECRET` of `src/devops_cli/k8s/cluster_job.py`, which holds the name of a Secret.
-- 73,543 JSON documents of random characters, some with a cut document or a cut Python dictionary inside a string, are valid JSON after the mask, and a second pass changes none of them.
-- Of 122,062 JSON documents of parts that look like credentials, 31 are not valid JSON after the mask. In 25 of them a log cut a value with `''` in it (see the limits in `design.md`), and in 6 an older rule for `api_key` or for a URL is the cause (#11397, #11350). A second pass changes 18 of the documents.
+- 232,711 JSON documents of random characters, some with a cut document or a cut Python dictionary inside a string, are valid JSON after the mask, and a second pass changes none of them.
+- 428,583 documents of 1 to 4 levels, each level in a string of the level above it, are valid JSON at each level after the mask.
+- Of 210,722 JSON documents of parts that look like credentials, 50 are not valid JSON after the mask. In 38 of them a log cut a value with `''` in it (see the limits in `design.md`), and in 12 an older rule for `api_key` or for a URL is the cause (#11397, #11350). A second pass changes 25 of the documents.
 - A log line of 90 characters takes 18.6 µs of processor time, and it took 16.5 µs before (the mean of 3 runs on a quiet host). The time grows with the length of the text and not faster, up to 1.28 million characters.
 
 ## Existing Tool Considered
