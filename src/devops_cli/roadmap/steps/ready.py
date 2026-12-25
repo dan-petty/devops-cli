@@ -10,8 +10,9 @@ Only the `--force` of a person skips the decision.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_GH_CLI
 from devops_cli.exceptions import (
@@ -22,6 +23,7 @@ from devops_cli.exceptions import (
 from devops_cli.exceptions.roadmap import HeadMovedError
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
 from devops_cli.github.client import PullStatus
+from devops_cli.github.error_classifier import gh_http_status, names_rate_limit
 from devops_cli.github.rate_limiter import run_gh
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -63,23 +65,38 @@ def read_ready_draft(
     return read_draft(repo, pull, pull=status, checks=checks, store=store, client=client)
 
 
+# What Go's `net/http` puts before the cause of a request that got no answer, such as a lost or a
+# refused connection.
+_NO_ANSWER: Final[re.Pattern[str]] = re.compile(r'\b(?:Get|Post) "https?://[^"]+": ')
+
+# What a temporary failure says when it names no HTTP status: a wait that GitHub asks for, a
+# network timeout, or the internal error of GitHub's GraphQL API.
+_TEMPORARY_PHRASES: Final[tuple[str, ...]] = (
+    "try again",
+    "timeout",
+    "timed out",
+    "temporarily unavailable",
+    "something went wrong while executing your query",
+)
+
+
 def _is_retryable_ready_error(output: str) -> bool:
-    """Whether `gh pr ready` output indicates a transient GraphQL hold or rate limit (#5505)."""
-    lower = output.lower()
-    return any(
-        token in lower
-        for token in (
-            "rate limit",
-            "graphql",
-            "try again",
-            "502",
-            "503",
-            "504",
-            "429",
-            "timeout",
-            "timed out",
-            "temporarily unavailable",
-        )
+    """Whether a second attempt can repair the failure that `output` names (#5505, #11316).
+
+    A rate limit is temporary, whatever its status. Else the HTTP status decides when `output`
+    names one, and a 5xx is temporary, as `run_gh` reads both. A request that got no answer is
+    temporary too. gh writes `GraphQL: <message>` for a GraphQL error and drops its type, so the
+    message decides there. The word GraphQL is no reason: gh writes it, or the URL of the GraphQL
+    API, in each error that GitHub answers.
+    """
+    if names_rate_limit(output):
+        return True
+    status = gh_http_status(output)
+    if status is not None:
+        return 500 <= status <= 599
+    said = output.lower()
+    return _NO_ANSWER.search(output) is not None or any(
+        phrase in said for phrase in _TEMPORARY_PHRASES
     )
 
 

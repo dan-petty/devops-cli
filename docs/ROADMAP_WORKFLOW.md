@@ -181,7 +181,7 @@ These are all the keys of the job record, by the job that writes them:
 | :--- | :--- | :--- |
 | Refine | `refine.body_hash`, `refine.section_hash`, `refine.failed_body_hash` | The hashes of the issue body and of the refine section, to see a change of text |
 | Refine | `refine.needs_split`, `refine.next_step`, `refine.blocked_by`, `refine.block_paths` | Whether the Item needs a split, who acts next, and the open items and paths that block it |
-| Refine | `refine.capped_after`, `refine.alternatives_asked` | The comment cap of refine, and the covering tool that refine asked a person about |
+| Refine | `refine.capped_after`, `refine.alternatives_asked` | The comment cap of refine, and the covering tool that refine decided on. The tool counts as a wait for a person only while the Item is New and `refine.next_step` is not `ready` |
 | Refine | `refine.deferred` | The numbers of the issues that refine filed for the deferred parts of the Item |
 | Refine | `refine.judge` | The verdict of the review of a Ready proposal for an Item that a bot opened, `approved` or `refused`. The stage and implement jobs take such an Item only when it is `approved` and its body hashes as `refine.body_hash` and `refine.section_hash` record. The alternatives job takes a trusted bot item with no approval |
 | Refine | `refine.returned_body_hash` | The body hash of a round that looked again at an Item after the stage job returned it; a second return on that body waits on a person |

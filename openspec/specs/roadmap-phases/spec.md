@@ -54,7 +54,7 @@ The agent phase SHALL write each patch with `git diff --binary --full-index --no
 - **THEN** `has_person_cause(item)` returns false
 
 #### Scenario: Non-tracker item preserves person cause detection
-- **WHEN** a non-tracker item holds the same refine or owner wait keys
+- **WHEN** a New non-tracker item holds the same refine or owner wait keys
 - **THEN** `has_person_cause(item)` returns true
 
 ### Requirement: Publish applies one patch as one commit of the bot
@@ -176,3 +176,14 @@ The shared rebase helper SHALL run generated-document and lockfile rules first a
 #### Scenario: A real stall with no dependency
 - **WHEN** an item is older than `roadmap.stall.hours` with no running unit, no claim, no person cause and no open dependency
 - **THEN** `is_stalled` returns true and the stalled count of its phase is 1
+
+### Requirement: The alternatives key is a person cause only until refine is done
+`has_person_cause` SHALL count `refine.alternatives_asked` only while the item is New, or has no status, and `refine.next_step` is not `ready` (#11316).
+
+#### Scenario: New item with the key
+- **WHEN** a New item holds `refine.alternatives_asked` and refine did not end with the next step `ready`
+- **THEN** `has_person_cause(item)` returns true
+
+#### Scenario: Ready item with the key
+- **WHEN** a Ready item holds `refine.alternatives_asked` and no other person cause
+- **THEN** `has_person_cause(item)` returns false, `due_jobs(item)` holds `stage`, and `is_stalled(item)` returns true after the stall limit
