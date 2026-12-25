@@ -31,6 +31,8 @@ from devops_cli.models.k8s import (
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
+START_LINE = "Falco initialized with configuration file: /etc/falco/falco.yaml"
+
 
 def test_falco_alert_model_defaults() -> None:
     alert = FalcoAlert(
@@ -91,6 +93,7 @@ def test_parse_falco_alert_text() -> None:
 def test_parse_falco_alert_invalid() -> None:
     assert parse_falco_alert("") is None
     assert parse_falco_alert("   ") is None
+    assert parse_falco_alert(START_LINE) is None
 
 
 def test_generate_simulated_alerts() -> None:
@@ -308,11 +311,71 @@ def test_get_severity_color() -> None:
     assert get_severity_color("Notice") == "bold blue"
 
 
-def test_parse_text_falco_alert_fallback() -> None:
-    alert = parse_text_falco_alert("raw unstructured anomaly line")
+def test_parse_text_falco_alert_reads_an_iso_8601_time() -> None:
+    """Falco writes an alert with this time when its setting `time_format_iso_8601` is on."""
+    alert = parse_text_falco_alert(
+        "2026-12-24T04:00:00.123456789+0000: Critical Shell in container (user=root)"
+    )
+
     assert alert is not None
-    assert alert.rule == "Raw Syscall Alert"
-    assert alert.output == "raw unstructured anomaly line"
+    assert (alert.time, alert.priority, alert.output) == (
+        "2026-12-24T04:00:00.123456789+0000",
+        "Critical",
+        "Shell in container (user=root)",
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(START_LINE, id="start"),
+        pytest.param(f"Thu Dec 24 04:00:00 2026: {START_LINE}", id="start-default-time"),
+        pytest.param(f"2026-12-24T04:00:00+0000: {START_LINE}", id="start-iso-time"),
+        pytest.param('{"time": "2026-12-24T04:00:00Z", "priority": "Crit', id="cut-json"),
+        pytest.param("{04:00:00.1: Warning not JSON}", id="braces-not-json"),
+    ],
+)
+def test_a_line_that_is_no_alert_is_left_out_and_counted(
+    process_fake: ProcessFake, line: str
+) -> None:
+    """A line that the parser cannot read gives no alert, and the result counts it (#11383)."""
+    process_fake.answer(lambda _call: True, ProcessAnswer(returncode=0, stdout=f"{line}\n\n"))
+
+    result = stream_security_events(SecurityStreamRequest(namespace="falco"))
+
+    assert (result.alerts, result.warning_count, result.unparsed_lines) == ([], 0, 1)
+
+
+@pytest.mark.parametrize("severity", [[], ["--severity", "critical"]])
+@pytest.mark.parametrize("alert_line", ["", "04:00:00.123456: Critical Shell in container"])
+def test_security_stream_cli_shows_the_count_of_unparsed_lines(
+    process_fake: ProcessFake, cli: Callable[..., Any], severity: list[str], alert_line: str
+) -> None:
+    """The table and the JSON output show how many lines the command left out, also with a filter
+    and also when no alert is left."""
+    stdout = f"{START_LINE}\n{alert_line}\n{START_LINE}\n"
+    process_fake.answer(lambda _call: True, ProcessAnswer(returncode=0, stdout=stdout))
+
+    table = cli("k8s", "security-stream", *severity)
+    as_json = cli("k8s", "security-stream", *severity, "--json")
+
+    assert (table.exit_code, as_json.exit_code) == (0, 0)
+    assert "Unparsed log lines left out: 2" in table.output
+    assert json.loads(as_json.output)["unparsed_lines"] == 2
+
+
+def test_security_stream_cli_names_no_unparsed_line_when_each_line_is_an_alert(
+    process_fake: ProcessFake, cli: Callable[..., Any]
+) -> None:
+    process_fake.answer(
+        lambda _call: True,
+        ProcessAnswer(returncode=0, stdout="04:00:00.123456: Critical Shell in container\n"),
+    )
+
+    result = cli("k8s", "security-stream")
+
+    assert "Shell in container" in result.output
+    assert "Unparsed log lines" not in result.output
 
 
 def test_security_stream_request_validation() -> None:

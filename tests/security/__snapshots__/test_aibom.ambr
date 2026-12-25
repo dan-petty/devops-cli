@@ -49,9 +49,8 @@
             'value': '13.44',
           }),
         ]),
-        'purl': 'pkg:ai/Qwen/qwen-coder@1.0.0',
+        'purl': 'pkg:ai/Qwen/qwen-coder',
         'type': 'machine-learning-model',
-        'version': '1.0.0',
       }),
       dict({
         'licenses': list([
@@ -93,9 +92,8 @@
             'value': '14.7',
           }),
         ]),
-        'purl': 'pkg:ai/local/mistral:7b@1.0.0',
+        'purl': 'pkg:ai/local/mistral:7b',
         'type': 'machine-learning-model',
-        'version': '1.0.0',
       }),
     ]),
     'metadata': dict({

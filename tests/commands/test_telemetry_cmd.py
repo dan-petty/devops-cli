@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,13 +12,17 @@ import httpx2
 import pytest
 from typer.testing import CliRunner
 
+from devops_cli.commands import telemetry as telemetry_module
 from devops_cli.commands.telemetry import app
 from devops_cli.dry_run import set_dry_run
+from devops_cli.telemetry.tracer import get_tracer
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 runner = CliRunner()
 
+_TOOK_THE_SPAN = "The collector took the test span"
 _EMPTY_LOKI_RESPONSE = json.dumps(
     {"status": "success", "data": {"resultType": "streams", "result": []}}
 )
@@ -59,13 +64,88 @@ def test_telemetry_status_live(cli: Any, otlp: FakeCollector) -> None:
     assert "Connected" in result.output
 
 
-def test_telemetry_test_live(cli: Any, otlp: FakeCollector) -> None:
-    """devops telemetry test emits span and prints confirmation."""
+def test_telemetry_test_says_that_the_collector_took_the_span(
+    cli: Any, otlp: FakeCollector
+) -> None:
+    """The success line comes after the flush, so the collector holds the span by then."""
     result = cli("telemetry", "test", "--name", "custom_test_span")
 
     assert result.exit_code == 0
-    assert "Test span emitted successfully" in result.output
+    assert _TOOK_THE_SPAN in result.output
     assert "custom_test_span" in [span.name for span in otlp.spans]
+
+
+@pytest.mark.parametrize(
+    ("arrange", "error"),
+    [
+        pytest.param(FakeCollector.refuse, "Cannot connect to the collector", id="no-listener"),
+        pytest.param(lambda collector: collector.answer(503), "HTTP 503", id="refused"),
+    ],
+)
+def test_telemetry_test_reports_a_failed_export(
+    cli: Any, otlp: FakeCollector, arrange: Callable[[FakeCollector], None], error: str
+) -> None:
+    """An export that the collector does not take gives the export error and exit 1 (#11388)."""
+    arrange(otlp)
+
+    result = cli("telemetry", "test")
+
+    assert result.exit_code == 1
+    assert error in result.output
+    assert _TOOK_THE_SPAN not in result.output
+
+
+def test_telemetry_test_reports_only_the_failures_of_its_own_export(
+    cli: Any, otlp: FakeCollector
+) -> None:
+    """An export that failed earlier in the process, such as in the MCP server, does not count."""
+    get_tracer().export_failures = 3
+
+    assert cli("telemetry", "test").exit_code == 0
+
+
+def test_telemetry_test_fails_when_the_flush_reaches_its_deadline(
+    cli: Any, otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An export still in flight at the deadline is no success, and there is no error to print."""
+    monkeypatch.setattr(telemetry_module, "DEFAULT_TELEMETRY_TEST_FLUSH_SECONDS", 0.05)
+    release = threading.Event()
+    monkeypatch.setattr(
+        otlp, "export", lambda *_args: release.wait(THREAD_HANDOFF_BOUND_SECONDS * 2)
+    )
+
+    try:
+        result = cli("telemetry", "test")
+    finally:
+        release.set()
+
+    assert result.exit_code == 1
+    assert "did not end within 0.05 s" in result.output
+    assert _TOOK_THE_SPAN not in result.output
+
+
+def test_telemetry_test_says_that_telemetry_is_off(cli: Any) -> None:
+    """With telemetry off, the command says that it sent no span and names the setting."""
+    result = cli("telemetry", "test")
+
+    assert result.exit_code == 1
+    assert "sent no span" in result.output
+    assert "telemetry.enabled" in result.output
+    assert _TOOK_THE_SPAN not in result.output
+
+
+def test_telemetry_test_says_that_the_sampler_dropped_the_span(
+    cli: Any, otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The collector takes the metric, but no span reaches it when the sampler drops the span."""
+    monkeypatch.setenv("OTEL_TRACES_SAMPLER", "always_off")
+
+    result = cli("telemetry", "test")
+
+    assert result.exit_code == 1
+    assert "sent no span" in result.output
+    assert "OTEL_TRACES_SAMPLER" in result.output
+    assert otlp.spans == []
 
 
 def test_telemetry_open_ui() -> None:

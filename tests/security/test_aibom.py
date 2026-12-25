@@ -209,6 +209,23 @@ def test_the_aibom_document_of_a_workspace(tmp_path: Path, snapshot: SnapshotAss
     assert document == snapshot(matcher=_RUN_FIELDS)
 
 
+def test_a_component_states_no_version(tmp_path: Path) -> None:
+    """No file that the scan parses states the version of a model, so the document names none, and
+    the version of the tool stays (#11384)."""
+    _qwen_workspace(tmp_path)
+    ollama_dir = tmp_path / "ollama_model"
+    ollama_dir.mkdir()
+    (ollama_dir / "Modelfile").write_text("FROM mistral:7b\n", encoding="utf-8")
+
+    document = generate_aibom(tmp_path, project_version="0.2.7")
+
+    assert [("version" in c, c["purl"]) for c in document["components"]] == [
+        (False, "pkg:ai/Qwen/qwen-coder"),
+        (False, "pkg:ai/local/mistral:7b"),
+    ]
+    assert document["metadata"]["tools"][0]["version"] == "0.2.7"
+
+
 def test_scan_aibom_prints_the_document(tmp_path: Path, cli: Callable[..., Any]) -> None:
     """`devops scan aibom` prints the CycloneDX document of the workspace."""
     result = cli("scan", "aibom", str(_granite_workspace(tmp_path)))

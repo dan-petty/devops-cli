@@ -61,7 +61,7 @@ devops telemetry logfire [OPTIONS]
 
 ## `devops telemetry test`
 
-**Emit a test OpenTelemetry trace span and metric to the configured collector.**
+**Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result.**
 
 ```bash
 devops telemetry test [OPTIONS]
