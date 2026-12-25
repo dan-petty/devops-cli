@@ -196,6 +196,148 @@ def test_held_out_half_failure_keeps_default_and_logs(caplog: pytest.LogCaptureF
     assert any("halves_passed=false" in r.message for r in caplog.records)
 
 
+def _mixed_pairs(
+    point: str,
+    *,
+    must_run_probs: list[float],
+    must_not_run_probs: list[float],
+) -> tuple[list[DecisionRecord], list[OutcomeRecord]]:
+    decisions: list[DecisionRecord] = []
+    outcomes: list[OutcomeRecord] = []
+    for idx, prob in enumerate(must_not_run_probs):
+        cid = f"c-neg-{idx}"
+        decisions.append(
+            DecisionRecord(
+                id=cid,
+                point=point,
+                subject=str(idx),
+                mode=Mode.SHADOW,
+                resolver=Resolver.MODEL,
+                band=Band.CONTINUE,
+                answers={"off_need": prob},
+            )
+        )
+        outcomes.append(OutcomeRecord(id=cid, point=point, must_run=False, weight=1, result="ok"))
+    offset = len(must_not_run_probs)
+    for idx, prob in enumerate(must_run_probs):
+        cid = f"c-pos-{idx}"
+        decisions.append(
+            DecisionRecord(
+                id=cid,
+                point=point,
+                subject=str(idx + offset),
+                mode=Mode.SHADOW,
+                resolver=Resolver.MODEL,
+                band=Band.REVIEW,
+                answers={"off_need": prob},
+            )
+        )
+        outcomes.append(OutcomeRecord(id=cid, point=point, must_run=True, weight=1, result="miss"))
+    return decisions, outcomes
+
+
+def test_clamped_cut_misses_bar_keeps_previous_cuts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """#11502 reproduction: the clamp raises 0.225 to 0.375 and skips 4 cases that must run."""
+    from devops_cli.roadmap.decision_fit import evaluate_cuts
+    from devops_cli.roadmap.decision_point import join as join_records
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.outcome_fit")
+    prev = _thresholds(continue_below=0.5, flag_at=0.9)
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.35] * 4 + [0.9] * 16,
+        must_not_run_probs=[0.1] * 20,
+    )
+    res = fit_point_cuts(
+        "brain.reference_relevance",
+        prev,
+        decisions,
+        outcomes,
+        window_days=14,
+        today=NOW.date(),
+    )
+
+    assert res.thresholds.cuts["off_need"].continue_below == 0.5
+    assert res.thresholds.cuts["off_need"].flag_at == 0.9
+    assert res.halves_passed is False
+    assert res.changed is False
+    assert any("outcome_fit clamped_bar" in r.message for r in caplog.records)
+    assert any("halves_passed=false" in r.message for r in caplog.records)
+    cases = join_records(decisions, outcomes).fit_cases()
+    assert evaluate_cuts(cases, res.thresholds.cuts).lost == 4
+
+
+def test_clamped_cut_meets_bar_is_written(caplog: pytest.LogCaptureFixture) -> None:
+    """A clamp that moves the cut to 0.6 still skips no case that must run."""
+    from devops_cli.roadmap.decision_fit import evaluate_cuts
+    from devops_cli.roadmap.decision_point import join as join_records
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.outcome_fit")
+    prev = _thresholds(continue_below=0.8, flag_at=0.95)
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.72] * 10 + [0.95] * 10,
+        must_not_run_probs=[0.1] * 20,
+    )
+    res = fit_point_cuts(
+        "brain.reference_relevance",
+        prev,
+        decisions,
+        outcomes,
+        window_days=14,
+        today=NOW.date(),
+    )
+
+    assert res.thresholds.cuts["off_need"].continue_below == 0.6
+    assert res.halves_passed is True
+    assert res.changed is True
+    cases = join_records(decisions, outcomes).fit_cases()
+    assert evaluate_cuts(cases, res.thresholds.cuts).lost == 0
+
+
+def test_clamped_paths_log_one_signal_line_per_signal(caplog: pytest.LogCaptureFixture) -> None:
+    """Both the kept-default and the clamped paths write one signal line per signal."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.outcome_fit")
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.35] * 4 + [0.9] * 16,
+        must_not_run_probs=[0.1] * 20,
+    )
+    fit_point_cuts(
+        "brain.reference_relevance",
+        _thresholds(continue_below=0.5, flag_at=0.9),
+        decisions,
+        outcomes,
+        window_days=14,
+        today=NOW.date(),
+    )
+    failed_signals = [r for r in caplog.records if "outcome_fit signal=" in r.message]
+    assert len(failed_signals) == 1
+    caplog.clear()
+
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.72] * 10 + [0.95] * 10,
+        must_not_run_probs=[0.1] * 20,
+    )
+    fit_point_cuts(
+        "brain.reference_relevance",
+        _thresholds(continue_below=0.8, flag_at=0.95),
+        decisions,
+        outcomes,
+        window_days=14,
+        today=NOW.date(),
+    )
+    written_signals = [r for r in caplog.records if "outcome_fit signal=" in r.message]
+    assert len(written_signals) == 1
+
+
 def test_soft_value_censoring_and_minimum_sample_floor(caplog: pytest.LogCaptureFixture) -> None:
     """Cap-stopped runs enter SurvfuncRight as censored; n < 59 keeps source=default."""
     from devops_cli.roadmap.outcome_fit import SoftCapEntry, SoftRun, fit_soft_value
