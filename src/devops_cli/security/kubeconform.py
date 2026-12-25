@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 # file is not YAML, and #11303 names YAML files.
 _UNPARSEABLE_YAML_SUFFIXES: Final[frozenset[str]] = frozenset({".yaml", ".yml"})
 
+# The file name that Helm reads as the metadata of a chart. Helm needs `apiVersion` and no `kind`.
+_CHART_METADATA_FILENAME: Final = "Chart.yaml"
+
 
 def _parse_documents(f: Path) -> list[Any] | None:
     """Parse a YAML file into documents, or return ``None`` if it cannot be parsed."""
@@ -162,6 +165,19 @@ def _is_kustomization_only(path: Path) -> bool:
     return bool(manifests) and all(_is_kustomization_document(doc) for doc in manifests)
 
 
+def _is_chart_metadata_only(path: Path) -> bool:
+    """Report whether a file is a Helm chart metadata file, which Helm names `Chart.yaml` and gives
+    no `kind`: the file holds manifest documents and each has no `kind` key.
+
+    `Chart.yaml` needs `apiVersion`, so kubeconform gets it and reports `missing 'kind' key`. Yet it
+    is no object of a cluster, and kubeconform has no schema for it (#11582). The file name decides
+    first, so a normal manifest needs no second parse."""
+    if path.name != _CHART_METADATA_FILENAME:
+        return False
+    manifests = [doc for doc in _parse_documents(path) or [] if _is_manifest_document(doc)]
+    return bool(manifests) and all("kind" not in doc for doc in manifests)
+
+
 def _kustomization_skips(paths: Sequence[Path]) -> list[str]:
     """The distinct `<apiVersion>/<kind>` of the kustomization documents of the files, in order.
 
@@ -187,13 +203,15 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     parse is no manifest, but kubeconform reports it as `statusError`, so it becomes a finding
     (#11303). A file that holds only kustomization documents stays out, whatever its name:
     Kustomize reads it, it is no object of a cluster, and kubeconform has no schema for it
-    (#11463).
+    (#11463). A Helm `Chart.yaml` whose manifest documents all hold no `kind` stays out too
+    (#11582).
     """
     return [
         path
         for path in list_repo_files(target)
         if (is_kubernetes_manifest(path) or _is_unparseable_yaml(path))
         and not _is_kustomization_only(path)
+        and not _is_chart_metadata_only(path)
     ]
 
 
@@ -256,7 +274,8 @@ class KubeconformScanner(BaseSecurityScanner):
 
     def is_applicable(self, target_path: Any, **kwargs: Any) -> tuple[bool, str]:
         """Applicable where the target holds a Kubernetes manifest or a YAML file that does not
-        parse and is not a Helm template."""
+        parse and is not a Helm template. A Helm `Chart.yaml` without a `kind` stays out, so a
+        target with only that file is not applicable."""
         if kubernetes_manifests(Path(target_path)):
             return True, ""
         return False, MESSAGES.scan.kubeconform_not_applicable
@@ -270,7 +289,7 @@ class KubeconformScanner(BaseSecurityScanner):
         **kwargs: Any,
     ) -> list[str]:
         """The kubeconform command that validates the manifests of the target, and each YAML file
-        that does not parse, each by its path.
+        that does not parse, each by its path, and no Helm `Chart.yaml` without a `kind`.
 
         The default schema location stays in use beside `schema_locations`. In a file that also
         holds another manifest, `-skip` names each kustomization document (#11463)."""

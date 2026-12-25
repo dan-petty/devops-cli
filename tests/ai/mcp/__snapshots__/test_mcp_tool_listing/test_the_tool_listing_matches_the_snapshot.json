@@ -219,71 +219,6 @@
       "type": "object"
     }
   },
-  "ai_chaos_model": {
-    "description": "Model dependency chaos engineering suite simulating provider faults and validating local failovers.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "error_rate": {
-          "default": 1.0,
-          "description": "Probability of fault injection between 0.0 and 1.0.",
-          "type": "number"
-        },
-        "fallback_model": {
-          "default": "qwen3.8:27b",
-          "description": "Fallback AI model to route execution to upon fault.",
-          "type": "string"
-        },
-        "fallback_provider": {
-          "default": "ollama",
-          "description": "Fallback AI provider to route execution to upon fault.",
-          "type": "string"
-        },
-        "latency_ms": {
-          "default": 500,
-          "description": "Synthetic network latency to inject in milliseconds.",
-          "type": "integer"
-        },
-        "mode": {
-          "default": "all",
-          "description": "Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all).",
-          "type": "string"
-        },
-        "output_format": {
-          "default": "table",
-          "description": "Output format type (json, table, yaml, yml).",
-          "enum": [
-            "json",
-            "table",
-            "yaml",
-            "yml"
-          ],
-          "type": "string"
-        },
-        "primary_model": {
-          "default": "gpt-4o",
-          "description": "AI model identifier.",
-          "type": "string"
-        },
-        "primary_provider": {
-          "default": "openai",
-          "description": "AI or cloud provider.",
-          "type": "string"
-        },
-        "prompt": {
-          "default": "def test_health(): return True",
-          "description": "Prompt text or workload payload to evaluate.",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    }
-  },
   "ai_constellation": {
     "description": "Show the constellation flag: state, reason and recorded fallback route.",
     "input_schema": {
@@ -378,48 +313,6 @@
           ],
           "default": null,
           "description": "Filter usage until ISO date or datetime (default: all lifetime)."
-        }
-      },
-      "type": "object"
-    }
-  },
-  "ai_diagram": {
-    "description": "Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "diagram_type": {
-          "default": "arch",
-          "description": "Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model.",
-          "type": "string"
-        },
-        "json_output": {
-          "default": false,
-          "description": "Output findings or metrics as JSON.",
-          "type": "boolean"
-        },
-        "output_format": {
-          "default": "table",
-          "description": "Output format type (json, table, yaml, yml).",
-          "enum": [
-            "json",
-            "table",
-            "yaml",
-            "yml"
-          ],
-          "type": "string"
-        },
-        "target_dir": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target source directory to verify or analyze."
         }
       },
       "type": "object"

@@ -35,6 +35,7 @@ from devops_cli.exceptions.roadmap import RoadmapRefineError
 from devops_cli.github.session import reset_github_session
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.checkout import CheckoutResult
+from devops_cli.roadmap.dependencies import DependencyGraph, open_dependency
 from devops_cli.roadmap.intake.intake_model import (
     GatewayIntakeModel,
     ModelProposal,
@@ -50,6 +51,7 @@ from devops_cli.roadmap.refine.refine import (
     RefinementProposal,
     RefineWriter,
     apply_refine,
+    body_dependencies,
     plan_refine,
 )
 from devops_cli.roadmap.stores.store import (
@@ -408,6 +410,130 @@ def test_deferred_candidate_body_has_headings_on_own_lines_with_blank_lines(
         f"- {_STORAGE.acceptance_criteria[0]}",
         f"- {_STORAGE.acceptance_criteria[1]}",
     ]
+
+
+_TASK_PART = DeferredPart(
+    title="task(eval): check the score",
+    problem="The score needs a live run.",
+    why_deferred="The live run needs the code of #1.",
+    acceptance_criteria=["The score is recorded."],
+)
+
+
+def test_deferred_task_part_body_names_its_source_issue_under_dependencies(
+    store: _Store, git_repo: Path
+) -> None:
+    """A deferred `task` part waits for its source issue through a `## Dependencies` section
+    (#11481)."""
+    proposal = _PROPOSAL.model_copy(update={"deferred": [_TASK_PART]})
+    intake = _Intake()
+
+    plan = _plan(store, git_repo, proposal, intake)
+
+    (refined,) = plan.refined_items
+    body = refined.deferred[0].plan.decisions[0].subject.body
+    assert body.splitlines() == [
+        "Split from #1.",
+        "",
+        "## Dependencies",
+        "",
+        "- #1",
+        "",
+        "## Problem",
+        _TASK_PART.problem,
+        "",
+        "## Why deferred",
+        _TASK_PART.why_deferred,
+        "",
+        "## Acceptance criteria",
+        f"- {_TASK_PART.acceptance_criteria[0]}",
+    ]
+    assert body_dependencies(body) == [1]
+
+
+def test_deferred_task_part_waits_until_its_source_issue_closes(
+    store: _Store, git_repo: Path
+) -> None:
+    """`open_dependency` gives a reason while the source issue is open, and gives none when it
+    closes with no change to the task body (#11481)."""
+    proposal = _PROPOSAL.model_copy(update={"deferred": [_TASK_PART]})
+    plan = _plan(store, git_repo, proposal, _Intake())
+    body = plan.refined_items[0].deferred[0].plan.decisions[0].subject.body
+    number = store.seed_issue(
+        _TASK_PART.title,
+        body=body,
+        fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"},
+    )
+    item = store.item(number)
+    assert item is not None
+
+    def _reason() -> str | None:
+        items = store.open_items()
+        current = store.item(number)
+        assert current is not None
+        return open_dependency(current, store, items, graph=lambda: DependencyGraph.of(items))
+
+    assert _reason() is not None
+    store.close(1, CloseReason.COMPLETED)
+    assert _reason() is None
+    assert store.item(number) is not None
+    assert store.item(number).body == body  # type: ignore[union-attr]
+
+
+def test_deferred_task_part_in_another_repo_names_the_source_repo(
+    store: _Store, git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deferred `task` part in another repository names its source as
+    `<owner>/<name>#<n>` (#11481)."""
+    target_repo = "dan-petty/homelab"
+    target_store = _Store(repo=target_repo, is_private=True)
+    target_store.seed_file(".github/labels.yml", LABELS_YML)
+    monkeypatch.setattr(
+        refine_module,
+        "load_settings",
+        lambda: Settings(service={"repos": [REPO, target_repo]}),
+    )
+    install_roadmap_store(
+        lambda requested_repo, **_: target_store if requested_repo == target_repo else store
+    )
+    try:
+        cross_part = DeferredPart(
+            title="task(eval): check the homelab score",
+            problem="The score needs a live run in homelab.",
+            why_deferred="The live run needs the code of the source issue.",
+            acceptance_criteria=["The score is recorded."],
+            repository=target_repo,
+        )
+        proposal = _PROPOSAL.model_copy(update={"deferred": [cross_part]})
+        plan = _plan(store, git_repo, proposal=proposal)
+        apply_refine(store, plan)
+
+        (filed,) = target_store.issues()
+        body = filed.body
+        assert body.startswith(f"Split from {REPO}#1.\n\n")
+        assert "## Dependencies\n\n- example/roadmap#1\n" in body
+        assert body_dependencies(body, service_repos=(REPO,)) == ["example/roadmap#1"]
+    finally:
+        reset_roadmap_store()
+
+
+def test_deferred_fix_part_body_has_no_dependencies_section(store: _Store, git_repo: Path) -> None:
+    """A deferred part that is no task keeps its body with no `## Dependencies` section
+    (#11481)."""
+    fix_part = DeferredPart(
+        title="fix(roadmap): correct the report",
+        problem="The report has a wrong total.",
+        why_deferred="The fix waits on a person decision.",
+        acceptance_criteria=["The total is right."],
+    )
+    proposal = _PROPOSAL.model_copy(update={"deferred": [fix_part]})
+    intake = _Intake()
+
+    plan = _plan(store, git_repo, proposal, intake)
+
+    body = plan.refined_items[0].deferred[0].plan.decisions[0].subject.body
+    assert "## Dependencies" not in body.splitlines()
+    assert body.splitlines()[:4] == ["Split from #1.", "", "## Problem", fix_part.problem]
 
 
 def test_deferred_prompt_and_guide_name_split_body_fields_and_headings() -> None:

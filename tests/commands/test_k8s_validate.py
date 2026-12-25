@@ -354,6 +354,84 @@ def test_a_target_with_only_kustomization_files_is_not_applicable_and_fails(
     ) == (1, False, True, [])
 
 
+_CHART = "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+
+
+def test_a_helm_chart_yaml_beside_a_valid_manifest_is_no_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """Helm needs `apiVersion` and no `kind` in `Chart.yaml`, so kubeconform gets no such file and
+    the command exits 0 (#11582)."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir(parents=True)
+    chart.write_text(_CHART, encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        "Chart.yaml" in result.output,
+        str(ok) in scanner_fake.runs[0].argv,
+        [item for item in scanner_fake.runs[0].argv if item.endswith("Chart.yaml")],
+    ) == (0, False, True, [])
+
+
+def test_a_target_with_only_a_helm_chart_yaml_is_not_applicable_and_fails(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """No manifest is left for kubeconform, so the command says why it did not run and exits 1."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir(parents=True)
+    chart.write_text(_CHART, encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        _VALID in result.output,
+        "No Kubernetes manifest in the target" in " ".join(result.output.split()),
+        scanner_fake.runs,
+    ) == (1, False, True, [])
+
+
+def test_a_document_with_api_version_and_no_kind_in_another_file_is_a_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """The report is that of kubeconform 0.8.0 for `other.yaml` with `apiVersion: v1` and no
+    `kind`. The file stays in the command and its finding exits 1 (#11582)."""
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    other = tmp_path / "other.yaml"
+    other.write_text("apiVersion: v1\nname: web\n", encoding="utf-8")
+    resource = {
+        "filename": str(other),
+        "kind": "",
+        "name": "",
+        "version": "v1",
+        "status": "statusError",
+        "msg": "error while parsing: missing 'kind' key",
+    }
+    scanner_fake.script(
+        "kubeconform", ToolAnswer(exit_code=1, stdout=json.dumps({"resources": [resource]}))
+    )
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        sorted(scanner_fake.runs[0].argv[6:]),
+        "other.yaml" in result.output,
+    ) == (1, sorted([str(other), str(ok)]), True)
+
+
 def test_a_kind_that_no_schema_location_knows_stays_a_finding(
     cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
 ) -> None:

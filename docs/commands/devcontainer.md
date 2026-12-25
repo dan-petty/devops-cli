@@ -29,6 +29,7 @@ devops devcontainer init [OPTIONS] <repo_path>
 | `--minikube` / `--no-minikube` | `boolean` | `True` | Forward the ports of the services of the Minikube stack. |
 | `--home-volume` | `string` | - | Custom volume name for /home/vscode (defaults to `<project_name>-home`). |
 | `--force`, `-f` | `boolean` | - | Overwrite existing devcontainer.json and configurations. |
+| `--agent-files` | `boolean` | - | Write only the files of the coding agents (MCP servers, Claude Code settings, instructions and skill links) that are missing, and leave devcontainer.json unchanged. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

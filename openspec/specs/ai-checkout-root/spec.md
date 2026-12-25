@@ -7,7 +7,7 @@ The commands and the MCP tools that read source files take the checkout they run
 ## Requirements
 
 ### Requirement: The code maps read the checkout they run in
-When a person names no folder, `devops ai repomap`, `devops ai diagram` and `devops ai ast graph` SHALL read the nearest folder, from the working directory upward, that holds `.git` or `pyproject.toml`. A clone under the `repos/` folder of a workspace and a linked worktree of such a clone SHALL each be read on their own.
+When a person names no folder, `devops ai repomap` and `devops ai ast graph` SHALL read the nearest folder, from the working directory upward, that holds `.git` or `pyproject.toml`. A clone under the `repos/` folder of a workspace and a linked worktree of such a clone SHALL each be read on their own.
 
 #### Scenario: A clone and a worktree of the clone
 - **WHEN** `devops ai repomap` runs in a clone under `repos/` of a workspace, and then in a linked worktree of the clone
