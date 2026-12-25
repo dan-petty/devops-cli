@@ -89,12 +89,14 @@
 
 ## 3. Review: the calls with `fresh=True` keep only other reasons
 
-- [ ] 3.1 Confirm the census and the decision of each call of the table of `design.md`. Run
+- [ ] 3.1 State the reason of each call with `fresh=True` in a comment. Run
   `git grep -n "fresh=True" src/devops_cli/roadmap src/devops_cli/commands src/devops_cli/server` and
-  compare each line with the table: 22 lines, all in `src/devops_cli/roadmap`, none in `commands` or
-  `server`. For each line, read the docstring of its function and the spec listed in the table. Remove
-  no call; when a line differs from the table, record its reason in `design.md` in the same commit.
-  Verification: `$ test "$(git grep -n 'fresh=True' src/devops_cli/roadmap src/devops_cli/commands src/devops_cli/server | wc -l)" -eq 22`
+  compare each line with the table of `design.md`. The table names the function of each call; the line
+  numbers move with each merge. For each call, read its function, and write one comment line directly
+  above the statement that holds the call: `# Fresh read: <reason>`, with the reason of the table in at
+  most 100 characters. A call that is not in the table gets a comment and a new row. Remove a call only
+  when no reason other than the record that a delivery wrote is left, and write that in `design.md`.
+  Verification: `$ test "$(git grep -h '# Fresh read:' src/devops_cli/roadmap src/devops_cli/commands src/devops_cli/server | wc -l)" -eq "$(git grep -h 'fresh=True' src/devops_cli/roadmap src/devops_cli/commands src/devops_cli/server | wc -l)" && uv run ruff check src/devops_cli/roadmap && uv run ruff format --check src/devops_cli/roadmap`
 
 ## 4. Documents: a delivery removes the entry
 
@@ -102,9 +104,10 @@
   the issue from incoming webhook payloads into the cache before it creates a unit or a sweep", the
   sentence about the own-write refresh, and the sentence that names `fresh=True` callers. Write that
   the consumer removes the cached issue entry of each delivery that carries an issue, that the
-  delivery sends no GitHub request, that the next read is a miss with one issue read, and that the
-  caller passes `fresh=True` only for a live read of an external Job, of a stop clear or of a Status
-  write back. Write it in ASD-STE100.
+  delivery sends no GitHub request, that the next read is a miss with one issue read, and that a
+  caller passes `fresh=True` for a read that another writer can make old: before a write to the item or
+  its record, for the result of a Job that another process ran, and to check a Status write. Write it in
+  ASD-STE100.
   Verification: `$ uv run devops docs check && uv run vale docs/CLUSTER.md`
 
 ## Workflow follow-up

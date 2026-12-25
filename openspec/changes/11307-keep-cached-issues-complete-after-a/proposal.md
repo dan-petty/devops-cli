@@ -36,9 +36,10 @@ applies the item rules, such as `roadmap.skip_authors`, to that record (**#11307
   values before, and the item read model of the dashboard holds no row with default values. The
   change therefore carries spec deltas for `project-brain/shared-cache`, `roadmap-service-webhooks`
   and `roadmap-item-read-model`.
-- The 22 calls with `fresh=True` in `roadmap`, `commands` and `server` are reviewed. None of them
-  exists only because of this fault: each stays, and `design.md` gives the reason of each. That
-  review changes no behavior, so it carries no requirement of its own.
+- Each call with `fresh=True` in `roadmap`, `commands` and `server` is reviewed. None of them
+  exists only because of this fault: each stays, and a comment above each call gives its reason, as
+  the issue asks. `design.md` lists the calls. That review changes no behavior, so it carries no
+  requirement of its own.
 - `docs/CLUSTER.md` step 25 and the docstrings of the modules and of the route say that a delivery
   removes the entry.
 - The change fits one pull request.
@@ -79,6 +80,8 @@ None.
   `tests/roadmap/stores/test_roadmap_record_owner.py` and the docstring of
   `test_fresh_item_read_bypasses_fresh_cache_without_etag` of
   `tests/roadmap/stores/test_github_store_brain.py`.
+- The 15 modules of `src/devops_cli/roadmap` that hold a call with `fresh=True`: one comment above
+  each call, and no other change.
 - Documents: `docs/CLUSTER.md` step 25.
 - No new dependency, no new setting, no new message, no manifest and no cluster change. The cache
   takes public repositories only, and the visibility rule of `forget_issue` sends no entry command
@@ -110,9 +113,10 @@ checkout (`openspec --version` 2.4.1, `uv run python` on the editable install):
   `created_at`, `parent`, `sub_issues`, `sub_issues_completed` and `blocked_by`
   (`item_read_model.py:75-101`).
 - `git grep -c "fresh=True" src/devops_cli/roadmap src/devops_cli/commands src/devops_cli/server`
-  counts 22 in `src/devops_cli/roadmap` and 0 in `commands` and `server`, as the issue says. `git
-  blame` on each of the 22 lines gives a commit whose subject names another issue, and no commit
-  that introduced the webhook cache; `design.md` lists the 22 with the reason of each.
+  counts 24 in `src/devops_cli/roadmap` and 0 in `commands` and `server`. The issue names 22; #11314
+  and #11352 added one call each after it. `git blame` on each of the 24 lines gives a commit whose
+  subject names another issue, and no commit that introduced the webhook cache; `design.md` lists the
+  24 with the reason of each.
 - The reader of the item read model skips a number whose hash holds no field
   (`src/devops_cli/server/roadmap_reader.py:359`), and `get_item` answers None for an empty hash
   (`roadmap_reader.py:365-372`). `list_repos` counts the open set with `SCARD`

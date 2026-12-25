@@ -44,7 +44,7 @@ the approach:
 - A delivery costs no GitHub request, and the cost at the next read is written down.
 - The item read model answers a read of a delivered issue with no entry, in place of an entry with
   default values.
-- The 22 calls with `fresh=True` are each decided with evidence.
+- Each call with `fresh=True` is decided with evidence, and a comment above the call gives its reason.
 
 **Non-Goals:**
 
@@ -138,10 +138,10 @@ through `_keep_delivery_issue`: it writes a complete item hash with `write_listi
 delivers, and asserts that the hash holds no field and that the open set keeps the number. On the
 tree before the change the hash holds the defaults.
 
-### The 22 calls with `fresh=True` all stay, and each states another reason
+### The calls with `fresh=True` all stay, and each states another reason
 
 The census: `git grep -n "fresh=True" src/devops_cli/roadmap src/devops_cli/commands
-src/devops_cli/server` gives 22 lines in `src/devops_cli/roadmap` and 0 in `commands` and `server`.
+src/devops_cli/server` gives 24 lines in `src/devops_cli/roadmap` and 0 in `commands` and `server`.
 `git blame` on each line gives the commit that added it, and no commit of that set writes the
 webhook cache. Each reason below names what the read protects; a `fresh=True` read exists for the
 webhook fault only where a caller must skip a record that a delivery wrote, and no such caller is in
@@ -151,11 +151,12 @@ the tree.
 | :--- | :--- | :--- |
 | `checkout.py:184` `_read_target` | `e04d34574` | A poll row reads the item or the unplaced issue before it claims a check-out, so another lane's write is not overwritten. |
 | `claim.py:277` `_item_or_candidate`, `claim.py:280` | `e04d34574` | The same read for a claim; it must see an item that another lane claimed. |
-| `fix_checks_row.py:588` `_record_unit` | `d326bfdc2` | Reads the job record before it writes the unit record, so a record that another row wrote is kept. |
+| `fix_checks_row.py:643` `_record_unit` | `d326bfdc2` | Reads the job record before it writes the unit record, so a record that another row wrote is kept. |
 | `implement/implement.py:613`, `:615` `_named` | `f45be1edf`, `14e4116ce` | The round judges the item from GitHub, not from a cache (`implement.py:610-612`). |
 | `implement/implement_phases.py:1013` `_record_skip` | `f45be1edf` | Reads the job record before it writes `skipped`, so a Job that a round already reported is left. |
-| `implement/implement_submit.py:286` `_fresh` | `7179d2542` | Reads live state after a runner Job that another process ran. |
-| `intake/intake.py:2227` `_reconcile_changed_candidate` | `1d95c28e1` | Re-reads a newly filed issue after `RoadmapItemChangedError`, to see whether another writer placed it. |
+| `implement/implement_submit.py:297` `_fresh` | `7179d2542` | Reads live state after a runner Job that another process ran. |
+| `implement/implement_submit.py:1026` `_give_effort` | `4dea037f5` | Reads the item again before it writes the effort, so an item that a person changed or closed since the listing is left. |
+| `intake/intake.py:2223` `_reconcile_changed_candidate` | `1d95c28e1` | Re-reads a newly filed issue after `RoadmapItemChangedError`, to see whether another writer placed it. |
 | `repair.py:206` `_repair_one` | `8e6bd0408` | Reads the issue again before it rewrites the body (`openspec/specs/roadmap-repair/spec.md:99`). |
 | `stage/stage_job.py:245` `check_in`, `:340`, `:397` `known_job` | `7179d2542` | Reads the check-out that the Service wrote and the attempt of a stage Job that another process ran. |
 | `stage/stage_job.py:428`, `:504` | `60db1a405` | Reads the job record to count the attempt across unit and row retries. |
@@ -163,12 +164,17 @@ the tree.
 | `status_sync.py:176` `_read_back` | `7179d2542` | Checks a Status write against GitHub, not against the entry that the store wrote through (`openspec/specs/project-brain/shared-cache/spec.md:332`). |
 | `status_sync.py:255` `sync_status` | `7179d2542` | Reads the item again before it writes the Status, so a change of a person or of another lane is left. |
 | `status_sync.py:333` `clear_closed_labels` | `f91728a73` | Reads the closed state of the issue before it removes the labels (`openspec/specs/roadmap-item-labels/spec.md:419`). |
-| `stop_clear.py:218` `_clear_one` | `7179d2542` | Reads the item again before it clears a stop (`stop_clear.py:209-213`). |
+| `steps/premise.py:472` `_fresh_due_items` | `694b0c907` | Reads the item just before its verdict, because a repair writes the whole body and an old record would undo the edit of a person (#11348). |
+| `stop_clear.py:227` `_clear_one` | `7179d2542` | Reads the item again before it clears a stop. |
 | `task_publish.py:151` `_run_action` | `8e6bd0408` | Reads the target issue before it rewrites the body (`openspec/specs/roadmap-task/spec.md:21`). |
-| `watch_row.py:1005` | `f45be1edf` | Reads the item to see whether another lane created a Job before it marks the pull request ready. |
+| `watch_row.py:1048` | `f45be1edf` | Reads the item to see whether another lane created a Job before it marks the pull request ready. |
 
-A test of `src/devops_cli/roadmap` cannot assert the reason of a call, so the tasks prove the census
-with the command above and this table.
+The issue asks that each remaining call states its reason in a comment or a test. Each call gets a
+one-line comment directly above its statement that starts with `# Fresh read:` and gives the reason of
+the table in short words, for example `# Fresh read: another lane can claim the item between the
+listing and this write.` The fixed start makes the rule checkable: the count of the comments is equal
+to the count of the calls, whatever that count is when the work starts. A call that a later merge adds
+to the tree gets the same comment and a row of the table.
 
 ## Risks / Trade-offs
 
