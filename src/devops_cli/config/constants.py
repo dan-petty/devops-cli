@@ -3276,6 +3276,10 @@ CONST_KNOWN_EMBEDDING_DIMENSIONS: Final[dict[str, int]] = {
     "text-embedding-ada-002": 1536,
     "all-minilm": 384,
     "qwen3-embedding": 1024,
+    # Qwen3-Embedding model card: 0.6B is 1024, 4B is 2560 and 8B is 4096.
+    "qwen3-embedding-0.6b": 1024,
+    "qwen3-embedding-4b": 2560,
+    "qwen3-embedding-8b": 4096,
     "embeddinggemma": 768,
 }
 

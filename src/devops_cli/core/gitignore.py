@@ -56,11 +56,22 @@ def _compile(patterns: list[str]) -> Any | None:
         return None
     import pathspec
 
+    valid_patterns: list[str] = []
+    for pattern in patterns:
+        try:
+            # "gitignore", not the deprecated "gitwildmatch" alias; identical semantics.
+            pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, [pattern])
+        except Exception as exc:  # noqa: BLE001
+            # One malformed pattern must not make the whole directory unevaluable.
+            logger.debug("Skipping invalid ignore pattern %r: %s", pattern, exc)
+            continue
+        valid_patterns.append(pattern)
+    if not valid_patterns:
+        return None
     try:
-        # "gitignore", not the deprecated "gitwildmatch" alias; identical semantics.
-        return pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, patterns)
+        return pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, valid_patterns)
     except Exception as exc:  # noqa: BLE001
-        # One malformed pattern must not make the whole directory unevaluable.
+        # The engine can refuse the whole list even when each line compiles alone.
         logger.debug("Failed compiling ignore patterns: %s", exc)
         return None
 

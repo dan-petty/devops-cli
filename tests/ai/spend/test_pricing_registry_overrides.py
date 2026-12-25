@@ -239,3 +239,57 @@ def test_the_setting_prices_both_reference_models_with_no_override_file(
         (0.01, 0.0, "settings:ai.price_overrides"),
         "",
     )
+
+
+def _write_raw_overrides(data_dir: Path, content: str | bytes) -> Path:
+    """Write raw bytes or text to `pricing_overrides.json` and return the path."""
+    ai_dir = data_dir / "ai"
+    ai_dir.mkdir(parents=True, exist_ok=True)
+    path = ai_dir / "pricing_overrides.json"
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8")
+    return path
+
+
+def test_a_bad_override_entry_keeps_the_valid_entries_and_warns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A bad entry warns and names itself; the valid entries still price their models."""
+    _write_raw_overrides(
+        tmp_path,
+        json.dumps(
+            {
+                "bad-model": {
+                    "prompt_usd_per_million": "not-a-number",
+                    "completion_usd_per_million": 1.0,
+                },
+                "bad-shape": "1.0",
+                "good-model": {"prompt_usd_per_million": 2.0, "completion_usd_per_million": 3.0},
+            }
+        ),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        registry = PricingRegistry(data_dir=tmp_path)
+        pricing = registry.get_pricing("good-model", provider="openai")
+
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert pricing.prompt_usd_per_million == 2.0
+    assert len(warnings) == 2
+    assert "bad-model" in warnings[0]
+    assert "bad-shape" in warnings[1]
+
+
+@pytest.mark.parametrize("content", ["{", "[]", b"\xff"])
+def test_an_unreadable_override_file_gets_a_warning_that_names_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, content: str | bytes
+) -> None:
+    """A file that cannot be read or holds no JSON object warns and names the file."""
+    path = _write_raw_overrides(tmp_path, content)
+
+    with caplog.at_level(logging.WARNING):
+        PricingRegistry(data_dir=tmp_path)
+
+    assert str(path) in caplog.text

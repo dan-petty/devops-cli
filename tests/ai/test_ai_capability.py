@@ -74,7 +74,7 @@ def test_evaluate_model_capability_local_and_cloud() -> None:
         evaluate_model_capability("custom-model", provider="openai"),
         evaluate_model_capability("completely-unknown-model"),
     ) == (
-        1,
+        1.5,
         7,
         14,
         32,
@@ -136,3 +136,20 @@ def test_validate_failover_capability_rejection_and_override() -> None:
     # Satisfied model passes without exception
     validate_failover_capability("devops-reasoning", "qwen2.5:32b")
     validate_failover_capability("devops-coder", "qwen2.5-coder:7b")
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("mixtral:8x22b", 176.0),
+        ("gemma3:270m", 0.27),
+        ("phi3:3.8b-mini-4k", 3.8),
+        ("glm-4-9b-chat-1m", 9.0),
+        ("glm-1m-9b", 9.0),
+        ("qwen2.5-turbo-1m", None),
+        ("bge-m3:latest", None),
+    ],
+)
+def test_the_parameter_size_of_a_model_name(model: str, expected: float | None) -> None:
+    """The parameter size multiplies an NxM name and reads an m suffix as millions."""
+    assert evaluate_model_capability(model) == expected
