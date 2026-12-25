@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
+from devops_cli.roadmap.adr import read_adrs
 from devops_cli.roadmap.alternatives import AlternativesReply, Verdict
 from devops_cli.roadmap.alternatives_eval import (
     AlternativesEvalOutput,
@@ -221,6 +222,21 @@ def test_load_alternatives_dataset_errors_and_list_case_names(tmp_path: Path) ->
     assert list_case_names() == ("8002-cpu-quota",)
 
 
+def test_the_eval_store_reads_only_the_wanted_files_of_a_directory(tmp_path: Path) -> None:
+    """A diagram beside the ADRs is no text, so its read raised (#11445)."""
+    from devops_cli.roadmap.alternatives_eval import _EvalRoadmapStore
+    from devops_cli.roadmap.stores.store import Item
+
+    folder = tmp_path / "docs/adr"
+    folder.mkdir(parents=True)
+    (folder / "0001-a.md").write_text("# One\n", encoding="utf-8")
+    (folder / "diagram.png").write_bytes(b"\x89PNG\xff")
+    item = Item(number=1, title="t", url="u", body="", priority="P2-Medium", status="New")
+    store = _EvalRoadmapStore(repo="example/app", item=item, repo_root=tmp_path)
+
+    assert [adr.title for adr in read_adrs(store)] == ["One"]
+
+
 def test_eval_store_and_read_pyproject_purls_edge_cases(tmp_path: Path) -> None:
     """`_EvalRoadmapStore` and `_read_pyproject_purls` handle missing files and auxiliary store reads."""
     from devops_cli.exceptions import GitHubFileNotFoundError
@@ -243,7 +259,7 @@ def test_eval_store_and_read_pyproject_purls_edge_cases(tmp_path: Path) -> None:
     with pytest.raises(GitHubFileNotFoundError, match="9999"):
         store.read_issue_body(9999)
     with pytest.raises(GitHubFileNotFoundError, match="missing-dir"):
-        store.repository_files("missing-dir")
+        store.repository_file_texts("missing-dir", wanted=lambda _path: True)
     with pytest.raises(GitHubFileNotFoundError, match=r"missing\.md"):
         store.repository_file("missing.md")
     assert store.repository_facts("dan-petty/devops-cli") is None

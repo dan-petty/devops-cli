@@ -10,6 +10,7 @@ against its expected `(verdict, tool)` using `pydantic-evals` (`Dataset`, `Case`
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -138,15 +139,20 @@ class _EvalRoadmapStore:
     def dependency_purls(self) -> tuple[str, ...]:
         return self._purls
 
-    def repository_files(self, directory: str) -> list[str]:
+    def repository_file_texts(
+        self, directory: str, *, wanted: Callable[[str], bool]
+    ) -> dict[str, str]:
         target = self._repo_root / directory
         if not target.is_dir():
             raise GitHubFileNotFoundError(f"Directory not found: {directory}")
-        return sorted(
-            path.relative_to(self._repo_root).as_posix()
-            for path in target.iterdir()
+        files = {
+            path.relative_to(self._repo_root).as_posix(): path
+            for path in sorted(target.iterdir())
             if path.is_file()
-        )
+        }
+        return {
+            name: path.read_text(encoding="utf-8") for name, path in files.items() if wanted(name)
+        }
 
     def repository_file(self, path: str) -> str:
         target = self._repo_root / path
