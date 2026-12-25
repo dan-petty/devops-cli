@@ -29,6 +29,8 @@ from devops_cli.roadmap.explain import (
     explain_item,
     render_explanation,
 )
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.implement.consecutive_failures import get_consecutive_failures
 from devops_cli.roadmap.implement.implement import parse_implement_filters
 from devops_cli.roadmap.stage.stage import parse_filters
 from devops_cli.roadmap.stage.stage_rejected import RejectedPlan
@@ -509,6 +511,30 @@ def test_the_staged_item_is_taken_by_the_implement_job(job_world: JobWorld) -> N
     explained = _explain(job_world, job_world.number)
 
     assert explained.implement == JobVerdict(True)
+
+
+def test_explain_names_the_hold_of_the_implement_lane(job_world: JobWorld) -> None:
+    """The line gives the cause and the start time; the verdict of the item does not change
+    (#11389)."""
+    number = seed_staged(job_world.store)
+    free = _explain(job_world, number)
+    for hour in (2, 2, 2, 3):
+        get_consecutive_failures().failed(
+            STAGE_REPO,
+            FailureClass.JOB_START_FAILED.value,
+            at=datetime(2026, 12, 14, hour, 0, tzinfo=UTC),
+        )
+
+    held = _explain(job_world, number)
+
+    line = (
+        "Implement lane of the repository: held since 2026-12-14T02:00:00Z, cause job_start_failed."
+    )
+    assert held.implement == free.implement
+    assert [line in render_explanation(report).splitlines() for report in (free, held)] == [
+        False,
+        True,
+    ]
 
 
 def test_explain_calls_no_model_and_writes_nothing(

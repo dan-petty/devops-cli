@@ -13,7 +13,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,7 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import FailureClass, failure_lines
+from devops_cli.roadmap.implement.consecutive_failures import get_consecutive_failures
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
@@ -63,6 +64,7 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.telemetry.instruments import (
     SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
     SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP,
     SERVICE_IMPLEMENT_JOBS_TOTAL,
     SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
     SERVICE_IMPLEMENT_TOKENS_TOTAL,
@@ -1224,7 +1226,7 @@ def test_a_job_of_an_item_that_is_blocked_keeps_the_status_of_the_item(
 def test_a_missing_cronjob_does_not_block_creating_an_implement_workflow(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, cluster: FakeCluster
 ) -> None:
-    """Creating an implement Workflow reads no CronJob template (#3105)."""
+    """Only the digest on the record comes from the CronJob (#3105, #11389)."""
     number = seed_staged(store)
 
     _round(store, staged_repo)
@@ -1232,6 +1234,7 @@ def test_a_missing_cronjob_does_not_block_creating_an_implement_workflow(
     (workflow,) = _jobs(cluster)
     assert workflow["spec"]["workflowTemplateRef"] == {"name": IMPLEMENT_WORKFLOW_TEMPLATE}
     assert _record(store, number)["implement.job"] == workflow["metadata"]["name"]
+    assert _record(store, number).get("implement.job_digest") is None
 
 
 def test_the_item_records_its_job_before_the_job_is_created(
@@ -3394,3 +3397,393 @@ def test_a_plan_of_the_command_writes_no_effort(
 
     assert ([left.number for left in listed.unmatched], len(named.selected)) == ([number], 1)
     assert store.job_writes() == before
+
+
+# ── A Job that fails at its start (#11389) ───────────────────────────────────────────────────
+
+ERROR_LINE = "✗ UNEXPECTED_ERROR: The request deadline must be set before the stream is iterated"
+START_FAILURE_LOG = f"    return self.x()  # pyright: ignore[reportPrivateUsage]\n{ERROR_LINE}\n"
+
+
+def _fail_at_the_start(
+    store: InMemoryRoadmapStore,
+    repo: StageRepo,
+    kube: FakeCluster,
+    log: str = START_FAILURE_LOG,
+    index: int = 0,
+) -> None:
+    """Workflow `index` ends Failed with `log`, its runner records nothing, and a round reports it."""
+    name = _jobs(kube)[index]["metadata"]["name"]
+    _end(kube, "Failed", index)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{name}-x1", namespace="devops")]
+    kube.core.answers["read_namespaced_pod_log"] = log
+    _round(store, repo)
+
+
+@pytest.mark.parametrize(
+    ("merged", "status"), [(False, "Ready"), (True, "Planned")], ids=["staged", "planned"]
+)
+def test_a_start_failure_counts_no_attempt_of_its_item(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    app_slug: None,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    merged: bool,
+    status: str,
+) -> None:
+    """The item goes back to the Status that its plan gives, with the count of attempts that it had
+    before the Job. The counters and the comment name the class."""
+    push_staged_branch(stage_repo)
+    number = _ready_item(store)
+    store.set_marks(_held(store, number), {ImplementRecordKey.ATTEMPTS: "2"})
+    _round(store, stage_repo)
+    # A stage Job holds the item, so the round of the report creates no new Job.
+    store.set_marks(
+        _held(store, number),
+        {StageRecordKey.JOB: "devops-cli-stage-x", ImplementRecordKey.JOB_DIGEST: DIGEST_A},
+    )
+    if merged:
+        merge_plan(stage_repo, number)
+    during = (_held(store, number).status, _record(store, number)["implement.attempts"])
+    before = (_failures("job_start_failed"), _implement_jobs("fix", "failed"))
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _fail_at_the_start(store, stage_repo, kube)
+
+    record = _record(store, number)
+    (comment,) = [c for c in _comments(store, number) if c.startswith(MARKER)]
+    assert (
+        during,
+        _held(store, number).status,
+        _owner(store, number),
+        record["implement.job_state"],
+        record["implement.attempts"],
+        record.get("implement.stopped"),
+        record.get("implement.failure"),
+        record.get("implement.result"),
+        record.get("implement.continuations"),
+    ) == (("In Progress", "3"), status, (None, []), "failed", "2", None, None, None, "1")
+    assert (
+        _failures("job_start_failed") - before[0],
+        _implement_jobs("fix", "failed") - before[1],
+        _consecutive_failures_count("job_start_failed"),
+    ) == (1, 1, 1)
+    assert [line for line in caplog.messages if line.startswith("roadmap job result:")] == []
+    assert (ERROR_LINE in comment, "`job_start_failed`" in comment, "Blocked" in comment) == (
+        True,
+        True,
+        False,
+    )
+    assert "again with no `implement: retry` (continuation 1 of 2)" in comment
+
+
+def test_a_start_failure_with_no_continuations_in_the_settings_is_a_stop(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+) -> None:
+    config(roadmap={"implement": {"continuations_per_item": 0}})
+    number = _ready_item(store)
+    _round(store, staged_repo)
+
+    _fail_at_the_start(store, staged_repo, kube)
+
+    assert (_held(store, number).status, len(_creates(kube))) == ("Blocked", 1)
+
+
+def test_a_start_failure_of_a_closed_item_writes_no_comment(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    number = _ready_item(store)
+    _round(store, staged_repo)
+    store.close(number, CloseReason.COMPLETED)
+
+    _fail_at_the_start(store, staged_repo, kube)
+
+    assert (
+        _held(store, number).status,
+        _record(store, number)["implement.job_state"],
+        _comments(store, number),
+        _consecutive_failures_count("job_start_failed"),
+    ) == (None, "failed", [], 1)
+
+
+@pytest.mark.parametrize(
+    ("tokens", "status", "marks", "failure_class"),
+    [
+        pytest.param(0, "In Review", {}, "job_start_failed", id="no-token"),
+        pytest.param(40, "In Review", {}, "types", id="tokens"),
+        pytest.param(
+            0,
+            "Blocked",
+            {ImplementRecordKey.STOPPED: "agent", ImplementRecordKey.FAILURE: "provider"},
+            "provider",
+            id="a-stop-of-the-runner",
+        ),
+    ],
+)
+def test_an_item_that_changes_during_the_report_keeps_its_status_and_the_class_of_its_job(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tokens: int,
+    status: str,
+    marks: dict[ImplementRecordKey, str | None],
+    failure_class: str,
+) -> None:
+    """The release counts the spend on the record, so a later count of the new tokens gives 0. A
+    stop that the runner writes in that time keeps its class and its result line."""
+    number = _ready_item(store)
+    _round(store, staged_repo)
+    store.set_marks(_held(store, number), {ImplementRecordKey.SPEND: _spend_of(tokens)})
+    write = store.set_field
+
+    def change_on_release(item: Any, field: ItemField, value: Any, **kwargs: Any) -> Any:
+        result = write(item, field, value, **kwargs)
+        if field is ItemField.OWNER:
+            write(_held(store, number), ItemField.STATUS, status)
+            store.set_marks(_held(store, number), marks)
+        return result
+
+    monkeypatch.setattr(store, "set_field", change_on_release)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _fail_at_the_start(store, staged_repo, kube)
+
+    counted = [name for name in ("job_start_failed", "types", "provider") if _failures(name)]
+    lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
+    assert (_held(store, number).status, counted) == (status, [failure_class])
+    assert len(lines) == int(failure_class != "job_start_failed")
+
+
+# ── The hold of the implement lane (#11389) ──────────────────────────────────────────────────
+
+
+def _hold_lane(*, ago: timedelta, repo: str = STAGE_REPO, digest: str = DIGEST_A) -> datetime:
+    """Four start failures of `repo` in a row on the image `digest`, the last one `ago` and one day
+    after the others. The start time of the hold."""
+    last = datetime.now(UTC) - ago
+    since = last - timedelta(days=1)
+    for at in (since, since, since, last):
+        get_consecutive_failures().failed(
+            repo, FailureClass.JOB_START_FAILED.value, job_digest=digest, at=at
+        )
+    return since
+
+
+def _two_disjoint_items(store: InMemoryRoadmapStore, repo: StageRepo) -> tuple[int, int]:
+    push_staged_branch(repo, number=1, tasks=_PARALLEL_TASKS_ONE)
+    push_staged_branch(repo, number=2, tasks=_PARALLEL_TASKS_TWO)
+    return seed_staged(store), seed_staged(store, pull=SECOND_PULL)
+
+
+def test_three_start_failures_in_a_row_hold_the_lane(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+) -> None:
+    """The fourth Job does not start, and the item stays eligible (#11389)."""
+    config(roadmap={"implement": {"continuations_per_item": 4}})
+    number = _ready_item(store)
+    _roll(kube, DIGEST_A)
+    _round(store, staged_repo)
+    for index in range(3):
+        _fail_at_the_start(store, staged_repo, kube, index=index)
+
+    _round(store, staged_repo)
+
+    hold = get_consecutive_failures().hold(STAGE_REPO)
+    assert (len(_creates(kube)), _held(store, number).status) == (3, "Ready")
+    assert hold is not None
+    assert hold.job_digest == DIGEST_A
+
+
+def test_a_held_lane_creates_no_job_and_writes_nothing_on_the_item(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    number = _ready_item(store)
+    _roll(kube, DIGEST_A)
+    since = _hold_lane(ago=timedelta(minutes=20))
+    record = _record(store, number)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _round(store, staged_repo)
+
+    assert (len(_creates(kube)), _held(store, number).status) == (0, "Ready")
+    assert _record(store, number) == record
+    assert gauge_value(
+        _otlp(),
+        SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP.name,
+        {"repo": STAGE_REPO, "class": "job_start_failed"},
+    ) == pytest.approx(since.timestamp(), abs=1)
+    assert (
+        MESSAGES.roadmap.implement_held.format(
+            repo=STAGE_REPO, since=f"{since:%Y-%m-%dT%H:%M:%SZ}", failure_class="job_start_failed"
+        )
+        in caplog.messages
+    )
+
+
+def test_a_hold_of_another_repository_holds_no_job_and_sends_no_series(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """A sweep pod of a repository with no hold sends no series of the hold (#8023)."""
+    seed_staged(store)
+    _roll(kube, DIGEST_A)
+    _hold_lane(ago=timedelta(minutes=20), repo="example/other")
+
+    _round(store, staged_repo)
+
+    assert len(_creates(kube)) == 1
+    assert _otlp().points(SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP.name) == []
+
+
+@pytest.mark.parametrize(
+    ("digest", "ago"),
+    [
+        pytest.param(DIGEST_B, timedelta(minutes=20), id="new-image"),
+        pytest.param(DIGEST_A, timedelta(hours=2), id="one-hour"),
+    ],
+)
+def test_a_held_lane_runs_one_test_job_at_a_time(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    digest: str,
+    ago: timedelta,
+) -> None:
+    """Two items are due and two Jobs may run, but a held lane starts one Job, and no second one
+    while the first runs (#11389)."""
+    config(roadmap={"implement": {"max_parallel_jobs": 2}})
+    _two_disjoint_items(store, stage_repo)
+    _roll(kube, digest)
+    _hold_lane(ago=ago)
+
+    _round(store, stage_repo)
+    in_one_round = len(_jobs(kube))
+    _jobs(kube)[0]["status"] = {"startedAt": "2026-11-22T20:00:00Z", "phase": "Running"}
+    _round(store, stage_repo)
+
+    assert (in_one_round, len(_jobs(kube))) == (1, 1)
+
+
+def test_a_test_job_that_fails_at_its_start_keeps_the_hold(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The hour starts again on the new image, and the hold keeps its start time."""
+    _ready_item(store)
+    _roll(kube, DIGEST_B)
+    since = _hold_lane(ago=timedelta(minutes=20))
+    _round(store, staged_repo)
+
+    _fail_at_the_start(store, staged_repo, kube)
+    _round(store, staged_repo)
+
+    hold = get_consecutive_failures().hold(STAGE_REPO)
+    assert hold is not None
+    assert (len(_creates(kube)), hold.since, hold.job_digest) == (1, since, DIGEST_B)
+
+
+def test_a_missing_cronjob_keeps_a_held_lane_held(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, cluster: FakeCluster
+) -> None:
+    """A digest that the API does not give shows no new image."""
+    seed_staged(store)
+    _hold_lane(ago=timedelta(minutes=20))
+
+    _round(store, staged_repo)
+
+    assert _creates(cluster) == []
+
+
+def test_a_test_job_with_a_model_call_ends_the_hold(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The Job recorded tokens and then failed a type check: the item stops as before."""
+    number = _ready_item(store)
+    _roll(kube, DIGEST_A)
+    _hold_lane(ago=timedelta(hours=2))
+    _round(store, staged_repo)
+    store.set_marks(_held(store, number), {ImplementRecordKey.SPEND: _spend_of(40)})
+
+    _fail_at_the_start(
+        store, staged_repo, kube, log="src/a.py:3: error: Incompatible types [assignment]\n"
+    )
+
+    record = _record(store, number)
+    assert (
+        _held(store, number).status,
+        record["implement.stopped"],
+        record["implement.failure"],
+        get_consecutive_failures().hold(STAGE_REPO),
+    ) == ("Blocked", "job", "types", None)
+
+
+def test_the_record_of_a_created_job_holds_the_digest_of_the_runner_image(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    number = seed_staged(store)
+    _roll(kube, DIGEST_A)
+
+    _round(store, staged_repo)
+
+    assert _record(store, number)["implement.job_digest"] == DIGEST_A
+
+
+def test_one_item_whose_jobs_all_fail_at_their_start_leaves_the_lane_to_the_next_item(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The item uses its 2 continuations and the next Job is a stop, so the test Job of the held
+    lane runs on the other item. A model call of that Job ends the hold (#11389)."""
+    faulty, other = _two_disjoint_items(store, stage_repo)
+    for number in (faulty, other):
+        store.set_field(_held(store, number), ItemField.STATUS, "Ready")
+    _roll(kube, DIGEST_A)
+    _round(store, stage_repo)
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        for index in range(3):
+            _fail_at_the_start(store, stage_repo, kube, index=index)
+    lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
+    record = _record(store, faulty)
+    held = get_consecutive_failures().hold(STAGE_REPO)
+    _roll(kube, DIGEST_B)
+
+    _round(store, stage_repo)
+    store.set_marks(_held(store, other), {ImplementRecordKey.SPEND: _spend_of(40)})
+    _fail_at_the_start(store, stage_repo, kube, log="FAILED tests/test_bar.py\n", index=3)
+
+    assert [job["metadata"]["labels"][ITEM_LABEL] for job in _creates(kube)] == [
+        *[str(faulty)] * 3,
+        str(other),
+    ]
+    assert (
+        _held(store, faulty).status,
+        record["implement.stopped"],
+        record["implement.failure"],
+        record["implement.continuations"],
+        record["implement.attempts"],
+    ) == ("Blocked", "job", "job_start_failed", "2", "1")
+    assert held is not None
+    assert get_consecutive_failures().hold(STAGE_REPO) is None
+    comments = [c for c in _comments(store, faulty) if "`job_start_failed`" in c]
+    assert ["(continuation " in c for c in comments] == [True, True, False]
+    assert len(lines) == 1

@@ -150,24 +150,27 @@ def _retry_class(item: Item) -> FailureClass | None:
 _COUNT = TypeAdapter(NonNegativeInt)
 
 
-def _continue_decision(item: Item, limits: ClearLimits) -> _Decision | None:
-    """The rule `continue` for `item`, or None. It holds for the stop `job` of a class whose action
-    is `retry`, while the Jobs that the Service started for the item are fewer than the limit. A
-    record that is no count gives None, with a warning: a person clears the stop with
+def next_continuation(item: Item, limits: ClearLimits) -> int | None:
+    """The count of continuations of `item` with one more, or None when the limit has no room for
+    it. A record that is no count gives None, with a warning: a person clears the stop with
     `implement: retry`."""
-    if item.job_record.get(ImplementRecordKey.STOPPED) != CONST_ROADMAP_IMPLEMENT_JOB_STEP:
-        return None
-    klass = _retry_class(item)
-    if klass is None:
-        return None
     try:
         used = _COUNT.validate_python(item.job_record.get(ImplementRecordKey.CONTINUATIONS) or 0)
     except ValidationError as error:
         logger.warning("Item #%d: no continuation, a record is not valid: %s", item.number, error)
         return None
-    if used >= limits.continuations:
+    return used + 1 if used < limits.continuations else None
+
+
+def _continue_decision(item: Item, limits: ClearLimits) -> _Decision | None:
+    """The rule `continue` for `item`, or None. It holds for the stop `job` of a class whose action
+    is `retry`, while the Jobs that the Service started for the item are fewer than the limit."""
+    if item.job_record.get(ImplementRecordKey.STOPPED) != CONST_ROADMAP_IMPLEMENT_JOB_STEP:
         return None
-    return _Decision(ClearRule.CONTINUE, failure_class=klass, continuations=used + 1)
+    klass = _retry_class(item)
+    if klass is None or (count := next_continuation(item, limits)) is None:
+        return None
+    return _Decision(ClearRule.CONTINUE, failure_class=klass, continuations=count)
 
 
 def _merged_decision(item: Item, planned: PlannedChanges) -> _Decision | None:
@@ -315,4 +318,11 @@ def clear_stops(
     return StopsCleared(tuple(cleared), tuple(failed))
 
 
-__all__ = ["ClearLimits", "ClearRule", "StopsCleared", "clear_stops", "is_service_stop"]
+__all__ = [
+    "ClearLimits",
+    "ClearRule",
+    "StopsCleared",
+    "clear_stops",
+    "is_service_stop",
+    "next_continuation",
+]

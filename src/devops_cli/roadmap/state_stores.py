@@ -18,11 +18,12 @@ import json
 import logging
 import threading
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import TypeAdapter
+from pydantic import AwareDatetime, Field, TypeAdapter
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.exceptions import RoadmapRunError
@@ -437,32 +438,41 @@ def clear_failure_entry(client: ValkeyClient, repo: str, row: str, item: int | N
     return bool(deleted)
 
 
-def read_consecutive_failure(client: ValkeyClient, repo: str) -> tuple[str, int] | None:
-    """Read `(failure_class, count)` from field `consecutive` of `roadmap:v1:failures:<repo>`."""
+@dataclass(frozen=True)
+class ConsecutiveFailure:
+    """The stops in a row of the implement Jobs of one repository: their class and their count, the
+    time of the last one, the time when a hold of the implement lane began, and the digest of the
+    runner image of the last one (#11389). A record of an earlier release holds the class and the
+    count only."""
+
+    failure_class: Annotated[str, Field(alias="class")]
+    count: int
+    last_at: AwareDatetime | None = None
+    hold_since: AwareDatetime | None = None
+    job_digest: str = ""
+
+
+_ConsecutiveAdapter = TypeAdapter(ConsecutiveFailure)
+
+
+def read_consecutive_failure(client: ValkeyClient, repo: str) -> ConsecutiveFailure | None:
+    """Read field `consecutive` of `roadmap:v1:failures:<repo>`, or None for a field that is absent
+    or is no such record."""
     key = _repo_key(repo, "failures")
     with _fails_closed("the consecutive failures ledger"):
         raw = client.execute("HGET", key, "consecutive")
     if raw is None:
         return None
     try:
-        parsed = json.loads(_decode_str(raw))
-    except json.JSONDecodeError:
+        return _ConsecutiveAdapter.validate_json(_decode_str(raw))
+    except MalformedRecordError:
         return None
-    if (
-        isinstance(parsed, Mapping)
-        and isinstance(parsed.get("class"), str)
-        and isinstance(parsed.get("count"), int)
-    ):
-        return parsed["class"], parsed["count"]
-    return None
 
 
-def write_consecutive_failure(
-    client: ValkeyClient, repo: str, failure_class: str, count: int
-) -> None:
-    """Write `{"class": failure_class, "count": count}` into `consecutive` of `roadmap:v1:failures:<repo>`."""
+def write_consecutive_failure(client: ValkeyClient, repo: str, record: ConsecutiveFailure) -> None:
+    """Write `record` into field `consecutive` of `roadmap:v1:failures:<repo>`."""
     key = _repo_key(repo, "failures")
-    payload = json.dumps({"class": failure_class, "count": count})
+    payload = _ConsecutiveAdapter.dump_json(record, by_alias=True, exclude_none=True).decode()
     with _fails_closed("the consecutive failures ledger"):
         client.execute("HSET", key, "consecutive", payload)
 
@@ -476,6 +486,7 @@ def clear_consecutive_failure(client: ValkeyClient, repo: str) -> None:
 
 __all__ = [
     "RELEASE_RETENTION_DAYS",
+    "ConsecutiveFailure",
     "IntakeRecordStore",
     "ReleaseLedgerStore",
     "ScheduleStore",
