@@ -388,7 +388,7 @@ When `--item` names an issue that is no item, the implement selection SHALL give
 - **THEN** the implement verdict gives the skipped-author reason, and `uv run pytest tests/roadmap/implement/test_roadmap_implement_selection.py -q` passes
 
 ### Requirement: The implement round gives a planned bug item an effort
-The implement round SHALL give an effort to each open item with `type/bug`, no effort and a `stage.size` record of at least one task, when the item is Planned, or is Ready with a recorded plan pull request. It SHALL find the items in the listing of the round. It SHALL write the effort after its Status sweep, and before it waits for a Job or plans. Each other item with no effort SHALL keep none.
+The implement round SHALL give an effort to each open item with `type/bug`, no effort, a recorded plan pull request and a `stage.size` record of at least one task, when the item is Ready or Planned. It SHALL find the items in the listing of the round. It SHALL write the effort after its Status sweep, and before it waits for a Job or plans. Each other item with no effort SHALL keep none.
 
 #### Scenario: An alert item from refine to its Job
 - **WHEN** an item holds `type/bug` and a priority and no effort, refine sets it Ready, and the stage job pushes its plan of 2 tasks
@@ -399,7 +399,11 @@ The implement round SHALL give an effort to each open item with `type/bug`, no e
 - **THEN** the round creates no Job and writes `effort/medium`
 
 #### Scenario: An item with no measured plan
-- **WHEN** an item with no effort has no `stage.size` record, has a record of no task, is no bug, is Blocked, or is Ready with no recorded plan pull request
+- **WHEN** an item with no effort has no `stage.size` record, has a record of no task, is no bug, is Blocked, or has no recorded plan pull request
+- **THEN** the round writes no effort
+
+#### Scenario: A plan by hand after a rejected plan
+- **WHEN** a person rejects the plan of the Service, and then merges a plan by hand, so the Planned item keeps `stage.size` and holds no recorded plan pull request
 - **THEN** the round writes no effort
 
 ### Requirement: The number of tasks of a plan gives its effort

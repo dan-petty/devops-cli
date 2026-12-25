@@ -3206,9 +3206,18 @@ def test_a_staged_item_with_25_tasks_gets_the_effort_high_and_no_job(
         ({"tasks": 0}, None),
         ({"tasks": 2, "labels": ("type/feature",)}, None),
         ({"tasks": 2, "status": "Ready", "record": False}, None),
+        ({"tasks": 2, "record": False}, None),
         ({"tasks": 2, "status": "Blocked"}, None),
     ],
-    ids=["an effort", "no size", "no task", "no bug", "a rejected plan", "blocked"],
+    ids=[
+        "an effort",
+        "no size",
+        "no task",
+        "no bug",
+        "a rejected plan",
+        "a plan by hand after a rejected plan",
+        "blocked",
+    ],
 )
 def test_a_round_writes_no_effort_for_an_item_that_lacks_none_or_has_no_measured_plan(
     store: InMemoryRoadmapStore,

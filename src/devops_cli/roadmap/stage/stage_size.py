@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 _TASKS_PATH: Final[re.Pattern[str]] = re.compile(r"^(?:.+/)?tasks\.md$")
 _SPEC_PATH: Final[re.Pattern[str]] = re.compile(r"^(?:.+/)?specs/.+/spec\.md$")
 _BUG_LABEL: Final[str] = "type/bug"
+_EFFORT_STATUSES: Final[frozenset[str]] = frozenset(
+    {CONST_ROADMAP_STATUS_READY, CONST_ROADMAP_STATUS_PLANNED}
+)
 
 
 class SizeBucket(StrEnum):
@@ -129,12 +132,12 @@ def recorded_size(item: Item) -> StageSize | None:
 
 def missing_effort(item: Item) -> str | None:
     """Return the effort that the size of its plan gives to `item`, or None when it gets none
-    (#11289). An open bug item with no effort gets one when it is Planned, or Ready with a recorded
-    plan pull request. A plan that the Service did not measure gives no effort."""
+    (#11289). An open bug item with no effort gets one when it is Ready or Planned and its record
+    names its plan pull request. A plan that the Service did not measure gives no effort, and the
+    size that stays after a person rejected the plan gives none."""
     if item.state is not GitHubState.OPEN or item.effort or _BUG_LABEL not in item.labels:
         return None
-    staged = item.status == CONST_ROADMAP_STATUS_READY and recorded_plan(item) is not None
-    if item.status != CONST_ROADMAP_STATUS_PLANNED and not staged:
+    if item.status not in _EFFORT_STATUSES or recorded_plan(item) is None:
         return None
     size = recorded_size(item)
     return effort_of(size.tasks) if size is not None and size.tasks > 0 else None
