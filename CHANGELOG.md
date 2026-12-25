@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.1](https://github.com/dan-petty/devops-cli/compare/v0.428.0...v0.428.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update chart.js to v4.6.4 ([#11602](https://github.com/dan-petty/devops-cli/issues/11602)) ([5f9fde5](https://github.com/dan-petty/devops-cli/commit/5f9fde5df05ef6b527db840af5edbcfaa6845e3e))
+
+## [0.428.0](https://github.com/dan-petty/devops-cli/compare/v0.427.3...v0.428.0) (2026-12-25)
+
+
+### Features
+
+* **devcontainer:** scaffold agent files for a repos workspace ([#11559](https://github.com/dan-petty/devops-cli/issues/11559)) ([153f52e](https://github.com/dan-petty/devops-cli/commit/153f52ed8d6ab943113401a6aa165598e3c42b0b)), refs [#11370](https://github.com/dan-petty/devops-cli/issues/11370) [#11373](https://github.com/dan-petty/devops-cli/issues/11373)
+
+
+### Bug Fixes
+
+* **cli:** delete false-output commands and MCP tools ([#11542](https://github.com/dan-petty/devops-cli/issues/11542)) ([2fc1ca1](https://github.com/dan-petty/devops-cli/commit/2fc1ca13a435f639f0f83d57355e46d57329cdac)), refs [#11378](https://github.com/dan-petty/devops-cli/issues/11378)
+* **deps:** open the base image updates before other updates ([#11610](https://github.com/dan-petty/devops-cli/issues/11610)) ([0b45afe](https://github.com/dan-petty/devops-cli/commit/0b45afe59454e0ae2058c2cc9e732db30b5867ec)), refs [#11586](https://github.com/dan-petty/devops-cli/issues/11586)
+* **k8s:** raise the memory of project-review and roadmap-metrics ([#11627](https://github.com/dan-petty/devops-cli/issues/11627)) ([7e0312a](https://github.com/dan-petty/devops-cli/commit/7e0312a1a08bcef2c07243f3166310a1eed41647)), refs [#11573](https://github.com/dan-petty/devops-cli/issues/11573)
+* **rag:** index the lines outside a symbol of a script ([#11516](https://github.com/dan-petty/devops-cli/issues/11516)) ([3d2e680](https://github.com/dan-petty/devops-cli/commit/3d2e680f9c5514cff4e9fc583a4b27b0b3a6c28a))
+* **roadmap:** gate the resolve publish on a live gold run ([#11525](https://github.com/dan-petty/devops-cli/issues/11525)) ([95d17a5](https://github.com/dan-petty/devops-cli/commit/95d17a5932be719aef9e6d421e95195e2ea2b302)), refs [#11402](https://github.com/dan-petty/devops-cli/issues/11402)
+* **roadmap:** give a released staged item its Status back ([#11568](https://github.com/dan-petty/devops-cli/issues/11568)) ([48c4941](https://github.com/dan-petty/devops-cli/commit/48c4941bf41508f08153de96706540b1dead9c42))
+* **roadmap:** hold a deferred task until its source issue closes ([#11521](https://github.com/dan-petty/devops-cli/issues/11521)) ([d493c0a](https://github.com/dan-petty/devops-cli/commit/d493c0a23e7b57e57aa839ed74bcdae3e028b966))
+* **roadmap:** let a retry restart a conflict fix unit ([#11613](https://github.com/dan-petty/devops-cli/issues/11613)) ([d0f95a1](https://github.com/dan-petty/devops-cli/commit/d0f95a15c4c7d92b06627dc6605d1b421edfb37f))
+* **roadmap:** record no watch step that a stop interrupted ([#11527](https://github.com/dan-petty/devops-cli/issues/11527)) ([b6cf654](https://github.com/dan-petty/devops-cli/commit/b6cf654ac183ca7857a43da55295d0e49df46994))
+* **security:** accept a method named local in the Chart.js copy ([#11618](https://github.com/dan-petty/devops-cli/issues/11618)) ([7d6bc77](https://github.com/dan-petty/devops-cli/commit/7d6bc776e92051f9f40bd6d50dd07a75ada2f559)), refs [#11607](https://github.com/dan-petty/devops-cli/issues/11607)
+* **security:** use one end of a value in the masking rules ([#11519](https://github.com/dan-petty/devops-cli/issues/11519)) ([9f96031](https://github.com/dan-petty/devops-cli/commit/9f96031fdb83b4abdcf5d38934bc441f3612f47d))
+
 ## [0.427.3](https://github.com/dan-petty/devops-cli/compare/v0.427.2...v0.427.3) (2026-12-25)
 
 
