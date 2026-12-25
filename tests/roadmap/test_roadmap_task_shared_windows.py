@@ -11,7 +11,6 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.github.rate_limiter import (
-    disable_quota_ledger,
     get_github_rate_limiter,
     reset_github_rate_limiter,
 )
@@ -73,6 +72,13 @@ def _task_store() -> tuple[InMemoryRoadmapStore, int]:
     return store, number
 
 
+def _seed_quota() -> None:
+    """Give the selected rate limiter a fresh `core` quota, so pacing sends no refresh."""
+    get_github_rate_limiter().update_quota(
+        "core", limit=5000, remaining=5000, reset_epoch=time.time() + 600.0
+    )
+
+
 def _step_with_one_read(monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake) -> list[bool]:
     """Patch the agent to record the gate and send one read; return the recorded gate values."""
     from devops_cli.github.session import get_github_session
@@ -85,6 +91,7 @@ def _step_with_one_read(monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFa
         from devops_cli.github import rate_limiter
 
         recorded.append(rate_limiter._request_gate is not None)
+        _seed_quota()
         get_github_session().rest("GET", f"/repos/{REPO}/issues")
         return TaskRun(result="planned")
 
@@ -99,13 +106,9 @@ def test_the_task_step_installs_the_shared_request_gate_before_its_first_request
     _, number = _task_store()
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_TASK_MODE", "on")
     recorded = _step_with_one_read(monkeypatch, github_api)
-    # The github_api fixture opens the ledger limiter before the step disables the ledger.
-    # Seed the quota of the in-memory limiter that the disabled ledger selects.
+    # Clear the ledger limiter that the github_api fixture opened, so only the step turns the
+    # disk ledger off before a request selects the identity's limiter.
     reset_github_rate_limiter()
-    disable_quota_ledger(disabled=True)
-    get_github_rate_limiter().update_quota(
-        "core", limit=5000, remaining=5000, reset_epoch=time.time() + 600.0
-    )
 
     result = CliRunner().invoke(
         roadmap_app, ["step", "task", "--repo", REPO, "--item", str(number)]
@@ -133,6 +136,39 @@ def test_the_task_step_read_takes_one_place_in_the_shared_windows(
     assert observer.spent(content=False) == 1 == len(github_api.sent)
 
 
+def test_the_task_step_installs_the_gate_before_the_run_task_store_read_with_no_agent(
+    monkeypatch: pytest.MonkeyPatch, server: FakeServer, github_api: GitHubApiFake
+) -> None:
+    _install_fake_tier(monkeypatch, server)
+    store, number = _task_store()
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_TASK_MODE", "plan")
+    from devops_cli.github.session import get_github_session
+
+    github_api.route("GET", f"/repos/{REPO}/issues", github_json([]))
+    recorded: list[bool] = []
+    original = store.open_issues
+
+    def open_issues() -> list[Any]:
+        from devops_cli.github import rate_limiter
+
+        recorded.append(rate_limiter._request_gate is not None)
+        _seed_quota()
+        get_github_session().rest("GET", f"/repos/{REPO}/issues")
+        return original()
+
+    monkeypatch.setattr(store, "open_issues", open_issues)
+    reset_github_rate_limiter()
+
+    result = CliRunner().invoke(
+        roadmap_app, ["step", "task", "--repo", REPO, "--item", str(number)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert recorded == [True]
+    observer = RequestWindows(valkey_client_on(server), INSTALLATION, LIMITS)
+    assert observer.spent(content=False) == 1 == len(github_api.sent)
+
+
 def test_the_task_step_fails_closed_when_the_sentinel_is_missing(
     monkeypatch: pytest.MonkeyPatch, server: FakeServer, github_api: GitHubApiFake
 ) -> None:
@@ -140,6 +176,7 @@ def test_the_task_step_fails_closed_when_the_sentinel_is_missing(
     _, number = _task_store()
     valkey_client_on(server).execute("DEL", SENTINEL_KEY)
     monkeypatch.setattr("devops_cli.core.process.acts_as_github_app", lambda: True)
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_TASK_MODE", "off")
 
     result = CliRunner().invoke(
         roadmap_app, ["step", "task", "--repo", REPO, "--item", str(number)]
