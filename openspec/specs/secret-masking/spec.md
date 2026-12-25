@@ -32,7 +32,7 @@ The secret masking system SHALL detect and mask GitHub tokens, Anthropic API key
 - **THEN** the text is left unmodified
 
 ### Requirement: A credential keyword and its value sit on one line
-The secret masking system SHALL take the value of a credential keyword, or of the separator (`:` or `=`) after it, only from the same line, in data and code syntax. A line break (LF or CR) between the keyword and its separator, or between the keyword or separator and the next word, SHALL end the match. Whitespace that is not a line break, such as a space, a tab or a no-break space, SHALL continue to join a keyword, its separator and its value. The items of a password list are an exception.
+The secret masking system SHALL take the value of a credential keyword, or of the separator (`:` or `=`) after it, only from the same line, in data and code syntax. A line break (LF or CR) between the keyword and its separator, or between the keyword or separator and the next word, SHALL end the match. Whitespace that is not a line break, such as a space, a tab or a no-break space, SHALL continue to join a keyword, its separator and its value. The items of a list are an exception.
 
 #### Scenario: A keyword at the end of a line
 - **WHEN** secret masking processes the line `$ devops config set ai.api_key` and, on the next line, `ai.api_key is stored in the keyring`, with an LF or a CRLF line break
@@ -462,7 +462,7 @@ After the word `bearer` and a space, the secret masking system SHALL mask each c
 - **THEN** the masker returns the text unchanged
 
 ### Requirement: Each item of a password list is masked
-After a password word and a separator, the secret masking system SHALL mask each item of a list in square brackets as it masks one value. An item can be on a later line. `null`, a reference and an item of fewer than 8 characters SHALL stay as written, and a JSON document SHALL stay valid. The list ends at its bracket, or at an item with no comma before it. After another credential word, only the first item of a list is a value.
+After a password word and a separator, the secret masking system SHALL mask each item of a list in square brackets as it masks one value. An item can be on a later line. `null`, a reference and an item of fewer than 8 characters SHALL stay as written, and a JSON document SHALL stay valid. The list ends at its bracket, or at an item with no comma before it. After another credential word, the shape of an item decides.
 
 #### Scenario: Two passwords
 - **WHEN** secret masking processes `{"a":"b","passwords":["S3cr3tPwX","An0therPw"]}`
@@ -480,8 +480,12 @@ After a password word and a separator, the secret masking system SHALL mask each
 - **WHEN** secret masking processes `"llm/qdrant-api-key": ["api-key", "read-only-api-key"]`
 - **THEN** the text comes back unchanged
 
+#### Scenario: A list with no quote marks
+- **WHEN** secret masking processes `password: [S3cr3tPwX, An0therPw]`
+- **THEN** the result is `password=[<masked-password>, <masked-password>]`
+
 ### Requirement: `pw` is a credential word only as a word of its own
-The secret masking system SHALL read `pw` as a credential word at the start of a name, after a character that is no letter and no digit, and as `Pw` or `PW` after a lower-case letter or a digit. In JSON text, the escape of a line break before it is no letter. At the end of a longer word or of a Base64 value, `pw` SHALL be no credential word.
+The secret masking system SHALL read `pw` as a credential word at the start of a name, after a character that is no letter and no digit, and as `Pw` or `PW` after a lower-case letter or a digit. In JSON text, the escape of a line break before it is no letter. At the end of a longer word or of a Base64 value, `pw` SHALL be no credential word. A token that ends in `Pw=` SHALL be masked to its end.
 
 #### Scenario: A name in camel case
 - **WHEN** secret masking processes `dbPw: S3cr3tPwX`
@@ -491,9 +495,47 @@ The secret masking system SHALL read `pw` as a credential word at the start of a
 - **WHEN** secret masking processes `sha256-Zq7XkP2mpw= hunter2hunter2`
 - **THEN** the text comes back unchanged
 
+#### Scenario: A Base64 token that ends as a name does
+- **WHEN** secret masking processes `Bearer Zq7XkP2mN9/4wLc8Jd+Y3sK5xPw=`
+- **THEN** the result is `Bearer <masked-token>`
+
 ### Requirement: The name of the next credential is no value of `passwords` and `pw`
-When the text after `passwords` or `pw` and a separator is the name of a credential with its own separator and value, the secret masking system SHALL leave that name as written and mask the value after it. A `{` can stand before the name.
+A value with no quote marks after `passwords` or `pw` SHALL end before the name of a credential that has its own separator and value. The secret masking system SHALL leave that name as written and mask the value after it. A `{` can stand before the name. After an opening mark, a mark that opens the value of that credential SHALL NOT close the value. A text in quote marks with a separator after it SHALL be a name.
 
 #### Scenario: A mapping of names to passwords
 - **WHEN** secret masking processes `passwords: {db_password: S3cr3tPwX}` or `passwords: db_password: S3cr3tPwX`
 - **THEN** the result is `passwords: {db_password: <masked-password>}` or `passwords: db_password: <masked-password>`
+
+#### Scenario: A value before the next name
+- **WHEN** secret masking processes `pw: hunter2hunter2/db_password: S3cr3tPwX`
+- **THEN** the result is `pw: <masked-password>db_password: <masked-password>`
+
+#### Scenario: A value that a log cut
+- **WHEN** secret masking processes `DB_PW='Winter2024 cut, my_secret='Kx83Jd52Qv'`
+- **THEN** the result is `DB_PW='<masked-password> cut, my_secret='<masked-secret>'`
+
+#### Scenario: An array of names and passwords
+- **WHEN** secret masking processes `'passwords' => ['db_password' => 'S3cr3tPwX', 'api_key' => 'An0therPw']`
+- **THEN** the result is `'passwords' => ['db_password' => '<masked-password>', 'api_key' => '<masked-api-key>']`
+
+### Requirement: An item of a list after another credential word is masked by its shape
+After a credential word that is no password word, the secret masking system SHALL mask the first item on the line of the name as one value. It SHALL mask each other item of 8 or more characters that has the shape of a token, also on a later line. The name of a key, a word and a path of words, such as an argument of a command, SHALL stay as written. A JSON document SHALL stay valid.
+
+#### Scenario: Two keys
+- **WHEN** secret masking processes `{"api_key":["S3cr3tPwX","An0therPw"]}`
+- **THEN** the result is `{"api_key":["<masked-api-key>","<masked-api-key>"]}`
+
+#### Scenario: The arguments of a command
+- **WHEN** secret masking processes `secret = ["api", "-X", "PUT", "repos/octo/repo/actions/secrets/NAME"]`
+- **THEN** the text comes back unchanged
+
+### Requirement: The value of a credential name after another one is masked
+When the text after a credential word and a separator is the name of another credential with its own separator and value, the secret masking system SHALL mask that value as it does with no name before the pair. The first name keeps its own rule, so the text between the two separators can be masked as its value.
+
+#### Scenario: Two names on one line
+- **WHEN** secret masking processes `password: db_password: S3cr3tPwX`
+- **THEN** the result is `password=<masked-password> <masked-password>`
+
+#### Scenario: A password that ends as a name does
+- **WHEN** secret masking processes `password: my-secret: login failed`
+- **THEN** the result is `password=<masked-password> login failed`

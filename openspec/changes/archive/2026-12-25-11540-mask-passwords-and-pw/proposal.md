@@ -35,4 +35,4 @@
 | `secrets` | 100 | 38 | 2: test URLs that the rule for a URL masks | 98: names of secrets, types and prose |
 
 - With `tokens` as a credential word, the rule masks 84 lines of these files, and none holds a credential. With `secrets`, it masks 6 lines, and none holds a credential that `main` shows.
-- With each item masked after each credential word, two more lines change: a list of command arguments after `secret` and a list of the names of keys after `qdrant-api-key`. No item of them is a credential, so the rule for each item reads password words only.
+- With each item masked after each credential word, two more lines change: a list of command arguments after `secret` and a list of the names of keys after `qdrant-api-key`. No item of them is a credential, so the rule of this change reads password words only. #11642 adds a rule for the other words.
