@@ -1,7 +1,8 @@
 # Scheduled stalled-item splitter Workflow (#4821, #4819, ADR 0049, ADR 0022).
 # Mode comes from `roadmap.split.mode` in ConfigMap devops-cli-config (#8629).
-# The pod reads the maintenance pause `roadmap:pause` as the ACL user `agent` of
-# valkey-roadmap, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
+# The pod sends the ACL user `sweep` of valkey-roadmap: a listing writes the item read model, and
+# a write of a mark takes the record lock (#4564, #4582). `sweep` also reads the maintenance pause
+# `roadmap:pause`, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
 # label valkey-client: "true" admits it to the store through valkey-ingress and
 # valkey-roadmap-client-egress, and the retryStrategy runs a step that exits 75 again.
 apiVersion: argoproj.io/v1alpha1
@@ -91,15 +92,15 @@ spec:
                 name: devops-cli
                 key: VALKEY_SWEEP_PASSWORD
                 optional: true
-          # The ACL user agent of valkey-roadmap, which reads the pause key roadmap:pause so a
-          # scheduled run stops during a maintenance window (#8979, #4563).
+          # The ACL user sweep of valkey-roadmap, which writes the item read model and the record
+          # lock, and reads the pause key roadmap:pause (#4563, #8979).
           - name: DEVOPS_CLI_ROADMAP_STATE_USER
-            value: agent
+            value: sweep
           - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
             valueFrom:
               secretKeyRef:
                 name: valkey-roadmap-auth
-                key: agent
+                key: sweep
                 optional: true
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
