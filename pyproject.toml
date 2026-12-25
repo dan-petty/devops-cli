@@ -40,7 +40,7 @@ dependencies = [
     "pydantic-ai-harness[coder]==0.83.0",
     "logfire[httpx]==6.3.0",
     "pynacl==1.6.2",
-    "anthropic==2.24.0",
+    "anthropic==2.25.0",
     "dnspython[idna]==2.9.2",
     "textual==8.2.8",
     "tree-sitter==0.27.0",
