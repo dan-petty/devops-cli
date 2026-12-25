@@ -462,6 +462,18 @@ def _prime_inflow_series(repo: str, active_mode: RowMode, dry_run: bool) -> None
         )
 
 
+def _fresh_due_items(store: RoadmapStore, limit: int) -> Iterator[Item]:
+    """The first `limit` due items of the listing, each read from GitHub again just before its
+    verdict and left out when it is no longer due. The listing can be as old as the start of an
+    intake pass, and a repair writes the whole body, so an old record would undo the edit of a
+    person (#11348)."""
+    due = [it for it in store.open_items() if is_premise_due(it)][: max(0, limit)]
+    for listed in due:
+        item = store.item(listed.number, fresh=True)
+        if item is not None and is_premise_due(item):
+            yield item
+
+
 def run_premise(
     store: RoadmapStore,
     *,
@@ -484,10 +496,9 @@ def run_premise(
     _prime_inflow_series(repo, active_mode, dry_run)
 
     timestamp = (now or datetime.now(UTC)).isoformat()
-    due_items = [it for it in store.open_items() if is_premise_due(it)][: max(0, limit)]
     results: list[PremiseLineResult] = []
 
-    for item in due_items:
+    for item in _fresh_due_items(store, limit):
         outside_hash, _ = body_hashes(item.body)
         initial = resolve_premise_rule(store, item)
         repaired = False
