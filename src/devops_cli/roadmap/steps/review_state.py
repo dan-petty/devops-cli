@@ -141,8 +141,10 @@ def label_mismatch(
     record: JobRecord, labels: Sequence[str], pull: int, head: str
 ) -> LabelMismatch | None:
     """The verdict labels of `pull` and the recorded verdict of `head`, when they do not agree: a
-    person or an agent set another label (#11646). None for a head with no recorded verdict, and for
-    a head whose reviews ask for a fix, as `review_needs_fix` reads it."""
+    person or an agent set another label (#11646). None for a head with no recorded verdict. None
+    also for a head whose reviews ask for a fix and whose label still says so (`review_needs_fix`),
+    with or without a second verdict label: the fix units take that draft, so the labels stop
+    nothing."""
     verdict = record.get(ReviewRecordKey.VERDICT) or ""
     label = _LABEL_OF_VERDICT.get(verdict)
     held = tuple(sorted(name for name in set(labels) if name in VERDICT_LABEL_NAMES))

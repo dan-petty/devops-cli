@@ -28,7 +28,12 @@ from devops_cli.roadmap.phases.files import PhaseOutputError, RunFolders, write_
 from devops_cli.roadmap.phases.names import RunPhase
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, PullKind, Verdict
 from devops_cli.roadmap.steps import review
-from devops_cli.roadmap.steps.review import Judgement, ReviewRecordKey, ReviewResult
+from devops_cli.roadmap.steps.review import (
+    Judgement,
+    ReviewRecordKey,
+    ReviewReport,
+    ReviewResult,
+)
 from devops_cli.roadmap.steps.review_facts import (
     ReplyEvidence,
     ReplyVerdict,
@@ -337,19 +342,18 @@ def test_agent_cli_refuses_when_app_key_is_present(
     assert "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY" in data["reason"]
 
 
-def test_publish_phase_writes_label_review_and_pushes_discard_branch(
+def _publish_rule_discard(
     github_api: GitHubApiFake,
-    roadmap_store: InMemoryRoadmapStore,
-    tmp_path: Path,
-) -> None:
-    """Scenario: Publish posts the verdict and the branch."""
-    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
-    branch_name = f"feat/{item_num}-sample"
-    # Route write endpoints for publish.
-    github_api.route("GET", f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100", github_json([]))
-    github_api.route(
-        "POST", f"/repos/{REPO}/pulls/{pull}/reviews", github_json({"id": 101}, status=201)
-    )
+    store: InMemoryRoadmapStore,
+    folders: RunFolders,
+    item_num: int,
+    pull: int,
+) -> tuple[ReviewReport | None, list[tuple[str, str]]]:
+    """Run `publish` on the state of a `prepare` that read no verdict label and whose rules discard
+    the delivery. Gives the report, and the branch and lease of each branch delete."""
+    reviews = f"/repos/{REPO}/pulls/{pull}/reviews"
+    github_api.route("GET", f"{reviews}?per_page=100", github_json([]))
+    github_api.route("POST", reviews, github_json({"id": 101}, status=201))
     github_api.route("PATCH", f"/repos/{REPO}/pulls/{pull}", github_json({"state": "closed"}))
     github_api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
     github_api.route(
@@ -360,14 +364,12 @@ def test_publish_phase_writes_label_review_and_pushes_discard_branch(
             status=201,
         ),
     )
-
-    folders = RunFolders(tmp_path).make()
     status = PullStatus(
         state="open",
         draft=True,
         merged=False,
         head_sha=HEAD,
-        head_ref=branch_name,
+        head_ref=f"feat/{item_num}-sample",
         base_ref="main",
         title=f"feat: deliver #{item_num}",
         body=f"Closes #{item_num}",
@@ -394,30 +396,81 @@ def test_publish_phase_writes_label_review_and_pushes_discard_branch(
         ),
     )
     write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
-
-    pushed_discards: list[tuple[str, str]] = []
-
-    def fake_withdraw(branch: str, lease: str) -> None:
-        pushed_discards.append((branch, lease))
-
+    deleted: list[tuple[str, str]] = []
     report = publish_phase(
-        roadmap_store,
+        store,
         REPO,
         pull,
         folders=folders,
         confirm=True,
-        withdraw=fake_withdraw,
+        withdraw=lambda branch, lease: deleted.append((branch, lease)),
         mode="on",
+    )
+    return report, deleted
+
+
+def test_publish_phase_writes_label_review_and_pushes_discard_branch(
+    github_api: GitHubApiFake,
+    roadmap_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """Scenario: Publish posts the verdict and the branch."""
+    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
+
+    report, deleted = _publish_rule_discard(
+        github_api, roadmap_store, RunFolders(tmp_path).make(), item_num, pull
     )
 
     assert report is not None
     assert report.result is ReviewResult.JUDGED
     assert report.verdict is Verdict.DISCARD_IMPLEMENTATION
     assert report.written is True
-    assert pushed_discards == [(branch_name, HEAD)]
+    assert deleted == [(f"feat/{item_num}-sample", HEAD)]
     assert pull in roadmap_store.labelled_pulls("verdict/discard-implementation")
     sent_methods = [(req.method, req.url.path) for req in github_api.sent]
     assert ("POST", f"/repos/{REPO}/pulls/{pull}/reviews") in sent_methods
+    assert ("PATCH", f"/repos/{REPO}/pulls/{pull}") in sent_methods
+
+
+def test_publish_discards_nothing_when_another_verdict_label_was_set_after_prepare(
+    github_api: GitHubApiFake,
+    roadmap_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """Scenario: A person sets another verdict label during a run whose verdict is a discard. The
+    review is posted and recorded, but publish deletes no branch, closes no pull request, returns no
+    item and keeps the label (#11646)."""
+    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
+    item = roadmap_store.item(item_num)
+    assert item is not None
+    marks = {ImplementRecordKey.PR: str(pull)}
+    roadmap_store.set_field(item, ItemField.STATUS, "In Review", marks=marks)
+    roadmap_store.label_issue(pull, "verdict/fix-implementation")
+    _route_pull(github_api, item_num, pull, labels=["verdict/fix-implementation"])
+
+    report, deleted = _publish_rule_discard(
+        github_api, roadmap_store, RunFolders(tmp_path).make(), item_num, pull
+    )
+
+    assert report is not None
+    assert (report.verdict, report.label) == (
+        Verdict.DISCARD_IMPLEMENTATION,
+        "verdict/fix-implementation",
+    )
+    assert deleted == []
+    writes = [(r.method, r.url.path) for r in github_api.sent if r.method in ("PATCH", "POST")]
+    assert [write for write in writes if write[1] != "/graphql"] == [
+        ("POST", f"/repos/{REPO}/pulls/{pull}/reviews")
+    ]
+    assert {name for name in VERDICT_LABEL_NAMES if pull in roadmap_store.labelled_pulls(name)} == {
+        "verdict/fix-implementation"
+    }
+    held = roadmap_store.item(item_num)
+    assert held is not None
+    assert (held.status, held.job_record.get(ImplementRecordKey.PR)) == ("In Review", str(pull))
+    assert held.job_record.get(ReviewRecordKey.VERDICT) == Verdict.DISCARD_IMPLEMENTATION.value
+    assert held.job_record.get(ReviewRecordKey.DISCARD) is None
+    assert roadmap_store.comments_on(item_num) == []
 
 
 def test_publish_phase_writes_model_verdict_from_agent_output(

@@ -1600,6 +1600,53 @@ def test_the_stop_of_a_draft_whose_label_is_not_the_recorded_verdict_names_both(
     assert "the last fix changed nothing" not in body
 
 
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ("verdict/fix-implementation",),
+        ("verdict/fix-implementation", "verdict/issue-changed"),
+    ],
+    ids=["one-label", "a-second-label"],
+)
+def test_the_stop_of_a_draft_with_no_fix_round_left_names_no_label_mismatch(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    labels: tuple[str, ...],
+) -> None:
+    """Scenario: The reviews ask for a fix and no round is left. The fix units take a draft that
+    holds the label of a fix, also beside a second verdict label, so the spent rounds are the cause
+    of its stop and not the labels (#11646)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "3",
+        },
+    )
+
+    node = _green_node(pr_num, issue, *labels)
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert _stop_facts(store, issue) == (
+        "Blocked",
+        "pull request",
+        "no_change_in_fix",
+        "stopped",
+        1,
+    )
+    body = store.comments_on(issue)[0].body
+    assert "no fix round is left" in body
+    assert "holds the verdict label" not in body
+
+
 def _green_node(pr_num: int, issue: int, *labels: str) -> dict[str, Any]:
     """The node of a green draft of the App with the verdict labels `labels`."""
     return _delivery_node(

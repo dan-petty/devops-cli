@@ -33,6 +33,10 @@ With `--confirm` in mode `on`, the step SHALL read the head and labels again, po
 - **WHEN** the phase `prepare` reads `verdict/mergeable` on a delivery draft, a person replaces it with `verdict/fix-implementation`, and the reviews give mergeable
 - **THEN** the phase `publish` posts its reviews and records the verdict, the pull request keeps `verdict/fix-implementation` and stays a draft, and the report names that label
 
+#### Scenario: Another verdict label set during a run that discards
+- **WHEN** a person sets `verdict/fix-implementation` after the phase `prepare`, and a rule gives a discard
+- **THEN** the phase `publish` deletes no branch, closes no pull request, returns no item, and the label stays
+
 #### Scenario: No verdict label set during the run
 - **WHEN** the verdict label is the same in both reads, or it was taken off, and the reviews give mergeable
 - **THEN** the pull request holds only `verdict/mergeable`, and the step marks the draft ready

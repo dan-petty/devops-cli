@@ -994,7 +994,7 @@ def _stop_cause(
     failed check of class `ci_infra` have no fix round (`fix_checks_check`), so they keep the class
     of `_stop_class`, and the reason names the one new try when the item used it (#11599, #11652).
     A verdict label that is not the label of the recorded verdict has its own class and reason: no
-    fix round ran (`label_mismatch`, #11646)."""
+    fix round is the cause (`label_mismatch`, #11646)."""
     texts = MESSAGES.roadmap
     if found.verdict is PRVerdict.CONFLICT:
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
