@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.1](https://github.com/dan-petty/devops-cli/compare/v0.424.0...v0.424.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** give an alert item an effort from its plan size ([#11314](https://github.com/dan-petty/devops-cli/issues/11314)) ([4dea037](https://github.com/dan-petty/devops-cli/commit/4dea037f5d6dd05512dc756c3916bf961acc0675))
+
+## [0.424.0](https://github.com/dan-petty/devops-cli/compare/v0.423.7...v0.424.0) (2026-12-25)
+
+
+### Features
+
+* **devcontainer:** move agent state to a new workstation ([#11395](https://github.com/dan-petty/devops-cli/issues/11395)) ([a5b10f8](https://github.com/dan-petty/devops-cli/commit/a5b10f806669d5c87fdbdf1bf96743b8e968cc6b)), closes [#11372](https://github.com/dan-petty/devops-cli/issues/11372)
+
+
+### Bug Fixes
+
+* **gh:** fail the label and PR audits when GitHub fails ([#11392](https://github.com/dan-petty/devops-cli/issues/11392)) ([e3fa575](https://github.com/dan-petty/devops-cli/commit/e3fa575552db32056a98e605b2de54fedafb98d5))
+* **infra:** stop a node drain when its guard read fails ([#11366](https://github.com/dan-petty/devops-cli/issues/11366)) ([da1e432](https://github.com/dan-petty/devops-cli/commit/da1e432b32712d4cf197a672739e4f9c87aa3e64))
+
 ## [0.423.7](https://github.com/dan-petty/devops-cli/compare/v0.423.6...v0.423.7) (2026-12-24)
 
 

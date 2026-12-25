@@ -12,19 +12,6 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_repo_root, resolve_safe_subpath
 from devops_cli.telemetry.tracer import trace_span
 
-_SECRET_PATTERNS = [
-    re.compile(
-        r"-----BEGIN [A-Z0-9_-]+ PRIVATE KEY-----[\s\S]+?-----END [A-Z0-9_-]+ PRIVATE KEY-----"
-    ),
-    re.compile(
-        r"(?:api[_-]?key|auth[_-]?token|bearer|password|secret|client[_-]?secret)\s*[:=]\s*['\"]?([A-Za-z0-9_\-\.]{8,})['\"]?",
-        re.IGNORECASE,
-    ),
-    re.compile(r"sk-[A-Za-z0-9]{20,48}"),
-    re.compile(r"AKIA[0-9A-Z]{16}"),
-]
-
-
 MAX_DIFF_TEXT_CHARS: int = 500_000
 
 
@@ -38,12 +25,9 @@ def sanitize_diff_output(diff_text: str) -> str:
             text[:MAX_DIFF_TEXT_CHARS]
             + f"\n... [Diff truncated at {MAX_DIFF_TEXT_CHARS} characters] ...\n"
         )
-    sanitized = text
-    for pat in _SECRET_PATTERNS:
-        sanitized = pat.sub("[REDACTED_SECRET]", sanitized)
     from devops_cli.security.sanitizer import mask_secrets
 
-    return mask_secrets(sanitized)
+    return mask_secrets(text)
 
 
 _GIT_REF_RE = re.compile(r"^[A-Za-z0-9_\-./]+$")

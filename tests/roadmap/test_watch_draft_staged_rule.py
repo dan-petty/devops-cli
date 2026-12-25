@@ -19,6 +19,7 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
+from devops_cli.roadmap.stage.stage_size import StageSize
 from devops_cli.roadmap.steps.ready import mark_ready
 from devops_cli.roadmap.steps.watch import (
     DueStep,
@@ -227,6 +228,58 @@ def test_watch_gives_no_ready_to_an_effort_item(
     updated = store.item(issue_num)
     assert updated is not None
     assert updated.job_record.get(StageRecordKey.READY) is None
+
+
+@pytest.mark.parametrize(("tasks", "ready"), [(4, False), (25, True)], ids=["low", "high"])
+def test_watch_takes_the_effort_of_a_plan_that_no_round_labeled_yet_from_its_size(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    tasks: int,
+    ready: bool,
+) -> None:
+    """The checks of a plan can pass before the next implement round gives its bug item an effort.
+    `watch` leaves the draft to implement when the size of the plan gives an effort of the set, and
+    marks it ready for G1 when the size gives `High` (#11289)."""
+    api, process = github_api_and_gh
+    process.answer("gh pr ready", ProcessAnswer(stdout="", returncode=0))
+    store = InMemoryRoadmapStore(repo=REPO)
+    issue_num = store.seed_issue(
+        "Alert item",
+        labels=("type/bug",),
+        fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "Ready"},
+    )
+    branch = f"fix/{issue_num}-alert"
+    pr_num = store.seed_pull("plan: alert item", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            StageRecordKey.PR: str(pr_num),
+            StageRecordKey.BRANCH: branch,
+            StageRecordKey.SIZE: StageSize(tasks=tasks).record,
+        },
+    )
+    _route_graphql(
+        api,
+        [
+            _graphql_pr_node(
+                number=pr_num,
+                head=HEAD_PASS,
+                head_ref=branch,
+                is_draft=True,
+                check_state="SUCCESS",
+                check_conclusion="SUCCESS",
+            )
+        ],
+    )
+    _route_ready_plan(api, pr_num, branch)
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert res.marked_ready == ((pr_num,) if ready else ())
 
 
 def test_watch_marks_an_effort_plan_that_names_a_workflow_file_ready(
