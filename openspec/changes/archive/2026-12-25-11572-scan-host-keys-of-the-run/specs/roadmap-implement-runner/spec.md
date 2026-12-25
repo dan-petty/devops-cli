@@ -15,3 +15,7 @@ The hosts of a run are the hosts of its plays under the limit, and for an apply 
 #### Scenario: A host outside the limit gives no key
 - **WHEN** `ssh-keyscan` of `node-1` fails, and a test runs `devops infra plan` and `devops infra apply` with the limit `node-3`
 - **THEN** both exit 0, and a plan with no limit exits 1 and names `node-1`
+
+#### Scenario: A host of the limit gives no key
+- **WHEN** a test saves a plan with the limit `node-3`, `ssh-keyscan` of `node-3` then fails, and the test runs the apply of that plan and a new plan with the same limit
+- **THEN** both exit 1 and name `node-3`

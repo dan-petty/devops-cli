@@ -361,6 +361,39 @@ def test_plan_and_apply_go_on_without_the_key_of_a_host_outside_the_limit(
     assert "ssh-keyscan for host node-1.example.com" in " ".join(refused.output.split())
 
 
+def test_a_host_of_the_limit_that_gives_no_key_stops_the_plan_and_the_apply(
+    cli: Callable[..., Any],
+    ansible_installed: Path,
+    process_fake: ProcessFake,
+    infra_commands: None,
+) -> None:
+    """`node-3` (192.0.2.3) is the one host of the limit. It gives a key for the first plan, and none
+    for the apply of that plan and for the next plan (#11572)."""
+    limit = ("--limit", "node-3.example.com")
+    process_fake.answer(
+        [str(ansible_installed / "ansible-playbook")],
+        ProcessAnswer(stdout="  play #1:\n    hosts (1):\n      node-3.example.com\n"),
+    )
+    answer_runs(process_fake, ansible_installed)
+    planned = cli("infra", "plan", REPO, PLAYBOOK, *limit, "-f", "json")
+    plan_id = json.loads(planned.stdout)["id"]
+    process_fake.answer(
+        ["ssh-keyscan"],
+        lambda call: (
+            ProcessAnswer(returncode=1)
+            if call.argv[-1] == "192.0.2.3"
+            else ProcessAnswer(stdout=f"{call.argv[-1]} ssh-ed25519 AAAAC3Key\n")
+        ),
+    )
+
+    applied = cli("infra", "apply", REPO, PLAYBOOK, "--plan", plan_id, *limit, "--auto-approve")
+    refused = cli("infra", "plan", REPO, PLAYBOOK, *limit, "-f", "json")
+
+    assert (planned.exit_code, applied.exit_code, refused.exit_code) == (0, 1, 1), applied.output
+    for stopped in (applied, refused):
+        assert "ssh-keyscan for host node-3.example.com" in " ".join(stopped.output.split())
+
+
 def test_infra_drift_workflow_mounts_writable_ssh_dir_and_subpath_key() -> None:
     """WorkflowTemplate `infra-drift` mounts a writable `emptyDir` `ssh-dir` at `/home/devops/.ssh`
     and Secret `infra-ssh-key` key `id_ed25519` as a `subPath` at `/home/devops/.ssh/id_ed25519`."""
