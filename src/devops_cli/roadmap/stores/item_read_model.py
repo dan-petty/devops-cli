@@ -156,19 +156,6 @@ def write_listing_read_model(
     return True
 
 
-def _webhook_labels(action: str | None, payload: GitHubWebhookPayload) -> tuple[str, ...]:
-    """Labels carried by `payload.issue` merged with top-level `payload.label.name`."""
-    issue = payload.issue
-    names = [label.name for label in issue.labels] if issue is not None else []
-    extra = payload.label.name if payload.label is not None else None
-    if extra:
-        if action == "unlabeled":
-            names = [name for name in names if name != extra]
-        elif extra not in names:
-            names.append(extra)
-    return tuple(names)
-
-
 def update_item_from_webhook(
     repo: str | RepoRef,
     event: str,
