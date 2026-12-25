@@ -21,8 +21,8 @@ reason. The lock SHALL be released one time, and the key
 - **THEN** `lock.release` runs one time in each case
 
 ### Requirement: A sweep that SIGTERM stops ends with a nonzero status
-`devops roadmap sweep` SHALL end with the exit status of `AttemptKilled` when SIGTERM stops it, and
-SHALL NOT name a failed part for that stop.
+`devops roadmap sweep` SHALL end with the exit status of `AttemptKilled` when SIGTERM stops it
+while it holds the sweep lock, and SHALL NOT name a failed part for that stop.
 
 #### Scenario: A row of a sweep gets SIGTERM
 - **WHEN** a due row of a sweep of `example/repository` gets SIGTERM while the sweep holds the lock
