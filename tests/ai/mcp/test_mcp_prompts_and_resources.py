@@ -44,18 +44,17 @@ def test_fastmcp_prompts_and_resources_registration() -> None:
         "resource://telemetry/status",
         "resource://telemetry/logfire",
         "resource://vault/status",
+        "resource://valkey/status",
         "resource://ai/constellation",
+        "resource://ai/gateway",
         "resource://ai/spend",
+        "resource://argo/fleet/status",
         "resource://mcp/tools",
+        "resource://sandbox/instances",
         "resource://gh/pages/status",
         "resource://gh/issue/triage",
     }
-    assert expected_resources.issubset(resource_uris), (
-        f"Missing FastMCP resources: {expected_resources - resource_uris}"
-    )
-    assert "resource://libraries/indexed" not in resource_uris
-    assert "resource://gh/project/status" not in resource_uris
-    assert "resource://gh/views/status" not in resource_uris
+    assert resource_uris == expected_resources
 
 
 def test_fastmcp_prompts_rendering() -> None:

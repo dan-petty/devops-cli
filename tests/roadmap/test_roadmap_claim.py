@@ -23,13 +23,17 @@ from devops_cli.roadmap.claim import (
     render_claim_plan,
 )
 from devops_cli.roadmap.pull_status import set_claimed_status
+from devops_cli.roadmap.status_sync import StatusFacts, write_status
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
+    ClaimRecordKey,
     GitHubState,
     ImplementRecordKey,
+    ImplementResult,
     Item,
     ItemField,
     RoadmapStore,
+    StageRecordKey,
 )
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
@@ -277,6 +281,25 @@ def status_labels(world: World, number: int) -> list[str]:
     return [label for label in world.labels(number) if label.startswith("status/")]
 
 
+def stage_plan(world: World, number: int) -> int:
+    """Open the plan draft of `number` on a branch that names the Item, and record it."""
+    pull = world.seed_pull(number)
+    world.store.set_marks(
+        read(world, number),
+        {StageRecordKey.BRANCH: f"feat/{number}-work", StageRecordKey.PR: str(pull)},
+    )
+    return pull
+
+
+def implement_on_plan_branch(world: World, number: int) -> None:
+    """Record that an implement run of the staged Item `number` works on the branch of its plan."""
+    pull = stage_plan(world, number)
+    world.store.set_marks(
+        read(world, number),
+        {ImplementRecordKey.BRANCH: f"feat/{number}-work", ImplementRecordKey.PR: str(pull)},
+    )
+
+
 @pytest.mark.parametrize("status", ["", "status/new", "status/ready", "status/planned"])
 def test_an_agents_claim_moves_the_item_forward_to_in_progress(world: World, status: str) -> None:
     number = world.seed(*ITEM, *filter(None, [status]))
@@ -407,6 +430,109 @@ def test_a_release_restores_the_status_of_an_agent_claim(world: World) -> None:
         ["status/planned"],
     )
     assert world.writes() == before_writes + 1
+
+
+def test_a_release_restores_the_status_of_a_staged_item(world: World) -> None:
+    """A staged Item waits for its implement Job with its plan draft open, so the release counts
+    that draft as no work on the Item (#11547)."""
+    from devops_cli.roadmap.implement.implement_outside import require_startable
+
+    # Case 1: staged Ready Item with its plan draft open
+    ready = world.seed(*ITEM, "status/ready")
+    stage_plan(world, ready)
+    assert claim(world, ready, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, ready) is True
+    assert (read(world, ready).owner, status_labels(world, ready)) == (
+        "Agent",
+        ["status/in-progress"],
+    )
+    assert claim(world, ready, None) is True
+    assert (read(world, ready).owner, status_labels(world, ready)) == (
+        None,
+        ["status/ready"],
+    )
+    require_startable(world.store, ready)
+
+    # Case 2: staged Planned Item with its plan draft open
+    planned = world.seed(*ITEM, "status/planned")
+    stage_plan(world, planned)
+    assert claim(world, planned, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, planned) is True
+    assert claim(world, planned, None) is True
+    assert (read(world, planned).owner, status_labels(world, planned)) == (
+        None,
+        ["status/planned"],
+    )
+
+    # Case 3: staged Item with another open pull request
+    other = world.seed(*ITEM, "status/ready")
+    stage_plan(world, other)
+    world.seed_pull(other, slug="delivery")
+    assert claim(world, other, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, other) is True
+    assert claim(world, other, None) is True
+    assert (read(world, other).owner, status_labels(world, other)) == (
+        None,
+        ["status/in-progress"],
+    )
+
+    # Case 4: an implement Job stopped on the plan branch, and `implement: retry` gave the Item back
+    retried = world.seed(*ITEM, "status/ready")
+    implement_on_plan_branch(world, retried)
+    assert claim(world, retried, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, retried) is True
+    assert claim(world, retried, None) is True
+    assert (read(world, retried).owner, status_labels(world, retried)) == (
+        None,
+        ["status/ready"],
+    )
+
+
+def test_a_release_keeps_in_progress_for_a_delivery_on_the_plan_branch(world: World) -> None:
+    """The Item was In Progress before the claim, because an implement run works on the branch of
+    its plan. So its plan draft is the delivery and still works on the Item after the release."""
+    number = world.seed(*ITEM, "status/ready")
+    implement_on_plan_branch(world, number)
+    write_status(world.store, read(world, number), StatusFacts(pull_open=True))
+    assert claim(world, number, Claimant.AGENT) is True
+    assert claim(world, number, None) is True
+    assert (read(world, number).owner, status_labels(world, number)) == (
+        None,
+        ["status/in-progress"],
+    )
+
+
+def test_a_release_gives_an_item_back_whose_run_on_the_plan_branch_yielded(world: World) -> None:
+    """An agent claims an Item while an implement run works on the branch of its plan. The run
+    yields to the claim and delivers nothing, so the released Item waits for its next Job."""
+    number = world.seed(*ITEM, "status/ready")
+    implement_on_plan_branch(world, number)
+    write_status(world.store, read(world, number), StatusFacts(pull_open=True))
+    assert claim(world, number, Claimant.AGENT) is True
+    world.store.set_marks(
+        read(world, number), {ImplementRecordKey.RESULT: ImplementResult.YIELDED.value}
+    )
+    assert claim(world, number, None) is True
+    assert (read(world, number).owner, status_labels(world, number)) == (
+        None,
+        ["status/ready"],
+    )
+
+
+def test_a_release_ignores_the_status_that_an_earlier_claim_replaced(world: World) -> None:
+    """The first claim replaced Ready. An implement run on the plan branch then set In Progress, so
+    the second claim replaced no Status, and its release keeps In Progress."""
+    number = world.seed(*ITEM, "status/ready")
+    assert claim(world, number, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, number) is True
+    assert claim(world, number, None) is True
+    implement_on_plan_branch(world, number)
+    write_status(world.store, read(world, number), StatusFacts(pull_open=True))
+    assert claim(world, number, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, number) is False
+    assert read(world, number).job_record.get(ClaimRecordKey.REPLACED_STATUS) is None
+    assert claim(world, number, None) is True
+    assert status_labels(world, number) == ["status/in-progress"]
 
 
 def test_an_agent_takes_a_free_service_item(world: World) -> None:

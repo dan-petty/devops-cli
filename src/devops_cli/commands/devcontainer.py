@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 import tempfile
 from collections import Counter
@@ -19,8 +18,6 @@ from devops_cli.ai.instruction_generator import scaffold_agent_instructions
 from devops_cli.config import os_keyring
 from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
-    CONST_CLAUDE_MCP_JSON_NAME,
-    CONST_CLAUDE_SETTINGS_PATH,
     CONST_DEVCONTAINER_DIR_NAME,
     CONST_DEVCONTAINER_IMAGE_PREFIX,
     CONST_DEVCONTAINER_JSON_NAME,
@@ -32,9 +29,7 @@ from devops_cli.config.constants import (
     CONST_K8S_MINIKUBE_CONTEXT,
     CONST_KEYRING_BACKUP_COUNT,
     CONST_KEYRING_PACKAGES,
-    CONST_KILO_CONFIG_NAME,
     CONST_MCP_JSON_NAME,
-    CONST_PYPROJECT_FILENAME,
     CONST_ROOT_DIR,
     CONST_SYSTEM_TEMP_DIRS,
     CONST_VSCODE_DIR_NAME,
@@ -48,6 +43,12 @@ from devops_cli.core.process import run_subprocess, spawn_detached
 from devops_cli.core.serialization import strip_json_comments
 from devops_cli.core.templating import render_json_template
 from devops_cli.devcontainer import agent_state
+from devops_cli.devcontainer.agent_files import (
+    link_workspace_skills,
+    safe_project_name,
+    takes_agent_files,
+    write_agent_files,
+)
 from devops_cli.devcontainer.devcontainer_plans import (
     _gh_hosts_file,
     _gh_plaintext_token_hosts,
@@ -125,6 +126,10 @@ def init(
             help=HELP.devcontainer.overwrite,
         ),
     ] = False,
+    agent_files: Annotated[
+        bool,
+        typer.Option("--agent-files", help=HELP.devcontainer.agent_files),
+    ] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -133,6 +138,18 @@ def init(
     """Scaffold .devcontainer/ using the published DevOps CLI devcontainer image."""
     dc_dir = repo_path / CONST_DEVCONTAINER_DIR_NAME
     dc_file = dc_dir / CONST_DEVCONTAINER_JSON_NAME
+
+    if agent_files:
+        if dry_run or is_dry_run():
+            print_info(
+                MESSAGES.devcontainer.agent_files_dry_run.format(path=repo_path.resolve()),
+                prefix=False,
+            )
+            return
+        _create_agent_files(
+            repo_path, safe_project_name(project_name or repo_path.resolve().name), force=force
+        )
+        return
 
     if dc_file.exists() and not force:
         print_warning(MESSAGES.devcontainer.already_exists.format(path=dc_file), prefix=False)
@@ -144,9 +161,7 @@ def init(
         )
         return
 
-    raw_name = project_name or repo_path.resolve().name
-    # Strip characters unsafe in container names / shell contexts
-    name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name)
+    name = safe_project_name(project_name or repo_path.resolve().name)
     dc_dir.mkdir(parents=True, exist_ok=True)
 
     if image:
@@ -169,50 +184,18 @@ def init(
     write_text_file(dc_file, rendered.strip() + "\n")
     print_success(MESSAGES.devcontainer.created_file.format(path=dc_file))
 
-    vscode_dir = repo_path / CONST_VSCODE_DIR_NAME
-    mcp_file = vscode_dir / CONST_MCP_JSON_NAME
-    if not mcp_file.exists() or force:
-        write_text_file(
-            mcp_file,
-            render_json_template("mcp.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=mcp_file))
+    _create_agent_files(repo_path, name, force=force)
 
-    # The Claude Code extension reads its own project-scoped file, and it is not a copy of
-    # the VS Code one: `${workspaceFolder}` is a VS Code substitution Claude Code does not
-    # expand, so sharing the file would put a literal `${workspaceFolder}` on the server's
-    # PATH. Claude Code already runs a stdio server with the project root as its working
-    # directory, so the Claude template needs neither that variable nor `cwd`.
-    claude_mcp_file = repo_path / CONST_CLAUDE_MCP_JSON_NAME
-    if not claude_mcp_file.exists() or force:
-        write_text_file(
-            claude_mcp_file,
-            render_json_template("claude_mcp.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=claude_mcp_file))
 
-    claude_settings_file = repo_path / CONST_CLAUDE_SETTINGS_PATH
-    if not claude_settings_file.exists() or force:
-        write_text_file(
-            claude_settings_file,
-            render_json_template("claude_settings.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=claude_settings_file))
-
-    # Kilo Code reads `AGENTS.md` itself, but its MCP servers come from `kilo.jsonc`, which
-    # names the command as one array and the variables as `environment`.
-    kilo_config_file = repo_path / CONST_KILO_CONFIG_NAME
-    if not kilo_config_file.exists() or force:
-        write_text_file(
-            kilo_config_file,
-            render_json_template("kilo_mcp.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=kilo_config_file))
-
-    # Scaffold AI agent instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, .github/copilot-instructions.md)
-    agent_files = scaffold_agent_instructions(repo_path, force=force, template=True)
-    for af in agent_files:
-        print_success(MESSAGES.devcontainer.created_file.format(path=af))
+def _create_agent_files(repo_path: Path, project_name: str, *, force: bool) -> None:
+    """Write the missing agent files, instructions and skill links, or with `force` each file."""
+    created = [path for _, path in write_agent_files(repo_path, project_name, force=force)]
+    created += link_workspace_skills(repo_path)
+    created += scaffold_agent_instructions(repo_path, force=force, template=True)
+    for path in created:
+        print_success(MESSAGES.devcontainer.created_file.format(path=path))
+    if not created:
+        print_info(MESSAGES.devcontainer.agent_files_exist.format(path=repo_path), prefix=False)
 
 
 # =============================================================================
@@ -619,40 +602,19 @@ def _setup_volume_mount_permissions(workspace_dir: Path, *, dry_run: bool = Fals
     return actions
 
 
-def _scaffold_client_mcp_file(
-    workspace_dir: Path, target: Path, template: str, *, dry_run: bool
-) -> bool:
-    """Write a missing project-scoped MCP file of one client; True when it is, or would be, written."""
-    if target.exists() or not (workspace_dir / CONST_PYPROJECT_FILENAME).exists():
-        return False
-    if not dry_run:
-        name = re.sub(r"[^a-zA-Z0-9._-]+", "_", workspace_dir.name)
-        write_text_file(target, render_json_template(template, project_name=name))
-    return True
-
-
 def _sync_mcp_configuration(workspace_dir: Path, *, dry_run: bool = False) -> list[str]:
     """Scaffold and synchronize MCP configuration across IDE and agent paths."""
     actions: list[str] = []
     vscode_mcp = workspace_dir / CONST_VSCODE_DIR_NAME / CONST_MCP_JSON_NAME
-    if not vscode_mcp.exists() and (workspace_dir / CONST_PYPROJECT_FILENAME).exists():
-        if not dry_run:
-            raw_name = workspace_dir.name
-            name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name)
-            write_text_file(
-                vscode_mcp,
-                render_json_template("mcp.json.j2", project_name=name),
-            )
-        actions.append(f"Scaffolded MCP configuration at {vscode_mcp}")
-
-    for client, filename, template in (
-        ("Claude", CONST_CLAUDE_MCP_JSON_NAME, "claude_mcp.json.j2"),
-        ("Claude settings", CONST_CLAUDE_SETTINGS_PATH, "claude_settings.json.j2"),
-        ("Kilo Code", CONST_KILO_CONFIG_NAME, "kilo_mcp.json.j2"),
-    ):
-        client_file = workspace_dir / filename
-        if _scaffold_client_mcp_file(workspace_dir, client_file, template, dry_run=dry_run):
-            actions.append(f"Scaffolded {client} MCP configuration at {client_file}")
+    if takes_agent_files(workspace_dir):
+        actions.extend(
+            MESSAGES.devcontainer.scaffolded_agent_file.format(label=label, path=path)
+            for label, path in write_agent_files(workspace_dir, dry_run=dry_run)
+        )
+    if skills := link_workspace_skills(workspace_dir, dry_run=dry_run):
+        actions.append(
+            MESSAGES.devcontainer.linked_skills.format(count=len(skills), path=skills[0].parent)
+        )
 
     if vscode_mcp.exists():
         for mcp_dest in (

@@ -48,6 +48,7 @@ from devops_cli.roadmap.stop_clear import clear_stops
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
+    FixConflictRecordKey,
     ImplementRecordKey,
     ItemField,
     ReviewRecordKey,
@@ -4197,6 +4198,85 @@ def test_a_conflict_unit_that_ended_for_its_memory_stops_the_item_with_its_class
     [stop] = store.comments_on(issue)
     assert "`raise_limit`" in stop.body
     assert "of the job `fix_conflict`" in stop.body
+
+
+def test_a_retry_starts_one_new_fix_conflict_job_and_its_second_end_stops_the_item(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """A delivery draft with a conflict and a failed check keeps its ended fix-conflict unit after
+    a retry. `implement: retry` restarts that unit, so two rounds create one new fix-conflict Job
+    for the same head. When the restarted unit ends with no result line and class `oom`, the next
+    round stops the item with that class (#11584)."""
+    config(
+        roadmap={
+            "fix_conflict": {"mode": "on"},
+            "implement": {"continuations_per_item": 1},
+        }
+    )
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE),
+        cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE),
+    ]
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(pr_num, issue, mergeable="CONFLICTING")
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            FixConflictRecordKey.UNITS: json.dumps(
+                {
+                    f"{pr_num}:main:{HEAD_FAIL}": {
+                        "attempt": 1,
+                        "outcome": "failed",
+                        "failure": "conflict",
+                    }
+                }
+            )
+        },
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _rounds(store, github_api, ledger, [node], (0,))
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "conflict", "stopped", 1)
+
+    _retry(store, issue)
+    _rounds(store, github_api, ledger, [node, node], (31, 62))
+
+    (job,) = _fix_jobs(cluster)
+    assert job["metadata"]["annotations"]["roadmap.devops-cli/attempt"] == "2"
+    assert job["metadata"]["annotations"][UNIT_KEY_ANNOTATION] == f"{pr_num}:main:{HEAD_FAIL}"
+    assert _record_stop(store, issue) is None
+
+    job["status"] = {
+        "conditions": [
+            {
+                "type": "Failed",
+                "status": "True",
+                "lastTransitionTime": (NOW + timedelta(minutes=65)).isoformat(),
+            }
+        ]
+    }
+    name = job["metadata"]["name"]
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node, node], (93, 124))
+
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 4)
+    assert "`oom`" in store.comments_on(issue)[-1].body
+
+
+def _record_stop(store: InMemoryRoadmapStore, issue: int) -> str | None:
+    held = store.item(issue)
+    assert held is not None
+    return held.job_record.get(ImplementRecordKey.STOPPED)
 
 
 def test_a_fix_unit_that_ended_for_its_memory_stops_the_item_and_a_retry_starts_it(

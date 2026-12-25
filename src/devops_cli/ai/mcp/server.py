@@ -309,24 +309,6 @@ def get_argo_fleet_status_resource() -> str:
     )
 
 
-@mcp.resource("resource://tf/cost/latest")
-def get_tf_cost_latest_resource() -> str:
-    """Return latest Terraform cloud infrastructure cost breakdown and FinOps metrics."""
-    return _run_mcp_cmd(
-        ["uv", "run", "devops", "tf", "cost", "breakdown", ".", "--mock", "--json"],
-        timeout=DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS,
-    )
-
-
-@mcp.resource("resource://k8s/logs/recent")
-def get_k8s_logs_recent_resource() -> str:
-    """Provide structured summary of recent cluster logs across active namespaces and error events."""
-    return _run_mcp_cmd(
-        ["uv", "run", "devops", "k8s", "logs", "{}", "--limit", "30", "--format", "json"],
-        timeout=DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
-    )
-
-
 @mcp.resource("resource://ai/gateway")
 def get_ai_gateway_resource() -> str:
     """Return live LLM Gateway health and active virtual model routing table."""
