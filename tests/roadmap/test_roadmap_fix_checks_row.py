@@ -26,7 +26,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions import ConfigurationError
-from devops_cli.exceptions.k8s import ClusterJobExistsError
+from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
@@ -62,7 +62,7 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.telemetry.instruments import SERVICE_FIX_CHECKS_JOBS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
-from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
+from tests.support.fakes.kubernetes import FakeCluster, api_exception, pod, status, terminated
 from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
@@ -877,6 +877,37 @@ def test_no_new_unit_while_a_fix_job_of_the_same_pull_request_lives(
         1,
         2,
     )
+
+
+def test_a_refused_start_settles_only_the_pull_requests_with_a_fix_job(
+    kube: FakeCluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A round that a refused start ends names the pull requests whose fix Job lives or started,
+    so the watch row tries only the others again in its next round (#11665)."""
+    _round()
+    started, refused = (FixDue(pull=pull, head=HEAD, check=CHECK, item=pull) for pull in (8, 9))
+    create = kube.custom_objects.create_namespaced_custom_object
+
+    def one_start(*args: Any, **kwargs: Any) -> Any:
+        if len(_jobs(kube)) == 2:
+            raise api_exception(500, "Refused")
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(kube.custom_objects, "create_namespaced_custom_object", one_start)
+    settled: set[int] = set()
+
+    with pytest.raises(ClusterJobError) as error:
+        run_fix_checks_round(
+            REPO,
+            (DUE, started, refused),
+            now=NOW,
+            jobs=ClusterJobs(),
+            head_of=lambda _pull: HEAD,
+            settled=settled,
+        )
+
+    assert "HTTP 500 Refused" in str(error.value)
+    assert settled == {DUE.pull, started.pull}
 
 
 def _wait_limit() -> timedelta:

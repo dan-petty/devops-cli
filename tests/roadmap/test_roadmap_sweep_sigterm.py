@@ -33,7 +33,7 @@ from tests.support.fakes.github import (
     route_compare_files,
     route_file,
 )
-from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.kubernetes import FakeCluster, api_exception
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
@@ -547,3 +547,95 @@ def test_an_uninterrupted_watch_round_writes_the_failed_and_ready_ledger_entries
         (NOW + timedelta(minutes=30)).isoformat(),
     )
     assert (pulls[pull_b].verdict, pulls[pull_b].next_read_at) == ("ready", None)
+
+
+def _end_a_job_start(
+    monkeypatch: pytest.MonkeyPatch,
+    cluster: FakeCluster,
+    start: int,
+    error: BaseException,
+    *,
+    made: bool,
+) -> None:
+    """End the create of Job number `start` with `error`, one time. With `made`, the API server made
+    the Job before that."""
+    create = cluster.custom_objects.create_namespaced_custom_object
+    calls: list[str] = []
+
+    def ended(*args: Any, **kwargs: Any) -> Any:
+        calls.append("create")
+        if len(calls) != start:
+            return create(*args, **kwargs)
+        if made:
+            create(*args, **kwargs)
+        raise error
+
+    monkeypatch.setattr(cluster.custom_objects, "create_namespaced_custom_object", ended)
+
+
+@pytest.mark.parametrize(
+    ("start", "error", "made", "jobs", "in_backoff"),
+    [
+        pytest.param(1, api_exception(500, "Refused"), False, 0, 0, id="first-start-refused"),
+        pytest.param(2, api_exception(500, "Refused"), False, 1, 1, id="second-start-refused"),
+        pytest.param(1, AttemptKilled(), False, 0, 0, id="stop-at-the-first-start"),
+        pytest.param(2, AttemptKilled(), False, 1, 1, id="stop-between-two-starts"),
+        pytest.param(2, AttemptKilled(), True, 2, 1, id="stop-after-the-second-job"),
+    ],
+)
+def test_a_due_check_fix_with_no_job_starts_in_the_next_round(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+    start: int,
+    error: BaseException,
+    made: bool,
+    jobs: int,
+    in_backoff: int,
+) -> None:
+    """A fix-checks round that a refused start or a stop signal ends keeps the failed-head backoff
+    only for a pull request whose Job it started. The next round starts each other Job, and no
+    second Job of a pull request (#11665)."""
+    api, _process = github_api_and_gh
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    store = InMemoryRoadmapStore(repo=REPO)
+    drafts = [_delivery_draft(store, title, drafted=True) for title in ("Issue A", "Issue B")]
+    pulls = [pull for _issue, pull in drafts]
+    _route_graphql(
+        api, [_draft_node(pull, issue, HEAD_FAIL, passed=False) for issue, pull in drafts]
+    )
+    route_compare_files(api, REPO, "main", HEAD_FAIL, merge_base="c" * 40)
+    for issue, pull in drafts:
+        _route_open_pull(api, pull, f"feat/{issue}-deliv", HEAD_FAIL, draft=True)
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _end_a_job_start(monkeypatch, cluster, start, error, made=made)
+
+    if isinstance(error, AttemptKilled):
+        with pytest.raises(AttemptKilled) as killed:
+            watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+        assert killed.value.exit_status == 143
+    else:
+        watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    backoff = (NOW + timedelta(minutes=30)).isoformat()
+    entries = WatchLedger.read(ledger_path).pulls
+    assert (len(_fix_jobs(cluster)), [entries[pull].next_read_at for pull in pulls]) == (
+        jobs,
+        [backoff if place < in_backoff else None for place in range(len(pulls))],
+    )
+    # The poll was complete, so the entry keeps the marks of the steps that the poll made.
+    assert {(entries[pull].verdict, entries[pull].pre_merge_head) for pull in pulls} == {
+        ("failed", HEAD_FAIL)
+    }
+
+    watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=5))
+
+    assert sorted(
+        job["metadata"]["annotations"][UNIT_KEY_ANNOTATION] for job in _fix_jobs(cluster)
+    ) == sorted(f"{pull}:{HEAD_FAIL}:Tests & Coverage" for pull in pulls)

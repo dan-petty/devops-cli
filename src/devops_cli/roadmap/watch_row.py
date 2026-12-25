@@ -7,7 +7,9 @@ check-out of a stage Job. The record keeps the name of a runner Job that ended, 
 holds nothing. After the ledger is written, the row runs the fix-checks units of the repository:
 it starts a fix Job for each bot pull request that `due_steps` routes to `fix_checks`, and reports
 the fix Jobs that ended (`fix_checks_row.py`, #5027). A Kubernetes or a configuration error stops
-only that round: the row logs and counts it and gives its result (#6018). A delivery draft that a
+only that round: the row logs and counts it and gives its result (#6018). When an exception ends the
+round before the Job of a due pull request starts, the ledger keeps no failed-head backoff for that
+pull request (#11665). A delivery draft that a
 fix Job repaired, or whose implement Job ended at the draft (#6559), and whose checks pass gets
 the ready path of the step `fix-checks` once for each head, and only the ready path: a check that
 fails between the two reads gives `skipped`. The row leaves a delivery draft whose implement Job
@@ -1855,6 +1857,26 @@ def _restore_due_fix_entries(
             ctx.recorded_pulls[due.pull] = prior
 
 
+def _run_fix_checks(ctx: _WatchContext, ledger_path: Path) -> FixChecksRound:
+    """Start the due fix-checks Jobs. When an exception ends the round, each due pull request that
+    got no Job loses its new failed-head backoff, so the next round starts its Job (#11665). The poll
+    was complete, so the entry keeps the marks of the steps that the poll made."""
+    settled: set[int] = set()
+    try:
+        return run_fix_checks_round(
+            ctx.repo, ctx.fix_due, now=ctx.current_time, store=ctx.store, settled=settled
+        )
+    except BaseException as error:
+        for due in ctx.fix_due:
+            entry = ctx.recorded_pulls.get(due.pull)
+            if entry is not None and due.pull not in settled:
+                entry.next_read_at = None
+        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+        if isinstance(error, (KubernetesError, ConfigurationError)):
+            return round_failed(ctx.repo, error)
+        raise
+
+
 def _run_conflict_round(
     ctx: _WatchContext,
     default_branch: str,
@@ -1991,11 +2013,7 @@ def watch_round(
         WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
 
     emit(ROADMAP_CONFLICTED_PULLS, ctx.total_conflicted, {"repo": repo})
-    try:
-        fixes = run_fix_checks_round(repo, ctx.fix_due, now=current_time, store=store)
-    except (KubernetesError, ConfigurationError) as error:
-        fixes = round_failed(repo, error)
-
+    fixes = _run_fix_checks(ctx, ledger_path)
     conflicts = _run_conflict_round(ctx, default_branch, ledger_path)
     reviews = _run_review_launcher_round(ctx, ledger_path)
 

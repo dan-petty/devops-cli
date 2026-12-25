@@ -849,8 +849,10 @@ def _run_fix_round(
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
     unlinked_units: dict[int, str] | None = None,
+    settled: set[int] | None = None,
 ) -> FixChecksRound:
-    """Execute one watch-row round of fix units described by `spec`."""
+    """Execute one watch-row round of fix units described by `spec`. The round adds to `settled`
+    each due pull request that it holds on purpose or that got its Job."""
     if mode == "off":
         return FixChecksRound()
     settings = load_settings().roadmap
@@ -868,6 +870,8 @@ def _run_fix_round(
         unlinked_units=unlinked_units if mode == "on" else None,
     )
     starts = _starts(due, held, reported, now, settings.implement.continuations_per_item)
+    settled = set() if settled is None else settled
+    settled.update({unit_due.pull for unit_due in due} - {unit_due.pull for unit_due, _ in starts})
     waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
     if not starts and not waiting:
         return _logged(spec.label, repo, mode, FixChecksRound(expired=expired, reported=reported))
@@ -890,6 +894,7 @@ def _run_fix_round(
             repo, unit_due, attempt=attempt, confirm=mode == "on", suspend=queue.full, now=now
         )
         queue.start(unit)
+        settled.add(unit_due.pull)
     return _logged(
         spec.label,
         repo,
@@ -913,10 +918,12 @@ def run_fix_checks_round(
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
+    settled: set[int] | None = None,
 ) -> FixChecksRound:
     """One round of the fix-checks units of `repo`, after a tick of the watch row that found the
     units `due`, as the module says. In mode `on` the round writes the unit record of each Job
-    that it reports in `store`.
+    that it reports in `store`. It adds to `settled` each due pull request that it holds on purpose
+    or that got its Job, so after an exception the caller knows which pull requests got none.
 
     Raises ClusterJobError when the Kubernetes API refuses a call or CronJob `devops-cli-runner` is
     missing, and ConfigurationError when the limits of a fix Job do not nest.
@@ -944,6 +951,7 @@ def run_fix_checks_round(
         jobs=jobs,
         store=store,
         head_of=head_of,
+        settled=settled,
     )
 
 
