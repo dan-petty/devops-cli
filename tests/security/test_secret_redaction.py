@@ -1618,6 +1618,140 @@ def test_a_backslash_before_a_capital_letter_ends_no_value(name: str, value: str
     assert redact_text(f"{name}={value}") == f"{name}=<masked-password>"
 
 
+_PASSWORD_URL = "http://user:" + _VALUE + "@{}"
+_MASKED_URL = "http://<masked-user>:<masked-password>@{}"
+
+
+@pytest.mark.parametrize("separators", [(",", ":"), (", ", ": ")])
+@pytest.mark.parametrize("depth", [0, 1, 2])
+@pytest.mark.parametrize("before", ["", "--url=", "GET "])
+@pytest.mark.parametrize(
+    "host",
+    ["example.com:11434", "example.com", "[2001:db8::1]:8080", "[2001:db8::1]", "example.com/x"],
+)
+def test_a_url_with_a_password_in_a_json_list_keeps_the_document(
+    host: str, before: str, depth: int, separators: tuple[str, str]
+) -> None:
+    """The mark that ends the string ends the URL, so each item after it stays (#11350)."""
+
+    def document(url: str) -> str:
+        text = json.dumps({"urls": ["x", before + url], "n": 1}, separators=separators)
+        for _ in range(depth):
+            text = json.dumps({"log": text + "\n", "n": 1}, separators=separators)
+        return text
+
+    assert redact_text(document(_PASSWORD_URL.format(host))) == document(_MASKED_URL.format(host))
+
+
+def test_a_url_in_a_list_of_python_keeps_the_code() -> None:
+    """The rule for a URL is the same in code syntax, and `'` ends a string too."""
+    text = "connect(urls=['{}'], retries=3)"
+
+    assert redact_text(text.format(_PASSWORD_URL.format("db:5432")), syntax="python") == (
+        text.format(_MASKED_URL.format("db:5432"))
+    )
+
+
+@pytest.mark.parametrize("before", ["", '["', "['", '\\"'])
+@pytest.mark.parametrize(
+    "middle",
+    ['"', "'", '"]', "']", '"],', '",', '":', '\\"]', "]", "[", '"@', "@", "/", '","n":["', '"/@"'],
+)
+@pytest.mark.parametrize("after", ["", '"', '"],"n":1}', '\\"]}\\n"'])
+def test_a_quote_mark_in_the_password_of_a_url_shows_no_part_of_it(
+    before: str, middle: str, after: str
+) -> None:
+    """The text before the last `@` is never read as the end of the string with the URL."""
+    url = f"http://user:{_VALUE}{middle}{_VALUE}@example.com:11434"
+
+    assert _VALUE not in redact_text(before + url + after)
+
+
+@pytest.mark.parametrize("url", ["http://example.com:11434", _PASSWORD_URL.format("example.com")])
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        f"ada:{_VALUE}@tcp(db.example.com:3306)/x",
+        f"ada:{_VALUE}@example.com",
+        f'ada:x@y"],{_VALUE}',
+    ],
+)
+def test_a_password_with_no_scheme_after_a_url_stays_masked(dsn: str, url: str) -> None:
+    """Compact JSON has no white space between two items, so the text up to the last `@` can hold
+    the password of a second item."""
+    text = json.dumps({"urls": [url], "dsn": dsn}, separators=(",", ":"))
+
+    assert _VALUE not in redact_text(text)
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize("depth", [0, 1, 2])
+@pytest.mark.parametrize("name", ["password", "db_password", "clientSecret", "token", "api-key"])
+def test_a_named_value_that_no_rule_masks_stays_hidden_after_a_url(
+    name: str, depth: int, syntax: str
+) -> None:
+    """The mask of the URL hid a value of fewer than 8 characters in the text after it."""
+    text = json.dumps(
+        {"urls": [_PASSWORD_URL.format("db")], name: "hunter2"}, separators=(",", ":")
+    )
+    for _ in range(depth):
+        text = json.dumps({"log": text, "n": 1}, separators=(",", ":"))
+
+    assert "hunter2" not in redact_text(text, syntax=syntax)
+
+
+def test_the_name_of_a_credential_after_a_url_stays_with_its_value() -> None:
+    """The mask of the URL took the name, and then no rule read the value after the space."""
+    text = json.dumps(["{}", "db_password: {}"], separators=(",", ":"))
+
+    assert redact_text(text.format(_PASSWORD_URL.format("db:6379"), _VALUE)) == (
+        text.format(_MASKED_URL.format("db:6379"), "<masked-password>")
+    )
+
+
+def test_a_url_before_masked_and_empty_values_keeps_the_document() -> None:
+    """A mask, `null` and an empty string hide nothing, so the document stays whole."""
+
+    def document(url: str, password: str) -> str:
+        values = {"password": password, "token": None, "api_key": "", "secret": [password]}
+        return json.dumps({"urls": [url], **values, "n": 1}, separators=(",", ":"))
+
+    assert redact_text(document(_PASSWORD_URL.format("db:6379"), _VALUE)) == (
+        document(_MASKED_URL.format("db:6379"), "<masked-password>").replace(
+            '["<masked-password>"]', '["<masked-secret>"]'
+        )
+    )
+
+
+@pytest.mark.parametrize("middle", ['@"]', "@']", '@x"'])
+def test_a_password_that_a_log_cuts_after_a_quote_mark_stays_masked(middle: str) -> None:
+    """The host has no quote mark, so the text after this `@` is no host."""
+    assert _VALUE not in redact_text(f"http://user:[{middle}{_VALUE}',")
+
+
+@pytest.mark.parametrize("name", ["api_key", "api-key", "access_token", "bearer_token"])
+@pytest.mark.parametrize("separator", ["=", ": "])
+@pytest.mark.parametrize("value", ["a1B2c3D4" * 3, "correct-horse-battery", "unexpectedvalues"])
+def test_the_mark_that_ends_a_json_string_stays_after_an_api_key(
+    value: str, separator: str, name: str
+) -> None:
+    """A log can cut a value in `'` at the end of the JSON string that holds it (#11397)."""
+    text = json.dumps({"x": f"{name}{separator}'{value}", "n": 1})
+
+    assert json.loads(redact_text(text)) == {"x": "api_key=<masked-api-key>", "n": 1}
+
+
+@pytest.mark.parametrize(("mark", "other"), [("'", '"'), ('"', "'")])
+def test_a_quote_mark_after_an_api_key_goes_only_with_the_mark_that_opened_the_value(
+    mark: str, other: str
+) -> None:
+    """A mark of the other kind ends something else."""
+    assert (
+        redact_text(f"api_key={mark}{_VALUE}{mark} next"),
+        redact_text(f"api_key={mark}{_VALUE}{other} next"),
+    ) == ("api_key=<masked-api-key> next", f"api_key=<masked-api-key>{other} next")
+
+
 def test_a_gcp_key_after_a_line_break_in_a_json_string_is_masked() -> None:
     """The `n` of the escape is no letter of the word after it."""
     text = json.dumps({"log": "started\ngcp_abcdefghij0123456789XY"})

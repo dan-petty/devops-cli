@@ -96,14 +96,16 @@ def test_a_url_user_with_no_password_is_masked_and_the_rest_stays(
         ]
     ),
     secret=st.text(alphabet=_ALPHANUMERIC, min_size=8, max_size=48),
+    mark=st.sampled_from(["", "'"]),
     after=st.sampled_from(["", "&page=2", "#top", '"', "\\", '\\"']),
     syntax=syntaxes,
 )
 def test_masking_a_secret_in_a_json_string_keeps_the_text_valid_json(
-    keyword: str, secret: str, after: str, syntax: str
+    keyword: str, secret: str, mark: str, after: str, syntax: str
 ) -> None:
     """The mask replaces the secret and never a quote of the JSON text around it (#2569)."""
-    reply = json.dumps({"url": f"https://example.com/f?{keyword}={secret}{after}", "type": "file"})
+    url = f"https://example.com/f?{keyword}={mark}{secret}{after}"
+    reply = json.dumps({"url": url, "type": "file"})
 
     masked_reply = json.loads(mask_secrets(reply, syntax=syntax))
 
