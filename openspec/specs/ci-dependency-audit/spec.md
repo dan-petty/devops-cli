@@ -53,7 +53,7 @@ The hook `osv-scanner` SHALL read `osv-scanner.toml`. An `osv-scanner` finding S
 - **THEN** `osv-scanner` exits 1 and names the advisory
 
 ### Requirement: The audit hooks read the lockfiles
-The hook `osv-scanner` SHALL run `osv-scanner scan source --lockfile package-lock.json` over the `package-lock.json` at the root, which pins OpenSpec and Style Dictionary. The hook `uv-audit` SHALL run `uv audit` over the Python lockfile.
+The hook `osv-scanner` SHALL run `osv-scanner scan source --lockfile package-lock.json` over the `package-lock.json` at the root, which pins OpenSpec and the packages of the UI bundle. The hook `uv-audit` SHALL run `uv audit` over the Python lockfile.
 
 #### Scenario: The hook names the root lockfile
 - **WHEN** `uv run pre-commit run osv-scanner --all-files --hook-stage manual` runs

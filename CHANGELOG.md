@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.9](https://github.com/dan-petty/devops-cli/compare/v0.424.8...v0.424.9) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** pin Style Dictionary only in the devtools image ([#11424](https://github.com/dan-petty/devops-cli/issues/11424)) ([826ea2b](https://github.com/dan-petty/devops-cli/commit/826ea2b18010e3302fbb67ccbf376a608da5a74a))
+
+## [0.424.8](https://github.com/dan-petty/devops-cli/compare/v0.424.7...v0.424.8) (2026-12-25)
+
+
+### Bug Fixes
+
+* **k8s:** report failed steps of stack deploy and teardown ([#11442](https://github.com/dan-petty/devops-cli/issues/11442)) ([6928830](https://github.com/dan-petty/devops-cli/commit/6928830020309db53a14a9d17f286f2c4dc496b9))
+* **rag:** stop embedding a minified file again at each ([#11453](https://github.com/dan-petty/devops-cli/issues/11453)) ([29be86a](https://github.com/dan-petty/devops-cli/commit/29be86adaa270f3a2ffe71b1ebc423c58ca956c2))
+* **rag:** stop embedding a minified file again at each ingest ([29be86a](https://github.com/dan-petty/devops-cli/commit/29be86adaa270f3a2ffe71b1ebc423c58ca956c2))
+* **scan:** fail a scan that reads no file ([6070811](https://github.com/dan-petty/devops-cli/commit/6070811ecfda949259e8913860e47184a9f672c3))
+* **scan:** fail a scan that reads no file ([#11457](https://github.com/dan-petty/devops-cli/issues/11457)) ([6070811](https://github.com/dan-petty/devops-cli/commit/6070811ecfda949259e8913860e47184a9f672c3))
+
 ## [0.424.7](https://github.com/dan-petty/devops-cli/compare/v0.424.6...v0.424.7) (2026-12-25)
 
 

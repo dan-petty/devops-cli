@@ -1,6 +1,6 @@
 """The pinned OpenSpec, run with telemetry off under a configuration of its own (ADR 0062).
 
-The `package-lock.json` at the root of a checkout pins OpenSpec as a devDependency, and
+The `package-lock.json` at the root of a checkout pins OpenSpec, and
 `npm ci --ignore-scripts` links it into `node_modules/.bin` (#6409). A run in a checkout starts
 that binary when it is there, so an `openspec` on PATH, such as the one of the devtools image, has
 no effect on it; else it starts the `openspec` on PATH.

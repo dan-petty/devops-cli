@@ -499,8 +499,8 @@ class NewMessages:
 @dataclass(frozen=True)
 class OpenSpecMessages:
     missing_hint: str = (
-        "OpenSpec is a devDependency of package-lock.json: install it at the root of the checkout "
-        "with `npm ci --ignore-scripts`."
+        "package-lock.json pins OpenSpec: install it at the root of the checkout with "
+        "`npm ci --ignore-scripts`."
     )
     command_timed_out: str = "{command} ran past its {timeout} timeout and was stopped."
     command_failed: str = "{command} failed with exit code {code}: {reason}"
@@ -514,7 +514,7 @@ class OpenSpecMessages:
     )
     version_unpinned: str = (
         "The {lockfile} at the root of the checkout pins no {package}, so no version writes the "
-        "skills: add {package} to the devDependencies of package.json and run "
+        "skills: add {package} to the dependencies of package.json and run "
         "`npm install --package-lock-only --ignore-scripts`."
     )
     regenerated: str = "Regenerated the OpenSpec skills under the isolated custom profile."
