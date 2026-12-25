@@ -3359,6 +3359,11 @@ class RoadmapMessages:
         "The item is a task: it has the label type/task. No code and no test are written for it, "
         "so refine leaves it alone."
     )
+    # The comment of a task run that ended with no reply, or whose reply GitHub refused (#11368).
+    task_stopped: str = (
+        "The task run stopped: {reason}\n\nThe same text starts no second run. Edit "
+        "the issue, for example into smaller parts, or set `status/ready` for one more run."
+    )
     # Why a refine round leaves an item that an account that the jobs do not trust opened
     # (#2478, #3502), and the comment that tells its author once.
     refine_outside_author: str = (
@@ -4845,6 +4850,7 @@ class RoadmapMessages:
             "duplicate_flag": "Items that intake flagged as fixed before",
             "split": "New items with a split that no person has applied",
             "alternatives": "New items with a covering tool that refine decided on",
+            "task": "Task items that the task job does not take before a person acts",
             "draft": "Drafts of jobs that are old or have a failed check",
             "claim": "Claims with no activity for {days} days",
             "stalled": "Stalled items that the alert RoadmapServiceItemStuck counts",
@@ -4882,6 +4888,9 @@ class RoadmapMessages:
             "duplicate_flag": "{title}: intake flagged the item as fixed before by #{flagged}",
             "split": "{title}: refine proposed a split, not applied",
             "alternatives": "{title}: refine decided on a covering tool: {tool}",
+            "task": "{title}: the task job left it open",
+            "task_filed": "{title}: the task job filed it, so it needs status/ready",
+            "task_cycle": "{title}: it waits for itself, {cycle}",
             "claim": "{title} (claimed by {owner})",
             "stalled": "{title}: stalled in {phase}; {reason}",
             "stalled_stage": "the stage filter selects it, so the stage row can take it",
@@ -4942,6 +4951,16 @@ class RoadmapMessages:
                 "Read the decision in the refine section of #{number}. A reply in a comment "
                 "changes it in the next round."
             ),
+            "task": (
+                "Read the last comment of the task job on #{number}. Then close the item, edit its "
+                "body for one more run, or set the status: `devops gh issue edit {number} "
+                "--repo {repo} --add-label status/ready --remove-label status/new`."
+            ),
+            "task_filed": (
+                "Read #{number}. Then close it, or give it to the task job: `devops gh issue edit "
+                "{number} --repo {repo} --add-label status/ready --remove-label status/new`."
+            ),
+            "task_cycle": "Remove one of these dependencies from the body of #{number}.",
             "stopped": (
                 "Fix the cause, then comment `{retry}` on #{number}. The action left is `{action}`."
             ),

@@ -84,6 +84,10 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_REVIEW_MODEL,
     DEFAULT_AI_REVIEW_REASONING_EFFORT,
     DEFAULT_AI_SUPPORTS_REASONING,
+    DEFAULT_AI_TASK_JOB_CONTEXT_WINDOW,
+    DEFAULT_AI_TASK_JOB_MAX_TOKENS,
+    DEFAULT_AI_TASK_JOB_MODEL,
+    DEFAULT_AI_TASK_JOB_REASONING_EFFORT,
     DEFAULT_AI_TEMPERATURE,
     DEFAULT_AI_TOP_P,
     DEFAULT_ANALYSIS_DATA_DIR,
@@ -1014,6 +1018,30 @@ class AIReviewDefectsTaskOverride(AIReviewTaskOverride):
     local Qwen model named none."""
 
 
+class AITaskJobOverride(AITaskOverride):
+    """The task of the agent of the task job (#11368), which works one `type/task` item. It has the
+    model, the window and the reply limit of refine until a source sets another."""
+
+    model: str | None = Field(
+        default=DEFAULT_AI_TASK_JOB_MODEL,
+        description="AI model of this task, in place of `ai.model`",
+    )
+    context_window: int | None = Field(
+        default=DEFAULT_AI_TASK_JOB_CONTEXT_WINDOW,
+        gt=0,
+        description="Context window of this task in tokens, in place of `ai.context_window`",
+    )
+    max_tokens: int | None = Field(
+        default=DEFAULT_AI_TASK_JOB_MAX_TOKENS,
+        gt=0,
+        description="Limit of the reply of this task in tokens, in place of `ai.max_tokens`",
+    )
+    reasoning_effort: AIReasoningEffort | None = Field(
+        default=DEFAULT_AI_TASK_JOB_REASONING_EFFORT,
+        description="Reasoning effort of this task, in place of `ai.reasoning_effort`",
+    )
+
+
 # The fields of a task that a variable sets, such as `DEVOPS_CLI_AI_TASK_CHAT_MODEL`.
 _TASK_VARIABLES: tuple[str, ...] = ("provider", "model", "reasoning_effort", "ollama_urls")
 
@@ -1080,6 +1108,12 @@ class AITasksConfig(BaseModel):
     stage: _JobTask = Field(
         default_factory=AITaskOverride,
         description="The task of the stage job: the planner of a change",
+    )
+    task: Annotated[
+        AITaskJobOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
+    ] = Field(
+        default_factory=AITaskJobOverride,
+        description="The task of the task job: the agent that works one `type/task` item",
     )
     fix_checks: Annotated[
         AIFixChecksTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
@@ -2822,7 +2856,7 @@ class RoadmapTaskConfig(BaseModel):
     mode: Annotated[RowMode, Variable()] = Field(
         description=(
             "Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). "
-            "`off` creates no Workflow; `plan` and `on` create one Workflow for one ready "
+            "`off` creates no Workflow; `plan` and `on` create one Workflow for one due "
             "`type/task` item. The command runs the read-only agent in `on` and ends with its "
             "verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. "
             "In `on` it then writes the evidence comment and the actions of the reply"
@@ -2830,7 +2864,7 @@ class RoadmapTaskConfig(BaseModel):
         default=DEFAULT_ROADMAP_TASK_MODE,
     )
     token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens that the agent of one task run may use",
+        description="The most new tokens that the agent of one task run may use; cached input does not count",
         default=DEFAULT_ROADMAP_TASK_TOKEN_BUDGET,
         ge=1,
     )

@@ -38,6 +38,11 @@ _TRANSIENT: Final[re.Pattern[str]] = re.compile(
 )
 
 
+def is_network_failure(text: str) -> bool:
+    """Whether `text`, the error text of a git command, shows a fault of the network or a server."""
+    return _TRANSIENT.search(text) is not None
+
+
 class _Transient(Exception):
     """One attempt that a network failure ended."""
 
@@ -65,7 +70,7 @@ def run_git_network(
             )
         except subprocess.TimeoutExpired as exc:
             raise _Transient(f"no answer in {exc.timeout:g} s") from exc
-        if proc.returncode != 0 and _TRANSIENT.search(str(proc.stderr or "")):
+        if proc.returncode != 0 and is_network_failure(str(proc.stderr or "")):
             raise _Transient(git_message(proc))
         return proc
 

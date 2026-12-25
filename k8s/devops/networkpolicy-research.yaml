@@ -1,6 +1,7 @@
 # The roadmap Service (`searxng-clients`), the alternatives Workflow pod
-# (`searxng-alternatives-clients`) and the refine Workflow pod (`searxng-refine-clients`) call
-# SearXNG in namespace research on TCP 8080 (#3924, #5483, #4573, #4568). The roadmap Service, the alternatives Workflow pod, the pod of the browser check Job,
+# (`searxng-alternatives-clients`), the refine Workflow pod (`searxng-refine-clients`) and the task
+# Workflow pod (`searxng-task-clients`) call SearXNG in namespace research on TCP 8080 (#3924, #5483,
+# #4573, #4568, #11368). The roadmap Service, the alternatives Workflow pod, the pod of the browser check Job,
 # the pod of CronJob `browser-release-check` (#9555) and the `browser-relay` pod call the browser
 # server in namespace research on TCP 3000 (#8050, #8122, #5348, #4573), and each of those two
 # egress policies selects the label `browser-client: "true"`. These policies add to
@@ -66,6 +67,30 @@ spec:
     matchLabels:
       app.kubernetes.io/name: devops-cli-job
       app.kubernetes.io/component: roadmap-refine
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: research
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# The per-item task Workflow pod calls SearXNG in namespace research on TCP 8080 (#11368).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: searxng-task-clients
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-task
   policyTypes:
     - Egress
   egress:

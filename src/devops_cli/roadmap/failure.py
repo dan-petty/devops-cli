@@ -51,6 +51,7 @@ those rounds, has taken `repair`. `left_action` gives the action that remains af
 from __future__ import annotations
 
 import re
+import subprocess
 from collections.abc import Mapping
 from datetime import timedelta
 from enum import StrEnum
@@ -60,11 +61,13 @@ from typing import Final, NamedTuple
 from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
+    AICredentialsError,
     AIKeySpendLimitError,
     OutputTokenLimitError,
     StructuredOutputValidationError,
 )
 from devops_cli.config.constants import (
+    CONST_EXIT_TEMPFAIL,
     CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_K8S_REASON_EVICTED,
     CONST_K8S_REASON_OOM_KILLED,
@@ -74,6 +77,8 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions import (
     DevOpsCLIError,
     GitHubOperationError,
+    GitHubRateLimitError,
+    GitHubUnreadError,
     GitNetworkError,
     GitOperationError,
     RoadmapItemChangedError,
@@ -276,6 +281,46 @@ def failure_class_of(exc: DevOpsCLIError) -> FailureClass:
     Pure: it reads the type, never the text."""
     return next(
         klass for exception_type, klass in CLASS_BY_EXCEPTION if isinstance(exc, exception_type)
+    )
+
+
+# The HTTP statuses with which a provider refuses the request itself: it is malformed, too large or
+# not allowed as content. The same request gets the same answer.
+_REFUSED_REQUEST_STATUSES: Final[frozenset[int]] = frozenset({400, 413, 422})
+
+
+def is_refused_request(exc: BaseException) -> bool:
+    """Whether a provider refused the model request itself, so the same item fails on each try
+    (#11368). A refused key and a spent budget are no such fault, whatever the status: the gateway
+    answers a spent budget with 422 or 400, and the item runs after the reset."""
+    return (
+        isinstance(exc, AIClientError)
+        and not isinstance(exc, AICredentialsError)
+        and exc.status in _REFUSED_REQUEST_STATUSES
+    )
+
+
+def is_transient_fault(exc: BaseException) -> bool:
+    """Whether the same step can succeed on a later try with no change of the item, the code or the
+    settings (#11368): a rate limit, a failed model call that is no `is_refused_request`, a fault of
+    the network or of a server, or an error whose exit code is `CONST_EXIT_TEMPFAIL`. Pure: it reads
+    the type and the exit code, and never the text, which can hold the title of an issue."""
+    if isinstance(
+        exc,
+        (
+            ConnectionError,
+            TimeoutError,
+            subprocess.TimeoutExpired,
+            GitHubRateLimitError,
+            GitHubUnreadError,
+        ),
+    ):
+        return True
+    if not isinstance(exc, DevOpsCLIError) or is_refused_request(exc):
+        return False
+    return exc.exit_code == CONST_EXIT_TEMPFAIL or failure_class_of(exc) in (
+        FailureClass.PROVIDER,
+        FailureClass.NETWORK,
     )
 
 
@@ -585,6 +630,8 @@ __all__ = [
     "failure_class_values",
     "failure_lines",
     "first_violations",
+    "is_refused_request",
+    "is_transient_fault",
     "left_action",
     "violation_summary",
 ]

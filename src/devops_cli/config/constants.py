@@ -4118,6 +4118,11 @@ CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS: Final[int] = 30
 # reads, 16 of 70 searches used all 60 requests, and the median confirm run made 5 requests.
 CONST_ROADMAP_REVIEW_PLAN_MAX_REQUESTS: Final[int] = 60
 CONST_ROADMAP_REVIEW_PLAN_MAX_TOOL_CALLS: Final[int] = 120
+# The loop guard of one run of the task job (#11368), twice the counts of an investigation of refine.
+# An audit of 27 files made 146 and 147 calls, so the counts of refine ended it before its answer.
+# The token budget and the time limit of `roadmap.task` are the limits of the run.
+CONST_ROADMAP_TASK_MAX_REQUESTS: Final[int] = 200
+CONST_ROADMAP_TASK_MAX_TOOL_CALLS: Final[int] = 300
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2
@@ -4477,6 +4482,8 @@ CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES: Final[int] = 20
 # The most characters that GitHub takes in the body of a comment: `publish` of the stage Job fits
 # the plan-state comment to it (#6705).
 CONST_GITHUB_COMMENT_MAX_CHARS: Final[int] = 65536
+# The most characters of the title of an issue. GitHub refuses a longer one with HTTP 422.
+CONST_GITHUB_TITLE_MAX_CHARS: Final[int] = 256
 # The variables that the agent phase of a runner Job refuses to start with: the private key of the
 # App and each GitHub token that gh and git read (#2695, #6601).
 CONST_GITHUB_AGENT_REFUSED_ENV: Final[tuple[str, ...]] = (

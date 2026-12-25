@@ -33,6 +33,7 @@ no error for: a reply that ended early, which gave no HTTP status (#9355).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -76,6 +77,7 @@ from devops_cli.exceptions.git import (
     GitHubUnauthenticatedError,
     GitHubUnreadError,
 )
+from devops_cli.git.network import is_network_failure
 from devops_cli.github.request_classifier import GitHubRequest, is_write_request
 
 _OPERATION: Final[str] = "github_request"
@@ -375,10 +377,30 @@ def is_gh_truncated_reply(output: str) -> bool:
     return _says(output, (CONST_GH_TRUNCATED_REPLY_TEXT,))
 
 
+# What gh and the Go network library write when they got no connection, or lost it before the end of
+# the answer.
+_GH_NO_CONNECTION: Final[re.Pattern[str]] = re.compile(
+    r"error connecting to|dial tcp|i/o timeout|\bEOF\b|GOAWAY|Client\.Timeout|INTERNAL_ERROR"
+)
+
+
 def gh_http_status(output: str) -> int | None:
     """The HTTP status gh names in what it wrote to stderr, or None when it names none."""
     found = CONST_GH_HTTP_STATUS_RE.search(output)
     return None if found is None else int(found.group("status"))
+
+
+def is_gh_unread(output: str) -> bool:
+    """Whether what gh wrote to stderr says that it got no answer that it can use: no connection, an
+    answer that ended early, or a server error. What the request did is then unknown (#11368)."""
+    status = gh_http_status(output)
+    if status is not None:
+        return status >= HTTPStatus.INTERNAL_SERVER_ERROR
+    return (
+        is_gh_truncated_reply(output)
+        or is_network_failure(output)
+        or _GH_NO_CONNECTION.search(output) is not None
+    )
 
 
 def is_gh_refused_by_token(output: str) -> bool:

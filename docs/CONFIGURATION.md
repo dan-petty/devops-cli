@@ -484,6 +484,21 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.stage.api_base_url` | `Union` | - | - | - |
 | `tasks.stage.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
 | `tasks.stage.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.task.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_TASK_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.task.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1214` | `DEVOPS_CLI_AI_TASK_TASK_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.task.reasoning_effort` | `Union` | `medium` | `DEVOPS_CLI_AI_TASK_TASK_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.task.supports_reasoning` | `Union` | - | - | - |
+| `tasks.task.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.task.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.task.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.task.context_window` | `Union` | `256000` | `DEVOPS_CLI_AI_TASK_TASK_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.task.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.task.max_tokens` | `Union` | `64000` | `DEVOPS_CLI_AI_TASK_TASK_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.task.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_TASK_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.task.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.task.api_base_url` | `Union` | - | - | - |
+| `tasks.task.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.task.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `tasks.fix_checks.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_PROVIDER` | AI provider of this task, in place of `ai.provider` |
 | `tasks.fix_checks.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_MODEL` | AI model of this task, in place of `ai.model` |
 | `tasks.fix_checks.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_FIX_CHECKS_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
@@ -761,8 +776,8 @@ roadmap configuration settings.
 | `docs_audit.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_DOCS_AUDIT_MODE` | Mode of `devops roadmap step docs-audit` (`off`, `plan`, or `on`). `off` sends no request; `plan` inspects repository docs without writing; `on` reconciles finding issues when `--confirm` is passed |
 | `docs_audit.prose_claim_limit` | `int` | `50` | `DEVOPS_CLI_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT` | Maximum number of prose-only documentation claims evaluated per docs-audit run through the `docs.prose_claim` decision point; the window rotates weekly (#8648) (Bounds: >= 1) |
 | `usage_errors.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_USAGE_ERRORS_MODE` | Mode of `devops roadmap step usage-errors` (`off`, `plan`, or `on`). `off` sends no request; `plan` ranks Loki usage errors without writing; `on` reconciles finding issues when `--confirm` is passed |
-| `task.mode` | `Literal` | `off` | `DEVOPS_CLI_ROADMAP_TASK_MODE` | Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). `off` creates no Workflow; `plan` and `on` create one Workflow for one ready `type/task` item. The command runs the read-only agent in `on` and ends with its verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. In `on` it then writes the evidence comment and the actions of the reply |
-| `task.token_budget` | `int` | `4000000` | `DEVOPS_CLI_ROADMAP_TASK_TOKEN_BUDGET` | The most new tokens that the agent of one task run may use (Bounds: >= 1) |
+| `task.mode` | `Literal` | `off` | `DEVOPS_CLI_ROADMAP_TASK_MODE` | Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). `off` creates no Workflow; `plan` and `on` create one Workflow for one due `type/task` item. The command runs the read-only agent in `on` and ends with its verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. In `on` it then writes the evidence comment and the actions of the reply |
+| `task.token_budget` | `int` | `4000000` | `DEVOPS_CLI_ROADMAP_TASK_TOKEN_BUDGET` | The most new tokens that the agent of one task run may use; cached input does not count (Bounds: >= 1) |
 | `task.time_limit_minutes` | `int` | `60` | `DEVOPS_CLI_ROADMAP_TASK_TIME_LIMIT_MINUTES` | The most minutes that one task run may take (Bounds: >= 1) |
 | `task.read_max_chars` | `int` | `8000` | `DEVOPS_CLI_ROADMAP_TASK_READ_MAX_CHARS` | The most characters of one answer of a GitHub read tool of the task agent (`read_issue`, `read_pull_request`, `search_issues`). A longer answer is cut and says so (Bounds: >= 1) |
 | `task.max_actions` | `int` | `5` | `DEVOPS_CLI_ROADMAP_TASK_MAX_ACTIONS` | The most actions of one reply that the publish step makes. It skips the rest (Bounds: >= 0) |

@@ -69,7 +69,6 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
         "intake": five_minutes_ago,
         "refine": five_minutes_ago,
         "stage": five_minutes_ago,
-        "task": NOW - timedelta(minutes=1),
     }
 
     def ran(batch: dict[tuple[str, str, str], int], **stamps: datetime) -> tuple[str, ...]:
@@ -87,7 +86,7 @@ def test_the_alternatives_row_follows_refine_and_is_due_every_239_minutes_and_by
     hinted = ran({OPENED: 1}, **recent, alternatives=NOW - timedelta(hours=2))
 
     assert (first, too_soon, on_time, hinted) == (
-        ("intake", "refine", "alternatives", "task"),
+        ("intake", "refine", "alternatives"),
         (),
         ("alternatives",),
         ("intake",),
@@ -100,7 +99,7 @@ def test_the_dry_run_of_the_cli_lists_the_alternatives_row(
     monkeypatch: pytest.MonkeyPatch,
     cli: Callable[..., Any],
 ) -> None:
-    """On a first run every row is due, and the CLI's dry run lists the task row last
+    """On a first run every row is due, and the CLI's dry run lists the alternatives row last
     (#2652)."""
     monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path))
 
@@ -108,9 +107,9 @@ def test_the_dry_run_of_the_cli_lists_the_alternatives_row(
 
     assert (
         result.exit_code,
-        "Due: recover, metrics, implement, watch, retitle, stage, cleanup, open, release_comments,"
-        " redeliver, onboard, incident, inherit, github_status, cloudflare_status,"
-        " intake, refine, alternatives, task\n" in result.output,
+        "Due: recover, task, metrics, implement, watch, retitle, stage, cleanup, open,"
+        " release_comments, redeliver, onboard, incident, inherit, github_status,"
+        " cloudflare_status, intake, refine, alternatives\n" in result.output,
     ) == (0, True)
 
 

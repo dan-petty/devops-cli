@@ -1147,10 +1147,16 @@ class InMemoryRoadmapStore(RoadmapStore):
             if item.state is GitHubState.OPEN and item.milestone is None
         ]
 
+    def open_issues(self) -> list[IssueRecord]:
+        """The open issues, Item or not."""
+        issues = (self._read(issue) for issue in self._roadmap.issues.values())
+        return [
+            issue for issue in issues if issue.state is GitHubState.OPEN and not issue.pull_request
+        ]
+
     def open_items(self) -> list[Item]:
         """The open Items."""
-        issues = (self._read(issue) for issue in self._roadmap.issues.values())
-        return select_items(issue for issue in issues if issue.state is GitHubState.OPEN)
+        return select_items(self.open_issues())
 
     def open_pulls(self) -> list[OpenPull]:
         """The open pull requests that `seed_pull` made."""

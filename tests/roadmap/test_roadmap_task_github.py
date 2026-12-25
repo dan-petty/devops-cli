@@ -13,6 +13,7 @@ from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.github.client import CommentView, IssueView, PullRequestFilePatch, PullStatus
 from devops_cli.roadmap.task_agent import task_tools
 from devops_cli.roadmap.task_github import TaskGitHubTools
+from devops_cli.roadmap.trust import TITLE_LEFT_OUT
 
 REPO = "acme/app"
 OTHER = "acme/other"
@@ -23,9 +24,10 @@ WRITE_WORDS = ("write", "edit", "create", "post", "comment", "close", "delete", 
 class StubClient:
     """The read calls of the GitHub client that the tools use, with a log of each call."""
 
-    def __init__(self, body: str = "The body.") -> None:
+    def __init__(self, body: str = "The body.", association: str = "OWNER") -> None:
         self.calls: list[tuple[Any, ...]] = []
         self.body = body
+        self.association = association
 
     def get_issue(self, repo: str, number: int) -> IssueView:
         self.calls.append(("get_issue", repo, number))
@@ -38,6 +40,7 @@ class StubClient:
                 "state": "open",
                 "body": self.body,
                 "comments": 1,
+                "author_association": self.association,
                 "labels": [{"name": "type/task"}],
                 "pull_request": {"url": "x"} if number == 9 else None,
             }
@@ -49,7 +52,11 @@ class StubClient:
         self.calls.append(("get_issue_comments", repo, number))
         return [
             CommentView.model_validate(
-                {"body": "A comment. token: sk-not-a-real-key", "user": {"login": "ann"}}
+                {
+                    "body": "A comment. token: sk-not-a-real-key",
+                    "user": {"login": "ann"},
+                    "author_association": self.association,
+                }
             )
         ]
 
@@ -60,6 +67,7 @@ class StubClient:
                 "state": "open",
                 "title": "Add parser",
                 "body": self.body,
+                "author_association": self.association,
                 "head": {"sha": "abc123", "ref": "feat/x"},
                 "labels": [{"name": "feat"}],
             }
@@ -73,7 +81,10 @@ class StubClient:
         self.calls.append(("search_open_items", repo, terms, limit))
         from devops_cli.github.client import OpenItem
 
-        return [OpenItem(number=n, title=f"Item {n}", state="open") for n in range(1, limit + 5)]
+        return [
+            OpenItem(number=n, title=f"Item {n}", state="open", author_association=self.association)
+            for n in range(1, limit + 5)
+        ]
 
 
 class StubSession:
@@ -95,7 +106,12 @@ class StubSession:
                 "html_url": "https://example.com/run/1",
             }
         elif "/pulls/" in path and path.split("?")[0].endswith("/comments"):
-            yield {"user": {"login": "bob"}, "path": "src/a.py", "body": "Rename this."}
+            yield {
+                "user": {"login": "bob"},
+                "path": "src/a.py",
+                "body": "Rename this.",
+                "author_association": self.client.association,
+            }
 
 
 def _tools(
@@ -123,6 +139,49 @@ def test_read_issue_returns_the_fields_and_the_comments_masked() -> None:
         assert part in text
     assert "sk-not-a-real-key" not in text
     assert ("get_issue", REPO, 12) in stub.calls
+
+
+def test_the_text_of_an_account_with_no_write_access_is_left_out() -> None:
+    """The reply of the agent becomes writes, so no other account may give it text (#11368)."""
+    tools, _ = _tools(StubClient(association="NONE"))
+
+    issue = _text(tools.read_issue(12))
+    pull = _text(tools.read_pull_request(7))
+    found = _text(tools.search_issues("toml", limit=2))
+
+    for text in (issue, pull, found):
+        assert TITLE_LEFT_OUT in text
+        for part in (
+            "Parse TOML",
+            "Add parser",
+            "The body.",
+            "A comment.",
+            "Rename this.",
+            "Item ",
+            "src/a.py",
+            "lint",
+        ):
+            assert part not in text
+    assert "1 comment(s) of accounts with no write access are left out." in issue
+    assert "body left out" in pull
+    assert "Changed files (1): names left out" in pull
+    assert "Checks (1): names left out" in pull
+    assert "success" in pull or "pass" in pull
+
+
+def test_a_trusted_review_comment_gives_no_file_name_of_an_outside_pull_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The branch sets the name of the file that the comment is on (#11368)."""
+    client = StubClient()
+    pull = client.get_pull_status(REPO, 7).model_copy(update={"author_association": "NONE"})
+    monkeypatch.setattr(client, "get_pull_status", lambda *_: pull)
+    tools, _ = _tools(client)
+
+    text = _text(tools.read_pull_request(7))
+
+    assert "Rename this." in text
+    assert "src/a.py" not in text
 
 
 def test_read_issue_in_a_listed_repository_is_allowed() -> None:

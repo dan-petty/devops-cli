@@ -386,6 +386,7 @@ Each model role of a roadmap job has a task of its own in `ai.tasks`, so a model
 | `alternatives` | The alternatives check |
 | `consolidate` | The judge of `devops roadmap consolidate` |
 | `stage` | The stage agent |
+| `task` | The agent of the task job, which works one `type/task` item ([the task job](roadmap/task.md)) |
 | `implement`, `implement_split` | The steps of the implement job, and the call that splits a task group |
 
 A new step job adds a task of its own. A new job starts on `openrouter/deepseek/deepseek-v4.1-flash-1214`, and an agent tries it on `local/qwen3.8:27b` only after its grade reaches 80%. No roadmap job reads the tasks `analysis`, `verification` and `triage`. Each job task has the variables `DEVOPS_CLI_AI_TASK_<TASK>_PROVIDER`, `_MODEL`, `_REASONING_EFFORT`, `_OLLAMA_URLS`, `_CONTEXT_WINDOW` and `_MAX_TOKENS`, so a trial of a model with a larger window needs no change of the config file. No variable sets the sampling: a task that moves to another model inherits the sampling of DeepSeek until the ConfigMap sets `temperature` and `top_p` for that task. An agent changes these settings in the deployed config only with a pull request of `k8s/devops/configmap.yaml`, and a person merges it.

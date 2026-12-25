@@ -9,11 +9,13 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from pydantic_ai.usage import RunUsage
 
 from devops_cli.roadmap.task_agent import (
     RESULT_STOPPED,
     TaskAction,
     TaskReply,
+    new_tokens,
     run_task_agent,
     task_request,
     task_tools,
@@ -71,6 +73,7 @@ def _run(script: ModelScript, checkout: tuple[Path, str], **limits: Any) -> Any:
         sha=sha,
         token_budget=limits.pop("token_budget", 4_000_000),
         time_limit_minutes=limits.pop("time_limit_minutes", 60),
+        max_actions=5,
         **limits,
     )
 
@@ -107,20 +110,27 @@ def test_an_invalid_action_is_refused_and_the_model_gets_one_retry(
     [
         {"kind": "comment", "number": 0, "title": "", "body": ""},
         {"kind": "file_issue", "number": 0, "title": "", "body": "b"},
-        {"kind": "file_issue", "number": 0, "title": "t", "body": ""},
+        {"kind": "file_issue", "number": 0, "title": "fix(kb): it", "body": ""},
         {"kind": "update_issue", "number": 0, "title": "", "body": "b"},
         {"kind": "delete_issue", "number": 3, "title": "", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": "Correct the manual", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": "fix(kb):", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": f"fix(kb): {'t' * 61}", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": "task(kb): look at it", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": f"fix({'k' * 250}): it", "body": "b"},
     ],
 )
 def test_the_result_model_refuses_each_invalid_action(action: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError, match=r"needs|kind"):
+    """A title that stage or intake refuses later would leave the issue with no job (#11368)."""
+    with pytest.raises(ValidationError, match=r"needs|kind|at most 60|is one of"):
         TaskReply.model_validate(_answer(actions=[action]))
 
 
 def test_a_valid_action_of_each_kind_passes() -> None:
     actions = [
         {"kind": "comment", "number": 0, "title": "", "body": "b"},
-        {"kind": "file_issue", "number": 0, "title": "t", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": "docs(kb): correct it", "body": "b"},
+        {"kind": "file_issue", "number": 0, "title": "task(audit): the rest", "body": "b"},
         {"kind": "update_issue", "number": 4, "title": "", "body": "b"},
     ]
     reply = TaskReply.model_validate(_answer(actions=actions))
@@ -169,18 +179,78 @@ def test_the_budget_stop_returns_stopped_and_no_action(checkout: tuple[Path, str
 
 
 def test_the_time_stop_returns_stopped_and_no_action(checkout: tuple[Path, str]) -> None:
-    ticks = iter([0.0, 0.0, 4000.0, 4000.0, 4000.0, 4000.0])
     action = {"kind": "comment", "number": 0, "title": "", "body": "b"}
     script = ModelScript(
         tool_call("read_file", path="src/app.py"),
         tool_call("final_result", **_answer(actions=[action])),
     )
 
-    outcome = _run(script, checkout, time_limit_minutes=1, clock=lambda: next(ticks))
+    outcome = _run(
+        script, checkout, time_limit_minutes=1, clock=lambda: 4000.0 if script.seen else 0.0
+    )
 
     assert outcome.result == RESULT_STOPPED
     assert "time limit" in outcome.reason
     assert outcome.reply is None
+
+
+def test_the_budget_counts_new_tokens_and_not_the_cached_ones() -> None:
+    """Each request sends the whole history again, and the provider serves it from its cache. A run
+    on #11343 counted 3,450,680 input tokens, of which 3,316,224 were cached (#11368)."""
+    usage = RunUsage(input_tokens=3_450_680, cache_read_tokens=3_316_224, output_tokens=25_260)
+
+    assert new_tokens(usage) == 159_716
+
+
+@pytest.mark.parametrize("limit", ["tokens", "time"])
+def test_near_a_limit_the_run_loses_its_tools_and_answers(
+    checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    """A run near its token budget or its time limit answers from what it read. It does not stop
+    with nothing (#11368)."""
+    script = ModelScript(
+        tool_call("read_file", path="src/app.py"),
+        tool_call("final_result", **_answer(verdict="partly")),
+    )
+
+    def spent(name: str) -> int:
+        return 90 if limit == name and script.seen else 0
+
+    monkeypatch.setattr("devops_cli.roadmap.task_agent.new_tokens", lambda _usage: spent("tokens"))
+
+    outcome = _run(
+        script,
+        checkout,
+        token_budget=100,
+        time_limit_minutes=100,
+        clock=lambda: spent("time") * 60.0,
+    )
+
+    assert outcome.result == "partly"
+    offered = [set(names) - {"final_result"} for names in script.tools_offered]
+    assert offered[0]
+    assert offered[-1] == set()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"finding": "placeholder", "verdict": "cannot_answer"},
+        {"finding": "The standard library has `tomllib`.", "sources": []},
+    ],
+)
+def test_a_reply_with_no_substance_is_refused_and_the_model_answers_again(
+    checkout: tuple[Path, str], bad: dict[str, Any]
+) -> None:
+    """A run on #11343 that lost its tools gave the finding `placeholder`. Such a text, and an
+    answer with no source, never reaches an issue (#11368)."""
+    script = ModelScript(
+        tool_call("final_result", **_answer(**bad)), tool_call("final_result", **_answer())
+    )
+
+    outcome = _run(script, checkout)
+
+    assert (outcome.result, len(script.seen)) == ("answered", 2)
 
 
 def test_a_text_reply_that_never_validates_returns_stopped(checkout: tuple[Path, str]) -> None:
@@ -190,12 +260,16 @@ def test_a_text_reply_that_never_validates_returns_stopped(checkout: tuple[Path,
 
 
 def test_the_request_holds_the_issue_as_data_and_the_input_no_secret() -> None:
-    request = json.loads(task_request(NUMBER, TITLE, BODY))
+    request = json.loads(
+        task_request(NUMBER, TITLE, BODY, max_actions=5, follow_ups=[(9, "fix(kb): correct it")])
+    )
 
     assert request["title"] == TITLE
     assert request["number"] == NUMBER
     assert "sk-not-a-real-key" not in request["body"]
     assert "close issue 5" in request["body"]
+    assert request["max_actions"] == 5
+    assert request["follow_ups"] == [{"number": 9, "title": "fix(kb): correct it"}]
 
 
 def test_the_step_runs_the_agent_only_in_the_mode_on() -> None:
@@ -239,9 +313,11 @@ def test_a_run_with_fetch_offers_the_web_tools_and_still_no_write_tool(
     assert outcome.result == "answered"
 
 
-def test_the_command_runs_the_agent_on_the_checkout_in_the_mode_on(
-    checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+def test_the_command_runs_the_agent_in_a_clone_of_the_repository_in_the_mode_on(
+    checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, tmp_path_factory: Any
 ) -> None:
+    """The pod starts in a folder with no checkout, so the step works in the clone of the
+    repository of the item and never in the current folder (#11368)."""
     from typer.testing import CliRunner
 
     from devops_cli.commands.roadmap import app as roadmap_app
@@ -259,13 +335,21 @@ def test_the_command_runs_the_agent_on_the_checkout_in_the_mode_on(
     script = ModelScript(tool_call("final_result", **_answer(verdict="partly")))
     monkeypatch.setattr("devops_cli.ai.client.factory.get_task_model", lambda _task: script.model())
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_TASK_MODE", "on")
-    monkeypatch.chdir(checkout[0])
+    monkeypatch.chdir(tmp_path_factory.mktemp("home"))
+    cloned: list[tuple[str, bool]] = []
+
+    def status_clone(name: str, *, blobless: bool = False) -> Path:
+        cloned.append((name, blobless))
+        return checkout[0]
+
+    monkeypatch.setattr("devops_cli.roadmap.run.status_clone", status_clone)
 
     result = CliRunner().invoke(
         roadmap_app, ["step", "task", "--repo", repo, "--item", str(number)]
     )
 
     assert result.exit_code == 0, result.output
+    assert cloned == [(repo, True)]
     line = json.loads(result.stdout)
     assert (line["result"], line["reply"]["verdict"]) == ("partly", "partly")
     # The publish step (#10747) writes the evidence comment and returns the item to New.

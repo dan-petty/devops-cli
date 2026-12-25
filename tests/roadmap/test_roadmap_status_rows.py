@@ -59,6 +59,7 @@ STATUS_PAGE = {
 
 STATUS_ROW_NAMES = (
     "recover",
+    "task",
     "metrics",
     "implement",
     "watch",
@@ -185,6 +186,7 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
         ["github_status"],
         {
             "recover": (1, 0),
+            "task": (1, 0),
             "metrics": (1, 0),
             "implement": (1, 0),
             "watch": (1, 0),

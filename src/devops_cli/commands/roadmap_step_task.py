@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import TYPE_CHECKING, Annotated
 
 import typer
 
+from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
@@ -19,6 +21,14 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import Item, RoadmapStore
     from devops_cli.roadmap.task_agent import TaskReply, TaskRun
     from devops_cli.roadmap.task_publish import TaskPublish
+
+
+def _exit_code(exc: Exception) -> int:
+    """`CONST_EXIT_TEMPFAIL` for a fault that a new pod can pass (`is_transient_fault`), else 1. The
+    retry of the template takes that exit code only (ADR 0049)."""
+    from devops_cli.roadmap.failure import is_transient_fault
+
+    return CONST_EXIT_TEMPFAIL if is_transient_fault(exc) else 1
 
 
 @dry_run_class("no-external-request")
@@ -58,12 +68,13 @@ def task_cmd(
                 target,
                 mode=mode,
                 item=item,
-                agent=_agent_of(find_repo_root(Path.cwd()), target) if mode == "on" else None,
+                agent=_agent_of(store, target) if mode == "on" else None,
                 publish=_publisher_of(store, target) if mode == "on" else None,
+                stop=_stopper_of(store) if mode == "on" else None,
             )
-    except DevOpsCLIError as exc:
+    except (DevOpsCLIError, ConnectionError, TimeoutError, TimeoutExpired) as exc:
         print_error(f"Could not run the task step for {target}: {exc}", safe=True)
-        raise typer.Exit(1) from exc
+        raise typer.Exit(_exit_code(exc)) from exc
     write_stdout(result.to_json() + "\n")
 
 
@@ -76,7 +87,7 @@ def _publisher_of(store: RoadmapStore, repo: str) -> Callable[[Item, TaskReply],
         return publish_task(
             store,
             repo,
-            chosen.number,
+            chosen,
             reply,
             max_actions=load_settings().roadmap.task.max_actions,
         )
@@ -84,18 +95,33 @@ def _publisher_of(store: RoadmapStore, repo: str) -> Callable[[Item, TaskReply],
     return publish
 
 
-def _agent_of(source: Path, repo: str) -> Callable[[Item], TaskRun]:
-    """The agent run of one item of `repo` on the checkout at `source`, with the limits of
-    `roadmap.task` and the GitHub read tools of `repo` and `service.repos`."""
+def _stopper_of(store: RoadmapStore) -> Callable[[Item, str], None]:
+    """The record of a run that ended with no reply, on `store` (#11368)."""
+    from devops_cli.roadmap.task_publish import record_stop
+
+    def stop(chosen: Item, reason: str) -> None:
+        record_stop(store, chosen, reason)
+
+    return stop
+
+
+def _agent_of(store: RoadmapStore, repo: str) -> Callable[[Item], TaskRun]:
+    """The agent run of one item of `repo`, with the limits of `roadmap.task`, the open issues that
+    an earlier run of the item filed, and the GitHub read tools of `repo` and `service.repos`. The
+    run works in the clone of `repo` under the data
+    directory, made or updated first: a pod starts in a folder with no checkout (#11368)."""
     from devops_cli.ai.client.factory import get_task_model
     from devops_cli.config.commands import BIN_GIT
     from devops_cli.config.settings import load_settings
     from devops_cli.core.process import run_subprocess
     from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.run import status_clone
     from devops_cli.roadmap.task_agent import run_task_agent
+    from devops_cli.roadmap.task_due import follow_ups
     from devops_cli.roadmap.task_github import TaskGitHubTools
 
     def run(chosen: Item) -> TaskRun:
+        source = status_clone(repo, blobless=True)
         code = run_subprocess(
             [BIN_GIT, "-C", str(source), "rev-parse", "HEAD"], quiet=True, timeout=30
         )
@@ -112,6 +138,8 @@ def _agent_of(source: Path, repo: str) -> Callable[[Item], TaskRun]:
             sha=code.stdout.strip(),
             token_budget=limits.token_budget,
             time_limit_minutes=limits.time_limit_minutes,
+            max_actions=limits.max_actions,
+            follow_ups=follow_ups(store, chosen.number),
             fetch=True,
             github=TaskGitHubTools(
                 get_github_session(),
