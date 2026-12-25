@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.427.0](https://github.com/dan-petty/devops-cli/compare/v0.426.3...v0.427.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **service:** The roadmap Service no longer serves `GET /api/v1/roadmap/repos/{owner}/{name}/insights` and answers 404. The route always returned an empty list.
+* **cli:** A duration that Prometheus does not accept, such as `1M`, `2H`, `1.5h` or an empty text, is now an error. Before, an uppercase unit was read as its lowercase unit (`1M` was one minute, `2H` was two hours), and other text was 0 seconds. The options `--start` and `--end` of `devops prometheus` refuse such a text with exit code 2: write `1m` or `2h`. With the provider `openai` or `copilot`, no gateway and the default embedding model or `all-minilm`, set `ai.tasks.embedding.model`, for example to `text-embedding-3-small`. Before, the request silently used that model. The failover gate now knows the size of a model in millions, such as `gemma3:270m`, and refuses it as a fallback for a larger model unless `--force` is given.
+
+### Bug Fixes
+
+* **cli:** correct parsers that return a wrong value ([#11535](https://github.com/dan-petty/devops-cli/issues/11535)) ([30d4c11](https://github.com/dan-petty/devops-cli/commit/30d4c11a0d1afdee1aea2ba1bb27eb0060818ebf))
+* **k8s:** fail a policy check that did not read its input ([#11510](https://github.com/dan-petty/devops-cli/issues/11510)) ([2e5f154](https://github.com/dan-petty/devops-cli/commit/2e5f154895a99aac9662f0fe5ce6c76f885c6ba8))
+* **service:** remove the insights route that no job fills ([#11566](https://github.com/dan-petty/devops-cli/issues/11566)) ([b0e8959](https://github.com/dan-petty/devops-cli/commit/b0e89594770b593e82ba45d5824590ce543f0af3))
+
 ## [0.426.3](https://github.com/dan-petty/devops-cli/compare/v0.426.2...v0.426.3) (2026-12-25)
 
 
