@@ -32,9 +32,12 @@ from devops_cli.roadmap.release_comments import (
 )
 from devops_cli.roadmap.release_feed import ReleaseInfo
 from devops_cli.roadmap.state_stores import (
+    ConsecutiveFailure,
     IntakeRecordStore,
     ReleaseLedgerStore,
     ScheduleStore,
+    read_consecutive_failure,
+    write_consecutive_failure,
 )
 from devops_cli.roadmap.stores.store import ItemField, item_of
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -308,7 +311,7 @@ def test_failure_ledger_and_consecutive_failures_in_valkey_and_fail_closed(tmp_p
     raw_consec = json.loads(
         FakeValkey(server=server, decode_responses=True).hget(key, "consecutive")
     )
-    assert raw_consec == {"class": FailureClass.PROVIDER.value, "count": 1}
+    assert (raw_consec["class"], raw_consec["count"]) == (FailureClass.PROVIDER.value, 1)
 
     # Fail closed on Valkey outage
     server.connected = False
@@ -321,6 +324,40 @@ def test_failure_ledger_and_consecutive_failures_in_valkey_and_fail_closed(tmp_p
         consec.failed(REPO, FailureClass.PROVIDER.value)
     assert exc_info2.value.exit_code == 75
     assert not consec_file.exists()
+
+
+def test_the_consecutive_record_keeps_its_times_and_its_digest() -> None:
+    """The hold of the implement lane is in the one record of the count (#11389)."""
+    client = valkey_client_on(FakeServer())
+    written = ConsecutiveFailure(
+        "job_start_failed", 3, NOW, NOW - timedelta(minutes=5), "sha256:" + "a" * 64
+    )
+
+    write_consecutive_failure(client, REPO, written)
+
+    assert read_consecutive_failure(client, REPO) == written
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param(
+            '{"class": "types", "count": 2}', ConsecutiveFailure("types", 2), id="earlier-release"
+        ),
+        pytest.param('{"class": "types"}', None, id="no-count"),
+        pytest.param("no JSON", None, id="no-json"),
+    ],
+)
+def test_a_consecutive_record_that_another_release_wrote(
+    raw: str, expected: ConsecutiveFailure | None
+) -> None:
+    """A record of an earlier release has no time and no digest, and holds nothing (#11389)."""
+    server = FakeServer()
+    client = valkey_client_on(server)
+    FakeValkey(server=server).hset(RepoRef(REPO).valkey_key("failures"), "consecutive", raw)
+
+    assert read_consecutive_failure(client, REPO) == expected
+    assert ConsecutiveFailures(client=client).hold(REPO) is None
 
 
 def test_old_file_helpers_and_due_marks_are_removed_from_run_module() -> None:
