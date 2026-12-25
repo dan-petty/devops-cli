@@ -6480,6 +6480,15 @@ def _recorded_deferral_refs(item: Item, *, repo: str = "") -> list[_DeferredRef]
     return [entry for entry in parsed if entry is not None]
 
 
+def _configured_repos() -> dict[str, str]:
+    """Each entry of `service.repos` by the key of its repository."""
+    return {
+        ref.key: entry
+        for entry in load_settings().service.repos
+        if (ref := repo_ref_or_none(entry)) is not None
+    }
+
+
 @contextmanager
 def _deferred_store_for(
     store: RoadmapStore,
@@ -6491,14 +6500,15 @@ def _deferred_store_for(
     """The store of `target_repo`, for calls inside the context: `store` for the repository of the
     item, else a store whose calls have a token of `target_repo`. The token of a refine pod names
     the repository of the item, and GitHub refuses with HTTP 403 its writes to an issue of another
-    repository (#11230)."""
+    repository (#11230). A repository outside `service.repos` gets no token of its own: a
+    collaborator can edit the recorded references, which the body of the item holds."""
     if not target_repo or (item_repo and RepoRef(target_repo) == RepoRef(item_repo)):
         yield store
         return
     key = RepoRef(target_repo).key
     if key not in cache:
         cache[key] = get_roadmap_store(target_repo)
-    with token_repository_scope(target_repo):
+    with token_repository_scope(target_repo if key in _configured_repos() else None):
         yield cache[key]
 
 
@@ -6589,11 +6599,7 @@ def _plan_deferrals(
         (_joined(title), RepoRef(ref.repo).key if ref.repo else "")
         for ref, title in _recorded_deferrals(store, item, repo=repo)
     }
-    configured = {
-        ref.key: entry
-        for entry in load_settings().service.repos
-        if (ref := repo_ref_or_none(entry)) is not None
-    }
+    configured = _configured_repos()
     parts: list[tuple[DeferredPart, str, bool]] = []
     for part in proposal.deferred:
         target_repo, is_foreign = _target_for_part(part, item_repo=repo, configured=configured)

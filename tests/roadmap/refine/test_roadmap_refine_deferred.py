@@ -1124,6 +1124,32 @@ def test_deferred_a_foreign_part_gets_each_write_with_a_token_of_its_repository(
     ) == ("P3-Low", 1, f"{TARGET}#{filed.number}", "Ready", ("ready", "true"))
 
 
+@pytest.mark.parametrize("outside", ["example/private", "other-org/web"])
+def test_deferred_a_recorded_issue_outside_service_repos_gets_no_token_of_its_repository(
+    pod_stores: tuple[_ScopedStore, _ScopedStore], git_repo: Path, outside: str
+) -> None:
+    """A collaborator can write any reference in the record. The read of an issue outside
+    `service.repos` keeps the token of the item, so GitHub hides a private issue, and an owner with
+    no installation ends no round (#11230)."""
+    store, target_store = pod_stores
+    tokens: list[str] = []
+
+    class _OutsideStore(_ScopedStore):
+        def issue(self, number: int, *, fresh: bool = False) -> None:
+            tokens.append(github_token())
+
+    stores = {REPO: store, TARGET: target_store, outside: _OutsideStore(outside, is_private=True)}
+    install_roadmap_store(lambda requested, **_: stores[requested])
+    item = store.item(1)
+    assert item is not None
+    store.set_marks(item, {RefineRecordKey.DEFERRED: f"{outside}#7"})
+
+    writer, _ = _run_unit(store, git_repo)
+    writer.raise_for_failures()
+
+    assert (set(tokens), _status(store, 1)) == ({f"ghs_{REPO.partition('/')[2]}"}, "Ready")
+
+
 def test_deferred_a_refused_comment_records_the_new_issue_and_fails_the_unit(
     pod_stores: tuple[_ScopedStore, _ScopedStore],
     git_repo: Path,

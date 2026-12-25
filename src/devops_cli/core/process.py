@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, Protocol
@@ -550,11 +550,14 @@ def _lookup_session_token() -> tuple[str, datetime | None]:
         from devops_cli.github.app_installation import configured_app, mint_installation_token
 
         permissions = active_token_permissions()
+        repository = _SCOPED_TOKEN_REPOSITORY.get()
         app = configured_app(
             permissions=permissions,
-            repository=_SCOPED_TOKEN_REPOSITORY.get(),
+            repository=repository,
             installation_id=_ACTIVE_INSTALLATION_ID.get(),
         )
+        if repository is not None:
+            app = replace(app, token_repository=repository)
         return mint_installation_token(app=app, permissions=permissions)
     return _lookup_github_token(), None
 

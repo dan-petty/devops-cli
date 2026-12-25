@@ -223,8 +223,8 @@ def configured_app(
     When `service.github_app.drift_check` is true, `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`
     overrides any explicit `permissions` map, so the drift check always asks for its own set.
     Selects the installation ID for `owner`/`repository`/scoped repo from
-    `service.github_app.installation_ids`. The token names `repository` when it is given, else
-    `service.github_app.token_repository` (#11230).
+    `service.github_app.installation_ids`. `repository` selects only the installation: the token
+    names `service.github_app.token_repository`.
 
     Raises ConfigurationError naming each missing setting or unconfigured owner.
     """
@@ -286,7 +286,7 @@ def configured_app(
         installation_id=resolved_id,
         slug=config.slug,
         private_key=os.environ.get(CONST_GITHUB_APP_PRIVATE_KEY_ENV, ""),
-        token_repository=repository if repository is not None else config.token_repository,
+        token_repository=config.token_repository,
         permissions=effective_permissions,
     )
 

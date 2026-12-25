@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: A part of another repository has a token of its repository
-Refine SHALL read and write the issues of a deferred part in another repository with an installation token that names only that repository and has the permissions of the refine row. Refine SHALL write to its item with the token of `service.github_app.token_repository`.
+Refine SHALL read and write the issues of a deferred part in another repository of `service.repos` with an installation token that names only that repository and has the permissions of the refine row. Refine SHALL write to its item, and SHALL read a recorded issue of a repository outside `service.repos`, with the token of `service.github_app.token_repository`.
 
 #### Scenario: A part of another repository in a refine pod
 - **WHEN** the token repository is the repository of the item, and a unit files a part in another repository of `service.repos`
 - **THEN** the new issue holds its comment and its Priority, the item holds the reference in `refine.deferred` and is Ready, and the result line holds `result=ready success=true`
+
+#### Scenario: A recorded issue outside service.repos
+- **WHEN** `refine.deferred` of the item names an issue of a repository that `service.repos` does not hold
+- **THEN** refine asks for no token of that repository, and the round goes on
 
 ### Requirement: A failed write of a part fails the attempt
 When a write of a deferred part fails, refine SHALL check in the item with the result `error`, SHALL log `result=error success=false` with the failure class, and SHALL fail the unit. A rate limit SHALL do the same with no check-in, and refused credentials SHALL end the round. `devops roadmap refine --confirm` SHALL write the other items of the round and SHALL exit 1 with the number of the item.
