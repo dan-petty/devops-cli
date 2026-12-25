@@ -114,7 +114,7 @@ A point that is `off` writes no decision record. When the log and public sources
 3. Build one `RelevanceCase` for each link: `need` is the title of the item, `symbols` is the query, `path` and `snippet` are the file and the lines of the permalink, and `description` and `license` come from the GitHub repository.
 4. Ask with `ResolverChain(REFERENCE_RELEVANCE, Mode.SHADOW, model_name=..., settings=...).decide(...)`, one question at a time. `model_name` is the decision model of the settings, and the chain stops with an error without it. Keep each `DecisionRecord` whose resolver is `model`.
 5. Write one `OutcomeRecord` for each decision, with the same `id` and `point`. The fields `weight` (1 for each link) and `result` (the label) are also necessary. Set `must_run` to true for a link that is not relevant.
-6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`.
+6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`, and then checks the cuts again after the clamp.
 
 Change the cuts file only when `halves_passed` is true. If it is false, record the numbers on the issue and leave the point `off`.
 

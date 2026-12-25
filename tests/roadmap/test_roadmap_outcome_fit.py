@@ -44,18 +44,16 @@ def _thresholds(
     )
 
 
-def _labelled_pairs(
+def _mixed_pairs(
     point: str,
     *,
-    pos: int,
-    neg: int,
-    pos_prob: float = 0.85,
-    neg_prob: float = 0.25,
+    must_run_probs: list[float],
+    must_not_run_probs: list[float],
     prefix: str = "c",
 ) -> tuple[list[DecisionRecord], list[OutcomeRecord]]:
     decisions: list[DecisionRecord] = []
     outcomes: list[OutcomeRecord] = []
-    for idx in range(neg):
+    for idx, prob in enumerate(must_not_run_probs):
         cid = f"{prefix}-neg-{idx}"
         decisions.append(
             DecisionRecord(
@@ -65,25 +63,43 @@ def _labelled_pairs(
                 mode=Mode.SHADOW,
                 resolver=Resolver.MODEL,
                 band=Band.CONTINUE,
-                answers={"off_need": neg_prob},
+                answers={"off_need": prob},
             )
         )
         outcomes.append(OutcomeRecord(id=cid, point=point, must_run=False, weight=1, result="ok"))
-    for idx in range(pos):
+    offset = len(must_not_run_probs)
+    for idx, prob in enumerate(must_run_probs):
         cid = f"{prefix}-pos-{idx}"
         decisions.append(
             DecisionRecord(
                 id=cid,
                 point=point,
-                subject=str(idx + neg),
+                subject=str(idx + offset),
                 mode=Mode.SHADOW,
                 resolver=Resolver.MODEL,
                 band=Band.REVIEW,
-                answers={"off_need": pos_prob},
+                answers={"off_need": prob},
             )
         )
         outcomes.append(OutcomeRecord(id=cid, point=point, must_run=True, weight=1, result="miss"))
     return decisions, outcomes
+
+
+def _labelled_pairs(
+    point: str,
+    *,
+    pos: int,
+    neg: int,
+    pos_prob: float = 0.85,
+    neg_prob: float = 0.25,
+    prefix: str = "c",
+) -> tuple[list[DecisionRecord], list[OutcomeRecord]]:
+    return _mixed_pairs(
+        point,
+        must_run_probs=[pos_prob] * pos,
+        must_not_run_probs=[neg_prob] * neg,
+        prefix=prefix,
+    )
 
 
 class _FakePullWriter:
@@ -196,46 +212,6 @@ def test_held_out_half_failure_keeps_default_and_logs(caplog: pytest.LogCaptureF
     assert any("halves_passed=false" in r.message for r in caplog.records)
 
 
-def _mixed_pairs(
-    point: str,
-    *,
-    must_run_probs: list[float],
-    must_not_run_probs: list[float],
-) -> tuple[list[DecisionRecord], list[OutcomeRecord]]:
-    decisions: list[DecisionRecord] = []
-    outcomes: list[OutcomeRecord] = []
-    for idx, prob in enumerate(must_not_run_probs):
-        cid = f"c-neg-{idx}"
-        decisions.append(
-            DecisionRecord(
-                id=cid,
-                point=point,
-                subject=str(idx),
-                mode=Mode.SHADOW,
-                resolver=Resolver.MODEL,
-                band=Band.CONTINUE,
-                answers={"off_need": prob},
-            )
-        )
-        outcomes.append(OutcomeRecord(id=cid, point=point, must_run=False, weight=1, result="ok"))
-    offset = len(must_not_run_probs)
-    for idx, prob in enumerate(must_run_probs):
-        cid = f"c-pos-{idx}"
-        decisions.append(
-            DecisionRecord(
-                id=cid,
-                point=point,
-                subject=str(idx + offset),
-                mode=Mode.SHADOW,
-                resolver=Resolver.MODEL,
-                band=Band.REVIEW,
-                answers={"off_need": prob},
-            )
-        )
-        outcomes.append(OutcomeRecord(id=cid, point=point, must_run=True, weight=1, result="miss"))
-    return decisions, outcomes
-
-
 def test_clamped_cut_misses_bar_keeps_previous_cuts(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -264,8 +240,9 @@ def test_clamped_cut_misses_bar_keeps_previous_cuts(
     assert res.thresholds.cuts["off_need"].flag_at == 0.9
     assert res.halves_passed is False
     assert res.changed is False
-    assert any("outcome_fit clamped_bar" in r.message for r in caplog.records)
-    assert any("halves_passed=false" in r.message for r in caplog.records)
+    assert (
+        "outcome_fit clamped_bar point=brain.reference_relevance halves_passed=false lost=4 cases=40"
+    ) in caplog.messages
     cases = join_records(decisions, outcomes).fit_cases()
     assert evaluate_cuts(cases, res.thresholds.cuts).lost == 4
 
@@ -299,6 +276,29 @@ def test_clamped_cut_meets_bar_is_written(caplog: pytest.LogCaptureFixture) -> N
     assert evaluate_cuts(cases, res.thresholds.cuts).lost == 0
 
 
+def test_clamped_cut_is_checked_with_the_given_bar() -> None:
+    """A bar that permits 4 lost cases accepts the clamped cut that the default bar refuses."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.35] * 4 + [0.9] * 16,
+        must_not_run_probs=[0.1] * 20,
+    )
+    res = fit_point_cuts(
+        "brain.reference_relevance",
+        _thresholds(continue_below=0.5, flag_at=0.9),
+        decisions,
+        outcomes,
+        window_days=14,
+        bar_fn=lambda score: score.lost <= 4,
+        today=NOW.date(),
+    )
+
+    assert res.thresholds.cuts["off_need"].continue_below == 0.375
+    assert res.halves_passed is True
+
+
 def test_clamped_paths_log_one_signal_line_per_signal(caplog: pytest.LogCaptureFixture) -> None:
     """Both the kept-default and the clamped paths write one signal line per signal."""
     from devops_cli.roadmap.outcome_fit import fit_point_cuts
@@ -317,8 +317,10 @@ def test_clamped_paths_log_one_signal_line_per_signal(caplog: pytest.LogCaptureF
         window_days=14,
         today=NOW.date(),
     )
-    failed_signals = [r for r in caplog.records if "outcome_fit signal=" in r.message]
-    assert len(failed_signals) == 1
+    signal = "outcome_fit signal=brain.reference_relevance.off_need.continue_below"
+    assert [m for m in caplog.messages if "outcome_fit signal=" in m] == [
+        f"{signal} value=0.5000 source=default n=40 window=14d clamped=false"
+    ]
     caplog.clear()
 
     decisions, outcomes = _mixed_pairs(
@@ -334,8 +336,9 @@ def test_clamped_paths_log_one_signal_line_per_signal(caplog: pytest.LogCaptureF
         window_days=14,
         today=NOW.date(),
     )
-    written_signals = [r for r in caplog.records if "outcome_fit signal=" in r.message]
-    assert len(written_signals) == 1
+    assert [m for m in caplog.messages if "outcome_fit signal=" in m] == [
+        f"{signal} value=0.6000 source=fitted n=40 window=14d clamped=true"
+    ]
 
 
 def test_soft_value_censoring_and_minimum_sample_floor(caplog: pytest.LogCaptureFixture) -> None:
@@ -475,10 +478,10 @@ def test_pinned_cut_keeps_value_without_pinning_the_point(caplog: pytest.LogCapt
     )
 
     assert res.thresholds.cuts["off_need"].continue_below == 0.45
-    assert any(
-        "off_need.continue_below" in r.message and "source=pinned" in r.message
-        for r in caplog.records
-    )
+    assert (
+        "outcome_fit signal=brain.reference_relevance.off_need.continue_below"
+        " value=0.4500 source=pinned n=40 window=14d clamped=false"
+    ) in caplog.messages
 
 
 def test_wilson_fix_rate_matches_22_of_25_and_uses_only_job_grade_wilson() -> None:
