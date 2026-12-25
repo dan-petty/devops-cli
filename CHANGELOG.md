@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.426.2](https://github.com/dan-petty/devops-cli/compare/v0.426.1...v0.426.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** keep a draft with a defects record a draft ([#11504](https://github.com/dan-petty/devops-cli/issues/11504)) ([79c466c](https://github.com/dan-petty/devops-cli/commit/79c466c370446a343746ff64bab21df761764090))
+
 ## [0.426.1](https://github.com/dan-petty/devops-cli/compare/v0.426.0...v0.426.1) (2026-12-25)
 
 
