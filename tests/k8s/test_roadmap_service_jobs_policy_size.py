@@ -178,7 +178,7 @@ def test_each_unit_selects_the_template_and_size_of_its_job_type() -> None:
     assert {row: unit.template.cronjob for row, unit in units.items()} == {
         ServiceRow.FIX_CHECKS: "devops-cli-runner",
         ServiceRow.FIX_CONFLICT: "devops-cli-runner-fix-conflict",
-        ServiceRow.REVIEW: "devops-cli-runner-fix-conflict",
+        ServiceRow.REVIEW: "devops-cli-runner-infra-plan",
         ServiceRow.DOCS_AUDIT: "devops-cli-runner-docs-audit",
         ServiceRow.INFRA_PLAN: "devops-cli-runner-infra-plan",
         ServiceRow.INFRA_APPLY: "devops-cli-runner",
@@ -186,7 +186,7 @@ def test_each_unit_selects_the_template_and_size_of_its_job_type() -> None:
     assert {row: _agent_size(templates[unit.template.cronjob]) for row, unit in units.items()} == {
         ServiceRow.FIX_CHECKS: ("4", "23Gi"),
         ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
-        ServiceRow.REVIEW: ("1", "512Mi"),
+        ServiceRow.REVIEW: ("1", "1Gi"),
         ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
         ServiceRow.INFRA_PLAN: ("1", "1Gi"),
         ServiceRow.INFRA_APPLY: ("4", "23Gi"),

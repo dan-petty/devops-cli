@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic_ai.messages import ModelResponse
 
 from devops_cli.ai.client import factory
 from devops_cli.ai.client.models import AIClientError
@@ -27,6 +28,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.phases.files import RunFolders, write_json
 from devops_cli.roadmap.pr_verdict import PullKind, Verdict
+from devops_cli.roadmap.steps import review_confirm
 from devops_cli.roadmap.steps.review import ReviewReport, ReviewResult
 from devops_cli.roadmap.steps.review_facts import (
     ReplyEvidence,
@@ -77,7 +79,7 @@ def _claim(number: int, *, blocking: bool = True, holds: bool = False) -> dict[s
 
 def _search(*claims: dict[str, Any]) -> str:
     """The reply of the search: `claims`, then claims that hold, up to the least number."""
-    fill = [_claim(90 + n, blocking=False, holds=True) for n in range(6 - len(claims))]
+    fill = [_claim(90 + n, blocking=False, holds=True) for n in range(max(0, 6 - len(claims)))]
     verdict = "needs_fix" if claims else "mergeable"
     return json.dumps({"claims": [*claims, *fill], "verdict": verdict, "reason": "Read."})
 
@@ -311,11 +313,37 @@ def test_a_confirmed_claim_stops_the_plan_and_the_review_names_its_place_and_eff
 
 def test_a_long_claim_keeps_its_effect_in_the_review(plan: _Round) -> None:
     """The median claim of the search has more text than one note of a reviewer can hold."""
-    claim = _claim(1) | {"claim": "c" * 200, "effect": f"{'e' * 250} the end."}
+    claim = {
+        **_claim(1),
+        "claim": f"The start. {'claim ' * 48}",
+        "place": f"{SPEC}:1 {'place ' * 40}",
+        "effect": f"{'effect ' * 55}the end.",
+    }
 
     plan.agent(_Judge(), _search(claim), _checks(s1="blocking"))
 
-    assert "the end." in plan.publish().evidence[0]
+    [line] = plan.publish().evidence
+    assert line.startswith(f"`{TASKS}`: Does not hold: The start. claim")
+    assert f"({SPEC}:1 place" in line
+    assert line.endswith("effect the end.")
+
+
+def test_a_claim_at_a_file_of_the_plan_is_shown_at_that_file(plan: _Round) -> None:
+    claim = _claim(1) | {"place": f"{DELTA}:4"}
+
+    plan.agent(_Judge(), _search(claim), _checks(s1="blocking"))
+
+    assert plan.publish().evidence[0].startswith(f"`{DELTA}`: Does not hold: {claim['claim']}")
+
+
+def test_a_review_names_ten_statements_at_most_and_counts_all(plan: _Round) -> None:
+    claims = [_claim(n) for n in range(1, 12)]
+
+    plan.agent(_Judge(), _search(*claims), _checks(**{f"s{n}": "blocking" for n in range(1, 12)}))
+
+    report = plan.publish()
+    assert (report.verdict, len(report.evidence)) == (Verdict.NEEDS_FIX, 10)
+    assert "11 of 11 statement(s) of this review stay." in report.reason
 
 
 def test_a_plan_whose_statements_are_false_or_small_is_mergeable_and_names_them(
@@ -347,7 +375,7 @@ def test_a_small_claim_or_one_that_holds_is_no_statement(plan: _Round) -> None:
 
 
 def test_a_review_with_a_false_statement_holds_only_the_confirmed_one(plan: _Round) -> None:
-    """The reason of the reviewer speaks of both statements, so it does not stay."""
+    """The reason can hold the defect, so it stays, and the count says that a statement is gone."""
     two = FIX.model_copy(
         update={
             "evidence": [
@@ -362,8 +390,7 @@ def test_a_review_with_a_false_statement_holds_only_the_confirmed_one(plan: _Rou
     report = plan.publish()
     assert report.verdict is Verdict.NEEDS_FIX
     assert report.evidence == (f"`{TASKS}`: src/other.py:8: `other` has no caller.",)
-    assert "1 of 2" in report.reason
-    assert FIX.reason not in report.reason
+    assert f"1 of 2 statement(s) of this review stay. {FIX.reason}" in report.reason
     asked = json.loads(script.prompt(1).partition("\n\nStatements:\n")[2])
     assert [(each["id"], each["place"]) for each in asked] == [
         ("s1", f"{TASKS}:3"),
@@ -371,12 +398,58 @@ def test_a_review_with_a_false_statement_holds_only_the_confirmed_one(plan: _Rou
     ]
 
 
+def test_a_review_with_only_a_claim_of_the_search_names_the_search(plan: _Round) -> None:
+    """The reason of the reviewer speaks of its own statement, which is gone."""
+    plan.agent(_Judge(defects=FIX), _search(_claim(1)), _checks(s1="minor", s2="blocking"))
+
+    report = plan.publish()
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert "1 of 2 statement(s) of this review stay. The search found them." in report.reason
+    assert FIX.reason not in report.reason
+
+
+def test_the_confirm_run_gets_one_more_turn_for_the_ids_that_it_left_out(plan: _Round) -> None:
+    script = plan.agent(
+        _Judge(issue=FIX),
+        _search(_claim(1)),
+        _checks(s1="false"),
+        _checks(s1="false", s2="minor"),
+    )
+
+    assert len(script.seen) == 3
+    assert "These ids have no answer: s2." in str(script.seen[2])
+    assert plan.publish().verdict is Verdict.MERGEABLE
+
+
+def test_a_reply_that_breaks_the_schema_leaves_the_turn_for_a_missing_id(plan: _Round) -> None:
+    script = plan.agent(
+        _Judge(issue=FIX),
+        _search(_claim(1)),
+        json.dumps({"checked": []}),
+        _checks(s1="false"),
+        _checks(s1="false", s2="minor"),
+    )
+
+    assert (len(script.seen), plan.status) == (4, "ok")
+    assert plan.publish().verdict is Verdict.MERGEABLE
+
+
+def test_each_run_gets_its_own_prompt(plan: _Round) -> None:
+    script = plan.agent(_Judge(), _search(_claim(1)), _checks(s1="blocking"))
+
+    search, confirm = (text or "" for text in script.instructions)
+    assert ("says the opposite after this change" in search, "`fact`" in search) == (True, False)
+    assert ("says the opposite after this change" in confirm, "`fact`" in confirm) == (False, True)
+
+
 def test_a_statement_with_no_answer_keeps_its_needs_fix(plan: _Round) -> None:
-    """An answer with an unknown id counts for nothing, and of two answers the confirmed one wins."""
+    """An answer with an unknown id counts for nothing, and of two answers the confirmed one wins.
+    The run gets one more turn for the missing id, and then its reply passes as it is."""
     answers = json.loads(_checks(s1="false", s9="false", s3="false"))
     answers["checked"] += json.loads(_checks(s3="blocking"))["checked"]
+    reply = json.dumps(answers)
 
-    plan.agent(_Judge(issue=FIX), _search(_claim(1), _claim(2)), json.dumps(answers))
+    plan.agent(_Judge(issue=FIX), _search(_claim(1), _claim(2)), reply, reply)
 
     report = plan.publish()
     assert report.verdict is Verdict.NEEDS_FIX
@@ -410,6 +483,39 @@ def test_a_discard_stands_and_gets_the_confirmed_claims(plan: _Round) -> None:
     assert [each["place"] for each in asked] == [_claim(1)["place"], _claim(2)["place"]]
     assert (report.verdict, len(report.evidence)) == (Verdict.DISCARD_PLAN, 2)
     assert FIX.reason in report.reason
+
+
+def test_a_long_discard_leaves_room_for_the_confirmed_claims(plan: _Round) -> None:
+    """A review holds 10 lines. The discard keeps its place in the diff, which `publish` needs."""
+    outside = [ReplyEvidence(path="src/other.py", line=n, note="Not here.") for n in range(1, 10)]
+    discard = ReviewReply(
+        verdict=ReplyVerdict.DISCARD,
+        reason="The plan cannot be fixed.",
+        evidence=[*outside, *FIX.evidence],
+    )
+    claims = [_claim(n) for n in range(1, 8)]
+
+    plan.agent(
+        _Judge(defects=discard),
+        _search(*claims),
+        _checks(**{f"s{n}": "blocking" for n in range(1, 8)}),
+    )
+
+    report = plan.publish()
+    assert report.verdict is Verdict.DISCARD_PLAN
+    assert FIX.evidence[0].note in report.evidence[0]
+    assert ["Does not hold" in line for line in report.evidence[1:]] == [True] * 5
+
+
+def test_an_issue_changed_stands_and_names_the_confirmed_claim(plan: _Round) -> None:
+    changed = ReviewReply(verdict=ReplyVerdict.ISSUE_CHANGED, reason="The issue asks for more.")
+
+    plan.agent(_Judge(defects=changed), _search(_claim(1)), _checks(s1="blocking"))
+
+    report = plan.publish()
+    assert report.verdict is Verdict.ISSUE_CHANGED
+    assert changed.reason in report.reason
+    assert _claim(1)["claim"] in "".join(report.evidence)
 
 
 def test_a_discard_with_no_place_in_the_diff_is_checked_as_needs_fix(plan: _Round) -> None:
@@ -465,6 +571,42 @@ def test_the_token_budget_of_the_review_stops_a_run(
     assert "roadmap.review.token_budget" in plan.publish().reason
     counts = json.loads((plan.folders.out / "counts.json").read_text(encoding="utf-8"))
     assert counts["limit"] == "total_tokens_limit"
+
+
+@pytest.mark.parametrize(
+    ("reads", "limit"),
+    [(1, "request_limit"), (3, "tool_calls_limit")],
+    ids=["requests", "tool-calls"],
+)
+def test_the_counts_name_the_limit_that_stopped_a_run(plan: _Round, reads: int, limit: str) -> None:
+    """A run with one read in each reply uses its 60 requests first, and one with three reads uses
+    its 120 tool calls first."""
+    parts = [part for _ in range(reads) for part in call("read_file", path=SPEC).parts]
+
+    plan.agent(_Judge(), ModelResponse(parts=parts))
+
+    counts = json.loads((plan.folders.out / "counts.json").read_text(encoding="utf-8"))
+    assert (plan.status, counts["limit"]) == ("limit_reached", limit)
+
+
+def test_the_runs_get_the_window_of_the_reviewer_of_defects(
+    plan: _Round, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window ends the tools of a run before the provider refuses its request."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_CONTEXT_WINDOW", "54321")
+    reset_settings_cache()
+    windows: list[int] = []
+    real = review_confirm.investigate
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        windows.append(kwargs["window"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(review_confirm, "investigate", spy)
+
+    plan.agent(_Judge(), _search(_claim(1)), _checks(s1="blocking"))
+
+    assert windows == [54321, 54321]
 
 
 def test_the_runs_count_their_tool_calls_and_their_spend(

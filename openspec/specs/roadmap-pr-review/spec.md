@@ -320,14 +320,14 @@ For a plan, the phase `agent` SHALL make one search after the two reviewers, wit
 - **THEN** it asks each of the two reviewers one time and makes no run with tools
 
 ### Requirement: A confirm run decides each needs fix of a plan
-When a review of a plan asks for a fix, the phase `agent` SHALL give each statement of the reviews, with an id, to one confirm run with the prompt `roadmap_review_confirm.md` and the tools of the search. A review SHALL keep needs fix unless the run calls each of its statements false or small. A statement with no answer SHALL count as confirmed, and an answer with an unknown id SHALL count for nothing. An issue changed and a discard with evidence in the diff SHALL stand.
+When a review of a plan asks for a fix, the phase `agent` SHALL give each statement, with an id, to one confirm run with the prompt `roadmap_review_confirm.md` and the tools of the search. A review SHALL keep needs fix unless the run calls each of its statements false or small. The run SHALL get one more turn for ids with no answer. A statement that still has none SHALL stay, and an unknown id SHALL count for nothing. An issue changed and a discard with evidence in the diff SHALL stand.
 
 #### Scenario: False and small statements do not stop the plan
 - **WHEN** the confirm run answers false or small for each statement of the reviews of a plan
 - **THEN** the verdict is mergeable
 
 #### Scenario: A statement with no answer stays
-- **WHEN** the confirm run gives no answer for one statement and one answer for an unknown id
+- **WHEN** the confirm run gives no answer for one statement and one answer for an unknown id, also after one more turn
 - **THEN** the review of that statement keeps needs fix and names the statement
 
 #### Scenario: A discard stands
@@ -335,7 +335,7 @@ When a review of a plan asks for a fix, the phase `agent` SHALL give each statem
 - **THEN** the verdict is discard, and the review for defects also names the claim
 
 ### Requirement: The review of a plan names the statements that the confirm run decided
-A review of a plan that keeps needs fix SHALL name only the confirmed statements, each one at a file of the plan with its place and its effect. A review that becomes mergeable SHALL name the statements that were not confirmed, each one with the answer false or small. A review names at most 10 statements.
+A review of a plan that keeps needs fix SHALL name only the statements that stay, each one at a file of the plan with its place and its effect. It SHALL keep the reason of the reviewer when a statement of the reviewer stays. A review that becomes mergeable SHALL name the statements that were not confirmed, each one with the answer false or small. A review names at most 10 statements.
 
 #### Scenario: A confirmed claim stops the plan
 - **WHEN** the two reviewers answer mergeable for a plan, the search gives one blocking claim that does not hold, and the confirm run confirms it as blocking
@@ -346,14 +346,14 @@ A review of a plan that keeps needs fix SHALL name only the confirmed statements
 - **THEN** the review of that reviewer names the statement with `false`, and the review for defects names the claim with `small`
 
 ### Requirement: Each run with read tools of a plan review has a budget
-The search and the confirm run SHALL each stop at 60 model requests, 120 tool calls or `roadmap.review.token_budget` tokens. In the trial on 34 plans, the median search used 3.1 million input tokens and 375 seconds, and the median confirm run used 161,000 input tokens and 84 seconds.
+The search and the confirm run SHALL each stop at 60 model requests, 120 tool calls or `roadmap.review.token_budget` tokens. In the trial on 34 plans, the median search used 3.1 million input tokens and 375 seconds, and the median confirm run used 167,000 input tokens and 36 seconds.
 
 #### Scenario: A run goes over its budget
 - **WHEN** the search or the confirm run of a plan uses all its requests or tokens and gives no reply
 - **THEN** the verdict file holds the status `limit_reached`, and the step writes no review and no label
 
 ### Requirement: A run with read tools that fails gives no verdict
-A search or a confirm run that ends with an error or with no reply SHALL give a failed review with the class `provider`, and never mergeable. The same result SHALL come when the clone does not hold the judged head.
+A search or a confirm run that ends with an error SHALL give a failed review with the class `provider`, and never mergeable. The same result SHALL come when the clone does not hold the judged head. A run that stops at its budget has the status `limit_reached`.
 
 #### Scenario: A run ends with an error
 - **WHEN** the gateway gives an error to the search or to the confirm run of a plan

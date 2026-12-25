@@ -10,18 +10,21 @@ of the pull request with `search_code`, `list_files` and `read_file` and can wri
   It says whether the files confirm the statement, and whether the defect is blocking or small.
 
 A review keeps needs fix only for the statements that the confirm run did not take away with the
-answer false or small. A statement with no answer stays, and an answer with an unknown id counts for
-nothing. The confirm run decides only needs fix: a discard and an issue changed stand, and the
-review for defects then also names the confirmed claims of the search. A run that stops, fails or
-goes over its budget raises, so the review has no verdict.
+answer false or small. The run gets one more turn when its reply leaves out an id. A statement that
+still has no answer stays, and an answer with an unknown id counts for nothing. The confirm run
+decides only needs fix: a discard and an issue changed stand, and the review for defects then also
+names the confirmed claims of the search. A run that stops, fails or goes over its budget raises, so
+the review has no verdict.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from textwrap import shorten
 from typing import Final, Literal
 
 from pydantic import Field
@@ -56,6 +59,10 @@ from devops_cli.roadmap.steps.review_facts import (
 from devops_cli.roadmap.steps.review_judge import review_request
 
 _TASK: Final[str] = "review_defects"
+_MOST_CLAIMS: Final[int] = 30
+_MOST_STATEMENTS: Final[int] = len(Reviewer) * EVIDENCE_LINES + _MOST_CLAIMS
+# The most characters of the place of a claim in a review: a path with a line, and a short name.
+_PLACE_CHARS: Final[int] = 120
 
 
 class Claim(StructuredReply):
@@ -81,7 +88,7 @@ class Claim(StructuredReply):
 class ClaimReview(StructuredReply):
     """The reply of the search. The step reads only the claims."""
 
-    claims: list[Claim] = Field(min_length=6, max_length=30)
+    claims: list[Claim] = Field(min_length=6, max_length=_MOST_CLAIMS)
     verdict: ReplyVerdict
     reason: str = Field(max_length=900)
 
@@ -103,16 +110,17 @@ class Checked(StructuredReply):
 class Checks(StructuredReply):
     """The reply of the confirm run."""
 
-    checked: list[Checked] = Field(min_length=1, max_length=30)
+    checked: list[Checked] = Field(min_length=1, max_length=_MOST_STATEMENTS)
 
 
 @dataclass(frozen=True)
 class _Statement:
-    """One statement for the confirm run: the review that it is of, what the run gets with its id,
-    and the evidence line that names it in the review."""
+    """One statement for the confirm run: the review that it is of, whether it is a claim of the
+    search, what the run gets with its id, and the evidence line that names it in the review."""
 
     id: str
     reviewer: Reviewer
+    searched: bool
     place: str
     statement: str
     effect: str
@@ -135,13 +143,23 @@ def _asks_fix(reply: ReviewReply, files: Sequence[str]) -> bool:
     return reply.verdict is ReplyVerdict.NEEDS_FIX
 
 
+def _claim_note(claim: Claim) -> str:
+    """The evidence note of `claim`, at most `TEXT_CHARS` characters. The fix agent needs the effect,
+    so a long claim or place is cut and the effect is not."""
+    place = shorten(claim.place, _PLACE_CHARS, placeholder=" ...")
+    tail = f" ({place}) {claim.effect}"
+    head = "Does not hold: "
+    left = TEXT_CHARS - len(head) - len(tail)
+    return f"{head}{shorten(claim.claim, left, placeholder=' ...')}{tail}"
+
+
 def _statements(
     replies: Mapping[Reviewer, ReviewReply], claims: Sequence[Claim], files: Sequence[str]
 ) -> list[_Statement]:
     """The statements of the replies that ask for a fix, then `claims` for the review for defects.
     The run gets the reason of the reviewer with each evidence note, as the trial of the prompt
     did."""
-    found: list[tuple[Reviewer, str, str, str, SettledEvidence]] = []
+    found: list[tuple[Reviewer, bool, str, str, str, SettledEvidence]] = []
     for reviewer, reply in replies.items():
         if not _asks_fix(reply, files):
             continue
@@ -151,15 +169,23 @@ def _statements(
             if each.path not in files:
                 note = f"{place}: {each.note}"[:TEXT_CHARS]
                 shown = SettledEvidence(path=_plan_file(place, files), note=note)
-            found.append((reviewer, place, reply.reason, each.note, shown))
+            found.append((reviewer, False, place, reply.reason, each.note, shown))
         if not reply.evidence:
             shown = SettledEvidence(path=_plan_file("", files), note=reply.reason)
-            found.append((reviewer, "", reply.reason, "", shown))
+            found.append((reviewer, False, "", reply.reason, "", shown))
     for claim in claims:
-        note = f"Does not hold: {claim.claim} ({claim.place}) {claim.effect}"[:TEXT_CHARS]
-        shown = SettledEvidence(path=_plan_file(claim.place, files), note=note)
-        found.append((Reviewer.DEFECTS, claim.place, claim.claim, claim.effect, shown))
+        shown = SettledEvidence(path=_plan_file(claim.place, files), note=_claim_note(claim))
+        found.append((Reviewer.DEFECTS, True, claim.place, claim.claim, claim.effect, shown))
     return [_Statement(f"s{number}", *each) for number, each in enumerate(found, start=1)]
+
+
+def _missing_answers(statements: Sequence[_Statement], checks: Checks) -> str | None:
+    """The message to the confirm run about the statements that its reply does not answer."""
+    answered = {each.id for each in checks.checked}
+    left = [each.id for each in statements if each.id not in answered]
+    if not left:
+        return None
+    return f"Answer each statement by its id. These ids have no answer: {', '.join(left)}."
 
 
 def _taken_away(checks: Checks) -> dict[str, str]:
@@ -182,15 +208,24 @@ def _settled(
     if not own:
         return reply
     verdict, reason = reply.verdict, reply.reason
-    kept = [each.shown for each in own if each.id not in away]
+    stays = [each for each in own if each.id not in away]
+    kept = [each.shown for each in stays]
     asks = _asks_fix(reply, files)
     if not asks and verdict is not ReplyVerdict.MERGEABLE:
-        kept = [*(SettledEvidence(**each.model_dump()) for each in reply.evidence), *kept]
+        # `publish` needs one line at a file of the diff for a discard. The claims get the rest of
+        # the lines, and at least half of them.
+        first = sorted(reply.evidence, key=lambda each: each.path not in files)
+        room = max(EVIDENCE_LINES - len(kept), EVIDENCE_LINES // 2)
+        kept = [*(SettledEvidence(**each.model_dump()) for each in first[:room]), *kept]
     elif kept:
         verdict = ReplyVerdict.NEEDS_FIX
-        # The reason of the reviewer speaks of all its statements, so it stays only when all stay.
-        if not asks or len(kept) < len(own):
-            reason = f"{len(kept)} of {len(own)} statement(s) of this review are blocking defects."
+        # Only the reason of the reviewer can hold the defect, so it stays with one of its own
+        # statements. The count then says that the reason can also speak of one that is gone.
+        count = f"{len(kept)} of {len(own)} statement(s) of this review stay."
+        if all(each.searched for each in stays):
+            reason = f"{count} The search found them."
+        elif len(kept) < len(own):
+            reason = f"{count} {reply.reason}"[:TEXT_CHARS]
     else:
         verdict = ReplyVerdict.MERGEABLE
         reason = f"The files confirm none of the {len(own)} statement(s) as a blocking defect."
@@ -201,7 +236,13 @@ def _settled(
 
 
 def _run[T: StructuredReply](
-    name: str, prompt_file: str, request: str, reply: type[T], tools: InvestigationTools, pull: int
+    name: str,
+    prompt_file: str,
+    request: str,
+    reply: type[T],
+    tools: InvestigationTools,
+    pull: int,
+    check: Callable[[T], str | None] | None = None,
 ) -> T:
     """The reply of one run with read tools. A run that stops with no reply raises."""
     outcome = investigate(
@@ -215,7 +256,8 @@ def _run[T: StructuredReply](
             tool_calls_limit=CONST_ROADMAP_REVIEW_PLAN_MAX_TOOL_CALLS,
             total_tokens_limit=load_settings().roadmap.review.token_budget,
         ),
-        output_retries=1,
+        output_check=check,
+        output_retries=1 if check is None else 2,
         window=task_window(_TASK),
         row="review",
         toolset=TOOLSET_JUDGE,
@@ -257,7 +299,13 @@ def settled_replies(
         ]
         request = f"{request}\n\nStatements:\n{json.dumps(listed, indent=1)}"
         checks = _run(
-            "review_confirm", "roadmap_review_confirm.md", request, Checks, tools, case.pull
+            "review_confirm",
+            "roadmap_review_confirm.md",
+            request,
+            Checks,
+            tools,
+            case.pull,
+            partial(_missing_answers, statements),
         )
         away = _taken_away(checks)
     return {

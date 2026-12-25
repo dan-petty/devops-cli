@@ -30,7 +30,7 @@ REPO = RepoRef("example-org/project")
 OWN_TEMPLATES = {
     ServiceRow.DOCS_AUDIT: RUNNER_DOCS_AUDIT_TEMPLATE,
     ServiceRow.FIX_CONFLICT: RUNNER_FIX_CONFLICT_TEMPLATE,
-    ServiceRow.REVIEW: RUNNER_FIX_CONFLICT_TEMPLATE,
+    ServiceRow.REVIEW: RUNNER_INFRA_PLAN_TEMPLATE,
     ServiceRow.INFRA_PLAN: RUNNER_INFRA_PLAN_TEMPLATE,
 }
 
@@ -81,7 +81,7 @@ def test_each_job_type_selects_its_cronjob_template() -> None:
     [
         (ServiceRow.DOCS_AUDIT, RUNNER_DOCS_AUDIT_TEMPLATE, "3", "6Gi"),
         (ServiceRow.FIX_CONFLICT, RUNNER_FIX_CONFLICT_TEMPLATE, "1", "512Mi"),
-        (ServiceRow.REVIEW, RUNNER_FIX_CONFLICT_TEMPLATE, "1", "512Mi"),
+        (ServiceRow.REVIEW, RUNNER_INFRA_PLAN_TEMPLATE, "1", "1Gi"),
         (ServiceRow.INFRA_PLAN, RUNNER_INFRA_PLAN_TEMPLATE, "1", "1Gi"),
         (ServiceRow.FIX_CHECKS, RUNNER_TEMPLATE, "4", "23Gi"),
     ],
