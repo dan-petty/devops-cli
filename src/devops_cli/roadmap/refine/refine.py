@@ -151,7 +151,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from functools import cache, partial
+from functools import cache, cached_property, partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
@@ -333,6 +333,7 @@ from devops_cli.roadmap.refine.refine_resolve import (
     strip_analogy_mark,
     verify_resolve_quote,
 )
+from devops_cli.roadmap.refine.unit_writes import UnitWrites
 from devops_cli.roadmap.service_stop import raise_if_service_stops
 from devops_cli.roadmap.soft_cap_defaults import soft_cap_value
 from devops_cli.roadmap.soft_cap_points import (
@@ -344,6 +345,7 @@ from devops_cli.roadmap.soft_cap_points import (
     settle,
 )
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType
+from devops_cli.roadmap.stage.stage_pull_files import PullRequestFiles
 from devops_cli.roadmap.status_sync import StatusFacts, owns_status, write_status
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_rules import (
@@ -384,12 +386,12 @@ from devops_cli.roadmap.trust import (
     is_trusted,
     trusted_replies,
 )
+from devops_cli.security.code_scanning import CodeScanningAlert
 from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, emit
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.dependencies import BlockerReads
     from devops_cli.roadmap.stage.stage import StageClient
-    from devops_cli.security.code_scanning import CodeScanningAlert
 
 logger = logging.getLogger(__name__)
 
@@ -1684,7 +1686,7 @@ def refs_text(refs: Iterable[BlockerRef]) -> str:
     return ", ".join(ref_text(ref) for ref in refs)
 
 
-def _blocker_reads(service_repos: Collection[str] | None = None) -> BlockerReads:
+def blocker_reads(service_repos: Collection[str] | None = None) -> BlockerReads:
     """One cache of the state of each blocker of another `service.repos` repository, for one
     selection (#6519)."""
     # `dependencies` imports this module, so the import of its cache comes in here.
@@ -1947,6 +1949,22 @@ class TitleDependencies:
 
     numbers: tuple[int, ...] = ()
     unmatched: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class KnownItems:
+    """What the checks of a proposal read of the Items of the repository: the numbers, and the
+    dependencies that the body names by a quoted title. The model phase of a unit has no store,
+    so the phase that reads GitHub gives it this (#10265)."""
+
+    numbers: frozenset[int] = frozenset()
+    titled: TitleDependencies = field(default_factory=TitleDependencies)
+
+    @classmethod
+    def of(cls, store: RoadmapStore, body: str) -> KnownItems:
+        """What the Items of `store` give for `body`."""
+        items = store.items() if hasattr(store, "items") else []
+        return cls(frozenset(item.number for item in items), title_dependencies(body, items))
 
 
 def _quoted_titles(body: str) -> list[str]:
@@ -2402,7 +2420,7 @@ def validate_proposal(
     allowed_urls: set[str],
     source: Path,
     sha: str,
-    store: RoadmapStore,
+    store: RoadmapStore | KnownItems,
     covers: CoversQuestion | None = None,
     *,
     resolved: ResolvedInputs | None = None,
@@ -2496,13 +2514,10 @@ def validate_proposal(
         question for number, question in enumerate(asked, start=1) if number not in named
     )
 
-    items = store.items() if hasattr(store, "items") else []
-    all_known_issues = {item.number for item in items}
+    known = store if isinstance(store, KnownItems) else KnownItems.of(store, body)
     # A dependency that the body names by its quoted title counts as one the proposal names (#4803).
-    titled = title_dependencies(body, items).numbers
-    valid_deps = list(
-        dict.fromkeys([*(dep for dep in proposal.dependencies if dep in all_known_issues), *titled])
-    )
+    named_deps = [dep for dep in proposal.dependencies if dep in known.numbers]
+    valid_deps = list(dict.fromkeys([*named_deps, *known.titled.numbers]))
     validated_criteria = _append_post_merge_criteria(
         proposal.acceptance_criteria,
         has_person=has_post_merge_step,
@@ -3821,7 +3836,7 @@ def _named_cause_ended(
     if not parsed_refs:
         return False
     own_key = repo.casefold() if repo is not None else None
-    reads = _blocker_reads(service_repos) if reads is None else reads
+    reads = blocker_reads(service_repos) if reads is None else reads
     for target_repo, number in parsed_refs:
         if target_repo is None or (own_key is not None and target_repo.casefold() == own_key):
             target_store = store
@@ -4282,7 +4297,7 @@ def _blocked_wait_details(
         if open_numbers is not None
         else (graph.open_numbers if graph is not None else {it.number for it in store.open_items()})
     )
-    reads = _blocker_reads() if reads is None else reads
+    reads = blocker_reads() if reads is None else reads
     recorded = recorded_blockers(item, service_repos=reads.service_repos)
     suspected = _text_issues(
         _suspected_block_text(item.body), item.number, repo=_repo_from_item(item, repo)
@@ -4783,7 +4798,7 @@ class _Selection:
         """The state of each blocker of another `service.repos` repository, read once for the
         selection (#6519)."""
         if self.reads is None:
-            self.reads = _blocker_reads(self.service_repos)
+            self.reads = blocker_reads(self.service_repos)
         return self.reads
 
     def get_open_numbers(self) -> Collection[int]:
@@ -5488,17 +5503,10 @@ def _stop_reason_name(stopped: InvestigationStopped | None, traces: Sequence[Any
 
 
 def _cannot_build_refined(
-    item: Item,
-    cannot_build: CannotBuild,
-    current_body: str,
-    *,
-    allowed_urls: set[str],
-    read_at: datetime,
-    ctx: Any,
-    tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
-    judge: JudgeVerdict | None = None,
+    round_: RoundInput, draft: RoundDraft, cannot_build: CannotBuild, judge: JudgeVerdict | None
 ) -> RefinedItem:
     """Build a `RefinedItem` for a cannot-build verdict without writing any proposal (#7266)."""
+    current_body, allowed_urls = round_.body, set(draft.allowed_urls)
     seen_body_hash, seen_section_hash = body_hashes(current_body)
     clean_reason = sanitize_text(_joined(cannot_build.reason), allowed_urls)
     clean_evidence = sanitize_text(_joined(cannot_build.evidence), allowed_urls)
@@ -5526,7 +5534,7 @@ def _cannot_build_refined(
         step = NextStep.PERSON
         details = (clean_reason, clean_evidence)
     return RefinedItem(
-        item=item,
+        item=round_.item,
         proposal=RefinementProposal(problem_statement="", existing_tool=""),
         open_questions=[],
         is_ready=False,
@@ -5538,96 +5546,50 @@ def _cannot_build_refined(
         next_step=step,
         step_details=details,
         read_body_hash=hash_text(current_body),
-        read_at=read_at,
+        read_at=round_.read_at,
         judge=judge,
-        context_before=getattr(ctx, "before", 0),
-        context_after=getattr(ctx, "after", 0),
-        tool_calls=tool_tuples,
+        context_before=round_.context_before,
+        context_after=round_.context_after,
+        tool_calls=draft.tool_calls,
         cannot_build=cannot_build,
     )
 
 
-def _handle_cannot_build(
-    verifier: Callable[[], StageClient],
-    item: Item,
-    cannot_build: CannotBuild,
-    current_body: str,
-    source: Path,
-    *,
-    sha: str,
-    repo: str,
-    tracked_paths: Collection[str],
-    allowed_urls: set[str],
-    read_at: datetime,
-    ctx: Any,
-    tool_tuples: tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
-    alert: CodeScanningAlert | None,
-    replies: Sequence[IssueComment],
-    begin_work: Callable[[int], str | None] | None,
-    stop_reason: str | None = None,
-    files: BlobReader | None = None,
+def _finish_cannot_build(
+    round_: RoundInput, draft: RoundDraft, cannot_build: CannotBuild, review: RoundReview
 ) -> RefinedItem:
-    """Validate `cannot_build` evidence paths and run the review before writing (#8934, #10947)."""
-    path_failure = _cannot_build_path_failure(cannot_build, tracked_paths)
-    if path_failure is not None:
-        empty = RefinementProposal(problem_statement="", existing_tool="")
-        return replace(
-            _failed_round(item, empty, [], current_body, path_failure),
-            tool_calls=tool_tuples,
-            stop_reason=stop_reason,
-        )
-    verdict, findings = _review_proposal(
-        verifier,
-        item,
-        current_body,
-        None,
-        source,
-        repo=repo,
-        sha=sha,
-        cannot_build=cannot_build,
-        alert=alert,
-        replies=replies,
-        begin_work=begin_work,
-        files=files,
-    )
-    if findings:
-        raw_refusal = _refusal(findings)
-        seen_body_hash, seen_section_hash = body_hashes(current_body)
-        tries, step, maybe_refusal = _resolve_tries(item, seen_body_hash, raw_refusal)
-        refusal = maybe_refusal if maybe_refusal is not None else raw_refusal
-        line = _failure_line(refusal, tries, extended=step is NextStep.RETRY)
-        return RefinedItem(
-            item=item,
-            proposal=RefinementProposal(problem_statement="", existing_tool=""),
-            open_questions=[],
-            is_ready=False,
-            needs_split=False,
-            reason_comment=None,
-            new_body=current_body,
-            body_hash=seen_body_hash,
-            section_hash=seen_section_hash,
-            next_step=step,
-            step_details=(line,),
-            judge=verdict,
-            failure=refusal,
-            tries=tries,
-            read_body_hash=hash_text(current_body),
-            record_only=True,
-            read_at=read_at,
-            context_before=getattr(ctx, "before", 0),
-            context_after=getattr(ctx, "after", 0),
-            tool_calls=tool_tuples,
-            stop_reason=stop_reason,
-        )
-    return _cannot_build_refined(
-        item,
-        cannot_build,
-        current_body,
-        allowed_urls=allowed_urls,
-        read_at=read_at,
-        ctx=ctx,
-        tool_tuples=tool_tuples,
-        judge=verdict,
+    """The result of a reviewed `cannot_build` verdict: a job failure when the review refused it,
+    else the wait that the verdict asks for (#8934)."""
+    if not review.findings:
+        return _cannot_build_refined(round_, draft, cannot_build, review.verdict)
+    item, current_body = round_.item, round_.body
+    raw_refusal = _refusal(review.findings)
+    seen_body_hash, seen_section_hash = body_hashes(current_body)
+    tries, step, maybe_refusal = _resolve_tries(item, seen_body_hash, raw_refusal)
+    refusal = maybe_refusal if maybe_refusal is not None else raw_refusal
+    line = _failure_line(refusal, tries, extended=step is NextStep.RETRY)
+    return RefinedItem(
+        item=item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=None,
+        new_body=current_body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=step,
+        step_details=(line,),
+        judge=review.verdict,
+        failure=refusal,
+        tries=tries,
+        read_body_hash=hash_text(current_body),
+        record_only=True,
+        read_at=round_.read_at,
+        context_before=round_.context_before,
+        context_after=round_.context_after,
+        tool_calls=draft.tool_calls,
+        stop_reason=draft.stop_reason,
     )
 
 
@@ -5665,81 +5627,42 @@ def _fetch_cited_body_urls(
                 break
 
 
-def _validate_and_investigate(
-    item: Item,
-    repo: str,
+def _page_fetch(round_: RoundInput) -> PageFetch | None:
+    """A page reader with a budget of its own, or None when the round fetches no page (#3890)."""
+    if not round_.web.fetch:
+        return None
+    return PageFetch(
+        TOOLSET_REFINE,
+        named=named_urls(round_.item.title, round_.body),
+        comment_urls=_comment_urls(round_.comments),
+    )
+
+
+def _investigated_draft(
+    round_: RoundInput,
     raw_proposal: RefinementProposal,
-    current_body: str,
-    request: dict[str, Any],
     *,
     alert_urls: set[str],
     source: Path,
-    sha: str,
-    store: RoadmapStore,
-    covers: CoversQuestion | None,
-    web: WebSearch,
     investigator: Any,
-    resolved: ResolvedInputs | None = None,
-    comments: Sequence[IssueComment] = (),
-    answered_hashes: Collection[str] = (),
-    files: BlobReader | None = None,
-) -> tuple[
-    RefinementProposal,
-    list[str],
-    InvestigationStopped | None,
-    CannotBuild | None,
-    set[str],
-    tuple[tuple[int, tuple[tuple[str, int], ...]], ...],
-    InvestigationTools,
-    str | None,
-    tuple[str, ...],
-]:
-    """Validate `raw_proposal` and run `_investigate` when needed (#2398, #7266). `files` reads the
-    cited files of the item in one `git cat-file --batch` process and keeps them (#9476)."""
+    files: BlobReader,
+) -> RoundDraft:
+    """The draft of `raw_proposal`: the proposal itself, or the reply of `_investigate` when the
+    checks leave a question open that its tools can settle (#2398, #7266). `files` reads the cited
+    files of the item in one `git cat-file --batch` process and keeps them (#9476)."""
     from devops_cli.roadmap.agent_run import tool_counts_by_run
 
-    files = BlobReader(source, sha) if files is None else files
-
+    item, web = round_.item, round_.web
     allowed_urls: set[str] = set(alert_urls)
-    body_pages = (
-        PageFetch(
-            TOOLSET_REFINE,
-            named=named_urls(item.title, current_body),
-            comment_urls=_comment_urls(comments),
-        )
-        if web.fetch
-        else None
-    )
+    body_pages, pages = _page_fetch(round_), _page_fetch(round_)
     attempted_body_urls: set[str] = set()
     _fetch_cited_body_urls(
         raw_proposal, body_pages, allowed_urls, files, attempted=attempted_body_urls
     )
-    raw_block_paths = tuple(raw_proposal.block_paths)
-    proposal, open_questions = validate_proposal(
-        raw_proposal,
-        current_body,
-        allowed_urls,
-        source,
-        sha,
-        store,
-        covers,
-        resolved=resolved,
-        comments=comments,
-        answered_hashes=answered_hashes,
-        files=files,
-    )
-    pages = (
-        PageFetch(
-            TOOLSET_REFINE,
-            named=named_urls(item.title, current_body),
-            comment_urls=_comment_urls(comments),
-        )
-        if web.fetch
-        else None
-    )
+    proposal, open_questions = round_.validated(raw_proposal, allowed_urls, source, files)
     tools = InvestigationTools(
         source=source,
-        sha=sha,
+        sha=round_.sha,
         web=web.on,
         pages=pages,
         allowed_urls=set(allowed_urls),
@@ -5747,14 +5670,14 @@ def _validate_and_investigate(
     )
     stopped: InvestigationStopped | None = None
     traces: list[Any] = []
-    revised_cannot_build: CannotBuild | None = None
+    reply = RefineReply(proposal=raw_proposal)
     if needs_investigation(proposal, open_questions) or judge_findings_need_facts(
-        request.get("judge_findings") or ()
+        round_.request.get("judge_findings") or ()
     ):
         revised = _investigate(
             item,
-            repo,
-            request,
+            round_.repo,
+            round_.request,
             raw_proposal,
             proposal,
             open_questions,
@@ -5765,84 +5688,58 @@ def _validate_and_investigate(
         if isinstance(revised, InvestigationStopped):
             stopped = revised
         elif isinstance(revised, CannotBuild):
-            revised_cannot_build = revised
+            reply = RefineReply(cannot_build=revised)
+            allowed_urls = tools.allowed_urls | alert_urls
         else:
+            reply = RefineReply(proposal=revised)
             allowed_urls = tools.allowed_urls | alert_urls
             _fetch_cited_body_urls(
                 revised, body_pages, allowed_urls, files, attempted=attempted_body_urls
             )
-            raw_block_paths = tuple(revised.block_paths)
-            proposal, open_questions = validate_proposal(
-                revised,
-                current_body,
-                allowed_urls,
-                source,
-                sha,
-                store,
-                covers,
-                resolved=resolved,
-                comments=comments,
-                answered_hashes=answered_hashes,
-                files=files,
-            )
-    tool_tuples = tuple(
-        (run_idx, tuple(sorted(counts.items())))
-        for run_idx, counts in sorted(tool_counts_by_run(traces).items())
-    )
-    return (
-        proposal,
-        open_questions,
-        stopped,
-        revised_cannot_build,
-        allowed_urls,
-        tool_tuples,
-        tools,
-        _stop_reason_name(stopped, traces),
-        raw_block_paths,
+    return RoundDraft(
+        reply=reply,
+        allowed_urls=frozenset(allowed_urls),
+        stopped=stopped,
+        stop_reason=_stop_reason_name(stopped, traces),
+        searched=tuple(tools.searched),
+        tool_calls=tuple(
+            (run_idx, tuple(sorted(counts.items())))
+            for run_idx, counts in sorted(tool_counts_by_run(traces).items())
+        ),
     )
 
 
-def _review_proposal(
-    verifier: Callable[[], StageClient],
-    item: Item,
-    current_body: str,
+def _review_pulls(
+    round_: RoundInput,
     proposal: RefinementProposal | None,
+    cannot_build: CannotBuild | None,
     source: Path,
-    *,
-    repo: str,
-    sha: str,
-    cannot_build: CannotBuild | None = None,
-    alert: CodeScanningAlert | None,
-    replies: Sequence[IssueComment],
-    begin_work: Callable[[int], str | None] | None,
-    files: BlobReader | None = None,
-) -> tuple[JudgeVerdict, tuple[str, ...]]:
-    """Run `refine_judge` under refine check-out for a Ready proposal or `cannot_build`, sharing
-    `files` for ADR reads (#8934, #10947)."""
-    from devops_cli.roadmap.refine.refine_judge import judge as review
+    files: BlobReader,
+) -> dict[int, PullRequestFiles]:
+    """The files of the pull requests that the input of the review names, read from GitHub before
+    the review runs (#3447, #10265)."""
+    if not round_.repo:
+        return {}
+    from devops_cli.roadmap.refine.refine_judge import judge_pull_files
     from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
 
-    if begin_work is not None:
-        begin_work(item.number)
-    return review(
-        verifier,
-        item,
-        current_body,
+    return judge_pull_files(
+        round_.item,
+        round_.body,
         proposal,
         source,
-        unchanged=is_unchanged(item, current_body),
-        repo=repo,
-        sha=sha,
-        adr_index=_collect_adr_index(source, sha, files=files),
+        unchanged=is_unchanged(round_.item, round_.body),
+        repo=round_.repo,
+        sha=round_.sha,
+        pull_reads=session_pull_reads,
         cannot_build=cannot_build,
-        alert=alert,
-        replies=replies,
-        pull_reads=None if not repo else session_pull_reads,
+        alert=round_.alert,
+        replies=round_.comments,
         files=files,
     )
 
 
-def _cached_comments_reader(
+def cached_comments_reader(
     store: RoadmapStore, all_comments: dict[int, list[IssueComment]] | None
 ) -> Callable[[int], list[IssueComment]]:
     """Return a cached raw comment reader scoped to the current round."""
@@ -6050,6 +5947,550 @@ def _effective_paths(
     return frozenset(tree_files(source, sha, operation=_TREE_OPERATION))
 
 
+# ── The Stages of a Round ─────────────────────────────────────────────────────
+#
+# `refine_one_item` runs five stages in order, and each stage gives the next one a value that JSON
+# can hold. `read_round`, `decide_round` and `finish_round` read GitHub and ask no model.
+# `draft_round` and `review_round` ask the model and get no store, so they send no request to
+# GitHub. The refine unit runs each stage in a container of its own (`refine_phases`, #10265).
+
+
+@dataclass(frozen=True)
+class RoundInput:
+    """What a round reads of GitHub for `item` before its first model call: the body, the
+    `request` of the proposal model, the trusted `comments` with the time `read_at` of their read,
+    and the reads that the checks of the reply use again (#10265)."""
+
+    item: Item
+    repo: str
+    sha: str
+    body: str
+    request: dict[str, Any]
+    read_at: datetime
+    web: WebSearch = field(default_factory=lambda: WebSearch())
+    known: KnownItems = field(default_factory=lambda: KnownItems())
+    comments: list[IssueComment] = field(default_factory=list)
+    alert: CodeScanningAlert | None = None
+    covers: CoversQuestion | None = None
+    answer: OwnerAnswer | None = None
+    body_releases: tuple[_ReleaseLiveState, ...] = ()
+    context_before: int = 0
+    context_after: int = 0
+
+    @cached_property
+    def resolved(self) -> ResolvedInputs:
+        """What the resolve job recorded for the item (#4806)."""
+        return parse_resolve_inputs(self.item, self.comments)
+
+    @cached_property
+    def answered_hashes(self) -> set[str]:
+        """The hashes of the questions that the round asks no more."""
+        return _answered_hashes_for(self.resolved, self.answer)
+
+    def validated(
+        self,
+        raw: RefinementProposal,
+        allowed_urls: Collection[str],
+        source: Path,
+        files: BlobReader,
+    ) -> tuple[RefinementProposal, list[str]]:
+        """The checked proposal of `raw` and its open questions (`validate_proposal`)."""
+        return validate_proposal(
+            raw,
+            self.body,
+            set(allowed_urls),
+            source,
+            self.sha,
+            self.known,
+            self.covers,
+            resolved=self.resolved,
+            comments=self.comments,
+            answered_hashes=self.answered_hashes,
+            files=files,
+        )
+
+
+@dataclass(frozen=True)
+class RoundDraft:
+    """What the proposal model and the investigation gave for a round: the last `reply` before the
+    checks of code, the URLs that the tools returned, how the investigation stopped, and the calls
+    of its tools (#2398, #10265)."""
+
+    reply: RefineReply
+    allowed_urls: frozenset[str] = frozenset()
+    stopped: InvestigationStopped | None = None
+    stop_reason: str | None = None
+    searched: tuple[str, ...] = ()
+    tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
+
+
+@dataclass(frozen=True)
+class RoundDecision:
+    """What the checks of code say of a draft before the review: the checked `proposal` with its
+    open questions and blockers, or the `cannot_build` verdict. `reviewed` is set when the review
+    must judge it, and `pulls` then holds the files of the pull requests that its input names.
+    `parts` are the deferred parts to file when the review approves, and `refused_part` is why one
+    of them has no place (#10265)."""
+
+    proposal: RefinementProposal
+    open_questions: list[str] = field(default_factory=list)
+    cannot_build: CannotBuild | None = None
+    blockers: tuple[BlockerRef, ...] = ()
+    cycle: tuple[int, ...] | None = None
+    release_tag: str | None = None
+    reviewed: bool = False
+    pulls: dict[int, PullRequestFiles] = field(default_factory=dict)
+    parts: tuple[DeferralPart, ...] = ()
+    refused_part: str | None = None
+
+
+@dataclass(frozen=True)
+class RoundReview:
+    """The verdict of `refine_judge` and its open findings, or no verdict when no review ran."""
+
+    verdict: JudgeVerdict | None = None
+    findings: tuple[str, ...] = ()
+
+
+def read_round(
+    store: RoadmapStore,
+    item: Item,
+    *,
+    repo: str,
+    source: Path,
+    sha: str,
+    web: WebSearch,
+    max_context_tokens: int,
+    frames: Mapping[str, Item],
+    actor: str | None,
+    comments_of: Callable[[int], list[IssueComment]],
+    reads: BlockerReads,
+    files: BlobReader,
+) -> RefinedItem | RoundInput:
+    """Read GitHub and the clone for one item, and give the input of the proposal model, or the
+    result of a round that needs no model call (`_early_result`)."""
+    current_body = store.read_issue_body(item.number)
+    if (early := _early_result(item, current_body, on=web.on)) is not None:
+        return early
+    ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens, files=files)
+    alert = _item_alert(item, current_body, repo)
+    # Only the comments of trusted authors reach the model (#3502). The time of the read starts the
+    # wait of a round that posts no comment (#6196).
+    read_at = datetime.now(UTC)
+    comments = trusted_replies(store.comments_on(item.number))
+    _, body_releases = _suspected_block_release_states(
+        store,
+        _suspected_block_text(current_body),
+        item.number,
+        repo=_repo_from_item(item, repo),
+        comments_of=comments_of,
+    )
+    check = recorded_check(item, current_body)
+    covers = covers_question(
+        check,
+        comments,
+        frame_comments=_frame_comments_for_check(store, item, comments, check),
+        actor=actor,
+        title=item.title,
+        body=current_body,
+        tool_name=item.job_record.get(AlternativesRecordKey.TOOL_NAME) or "",
+    )
+    resolved = parse_resolve_inputs(item, comments)
+    answer = owner_answer_of(
+        store,
+        item,
+        frames=frames,
+        actor=actor,
+        comments_on=partial(_frame_comments, store, item.number, comments),
+    )
+    request = _proposal_request(
+        item,
+        current_body,
+        comments,
+        _stage_return(item, comments),
+        check,
+        covers,
+        answer,
+        store,
+        ctx,
+        alert,
+        repo,
+        resolved=resolved,
+        resolved_hashes=_answered_hashes_for(resolved, answer),
+        release_states=body_releases,
+        hook_stages=_hook_stages(source, sha, files=files),
+    )
+    return RoundInput(
+        item=item,
+        repo=repo,
+        sha=sha,
+        body=current_body,
+        request=request,
+        read_at=read_at,
+        web=web,
+        known=KnownItems.of(store, current_body),
+        comments=comments,
+        alert=alert,
+        covers=covers,
+        answer=answer,
+        body_releases=tuple(body_releases),
+        context_before=getattr(ctx, "before", 0),
+        context_after=getattr(ctx, "after", 0),
+    )
+
+
+def draft_round(
+    round_: RoundInput,
+    *,
+    source: Path,
+    client: LLMClient | Any,
+    investigator: Any = None,
+    files: BlobReader | None = None,
+) -> RoundDraft:
+    """Ask the proposal model, and investigate what its proposal leaves open (#2398). It reads the
+    clone at `source` and no roadmap."""
+    files = BlobReader(source, round_.sha) if files is None else files
+    alert_urls = _alert_urls(round_.alert, round_.repo)
+    outcome = _reply_outcome(
+        client.chat_structured(
+            _prompt("roadmap_refine_proposal.md"),
+            json.dumps(round_.request, ensure_ascii=False, indent=1),
+            RefineReply,
+            max_retries=_REPLY_RETURNS,
+        )
+    )
+    if isinstance(outcome, CannotBuild):
+        return RoundDraft(RefineReply(cannot_build=outcome), frozenset(alert_urls))
+    return _investigated_draft(
+        round_,
+        _ensure_alert_key_question(outcome, round_.alert, round_.repo),
+        alert_urls=alert_urls,
+        source=source,
+        investigator=investigator,
+        files=files,
+    )
+
+
+def decide_round(
+    store: RoadmapStore,
+    round_: RoundInput,
+    draft: RoundDraft,
+    *,
+    source: Path,
+    graph: DependencyGraph | None,
+    open_numbers: Collection[int] | None,
+    begin_work: Callable[[int], str | None] | None,
+    comments_of: Callable[[int], list[IssueComment]],
+    tracked_paths: Collection[str] | None,
+    reads: BlockerReads,
+    files: BlobReader,
+) -> RefinedItem | RoundDecision:
+    """Check the draft with code and with the state of the roadmap, and check the item out when a
+    review must judge it, or give the result of a round whose job failed (#3632)."""
+    item, current_body, repo = round_.item, round_.body, round_.repo
+    paths = _effective_paths(tracked_paths, source, round_.sha)
+    cannot_build = draft.reply.cannot_build
+    raw = draft.reply.proposal or RefinementProposal(problem_statement="", existing_tool="")
+    if cannot_build is not None:
+        failure = _cannot_build_path_failure(cannot_build, paths)
+        decision = RoundDecision(raw, cannot_build=cannot_build, reviewed=True)
+    else:
+        proposal, open_questions = round_.validated(raw, draft.allowed_urls, source, files)
+        failure = _job_failure(
+            proposal,
+            open_questions,
+            draft.stopped,
+            draft.searched,
+            round_.known.titled.unmatched,
+            tracked_paths=paths,
+            raw_block_paths=tuple(raw.block_paths),
+            hook_stages=_hook_stages(source, round_.sha, files=files),
+        )
+        decision = RoundDecision(proposal, open_questions)
+    if failure is not None:
+        return replace(
+            _failed_round(item, decision.proposal, decision.open_questions, current_body, failure),
+            tool_calls=draft.tool_calls,
+            stop_reason=draft.stop_reason,
+        )
+    if cannot_build is None:
+        decision = _with_blockers(
+            store,
+            round_,
+            decision,
+            graph=graph,
+            open_numbers=open_numbers,
+            comments_of=comments_of,
+            reads=reads,
+        )
+    if not decision.reviewed:
+        return decision
+    if begin_work is not None:
+        begin_work(item.number)
+    reviewed_proposal = None if cannot_build is not None else decision.proposal
+    parts, refused_part = _deferral_parts(
+        store, item, decision.proposal, repo=repo, urls=set(draft.allowed_urls)
+    )
+    return replace(
+        decision,
+        pulls=_review_pulls(round_, reviewed_proposal, cannot_build, source, files),
+        parts=parts,
+        refused_part=refused_part,
+    )
+
+
+def _with_blockers(
+    store: RoadmapStore,
+    round_: RoundInput,
+    decision: RoundDecision,
+    *,
+    graph: DependencyGraph | None,
+    open_numbers: Collection[int] | None,
+    comments_of: Callable[[int], list[IssueComment]],
+    reads: BlockerReads,
+) -> RoundDecision:
+    """`decision` with what holds the item back now: its open dependencies, a dependency cycle and
+    a suspected block. A proposal that nothing holds back goes to the review."""
+    item, repo, open_questions = round_.item, round_.repo, decision.open_questions
+    tree = graph.tree if graph is not None else ItemTree(store.items)
+    open_nums = (
+        open_numbers
+        if open_numbers is not None
+        else (graph.open_numbers if graph is not None else {it.number for it in store.open_items()})
+    )
+    blockers = _open_dependencies(
+        open_nums,
+        decision.proposal,
+        item,
+        tree,
+        repository_dependencies=_repository_dependencies(round_.body, reads.service_repos),
+        reads=reads,
+    )
+    cycle = _proposal_cycle(store, item, own_blockers(blockers), tree, graph)
+    proposal, effective_blockers, release_tag = _resolve_release_block(
+        store,
+        item,
+        decision.proposal,
+        open_questions,
+        blockers,
+        cycle,
+        repo=repo,
+        comments_of=comments_of,
+        body_live_releases=round_.body_releases,
+    )
+    # A suspected block that names an open issue of another `service.repos` repository is a
+    # blocker, so only its close ends the wait and the round asks no owner question (#9123).
+    named = _suspected_repository_blockers(proposal, item, repo=repo, reads=reads)
+    effective_blockers = tuple(dict.fromkeys([*effective_blockers, *named]))
+    return replace(
+        decision,
+        proposal=proposal,
+        blockers=effective_blockers,
+        cycle=cycle,
+        release_tag=release_tag,
+        # The alternatives gate (#2951) already held at the start of the round: `alternatives_wait`
+        # returned early for an item with no check, so a proposal here has a check or no wait.
+        reviewed=check_ready(proposal, open_questions, effective_blockers, cycle=cycle),
+    )
+
+
+def review_round(
+    round_: RoundInput,
+    decision: RoundDecision,
+    *,
+    source: Path,
+    verifier: Callable[[], StageClient],
+    files: BlobReader | None = None,
+) -> RoundReview:
+    """Run `refine_judge` for a Ready proposal or a `cannot_build` verdict, sharing `files` for the
+    ADR reads (#8934, #10947). It reads the clone at `source` and no roadmap."""
+    if not decision.reviewed:
+        return RoundReview()
+    from devops_cli.roadmap.refine.refine_judge import judge
+
+    files = BlobReader(source, round_.sha) if files is None else files
+    verdict, findings = judge(
+        verifier,
+        round_.item,
+        round_.body,
+        None if decision.cannot_build is not None else decision.proposal,
+        source,
+        unchanged=is_unchanged(round_.item, round_.body),
+        repo=round_.repo,
+        sha=round_.sha,
+        adr_index=_collect_adr_index(source, round_.sha, files=files),
+        cannot_build=decision.cannot_build,
+        alert=round_.alert,
+        replies=round_.comments,
+        pulls=decision.pulls,
+        files=files,
+    )
+    return RoundReview(verdict, findings)
+
+
+def finish_round(
+    store: RoadmapStore,
+    round_: RoundInput,
+    draft: RoundDraft,
+    decision: RoundDecision,
+    review: RoundReview,
+    *,
+    source: Path,
+    frames: Mapping[str, Item],
+    plan_part: DeferralPlanner,
+    service_repos: Collection[str] | None,
+    files: BlobReader,
+) -> RefinedItem:
+    """The result of a round that code decided and the review judged, with the intake plan of each
+    deferred part of a Ready item."""
+    if decision.cannot_build is not None:
+        return _finish_cannot_build(round_, draft, decision.cannot_build, review)
+    item, current_body, repo = round_.item, round_.body, round_.repo
+    proposal, open_questions = decision.proposal, decision.open_questions
+    allowed_urls = set(draft.allowed_urls)
+    is_ready = review.verdict is JudgeVerdict.APPROVED
+    step, model_details, blocked_by = next_step_of(
+        proposal,
+        open_questions,
+        decision.blockers,
+        is_ready=is_ready,
+        cycle=decision.cycle,
+    )
+    refusal: JobFailure | None = None
+    tries = 0
+    if review.findings:
+        # The review refused the item: a job failure, so the next round refines it again with the
+        # findings, and no comment asks a person (#4798). At or above the soft cap, extend while
+        # open findings fall, up to the hard ceiling (#4867).
+        raw_refusal = _refusal(review.findings)
+        tries, step, refusal = _resolve_tries(item, body_hashes(current_body)[0], raw_refusal)
+        model_details, blocked_by = (), ()
+    deferred: tuple[PlannedDeferral, ...] = ()
+    refused = decision.refused_part if is_ready else None
+    if is_ready and refused is None:
+        deferred, refused = _plan_deferrals(store, decision.parts, repo=repo, plan_part=plan_part)
+    if refused is not None:
+        is_ready, step, model_details = False, NextStep.PERSON, (refused,)
+    # The details hold the model's text, which the report shows as the points of the next step:
+    # sanitized like the section, on one line each (#1758). Each goes on its line first, so its
+    # code is the code that the report shows (#2525). No comment holds them (#6196).
+    details = tuple(sanitize_text(" ".join(d.split()), allowed_urls) for d in model_details)
+    if refusal is not None:
+        details = (_failure_line(refusal, tries, extended=step is NextStep.RETRY),)
+    # The paths are the cause of a block: an open dependency or a suspected block (#2005).
+    blocked = bool(blocked_by) or _suspected_block(proposal) is not None
+    block_paths = tuple(proposal.block_paths) if blocked else ()
+
+    # The section holds the result of the round: the refusal of a deferred part is one of its open
+    # questions, and it names the new items that the record holds (#6196).
+    shown = [*open_questions, refused] if refused is not None else open_questions
+    moved = _recorded_deferral_refs(item, repo=repo)
+    rendered_section = render_proposal_section(
+        proposal,
+        shown,
+        round_.sha,
+        allowed_urls,
+        block_paths=block_paths,
+        deferred=moved,
+        cycle=decision.cycle,
+        owner_decisions=_resolved_owner_decisions(
+            proposal, round_.resolved, files, round_.comments
+        ),
+        repository_dependencies=_repository_dependencies(current_body, service_repos),
+    )
+    # A block that the text outside leaves open gets its close before the section, so the markers
+    # stay HTML blocks of their own and the next round finds the section (#6627)
+    outside, _ = extract_section_and_outside(current_body)
+    new_body = close_open_block(outside.rstrip()) + "\n\n" + rendered_section
+
+    if len(new_body) > CONST_ROADMAP_REFINE_MAX_BODY_CHARS:
+        return _too_big_round(round_, decision)
+
+    # One comment gives the next step; a Ready item refine finds not ready goes back to New (#1515).
+    # A refusal of the review is a job failure, which writes no comment (#4798). A wait on a person
+    # asks one owner question, which an older open item's frame answers (#3077). The comment posts
+    # only when the result changed since the round before, or when the round files a part (#6196).
+    question = None if refusal is not None else owner_question_of(item, step, details)
+    holder = frame_holder(frames, item, question)
+    frame = None if question is None else (holder or item).number
+    parts = section_parts(step, shown, block_paths=block_paths, moved=bool(moved or deferred))
+    comment = (
+        None
+        if refusal is not None
+        else step_comment(item, step, details, parts=parts, holder=holder)
+    )
+    repeated = (
+        comment is not None
+        and not deferred
+        and not _result_changed(item, current_body, new_body, step, frame)
+    )
+
+    s_hash = hash_text(
+        rendered_section[
+            len(CONST_ROADMAP_REFINE_START_MARKER) : -len(CONST_ROADMAP_REFINE_END_MARKER)
+        ]
+    )
+    check = recorded_check(item, current_body)
+
+    return RefinedItem(
+        item=item,
+        proposal=proposal,
+        open_questions=open_questions,
+        is_ready=is_ready,
+        needs_split=not proposal.fits_one_pr,
+        reason_comment=None if repeated else comment,
+        new_body=new_body,
+        body_hash=body_hashes(new_body)[0],
+        section_hash=s_hash,
+        next_step=step,
+        step_details=details,
+        blocked_by=blocked_by,
+        block_paths=block_paths,
+        alternatives_asked=check.tool if check and check.verdict is Verdict.COVERS else None,
+        read_body_hash=hash_text(current_body),
+        deferred=deferred,
+        after_stage_return=_stage_return(item, round_.comments) is not None
+        and is_unchanged(item, current_body),
+        judge=review.verdict,
+        failure=refusal,
+        tries=tries,
+        owner_question=question,
+        owner_answer=round_.answer,
+        frame=frame,
+        repeated=repeated,
+        read_at=round_.read_at,
+        context_before=round_.context_before,
+        context_after=round_.context_after,
+        tool_calls=draft.tool_calls,
+        resolve_answers_hash=resolve_answers_hash_of(item),
+        release_tag=decision.release_tag,
+        wait_until=proposal.wait_until if step is NextStep.DATE else None,
+    )
+
+
+def _too_big_round(round_: RoundInput, decision: RoundDecision) -> RefinedItem:
+    """The round of an item whose new body is too big to write: only the record is written."""
+    seen_body_hash, seen_section_hash = body_hashes(round_.body)
+    too_big = f"new body would exceed {CONST_ROADMAP_REFINE_MAX_BODY_CHARS} characters"
+    return RefinedItem(
+        item=round_.item,
+        proposal=decision.proposal,
+        open_questions=decision.open_questions,
+        is_ready=False,
+        needs_split=not decision.proposal.fits_one_pr,
+        reason_comment=None,
+        new_body=round_.body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=NextStep.EDIT,
+        step_details=(too_big,),
+        skip_reason=too_big,
+        record_only=True,
+        context_before=round_.context_before,
+        context_after=round_.context_after,
+    )
+
+
 def refine_one_item(
     store: RoadmapStore,
     item: Item,
@@ -6072,378 +6513,72 @@ def refine_one_item(
     tracked_paths: Collection[str] | None = None,
     reads: BlockerReads | None = None,
 ) -> RefinedItem:
-    """Refines one item through context collection, proposal, validation and, when a question
-    stays open, the investigation with `web`'s search and the `investigator` model (#2398). A
-    Ready proposal's deferred parts get an intake plan each, with `intake_model` (#2423). A Ready
-    proposal for an item that a bot opened goes through the review of `refine_judge`, with the
-    client that `verifier` makes (#3502). `frames` maps a question hash to the open item that
-    holds its frame, so an item that asks one question links that frame (#3077). `actor` is the
-    account that the run acts as, whose own comments answer no owner question, and the answer that
-    a trusted person gave to the frame reaches the request of the item (#3077). `graph` is the
-    declared dependencies of the open items of the round, which decides whether a cycle holds the
-    item back, and which is read here when the caller gives none (#6449). `reads` gives the state
-    of each blocker of another `service.repos` repository that the body or the suspected block of
-    the proposal names, and one cache serves the selection (#6519, #9123)."""
-    web = web or WebSearch()
-    reads = _blocker_reads() if reads is None else reads
-    # One reader for the whole item: each cited file costs at most one git process (#9476).
-    files = BlobReader(source, sha)
-    current_body = store.read_issue_body(item.number)
-    if (early := _early_result(item, current_body, on=web.on)) is not None:
-        return early
-    repository_dependencies = _repository_dependencies(current_body, reads.service_repos)
-
-    # Step 1: Context minimization
-    ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens, files=files)
-    alert = _item_alert(item, current_body, repo)
-
-    # Step 2: Proposal generation. Only the comments of trusted authors reach the model (#3502).
-    # The time of the read starts the wait of a round that posts no comment (#6196).
-    read_at = datetime.now(UTC)
-    raw_comments_on = _cached_comments_reader(store, all_comments)
-    comments = trusted_replies(store.comments_on(item.number))
-    _, body_live_releases = _suspected_block_release_states(
-        store,
-        _suspected_block_text(current_body),
-        item.number,
-        repo=_repo_from_item(item, repo),
-        comments_of=raw_comments_on,
-    )
-    returned = _stage_return(item, comments)
-    check = recorded_check(item, current_body)
-    frame_comments = _frame_comments_for_check(store, item, comments, check)
-    covers = covers_question(
-        check,
-        comments,
-        frame_comments=frame_comments,
-        actor=actor,
-        title=item.title,
-        body=current_body,
-        tool_name=item.job_record.get(AlternativesRecordKey.TOOL_NAME) or "",
-    )
-    resolved = parse_resolve_inputs(item, comments)
-    answer = owner_answer_of(
-        store,
-        item,
-        frames=frames or {},
-        actor=actor,
-        comments_on=partial(_frame_comments, store, item.number, comments),
-    )
-    answered_hashes = _answered_hashes_for(resolved, answer)
-    resolve_hash = resolve_answers_hash_of(item)
-    hook_stages = _hook_stages(source, sha, files=files)
-    request = _proposal_request(
-        item,
-        current_body,
-        comments,
-        returned,
-        check,
-        covers,
-        answer,
-        store,
-        ctx,
-        alert,
-        repo,
-        resolved=resolved,
-        resolved_hashes=answered_hashes,
-        release_states=body_live_releases,
-        hook_stages=hook_stages,
-    )
-    effective_paths = _effective_paths(tracked_paths, source, sha)
-
+    """Refines one item in one process: the read, the draft of the model with the investigation of
+    `web`'s search and the `investigator` model (#2398), the checks of code, the review of
+    `refine_judge` with the client that `verifier` makes (#3502), and the result. The refine unit
+    runs the same stages in the containers of its pod (#10265). A Ready proposal's deferred parts
+    get an intake plan each, with `intake_model` (#2423). `frames` maps a question hash to the
+    open item that holds its frame, so an item that asks one question links that frame (#3077).
+    `actor` is the account that the run acts as, whose own comments answer no owner question, and
+    the answer that a trusted person gave to the frame reaches the request of the item (#3077).
+    `graph` is the declared dependencies of the open items of the round, which decides whether a
+    cycle holds the item back, and which is read here when the caller gives none (#6449). `reads`
+    gives the state of each blocker of another `service.repos` repository that the body or the
+    suspected block of the proposal names, and one cache serves the selection (#6519, #9123)."""
     from devops_cli.roadmap.checkout import CheckoutJob, run_attempt
 
+    reads = blocker_reads() if reads is None else reads
+    comments_of = cached_comments_reader(store, all_comments)
+    # One reader for the whole item: each cited file costs at most one git process (#9476).
+    files = BlobReader(source, sha)
+    round_ = read_round(
+        store,
+        item,
+        repo=repo,
+        source=source,
+        sha=sha,
+        web=web or WebSearch(),
+        max_context_tokens=max_context_tokens,
+        frames=frames or {},
+        actor=actor,
+        comments_of=comments_of,
+        reads=reads,
+        files=files,
+    )
+    if isinstance(round_, RefinedItem):
+        return round_
     with ensure_agent_run_context("refine", item.number, run_attempt(item, CheckoutJob.REFINE)):
-        alert_urls = _alert_urls(alert, repo)
-        outcome = _reply_outcome(
-            client.chat_structured(
-                _prompt("roadmap_refine_proposal.md"),
-                json.dumps(request, ensure_ascii=False, indent=1),
-                RefineReply,
-                max_retries=_REPLY_RETURNS,
-            )
+        draft = draft_round(
+            round_, source=source, client=client, investigator=investigator, files=files
         )
-        if isinstance(outcome, CannotBuild):
-            return _handle_cannot_build(
-                verifier,
-                item,
-                outcome,
-                current_body,
-                source,
-                sha=sha,
-                repo=repo,
-                tracked_paths=effective_paths,
-                allowed_urls=set(alert_urls),
-                read_at=read_at,
-                ctx=ctx,
-                tool_tuples=(),
-                alert=alert,
-                replies=comments,
-                begin_work=begin_work,
-                files=files,
-            )
-        raw_proposal = _ensure_alert_key_question(outcome, alert, repo)
-
-        # Step 3: Validation, and the investigation of what stays open (#2398)
-        (
-            proposal,
-            open_questions,
-            stopped,
-            revised_cannot_build,
-            allowed_urls,
-            tool_tuples,
-            tools,
-            stop_reason,
-            raw_block_paths,
-        ) = _validate_and_investigate(
-            item,
-            repo,
-            raw_proposal,
-            current_body,
-            request,
-            alert_urls=alert_urls,
+        decision = decide_round(
+            store,
+            round_,
+            draft,
             source=source,
-            sha=sha,
-            store=store,
-            covers=covers,
-            web=web,
-            investigator=investigator,
-            resolved=resolved,
-            comments=comments,
-            answered_hashes=answered_hashes,
+            graph=graph,
+            open_numbers=open_numbers,
+            begin_work=begin_work,
+            comments_of=comments_of,
+            tracked_paths=tracked_paths,
+            reads=reads,
             files=files,
         )
-        if revised_cannot_build is not None:
-            return _handle_cannot_build(
-                verifier,
-                item,
-                revised_cannot_build,
-                current_body,
-                source,
-                sha=sha,
-                repo=repo,
-                tracked_paths=effective_paths,
-                allowed_urls=tools.allowed_urls | alert_urls,
-                read_at=read_at,
-                ctx=ctx,
-                tool_tuples=tool_tuples,
-                alert=alert,
-                replies=comments,
-                begin_work=begin_work,
-                stop_reason=stop_reason,
-                files=files,
-            )
-        unmatched = title_dependencies(current_body, store.items()).unmatched
-        failure = _job_failure(
-            proposal,
-            open_questions,
-            stopped,
-            tools.searched,
-            unmatched,
-            tracked_paths=effective_paths,
-            raw_block_paths=raw_block_paths,
-            hook_stages=hook_stages,
-        )
-        if failure is not None:
-            return replace(
-                _failed_round(item, proposal, open_questions, current_body, failure),
-                tool_calls=tool_tuples,
-                stop_reason=stop_reason,
-            )
-        tree = graph.tree if graph is not None else ItemTree(store.items)
-        open_nums = (
-            open_numbers
-            if open_numbers is not None
-            else (
-                graph.open_numbers
-                if graph is not None
-                else {it.number for it in store.open_items()}
-            )
-        )
-        blockers = _open_dependencies(
-            open_nums,
-            proposal,
-            item,
-            tree,
-            repository_dependencies=repository_dependencies,
-            reads=reads,
-        )
-        cycle = _proposal_cycle(store, item, own_blockers(blockers), tree, graph)
-        proposal, effective_blockers, release_tag = _resolve_release_block(
+        if isinstance(decision, RefinedItem):
+            return decision
+        review = review_round(round_, decision, source=source, verifier=verifier, files=files)
+        return finish_round(
             store,
-            item,
-            proposal,
-            open_questions,
-            blockers,
-            cycle,
-            repo=repo,
-            comments_of=raw_comments_on,
-            body_live_releases=body_live_releases,
+            round_,
+            draft,
+            decision,
+            review,
+            source=source,
+            frames=frames or {},
+            plan_part=intake_planner(intake_model),
+            service_repos=reads.service_repos,
+            files=files,
         )
-        # A suspected block that names an open issue of another `service.repos` repository is a
-        # blocker, so only its close ends the wait and the round asks no owner question (#9123).
-        effective_blockers = tuple(
-            dict.fromkeys(
-                [
-                    *effective_blockers,
-                    *_suspected_repository_blockers(proposal, item, repo=repo, reads=reads),
-                ]
-            )
-        )
-        # The alternatives gate (#2951) already held at the start of the round: `alternatives_wait`
-        # returned early for an item with no check, so a proposal here has a check or no wait.
-        is_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
-        judge: JudgeVerdict | None = None
-        findings: tuple[str, ...] = ()
-        if is_ready:
-            judge, findings = _review_proposal(
-                verifier,
-                item,
-                current_body,
-                proposal,
-                source,
-                repo=repo,
-                sha=sha,
-                alert=alert,
-                replies=comments,
-                begin_work=begin_work,
-                files=files,
-            )
-            is_ready = judge is JudgeVerdict.APPROVED
-        needs_split = not proposal.fits_one_pr
-        step, model_details, blocked_by = next_step_of(
-            proposal,
-            open_questions,
-            effective_blockers,
-            is_ready=is_ready,
-            cycle=cycle,
-        )
-        refusal: JobFailure | None = None
-        tries = 0
-        if findings:
-            # The review refused the item: a job failure, so the next round refines it again with the
-            # findings, and no comment asks a person (#4798). At or above the soft cap, extend while
-            # open findings fall, up to the hard ceiling (#4867).
-            raw_refusal = _refusal(findings)
-            tries, step, refusal = _resolve_tries(item, body_hashes(current_body)[0], raw_refusal)
-            model_details, blocked_by = (), ()
-        deferred, refused = (
-            _plan_deferrals(store, item, proposal, repo=repo, model=intake_model, urls=allowed_urls)
-            if is_ready
-            else ((), None)
-        )
-    if refused is not None:
-        is_ready, step, model_details = False, NextStep.PERSON, (refused,)
-    # The details hold the model's text, which the report shows as the points of the next step:
-    # sanitized like the section, on one line each (#1758). Each goes on its line first, so its
-    # code is the code that the report shows (#2525). No comment holds them (#6196).
-    details = tuple(sanitize_text(" ".join(d.split()), allowed_urls) for d in model_details)
-    if refusal is not None:
-        details = (_failure_line(refusal, tries, extended=step is NextStep.RETRY),)
-    # The paths are the cause of a block: an open dependency or a suspected block (#2005).
-    blocked = bool(blocked_by) or _suspected_block(proposal) is not None
-    block_paths = tuple(proposal.block_paths) if blocked else ()
-
-    # Step 4: Render section & Check size. The section holds the result of the round: the refusal
-    # of a deferred part is one of its open questions, and it names the new items that the record
-    # holds (#6196).
-    shown = [*open_questions, refused] if refused is not None else open_questions
-    moved = _recorded_deferral_refs(item, repo=repo)
-    rendered_section = render_proposal_section(
-        proposal,
-        shown,
-        sha,
-        allowed_urls,
-        block_paths=block_paths,
-        deferred=moved,
-        cycle=cycle,
-        owner_decisions=_resolved_owner_decisions(proposal, resolved, files, comments),
-        repository_dependencies=repository_dependencies,
-    )
-    # A block that the text outside leaves open gets its close before the section, so the markers
-    # stay HTML blocks of their own and the next round finds the section (#6627)
-    outside, _ = extract_section_and_outside(current_body)
-    new_body = close_open_block(outside.rstrip()) + "\n\n" + rendered_section
-
-    if len(new_body) > CONST_ROADMAP_REFINE_MAX_BODY_CHARS:
-        seen_body_hash, seen_section_hash = body_hashes(current_body)
-        too_big = f"new body would exceed {CONST_ROADMAP_REFINE_MAX_BODY_CHARS} characters"
-        return RefinedItem(
-            item=item,
-            proposal=proposal,
-            open_questions=open_questions,
-            is_ready=False,
-            needs_split=needs_split,
-            reason_comment=None,
-            new_body=current_body,
-            body_hash=seen_body_hash,
-            section_hash=seen_section_hash,
-            next_step=NextStep.EDIT,
-            step_details=(too_big,),
-            skip_reason=too_big,
-            record_only=True,
-            context_before=getattr(ctx, "before", 0),
-            context_after=getattr(ctx, "after", 0),
-        )
-
-    # One comment gives the next step; a Ready item refine finds not ready goes back to New (#1515).
-    # A refusal of the review is a job failure, which writes no comment (#4798). A wait on a person
-    # asks one owner question, which an older open item's frame answers (#3077). The comment posts
-    # only when the result changed since the round before, or when the round files a part (#6196).
-    question = None if refusal is not None else owner_question_of(item, step, details)
-    holder = frame_holder(frames or {}, item, question)
-    frame = None if question is None else (holder or item).number
-    parts = section_parts(step, shown, block_paths=block_paths, moved=bool(moved or deferred))
-    comment = (
-        None
-        if refusal is not None
-        else step_comment(item, step, details, parts=parts, holder=holder)
-    )
-    repeated = (
-        comment is not None
-        and not deferred
-        and not _result_changed(item, current_body, new_body, step, frame)
-    )
-
-    s_hash = hash_text(
-        rendered_section[
-            len(CONST_ROADMAP_REFINE_START_MARKER) : -len(CONST_ROADMAP_REFINE_END_MARKER)
-        ]
-    )
-
-    return RefinedItem(
-        item=item,
-        proposal=proposal,
-        open_questions=open_questions,
-        is_ready=is_ready,
-        needs_split=needs_split,
-        reason_comment=None if repeated else comment,
-        new_body=new_body,
-        body_hash=body_hashes(new_body)[0],
-        section_hash=s_hash,
-        next_step=step,
-        step_details=details,
-        blocked_by=blocked_by,
-        block_paths=block_paths,
-        alternatives_asked=check.tool if check and check.verdict is Verdict.COVERS else None,
-        read_body_hash=hash_text(current_body),
-        deferred=deferred,
-        after_stage_return=returned is not None and is_unchanged(item, current_body),
-        judge=judge,
-        failure=refusal,
-        tries=tries,
-        owner_question=question,
-        owner_answer=answer,
-        frame=frame,
-        repeated=repeated,
-        read_at=read_at,
-        context_before=getattr(ctx, "before", 0),
-        context_after=getattr(ctx, "after", 0),
-        tool_calls=tool_tuples,
-        resolve_answers_hash=resolve_hash,
-        release_tag=release_tag,
-        wait_until=proposal.wait_until if step is NextStep.DATE else None,
-    )
 
 
 def _result_changed(
@@ -6497,7 +6632,7 @@ def _configured_repos() -> dict[str, str]:
 
 
 @contextmanager
-def _deferred_store_for(
+def deferred_store_for(
     store: RoadmapStore,
     target_repo: str,
     *,
@@ -6514,7 +6649,11 @@ def _deferred_store_for(
         return
     key = RepoRef(target_repo).key
     if key not in cache:
-        cache[key] = get_roadmap_store(target_repo)
+        cache[key] = (
+            store.of_repository(target_repo)
+            if isinstance(store, UnitWrites)
+            else get_roadmap_store(target_repo)
+        )
     with token_repository_scope(target_repo if key in _configured_repos() else None):
         yield cache[key]
 
@@ -6528,7 +6667,7 @@ def _recorded_deferrals(
     stores: dict[str, RoadmapStore] = {}
     found: list[tuple[_DeferredRef, str]] = []
     for ref in _recorded_deferral_refs(item, repo=repo):
-        with _deferred_store_for(store, ref.repo, item_repo=repo, cache=stores) as target_store:
+        with deferred_store_for(store, ref.repo, item_repo=repo, cache=stores) as target_store:
             filed = target_store.issue(ref.number)
         if filed is not None:
             found.append((ref, filed.title))
@@ -6574,7 +6713,7 @@ def _deferral_candidate(
     item: Item,
     part: DeferredPart,
     urls: set[str],
-    apart: Collection[int] = (),
+    apart: frozenset[int] = frozenset(),
     *,
     source_repo: str = "",
 ) -> NewCandidate:
@@ -6598,85 +6737,90 @@ def _target_for_part(
     return configured[key], True
 
 
-def _plan_deferrals(
-    store: RoadmapStore,
-    item: Item,
-    proposal: RefinementProposal,
-    *,
-    repo: str,
-    model: IntakeModel | None,
-    urls: set[str],
-) -> tuple[tuple[PlannedDeferral, ...], str | None]:
-    """The intake plan of each deferred part of a Ready proposal that no earlier round filed, or
-    the detail that keeps the item waiting on a person: a part whose target repository is not in
-    `service.repos`, a part that intake cannot place, or whose text looks like a secret (#2423,
-    #8458)."""
+@dataclass(frozen=True)
+class DeferralPart:
+    """A deferred part that no earlier round filed: the new issue of it, and the repository that
+    gets the issue, which `foreign` says is not the repository of the item (#2423, #8458)."""
+
+    part: DeferredPart
+    repo: str
+    foreign: bool
+    candidate: NewCandidate
+
+
+# Gives the intake plan of a part from the store of its repository.
+DeferralPlanner = Callable[["RoadmapStore", DeferralPart], IntakePlan]
+
+
+def _deferral_parts(
+    store: RoadmapStore, item: Item, proposal: RefinementProposal, *, repo: str, urls: set[str]
+) -> tuple[tuple[DeferralPart, ...], str | None]:
+    """The deferred parts of a Ready proposal that no earlier round filed, or the detail that
+    keeps the item waiting on a person: a part whose repository is not in `service.repos`
+    (#8458)."""
+    if not proposal.deferred:
+        return (), None
     recorded_refs = _recorded_deferral_refs(item, repo=repo)
     recorded = {
         (_joined(title), RepoRef(ref.repo).key if ref.repo else "")
         for ref, title in _recorded_deferrals(store, item, repo=repo)
     }
     configured = _configured_repos()
-    parts: list[tuple[DeferredPart, str, bool]] = []
+    parts: list[DeferralPart] = []
     for part in proposal.deferred:
         target_repo, is_foreign = _target_for_part(part, item_repo=repo, configured=configured)
         if target_repo is None:
-            clean_title = sanitize_text(_joined(part.title), urls)
             return (), MESSAGES.roadmap.refine_deferred_refused.format(
-                title=clean_title, repo=part.repository
+                title=sanitize_text(_joined(part.title), urls), repo=part.repository
             )
-        target_key = RepoRef(target_repo).key if is_foreign else ""
-        if (_joined(part.title), target_key) not in recorded:
-            parts.append((part, target_repo, is_foreign))
-    if not parts:
-        return (), None
-    intake_model = model or build_intake_model()
-    stores: dict[str, RoadmapStore] = {}
-    planned: list[PlannedDeferral] = []
-    for part, target_repo, is_foreign in parts:
-        target_key = RepoRef(target_repo).key
+        if (_joined(part.title), RepoRef(target_repo).key if is_foreign else "") in recorded:
+            continue
         apart = (
             frozenset(
                 ref.number
                 for ref in recorded_refs
-                if ref.repo and RepoRef(ref.repo).key == target_key
+                if ref.repo and RepoRef(ref.repo).key == RepoRef(target_repo).key
             )
             if is_foreign
             else frozenset((item.number, *(ref.number for ref in recorded_refs if not ref.repo)))
         )
         candidate = _deferral_candidate(
-            item,
-            part,
-            urls,
-            apart=apart,
-            source_repo=repo if is_foreign else "",
+            item, part, urls, apart=apart, source_repo=repo if is_foreign else ""
         )
-        refused = MESSAGES.roadmap.refine_deferred_refused.format(
-            title=candidate.title, repo=target_repo
-        )
+        parts.append(DeferralPart(part, target_repo, is_foreign, candidate))
+    return tuple(parts), None
+
+
+def _plan_deferrals(
+    store: RoadmapStore, parts: Sequence[DeferralPart], *, repo: str, plan_part: DeferralPlanner
+) -> tuple[tuple[PlannedDeferral, ...], str | None]:
+    """The intake plan of each part, or the detail that keeps the item waiting on a person: a
+    part that intake cannot place, or whose text looks like a secret (#2423)."""
+    stores: dict[str, RoadmapStore] = {}
+    planned: list[PlannedDeferral] = []
+    for part in parts:
+        title = part.candidate.title
+        refused = MESSAGES.roadmap.refine_deferred_refused.format(title=title, repo=part.repo)
         try:
-            with _deferred_store_for(
-                store, target_repo, item_repo=repo, cache=stores
-            ) as target_store:
-                plan = plan_intake(
-                    target_store, repo=target_repo, model=intake_model, new=candidate
-                )
+            with deferred_store_for(store, part.repo, item_repo=repo, cache=stores) as target:
+                plan = plan_part(target, part)
         except SecurityError:
             return (), refused
         if any(decision.outcome is not Outcome.PLACE for decision in plan.decisions):
             return (), refused
-        planned.append(
-            PlannedDeferral(
-                part.model_copy(
-                    update={
-                        "title": candidate.title,
-                        "repository": target_repo if is_foreign else "",
-                    }
-                ),
-                plan,
-            )
+        filed = part.part.model_copy(
+            update={"title": title, "repository": part.repo if part.foreign else ""}
         )
+        planned.append(PlannedDeferral(filed, plan))
     return tuple(planned), None
+
+
+def intake_planner(model: IntakeModel | None) -> DeferralPlanner:
+    """The planner that asks the intake model, which it builds only when a part exists (#2423)."""
+    model_of = cache(lambda: model or build_intake_model())
+    return lambda store, part: plan_intake(
+        store, repo=part.repo, model=model_of(), new=part.candidate
+    )
 
 
 def _prompt(task: str) -> str:
@@ -6800,6 +6944,12 @@ def _replies_for_model(
 _WINDOW_SHARE_CONTEXT: Final[int] = 2
 
 
+def context_cap() -> int:
+    """The most tokens of repository context in a proposal request (#5464)."""
+    window = load_settings().ai.for_task("refine").context_window or 8192
+    return min(CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS, window // _WINDOW_SHARE_CONTEXT)
+
+
 def select_refine_round(
     store: RoadmapStore,
     *,
@@ -6830,7 +6980,7 @@ def select_refine_round(
     graph = DependencyGraph.of(open_items, tree=ItemTree(store.items))
     open_numbers = graph.open_numbers
     cached_comments: dict[int, list[IssueComment]] = {}
-    reads = _blocker_reads()
+    reads = blocker_reads()
     candidates, waiting, queue = _select_round(
         store,
         item_number=item_number,
@@ -6917,10 +7067,7 @@ def plan_refine(
         )
 
     settings = load_settings()
-    ai_config = settings.ai
     client = model or get_llm_client(task="refine", settings=settings)
-    window = ai_config.for_task("refine").context_window or 8192
-    max_tokens = min(CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS, window // _WINDOW_SHARE_CONTEXT)
     web = web_search_of(store)
     verifier_of: Callable[[], StageClient] = (
         cache(partial(get_task_model, "refine_review", settings=settings))
@@ -6938,7 +7085,7 @@ def plan_refine(
         web=web,
         investigator=investigator,
         verifier=verifier_of,
-        max_context_tokens=max_tokens,
+        max_context_tokens=context_cap(),
         intake_model=intake_model,
         frames=selection.frames,
         graph=selection.graph,
@@ -6997,7 +7144,7 @@ def _refine_selected_candidates(
     runs in a `service.item refine` span, a trace of its own (`item_span`)."""
     refined: list[RefinedItem] = []
     failed: list[RefineFailure] = []
-    reads = _blocker_reads() if reads is None else reads
+    reads = blocker_reads() if reads is None else reads
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
         span_of_item = item_span("refine", repo, cand.number, own_trace=item_traces)
@@ -7025,7 +7172,7 @@ def _refine_selected_candidates(
             )
             if exc is not None:
                 end_item_span(span, type(exc).__name__)
-                failure = _failed_item(cand, repo, exc)
+                failure = failed_item(cand, repo, exc)
                 failed.append(failure)
                 if writer is not None:
                     writer.settle(failure)
@@ -7093,10 +7240,11 @@ def _refine_candidate_safe(
     except AICredentialsError as refused:
         # A refused key says nothing about the item, so the round writes nothing to it.
         # The error line of the item shows the outage in the result lines (#8184).
-        held_attempt = writer.current_item_attempt(cand.number) if writer is not None else None
-        _log_attempt(repo, RefineFailure.of(cand, refused), attempt=held_attempt)
+        failure = RefineFailure.of(cand, refused)
         if writer is not None:
-            writer.finish_item(cand.number, _ATTEMPT_ERROR)
+            writer.refuse_key(failure)
+        else:
+            _log_attempt(repo, failure)
         raise
     except GitHubNotAnIssueError as gone:
         gone.require_issue(cand.number)
@@ -7129,7 +7277,7 @@ def dry_run_refine(
     )
 
 
-def _failed_item(item: Item, repo: str, exc: AIClientError) -> RefineFailure:
+def failed_item(item: Item, repo: str, exc: AIClientError) -> RefineFailure:
     """Record `item` as skipped for its failed model call, logging no model text: the error's
     message can quote the reply. The warning gives `repo`, the error's class and its `reason`: the
     code with the HTTP status or the timeout (#2562). For a reply that failed the schema it also
@@ -7510,7 +7658,7 @@ def _file_deferrals(
         (decision,) = deferral.plan.decisions
         if decision.subject.number is not None:
             record(decision.subject.number)
-        with _deferred_store_for(store, target_repo, item_repo=repo, cache=stores) as target_store:
+        with deferred_store_for(store, target_repo, item_repo=repo, cache=stores) as target_store:
             applied = apply_intake(target_store, deferral.plan, repo=target_repo, on_filed=record)
         if applied.failed or not applied.placed:
             message = MESSAGES.roadmap.refine_deferred_incomplete.format(
@@ -7896,6 +8044,25 @@ class RefineWriter:
             if attempt is not None:
                 self._attempts[number] = attempt
         return unit
+
+    def hold(self, number: int, unit: str | None, attempt: int | None) -> None:
+        """Take over the check-out `unit` of `number` that an earlier phase of the unit made
+        (`held_unit`, #10265)."""
+        if unit is not None:
+            self._units[number] = unit
+        if attempt is not None:
+            self._attempts[number] = attempt
+
+    def held_unit(self, number: int) -> str | None:
+        """The check-out of `number` that this writer holds, or None."""
+        return self._units.get(number)
+
+    def refuse_key(self, failure: RefineFailure) -> None:
+        """Log the result line of an item whose model key the provider refused, and check the item
+        in. A refused key says nothing about the item, so nothing else is written (#8184)."""
+        number = failure.item.number
+        _log_attempt(self._repo, failure, attempt=self.current_item_attempt(number))
+        self.finish_item(number, _ATTEMPT_ERROR)
 
     def current_item_attempt(self, number: int) -> int | None:
         """Return the tracked attempt number of `number` if checked out in this round (#7077)."""

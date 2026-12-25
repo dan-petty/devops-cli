@@ -25,6 +25,7 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "workflowtemplate-roadmap-brain.yaml",
     "workflowtemplate-roadmap-docs.yaml",
     "workflowtemplate-roadmap-implement.yaml",
+    "workflowtemplate-roadmap-refine.yaml",
     "workflowtemplate-roadmap-resolve.yaml",
     "workflowtemplate-roadmap-split.yaml",
     "workflowtemplate-roadmap-usage-errors.yaml",
@@ -98,9 +99,9 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
     None
 ):
     """ValidatingAdmissionPolicy `roadmap-service-jobs` admits valid `roadmap-*` WorkflowTemplates
-    (`workflowtemplate-roadmap-alternatives.yaml`, `workflowtemplate-stage.yaml`) and refuses any
-    `roadmap-*` WorkflowTemplate whose `agent` container reads a GitHub credential or uses
-    `envFrom` (#5506)."""
+    (`workflowtemplate-roadmap-alternatives.yaml`, `workflowtemplate-stage.yaml`,
+    `workflowtemplate-roadmap-refine.yaml`) and refuses any `roadmap-*` WorkflowTemplate whose
+    container `agent` or `judge` reads a GitHub credential or uses `envFrom` (#5506, #10265)."""
     import copy
 
     import celpy
@@ -125,7 +126,11 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
     def _admits(doc: dict[str, Any]) -> bool:
         return bool(program.evaluate({"object": json_to_cel(doc)}))
 
-    for rel in ("workflowtemplate-roadmap-alternatives.yaml", "workflowtemplate-stage.yaml"):
+    for rel in (
+        "workflowtemplate-roadmap-alternatives.yaml",
+        "workflowtemplate-roadmap-refine.yaml",
+        "workflowtemplate-stage.yaml",
+    ):
         template_doc = yaml.safe_load((DEVOPS_K8S / rel).read_text(encoding="utf-8"))
         assert _admits(template_doc) is True, rel
 
@@ -163,6 +168,19 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
         refused = copy.deepcopy(stage)
         _set_agent(refused).update(change)
         assert _admits(refused) is False, change
+
+    refine = yaml.safe_load(
+        (DEVOPS_K8S / "workflowtemplate-roadmap-refine.yaml").read_text(encoding="utf-8")
+    )
+    for name in ("agent", "judge"):
+        for extra in (
+            {"env": [_APP_KEY_ENV]},
+            {"envFrom": [{"secretRef": {"name": "devops-cli"}}]},
+        ):
+            refused = copy.deepcopy(refine)
+            containers = refused["spec"]["templates"][0]["initContainers"]
+            next(c for c in containers if c["name"] == name).update(extra)
+            assert _admits(refused) is False, (name, extra)
 
 
 def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_state_folder() -> None:

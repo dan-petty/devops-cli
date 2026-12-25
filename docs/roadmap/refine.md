@@ -124,7 +124,19 @@ Refine reads the title in each round, so the first round after a title with a li
 
 The row `refine` of the Service selects the items that the rules of a round take and submits one Workflow of `roadmap-refine` for each (#4568). It makes no model call. The row keeps its clone for the selection, because the selection reads the file tree and the commit times of the cited paths. A Workflow name holds the repository, the item and the hash of its body, so two submits for one body give one name and the second gets 409. A body edit gives a new name. The row deletes an ended unit before it creates a new one, and it leaves a running unit alone. It submits nothing during the maintenance pause. A trusted comment that is not `implement: retry` makes the row due in the sweep that it creates, and the round takes its items by priority (#4415, #11132).
 
-The pod runs `devops roadmap refine --repo <repository> --job-item <item> --confirm` in one container with the model key and the GitHub App key. It judges its item again with the rules of a round. If the rules no longer take the item, the pod writes nothing. The pod writes as `RefineWriter` does, and it writes one `job=refine` result line to stderr. The exit codes are the codes of a step: 0, 1 for a typed stop and 75 for a coordination key that does not answer, which gets a retry. The calls of refine have no shell, so the unit has no `prepare` and `publish` phases (ADR 0061).
+The pod runs `devops roadmap refine --repo <repository> --job-item <item> --confirm --phase <phase> --work /run/roadmap` in five containers, one after the other ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md), #10265). They exchange files in the run folder:
+
+| Phase | Key | Work |
+| :--- | :--- | :--- |
+| `prepare` | App | Makes the clone, judges the item again with the rules of a round, and reads the issue, its comments and the files |
+| `agent` | Model | Drafts the proposal, with the tools of the investigation |
+| `read` | App | Checks the draft with code, resolves the blockers, checks the item out, and reads what the review and the intake of the deferred parts need |
+| `judge` | Model | Reviews the proposal, and asks the intake model for each deferred part of an approved proposal |
+| `publish` | App | Writes the result as `RefineWriter` does, and one `job=refine` result line to stderr |
+
+If the rules no longer take the item, the phases after `prepare` do nothing but the write that the selection owes the item. `agent` and `judge` stop when their environment holds the App key or a GitHub token, and they send no request to GitHub. They mount no `state/`, and `read` and `publish` read their files as data. `publish` and `read` write only on the item and on the issues of its deferred parts, and each kind of write has a cap (`UNIT_WRITE_CAPS`). When a model call fails, the model phase writes the failure and exits 0, and `publish` records it on the item and fails the unit. The exit codes are the codes of a step: 0, 1 for a typed stop, 10 for a model key that the provider refused, and 75 for a coordination key that does not answer, which gets a retry.
+
+The token of the research index is not in the pod, so an investigation there gets no stored page. A `devops roadmap refine` without `--phase` runs the same stages in one process.
 
 ## Items that are trackers
 

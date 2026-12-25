@@ -36,6 +36,7 @@ from devops_cli.github.session import reset_github_session
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.checkout import CheckoutResult
 from devops_cli.roadmap.dependencies import DependencyGraph, open_dependency
+from devops_cli.roadmap.intake import intake_replay
 from devops_cli.roadmap.intake.intake_model import (
     GatewayIntakeModel,
     ModelProposal,
@@ -833,7 +834,7 @@ def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
         proposal = _PROPOSAL.model_copy(update={"deferred": [cross_part]})
         planned_repos: list[str] = []
         applied_repos: list[str] = []
-        orig_plan = refine_module.plan_intake
+        orig_plan = intake_replay.plan_intake
         orig_apply = refine_module.apply_intake
 
         def _spy_plan(target: Any, *, repo: str, **kwargs: Any) -> Any:
@@ -844,7 +845,7 @@ def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
             applied_repos.append(repo)
             return orig_apply(target, intake_plan, repo=repo, **kwargs)
 
-        monkeypatch.setattr(refine_module, "plan_intake", _spy_plan)
+        monkeypatch.setattr(intake_replay, "plan_intake", _spy_plan)
         monkeypatch.setattr(refine_module, "apply_intake", _spy_apply)
 
         plan = _plan(store, git_repo, proposal=proposal)
@@ -866,7 +867,8 @@ def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
             f"### Moved to new items\n{token}\n" in store.read_issue_body(1),
         ) == (
             1,
-            [target_repo],
+            # The reads of the plan, its model calls and the plan that the unit writes.
+            [target_repo] * 3,
             [target_repo],
             ["body #1"],
             [cross_part.title],

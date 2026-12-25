@@ -3636,6 +3636,10 @@ class RoadmapMessages:
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
     alternatives_item_and_job_item: str = "Use --item or --job-item, not both."
     refine_item_and_job_item: str = "Use --item or --job-item, not both."
+    refine_phase_and_work: str = "Use --phase and --work together."
+    refine_phase_needs_job_item: str = "--phase needs --job-item and --confirm."
+    refine_phase_key_refused: str = "The provider refused the model key of the unit ({error})."
+    refine_phase_done: str = "Refine phase {phase} of #{item}: {result}."
     alternatives_failed: str = (
         "the check failed for each of the {count} item(s) it tried, and no check was written: "
         "{items}"

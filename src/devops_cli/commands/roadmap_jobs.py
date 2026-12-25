@@ -58,7 +58,7 @@ from devops_cli.roadmap.intake.intake import (
 from devops_cli.roadmap.intake.intake_model import build_intake_model
 from devops_cli.roadmap.intake.intake_requests import SpendMeter
 from devops_cli.roadmap.intake.timing import IntakeTiming, append_timing_record
-from devops_cli.roadmap.phases.names import RunPhase, StagePhase
+from devops_cli.roadmap.phases.names import RefinePhase, RunPhase, StagePhase
 from devops_cli.roadmap.request_plan import render_dry_run
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.listing_snapshot import intake_listing, lane_listing
@@ -232,11 +232,10 @@ def _intake(
         _record_intake_timing(timing_json, timing, started_mono, started_at)
 
 
-def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, confirm: bool) -> None:
-    """Run the refine unit of `job_item` in a pod: the rules of a round for that item alone, with
-    the token of the refine row, the shared request windows and the result lines on stderr
-    (#4568). The unit clones the repository blobless when no `--source` is given, as a stage unit
-    does (#5483)."""
+@contextmanager
+def _refine_unit(target: str) -> Iterator[RoadmapStore]:
+    """The roadmap of `target` for a refine unit in a pod, with the token of the refine row, the
+    shared request windows and the result lines on stderr (#4568)."""
     from contextlib import ExitStack
 
     from devops_cli.github.app_installation import row_token_permissions
@@ -244,13 +243,10 @@ def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, con
     from devops_cli.github.repo_ref import ServiceRow
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.job_result import job_lines_to_stderr
-    from devops_cli.roadmap.refine.refine import raise_for_failed_items, render_refine_plan
-    from devops_cli.roadmap.refine.refine_job import run_refine_job
-    from devops_cli.roadmap.run import _current_actor, status_clone
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.telemetry.repo_context import repo_scope
 
-    with _exit_on_failure("Could not refine the item"), ExitStack() as stack:
+    with ExitStack() as stack:
         stack.enter_context(token_permissions_scope(row_token_permissions(ServiceRow.REFINE)))
         _set_runner_row("refine")
         stack.enter_context(job_lines_to_stderr())
@@ -259,7 +255,60 @@ def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, con
         if install_shared_windows(target, optional=True) is not None:
             stack.callback(set_request_gate, None)
             stack.callback(disable_quota_ledger, disabled=False)
-        _, store = _open_store(target)
+        yield _open_store(target)[1]
+
+
+def _run_refine_phase(
+    phase: RefinePhase, work: Path, target: str, job_item: int, source: Path | None
+) -> None:
+    """Run one phase of the refine unit of `job_item` on the run folder `work` (#10265). The model
+    phases open no store and refuse to start with a GitHub credential in the environment."""
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.refine import refine_phases as phases
+    from devops_cli.roadmap.refine.refine import render_refine_plan
+    from devops_cli.roadmap.run import _current_actor, status_clone
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    folders = RunFolders(work)
+
+    def clone(folder: Path) -> Path:
+        return source or status_clone(target, blobless=True, data_dir=folder)
+
+    if phase in (RefinePhase.AGENT, RefinePhase.JUDGE):
+        run = phases.agent_refine if phase is RefinePhase.AGENT else phases.judge_refine
+        with (
+            _exit_on_failure("Could not run the model phase of refine"),
+            job_lines_to_stderr(),
+            repo_scope(target),
+        ):
+            report = run(folders)
+    else:
+        with _exit_on_failure("Could not refine the item"), _refine_unit(target) as store:
+            if phase is RefinePhase.PUBLISH:
+                plan = phases.publish_refine(store, folders, repo=target, item=job_item)
+                write_stdout(render_refine_plan(plan) + "\n")
+                return
+            if phase is RefinePhase.READ:
+                report = phases.read_refine(store, folders, repo=target, item=job_item)
+            else:
+                actor = _current_actor(store)
+                report = phases.prepare_refine(
+                    store, folders, repo=target, item=job_item, actor=actor, clone=clone
+                )
+    result = "nothing to do" if report is None else report.result
+    print_info(MESSAGES.roadmap.refine_phase_done.format(phase=phase, item=job_item, result=result))
+
+
+def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, confirm: bool) -> None:
+    """Run the refine unit of `job_item` in one process: the rules of a round for that item alone
+    (#4568). The unit clones the repository blobless when no `--source` is given, as a stage unit
+    does (#5483)."""
+    from devops_cli.roadmap.refine.refine import raise_for_failed_items, render_refine_plan
+    from devops_cli.roadmap.refine.refine_job import run_refine_job
+    from devops_cli.roadmap.run import _current_actor, status_clone
+
+    with _exit_on_failure("Could not refine the item"), _refine_unit(target) as store:
         clone = source if source is not None else status_clone(target, blobless=True)
         plan = run_refine_job(
             store,
@@ -289,11 +338,21 @@ def refine_cmd(
     ] = DEFAULT_ROADMAP_REFINE_LIMIT,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.refine_dry_run)] = False,
     confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.refine_confirm)] = False,
+    phase: Annotated[
+        RefinePhase | None, typer.Option("--phase", help=HELP.roadmap.refine_phase)
+    ] = None,
+    work: Annotated[
+        Path | None, typer.Option("--work", file_okay=False, help=HELP.roadmap.refine_work)
+    ] = None,
 ) -> None:
     """Refine roadmap items to Ready with proposed design, tasks and acceptance criteria."""
     _one_mode(dry_run=dry_run, confirm=confirm)
     if item is not None and job_item is not None:
         _refuse(MESSAGES.roadmap.refine_item_and_job_item)
+    if (phase is None) != (work is None):
+        _refuse(MESSAGES.roadmap.refine_phase_and_work)
+    if phase is not None and (job_item is None or not (confirm or dry_run)):
+        _refuse(MESSAGES.roadmap.refine_phase_needs_job_item)
     folder = source
     target_repo = repo or get_repo_origin_name(folder)
     if not target_repo or "/" not in target_repo:
@@ -308,9 +367,11 @@ def refine_cmd(
         return
     if job_item is not None:
         # A pod passes no `--source`, so the default `.` means "clone the repository".
-        _run_refine_job_item(
-            target_repo, job_item, None if source == Path(".") else source, confirm=confirm
-        )
+        given = None if source == Path(".") else source
+        if phase is not None and work is not None:
+            _run_refine_phase(phase, work, target_repo, job_item, given)
+        else:
+            _run_refine_job_item(target_repo, job_item, given, confirm=confirm)
         return
 
     from devops_cli.roadmap.refine.refine import (

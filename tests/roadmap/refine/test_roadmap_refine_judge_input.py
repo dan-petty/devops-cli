@@ -17,7 +17,7 @@ from devops_cli.roadmap.refine.refine import (
     QuestionAnswer,
     RefinementProposal,
 )
-from devops_cli.roadmap.refine.refine_judge import judge
+from devops_cli.roadmap.refine.refine_judge import judge, judge_pull_files
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart, Verification
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict
@@ -202,6 +202,25 @@ def test_judge_reads_proposal_block_paths_and_line_cited_sources(source_repo: Pa
     assert list(files) == ["src/roadmap/judge.py", "src/roadmap/helper.py"]
 
 
+def _judge_with_pulls(
+    verifier: Any, body: str, proposal: RefinementProposal, reads: Any, reader: Path
+) -> None:
+    """The review as a round runs it: the read of the pull requests that its input names, then the
+    review, which sends no request to GitHub (#10265)."""
+    item = _item(body=body)
+    pulls = judge_pull_files(
+        item,
+        body,
+        proposal,
+        reader,
+        unchanged=False,
+        repo=_REPO,
+        sha="HEAD",
+        pull_reads=lambda: reads,
+    )
+    judge(lambda: verifier, item, body, proposal, reader, unchanged=False, repo=_REPO, pulls=pulls)
+
+
 def test_judge_reads_named_pull_request_and_skips_client_when_none_named(
     pr_repo: tuple[Path, str],
 ) -> None:
@@ -217,16 +236,7 @@ def test_judge_reads_named_pull_request_and_skips_client_when_none_named(
     reads = _PullReads(pull)
     verifier_pr = _Verifier()
 
-    judge(
-        lambda: verifier_pr,
-        _item(body="See PR #123 for the prior change."),
-        "See PR #123 for the prior change.",
-        _proposal(),
-        reader,
-        unchanged=False,
-        repo=_REPO,
-        pull_reads=lambda: reads,
-    )
+    _judge_with_pulls(verifier_pr, "See PR #123 for the prior change.", _proposal(), reads, reader)
 
     payload_pr = json.loads(verifier_pr.prompts[0])
     assert reads.calls == [(_REPO, 123)]
@@ -236,15 +246,8 @@ def test_judge_reads_named_pull_request_and_skips_client_when_none_named(
 
     reads_none = _PullReads(pull)
     verifier_none = _Verifier()
-    judge(
-        lambda: verifier_none,
-        _item(body="See issue #123 with no PR phrase."),
-        "See issue #123 with no PR phrase.",
-        _proposal(),
-        reader,
-        unchanged=False,
-        repo=_REPO,
-        pull_reads=lambda: reads_none,
+    _judge_with_pulls(
+        verifier_none, "See issue #123 with no PR phrase.", _proposal(), reads_none, reader
     )
     payload_none = json.loads(verifier_none.prompts[0])
     assert reads_none.calls == []
@@ -267,36 +270,11 @@ def test_judge_result_body_hash_changes_when_files_or_pull_requests_change(
     base_body = "Scope without PR."
 
     with caplog.at_level(logging.INFO):
-        judge(
-            lambda: _Verifier(),
-            _item(body=base_body),
-            base_body,
-            _proposal(),
-            reader,
-            unchanged=False,
-            repo=_REPO,
-            pull_reads=lambda: _PullReads(pull),
+        _judge_with_pulls(_Verifier(), base_body, _proposal(), _PullReads(pull), reader)
+        _judge_with_pulls(
+            _Verifier(), base_body, _proposal(block_paths=["src/a.py"]), _PullReads(pull), reader
         )
-        judge(
-            lambda: _Verifier(),
-            _item(body=base_body),
-            base_body,
-            _proposal(block_paths=["src/a.py"]),
-            reader,
-            unchanged=False,
-            repo=_REPO,
-            pull_reads=lambda: _PullReads(pull),
-        )
-        judge(
-            lambda: _Verifier(),
-            _item(body="See PR #123."),
-            "See PR #123.",
-            _proposal(),
-            reader,
-            unchanged=False,
-            repo=_REPO,
-            pull_reads=lambda: _PullReads(pull),
-        )
+        _judge_with_pulls(_Verifier(), "See PR #123.", _proposal(), _PullReads(pull), reader)
 
     hashes = [row["body_hash"] for row in result_fields(caplog) if row["job"] == "refine_judge"]
     assert len(hashes) == 3
