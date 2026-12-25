@@ -10,6 +10,10 @@
 
 GitHub answers `Something went wrong while executing your query` when its GraphQL API fails for a time, and gh writes it with no status ([cli/cli#7735](https://github.com/cli/cli/issues/7735)). Only the word `graphql` gave this error a retry, so the list of phrases names it.
 
+### A request that got no answer stays temporary
+
+Go writes `Post "<url>": <cause>` for a lost or a refused connection, with no status. The URL of the GraphQL API gave these errors a retry through the word `graphql`, so the rule now names their form.
+
 ### The key counts only until refine is done
 
 Refine writes `refine.alternatives_asked` in each round with a `covers` check, also in the round that sets the item Ready (`_refine_marks` in `src/devops_cli/roadmap/refine/refine.py`). `_needs_second_look` reads the key of a Ready item, so refine cannot clear it there. The reader decides: the key is a wait while the item is New, which is also the rule of the inbox line (`_alternatives_lines` in `src/devops_cli/roadmap/inbox.py`), and refine did not end with the next step `ready`. An item with no status counts as New, as `phase` reads it.

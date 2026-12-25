@@ -196,6 +196,11 @@ TEMPORARY_ERRORS = {
         "Please include `ABCD:1234` when reporting this issue."
     ),
     "network-timeout": f'Post "{GRAPHQL_URL}": net/http: TLS handshake timeout',
+    "lost-connection": (
+        f'Post "{GRAPHQL_URL}": read tcp 192.0.2.1:50000->192.0.2.2:443: '
+        "read: connection reset by peer"
+    ),
+    "no-connection": f'Post "{GRAPHQL_URL}": dial tcp 192.0.2.2:443: connect: connection refused',
 }
 
 
