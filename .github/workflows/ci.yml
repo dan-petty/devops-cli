@@ -28,6 +28,10 @@ env:
   # UV_PYTHON=3.15, which a runner's own 3.15 would otherwise satisfy (#1494). Never also set
   # UV_PYTHON_PREFERENCE; uv refuses to run with both.
   UV_MANAGED_PYTHON: "1"
+  # A git fetch with no data for 30 s fails, and `actions/checkout` tries it again. Without these
+  # limits it hangs until GitHub cancels the job (#11615).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
 
 # Each job limit is about two times the longest run of the job, and 5 minutes at least, so a hung
 # job gives its runner back soon. The step that runs the gate or the tests has a shorter limit than

@@ -74,6 +74,27 @@ def _extract_steps_with_action(
     return steps_found
 
 
+# Git ends a transfer that stays below 1000 bytes a second for 30 seconds. The longest usual checkout
+# step took 20 s, and the hung ones took 110 s and more (#11615).
+_STALLED_FETCH_ENV = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "30"}
+
+
+def test_git_ends_a_stalled_checkout_in_each_pull_request_workflow() -> None:
+    """`actions/checkout` tries a failed fetch again, and a fetch that hangs does not fail. Without
+    the two variables, it hangs until GitHub cancels the job at its limit (#11615)."""
+    checked = {
+        path.name: workflow.get("env") or {}
+        for path in sorted(WORKFLOWS_DIR.glob("*.yml"))
+        if "pull_request" in (workflow := _load_workflow(path))["on"]
+        and _extract_steps_with_action(workflow, "actions/checkout")
+    }
+
+    assert "ci.yml" in checked
+    assert [
+        name for name, env in checked.items() if not _STALLED_FETCH_ENV.items() <= env.items()
+    ] == []
+
+
 def _assert_attest_build_provenance_contract(workflow: dict[str, Any]) -> None:
     """Assert that each actions/attest step with a subject-digest specifies subject-name."""
     attest_steps = _extract_steps_with_action(workflow, "actions/attest")
