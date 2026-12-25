@@ -208,7 +208,7 @@ The issue stewards of tracker #4780 add the rows `resolve`, `group` and `split`.
 | Rounds | Soft cap 3 for each pull request (`roadmap.implement.repair_rounds`), 1 more while the count of errors falls, hard cap 5 | One model round for each base and head. Soft cap 2 for each pull request, 1 more while the count of conflicted files falls, hard cap 4 |
 | Heads | At most 3 for each pull request | At most 3 for each pull request |
 | Limits | log 60 s < fixers 300 s < model request 1,200 s < model step 1,800 s; checks 1,800 s; push 300 s | fetch 30 s < rebase 120 s < generate 600 s < model request 1,200 s < model step 1,800 s; checks 1,800 s; push 300 s |
-| Marker | `<!-- devops roadmap fix-checks -->`. Record keys `fix_checks.key` (`<head>:<check>`), `fix_checks.rounds`, `fix_checks.errors` and `fix_checks.result`. | `<!-- devops roadmap fix-conflict -->`. Record keys `fix_conflict.key` (`<base commit>:<head>`), `fix_conflict.rounds`, `fix_conflict.files` and `fix_conflict.result`. |
+| Marker | `<!-- devops roadmap fix-checks -->`. Record keys `fix_checks.key` (`<head>:<check>`), `fix_checks.rounds`, `fix_checks.errors` and `fix_checks.result`. | `<!-- devops roadmap fix-conflict -->`. Record keys `fix_conflict.key` (`<base>:<head>`), `fix_conflict.rounds`, `fix_conflict.files` and `fix_conflict.result`. |
 | Idempotency key | The unit name from `<pr>:<head>:<check>` (ADR 0022), so a second create gets 409 | The unit name from `<pr>:<base>:<head>` |
 
 #### `fix-plan`: one repair of a plan pull request with open findings
