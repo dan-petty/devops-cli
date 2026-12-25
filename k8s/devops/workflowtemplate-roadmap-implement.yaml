@@ -11,10 +11,9 @@
 #
 # The mutex `item-<owner>.<name>-shard-<k>` (ADR 0022 section 4) holds one unit per item, with
 # `<k>` the item number modulo 16, so the lock set stays bounded. Semaphore `implement` of
-# ConfigMap `roadmap-limits` runs one implement Workflow at one time: the largest node has too
-# little room for two `agent` pods, and a queued Workflow has no pod (#11248). The Workflow sets
-# `automountServiceAccountToken: false` and `executor.serviceAccountName: argo-executor`; each step
-# pod runs as ServiceAccount `devops-cli`.
+# ConfigMap `roadmap-limits` runs one implement Workflow at one time, and a queued Workflow has no
+# pod (#11248). The Workflow sets `automountServiceAccountToken: false` and
+# `executor.serviceAccountName: argo-executor`; each step pod runs as ServiceAccount `devops-cli`.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -224,12 +223,15 @@ spec:
             mountPath: /config
             readOnly: true
         resources:
+          # The request of the pod `agent`: its container plus the sidecar `gateway-proxy`. The
+          # volume `run` ties each later pod to the node of this one. So this request makes the
+          # scheduler choose a node that has room for `agent` too (#11509).
           requests:
-            cpu: 250m
-            memory: 512Mi
+            cpu: 4050m
+            memory: 9280Mi
           limits:
-            cpu: "1"
-            memory: 2Gi
+            cpu: 4050m
+            memory: 9280Mi
     - name: agent
       metadata:
         labels:
@@ -379,16 +381,17 @@ spec:
             mountPath: /config
             readOnly: true
         resources:
-          # Matches the default runner CronJob template `devops-cli-runner` (runner-sizes/base).
+          # Matches the default runner CronJob template `devops-cli-runner` (runner-sizes/base),
+          # which names the measurement of the memory (#11509).
           # At 2 CPU, the pods had a median
           # of 28 % and a maximum of 65 % of their CFS periods throttled over 3 days, above the
           # 25 % of T3 in docs/guidelines/kubernetes.md. Each limit equals its request (#10225).
           requests:
             cpu: "4"
-            memory: 23Gi
+            memory: 9Gi
           limits:
             cpu: "4"
-            memory: 23Gi
+            memory: 9Gi
     - name: publish
       outputs:
         parameters:

@@ -40,7 +40,20 @@ POLICY = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy.yam
 SIZE_RULE_MARKER = "object.spec.template == oldObject.spec.template"
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
 CPUS = ("1", "2", "3", "4", "8")
-MEMORIES = ("256Mi", "512Mi", "1Gi", "4Gi", "6Gi", "10Gi", "11Gi", "12Gi", "16Gi", "23Gi", "32Gi")
+MEMORIES = (
+    "256Mi",
+    "512Mi",
+    "1Gi",
+    "4Gi",
+    "6Gi",
+    "9Gi",
+    "10Gi",
+    "11Gi",
+    "12Gi",
+    "16Gi",
+    "23Gi",
+    "32Gi",
+)
 
 
 def _apply_agent_patch(base: dict[str, Any], patch_doc: dict[str, Any]) -> None:
@@ -181,12 +194,12 @@ def test_each_unit_selects_the_template_and_size_of_its_job_type() -> None:
         ServiceRow.INFRA_APPLY: "devops-cli-runner",
     }
     assert {row: _agent_size(templates[unit.template.cronjob]) for row, unit in units.items()} == {
-        ServiceRow.FIX_CHECKS: ("4", "23Gi"),
+        ServiceRow.FIX_CHECKS: ("4", "9Gi"),
         ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
         ServiceRow.REVIEW: ("1", "1Gi"),
         ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
         ServiceRow.INFRA_PLAN: ("1", "1Gi"),
-        ServiceRow.INFRA_APPLY: ("4", "23Gi"),
+        ServiceRow.INFRA_APPLY: ("4", "9Gi"),
     }
 
 
@@ -206,7 +219,7 @@ def test_the_policy_refuses_a_limit_that_differs_from_its_request() -> None:
     cpu, memory = _agent_size(_rendered_templates()["devops-cli-runner-fix-conflict"])
     _agent(job)["resources"] = {
         "requests": {"cpu": cpu, "memory": memory},
-        "limits": {"cpu": cpu, "memory": "23Gi"},
+        "limits": {"cpu": cpu, "memory": "9Gi"},
     }
     assert _admits(job) is False
 
@@ -231,14 +244,16 @@ def test_the_policy_refuses_a_worker_count_that_differs_from_the_cpu_limit(
     assert _admits(job) is False
 
 
-def test_the_policy_refuses_4_cpu_with_10gi() -> None:
-    """The default runner template keeps 23Gi; 16Gi and 10Gi are both refused (#9813, #9828)."""
+def test_the_policy_refuses_4_cpu_with_the_old_sizes() -> None:
+    """The default runner template has 9Gi. The old sizes of 23Gi, 16Gi and 10Gi are refused
+    (#9813, #9828, #11509)."""
     job = next(iter(_jobs().values()))
     assert (
+        _admits(_sized(job, "4", "9Gi")),
         _admits(_sized(job, "4", "23Gi")),
         _admits(_sized(job, "4", "16Gi")),
         _admits(_sized(job, "4", "10Gi")),
-    ) == (True, False, False)
+    ) == (True, False, False, False)
 
 
 def test_all_templates_and_policy_share_sync_wave_minus_one() -> None:
