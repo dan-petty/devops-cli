@@ -65,6 +65,7 @@ PROGRESS = "roadmap.devops-cli/progress"
 PROGRESS_AT = "roadmap.devops-cli/progress-at"
 STALLED = "roadmap.devops-cli/stalled"
 UNSCHEDULABLE = "roadmap.devops-cli/unschedulable"
+NOT_READY = "roadmap.devops-cli/not-ready"
 STALL, EXTENSION, CEILING = 4200, 5400, 14400
 TICK = 450  # a round of the row, in seconds: 7 minutes and a tick of the Service, rounded
 
@@ -700,6 +701,17 @@ def _unschedulable_pod(since: datetime) -> Any:
     return held
 
 
+def _not_ready_pod(since: datetime, **kwargs: Any) -> Any:
+    """A placed pod that has not been ready since `since` (#10926)."""
+    held = pod(f"{NAME}-agent", namespace="devops", phase="Pending", **kwargs)
+    held.status.conditions = [
+        client.V1PodCondition(type="PodScheduled", status="True", last_transition_time=since),
+        client.V1PodCondition(type="Initialized", status="False", last_transition_time=since),
+        client.V1PodCondition(type="Ready", status="False", last_transition_time=since),
+    ]
+    return held
+
+
 def _pending_pod(kube: FakeCluster, held: Any) -> None:
     """Make `held` the pod of the Workflow, which waits in its `Pending` pod node."""
     _created(kube)["status"] = _pending_pod_status(START)
@@ -707,8 +719,8 @@ def _pending_pod(kube: FakeCluster, held: Any) -> None:
     _log(kube, "")
 
 
-@pytest.mark.parametrize(("minutes", "stops"), [(11, True), (9, False)])
-def test_an_unschedulable_pod_ends_its_workflow_after_ten_minutes(
+@pytest.mark.parametrize(("minutes", "stops"), [(8, True), (6, False)])
+def test_an_unschedulable_pod_ends_its_workflow_after_seven_minutes(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -731,7 +743,135 @@ def test_an_unschedulable_pod_ends_its_workflow_after_ten_minutes(
         wf["spec"].get("shutdown"),
         STALLED in wf["metadata"]["annotations"],
         UNSCHEDULABLE in wf["metadata"]["annotations"],
-    ) == (("Terminate" if stops else None), stops, stops)
+        NOT_READY in wf["metadata"]["annotations"],
+    ) == (("Terminate" if stops else None), stops, stops, False)
+
+
+@pytest.mark.parametrize(("minutes", "stops"), [(8, True), (6, False)])
+def test_a_pod_that_never_becomes_ready_ends_its_workflow_after_seven_minutes(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    minutes: int,
+    stops: bool,
+) -> None:
+    """A pod that never becomes ready ends as an unschedulable pod does, and the mark names the
+    containers that were not ready (#10926)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    held = _not_ready_pod(START)
+    held.status.container_statuses = [status("main", waiting("PodInitializing"))]
+    _pending_pod(kube, held)
+    now.shift(minutes * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (
+        wf["spec"].get("shutdown"),
+        STALLED in wf["metadata"]["annotations"],
+        wf["metadata"]["annotations"].get(NOT_READY),
+    ) == (("Terminate" if stops else None), stops, ("main:PodInitializing" if stops else None))
+
+
+def test_a_pod_whose_sidecar_never_becomes_ready_is_marked_not_ready(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    seed_staged(store)
+    _round(store, staged_repo)
+    held = _not_ready_pod(
+        START,
+        init_containers=("gateway-proxy",),
+        sidecars=("gateway-proxy",),
+        containers=("main",),
+    )
+    held.status.init_container_statuses = [status("gateway-proxy", waiting("CrashLoopBackOff"))]
+    held.status.container_statuses = [status("main", waiting("PodInitializing"))]
+    _pending_pod(kube, held)
+    now.shift(8 * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert wf["metadata"]["annotations"].get(NOT_READY) == (
+        "gateway-proxy:CrashLoopBackOff,main:PodInitializing"
+    )
+    assert UNSCHEDULABLE not in wf["metadata"]["annotations"]
+
+
+def test_a_pod_not_ready_for_less_than_the_limit_keeps_running(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, _not_ready_pod(START))
+    now.shift(6 * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert "shutdown" not in wf["spec"]
+    assert NOT_READY not in wf["metadata"]["annotations"]
+
+
+def test_a_ready_pod_is_not_ended_by_the_not_ready_rule(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    seed_staged(store)
+    _round(store, staged_repo)
+    held = pod(f"{NAME}-agent", namespace="devops", phase="Running")
+    held.status.conditions = [
+        client.V1PodCondition(type="PodScheduled", status="True", last_transition_time=START),
+        client.V1PodCondition(type="Initialized", status="True", last_transition_time=START),
+        client.V1PodCondition(type="Ready", status="True", last_transition_time=START),
+    ]
+    _pending_pod(kube, held)
+    now.shift(8 * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert "shutdown" not in wf["spec"]
+    assert NOT_READY not in wf["metadata"]["annotations"]
+
+
+def test_an_ended_pod_is_not_counted_by_the_not_ready_rule(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    seed_staged(store)
+    _round(store, staged_repo)
+    held = pod(f"{NAME}-agent", namespace="devops", phase="Failed")
+    held.status.conditions = [
+        client.V1PodCondition(type="PodScheduled", status="True", last_transition_time=START),
+        client.V1PodCondition(type="Initialized", status="True", last_transition_time=START),
+        client.V1PodCondition(type="Ready", status="False", last_transition_time=START),
+    ]
+    _pending_pod(kube, held)
+    now.shift(8 * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert "shutdown" not in wf["spec"]
+    assert NOT_READY not in wf["metadata"]["annotations"]
 
 
 def _placed_pod(component: str, *, node: str, phase: str = "Running") -> Any:
@@ -787,8 +927,8 @@ def test_a_wait_for_the_memory_of_another_roadmap_job_keeps_the_workflow(
     assert (wf["spec"].get("shutdown"), STALLED in wf["metadata"]["annotations"]) == (None, False)
 
 
-@pytest.mark.parametrize(("minutes", "stops"), [(9, False), (11, True)])
-def test_the_ten_minutes_count_from_the_end_of_the_wait_for_another_roadmap_job(
+@pytest.mark.parametrize(("minutes", "stops"), [(6, False), (8, True)])
+def test_the_seven_minutes_count_from_the_end_of_the_wait_for_another_roadmap_job(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -917,38 +1057,6 @@ def test_a_refused_patch_of_one_workflow_does_not_stop_the_round_for_the_others(
             "403",
         )
     )
-
-
-@pytest.mark.parametrize(
-    "held",
-    [
-        pod(f"{NAME}-agent", namespace="devops", phase="Pending"),
-        pod(
-            f"{NAME}-agent",
-            namespace="devops",
-            phase="Pending",
-            statuses=[status("agent", waiting("ContainerCreating"))],
-            conditions={"PodScheduled": "True"},
-        ),
-    ],
-    ids=["pending", "scheduled-and-pulling-image"],
-)
-def test_a_pending_pod_that_the_scheduler_placed_keeps_running(
-    store: InMemoryRoadmapStore,
-    staged_repo: StageRepo,
-    api: GitHubApiFake,
-    kube: FakeCluster,
-    now: ClockFake,
-    held: Any,
-) -> None:
-    seed_staged(store)
-    _round(store, staged_repo)
-    _pending_pod(kube, held)
-    now.shift(11 * 60)
-
-    _round(store, staged_repo)
-
-    assert "shutdown" not in _created(kube)["spec"]
 
 
 def test_queued_implement_workflow_waiting_for_mutex_is_not_stalled(

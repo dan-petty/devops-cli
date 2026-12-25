@@ -4498,10 +4498,15 @@ CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: Final[str] = "roadmap.devops-cli
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: Final[str] = "roadmap.devops-cli/stalled"
 # Marks a Workflow that the Service ended because its pod stayed unschedulable (#10639).
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE: Final[str] = "roadmap.devops-cli/unschedulable"
-# How long the pod of an implement Workflow may stay unschedulable before the Service ends the
-# Workflow and so frees its lane slot (#10615). A wait for the memory of another roadmap job does
-# not count, up to `roadmap.implement.deadline_stall_seconds` (#11248).
-CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS: Final[int] = 600
+# Marks a Workflow that the Service ended because its pod was not ready (#10926). Its value names
+# the containers of the pod that were not ready, each as `name:reason`.
+CONST_ROADMAP_IMPLEMENT_ANNOTATION_NOT_READY: Final[str] = "roadmap.devops-cli/not-ready"
+# How long the pod of an implement Workflow may stay not ready before the Service ends the
+# Workflow and so frees its lane slot (#10926). The implement row runs every 7 minutes while a unit
+# runs, so the Workflow ends at most 14 minutes after the pod stopped being ready, inside the 15
+# minutes of guideline T5. A wait for the memory of another roadmap job does not count, up to
+# `roadmap.implement.deadline_stall_seconds` (#11248).
+CONST_ROADMAP_IMPLEMENT_NOT_READY_SECONDS: Final[int] = 420
 CONST_ROADMAP_RUN_STATE_FILENAME: Final[str] = "schedule.json"
 # The Service's intake record beside schedule.json: what intake decided and left (#1360).
 CONST_ROADMAP_INTAKE_RECORD_FILENAME: Final[str] = "intake.json"

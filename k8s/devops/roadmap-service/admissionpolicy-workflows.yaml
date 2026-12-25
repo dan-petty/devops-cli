@@ -63,11 +63,11 @@ spec:
         (has(object.metadata.annotations) ? object.metadata.annotations : {}).all(k,
           ((has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations &&
             object.metadata.annotations[k] == oldObject.metadata.annotations[k]) ||
-          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled", "roadmap.devops-cli/unschedulable"])) &&
+          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled", "roadmap.devops-cli/unschedulable", "roadmap.devops-cli/not-ready"])) &&
         (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}).all(k,
           (has(object.metadata.annotations) && k in object.metadata.annotations) ||
-          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled", "roadmap.devops-cli/unschedulable"]))
-      message: An UPDATE by roadmap-service may only change the annotations roadmap.devops-cli/progress, roadmap.devops-cli/progress-at, roadmap.devops-cli/stalled, and roadmap.devops-cli/unschedulable.
+          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled", "roadmap.devops-cli/unschedulable", "roadmap.devops-cli/not-ready"]))
+      message: An UPDATE by roadmap-service may only change the annotations roadmap.devops-cli/progress, roadmap.devops-cli/progress-at, roadmap.devops-cli/stalled, roadmap.devops-cli/unschedulable, and roadmap.devops-cli/not-ready.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

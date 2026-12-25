@@ -900,6 +900,41 @@ def test_a_job_that_left_no_result_gets_the_class_of_its_log_in_the_record_the_c
     assert "Failure class: `oom`.\nAction taken: none.\nAction left: `raise_limit`:" in comment
 
 
+@pytest.mark.usefixtures("no_continuation")
+def test_a_workflow_that_ended_for_a_pod_that_was_not_ready_records_ci_infra(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """A pod that was not ready is an infrastructure failure of the run, and the comment names
+    the containers that were not ready (#10926)."""
+    number = seed_staged(store)
+    _round(store, staged_repo)
+    workflow = _jobs(kube)[0]
+    workflow["metadata"].setdefault("annotations", {}).update(
+        {
+            "roadmap.devops-cli/stalled": "480",
+            "roadmap.devops-cli/not-ready": ("gateway-proxy:CrashLoopBackOff,main:PodInitializing"),
+        }
+    )
+    store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
+    _end(kube, "Failed")
+    kube.core.answers["list_namespaced_pod"] = [
+        pod(f"{workflow['metadata']['name']}-x1", namespace="devops")
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = "Finished successfully.\n"
+    before = (_failures("ci_infra"), _failures("timeout"))
+
+    _round(store, staged_repo)
+
+    (comment,) = [c for c in _comments(store, number) if c.startswith(MARKER)]
+    assert (
+        _record(store, number)["implement.failure"],
+        _failures("ci_infra") - before[0],
+        _failures("timeout") - before[1],
+    ) == ("ci_infra", 1, 0)
+    assert "gateway-proxy:CrashLoopBackOff" in comment
+    assert "main:PodInitializing" in comment
+
+
 def test_a_job_that_a_spent_provider_key_stopped_counts_spend_limit_and_waits_for_a_person(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:

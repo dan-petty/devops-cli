@@ -4070,6 +4070,10 @@ class RoadmapMessages:
         "deadline. Its log did not change in that time."
     )
     implement_job_report_evicted: str = "\n\nThe kubelet evicted the pod of the Job: {message}"
+    implement_job_report_not_ready: str = (
+        "\n\nA container of the pod of the Job was not ready when the Service ended it: "
+        "{containers}"
+    )
     implement_deadline_extended: str = (
         "The Service moved the deadline of Job {job} from {previous} to {seconds} seconds: "
         "{reason}."
@@ -4077,6 +4081,10 @@ class RoadmapMessages:
     implement_deadline_unschedulable: str = (
         "The pod of Job {job} was unschedulable for {silence} seconds. The Service ended the Job "
         "by its deadline of {seconds} seconds and freed its lane slot."
+    )
+    implement_deadline_not_ready: str = (
+        "The pod of Job {job} was not ready for {silence} seconds. The Service ended the Job by "
+        "its deadline of {seconds} seconds and freed its lane slot."
     )
     implement_deadline_refused: str = (
         "The Service could not change the deadline of Job {job} of #{number}. This round goes on "

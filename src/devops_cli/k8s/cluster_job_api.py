@@ -80,6 +80,10 @@ _WORKFLOW_ENDED = {"Succeeded": "succeeded", "Failed": "failed", "Error": "faile
 _POD_NODE = "Pod"
 # The phases of a pod that has not ended: it holds its memory request when it has a node.
 _LIVE_POD_PHASES = frozenset({"Pending", "Running"})
+# The phases of a pod that ended: the not-ready rule counts no pod in one of them.
+_ENDED_POD_PHASES = frozenset({"Succeeded", "Failed"})
+# The conditions that a pod holds when it is ready, and that start the not-ready clock when not True.
+_NOT_READY_CONDITIONS = frozenset({"PodScheduled", "Initialized", "Ready"})
 # The containers that Argo adds to the pod of a Workflow. The log and the end of a unit are those of
 # the containers of its template.
 _ARGO_CONTAINERS = frozenset({"init", "wait"})
@@ -170,12 +174,18 @@ class JobPodSnapshot:
     """Status snapshot of one pod belonging to a Job (#5524). `unschedulable_since` is the time
     that the condition `PodScheduled` became False with the reason `Unschedulable`, and None for a
     pod that the scheduler placed or has not judged (#10615). `node` is the node that the scheduler
-    placed the pod on, and empty for a pod that has none (#11248)."""
+    placed the pod on, and empty for a pod that has none (#11248). `not_ready_since` is the
+    earliest time that one of the conditions `PodScheduled`, `Initialized` and `Ready` was not
+    True, and None for a pod in phase `Succeeded` or `Failed` or a pod with all three True.
+    `not_ready` names the containers of the pod whose `ready` is false, init containers first, each
+    as `name:reason` when it has a waiting reason (#10926)."""
 
     phase: str = ""
     end: PodEnd = field(default_factory=PodEnd)
     unschedulable_since: datetime | None = None
     node: str = ""
+    not_ready_since: datetime | None = None
+    not_ready: tuple[str, ...] = ()
 
 
 def _started(job: Mapping[str, Any]) -> datetime | None:
@@ -217,6 +227,35 @@ def _unschedulable_since(status: Any) -> datetime | None:
     return None
 
 
+def _not_ready_since(status: Any) -> datetime | None:
+    """The earliest `last_transition_time` among the conditions `PodScheduled`, `Initialized` and
+    `Ready` of a pod status whose status is not `True`, or None when the pod has none of them not
+    `True`."""
+    times = [
+        condition.last_transition_time
+        for condition in getattr(status, "conditions", None) or []
+        if condition.type in _NOT_READY_CONDITIONS
+        and condition.status != "True"
+        and condition.last_transition_time is not None
+    ]
+    return min(times) if times else None
+
+
+def _not_ready_containers(status: Any) -> tuple[str, ...]:
+    """The containers of a pod status whose `ready` is false, the init containers first, each as
+    `name:reason` from its waiting state and as `name` when it has no waiting reason."""
+    found: list[str] = []
+    for group in ("init_container_statuses", "container_statuses"):
+        for container in getattr(status, group, None) or []:
+            if getattr(container, "ready", False):
+                continue
+            name = str(getattr(container, "name", None) or "")
+            waiting = getattr(getattr(container, "state", None), "waiting", None)
+            reason = str(getattr(waiting, "reason", None) or "") if waiting is not None else ""
+            found.append(f"{name}:{reason}" if reason else name)
+    return tuple(found)
+
+
 def _node_of(pod_obj: Any) -> str:
     """The node that the scheduler placed the pod on, or "" for a pod that has none."""
     return str(getattr(getattr(pod_obj, "spec", None), "node_name", None) or "")
@@ -228,6 +267,8 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
     waiting = _unschedulable_since(status)
     node = _node_of(pod_obj)
     phase = str(getattr(status, "phase", None) or "")
+    not_ready_since = None if phase in _ENDED_POD_PHASES else _not_ready_since(status)
+    not_ready = _not_ready_containers(status)
     reason = str(getattr(status, "reason", None) or "")
     message = str(getattr(status, "message", None) or "")
     ended = _ended_by(pod_obj)
@@ -237,6 +278,8 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
             end=PodEnd(reason=reason, message=message),
             unschedulable_since=waiting,
             node=node,
+            not_ready_since=not_ready_since,
+            not_ready=not_ready,
         )
     _, code, ended_reason = ended
     return JobPodSnapshot(
@@ -244,6 +287,8 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
         end=PodEnd(code, ended_reason, reason, message),
         unschedulable_since=waiting,
         node=node,
+        not_ready_since=not_ready_since,
+        not_ready=not_ready,
     )
 
 

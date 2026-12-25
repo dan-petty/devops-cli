@@ -24,13 +24,15 @@ last progress that the Service saw, and the seconds of silence at a stall. A Job
 second annotation is not a Job of the Service, such as a Job that `devops k8s run-job` makes, and
 it keeps its deadline. A restart of the Service loses nothing.
 
-**Unschedulable.** A Workflow whose pod has had the condition `PodScheduled=False` with the reason
-`Unschedulable` for more than `CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS` ends as for a stall:
-the pod holds the slot of the lane `implement` and writes no log. The report counts the run like a
-stall, so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so
-the report gives the run the class `unschedulable`, not `timeout` (#10639). A Workflow that waits
-for another implement Workflow has no pod: the semaphore `implement` queues it, so this rule does
-not end it (#11248).
+**Not ready.** A Workflow whose pod has not been ready for more than
+`CONST_ROADMAP_IMPLEMENT_NOT_READY_SECONDS` (420 seconds) ends as for a stall: the pod holds the
+slot of the lane `implement` and cannot finish its step. The rule counts from the earliest time
+that one of the conditions `PodScheduled`, `Initialized` and `Ready` was not `True`. The Workflow
+gets the annotation `unschedulable` when the pod has `PodScheduled=False` with the reason
+`Unschedulable`, else `not-ready` with the containers of the pod that were not ready (#10615,
+#10926). The report gives the run the class `unschedulable` or `ci_infra`, not `timeout`, so a new
+attempt follows. A Workflow that waits for another implement Workflow has no pod: the semaphore
+`implement` queues it, so this rule does not end it (#11248).
 
 **Wait for the memory of another job.** The volume of a Workflow is on one node, the node of its
 earlier pods. While that node holds a live pod of a stage, a fix-checks or another implement unit,
@@ -56,12 +58,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_IMPLEMENT_ANNOTATION_NOT_READY,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE,
     CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES,
-    CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS,
+    CONST_ROADMAP_IMPLEMENT_NOT_READY_SECONDS,
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions.k8s import ClusterJobError
@@ -76,6 +79,7 @@ REASON_PROGRESS = "progress"
 REASON_CEILING = "progress, ceiling"
 REASON_STALL = "stall"
 REASON_UNSCHEDULABLE = "unschedulable"
+REASON_NOT_READY = "not ready"
 
 
 @dataclass(frozen=True)
@@ -138,8 +142,8 @@ def _record(change: DeadlineChange, silence: int | None = None) -> None:
             )
         else:
             text = (
-                texts.implement_deadline_unschedulable
-                if change.reason == REASON_UNSCHEDULABLE
+                texts.implement_deadline_not_ready
+                if change.reason == REASON_NOT_READY
                 else texts.implement_deadline_stalled
             )
             logger.info(text.format(job=change.job, silence=silence, seconds=change.seconds))
@@ -180,13 +184,18 @@ def _stall(
     elapsed: int,
     silence: int,
     reason: str = REASON_STALL,
+    containers: tuple[str, ...] = (),
 ) -> DeadlineChange:
     """End a stalled Job by setting its deadline to elapsed seconds, or terminate a stalled
-    Workflow with `spec.shutdown: Terminate` (#3105), and mark the unit with silence seconds."""
+    Workflow with `spec.shutdown: Terminate` (#3105), and mark the unit with silence seconds. An
+    unschedulable Workflow gets the mark `unschedulable`, and a not-ready one gets `not-ready` with
+    the name of each container of the pod that was not ready (#10926)."""
     ended = min(deadline, elapsed)
     marks = {CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: str(silence)}
     if reason == REASON_UNSCHEDULABLE:
         marks[CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE] = "true"
+    elif reason == REASON_NOT_READY:
+        marks[CONST_ROADMAP_IMPLEMENT_ANNOTATION_NOT_READY] = ",".join(containers) or "true"
     if job.workflow:
         api.patch_workflow(job.name, shutdown="Terminate", annotations=marks)
     else:
@@ -194,20 +203,27 @@ def _stall(
     return DeadlineChange(job.name, deadline, ended, reason)
 
 
-def _unschedulable_for(api: ClusterJobs, job: ClusterJob, moment: float) -> tuple[int, bool]:
-    """The seconds that a pod of Workflow `job` has been unschedulable, and whether it is beside
-    another roadmap job: a large pod of one is on the node that holds the volume of the Workflow,
-    which is the node of its earlier pods (#11248). 0 when no pod is unschedulable, or when the API
-    refuses a read: the stall still ends a Workflow that this read cannot judge."""
+def _not_ready_for(
+    api: ClusterJobs, job: ClusterJob, moment: float
+) -> tuple[int, tuple[str, ...], bool, bool]:
+    """The seconds that a pod of Workflow `job` has not been ready, the containers of that pod
+    that were not ready, whether the pod has `PodScheduled=False` with the reason `Unschedulable`,
+    and whether the Workflow is beside another roadmap job: a large pod of one is on the node that
+    holds the volume of the Workflow, which is the node of its earlier pods (#11248). 0 when no pod
+    is not ready, or when the API refuses a read: the stall still ends a Workflow that this read
+    cannot judge."""
     try:
         pods = api.job_pods(job.name, workflow=True)
-        since = [p.unschedulable_since for p in pods if p.unschedulable_since is not None]
+        since = [p.not_ready_since for p in pods if p.not_ready_since is not None]
         if not since:
-            return 0, False
+            return 0, (), False, False
+        earliest = min(since)
+        pod = next(p for p in pods if p.not_ready_since == earliest)
         beside_job = not api.large_model_pod_nodes().isdisjoint(p.node for p in pods)
     except ClusterJobError:
-        return 0, False
-    return int(moment - min(since).timestamp()), beside_job
+        return 0, (), False, False
+    unschedulable = pod.unschedulable_since is not None
+    return int(moment - earliest.timestamp()), pod.not_ready, unschedulable, beside_job
 
 
 def _watch(
@@ -224,10 +240,14 @@ def _watch(
     if job.pod_started is not None:
         last = max(last, job.pod_started.timestamp())
     silence = int(moment - last)
-    waited, beside_job = _unschedulable_for(api, job, moment) if job.workflow else (0, False)
+    waited, containers, unschedulable, beside_job = (
+        _not_ready_for(api, job, moment) if job.workflow else (0, (), False, False)
+    )
     waits = beside_job and waited < limits.deadline_stall_seconds
-    if not waits and min(waited, silence) > CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS:
-        ended = _stall(api, job, deadline, elapsed, waited, REASON_UNSCHEDULABLE)
+    counted = min(waited, silence) if unschedulable else waited
+    if not waits and counted > CONST_ROADMAP_IMPLEMENT_NOT_READY_SECONDS:
+        reason = REASON_UNSCHEDULABLE if unschedulable else REASON_NOT_READY
+        ended = _stall(api, job, deadline, elapsed, waited, reason, containers=containers)
         _record(ended, waited)
         return ended
     digest = _digest(api, job)

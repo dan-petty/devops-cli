@@ -94,6 +94,7 @@ from typing import Final
 
 from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
+    CONST_ROADMAP_IMPLEMENT_ANNOTATION_NOT_READY,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
@@ -321,6 +322,7 @@ def _failure_of(
     stalled: bool,
     failed: bool,
     unschedulable: bool = False,
+    not_ready: bool = False,
 ) -> FailureClass | None:
     """The class of the failure that a Job left. A stop that the runner wrote has its class on
     record. A Job that left the item without a result has only its log and the status of its pod,
@@ -330,7 +332,8 @@ def _failure_of(
     its active deadline (#3063). A Job that `failed` and left no result gets the class of its end
     also when the report stops nothing, as for an item that closed during the run (#8176). Each
     other Job that the report does not stop has no failure. A Workflow that the Service ended for an
-    unschedulable pod gets the class `unschedulable` (#10639)."""
+    unschedulable pod gets the class `unschedulable` (#10639). A Workflow that the Service ended for
+    a pod that was not ready gets the class `ci_infra` (#10926)."""
     if not stops:
         if _record(item, ImplementRecordKey.STOPPED):
             return _recorded_failure(item)
@@ -338,6 +341,8 @@ def _failure_of(
             return None
     if unschedulable:
         return FailureClass.UNSCHEDULABLE
+    if not_ready:
+        return FailureClass.CI_INFRA
     evidence = (
         FailureEvidence(text=log, exit_status=_DEADLINE_EXIT_STATUS)
         if stalled
@@ -362,6 +367,7 @@ def _comment(
     digest: str | None,
     stall: str | None = None,
     evicted: str = "",
+    containers: str = "",
 ) -> str:
     texts = MESSAGES.roadmap
     shown = texts.implement_job_report_digest.format(digest=digest) if digest else ""
@@ -387,6 +393,8 @@ def _comment(
         body += texts.implement_job_report_stalled.format(seconds=stall)
     if evicted:
         body += texts.implement_job_report_evicted.format(message=evicted)
+    if containers:
+        body += texts.implement_job_report_not_ready.format(containers=containers)
     if not stopped or failure is None:
         return body
     return body + texts.implement_job_report_stopped.format(failure=failure_lines(failure))
@@ -466,6 +474,9 @@ def _report(
     unschedulable = bool(
         ended and CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE in ended.annotations
     )
+    not_ready = (
+        ended.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_NOT_READY, "") if ended else ""
+    )
     failed = ended is not None and ended.state is JobState.FAILED
     failure = _failure_of(
         item,
@@ -475,6 +486,7 @@ def _report(
         stalled=stalled,
         failed=failed,
         unschedulable=unschedulable,
+        not_ready=bool(not_ready),
     )
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
     if stops or ended is None:
@@ -493,6 +505,7 @@ def _report(
                     digest=digest,
                     stall=stall,
                     evicted=pod.message if pod.reason == CONST_K8S_REASON_EVICTED else "",
+                    containers=not_ready,
                 ),
                 facts={
                     "kind": "submit_stop",
@@ -534,6 +547,7 @@ def _report(
                 stalled=stalled,
                 failed=failed,
                 unschedulable=unschedulable,
+                not_ready=bool(not_ready),
             )
             result = _attempt_result(item)
             if (
