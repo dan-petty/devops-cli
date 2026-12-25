@@ -2,12 +2,16 @@
 
 ## Decisions
 
-- **The sweep gives no fact `pull_open`.** The sweep already leaves out each item in In Progress or In Review whose pull request is open. So `pull_open` was true only for a Ready or Planned item, which is the wrong case.
-- **The open pull request of a staged item is no work on the item.** It is the plan draft that the stage job opened. A Job that takes the item sets In Progress itself, and so do `devops pr create`, the runner Job and a claim (`pull_status.py`, `steps/open.py`, `claim.py`).
-- **The row `watch` keeps its fact.** It writes the Status only after a pull request of the item closed or merged, and it then reads whether another one is open.
+- **The recorded plan pull request is no work on the item.** The stage job opens this draft, and the item then waits for its implement Job on the same branch. `recorded_plan` gives the number and the branch of the plan, and `RecordedPlan.is_pull` compares both, as the other rows do.
+- **Each other open pull request still counts.** A person can open a pull request with git only. The Service then sees no Status write and no claim, and the sweep is the one place that keeps the implement job away from this item.
+- **The rule holds for Ready and Planned only.** The implement Job ends at the draft of the plan branch. So for an item in In Progress or In Review, the recorded pull request holds the delivery, and the item keeps its Status while it is open.
 
 ## Rejected alternatives
 
-- **Give `pull_open` when the open pull request is not the recorded plan pull request.** Rejected: each writer of such a pull request sets the Status at its creation, so the sweep needs no second rule. Before #8937, the sweep read no pull request for these items.
+- **Count no open pull request for a Ready or Planned item.** Rejected: a Job can then start next to a pull request that a person opened by hand.
 - **Let the implement job take an In Progress item with no Job.** Rejected: an agent or a person can work on it.
-- **Turn the items back that lost Ready before the release.** Rejected: no fact tells such an item from an item whose implement Job ended at its draft. There are few of them, and the merge of a plan frees each one.
+- **Turn the items back that lost Ready before the release.** Rejected: there are few of them, and the merge of its plan frees each one. A rule for them is of no use after that.
+
+## Risks / Trade-offs
+
+- The sweep reads the open pull requests only when an item in In Progress or In Review has no owner and no Job. With no such item, it does not see a pull request that a person opened by hand. This is the same as before.

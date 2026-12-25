@@ -512,10 +512,12 @@ def test_a_round_takes_a_staged_item_while_another_item_is_in_review(
     the open pull requests. The sweep leaves the staged item, so the round creates its Job
     (#11405)."""
     staged = seed_staged(store, status="New")
-    in_review = seed_staged(store, status="New", pull=SECOND_PULL)
+    in_review = seed_staged(store, status="New")
     for number, label in ((staged, "Ready"), (in_review, "In Review")):
-        store.set_field(_held(store, number), ItemField.STATUS, label)
-        store.seed_pull("open work", head_ref=f"fix/{number}-open-work", draft=True)
+        pull = store.seed_pull("plan", head_ref=branch_of(number), draft=True)
+        marks = {StageRecordKey.PR: str(pull)}
+        store.set_field(_held(store, number), ItemField.STATUS, label, marks=marks)
+        route_pull_status(api, pull=pull, branch=branch_of(number))
 
     _round(store, staged_repo)
 
