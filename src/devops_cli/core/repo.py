@@ -41,7 +41,13 @@ def _get_pathspec_for_repo(repo_root_str: str) -> pathspec.PathSpec[Any] | None:
 
 
 def find_repo_root(start_path: Path | str | None = None) -> Path:
-    """Find the root directory of the repository containing .git or pyproject.toml."""
+    """Find the root directory of the repository containing .git or pyproject.toml.
+
+    This is the nearest one from `start_path` upward, so a command that reads the checkout it runs
+    in takes its root here: a clone under `repos/`, a linked worktree and a submodule are each
+    their own root. `find_worktree_root` gives this root or a folder around it, such as the
+    workspace that holds the clone.
+    """
     current = Path(start_path or Path.cwd()).resolve()
     if current.is_file():
         current = current.parent

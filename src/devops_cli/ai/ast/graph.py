@@ -9,7 +9,7 @@ from pathlib import Path
 
 from devops_cli.ai.ast.engine import EXT_TO_LANG, TreeSitterEngine
 from devops_cli.ai.ast.models import CodeGraph, CodeGraphEdge, PolyglotFileMap, PolyglotSymbol
-from devops_cli.core.repo import find_worktree_root, is_ignored_by_git
+from devops_cli.core.repo import find_repo_root, is_ignored_by_git
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def _walk_files(root_dir: Path, repo_root: Path) -> list[Path]:
 
 
 def _collect_target_files(root_dir: Path, max_files: int) -> list[Path]:
-    repo_root = find_worktree_root(root_dir)
+    repo_root = find_repo_root(root_dir)
     walked = _walk_files(root_dir, repo_root)
     candidates = [path for ext in sorted(EXT_TO_LANG) for path in walked if path.name.endswith(ext)]
     candidates.extend(
@@ -135,7 +135,7 @@ class CodeGraphBuilder:
         max_files: int = 100,
         engine: TreeSitterEngine | None = None,
     ) -> None:
-        self.root_dir = root_dir or find_worktree_root(Path.cwd())
+        self.root_dir = root_dir or find_repo_root(Path.cwd())
         self.max_files = max_files
         self.engine = engine or TreeSitterEngine()
 

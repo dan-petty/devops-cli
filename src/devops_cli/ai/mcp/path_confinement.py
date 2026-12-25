@@ -135,9 +135,9 @@ def confine_tool_paths(tool_name: str, arguments: dict[str, Any]) -> None:
     parameters = PATH_CONFINEMENTS.get(tool_name)
     if not parameters:
         return
-    from devops_cli.core.repo import find_worktree_root
+    from devops_cli.core.repo import find_repo_root
 
-    root = find_worktree_root(Path.cwd())
+    root = find_repo_root(Path.cwd())
     for parameter in parameters:
         value = arguments.get(parameter)
         if value is None or value == "" or _names_no_path(tool_name, parameter, value):
