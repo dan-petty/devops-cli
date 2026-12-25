@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.426.3](https://github.com/dan-petty/devops-cli/compare/v0.426.2...v0.426.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** do not repeat a fix Job that ended for its memory ([#11549](https://github.com/dan-petty/devops-cli/issues/11549)) ([7520f0f](https://github.com/dan-petty/devops-cli/commit/7520f0fa45142b3ee56772206c98fe754635cd7c))
+
 ## [0.426.2](https://github.com/dan-petty/devops-cli/compare/v0.426.1...v0.426.2) (2026-12-25)
 
 
