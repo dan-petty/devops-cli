@@ -57,12 +57,16 @@ class ModelHardwareEstimate(BaseModel):
 
 
 class AIBOMComponent(BaseModel):
-    """Component descriptor for an AI model within an AIBOM manifest."""
+    """Component descriptor for an AI model within an AIBOM manifest.
+
+    It holds no version: the scan parses `config.json` and `Modelfile`, and neither states the
+    version of the model. In CycloneDX the version of a component is optional, as it is in a
+    package URL.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     name: str
-    version: str = "latest"
     publisher: str = "local"
     purl: str = ""
     parameters_billion: float = 0.0
@@ -303,9 +307,8 @@ def extract_aibom_components(workspace_dir: Path) -> list[AIBOMComponent]:
         components.append(
             AIBOMComponent(
                 name=name,
-                version="1.0.0",
                 publisher=publisher,
-                purl=f"pkg:ai/{publisher}/{name}@1.0.0",
+                purl=f"pkg:ai/{publisher}/{name}",
                 parameters_billion=params,
                 license_type=lic_type,
                 license_id=lic_id,
@@ -337,7 +340,6 @@ def generate_aibom(
         comp_dict: dict[str, Any] = {
             "type": "machine-learning-model",
             "name": comp.name,
-            "version": comp.version,
             "purl": comp.purl,
             "licenses": [{"license": {"id": comp.license_id, "name": comp.license_type.value}}],
             "properties": [
