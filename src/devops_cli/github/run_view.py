@@ -5,9 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 from devops_cli.config.defaults import DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
 from devops_cli.github.rate_limiter import run_gh
@@ -97,19 +95,21 @@ def fetch_workflow_run_view(
     )
 
 
-def view_failed_job(
-    repo: str, link: str, *, timeout: float = DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
-) -> RunViewResult | None:
-    """The log of the failed steps of the job that `link`, the link of a check, names, or of its
-    full run when it names no job. None when the link names no run."""
-    parts = PurePosixPath(urlsplit(link).path).parts
-    if "runs" not in parts:
-        return None
-    run, kind, job = (*parts[parts.index("runs") + 1 :], "", "", "")[:3]
-    if not run:
-        return None
-    return fetch_workflow_run_view(
-        run, log_failed=True, job=job if kind == "job" and job else None, repo=repo, timeout=timeout
+def fetch_job_log(
+    repo: str, job_id: str, *, timeout: float = DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
+) -> RunViewResult:
+    """The full log of the Actions job `job_id`, with credentials masked and with its terminal
+    styles. GitHub gives it when the job ends; `gh run view` refuses the log of an ended job while
+    its run is still in progress."""
+    res = run_gh(
+        ["api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job_id}/logs"],
+        check=False,
+        timeout=timeout,
+    )
+    return RunViewResult(
+        returncode=res.returncode,
+        stdout=mask_secrets(res.stdout or ""),
+        stderr=mask_secrets(res.stderr or ""),
     )
 
 

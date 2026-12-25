@@ -426,16 +426,25 @@ _SCHEMA_ERROR = (
     "ServiceAccount web failed validation: failed downloading schema at "
     "https://raw.githubusercontent.com/example/schema.json - giving up after 3 attempt(s)"
 )
-# What `gh run view --log-failed` prints: the job, the step and the time before each line, the
-# script of the step in its own style, and the output, with the escape character as `^[`.
-_GATE_LOG = "CI gate\tUNKNOWN STEP\t2026-11-29T11:39:12.5Z ##[error]A check job failed.\n"
+# The log of a job as GitHub gives it: the time before each line, the script of a step in its own
+# style, and each step of the job.
+_GATE_LOG = (
+    "2026-11-29T11:39:12.4Z ##[group]Run exit 1\n"
+    "2026-11-29T11:39:12.5Z ##[error]A check job failed.\n"
+)
 _VALIDATE_LOG = (
-    "K8s / Validate\tRun kubeconform\t2026-11-29T11:35:32.1Z ^[[36;1mkubeconform || echo error"
-    "^[[0m\n"
-    f"K8s / Validate\tRun kubeconform\t2026-11-29T11:35:33.9Z ^[[31m{_SCHEMA_ERROR}^[[0m\n"
-    "K8s / Validate\tRun kubeconform\t2026-11-29T11:35:34.0Z 108 resources are valid\n"
-    "K8s / Validate\tRun kubeconform\t2026-11-29T11:35:34.1Z ##[error]Process completed with exit "
-    "code 1.\n"
+    "2026-11-29T11:35:30.1Z ##[group]Run make setup\n"
+    "2026-11-29T11:35:30.2Z a warning: the last download failed\n"
+    "2026-11-29T11:35:32.0Z ##[group]Run kubeconform || echo error\n"
+    "2026-11-29T11:35:32.1Z \x1b[36;1mkubeconform || echo error\x1b[0m\n"
+    "2026-11-29T11:35:32.2Z   fail-on-cache-miss: false\n"
+    f"2026-11-29T11:35:33.9Z \x1b[31m{_SCHEMA_ERROR}\x1b[0m\n"
+    "2026-11-29T11:35:33.9Z KubeModelError: the pattern is '^[A-Z][a-z]+$'\n"
+    "2026-11-29T11:35:34.0Z 108 resources are valid\n"
+    "2026-11-29T11:35:34.0Z ✗ 1 manifest does not resolve\n"
+    "2026-11-29T11:35:34.1Z ##[error]Process completed with exit code 1.\n"
+    "2026-11-29T11:35:34.2Z ##[group]Run make clean\n"
+    "2026-11-29T11:35:34.3Z no error here\n"
 )
 
 
@@ -449,8 +458,8 @@ def _setup_gate_incident(web: WebFake) -> None:
 
 
 def _answer_log(gh_edge: ProcessFake, job_id: int, answer: ProcessAnswer) -> None:
-    """Answer the read of the failed log of the job `job_id`."""
-    gh_edge.answer(mentions("view", "--log-failed", str(job_id)), answer)
+    """Answer the read of the log of the job `job_id`."""
+    gh_edge.answer(mentions("api", f"repos/{_REPO}/actions/jobs/{job_id}/logs"), answer)
 
 
 def _filed_body(web: WebFake) -> str:
@@ -470,7 +479,8 @@ def test_gate_required_check_incident_body_names_failed_child_job_and_step(
     web: WebFake, gh_edge: ProcessFake
 ) -> None:
     """The incident body of a failed gate check names the failed child job, its failed step and
-    its error lines, before the gate, whose log names no cause (#11588)."""
+    its error lines, before the gate, whose log names no cause. The last output of the step counts
+    as an error line, and a line of the script or of another step does not (#11588)."""
     _setup_gate_incident(web)
     _answer_log(gh_edge, 9001, ProcessAnswer(stdout=_GATE_LOG))
     _answer_log(gh_edge, 9002, ProcessAnswer(stdout=_VALIDATE_LOG))
@@ -483,7 +493,8 @@ def test_gate_required_check_incident_body_names_failed_child_job_and_step(
         "- `K8s / Validate`: failed step `Run kubeconform`.\n"
         "- `CI gate`: failed step `Read the results`.\n\n"
         "Last error lines of `K8s / Validate`:\n\n"
-        f"```\n{_SCHEMA_ERROR}\n##[error]Process completed with exit code 1.\n```\n\n"
+        f"```\n{_SCHEMA_ERROR}\nKubeModelError: the pattern is '^[A-Z][a-z]+$'\n"
+        "✗ 1 manifest does not resolve\n##[error]Process completed with exit code 1.\n```\n\n"
         "Last error lines of `CI gate`:\n\n"
         "```\n##[error]A check job failed.\n```\n\n"
     )
@@ -498,8 +509,9 @@ def test_failed_job_log_lines_are_the_last_ones_masked_cut_and_fenced(
     _setup_github_job(web, 9001, steps={"Run tests": "failure"})
     _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 601}, status=201)
     secret = "ghp_" + "A" * 36
-    lines = [f"error line {number}" for number in range(1, 24)]
-    lines += [f"error line 24 token {secret}", "error line 25 ```", "error line 26 " + "x" * 600]
+    lines = ["##[error]line 0", *(f"error line {number}" for number in range(1, 24))]
+    lines += [f"error line 24 token {secret}", "error line 25 ```"]
+    lines += ["##[error]error line 26 " + "x" * 600]
     _answer_log(gh_edge, 9001, ProcessAnswer(stdout="\n".join(lines)))
 
     body = _filed_body(web)
@@ -514,7 +526,7 @@ def test_failed_job_log_lines_are_the_last_ones_masked_cut_and_fenced(
     ("answer", "reason"),
     [
         (ProcessAnswer(returncode=1, stderr="failed to get run log: HTTP 410"), "log is not avail"),
-        (ProcessAnswer(stdout="Run tests\tstep\tall is well\n"), "no error line in the log."),
+        (ProcessAnswer(stdout="an error that failed no step\n"), "no error line in the log."),
     ],
 )
 def test_a_job_with_no_error_line_leaves_the_incident_in_place_with_the_reason(
@@ -557,13 +569,37 @@ def test_the_incident_reads_the_log_of_five_failed_jobs(web: WebFake, gh_edge: P
     for number in range(1, 8):
         _setup_github_job(web, 9000 + number, steps={"Run tests": "failure"})
     _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 601}, status=201)
-    gh_edge.answer(mentions("view", "--log-failed"), ProcessAnswer(stdout=_GATE_LOG))
+    gh_edge.answer(mentions("api", "/actions/jobs/"), ProcessAnswer(stdout=_GATE_LOG))
 
     body = _filed_body(web)
 
     assert body.count("failed step `Run tests`") == 7
     assert body.count("log not read.") == 2
     assert len(gh_argv(gh_edge)) == 5
+
+
+def test_two_red_required_checks_of_one_commit_share_one_read_of_the_logs(
+    web: WebFake, gh_edge: ProcessFake
+) -> None:
+    """Each required check that failed on the commit gets its incident with the same evidence, and
+    the run reads each log one time (#11588)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    _setup_github_base(
+        web, required_checks=["CI gate", "K8s / Validate"], check_runs=_GATE_CHECK_RUNS
+    )
+    for job_id in (9001, 9002):
+        _setup_github_job(web, job_id, steps={"Run tests": "failure"})
+        _answer_log(gh_edge, job_id, ProcessAnswer(stdout=_GATE_LOG))
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 601}, status=201)
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+
+    run_incident_job(_REPO, config=cfg, now=_now())
+
+    bodies = [str(issue["body"]) for issue in _created_issues(web)]
+    assert [body.count("##[error]A check job failed.") for body in bodies] == [2, 2]
+    assert len(gh_argv(gh_edge)) == 2
 
 
 def test_an_open_incident_of_a_red_check_reads_no_job(web: WebFake, gh_edge: ProcessFake) -> None:

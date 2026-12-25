@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import partial
+from functools import cache, partial
 from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -36,7 +36,7 @@ from devops_cli.github.check_verdict import (
     read_required_check_names,
 )
 from devops_cli.github.repo_ref import is_repository_name
-from devops_cli.github.run_view import view_failed_job
+from devops_cli.github.run_view import fetch_job_log
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -913,33 +913,43 @@ def evaluate_slo_budget_triggers(
     return signals
 
 
-# A line of a failed step that names an error or a failure: the evidence that a plan of the
-# incident plans from (#11588).
+# A line that names an error or a failure: the evidence that a plan of the incident plans from
+# (#11588). The word can end a longer one, such as `ModuleNotFoundError`, but starts none, such as
+# `fail-on-cache-miss`.
 _ERROR_LOG_LINE_RE: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:errors?|fail(?:ed|ure)?|fatal|exception|traceback|panic)\b", re.IGNORECASE
+    r"(?:errors?|err!|fail(?:ed|ures?|s)?|fatal|exception|traceback|panic)(?![\w-])", re.IGNORECASE
 )
-# What stands before the text of a log line: the job and the step that `gh` adds, and the time.
-_LOG_LINE_PREFIX_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(?:[^\t]*\t[^\t]*\t)?\ufeff?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?"
-)
-# The style in which GitHub Actions prints the script of a step before the step runs it.
+# The time that GitHub writes before each line of the log of a job.
+_LOG_TIME_RE: Final[re.Pattern[str]] = re.compile(r"^\ufeff?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?")
+# What GitHub Actions writes when a step starts and when it fails, and the style of the script of a
+# step, which it prints before the output.
+_STEP_START: Final[str] = "##[group]Run "
+_STEP_ERROR: Final[str] = "##[error]"
 _SCRIPT_LINE_STYLE: Final[str] = "\x1b[36;1m"
 # The job in the link of a check that GitHub Actions ran.
 _ACTIONS_JOB_RE: Final[re.Pattern[str]] = re.compile(r"/actions/runs/\d+/job/(\d+)")
 
 
 def _error_log_lines(log: str) -> list[str]:
-    """The last `CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES` error lines of `log`, each sanitized and
-    cut to `CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS`. A step stops at its error, so the lines at the
-    end name the cause. `gh` prints the escape character as `^[`."""
+    """The last `CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES` error lines of the failed steps in `log`,
+    each sanitized and cut to `CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS`. A step stops at its error, so
+    the lines at the end name the cause. The last two lines of a step count as error lines: what
+    GitHub writes for the failure, and the last output, which can name the cause in other words."""
     found: list[str] = []
+    in_failed_step = False
+    last_lines = 0
     for line in reversed(log.splitlines()):
-        raw = _LOG_LINE_PREFIX_RE.sub("", line).replace("^[", "\x1b")
-        if raw.startswith(_SCRIPT_LINE_STYLE):
+        raw = _LOG_TIME_RE.sub("", line)
+        if raw.startswith(_STEP_START):
+            in_failed_step = False
+        elif raw.startswith(_STEP_ERROR) and not in_failed_step:
+            in_failed_step, last_lines = True, 2
+        if not in_failed_step or raw.startswith(_SCRIPT_LINE_STYLE):
             continue
         text = Text.from_ansi(raw).plain.strip()
-        if _ERROR_LOG_LINE_RE.search(text):
+        if text and (last_lines > 0 or _ERROR_LOG_LINE_RE.search(text)):
             found.append(sanitize_public_text(text)[:CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS])
+        last_lines -= bool(text)
         if len(found) == CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES:
             break
     return found[::-1]
@@ -974,15 +984,13 @@ def _failed_check_lines(
     if not read_log:
         return f"{entry}; log not read.", ""
     try:
-        viewed = view_failed_job(
-            repo, check.link, timeout=CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS
-        )
+        read = fetch_job_log(repo, job[1], timeout=CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS)
     except DevOpsCLIError as exc:
         logger.debug("No log of the job %s in %s: %s", job[1], repo, exc)
-        viewed = None
-    if viewed is None or viewed.returncode != 0 or not viewed.stdout.strip():
+        read = None
+    if read is None or read.returncode != 0 or not read.stdout.strip():
         return f"{entry}; log is not available.", ""
-    text = "\n".join(_error_log_lines(viewed.stdout))
+    text = "\n".join(_error_log_lines(read.stdout))
     if not text:
         return f"{entry}; no error line in the log.", ""
     fence = code_fence(text)
@@ -1043,6 +1051,8 @@ def evaluate_required_check_triggers(
         (item for item in verdict.items if item.bucket == CheckBucket.FAIL),
         key=lambda item: item.name in required,
     )
+    # Each red required check of the commit has the same evidence, so one read serves all.
+    evidence = cache(partial(_failed_checks_evidence, session, repo, head_sha, failed))
     signals: list[IncidentSignal] = []
     for item in failed:
         if item.name in required:
@@ -1059,7 +1069,7 @@ def evaluate_required_check_triggers(
                     occurred_at=now.isoformat(),
                     episode=head_sha,
                     episode_text=episode_text,
-                    evidence=partial(_failed_checks_evidence, session, repo, head_sha, failed),
+                    evidence=evidence,
                 )
             )
     return signals
