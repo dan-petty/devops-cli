@@ -10,94 +10,124 @@ See proposal.md for the motivation and the ten wrong values. The affected functi
 
 - Each of the ten functions returns the correct value for the input of the issue table, or raises or logs an error that names the input or entry.
 - Tests use the public interface of each module, so a test never imports a private name (`docs/TESTING.md`).
-- Existing valid behavior stays: `parse_time_option` with a lowercase unit, `duration_seconds`, `validate_promql` selector analysis, gitignore verdicts, old Rust panic lines, old `diff --git` blocks and gateway embedding requests.
+- Existing valid behavior stays: `parse_time_option` with a lowercase unit, `duration_seconds`, the selector analysis of `validate_promql`, gitignore verdicts, old Rust panic lines, the name of each `diff --git` header with no space, and gateway embedding requests.
 
 **Non-Goals:**
 
 - No new dependency, no new command and no new option.
-- No change to `parse_time_option`'s own code or to the gateway request model rule. An uppercase unit is an error there too, because `parse_duration` reads the text.
+- `--start` and `--end` stay with one whole number and the units `s`, `m`, `h` and `d`. A compound such as `1h30m` is still an error there.
 - No change to the Qdrant search model check or the other model metadata in `CONST_KNOWN_EMBEDDING_DIMENSIONS`.
-- No change to the panic frame-continuation pattern; this change handles the panic header only.
+- No change to the pattern of the panic frames. Rust 1.73 and later print the message on the line after the header. That line ends the incident as today, and the incident keeps the header as its message.
 
 ## Decisions
 
 ### 1. Prometheus duration grammar
 
-`parse_duration` uses the Prometheus duration units `ms`, `s`, `m`, `h`, `d`, `w` and `y`, case-sensitive, in `_DURATION_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0, "w": 604800.0, "y": 31536000.0}`. The grammar of Prometheus (`ParseDuration` of `prometheus/common`, `model/time.go`) takes whole numbers only, takes each unit at most one time, and takes the units only in the order `y`, `w`, `d`, `h`, `m`, `s`, `ms`. One regex holds these rules: `(?:(?P<y>\d+)y)?(?:(?P<w>\d+)w)?(?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?(?:(?P<ms>\d+)ms)?`, read with `fullmatch` on a text that is not empty. The text must match it (for example `1h30m`, `500ms`, `1w`) or be a plain decimal number of seconds (for example `90`). The value is the sum of `int(number) * _DURATION_UNITS[unit]` of the groups that matched. Any other text, including the empty text, `1M`, the decimal component `1.5h` and the wrong unit order `1m1h`, raises `ValidationError(ERRORS.prometheus.invalid_duration.format(value=text))`, which is a `ValueError` and names the input. The existing `DurationTooLongError` stays for a readable duration above `MAX_DURATION_SECONDS` (365 days). The docstring states the grammar and the error.
+The grammar is `ParseDuration` of `prometheus/common` (`model/time.go`): whole numbers, the units `y`, `w`, `d`, `h`, `m`, `s` and `ms` in this order, each at most one time, case-sensitive. One regex holds these rules:
 
-The callers that formerly relied on the 0.0 return handle the new error explicitly:
+`(?:(?P<y>\d+)y)?(?:(?P<w>\d+)w)?(?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?(?:(?P<ms>\d+)ms)?`
 
-- `src/devops_cli/grafana/linter.py:361-373` (`_github_time_from_seconds`) catches `ValidationError` and returns 0.0 (invalid input), catches `DurationTooLongError` and returns `_MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS + 1.0`, and deletes its duplicate `w` branch because `parse_duration` now reads `1w`.
-- `src/devops_cli/grafana/pipeline_dashboard.py:102-110` (`_window_at_least_one_hour`) catches `ValidationError` and returns `False`, so an invalid window is reported as shorter than one hour instead of raising through the linter.
-- `src/devops_cli/prometheus/dashboard_queries.py:34-38` lets the `ValidationError` from `parse_duration` propagate; its caller already maps a bad duration to `ValidationError`.
-- `parse_time_option` keeps its existing regex guard (`src/devops_cli/prometheus/client.py:39,107-110`). The guard ignores the case, so a text such as `1M` or `2H` goes to `parse_duration`, which now raises `ValidationError` naming the text. Before, `--start 1M` gave one minute and `--start 2H` gave two hours.
+`parse_duration` reads a text that is not empty with `fullmatch` and adds `int(number) * _DURATION_UNITS[unit]` for each group that matched. A text that `_UNIX_TIMESTAMP_RE` matches in full, such as `90` or `1.5`, is a number of seconds. Any other text raises `ValidationError(ERRORS.prometheus.invalid_duration.format(value=text))`, which is a `ValueError`. A readable duration over `MAX_DURATION_SECONDS` (365 days) still raises `DurationTooLongError`. That class is a `ValueError` and no `ValidationError`, so a caller handles both.
 
-Add `PrometheusErrorMessages.invalid_duration` beside `invalid_time_option` in `src/devops_cli/lang/en/errors.py:546-553`, in ASD-STE100: "Invalid Prometheus duration '{value}'. Use whole numbers with the units y, w, d, h, m, s and ms in this order, such as 1h30m, or a number of seconds."
+The callers:
+
+- `_github_time_from_seconds` (`src/devops_cli/grafana/linter.py`) returns 0.0 for a `ValidationError`, which also covers the empty text. Its branch for `DurationTooLongError` stays. Its own `w` parser goes away.
+- `_window_at_least_one_hour` (`src/devops_cli/grafana/pipeline_dashboard.py`) reads each window with a new helper `_is_one_hour_or_more(window)`: `False` for a `ValidationError`, `True` for a `DurationTooLongError`. Today a window over 365 days, such as `[53w]`, is 0 seconds.
+- `duration_seconds` (`src/devops_cli/prometheus/dashboard_queries.py`) lets the `ValidationError` go up. It raises the same class for a duration of 0.
+- `parse_time_option`: `_RELATIVE_DURATION_RE` loses `re.IGNORECASE`. `--start 1M` and `--start 2H` then get the message of the option, which names the forms that the option takes. Without this edit the user gets the message of `parse_duration`, which names `1h30m`, a form that the option refuses.
+
+The text of `PrometheusErrorMessages.invalid_duration`: "Invalid Prometheus duration '{value}'. Use whole numbers with the units y, w, d, h, m, s and ms in this order, such as 1h30m, or a number of seconds."
 
 ### 2. PromQL comments
 
-`_strip_strings` (`src/devops_cli/prometheus/promql.py:79-110`) already masks string literals and keeps the string length. Extend the same loop: when no quote is open and the character is `#`, append a space for every character from the `#` to the end of that line (not including the newline), preserving positions and newlines. A `#` inside an open string stays masked as string content, so `up{msg="# x"}` still works. `_TOKEN_REGEX` (`promql.py:41-54`) already has a `comment` group and `_tokens` drops comment tokens, so the selector scan needs no change. Verify with `up # it's fine` and `up # (todo` returning `valid=True`.
+`_strip_strings` (`src/devops_cli/prometheus/promql.py`) masks string literals and keeps the length of the text. The same loop now masks a comment: with no open quote, a `#` and each character after it become a space, up to the newline. A `#` in a string stays a part of the string.
+
+`_check_durations` finds the range selectors in the masked text but reads their content from the raw text, so `rate(up[5m # window` with `])` on the next line stays an error. It now reads the masked text and loses its parameter `expression`. A string in a range selector is still an error, with the message for an empty selector. `_TOKEN_REGEX` already has a group for comments, so the selector scan stays as it is.
 
 ### 3. Diff file names and hunks
 
-Give `src/devops_cli/review/diff.py` two small helpers:
+One helper of `src/devops_cli/review/diff.py`, `_file_blocks(segment)`, gives the file blocks of a segment: each block has a path and its hunk ranges. The first block has the path `None` and holds the lines before the first header.
 
-- `_DIFF_GIT_HEADER = re.compile(r"^diff --git a/(?P<old>.+) b/(?P<new>.+)$")`. `_parse_diff_header_filename` returns `match["new"]` for a `diff --git` line instead of `line.split()[3]`, and keeps the `### File: ` parse unchanged.
-- `_target_from_plus_line(line)` returns `line[6:].strip()` when the line starts with `+++ b/`, and `None` otherwise, so `+++ /dev/null` returns `None` and does not replace the header target.
+- `_parse_diff_header_filename` opens a block. For a `diff --git` line it gives the `new` group of `^diff --git a/.+ b/(?P<new>.+)$`, or the fourth word as today when the line has another form. The `### File: ` form stays.
+- A `+++ b/` line before the first hunk of the block replaces the path. Git writes a tab after a name with a space, so the helper strips the line. After the first hunk the same text is an added line.
+- `+++ /dev/null` and each other `+++` line keep the path of the header.
 
-`diff_file_names` walks the segment, tracks the target of the current `diff --git` header, replaces it when a `+++ b/` line appears in the same block, flush-appends the pending target when the next block starts or the segment ends, and appends `### File: ` names as before; `dict.fromkeys` keeps the first occurrence. `extract_file_diff_hunks` does the same block move for its key: on `diff --git` it sets the header target and `setdefault`s the key; on `+++ b/` it moves the (still empty) hunk list from the header key to the target key; hunks after the header lines append to the final target key. For a deleted file (`+++ /dev/null`) the header key stays. `_resolve_diff_path` (`diff.py:147-155`) uses the same helpers so `extract_added_diff_lines` also keeps a spaced path.
+`diff_file_names` gives the unique paths of the blocks. `extract_file_diff_hunks` adds the hunks of each block to its path, and a block with no path belongs to the last file of the segment before it. A header with no hunk still gives a key with an empty list. `_resolve_diff_path` calls the same header parser, so `extract_added_diff_lines` keeps a path with a space.
+
+The fallback to the fourth word is necessary. `src/devops_cli/ai/review/runner.py` builds the file list of a review from these names. With the regex alone, a quoted path (`diff --git "a/caf\303\251.md" "b/caf\303\251.md"`) or a diff with `diff.noprefix` or `diff.mnemonicPrefix` loses its file, and its hunks go to the file before it.
 
 ### 4. Model parameter size
 
-`_extract_param_size_b` (`src/devops_cli/ai/spend/pricing.py:261-268`) returns `float | None` and uses `re.search(r"(?:^|[-_:a-z])(?:(\d+)x)?(\d+(?:\.\d+)?)([bm])(?:\b|[-_:])", model.lower())`. When the match has a factor, multiply the factor by the number; unit `b` gives that many billions and unit `m` divides by 1000.0. Thus `mixtral:8x22b` gives 176.0, `gemma3:270m` gives 0.27, `qwen2.5-coder:1.5b` gives 1.5 and a name with no size gives `None`. Update the docstring and `evaluate_model_capability`'s return annotation in `src/devops_cli/ai/capability.py:83` to `float | None`; the tier comparisons keep the same result, and the existing `1.5b` expectation in `tests/ai/test_ai_capability.py:65-88` becomes 1.5. Tests reach the parser through `evaluate_model_capability` because the parser is private.
+`_extract_param_size_b` (`src/devops_cli/ai/spend/pricing.py`) returns `float | None` from one regex, `_PARAM_SIZE_RE`:
 
-### 5. Gitignore per-line compilation
+`(?:^|[-_:a-z])(?:(?P<factor>\d+)x)?(?:(?P<billions>\d+(?:\.\d+)?)b|(?P<millions>\d{2,})m)(?:\b|[-_:])`
 
-`_compile` (`src/devops_cli/core/gitignore.py:53-66`) returns `None` only when there are no patterns. It imports `pathspec` and `GitIgnorePatternError` from `pathspec.patterns.gitignore` inside the function, then for each pattern line calls `pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, [line])` in a per-line `try`. A `GitIgnorePatternError` logs `logger.debug("Skipping invalid ignore pattern %r: %s", line, exc)` and continues; otherwise the line's spec is added with `result = line_spec if result is None else result + line_spec` (`PathSpec.__add__` concatenates patterns). `pathspec` is already a dependency and its `from_lines` is the existing parser (`src/devops_cli/core/gitignore.py:58-61`).
+The factor multiplies the size, `b` is billions, and `m` is one thousandth of a billion. The `m` needs two digits or more: `glm-4-9b-chat-1m` and `qwen2.5-turbo-1m` name a context length of one million tokens. A model with less than ten million parameters then has no size, as today.
+
+`evaluate_model_capability` (`src/devops_cli/ai/capability.py`) returns `float | None`, and `candidate_tier_b` of `CapabilityDegradationError` (`src/devops_cli/exceptions/ai.py`) takes a float, or `mypy` fails. The failover error formats the size with `:g`, so it still shows `7B` and not `7.0B`. The tests use `evaluate_model_capability`, because the parser is private.
+
+### 5. Gitignore lines
+
+`_compile` (`src/devops_cli/core/gitignore.py`) calls `pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, [line])` for each line, logs a debug record for a line that raises, and then compiles the valid lines one time. It returns `None` when no line is valid.
+
+- The `except` catches `Exception` with `# noqa: BLE001`, as the code of today does. `!` raises `GitIgnorePatternError`, `[z-a]` raises `re.PatternError` and `[[:digit:]]` raises the error of the regex engine that `pathspec` loads. With a narrow `except`, one such line stops `is_ignored` with an error.
+- One compile of the valid lines is linear. `PathSpec.__add__` for each line is quadratic: 1,000 lines took 3.3 s, against 0.1 s with one compile. The base takes 0.05 s.
 
 ### 6. Rust panic header
 
-`_RE_RUST_START` (`src/devops_cli/sandbox/logs.py:52-54`) becomes:
+`_RE_RUST_START` (`src/devops_cli/sandbox/logs.py`) becomes:
 
-`^thread '.*' panicked at (?:'(?P<old_message>.*)', (?P<old_location>.*)|(?P<new_location>.+?:\d+:\d+):(?:\s*(?P<new_message>.*))?)$`
+`^thread '.*'(?: \(\d+\))? panicked at (?:'(?P<quoted>.*)', .*|.+?:\d+:\d+:(?:\s*(?P<inline>.*))?|(?P<bare>[^,]+), .*)$`
 
-Each group has a name. The alternation moves the old location from group 3 of the pattern today to the second group, so a positional read of it gives another text. The names keep the old message, the old location, the new location and the message of the new header line readable, and no reader of the match depends on a group number.
+- Rust 1.73 and later print `<file>:<line>:<column>:` after `panicked at`, and the message on the next line. Source: `library/std/src/panicking.rs` of the tag `1.73.0` of `rust-lang/rust`.
+- Rust 1.91 and later print the thread id after the name, `thread 'main' (12345) panicked at …`. Source: the same file of the tag `1.91.0`. The tag `1.90.0` has no id.
+- The two older forms stay: a quoted message, and an unquoted message such as `panicked at explicit panic, src/main.rs:2:5`.
 
-`_extract_rust_panic_message` (`logs.py:192-194`) is the only reader of a group of `_RE_RUST_START`. It returns `(match["old_message"] or match["new_message"] or raw).strip()`. An old quoted header keeps its message, and its location stays in `incident.stacktrace[0]`, which holds the header line. A new header keeps the header line as its message. The `new_location` pattern uses `.+?` and not `[^\s]+`, so a source path with a space such as `src/my file.rs:2:5` matches. The new form is the header that Rust 1.73 and later print (`thread 'main' panicked at src/main.rs:2:5:`); the old quoted form stays matched.
-
-Sample source: https://github.com/rust-lang/rust/blob/1.73.0/library/std/src/panicking.rs is the Rust 1.73 panic header source, and the issue capture is `thread 'main' panicked at src/main.rs:2:5:` with the panic message on the next line. The first test of the Rust group uses that capture and a capture with a source path that has a space. A second test proves that an old quoted header keeps its message and its location, and the existing old-form test stays.
+`_extract_rust_panic_message` is the only reader of the groups. It returns `match["quoted"] or match["inline"] or match["bare"] or raw`, so a header with no message is the message of its incident. The header line stays in `incident.stacktrace[0]` with its location.
 
 ### 7. Embedding dimensions and request model
 
-In `src/devops_cli/config/constants.py:3299-3311`, add `"qwen3-embedding-0.6b": 1024`, `"qwen3-embedding-4b": 2560` and `"qwen3-embedding-8b": 4096`, keep `"qwen3-embedding": 1024` as the bare family default, and add a comment that the values are from the Qwen3-Embedding model cards (0.6B 1024, 4B 2560, 8B 4096).
+`CONST_KNOWN_EMBEDDING_DIMENSIONS` gets `qwen3-embedding-0.6b` (1024), `qwen3-embedding-4b` (2560) and `qwen3-embedding-8b` (4096). `qwen3-embedding` stays 1024. A new function `_known_embedding_dimension(model)` in `src/devops_cli/ai/rag/embeddings.py` changes the name to lower case and each `:` to `-`, and gives the dimension of the longest key that the name holds, or `None`. `EmbeddingsEngine.dimension` uses it for its fallback after the probe.
 
-Add a private helper `_known_embedding_dimension(model: str) -> int | None` in `src/devops_cli/ai/rag/embeddings.py`: normalize with `model.strip().lower().replace(":", "-").replace("_", "-").replace("/", "-")`, then return the value of the longest key of `CONST_KNOWN_EMBEDDING_DIMENSIONS` that is a substring of the normalized model. `EmbeddingsEngine.dimension` (`embeddings.py:808-826`) calls this helper on `self.model` before falling back to `DEFAULT_DRY_RUN_EMBEDDING_DIMENSION`, instead of splitting at `:` and checking the bare family name. This makes `qwen3-embedding:4b` and `Qwen3-Embedding-8B` resolve to 2560 and 4096, while `qwen3-embedding:0.6b` stays 1024 and other model names keep their current lookups.
+Each OpenAI-compatible request names `self.model`. `_openai_request_model` and `_resolve_openai_endpoint_and_model` go away, and `_embed_openai` builds the endpoint. `_disk_cache_model` gives `<provider>/<model>` for each provider. The provider in the key still keeps a vector of a direct request and a vector of the gateway apart.
 
-`_openai_request_model` (`embeddings.py:1262-1267`) keeps the configured model for a gateway. For a request with no gateway it returns `model` when `_known_embedding_dimension(model)` is not `None`; otherwise it raises `ConfigurationError(ERRORS.rag.embedding_unknown_model.format(model=model), key="ai.tasks.embedding.model")`. Delete the `text-embedding-3-small` branch. Add `RAGErrorMessages.embedding_unknown_model` in `src/devops_cli/lang/en/errors.py:599-607` in ASD-STE100: "Embedding model {model} has no known vector dimension, so a direct OpenAI-compatible request cannot name it. Set ai.tasks.embedding.model or use the AI gateway." Update the two direct-request cache tests (`tests/ai/rag/test_embedding_cache.py:284-303` and `tests/ai/rag/test_embedding_disk_cache.py:225-242`) to expect `qwen3-embedding:0.6b` instead of `text-embedding-3-small`; the provider in the cache key (`openai` and `gateway`, `_disk_cache_model`, `embeddings.py:1103-1114`) still makes the vector a miss. The docstrings of `_disk_cache_model` and `_valkey_key` give the other request name as the reason of the miss, so they change to the provider. The living requirement "The disk cache key holds the provider, the model and the text" of `embedding-disk-cache` has a scenario whose direct request names `text-embedding-3-small`; the delta changes that scenario.
+The issue permits the configured model or an error. This plan sends the configured model also when the table does not hold it:
+
+- The request does not need the dimension.
+- Today a direct request with a model that is not in the table works. An error before the request would stop each local server with such a model, and the embedding benchmark of `model@endpoint` (`test_override_endpoint_gets_no_key`).
+- An endpoint that does not serve the model answers with an error, and `EmbeddingsError` holds the model, the endpoint and the HTTP status.
 
 ### 8. Persisted price overrides
 
-`_load_persisted_overrides` (`src/devops_cli/ai/spend/pricing.py:735-746`) keeps `self._overrides` intact on a fault. Read and parse the JSON in a `try` that catches `(OSError, json.JSONDecodeError, UnicodeDecodeError)`, logs `logger.warning("Ignoring pricing overrides file %s: %s", self.overrides_path, exc)` and returns. If the JSON is not an object, log a warning naming the file and return. For each `name, value` in the object: a value that is not an object logs `logger.warning("Ignoring pricing override %r in %s: value is not an object", name, self.overrides_path)`; a value that fails `ModelPricing.model_validate` (its `ValidationError` subclasses `ValueError`, while the module's `ValidationError` import is the devops-cli class) is caught as `ValueError`, logs `logger.warning("Ignoring pricing override %r in %s: %s", name, self.overrides_path, exc)`, and continues; a valid entry is stored as `self._overrides[str(name).lower()] = pricing`. The warning names the entry and the file, and valid entries stay. Tests use `PricingRegistry` and `get_pricing`, not the private loader.
+`_load_persisted_overrides` (`src/devops_cli/ai/spend/pricing.py`) has three steps:
+
+1. It reads the JSON. For an `OSError` or a `ValueError` (bad JSON and bad UTF-8 are both a `ValueError`) it logs a warning with the path and the cause, and returns.
+2. For a file with no JSON object it logs a warning with the path, and returns.
+3. It validates each entry with `ModelPricing.model_validate`. For a `ValueError`, which is the base of the pydantic error, it logs a warning with the entry, the path and the cause. An entry that is no object gives the same error, so it needs no check of its own.
+
+The tests use `PricingRegistry` and `get_pricing`.
 
 ## Risks / Trade-offs
 
-- `parse_duration` now raises for invalid text that silently became 0.0; the Grafana call sites that intentionally want 0 or "too long" catch the error and keep their current validation messages.
-- A direct OpenAI-compatible request with an unknown model now fails before HTTP with `ConfigurationError`; callers must use a known model or the gateway. The gateway path is unchanged.
-- A broad `ValueError` catch around `ModelPricing.model_validate` handles pydantic's validation error without adding a second pydantic import name; the tests cover an invalid numeric field and a non-object entry.
-- The new Qwen3 keys keep the bare `qwen3-embedding` default at 1024, so existing configurations that name only the family still work as before.
-- The diff header regex is a fallback for blocks with no `+++ b/` line; the target line is authoritative when present.
+- An uppercase unit in a dashboard or in a `--start` value worked before and is an error now. Prometheus refuses the same text.
+- A user with the provider `openai`, no gateway and the default embedding model gets an error until the user sets `ai.tasks.embedding.model`. Before, the index held vectors of another model than the configured one.
+- A `diff --git` header with ` b/` in the path itself and no `+++ b/` line, such as an empty file `my b/file.py`, gives the part after the last ` b/`. A block with changed text has the `+++ b/` line.
+- A model name with a context length of ten million tokens or more, such as `-10m`, and no size gives a small size. The failover gate then refuses the model, and `--force` permits it.
+- An invalid ignore line is still only a debug record, because Git also gives no message for such a line.
 
 ## Rejected alternatives
 
-- **Extend the single-unit parser only with `ms` and `w`.** Rejected because it still returns 0.0 for `1h30m` (`src/devops_cli/prometheus/client.py:37,79-84`; the probe printed `0.0` for `1h30m`), and it keeps `1M` at 60.0. The Prometheus grammar is about ten lines in `parse_duration`.
-- **Keep the `diff --git` space split and parse only the header.** Rejected because the probe on the issue block printed `['guide.md']` and `src/devops_cli/review/diff.py:91-95` splits at the space; the `+++ b/` line holds the whole target and is the diff parser's target statement.
+- **Extend the parser of one unit with `ms` and `w`.** Rejected because it still gives 0.0 for `1h30m`, and 60.0 for `1M`.
+- **Read only the `diff --git` header.** Rejected because a path that holds ` b/` is ambiguous there. The `+++ b/` line holds one path.
+- **Give no name for a header that the regex does not match.** Rejected because a review then loses each quoted file. See decision 3.
 - **Return `None` for an `NxM` model name.** Rejected because the probe printed `22` for `mixtral:8x22b` (`src/devops_cli/ai/spend/pricing.py:263-267`), and the issue table gives 176 as the correct value.
-- **Keep `text-embedding-3-small` for `all-minilm` and `qwen3-embedding:0.6b`.** Rejected because `src/devops_cli/ai/rag/embeddings.py:1265-1266` names another model than the configured one, and the vectors do not match the configured model.
-- **Keep the whole-list compile in `_compile`.** Rejected because the probe printed `None` for `_compile(["*.log", "!"])` and `src/devops_cli/core/gitignore.py:60-66` drops every valid pattern with the bad one; `pathspec.PathSpec.from_lines("gitignore", ["!"])` raises `GitIgnorePatternError`.
+- **Keep `text-embedding-3-small` for `all-minilm` and `qwen3-embedding:0.6b`.** Rejected because the vectors then come from another model than the configured one.
+- **Raise an error for a model with no known dimension.** Rejected because it stops direct servers and the benchmark, which work today. See decision 7.
+- **Catch only `GitIgnorePatternError`.** Rejected because `[z-a]` and `[[:digit:]]` raise other classes. See decision 5.
 - **Keep one `"qwen3-embedding": 1024` entry.** Rejected because `src/devops_cli/config/constants.py:3309` and `embeddings.py:820-823` cannot distinguish 4B and 8B; the Qwen3-Embedding model card gives 2560 and 4096.
 - **Keep the reset `self._overrides = {}` on a bad price entry.** Rejected because `src/devops_cli/ai/spend/pricing.py:739-746` drops good entries with no warning; the issue asks that good entries stay and a warning name the bad entry.
-- **Match only the quoted Rust panic form.** Rejected because `src/devops_cli/sandbox/logs.py:52-54` has no match for `thread 'main' panicked at src/main.rs:2:5:`, the format that Rust 1.73 and later print.
+- **Keep only the two old Rust forms.** Rejected because no Rust release after 1.72 prints them.
 
 ## Open Questions
 
-None. The Qwen3-Embedding dimensions were checked on the model card, and the issue gives the chosen inputs and results for the other nine rows.
+None.

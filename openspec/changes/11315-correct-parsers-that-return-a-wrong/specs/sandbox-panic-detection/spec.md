@@ -2,14 +2,14 @@
 
 ## Purpose
 
-Recognise the panic headers that current Rust runtimes print, and keep recognising the older quoted header, so a Rust panic in sandbox logs becomes a panic incident.
+Recognise the panic headers that the current and the older Rust runtimes print, so that a Rust panic in the sandbox logs becomes a panic incident.
 
 ## ADDED Requirements
 
 ### Requirement: Rust panic form since 1.73
 
-The sandbox panic detector SHALL recognise the Rust panic header that Rust 1.73 and later print, `thread '<name>' panicked at <file>:<line>:<column>:`, and SHALL keep recognising the older header with a quoted message, `thread '<name>' panicked at '<message>', <file>:<line>:<column>`. The `<file>` part SHALL accept spaces.
+The sandbox panic detector SHALL recognise the header `thread '<name>' panicked at <file>:<line>:<column>:` of Rust 1.73 and later, with or without a thread id `(<id>)` after the name, and with a space in `<file>`. It SHALL also recognise the older headers `panicked at '<message>', <location>` and `panicked at <message>, <location>`, and give their message.
 
 #### Scenario: New and old panic lines
-- **WHEN** the test detects panics in logs with `thread 'main' panicked at src/main.rs:2:5:`, with `thread 'main' panicked at src/my file.rs:2:5:` and with `thread 'main' panicked at 'assertion failed', src/lib.rs:10:5`
-- **THEN** all logs give one `RUST_PANIC` incident, each new header keeps its file and location, including the path with a space, in the incident, and the old quoted header gives `assertion failed` as its message and keeps `src/lib.rs:10:5` in the incident.
+- **WHEN** the test detects panics in one log for each of the headers `thread 'main' panicked at src/main.rs:2:5:`, `thread 'main' (12345) panicked at src/main.rs:2:5:`, `thread 'main' panicked at src/my file.rs:2:5:`, `thread 'main' panicked at 'assertion failed', src/lib.rs:10:5` and `thread 'main' panicked at explicit panic, src/main.rs:2:5`
+- **THEN** each log gives one `RUST_PANIC` incident that holds its header line, the first three have the header as their message, and the last two have the messages `assertion failed` and `explicit panic`.

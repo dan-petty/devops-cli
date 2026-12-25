@@ -4,8 +4,8 @@
 
 ### Requirement: Bad ignore line keeps the good lines
 
-Evaluation of an ignore file SHALL compile each pattern line on its own with `pathspec`, so one invalid line is skipped with a debug record and the other lines still apply. An ignore file with no valid pattern SHALL ignore nothing.
+The evaluation of an ignore file SHALL skip each line that `pathspec` cannot compile, with a debug record, whatever the class of the error is. The other lines SHALL still apply, in their order. An ignore file with no valid line SHALL ignore nothing.
 
 #### Scenario: Ignore file with the bad line `!`
-- **WHEN** the test compiles an ignore file with `*.log` and the line `!` and evaluates `a.log` and `a.py`
-- **THEN** `a.log` is ignored, `a.py` is not ignored, and the bad line is skipped.
+- **WHEN** an ignore file holds `*.log`, then a bad line (`!`, `[z-a]` or `[[:digit:]]`), then `!keep.log`
+- **THEN** `a.log` is ignored, and `keep.log` and `a.py` are not ignored

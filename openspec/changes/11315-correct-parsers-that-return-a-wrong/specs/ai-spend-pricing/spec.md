@@ -4,8 +4,12 @@
 
 ### Requirement: Price file keeps good overrides
 
-Loading the persisted price override file SHALL keep each valid price override and SHALL log a warning that names each bad entry: a value that is not an object or that fails price validation. An unreadable file or invalid JSON SHALL log a warning naming the file and SHALL keep the overrides already loaded, not clear them.
+The load of `pricing_overrides.json` SHALL keep each valid price override. It SHALL log a warning that names each bad entry: a value that is not an object, or that fails the price validation. For a file that cannot be read or that holds no JSON object, it SHALL log a warning that names the file.
 
 #### Scenario: Price file with one bad entry
-- **WHEN** the test loads a price file with one valid entry and one bad entry
-- **THEN** the valid entry stays in the overrides and a warning names the bad entry, and the valid override prices its model.
+- **WHEN** the price file has a valid entry, an entry with the prompt price `not-a-number` and an entry that is a string
+- **THEN** the valid entry prices its model, and one warning names each bad entry
+
+#### Scenario: Price file with no JSON object
+- **WHEN** the price file holds `{`, `[]` or a byte that is not UTF-8
+- **THEN** the load gives no error, and a warning names the file

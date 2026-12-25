@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Keep the checks before a Prometheus request and the CLI time options honest: parse the Prometheus duration grammar, name invalid duration text, and ignore PromQL comments.
+Read the Prometheus duration grammar, name an invalid duration in the error, and ignore PromQL comments, so that a check before a request gives no wrong result.
 
 ## ADDED Requirements
 
@@ -20,11 +20,15 @@ Keep the checks before a Prometheus request and the CLI time options honest: par
 
 ### Requirement: Invalid duration text is an error
 
-`parse_duration` SHALL raise a `ValueError` that names the input for a text that the Prometheus duration grammar does not accept, including an empty text and an uppercase unit such as `M`. It SHALL NOT return 0.0 for such a text. A readable duration over 365 days SHALL keep raising `DurationTooLongError`.
+`parse_duration` SHALL raise a `ValueError` that names the input for a text that the Prometheus duration grammar does not accept, including an empty text and an uppercase unit such as `M`. It SHALL NOT return 0.0 for such a text. A readable duration over 365 days SHALL raise `DurationTooLongError`.
 
-#### Scenario: Uppercase M unit
-- **WHEN** the test calls `parse_duration` with `1M`
-- **THEN** the call raises a `ValueError` that names `1M`, and it does not return 60.0.
+#### Scenario: Uppercase unit
+- **WHEN** the test calls `parse_duration` with `1M` and `2H`
+- **THEN** each call raises a `ValueError` that names its input.
+
+#### Scenario: A dashboard window
+- **WHEN** the check of a pipeline dashboard reads a gauge over the windows `1h30m`, `53w`, `30m` and `1.5h`
+- **THEN** it accepts the first two and reports the last two as shorter than one hour.
 
 #### Scenario: Empty and unreadable text
 - **WHEN** the test calls `parse_duration` with an empty text and with `soon`
@@ -41,3 +45,11 @@ Keep the checks before a Prometheus request and the CLI time options honest: par
 #### Scenario: Comment with an apostrophe and an open bracket
 - **WHEN** the test calls `validate_promql` with `up # it's fine` and `up # (todo`
 - **THEN** both calls return a valid result.
+
+#### Scenario: Comment in a range selector
+- **WHEN** the test calls `validate_promql` with `rate(up[5m # window`, a newline and `])`
+- **THEN** the call returns a valid result.
+
+#### Scenario: An error after a comment
+- **WHEN** the test calls `validate_promql` with `sum( # total`, a newline and `up`
+- **THEN** the call returns an invalid result.
