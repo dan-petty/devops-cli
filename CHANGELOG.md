@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.7](https://github.com/dan-petty/devops-cli/compare/v0.428.6...v0.428.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **tests:** send the stop after the child is recorded ([#11662](https://github.com/dan-petty/devops-cli/issues/11662)) ([0c21017](https://github.com/dan-petty/devops-cli/commit/0c21017641a04f69bfa97e025e9a6c72b77684ec))
+
 ## [0.428.6](https://github.com/dan-petty/devops-cli/compare/v0.428.5...v0.428.6) (2026-12-25)
 
 
