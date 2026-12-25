@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 
 from devops_cli.core.cli import new_typer
-from devops_cli.core.repo import find_worktree_root
+from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.lang import HELP, MESSAGES
@@ -20,7 +20,7 @@ app = new_typer(help=HELP.new.app, no_args_is_help=True)
 
 def _finish(plan: ScaffoldPlan, *, dry_run: bool) -> None:
     """Print the paths of a plan under a dry run, else write them, then print the manual steps."""
-    root = find_worktree_root()
+    root = find_repo_root()
     if dry_run or is_dry_run():
         for change in plan.changes:
             text = MESSAGES.new.would_write if change.created else MESSAGES.new.would_edit
@@ -44,7 +44,7 @@ def command(
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Plan a command of an existing group, then write it."""
-    _finish(plan_command(find_worktree_root(), group, name), dry_run=dry_run)
+    _finish(plan_command(find_repo_root(), group, name), dry_run=dry_run)
 
 
 @app.command("test", help=HELP.new.test)
@@ -55,4 +55,4 @@ def test(
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Plan the test file of a source module, then write it."""
-    _finish(plan_test(find_worktree_root(), module), dry_run=dry_run)
+    _finish(plan_test(find_repo_root(), module), dry_run=dry_run)

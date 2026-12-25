@@ -7,10 +7,13 @@ The tests raise a real SIGTERM in the test process only after they see the handl
 
 from __future__ import annotations
 
+import contextlib
 import signal
 import threading
 
 import pytest
+from pydantic import BaseModel, field_serializer
+from pydantic_core import PydanticSerializationError
 
 from devops_cli.core import clock as clock_seam
 from devops_cli.exceptions import ServiceStoppingError
@@ -18,6 +21,7 @@ from devops_cli.roadmap.attempt_kill import (
     AttemptKill,
     AttemptKilled,
     kill_of,
+    raise_if_killed,
     sigterm_raises,
 )
 from devops_cli.roadmap.time_budget import TimeBudget
@@ -50,6 +54,49 @@ def test_a_second_sigterm_meets_the_default_action() -> None:
 
     assert killed.value.exit_status == 143
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+class _StoppedModel(BaseModel):
+    """A model that gets SIGTERM while pydantic-core runs its serializer."""
+
+    path: str = "a"
+
+    @field_serializer("path")
+    def _write(self, value: str) -> str:
+        signal.raise_signal(signal.SIGTERM)
+        return value
+
+
+def test_a_stop_that_a_serializer_changes_ends_the_block_as_a_kill() -> None:
+    """pydantic-core changes an exception of a serializer into `PydanticSerializationError`, which
+    is an `Exception`. The block still ends with `AttemptKilled`, and names the changed one as the
+    cause (#11456)."""
+    before = signal.getsignal(signal.SIGTERM)
+
+    with pytest.raises(AttemptKilled) as killed, sigterm_raises():
+        assert signal.getsignal(signal.SIGTERM) not in (before, signal.SIG_DFL, None)
+        _StoppedModel().model_dump(mode="json")
+
+    assert (killed.value.kill, killed.value.exit_status) == (None, 143)
+    assert isinstance(killed.value.__cause__, PydanticSerializationError)
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_a_block_that_catches_its_stop_still_ends_as_a_kill() -> None:
+    """Code of the block that catches each exception hides no stop, and `raise_if_killed` gives it
+    before the next part of the block starts (#11456)."""
+    with pytest.raises(AttemptKilled) as killed, sigterm_raises():
+        assert signal.getsignal(signal.SIGTERM) not in (signal.SIG_DFL, None)
+        raise_if_killed()
+        with contextlib.suppress(AttemptKilled):
+            signal.raise_signal(signal.SIGTERM)
+        with pytest.raises(AttemptKilled) as before_the_next_part:
+            raise_if_killed()
+
+    assert (before_the_next_part.value.exit_status, killed.value.exit_status) == (143, 143)
+    raise_if_killed()
+    with sigterm_raises():
+        raise_if_killed()
 
 
 def test_sigterm_raises_sets_no_handler_in_another_thread() -> None:

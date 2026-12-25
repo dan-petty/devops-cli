@@ -65,8 +65,17 @@ LOCAL_AI_COMMANDS: list[tuple[str, Any, list[str]]] = [
         run_failover_cmd,
         ["ai", "failover", "--target-provider", "ollama", "--dry-run"],
     ),
-    ("ai harness offload", harness_offload, ["--dry-run", "ai", "harness", "offload"]),
-    ("ai harness run", harness_run, ["--dry-run", "ai", "harness", "run", "inspect model"]),
+    # A folder within the limit of 30 files: a search past the limit exits 1.
+    (
+        "ai harness offload",
+        harness_offload,
+        ["--dry-run", "ai", "harness", "offload", "--repo", "src/devops_cli/ai/harness"],
+    ),
+    (
+        "ai harness run",
+        harness_run,
+        ["--dry-run", "ai", "harness", "run", "inspect", "--repo", "src/devops_cli/ai/harness"],
+    ),
     ("ai harness status", harness_status, ["--dry-run", "ai", "harness", "status"]),
     (
         "ai pack-context",

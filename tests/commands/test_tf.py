@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from signal import SIGINT, raise_signal
+from subprocess import TimeoutExpired
 from typing import Any
 
 import pytest
@@ -19,9 +23,13 @@ from devops_cli.commands.tf import (
     app,
 )
 from devops_cli.config.constants import CONST_TF_AWS_DIR
+from devops_cli.config.defaults import (
+    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+)
 from devops_cli.core.validation import validate_dir
-from devops_cli.lang import MESSAGES
-from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from devops_cli.lang import ERRORS, MESSAGES
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 runner = CliRunner()
 
@@ -189,6 +197,206 @@ def test_a_tofu_child_that_succeeds_shows_its_output(
     assert result.exit_code == 0, result.output
     assert "aws_s3_bucket.logs" in result.output
     assert "Warning: deprecated" in result.output
+
+
+@pytest.fixture
+def infra_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tf_binaries: None) -> Path:
+    """An infra checkout as the working folder, with an example for `aws` and a saved plan."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / CONST_TF_AWS_DIR).mkdir(parents=True)
+    (tmp_path / "saved.tfplan").touch()
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+_ASKING_COMMANDS = [["apply"], ["destroy"], ["deploy-cloud", "--provider", "aws"]]
+
+
+@pytest.mark.parametrize("argv", _ASKING_COMMANDS, ids=lambda argv: argv[0])
+@pytest.mark.parametrize(
+    ("terminal", "caller", "expected"),
+    [
+        (True, "person_caller", (False, None)),
+        (False, "person_caller", (True, "")),
+        (True, "agent_caller", (True, "")),
+    ],
+    ids=["tty", "no-tty", "tty-of-an-agent"],
+)
+def test_a_run_that_asks_for_an_approval_gets_the_terminal_or_an_empty_input(
+    terminal: bool,
+    caller: str,
+    expected: tuple[bool, str | None],
+    argv: list[str],
+    request: pytest.FixtureRequest,
+    infra_checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """On a terminal, the child writes the plan and the question there itself, so the person sees
+    them before the answer. With no terminal, and in the pseudo terminal of an agent tool, it reads
+    an empty input: it neither waits nor gets an approval, and its output is masked."""
+    request.getfixturevalue(caller)
+    monkeypatch.setattr(os, "isatty", lambda fd: terminal)
+
+    result = cli("tf", *argv)
+
+    asking = process_fake.calls[-1]
+    assert (result.exit_code, asking.capture_output, asking.stdin) == (0, *expected)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [*([*argv, "--auto-approve"] for argv in _ASKING_COMMANDS), ["apply", "--plan-file"]],
+    ids=lambda argv: f"{argv[0]} {argv[-1]}",
+)
+def test_a_run_that_asks_nothing_keeps_its_output_captured_on_a_terminal(
+    argv: list[str],
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """An approved run has no question, so its error lines still go into the error (#9323)."""
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    value = ["saved.tfplan"] if argv[-1] == "--plan-file" else []
+
+    result = cli("tf", *argv, *value)
+
+    calls = {(call.capture_output, call.stdin) for call in process_fake.calls}
+    assert (result.exit_code, calls) == (0, {(True, None)})
+
+
+def test_a_slow_answer_does_not_use_up_the_time_of_the_apply(
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """The limit counts from the start of `tofu`. A person can read a plan for longer than the
+    limit of a command that asks nothing, and the stop at a limit cuts off an apply that has begun."""
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+
+    result = cli("tf", "deploy-cloud", "--provider", "aws")
+
+    init, apply = (call.timeout for call in process_fake.calls)
+    assert (result.exit_code, init) == (0, DEFAULT_SUBPROCESS_TIMEOUT_SECONDS)
+    assert apply >= 24 * 3600
+
+
+def test_ctrl_c_on_the_terminal_leaves_the_stop_to_tofu(
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    default_signal_dispositions: None,
+) -> None:
+    """The terminal sends Ctrl+C to `tofu` too, which then saves its state and frees the lock. The
+    command waits for this end, and then stops with the exit code of a Ctrl+C."""
+    ended = []
+
+    def interrupted(call: ProcessCall) -> ProcessAnswer:
+        raise_signal(SIGINT)
+        ended.append(call.argv[1])
+        return ProcessAnswer(returncode=1)
+
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    process_fake.answer("tofu", interrupted)
+
+    result = cli("tf", "apply")
+
+    assert (ended, result.exit_code) == (["apply"], 130)
+
+
+@pytest.mark.parametrize("terminal", [True, False], ids=["tty", "no-tty"])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["apply"],
+        ["apply", "--auto-approve"],
+        ["apply", "--plan-file", "saved.tfplan"],
+        ["destroy", "--auto-approve"],
+        ["deploy-cloud", "--provider", "aws", "--auto-approve"],
+        ["import", ".", "a.b", "id"],
+        ["state", ".", "rm", "a.b"],
+    ],
+    ids=lambda argv: " ".join(argv[:2]),
+)
+def test_a_run_that_writes_the_state_gets_time_to_save_it(
+    argv: list[str],
+    terminal: bool,
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A stop of such a run sends one interrupt and waits. The `init` of `deploy-cloud` and each
+    other command keep the plain stop."""
+    monkeypatch.setattr(os, "isatty", lambda fd: terminal)
+
+    result = cli("tf", *argv)
+
+    *before, last = (call.interrupt_grace for call in process_fake.calls)
+    assert (result.exit_code, set(before) - {None}, last) == (
+        0,
+        set(),
+        DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "stop", "expected"),
+    [
+        (["apply", "--auto-approve"], KeyboardInterrupt(), (130, [True, True])),
+        (["apply", "--auto-approve"], TimeoutExpired(["tofu"], 1800), (1, [True, True])),
+        (["plan"], KeyboardInterrupt(), (130, [False, False])),
+    ],
+    ids=["ctrl-c", "limit", "ctrl-c-of-a-read"],
+)
+def test_a_stopped_run_that_writes_the_state_shows_what_tofu_wrote_up_to_its_end(
+    argv: list[str],
+    stop: BaseException,
+    expected: tuple[int, list[bool]],
+    infra_checkout: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """The captured output says which resources are done. It is masked, as after a normal end."""
+    token = "ghp_" + "a" * 36
+    process_fake.answer(
+        "tofu",
+        ProcessAnswer(
+            side_effect=stop, stdout=f"a.b: Creation complete {token}\n", stderr="Error: halted\n"
+        ),
+    )
+
+    result = cli("tf", *argv)
+
+    shown = [text in result.output for text in ("Creation complete", "Error: halted")]
+    assert (result.exit_code, shown, token in result.output) == (*expected, False)
+
+
+def test_a_failed_run_on_the_terminal_says_where_its_error_lines_are(
+    infra_checkout: Path,
+    person_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """The child wrote its error to the terminal, so the error does not say that it wrote none."""
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    process_fake.answer("tofu", ProcessAnswer(returncode=3))
+
+    result = cli("tf", "apply")
+
+    expected = ERRORS.tf.child_failed.format(
+        command="tofu apply", code=3, detail=ERRORS.tf.child_wrote_to_terminal
+    )
+    assert (result.exit_code, expected in " ".join(result.output.split())) == (3, True)
 
 
 def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_two(
@@ -657,6 +865,251 @@ def test_deploy_cloud_guards_only_local_resource_state_in_the_checkout(
     )
 
     assert (exit_code, cwds) == (expected_exit, [(nested / CONST_TF_AWS_DIR).resolve()] * runs)
+
+
+@pytest.fixture
+def infra_clone(tmp_path: Path, process_fake: ProcessFake) -> dict[str, Path]:
+    """A workspace folder with a `pyproject.toml` and no `.git`, an infra clone under its `repos/`,
+    and four linked worktrees of the clone: one in the clone, one beside the workspace, and two in
+    the clone whose git directory is gone, because the clone moved or git pruned the entry."""
+    workspace = tmp_path.resolve() / "workspace"
+    clone = workspace / "repos" / "org" / "infra"
+    places = {
+        "workspace": workspace,
+        "clone": clone,
+        "worktree": clone / ".data" / "worktrees" / "w-1",
+        "outside": tmp_path.resolve() / "w-2",
+        "stale": clone / ".data" / "worktrees" / "w-3",
+        "pruned": clone / ".data" / "worktrees" / "w-4",
+    }
+    for place in places.values():
+        place.mkdir(parents=True, exist_ok=True)
+    (workspace / "pyproject.toml").write_text("[project]\nname = 'workspace'\n", encoding="utf-8")
+    for name in ("worktree", "outside"):
+        gitdir = clone / ".git" / "worktrees" / name
+        gitdir.mkdir(parents=True)
+        (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+        (gitdir / "gitdir").write_text(f"{places[name]}/.git\n", encoding="utf-8")
+        (places[name] / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+    moved = workspace / "repos" / "infra" / ".git" / "worktrees" / "w-3"
+    (places["stale"] / ".git").write_text(f"gitdir: {moved}\n", encoding="utf-8")
+    pruned = clone / ".git" / "worktrees" / "pruned"
+    (places["pruned"] / ".git").write_text(f"gitdir: {pruned}\n", encoding="utf-8")
+    process_fake.answer("tofu", ProcessAnswer(returncode=0))
+    return places
+
+
+@pytest.mark.parametrize("place", ["workspace", "clone", "worktree", "outside", "stale"])
+def test_deploy_cloud_plans_the_example_of_the_checkout_it_runs_in(
+    place: str,
+    infra_clone: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    cli: Callable[..., Any],
+) -> None:
+    """The working folder selects the checkout: a clone under `repos/` and each worktree of it
+    plan their own `tf/examples/aws` and its variable file, not those of the workspace."""
+    for tree in infra_clone.values():
+        (tree / CONST_TF_AWS_DIR).mkdir(parents=True)
+        (tree / CONST_TF_AWS_DIR / "aws.tfvars.example").write_text("a = 1\n", encoding="utf-8")
+    monkeypatch.chdir(infra_clone[place] / "tf")
+
+    result = cli("tf", "deploy-cloud", "--provider", "aws", "--dry-run")
+
+    example = infra_clone[place] / CONST_TF_AWS_DIR
+    output = "".join(result.output.split())
+    header = f"infrastructurefrom{example}..."
+    assert (result.exit_code, header in output) == (0, True)
+    assert f"tofuapply-var-file{example / 'aws.tfvars.example'}" in output
+
+
+@pytest.mark.parametrize(
+    ("place", "holder"),
+    [
+        ("clone", "workspace"),
+        ("worktree", "clone"),
+        ("worktree", "workspace"),
+        ("outside", "clone"),
+        ("outside", "workspace"),
+        ("stale", "clone"),
+        ("clone", "worktree"),
+        ("clone", "outside"),
+        ("worktree", "outside"),
+        ("outside", "worktree"),
+        ("pruned", "outside"),
+    ],
+)
+def test_the_empty_state_guard_stops_a_clone_and_its_worktrees(
+    place: str,
+    holder: str,
+    infra_clone: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+) -> None:
+    """An auto-approved deploy from empty state starts no process when the clone or one of its
+    worktrees holds the state, or the workspace does, where a deploy in the clone kept it before."""
+    places = (infra_clone[holder], infra_clone[place])
+
+    exit_code, cwds, output = _deploy_from_the_worktree(
+        places, monkeypatch, process_fake, ["--auto-approve"]
+    )
+
+    warning = MESSAGES.tf.deploy_cloud_state_in_checkout.format(
+        path=places[1] / CONST_TF_AWS_DIR, checkout=places[0] / CONST_TF_AWS_DIR
+    )
+    assert (exit_code, cwds, "".join(warning.split()) in output) == (1, [], True)
+
+
+@pytest.mark.parametrize("nested", ["clone", "submodule"])
+def test_the_empty_state_guard_finds_the_same_checkout_below_the_main_checkout(
+    nested: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake
+) -> None:
+    """A clone or a submodule in a linked worktree of a workspace repository compares with the
+    clone or the submodule at the same place in the main checkout, which holds the state."""
+    main, linked = tmp_path.resolve() / "main", tmp_path.resolve() / "linked"
+    linked_gitdir = main / ".git" / "worktrees" / "linked"
+    linked_gitdir.mkdir(parents=True)
+    (linked_gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    linked.mkdir()
+    (linked / ".git").write_text(f"gitdir: {linked_gitdir}\n", encoding="utf-8")
+    places = (main / "repos" / "infra", linked / "repos" / "infra")
+    for place, gitdir in zip(places, (main / ".git", linked_gitdir), strict=True):
+        place.mkdir(parents=True)
+        module = gitdir / "modules" / "infra"
+        if nested == "submodule":
+            module.mkdir(parents=True)
+            (place / ".git").write_text(f"gitdir: {module}\n", encoding="utf-8")
+        else:
+            (place / ".git").mkdir()
+
+    exit_code, cwds, output = _deploy_from_the_worktree(
+        places, monkeypatch, process_fake, ["--auto-approve"]
+    )
+
+    assert (exit_code, cwds, str(places[0] / CONST_TF_AWS_DIR) in output) == (1, [], True)
+
+
+@pytest.mark.parametrize(
+    ("args", "answer", "expected_exit", "runs"),
+    [(["--dry-run"], "", 0, 0), ([], "n\n", 1, 0), ([], "y\n", 0, 2)],
+    ids=["dry-run", "declined", "confirmed"],
+)
+def test_a_state_in_a_worktree_warns_a_dry_run_and_asks_before_a_deploy_of_the_clone(
+    args: list[str],
+    answer: str,
+    expected_exit: int,
+    runs: int,
+    infra_clone: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+) -> None:
+    """The warning names the folder of the worktree, and only a confirmed deploy starts `tofu`."""
+    places = (infra_clone["worktree"], infra_clone["clone"])
+
+    exit_code, cwds, output = _deploy_from_the_worktree(
+        places, monkeypatch, process_fake, args, answer=answer
+    )
+
+    named = str(places[0] / CONST_TF_AWS_DIR) in output
+    assert (exit_code, cwds, named) == (expected_exit, [places[1] / CONST_TF_AWS_DIR] * runs, True)
+
+
+@pytest.mark.parametrize("folder", ["gone", "of another repository"])
+def test_a_worktree_entry_that_leads_to_no_worktree_stops_no_deploy(
+    folder: str,
+    infra_clone: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """Git keeps the entry of a worktree whose folder a person deleted. Another repository can
+    lie there later, and its state is not the state of the clone."""
+    (infra_clone["clone"] / CONST_TF_AWS_DIR).mkdir(parents=True)
+    shutil.rmtree(infra_clone["outside"])
+    if folder == "of another repository":
+        (infra_clone["outside"] / ".git").mkdir(parents=True)
+        (infra_clone["outside"] / CONST_TF_AWS_DIR).mkdir(parents=True)
+        state = infra_clone["outside"] / CONST_TF_AWS_DIR / "terraform.tfstate"
+        state.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd == "tofu" else None)
+    monkeypatch.chdir(infra_clone["clone"])
+
+    result = cli("tf", "deploy-cloud", "--provider", "aws", "--auto-approve")
+
+    cwds = [call.cwd for call in process_fake.calls]
+    assert (result.exit_code, cwds) == (0, [infra_clone["clone"] / CONST_TF_AWS_DIR] * 2)
+
+
+@pytest.mark.parametrize(
+    ("clone_state", "worktree_state"),
+    [("", None), ("{}", "")],
+    ids=["empty-in-the-clone", "empty-in-the-worktree"],
+)
+def test_an_empty_state_file_never_lets_a_deploy_from_empty_state_start(
+    clone_state: str,
+    worktree_state: str | None,
+    infra_clone: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """A state file of zero bytes in the clone stops a deploy in its worktree, because a first
+    deploy can run in the clone at that moment. In the worktree it is no state of its own."""
+    folders = [infra_clone[place] / CONST_TF_AWS_DIR for place in ("clone", "worktree")]
+    for folder, state in zip(folders, (clone_state, worktree_state), strict=True):
+        folder.mkdir(parents=True)
+        if state is not None:
+            (folder / "terraform.tfstate").write_text(state, encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd == "tofu" else None)
+    monkeypatch.chdir(infra_clone["worktree"])
+
+    result = cli("tf", "deploy-cloud", "--provider", "aws", "--auto-approve")
+
+    warning = MESSAGES.tf.deploy_cloud_state_in_checkout.format(
+        path=folders[1], checkout=folders[0]
+    )
+    warned = "".join(warning.split()) in "".join(result.output.split())
+    assert (result.exit_code, process_fake.calls, warned) == (1, [], True)
+
+
+def test_a_dry_run_in_a_worktree_of_a_clone_warns_of_the_state_of_the_clone(
+    infra_clone: dict[str, Path], monkeypatch: pytest.MonkeyPatch, process_fake: ProcessFake
+) -> None:
+    """The dry run names the folder that holds the state, exits 0 and starts no process."""
+    places = (infra_clone["clone"], infra_clone["worktree"])
+
+    exit_code, cwds, output = _deploy_from_the_worktree(
+        places, monkeypatch, process_fake, ["--dry-run", "--auto-approve"]
+    )
+
+    warning = MESSAGES.tf.deploy_cloud_state_in_checkout.format(
+        path=places[1] / CONST_TF_AWS_DIR, checkout=places[0] / CONST_TF_AWS_DIR
+    )
+    assert (exit_code, cwds, "".join(warning.split()) in output) == (0, [], True)
+
+
+@pytest.mark.parametrize("place", ["workspace", "clone", "worktree"])
+@pytest.mark.parametrize("own_state", [False, True], ids=["no-state-anywhere", "own-state"])
+def test_the_empty_state_guard_lets_a_first_deploy_and_an_own_state_pass(
+    own_state: bool,
+    place: str,
+    infra_clone: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """With no state in any checkout, or with a state of its own, an auto-approved deploy runs
+    `init` and `apply` in the folder of the checkout."""
+    for tree in infra_clone.values():
+        (tree / CONST_TF_AWS_DIR).mkdir(parents=True)
+        if own_state:
+            (tree / CONST_TF_AWS_DIR / "terraform.tfstate").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd == "tofu" else None)
+    monkeypatch.chdir(infra_clone[place])
+
+    result = cli("tf", "deploy-cloud", "--provider", "aws", "--auto-approve")
+
+    cwds = [call.cwd for call in process_fake.calls if call.argv[0] == "tofu"]
+    assert (result.exit_code, cwds) == (0, [infra_clone[place] / CONST_TF_AWS_DIR] * 2)
 
 
 def test_tf_plan_forwards_trailing_args_to_tofu(

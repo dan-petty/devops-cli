@@ -173,17 +173,6 @@ The ingest WorkflowTemplate MUST hold the global `rag-ingest` mutex in the list 
 - **WHEN** `kubectl kustomize k8s/devops` renders the product base
 - **THEN** WorkflowTemplate `rag-ingest` holds `synchronization.mutexes: [{name: rag-ingest}]` and no `synchronization.mutex`, and CronWorkflow `rag-ingest` holds `concurrencyPolicy: Forbid`
 
-### Requirement: Schedule follows the poll interval
-The CronWorkflow MUST use the shortest whole-minute cron period that is not shorter than `service.poll_interval_seconds`. It MUST hold the cron expression in the list `spec.schedules`, and MUST NOT set `spec.schedule`, which the Argo Workflows controller v4 refuses with `SpecError`.
-
-#### Scenario: Default poll interval
-- **WHEN** `service.poll_interval_seconds` holds its default of 151 seconds and `kubectl kustomize k8s/devops` renders the product base
-- **THEN** CronWorkflow `rag-ingest` holds `schedules: ["*/3 * * * *"]` and no `schedule`
-
-#### Scenario: A Workflow of the CronWorkflow succeeds
-- **WHEN** a person runs `kubectl -n devops get workflow -l workflows.argoproj.io/cron-workflow=rag-ingest -o jsonpath='{.items[*].status.phase}'` after Argo CD syncs Application `devops` and one Workflow of `cronwf/rag-ingest` ends
-- **THEN** the command prints `Succeeded`
-
 ### Requirement: One embedding request at a time
 The ingest template MUST set `ai.gateway_concurrency.embedding` to 1.
 
@@ -367,3 +356,14 @@ The `RagIngestBehind` rule SHALL read `devops_cli_rag_ingest_last_success_timest
 #### Scenario: A stale series with a success 700 seconds old
 - **WHEN** `promtool test rules` evaluates the group `rag-ingest` with a series whose last sample is stale and whose last success is 700 seconds before the evaluation
 - **THEN** `RagIngestBehind` fires with the `repo` label of that repository
+
+### Requirement: The rag-ingest CronWorkflow holds the three-minute schedule
+The CronWorkflow `rag-ingest` MUST hold the cron expression `*/3 * * * *` in the list `spec.schedules`, and MUST NOT set `spec.schedule`, which the Argo Workflows controller v4 refuses with `SpecError`.
+
+#### Scenario: The rendered CronWorkflow holds the schedule
+- **WHEN** `kubectl kustomize k8s/devops` renders the product base
+- **THEN** CronWorkflow `rag-ingest` holds `schedules: ["*/3 * * * *"]` and no `schedule`
+
+#### Scenario: A Workflow of the CronWorkflow succeeds
+- **WHEN** a person runs `kubectl -n devops get workflow -l workflows.argoproj.io/cron-workflow=rag-ingest -o jsonpath='{.items[*].status.phase}'` after Argo CD syncs Application `devops` and one Workflow of `cronwf/rag-ingest` ends
+- **THEN** the command prints `Succeeded`

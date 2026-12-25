@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, Protocol
@@ -78,6 +78,10 @@ _PIDFD_SIGNAL_PROCESS_GROUP = 4
 # handler runs between two bytecodes of the main thread, also inside a write, so no lock may guard
 # these registries: the handler would wait on a lock that its own thread holds (#9818).
 _LIVE_CHILDREN: dict[int, Any] = {}
+# The `interrupt_grace` of each recorded child that has one, by pid, and the pids of those that got
+# their one SIGINT.
+_INTERRUPT_GRACES: dict[int, float] = {}
+_INTERRUPTED_PIDS: set[int] = set()
 _STOPPING = False
 # The `TMPDIR` folder of each call with `private_tmpdir` that has not ended, by its path (#9775).
 _PRIVATE_TMPDIRS: dict[str, tempfile.TemporaryDirectory[str]] = {}
@@ -352,17 +356,16 @@ def _validate_subprocess_cwd(cwd: Path | str | None) -> None:
 
 
 # The tokens of the process's one GitHub identity (#767), each with when it expires, by the
-# permission set that it asks for: empty until a lookup finds a token. gh's token is kept for the
-# life of the process, under the key None. A GitHub App's installation token keeps when it
-# expires, and the next call after it comes within DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS of that
-# time mints a new one (ADR 0059). Each phase scope keeps its own token, so the lanes of the
-# Service, which are threads with their own scopes, mint no token when another lane changes its
-# scope (#7785). A lookup that finds none is not kept, so the next gh call looks again (#6671). A
-# git child of a person keeps that failed lookup (`_git_lookup_failed`), so a process with no login
-# starts no `gh auth token` before each git call (#6691).
-type _TokenCacheKey = (
-    tuple[str, frozenset[tuple[str, str]] | None] | frozenset[tuple[str, str]] | None
-)
+# permission set that it asks for and the repository of `token_repository_scope` (#11230): empty
+# until a lookup finds a token. gh's token is kept for the life of the process, under the key None.
+# A GitHub App's installation token keeps when it expires, and the next call after it comes within
+# DEFAULT_GITHUB_APP_TOKEN_RENEW_SECONDS of that time mints a new one (ADR 0059). Each phase scope
+# keeps its own token, so the lanes of the Service, which are threads with their own scopes, mint
+# no token when another lane changes its scope (#7785). A lookup that finds none is not kept, so
+# the next gh call looks again (#6671). A git child of a person keeps that failed lookup
+# (`_git_lookup_failed`), so a process with no login starts no `gh auth token` before each git call
+# (#6691).
+type _TokenCacheKey = tuple[str, frozenset[tuple[str, str]] | None, str | None] | None
 _github_tokens: dict[_TokenCacheKey, tuple[str, datetime | None]] = {}
 _git_lookup_failed = False
 # The permission keys whose failed renewal is already logged. A run of failed renewals logs once;
@@ -371,6 +374,9 @@ _renewal_failure_logged: set[_TokenCacheKey] = set()
 _GITHUB_TOKEN_LOCK = threading.Lock()
 _PHASE_TOKEN_PERMISSIONS: ContextVar[dict[str, str] | None] = ContextVar(
     "github_phase_token_permissions", default=None
+)
+_SCOPED_TOKEN_REPOSITORY: ContextVar[str | None] = ContextVar(
+    "github_scoped_token_repository", default=None
 )
 _ACTIVE_INSTALLATION_ID: ContextVar[int | None] = ContextVar(
     "github_active_installation_id", default=None
@@ -397,6 +403,19 @@ def token_permissions_scope(permissions: Mapping[str, str] | None) -> Iterator[N
         yield
     finally:
         _PHASE_TOKEN_PERMISSIONS.reset(token)
+
+
+@contextlib.contextmanager
+def token_repository_scope(repository: str | None) -> Iterator[None]:
+    """Make each GitHub App installation token minted within the context name `repository`
+    (`owner/name`) in place of `service.github_app.token_repository`. With None, the tokens name
+    the repository of the setting again, for a write inside the scope of another repository
+    (#11230). A process that does not act as the App keeps its token."""
+    token = _SCOPED_TOKEN_REPOSITORY.set(repository)
+    try:
+        yield
+    finally:
+        _SCOPED_TOKEN_REPOSITORY.reset(token)
 
 
 @dataclass(frozen=True)
@@ -440,7 +459,9 @@ def github_identity() -> GitHubIdentity:
     if acts_as_github_app():
         from devops_cli.github.app_installation import configured_app
 
-        app = configured_app(permissions=active_token_permissions())
+        app = configured_app(
+            permissions=active_token_permissions(), repository=_SCOPED_TOKEN_REPOSITORY.get()
+        )
         return GitHubIdentity(
             key=app.ledger_key,
             login=app.bot_login,
@@ -533,10 +554,14 @@ def _lookup_session_token() -> tuple[str, datetime | None]:
         from devops_cli.github.app_installation import configured_app, mint_installation_token
 
         permissions = active_token_permissions()
+        repository = _SCOPED_TOKEN_REPOSITORY.get()
         app = configured_app(
             permissions=permissions,
+            repository=repository,
             installation_id=_ACTIVE_INSTALLATION_ID.get(),
         )
+        if repository is not None:
+            app = replace(app, token_repository=repository)
         return mint_installation_token(app=app, permissions=permissions)
     return _lookup_github_token(), None
 
@@ -616,7 +641,8 @@ def _resolve_session_token_target(
         ).ledger_key
     else:
         identity_key = github_identity().key
-    return (identity_key, _permissions_key(permissions)), identity_key
+    token_key = (identity_key, _permissions_key(permissions), _SCOPED_TOKEN_REPOSITORY.get())
+    return token_key, identity_key
 
 
 def _log_failed_renewal(
@@ -686,10 +712,10 @@ def _session_github_token(*, installation_id: int | None = None) -> str:
     """The session's token, looked up on first use, or raises `GitHubUnauthenticatedError`.
 
     gh's token is kept for the life of the process, and an App's installation token of each
-    installation and phase permission scope until its renewal is due. A lookup that finds none is
-    not kept, so the next call looks again. When the renewal fails, the kept token serves until it
-    expires, and the next call mints again, after any rate-limit hold on the installation's ledger
-    ends (#6671, #7934, #5327).
+    installation, phase permission scope and repository scope until its renewal is due. A lookup
+    that finds none is not kept, so the next call looks again. When the renewal fails, the kept
+    token serves until it expires, and the next call mints again, after any rate-limit hold on the
+    installation's ledger ends (#6671, #7934, #5327).
     """
     if pinned := _pinned_unconfigured_token(installation_id):
         return pinned
@@ -822,6 +848,7 @@ _CANCEL_POLL_SLICE_SECONDS = 0.1
 # did not find can hold the pipe open.
 _STOPPED_OUTPUT_WAIT_SECONDS = 1.0
 _STOPPED_STDOUT_ATTRIBUTE = "stopped_child_stdout"
+_STOPPED_STDERR_ATTRIBUTE = "stopped_child_stderr"
 
 
 def _keep_stopped_stdout(child: subprocess.Popen[Any], error: BaseException) -> None:
@@ -834,10 +861,50 @@ def _keep_stopped_stdout(child: subprocess.Popen[Any], error: BaseException) -> 
     setattr(error, _STOPPED_STDOUT_ATTRIBUTE, stdout)
 
 
+def _put_stopped_output(
+    error: BaseException, stdout: str | bytes | None, stderr: str | bytes | None
+) -> None:
+    """Give `error` the output that `stopped_child_stdout` and `stopped_child_stderr` read."""
+    setattr(error, _STOPPED_STDOUT_ATTRIBUTE, stdout)
+    setattr(error, _STOPPED_STDERR_ATTRIBUTE, stderr)
+
+
 def stopped_child_stdout(error: BaseException) -> str | bytes | None:
     """The standard output that a captured child wrote before the signal `error`, such as a
-    SIGTERM or a Ctrl+C, stopped it. None for any other error."""
+    SIGTERM or a Ctrl+C, stopped it. A child with an `interrupt_grace` has it for a time limit too.
+    None for any other error."""
     return getattr(error, _STOPPED_STDOUT_ATTRIBUTE, None)
+
+
+def stopped_child_stderr(error: BaseException) -> str | bytes | None:
+    """The standard error of a stopped child with an `interrupt_grace`. None for any other."""
+    return getattr(error, _STOPPED_STDERR_ATTRIBUTE, None)
+
+
+@contextlib.contextmanager
+def _output_files(enabled: bool, *, text: bool) -> Iterator[tuple[IO[Any], IO[Any]] | None]:
+    """Two files with no name for the output of one child, or None when `enabled` is False.
+
+    A pipe needs a process that reads it. The SIGTERM handler interrupts the thread that reads, so
+    a full pipe then blocks the child. When devops is gone, SIGPIPE ends a child such as `tofu` at
+    its next line. A child that writes to a file still saves its work in both cases. Only the user
+    can open the files, and the system removes them after their last process."""
+    if not enabled:
+        yield None
+        return
+    mode, errors = ("w+", "replace") if text else ("w+b", None)
+    with (
+        tempfile.TemporaryFile(mode, errors=errors) as stdout,
+        tempfile.TemporaryFile(mode, errors=errors) as stderr,
+    ):
+        yield stdout, stderr
+
+
+def _read_output(files: tuple[IO[Any], IO[Any]]) -> tuple[Any, Any]:
+    """What the child wrote to the standard output and to the standard error in `files`."""
+    for file in files:
+        file.seek(0)
+    return files[0].read(), files[1].read()
 
 
 def _communicate_with_cancel(
@@ -877,21 +944,26 @@ def _run_child(
     capture_output: bool = False,
     timeout: float | None = None,
     cancel_probe: Callable[[], None] | None = None,
+    interrupt_grace: float | None = None,
+    files: tuple[IO[Any], IO[Any]] | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """Start `cmd` and wait up to `timeout` for it, as `subprocess.run` does with no `check`. A
     child that gets the session's token starts in a session of its own (`own_session`). A
     timeout, a Ctrl+C, a cancellation probe or another error while the child runs stops the child
     and its descendants (`_stop_tree`), then raises again. A signal that is no `Exception`
-    carries the captured standard output (`stopped_child_stdout`)."""
+    carries the captured standard output (`stopped_child_stdout`). A child that writes to `files`
+    (`_output_files`) has all its output on the error of each stop."""
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
-        kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
+        kwargs["stdout"], kwargs["stderr"] = files or (subprocess.PIPE, subprocess.PIPE)
     hold = SigintHold.start()
     try:
         with subprocess.Popen(cmd, start_new_session=own_session, **kwargs) as child:
             try:
+                if interrupt_grace is not None:
+                    _INTERRUPT_GRACES[child.pid] = interrupt_grace
                 _record_child(child)
                 hold.release()
                 if cancel_probe is None:
@@ -902,15 +974,24 @@ def _run_child(
                     )
             except BaseException as error:
                 hold.release()
-                _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
+                _stop_tree(
+                    child,
+                    own_session,
+                    interrupted=isinstance(error, KeyboardInterrupt),
+                    interrupt_grace=interrupt_grace,
+                )
+                if files is not None:
+                    _put_stopped_output(error, *_read_output(files))
                 # A signal stop is no `Exception`; a `TimeoutExpired` holds its output already.
-                if capture_output and not isinstance(error, Exception):
+                elif capture_output and not isinstance(error, Exception):
                     _keep_stopped_stdout(child, error)
                 raise
             finally:
                 _forget_child(child.pid)
     finally:
         hold.restore()
+    if files is not None:
+        stdout, stderr = _read_output(files)
     return subprocess.CompletedProcess(cmd, child.returncode, stdout, stderr)
 
 
@@ -932,7 +1013,48 @@ def _signal_each(processes: list[psutil.Process], sig: int) -> None:
             process.send_signal(sig)
 
 
-def _stop_tree(child: subprocess.Popen[Any], own_session: bool, *, interrupted: bool) -> None:
+def _interrupt_child(child: Any) -> None:
+    """Send SIGINT one time to the group that `child` leads, else to `child` alone: a child in the
+    group of the caller has no group of its own. A SIGTERM of this process can come while a Ctrl+C
+    or a limit gives the child its grace, and then sends no second signal."""
+    if child.pid in _INTERRUPTED_PIDS or _child_ended(child):
+        return
+    _INTERRUPTED_PIDS.add(child.pid)
+    if not _signal_process_group(child.pid, signal.SIGINT):
+        _signal_child(child, signal.SIGINT)
+
+
+def _announce_interrupt(child: subprocess.Popen[Any], grace: float) -> None:
+    """Say on standard error that `child` saves its work, because nobody sees its captured output.
+    A fault of the terminal, such as a closed pipe, must not cut the grace short."""
+    from devops_cli.lang import MESSAGES
+    from devops_cli.output import print_warning
+
+    argv: Any = child.args
+    text = MESSAGES.tools.child_interrupted.format(program=Path(argv[0]).name, seconds=grace)
+    with contextlib.suppress(Exception, SystemExit):
+        print_warning(text, to_stderr=True)
+
+
+def _interrupt_and_wait(child: subprocess.Popen[Any], grace: float, hold: SigintHold) -> None:
+    """Send one SIGINT to `child` and give it up to `grace` seconds to end by itself. A child that
+    takes a second signal as the order to give up, such as `tofu`, saves its work in that time.
+    `communicate` gives it the rest of its input meanwhile. A second Ctrl+C ends the wait, also one
+    that `hold` holds since before the SIGINT."""
+    _interrupt_child(child)
+    with contextlib.suppress(subprocess.TimeoutExpired, KeyboardInterrupt):
+        hold.release()
+        _announce_interrupt(child, grace)
+        child.communicate(timeout=grace)
+
+
+def _stop_tree(
+    child: subprocess.Popen[Any],
+    own_session: bool,
+    *,
+    interrupted: bool,
+    interrupt_grace: float | None = None,
+) -> None:
     """Stop `child` and each of its descendants after a timeout, a Ctrl+C or another error (#8401).
 
     The walk of the descendants runs one time, before any signal: a child that ends during a
@@ -943,11 +1065,22 @@ def _stop_tree(child: subprocess.Popen[Any], own_session: bool, *, interrupted: 
     `DEFAULT_SHELL_STOP_GRACE_SECONDS` to end. SIGKILL then stops each survivor, also after a
     second Ctrl+C during the grace. Only `Popen` reaps the child, so its exit code stays true.
 
+    With an `interrupt_grace`, each stop starts with one SIGINT and that time to end
+    (`_interrupt_and_wait`). SIGINT is held until then: a second Ctrl+C during the walk would leave
+    a child in its own session with no signal at all.
+
     Limits: a grandchild whose parent ended before the walk is not found, and a process that
     starts between the walk and the signals can escape, unless it stays in the group of a child in
     its own session. No helper that the child started, such as `git-remote-https`, keeps the
     token in its environment after the stop."""
-    descendants = _descendants(child)
+    hold = SigintHold() if interrupt_grace is None else SigintHold.start()
+    try:
+        descendants = _descendants(child)
+        if interrupt_grace is not None:
+            _interrupt_and_wait(child, interrupt_grace, hold)
+            interrupted = False
+    finally:
+        hold.restore()
     try:
         if interrupted and own_session and _signal_process_group(child.pid, signal.SIGINT):
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -1054,6 +1187,8 @@ def _record_child(child: Any) -> None:
 def _forget_child(pid: int) -> None:
     """Drop the record of a child whose call ended."""
     _LIVE_CHILDREN.pop(pid, None)
+    _INTERRUPT_GRACES.pop(pid, None)
+    _INTERRUPTED_PIDS.discard(pid)
 
 
 def _live_children() -> list[Any]:
@@ -1107,6 +1242,9 @@ def _signal_recorded_children(sig: int) -> None:
     gets SIGKILL after `DEFAULT_CHILD_STOP_GRACE_SECONDS`, above the export of a nested devops
     child. A child that a worker thread records during the wait gets the SIGKILL too.
 
+    A child with an `interrupt_grace` gets one SIGINT in place of `sig`, and its descendants get
+    nothing. It has its grace to end, and SIGKILL then ends what is left of its tree.
+
     Limits: a grandchild whose parent ended before the walk is not found, and a process that
     starts between the walk and the signals can escape, unless it stays in the group of a child in
     its own session. A `spawn_detached` child is not recorded, so it runs on.
@@ -1115,23 +1253,38 @@ def _signal_recorded_children(sig: int) -> None:
     if not recorded:
         return
     trees = {child.pid: _descendants(child) for child in recorded}
+    graces = {pid: grace for pid, grace in _INTERRUPT_GRACES.copy().items() if pid in trees}
+    others = [child for child in recorded if child.pid not in graces]
+    start = clock.monotonic()
     for child in recorded:
+        if child.pid in graces:
+            _interrupt_child(child)
+            continue
         _signal_child(child, sig)
         _signal_each(trees[child.pid], sig)
-    deadline = clock.monotonic() + DEFAULT_CHILD_STOP_GRACE_SECONDS
-    _wait_for_children_to_end(recorded, deadline)
+    deadline = start + DEFAULT_CHILD_STOP_GRACE_SECONDS
+    _wait_for_children_to_end(others, deadline)
     psutil.wait_procs(
-        [descendant for tree in trees.values() for descendant in tree],
+        [descendant for child in others for descendant in trees[child.pid]],
         timeout=max(0.0, deadline - clock.monotonic()),
     )
+    _kill_trees(others, trees)
+    interrupted = [child for child in recorded if child.pid in graces]
+    for child in interrupted:
+        _wait_for_children_to_end([child], start + graces[child.pid])
     later = [child for child in _live_children() if child.pid not in trees]
     for child in later:
         trees[child.pid] = _descendants(child)
-    for child in [*recorded, *later]:
-        _signal_child(child, signal.SIGKILL)
-        _signal_each(trees[child.pid], signal.SIGKILL)
+    _kill_trees([*interrupted, *later], trees)
     for child in _live_children():
         _forget_child(child.pid)
+
+
+def _kill_trees(children: list[Any], trees: dict[int, list[psutil.Process]]) -> None:
+    """Send SIGKILL to each child and to each of its descendants in `trees`."""
+    for child in children:
+        _signal_child(child, signal.SIGKILL)
+        _signal_each(trees[child.pid], signal.SIGKILL)
 
 
 def stop_children(sig: int = signal.SIGTERM) -> None:
@@ -1158,6 +1311,8 @@ def reset_child_stop() -> None:
     """Forget each recorded child and allow a child start again (#8514)."""
     global _STOPPING
     _LIVE_CHILDREN.clear()
+    _INTERRUPT_GRACES.clear()
+    _INTERRUPTED_PIDS.clear()
     _STOPPING = False
 
 
@@ -1281,6 +1436,7 @@ class ProcessRunner(Protocol):
         intent: str | None = None,
         private_tmpdir: bool = False,
         cancel_probe: Callable[[], None] | None = None,
+        interrupt_grace: float | None = None,
     ) -> subprocess.CompletedProcess[str]: ...
 
     def spawn_detached(
@@ -1501,6 +1657,7 @@ class DefaultProcessRunner:
         intent: str | None = None,
         private_tmpdir: bool = False,
         cancel_probe: Callable[[], None] | None = None,
+        interrupt_grace: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
         full_cmd = list(cmd)
         _validate_subprocess_cwd(cwd)
@@ -1534,9 +1691,15 @@ class DefaultProcessRunner:
         body = input.encode("utf-8") if input is not None and not text else input
 
         operation = subprocess_operation(full_cmd)
+        # The SIGINT of the terminal does not reach a child in a session of its own, so the stop
+        # alone decides how many signals the child gets. A child whose output is not captured can
+        # need the terminal, so it stays in the session of the caller.
+        captured_grace = interrupt_grace is not None and capture_output
+        own_session = (pin is not None and pin.session) or captured_grace
 
         with (
             _private_tmpdir(private_tmpdir) as tmpdir,
+            _output_files(captured_grace, text=text) as files,
             trace_span(
                 f"subprocess.{bin_name}",
                 attributes=_subprocess_span_attributes(full_cmd, bin_name, cwd, timeout),
@@ -1548,7 +1711,7 @@ class DefaultProcessRunner:
             try:
                 proc = _run_child(
                     full_cmd,
-                    own_session=pin is not None and pin.session,
+                    own_session=own_session,
                     input=body,
                     cwd=cwd,
                     env=sub_env,
@@ -1557,6 +1720,8 @@ class DefaultProcessRunner:
                     errors="replace" if text else None,
                     timeout=timeout,
                     cancel_probe=cancel_probe,
+                    interrupt_grace=interrupt_grace,
+                    files=files,
                 )
             except FileNotFoundError:
                 dur = time.perf_counter() - start_time
@@ -1645,30 +1810,25 @@ def run_subprocess(
     intent: str | None = None,
     private_tmpdir: bool = False,
     cancel_probe: Callable[[], None] | None = None,
+    interrupt_grace: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a subprocess command with unified timeout bounds, dry-run reporting,
     W3C trace context propagation, OpenTelemetry tracing, and ambient environment isolation.
     With `private_tmpdir`, the child gets `TMPDIR` set to a folder of its own, which the runner
-    removes when the call ends or a stop ends the child (#9775)."""
+    removes when the call ends or a stop ends the child (#9775).
+
+    With `interrupt_grace`, each stop of the child, by a Ctrl+C, `timeout` or a SIGTERM of this
+    process, starts with one SIGINT and up to that many seconds to end by itself. Use it for a
+    child that saves its work at the first signal and gives up at the second, such as `tofu
+    apply`. A second Ctrl+C ends the grace. A captured child then has no controlling terminal, and
+    writes to files, so it goes on when nobody reads its output or this process is gone."""
     runner = get_process_runner()
+    # A runner that knows no such option gets it only when a caller sets it.
+    options: dict[str, Any] = {}
     if cancel_probe is not None:
-        return runner.run(
-            cmd,
-            input=input,
-            cwd=cwd,
-            env=env,
-            capture_output=capture_output,
-            text=text,
-            check=check,
-            quiet=quiet,
-            timeout=timeout,
-            isolate_env=isolate_env,
-            extra_allowed_env=extra_allowed_env,
-            local_read=local_read,
-            intent=intent,
-            private_tmpdir=private_tmpdir,
-            cancel_probe=cancel_probe,
-        )
+        options["cancel_probe"] = cancel_probe
+    if interrupt_grace is not None:
+        options["interrupt_grace"] = interrupt_grace
     return runner.run(
         cmd,
         input=input,
@@ -1684,6 +1844,7 @@ def run_subprocess(
         local_read=local_read,
         intent=intent,
         private_tmpdir=private_tmpdir,
+        **options,
     )
 
 

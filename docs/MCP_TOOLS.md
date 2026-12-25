@@ -22,7 +22,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_gateway_model_info`](#ai_gateway_model_info) | `true` | List registered virtual models and target backend inference instances. |
 | [`ai_gateway_probe_backend`](#ai_gateway_probe_backend) | `true` | Directly probe health and latency of an inference backend. |
 | [`ai_gateway_status`](#ai_gateway_status) | `true` | Probe LLM Gateway health, latency, and circuit breaker metrics. |
-| [`ai_harness_offload`](#ai_harness_offload) | `true` | Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. |
+| [`ai_harness_offload`](#ai_harness_offload) | `true` | Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run. |
 | [`ai_harness_status`](#ai_harness_status) | `true` | Display the harness slots as configured; nothing here checks a model is reachable. |
 | [`ai_pack_context`](#ai_pack_context) | `true` | Pack and prune source code context to fit token budget while preserving signatures. |
 | [`ai_prewarm`](#ai_prewarm) | `false` | Prewarm local models into GPU VRAM or evict idle models across cluster nodes. |
@@ -36,8 +36,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_test_gen`](#ai_test_gen) | `true` | Generate failing pytest unit test scaffolds for functions or source files. |
 | [`argo_cd_applications_get`](#argo_cd_applications_get) | `true` | devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
 | [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. A failed read of Argo CD, such as a refused token, ends the command with the error and a non-zero exit status. With --watch, a failed refresh shows the error in place of the table, and the next refresh reads again. |
-| [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
-| [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
+| [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Request the sync of an application on each named cluster, with bounded concurrency. |
 | [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain, as the client ws-1. |
 | [`brain_digest`](#brain_digest) | `true` | Print the start digest of one harness: the entries of the client from other harnesses. |
 | [`brain_feedback`](#brain_feedback) | `false` | Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal. |
@@ -152,7 +151,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`telemetry_logfire`](#telemetry_logfire) | `true` | Display the status of the Logfire bridge. |
 | [`telemetry_profile`](#telemetry_profile) | `true` | Run a devops-cli command, or name a trace, and show its span waterfall as Tempo recorded it. |
 | [`telemetry_status`](#telemetry_status) | `true` | Check OpenTelemetry collector health, Tempo endpoint, and trace propagation status. |
-| [`telemetry_test`](#telemetry_test) | `false` | Emit a test OpenTelemetry trace span and metric to the configured collector. |
+| [`telemetry_test`](#telemetry_test) | `false` | Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result. |
 | [`telemetry_usage_errors`](#telemetry_usage_errors) | `true` | Rank CLI usage errors and assign fix proposal classes. |
 | [`tf_apply`](#tf_apply) | `false` | Create or update OpenTofu infrastructure. |
 | [`tf_cost_breakdown`](#tf_cost_breakdown) | `true` | Estimate monthly and hourly cloud infrastructure costs using Infracost. |
@@ -382,7 +381,7 @@ Probe LLM Gateway health, latency, and circuit breaker metrics.
 
 ### `ai_harness_offload`
 
-Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot.
+Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.
 
 **Annotations:** `readOnlyHint: true`
 
@@ -607,7 +606,7 @@ refresh reads again.
 
 ### `argo_cd_fleet_sync`
 
-Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.
+Request the sync of an application on each named cluster, with bounded concurrency.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -616,28 +615,11 @@ Synchronize an application across a fleet of Kubernetes clusters with bounded co
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `app_name` | `string` | Yes | - | Application name. |
-| `clusters` | `string` | No | `dev,staging,prod` | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
+| `clusters` | `string` | Yes | - | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
 | `fleet_name` | `string` | No | `default-fleet` | Fleet identifier group name |
 | `concurrency` | `integer` | No | `3` | Maximum concurrent cluster synchronization workers |
 | `prune` | `boolean` | No | `False` | Allow deletion of resources omitted from the source repository. |
 | `force` | `boolean` | No | `False` | Force execution ignoring non-blocking warnings. |
-| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `argo_rollouts_analyze`
-
-Evaluate metric rollback gates and trigger automated rollback on threshold violation.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `name` | `string` | Yes | - | Rollout name. |
-| `namespace` | `string` | No | `default` | Kubernetes namespace. |
-| `error_rate_threshold` | `number` | No | `1.0` | Maximum allowable HTTP 5xx error rate percentage before triggering automated rollback |
-| `auto_abort` | `boolean` | No | `True` | Automatically trigger rollout abort when metric analysis violates threshold |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
@@ -2574,7 +2556,7 @@ Check OpenTelemetry collector health, Tempo endpoint, and trace propagation stat
 
 ### `telemetry_test`
 
-Emit a test OpenTelemetry trace span and metric to the configured collector.
+Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result.
 
 **Annotations:** `readOnlyHint: false`
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from rich.table import Table
 
+from devops_cli.config.constants import CONST_ARGO_SYNC_STATUS_REQUESTED
 from devops_cli.config.defaults import DEFAULT_TABLE_BORDER_STYLE
 from devops_cli.lang import MESSAGES
 from devops_cli.models.vulnerability import SecurityStatus, classify_network_status
@@ -806,7 +807,7 @@ def format_argo_fleet_sync_table(result: Any) -> TablePayload:
         st = getattr(t, "status", "Unknown")
         status_styled = (
             f"[status.ok]{st}[/status.ok]"
-            if st == "Synced"
+            if st == CONST_ARGO_SYNC_STATUS_REQUESTED
             else f"[status.error]{st}[/status.error]"
         )
         rows.append(
@@ -819,49 +820,10 @@ def format_argo_fleet_sync_table(result: Any) -> TablePayload:
             ]
         )
     fleet_name = getattr(result, "fleet_name", "Fleet")
-    synced = getattr(result, "total_synced", 0)
+    requested = getattr(result, "total_requested", 0)
     failed = getattr(result, "total_failed", 0)
     return TablePayload(
-        title=f"Argo Fleet Synchronization: {fleet_name} ({synced} synced, {failed} failed)",
-        columns=columns,
-        rows=rows,
-    )
-
-
-def format_argo_rollout_analysis_table(result: Any) -> TablePayload:
-    """Build a structured TablePayload for Argo Rollout metric gate analysis."""
-
-    columns: list[TableColumn | str | tuple[str, str | int]] = [
-        TableColumn(header="Metric", style="accent"),
-        TableColumn(header="Value", justify="right"),
-        TableColumn(header="Operator"),
-        TableColumn(header="Threshold", justify="right"),
-        TableColumn(header="Status"),
-    ]
-    rows: list[list[str]] = []
-    metric_results = getattr(result, "metric_results", [])
-    for m in metric_results:
-        passed = m.get("passed", False) if isinstance(m, dict) else getattr(m, "passed", False)
-        status_styled = (
-            "[status.ok]PASSED[/status.ok]" if passed else "[status.error]FAILED[/status.error]"
-        )
-        metric_name = m.get("metric", "") if isinstance(m, dict) else getattr(m, "metric_name", "")
-        val = m.get("value", 0.0) if isinstance(m, dict) else getattr(m, "value", 0.0)
-        op = m.get("operator", "") if isinstance(m, dict) else getattr(m, "operator", "")
-        thresh = m.get("threshold", 0.0) if isinstance(m, dict) else getattr(m, "threshold", 0.0)
-        rows.append(
-            [
-                str(metric_name),
-                f"{val:.3f}" if isinstance(val, (int, float)) else str(val),
-                str(op),
-                f"{thresh:.3f}" if isinstance(thresh, (int, float)) else str(thresh),
-                status_styled,
-            ]
-        )
-    rollout_name = getattr(result, "rollout_name", "Rollout")
-    action = getattr(result, "action_taken", "None")
-    return TablePayload(
-        title=f"Argo Rollout Analysis: {rollout_name} (Action: {action.upper()})",
+        title=f"Argo Fleet Synchronization: {fleet_name} ({requested} requested, {failed} failed)",
         columns=columns,
         rows=rows,
     )
@@ -957,7 +919,8 @@ def format_gitops_sync_table(results: Any) -> TablePayload:
     rows: list[list[str]] = []
     for res in results or []:
         st = str(getattr(res, "status", "Unknown"))
-        st_style = "status.ok" if st in ("Synced", "Triggered", "DryRun") else "status.error"
+        ok = st in (CONST_ARGO_SYNC_STATUS_REQUESTED, "Triggered", "DryRun")
+        st_style = "status.ok" if ok else "status.error"
         files_count = len(getattr(res, "changed_files", []))
         rows.append(
             [

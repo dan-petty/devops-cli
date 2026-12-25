@@ -1908,10 +1908,11 @@ class TfMessages:
         "the example of each provider in tf/examples/<provider>."
     )
     deploy_cloud_state_in_checkout: str = (
-        "{path} has no local state, but the main checkout's {checkout} does. A worktree "
-        "does not share the main checkout's untracked state, so init and apply here start "
-        "from empty state and plan to create every resource again. Deploy from the main "
-        "checkout, or move the state or configure a remote backend first."
+        "{path} has no local state, but {checkout} has a state file. An empty one can mean that "
+        "a first deploy runs there now. One checkout does not share the untracked state of "
+        "another, so init and apply here start from empty state and plan to create every "
+        "resource again. Deploy from the checkout that holds the state. Only when no deploy "
+        "runs there, you can first move that state here."
     )
     deploy_cloud_state_auto_approve_refused: str = (
         "Refusing to auto-approve a deploy from empty state; run without --auto-approve "
@@ -2284,7 +2285,6 @@ class TelemetryMessages:
     )
     view_traces_tempo: str = "\n[muted]To query traces via Tempo HTTP API: {url}[/muted]"
     emitting_span: str = "[bold]Emitting test trace span '[accent]{name}[/accent]' to [accent]{endpoint}[/accent]...[/bold]"
-    span_emitted_success: str = "Test span emitted successfully! (Span ID: [accent]{span_id}[/accent], Duration: {elapsed_ms:.1f}ms)"
     view_tempo_service: str = "[muted]Query in Tempo: {url} (Service: {service})[/muted]"
     tempo_api_link: str = "[bold]Tempo HTTP API:[/bold] [link={url}]{url}[/link]"
     profile_devops_only: str = (
@@ -2479,6 +2479,10 @@ class ToolMessages:
     scan_findings: str = "Findings ({count}):"
     scan_finding: str = "- [{severity}] {location}: {title}"
     scan_finding_fix: str = "{finding} ({fix})"
+    child_interrupted: str = (
+        "{program} got an interrupt and has up to {seconds:.0f} s to save its work. "
+        "A second Ctrl+C stops it now, and can lose that work."
+    )
 
 
 @dataclass(frozen=True)
@@ -2835,11 +2839,6 @@ class ServeMessages:
     job_probe_failed: str = (
         "The probe of the Job creates could not send its requests: {kind}: {error}. "
         "It runs again in {seconds} s."
-    )
-    # Logged at the error level when the poll loop catches an unexpected error (#9602).
-    poll_failed: str = (
-        "A poll of the Service raised an error, so the next poll runs in {seconds} s: "
-        "{kind}: {error}"
     )
     # Logged at the error level when the pod holds the Lease and cannot read its row state (#9602).
     rows_read_failed: str = (
@@ -3276,6 +3275,11 @@ class RoadmapMessages:
         "{marker}\nSplit review for #{number}: reason={reason}, parts={parts}, window={days} days."
     )
     split_stopped: str = "The split run stopped before the next item: {reason}."
+    split_parts_closed: str = (
+        "  Its parts are closed. If they cover each criterion, close the item. If not, file an "
+        "issue for each missing criterion. To plan the item again and file all parts new, set "
+        "roadmap.split.mode to on and run `devops roadmap split --repo {repo} --item {number}`."
+    )
     # The rows over `service.repos` (#8884).
     resolve_no_repos: str = "No repository in service.repos: nothing to resolve."
     split_no_repos: str = "No repository in service.repos: nothing to split."
@@ -3291,8 +3295,8 @@ class RoadmapMessages:
         "out of the item."
     )
     refine_deferred_incomplete: str = (
-        "Refine filed {filed} of the {count} deferred parts of #{number} and left the item as it "
-        "was. The next round files the rest."
+        "A write failed when refine filed the deferred parts of #{number}: {filed} of {count} parts "
+        "have an issue in the record, and the item stays as it was. The next round files the rest."
     )
     # The first line of the part of refine's section that names the files whose change ends a
     # wait (#2005, #6196).
@@ -3465,8 +3469,8 @@ class RoadmapMessages:
     )
     refine_failure_open: str = "Open: {question}"
     refine_failure_dependency: str = (
-        'The Dependencies section names "{title}", and no single issue has this title. '
-        "Write the dependency as #<number>."
+        'The Dependencies section names "{title}", and no single issue of a trusted account has '
+        "this title. Write the dependency as #<number>."
     )
     refine_failure_searched: str = "Searched: {calls}"
     refine_failure_none_searched: str = "Searched: nothing"

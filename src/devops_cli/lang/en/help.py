@@ -574,6 +574,11 @@ class K8sCommandHelp:
     )
     k8s_version: str = "Target Kubernetes OpenAPI version."
     strict_schema: str = "Disallow additional undeclared properties."
+    schema_location: str = (
+        "Schema location of kubeconform: a URL, a path or `default`. Repeat the option to "
+        "give more than one location. The default location stays in use, and comes first unless "
+        "you give `default` in another place."
+    )
     policy_path: str = "Path to Kyverno policy or OPA rule file."
     policy_engine: str = "Policy evaluation engine (kyverno, opa)."
     pod_query: str = "Regex pattern or query to match pod names."
@@ -2245,6 +2250,9 @@ class RoadmapCommandHelp:
         "Split stalled open items into 2 to 5 smaller non-overlapping sub-issues via intake (#4819). "
         "Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying "
         "size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. "
+        "Ends a split that an earlier run did not end: it files only the missing parts of the "
+        "recorded plan. Files an item only when all its parts fit in the bound of the day. "
+        "Does not split an item again after its parts are closed, unless --item names it. "
         "Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per "
         "item, and 0.05 USD per run. Without --repo and --item, the run covers each repository of "
         "service.repos, and the bounds of items and of USD per run count all of them."
@@ -2257,7 +2265,10 @@ class RoadmapCommandHelp:
         "Checkout of the repository whose HEAD the split reads (default: the current directory). "
         "Its origin must be the target repository."
     )
-    split_item: str = "Specific issue number to split instead of selecting from the queue."
+    split_item: str = (
+        "Specific issue number to split instead of selecting from the queue. It also splits an "
+        "item again whose parts are closed."
+    )
     split_limit: str = "Maximum number of eligible items to process in this run (at most 2)."
     split_plan: str = "Read GitHub, plan split parts, and print the plan without filing issues or writing comments."
     split_dry_run: str = "Make no request: print the requests a run makes, with placeholders."
@@ -3244,6 +3255,7 @@ class SandboxCommandHelp:
     json_output: str = "Output details in structured JSON format."
     probe: str = "Probe endpoint readiness and service health across network protocols."
     probe_protocol: str = "Network protocol(s) to probe (tcp, http, openapi, grpc)."
+    probe_service: str = "Name of the gRPC service to check. Empty checks the whole server."
     probe_path: str = "HTTP request path(s) to probe for readiness."
     probe_expected_status: str = "Expected HTTP response status code(s)."
     probe_regex: str = "Regex pattern to assert against HTTP response body."

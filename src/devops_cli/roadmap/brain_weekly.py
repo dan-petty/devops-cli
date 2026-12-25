@@ -15,7 +15,6 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
-from urllib.parse import urlsplit
 
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_WEEKLY_AGGREGATE_SECONDS,
@@ -27,9 +26,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import BrainSignalRow, load_settings
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_store import entries_key as store_entries_key
-from devops_cli.roadmap.brain_visibility import Purpose, Reader, allowed_visibility
 from devops_cli.roadmap.project_review.catalog import Catalog, load_catalog
 from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
 
@@ -52,94 +49,6 @@ def public_insights_key(repo: str) -> str:
     this key pattern, preserving the #9691 ACL boundary on `roadmap:v1:brain-entries*`.
     """
     return RepoRef(repo).valkey_key("brain-insight-public")
-
-
-def _insight_issue_link(entry: Mapping[str, Any]) -> str:
-    explicit = entry.get("issue_link")
-    if isinstance(explicit, str) and explicit.strip():
-        return explicit.strip()
-    links = entry.get("links")
-    if isinstance(links, list):
-        for raw in links:
-            if not isinstance(raw, str):
-                continue
-            item = raw.strip()
-            if urlsplit(item).scheme in {"gh", "url", "http", "https"}:
-                return item
-    return ""
-
-
-def _insight_score(entry: Mapping[str, Any]) -> float:
-    raw = entry.get("score", 0.0)
-    try:
-        return float(raw)
-    except TypeError, ValueError:
-        return 0.0
-
-
-def _insight_member_count(entry: Mapping[str, Any]) -> int:
-    raw = entry.get("member_count")
-    if raw is not None:
-        try:
-            return int(raw)
-        except TypeError, ValueError:
-            return 0
-    members = entry.get("members")
-    return len(members) if isinstance(members, list) else 0
-
-
-def project_public_insight(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """Project one approved public entry to the 7 non-body fields served by the read API."""
-    return {
-        "id": str(entry.get("identifier") or entry.get("id") or ""),
-        "title": str(entry.get("title") or ""),
-        "kind": str(entry.get("kind") or "insight"),
-        "score": _insight_score(entry),
-        "state": str(entry.get("state") or ""),
-        "member_count": _insight_member_count(entry),
-        "issue_link": _insight_issue_link(entry),
-    }
-
-
-def publish_public_insights(
-    tier: Any,
-    repo: str,
-    entries: Sequence[Mapping[str, Any]],
-) -> int:
-    """Publish only `Purpose.PUBLIC`-admitted entries (no body) to `public_insights_key(repo)`.
-
-    Replaces the whole hash atomically via a temporary key and `RENAME` (or deletes it when empty)
-    so demoted, private, unapproved, or marked entries are removed immediately.
-    """
-    ref = RepoRef(repo)
-    reader = Reader(
-        origin=GateOrigin.CURATOR,
-        client="brain-weekly",
-        repo=ref.key,
-        repo_public=True,
-        purpose=Purpose.PUBLIC,
-    )
-    rule = allowed_visibility(reader, ref.key)
-    projected: dict[str, str] = {}
-    if rule is not None:
-        for entry in entries:
-            if not rule.admits(entry):
-                continue
-            item = project_public_insight(entry)
-            if not item["id"]:
-                continue
-            projected[item["id"]] = json.dumps(item, sort_keys=True)
-
-    target_key = public_insights_key(ref.key)
-    if not projected:
-        tier.delete(target_key)
-        return 0
-
-    temp_key = f"{target_key}:tmp"
-    tier.delete(temp_key)
-    tier.hset(temp_key, mapping=projected)
-    tier.rename(temp_key, target_key)
-    return len(projected)
 
 
 def insight_marker(insight_id: str) -> str:

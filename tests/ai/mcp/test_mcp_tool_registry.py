@@ -274,7 +274,7 @@ def test_fastmcp_tool_annotations_and_mutating_floor() -> None:
 
     mutating_tools_floor: frozenset[str] = frozenset(
         {
-            "argo_rollouts_analyze",
+            "argo_cd_fleet_sync",
             "docker_sign",
             "ai_rag_drift",
         }

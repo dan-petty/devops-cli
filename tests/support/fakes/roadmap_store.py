@@ -108,6 +108,7 @@ DEFAULT_ROADMAP_MEMORY_AUTHOR_ASSOCIATION = "OWNER"
 # intake's first write (#1360).
 WRITES = frozenset(
     {
+        "add_sub_issue",
         "comment",
         "create_issue",
         "edit_comment",
@@ -615,6 +616,7 @@ class InMemoryRoadmapStore(RoadmapStore):
                 state_reason=CONST_GH_ISSUE_STATE_REASON_REOPENED,
                 closed_at=None,
             )
+            self._count_completed(issue, -1)
             self._closure(number, ChangeKind.REOPENED)
             self._record(ChangeKind.REOPENED, number)
 
@@ -722,6 +724,7 @@ class InMemoryRoadmapStore(RoadmapStore):
         self._require_issue(number, "roadmap.blocked_by")
         return list(self._roadmap.blockers.get(number, ()))
 
+    @_write
     def add_sub_issue(self, parent: int, child: int) -> None:
         """Add issue `child` as a sub-issue of issue `parent`."""
         parent_issue = self._require_issue(parent, "roadmap.add_sub_issue")
@@ -1434,8 +1437,18 @@ class InMemoryRoadmapStore(RoadmapStore):
             state_reason=reason.value,
             closed_at=self._roadmap.clock(),
         )
+        self._count_completed(issue, 1)
         self._closure(issue.number, ChangeKind.CLOSED, reason.value)
         self._record(ChangeKind.CLOSED, issue.number)
+
+    def _count_completed(self, issue: IssueRecord, step: int) -> None:
+        """Move the count of closed sub-issues of the parent of `issue` by `step`, as GitHub does
+        when a sub-issue closes or opens again. The `updated_at` of the parent stays."""
+        parent = self._roadmap.issues.get(issue.parent) if issue.parent is not None else None
+        if parent is not None:
+            self._roadmap.issues[parent.number] = parent.model_copy(
+                update={"sub_issues_completed": parent.sub_issues_completed + step}
+            )
 
     def _update_issue(self, issue: IssueRecord, **changes: Any) -> None:
         """Write `changes` to the issue, which moves its `updated_at` to now, as any write to an

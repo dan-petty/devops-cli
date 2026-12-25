@@ -514,7 +514,7 @@ spec:
         object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)
       message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most.
       reason: Forbidden
-    # The four runner CronJob templates under `k8s/devops/runner-sizes/`: CPU 4 with 23Gi, 3 with
+    # The four runner CronJob templates under `k8s/devops/runner-sizes/`: CPU 4 with 9Gi, 3 with
     # 6Gi, 1 with 1Gi and 1 with 512Mi (#8213, #8488, #9813, #10535, #10536). The expression lists
     # the same sizes as those manifests, and a test renders all four templates and evaluates the
     # rule for each size and for sizes that are not listed. Each limit equals its request, so the
@@ -537,13 +537,13 @@ spec:
         c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
         (c.resources.requests.cpu == c.resources.limits.cpu &&
         c.resources.requests.memory == c.resources.limits.memory &&
-        [["4", "23Gi"], ["3", "6Gi"], ["1", "1Gi"], ["1", "512Mi"]].exists(r,
+        [["4", "9Gi"], ["3", "6Gi"], ["1", "1Gi"], ["1", "512Mi"]].exists(r,
         r[0] == c.resources.limits.cpu && r[1] == c.resources.requests.memory) &&
         has(c.env) && c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" &&
         has(e.value) && e.value == c.resources.limits.cpu) &&
         c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
         (has(e.value) && e.value == c.resources.limits.cpu)))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 23Gi, 3 CPU with 6Gi, 1 CPU with 1Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi.
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 9Gi, 3 CPU with 6Gi, 1 CPU with 1Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

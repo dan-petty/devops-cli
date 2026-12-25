@@ -10,6 +10,10 @@ import anyio
 
 from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher
 from devops_cli.config.constants import CONST_DEVOPS_CLI_ENTRY_MODULE
+from devops_cli.config.defaults import (
+    DEFAULT_SHELL_STOP_GRACE_SECONDS,
+    DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+)
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
@@ -119,3 +123,19 @@ def test_timeout_slot_returns_124_and_frees_slot(process_fake: ProcessFake) -> N
     assert code == 124
     assert "Command timed out after 1 seconds" in output
     assert dispatcher.dispatch(["devops", "k8s", "pods"], timeout=5) == (0, "recovered")
+
+
+def test_a_tf_apply_call_waits_until_the_nested_devops_let_tofu_save_its_state(
+    process_fake: ProcessFake,
+) -> None:
+    """The nested `devops` waits up to its own grace for `tofu` after an interrupt, so the grace of
+    the call is longer. A command that changes no OpenTofu state keeps the plain stop."""
+    dispatcher = SubprocessDispatcher(max_commands=1)
+
+    dispatcher.dispatch(["devops", "tf", "apply", "--auto-approve", "."], timeout=600.0)
+    dispatcher.dispatch(["devops", "tf", "plan", "."], timeout=300.0)
+
+    apply, plan = (call.interrupt_grace for call in process_fake.calls)
+    assert plan is None
+    assert apply is not None
+    assert apply > DEFAULT_TF_INTERRUPT_GRACE_SECONDS + DEFAULT_SHELL_STOP_GRACE_SECONDS

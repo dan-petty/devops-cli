@@ -63,32 +63,6 @@ class ApplicationSourceError(KubernetesError):
     error_code = "K8S_APPLICATION_SOURCE_ERROR"
 
 
-class ArgoCDGateError(KubernetesError):
-    """Raised when an Argo CD application fails offline build, value, or placeholder validation (#1343)."""
-
-    error_code = "ARGOCD_GATE_ERROR"
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        failures: dict[str, list[str]] | None = None,
-        context: str | None = None,
-        exit_code: int | None = None,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        err_details = dict(details or {})
-        if failures:
-            err_details["failures"] = failures
-        super().__init__(
-            message,
-            context=context,
-            exit_code=exit_code,
-            details=err_details,
-        )
-        self.failures: dict[str, list[str]] = failures or {}
-
-
 class ChaosExecutionError(KubernetesError, RuntimeError):
     """Raised when chaos engineering injection or validation fails."""
 
@@ -335,7 +309,6 @@ class CatalogError(KubernetesError):
 
 __all__ = [
     "ApplicationSourceError",
-    "ArgoCDGateError",
     "CatalogError",
     "ChaosExecutionError",
     "ClusterJobError",

@@ -1538,6 +1538,16 @@ def test_add_sub_issue_links_child_to_parent_with_cached_issues(world: World) ->
     assert (parent_record.sub_issues, child_record.parent) == (1, parent)
 
 
+def test_a_closed_sub_issue_counts_as_completed_on_its_parent(world: World) -> None:
+    parent = world.seed("parent")
+    child = world.seed("child")
+    world.store.add_sub_issue(parent, child)
+    world.store.close(child, CloseReason.COMPLETED)
+    record = world.store.issue(parent, fresh=True)
+    assert record is not None
+    assert (record.sub_issues, record.sub_issues_completed) == (1, 1)
+
+
 def test_add_blocked_by_links_the_blocker(world: World) -> None:
     blocked = world.seed("blocked")
     blocker = world.seed("blocker")

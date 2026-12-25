@@ -183,6 +183,5 @@ class EmbeddingBenchmarkReport(BaseModel):
     models: list[EmbeddingBenchmarkResult] = Field(default_factory=list)
     server_benchmarks: list[EmbeddingServerSummary] = Field(default_factory=list)
     recommendations: list[str] = Field(default_factory=list)
-    is_dry_run: bool = False
     failed_count: int | None = None
     total_count: int | None = None

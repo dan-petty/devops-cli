@@ -560,18 +560,24 @@ def _seed_with_dependencies(store: InMemoryRoadmapStore, section: str) -> int:
     )
 
 
-@pytest.mark.parametrize("namesakes", [0, 2], ids=["no-issue", "two-open-issues"])
+@pytest.mark.parametrize(
+    "authors",
+    [(), ("OWNER", "OWNER"), ("NONE",)],
+    ids=["no-issue", "two-open-issues", "issue-of-an-outside-account"],
+)
 def test_a_dependency_title_that_names_no_single_issue_is_a_job_failure_that_asks_for_the_number(
-    git_repo: Path, store: InMemoryRoadmapStore, namesakes: int
+    git_repo: Path, store: InMemoryRoadmapStore, authors: tuple[str, ...]
 ) -> None:
-    """A quoted title in the Dependencies section that no issue has, or that two open issues
-    have, fails the round with the check `dependencies`. The error asks for the issue as `#N`,
-    and refine writes no comment (#4803)."""
-    for _ in range(namesakes):
+    """A quoted title in the Dependencies section that no issue has, that two open issues have, or
+    that only an issue of an outside account has (#11483), fails the round with the check
+    `dependencies`. The error asks for the issue as `#N`, and refine writes no comment (#4803)."""
+    for author in authors:
         store.seed_issue(
             _DEPENDENCY_TITLE,
             body="Body",
             fields={ItemField.STATUS: "In Progress", ItemField.PRIORITY: "P1-High"},
+            author_association=author,
+            author_login="someone",
         )
     number = _seed_with_dependencies(store, f'- "{_DEPENDENCY_TITLE}".')
 

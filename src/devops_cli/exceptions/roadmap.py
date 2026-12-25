@@ -211,7 +211,8 @@ class RoadmapClaimError(DevOpsCLIError):
 
 
 class RoadmapRefineError(DevOpsCLIError):
-    """Raised after a refine run in which the model call failed for one or more items.
+    """Raised after a refine run in which the model call failed for one or more items, and for an
+    item whose deferred parts are not all filed (#11230).
 
     Refine skipped each such item and wrote the others first. The message names each skipped
     item with its error's class and schema violation count, never the model's text.

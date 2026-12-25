@@ -1,24 +1,115 @@
 id: test-pytest-raises-checks-error
 valid:
   - |
-    with pytest.raises(ValidationError, match="bad"):
-        pass
+    def test_match():
+        with pytest.raises(ValidationError, match="bad"):
+            pass
   - |
-    with pytest.raises(ValidationError) as exc:
-        pass
+    def test_second_item_with_match():
+        with other(), pytest.raises(ValidationError, match="bad"):
+            pass
   - |
-    with pytest.raises(ValidationError, match="bad") as exc:
-        pass
+    def test_read():
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.errors() == []
   - |
-    with other(), pytest.raises(ValidationError) as exc:
-        pass
+    def test_match_and_read():
+        with pytest.raises(ValidationError, match="bad") as exc:
+            pass
+        assert exc.value.errors() == []
   - |
-    with other(), pytest.raises(ValidationError, match="bad"):
-        pass
+    def test_second_item_and_read():
+        with other(), pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.errors() == []
+  - |
+    def test_read_after_the_outer_block():
+        with other():
+            with pytest.raises(ValidationError) as exc:
+                pass
+        code = exc.value.code
+        assert code == 1
+  - |
+    def test_read_in_finally():
+        try:
+            with pytest.raises(ValidationError) as exc:
+                pass
+        finally:
+            assert exc.value.code == 1
+  - |
+    def test_each_binding_of_one_name_is_read():
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.code == 1
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.code == 2
+  - |
+    async def test_async():
+        async with other():
+            with pytest.raises(ValidationError) as exc:
+                await pending
+        assert exc.value.code == 1
+  - |
+    def test_two_names_are_read_at_the_end():
+        with pytest.raises(ValidationError) as first:
+            pass
+        with pytest.raises(ValidationError) as second:
+            pass
+        assert (first.value.code, second.value.code) == (1, 2)
 invalid:
   - |
-    with pytest.raises(ValidationError):
-        pass
+    def test_no_check():
+        with pytest.raises(ValidationError):
+            pass
   - |
-    with other(), pytest.raises(ValidationError):
-        pass
+    def test_second_item_no_check():
+        with other(), pytest.raises(ValidationError):
+            pass
+  - |
+    def test_unread():
+        with pytest.raises(ValidationError) as exc:
+            pass
+  - |
+    def test_unread_with_match():
+        with pytest.raises(ValidationError, match="bad") as exc:
+            pass
+        assert other
+  - |
+    def test_second_item_unread():
+        with other(), pytest.raises(ValidationError) as exc:
+            pass
+  - |
+    def test_first_binding_of_two_is_unread():
+        with pytest.raises(ValidationError) as exc:
+            pass
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.code == 1
+  - |
+    def test_second_binding_of_two_is_unread():
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.code == 1
+        with pytest.raises(ValidationError) as exc:
+            pass
+  - |
+    def test_read_only_in_the_block_that_raises():
+        with pytest.raises(ValidationError) as exc:
+            pending()
+            assert exc.value.code == 1
+  - |
+    def test_only_another_test_reads_the_name():
+        with pytest.raises(ValidationError) as exc:
+            pass
+
+    def test_other():
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert exc.value.code == 1
+  - |
+    def test_an_attribute_or_an_argument_of_the_same_name_is_no_read():
+        with pytest.raises(ValidationError) as exc:
+            pass
+        assert other.exc == call(exc=1)

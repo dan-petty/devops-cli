@@ -1,4 +1,4 @@
-"""Tests for the read-only project insights API and public projection (#6599, Option A)."""
+"""Tests for the read-only project insights API (#6599, Option A)."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from fakeredis import FakeServer, FakeValkey
 from fastapi.testclient import TestClient
 
 from devops_cli.config.settings import Settings
-from devops_cli.roadmap.brain_store import entries_key
-from devops_cli.roadmap.brain_weekly import public_insights_key, publish_public_insights
+from devops_cli.roadmap.brain_weekly import public_insights_key
 from devops_cli.server.roadmap_reader import ValkeyReader, ValkeyReadError
 from devops_cli.server.service import create_service_app
 from devops_cli.valkey.cache import ValkeyCacheTier
@@ -44,66 +43,30 @@ def _client(reader: Any = None) -> TestClient:
     )
 
 
-def _make_entry(
-    idx: int,
-    *,
-    score: float,
-    visibility: str = "public",
-    review_state: str = "approved",
-    gate_private: bool = False,
-    marks: list[str] | None = None,
-    members: list[str] | None = None,
-    body: str = "secret internal body text",
-    issue_link: str = "",
-) -> dict[str, Any]:
+def _insight(idx: int, *, score: float) -> dict[str, Any]:
+    """One insight as the read route serves it from the public insights hash."""
     return {
-        "identifier": f"ins-{idx:03d}",
+        "id": f"ins-{idx:03d}",
         "title": f"Insight {idx}",
         "kind": "insight",
         "score": score,
         "state": "active",
-        "members": members if members is not None else [f"m-{idx}-a", f"m-{idx}-b"],
-        "issue_link": issue_link or f"https://github.com/{REPO}/issues/{idx + 1}",
-        "body": body,
-        "visibility": visibility,
-        "review_state": review_state,
-        "gate_private": gate_private,
-        "marks": marks or [],
+        "member_count": 2,
+        "issue_link": f"https://github.com/{REPO}/issues/{idx + 1}",
     }
 
 
-def _seed_and_publish(
-    store: FakeValkey,
-    entries: list[dict[str, Any]],
-) -> int:
-    src_key = entries_key(REPO)
+def _write_public(store: FakeValkey, entries: list[dict[str, Any]]) -> None:
+    """Write the insights into the public insights hash directly."""
+    key = public_insights_key(REPO)
     for entry in entries:
-        store.hset(src_key, entry["identifier"], json.dumps(entry, sort_keys=True))
-    return publish_public_insights(store, REPO, entries)
+        store.hset(key, entry["id"], json.dumps(entry, sort_keys=True))
 
 
-def test_public_insights_route_pages_25_public_entries_and_excludes_private_and_body(
-    store: FakeValkey,
-) -> None:
-    """25 public insights return as 20 then 5 in descending score (id tie-break), with no body text
-    and no private, unapproved, gate_private, or marked entry (#6599)."""
-    public_entries = [
-        _make_entry(
-            idx,
-            score=float(idx // 2),
-            body=f"MUST_NOT_LEAK_BODY_{idx}",
-        )
-        for idx in range(25)
-    ]
-    blocked_entries = [
-        _make_entry(900, score=999.0, visibility="private", body="PRIVATE_BODY"),
-        _make_entry(901, score=998.0, review_state="pending_review", body="UNAPPROVED_BODY"),
-        _make_entry(902, score=997.0, gate_private=True, body="GATE_PRIVATE_BODY"),
-        _make_entry(903, score=996.0, marks=["injection"], body="MARKED_INJECTION_BODY"),
-        _make_entry(904, score=995.0, marks=["action"], body="MARKED_ACTION_BODY"),
-    ]
-    published = _seed_and_publish(store, public_entries + blocked_entries)
-    assert published == 25
+def test_public_insights_route_pages_25_entries_in_score_order(store: FakeValkey) -> None:
+    """25 insights return as 20 then 5 in descending score (id tie-break) (#6599)."""
+    entries = [_insight(idx, score=float(idx // 2)) for idx in range(25)]
+    _write_public(store, entries)
 
     proj_key = public_insights_key(REPO)
     assert proj_key == f"roadmap:v1:brain-insight-public:{REPO}"
@@ -117,37 +80,28 @@ def test_public_insights_route_pages_25_public_entries_and_excludes_private_and_
     assert "self" in f_body["links"]
     assert "next" in f_body["links"]
     assert len(f_body["insights"]) == 20
-    assert "MUST_NOT_LEAK_BODY" not in first.text
-    assert "PRIVATE_BODY" not in first.text
-    assert "UNAPPROVED_BODY" not in first.text
-    assert "GATE_PRIVATE_BODY" not in first.text
-    assert "MARKED_" not in first.text
 
     for ins in f_body["insights"]:
         assert set(ins.keys()) == EXPECTED_FIELDS
         assert ins["member_count"] == 2
         assert ins["id"].startswith("ins-0")
 
-    expected_order = sorted(public_entries, key=lambda e: (-float(e["score"]), e["identifier"]))
-    assert [ins["id"] for ins in f_body["insights"]] == [
-        e["identifier"] for e in expected_order[:20]
-    ]
+    expected_order = sorted(entries, key=lambda e: (-float(e["score"]), e["id"]))
+    assert [ins["id"] for ins in f_body["insights"]] == [e["id"] for e in expected_order[:20]]
 
     second = client.get(f_body["links"]["next"], headers=AUTH)
     assert second.status_code == 200
     s_body = second.json()
     assert len(s_body["insights"]) == 5
     assert s_body["cursor"] is None
-    assert [ins["id"] for ins in s_body["insights"]] == [
-        e["identifier"] for e in expected_order[20:]
-    ]
+    assert [ins["id"] for ins in s_body["insights"]] == [e["id"] for e in expected_order[20:]]
     assert set(i["id"] for i in f_body["insights"]).isdisjoint(i["id"] for i in s_body["insights"])
 
 
 def test_public_insights_uses_shared_default_and_cap_paging(store: FakeValkey) -> None:
     """No limit defaults to 50, limit=100 caps at 100, and limit=101 returns 422 (#6599)."""
-    entries = [_make_entry(idx, score=float(idx)) for idx in range(105)]
-    assert _seed_and_publish(store, entries) == 105
+    entries = [_insight(idx, score=float(idx)) for idx in range(105)]
+    _write_public(store, entries)
 
     client = _client()
     default_page = client.get(INSIGHTS_PATH, headers=AUTH)
@@ -179,20 +133,6 @@ def test_public_insights_returns_503_when_valkey_is_down() -> None:
     assert "retry-after" not in {k.lower() for k in resp.headers}
 
 
-def test_public_insights_projection_replaces_stale_or_demoted_entries(store: FakeValkey) -> None:
-    """Republishing with a demoted entry removes it from the public projection."""
-    first = [_make_entry(1, score=10.0), _make_entry(2, score=5.0)]
-    assert publish_public_insights(store, REPO, first) == 2
-
-    second = [_make_entry(1, score=10.0, visibility="private"), _make_entry(2, score=5.0)]
-    assert publish_public_insights(store, REPO, second) == 1
-
-    client = _client()
-    resp = client.get(INSIGHTS_PATH, headers=AUTH)
-    assert resp.status_code == 200
-    assert [ins["id"] for ins in resp.json()["insights"]] == ["ins-002"]
-
-
 def test_openapi_lists_insights_route_with_limit_and_cursor() -> None:
     """OpenAPI documents GET /api/v1/roadmap/repos/{owner}/{name}/insights with limit & cursor."""
     client = _client()
@@ -203,48 +143,9 @@ def test_openapi_lists_insights_route_with_limit_and_cursor() -> None:
     assert {"owner", "name", "limit", "cursor"}.issubset(params)
 
 
-def test_public_insights_projection_and_reader_edge_cases(store: FakeValkey) -> None:
-    """Cover link fallback, invalid numeric fields, empty ids, empty publish delete, malformed
-    hash values, and Valkey execution errors (#6599)."""
+def test_public_insights_reader_edge_cases(store: FakeValkey) -> None:
+    """Cover malformed hash values and Valkey execution errors (#6599)."""
     from devops_cli.exceptions.valkey import ValkeyError
-    from devops_cli.roadmap.brain_weekly import project_public_insight
-
-    assert project_public_insight(
-        {
-            "identifier": "p1",
-            "title": "Links fallback",
-            "score": "not-a-float",
-            "member_count": "not-an-int",
-            "links": [123, "gh:acme/widgets#7"],
-        }
-    ) == {
-        "id": "p1",
-        "title": "Links fallback",
-        "kind": "insight",
-        "score": 0.0,
-        "state": "",
-        "member_count": 0,
-        "issue_link": "gh:acme/widgets#7",
-    }
-    assert project_public_insight({"identifier": "p2", "links": ["note:plain"]})["issue_link"] == ""
-
-    assert (
-        publish_public_insights(
-            store,
-            REPO,
-            [
-                {
-                    "identifier": "",
-                    "visibility": "public",
-                    "review_state": "approved",
-                    "gate_private": False,
-                    "marks": [],
-                }
-            ],
-        )
-        == 0
-    )
-    assert store.exists(public_insights_key(REPO)) == 0
 
     proj_key = public_insights_key(REPO)
     store.hset(proj_key, "bad-json", "{not-json")

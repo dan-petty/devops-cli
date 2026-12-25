@@ -202,7 +202,7 @@ def test_embedding_benchmark_gateway_provider_plans_v1_embeddings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """When provider is `gateway`, `ai benchmark --type embedding --dry-run` plans `qwen3-embedding:0.6b`
-    on the gateway `/v1/embeddings` endpoint and no `/api/embeddings` Ollama route (#5304)."""
+    on the gateway `/v1/embeddings` endpoint and no `/api/embed` Ollama route (#5304)."""
     monkeypatch.setenv("DEVOPS_CLI_AI_PROVIDER", "gateway")
     monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_URL", "http://example.com:4000/v1")
 
@@ -213,7 +213,7 @@ def test_embedding_benchmark_gateway_provider_plans_v1_embeddings(
         result.exit_code,
         "http://example.com:4000/v1/embeddings" in result.output,
         "qwen3-embedding:0.6b" in result.output,
-        "/api/embeddings" in result.output,
+        "/api/embed" in result.output,
         dead_name in result.output,
     ) == (0, True, True, False, False)
 

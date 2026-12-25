@@ -15,7 +15,6 @@ from devops_cli.argo.gitops import (
 )
 from devops_cli.argo.rollouts import (
     abort_rollout,
-    evaluate_rollout_gate,
     promote_rollout,
     restart_rollout,
 )
@@ -26,7 +25,6 @@ __all__ = [
     "abort_rollout",
     "build_sync_request_body",
     "compute_manifest_state",
-    "evaluate_rollout_gate",
     "promote_rollout",
     "resolve_argocd_server_address",
     "resolve_argocd_server_and_token",

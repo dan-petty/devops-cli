@@ -113,7 +113,6 @@ from devops_cli.config.defaults import (
     DEFAULT_LLM_CACHE_ENABLED,
     DEFAULT_LLM_CACHE_MAX_ENTRIES,
     DEFAULT_LLM_CACHE_TTL_SECONDS,
-    DEFAULT_LOGS_DATA_DIR,
     DEFAULT_MATTERMOST_TEAM,
     DEFAULT_MODELS_DATA_DIR,
     DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL,
@@ -149,7 +148,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES,
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     DEFAULT_ROADMAP_BRAIN_DENSE,
-    DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
     DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX,
@@ -161,7 +159,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
-    DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX,
@@ -292,8 +289,6 @@ from devops_cli.config.defaults import (
     DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY,
     DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
     DEFAULT_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS,
-    DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS,
-    DEFAULT_SERVICE_POLL_INTERVAL_SECONDS,
     DEFAULT_SERVICE_WEBHOOK_URL,
     DEFAULT_SSH_KEY_DIR,
     DEFAULT_SSH_KEY_PREFIX,
@@ -1412,7 +1407,6 @@ class AIConfig(BaseModel):
 _DEFAULT_CHILD_DATA_PATHS: tuple[tuple[str, Path, Path], ...] = (
     ("analysis_dir", DEFAULT_ANALYSIS_DATA_DIR, Path("analysis")),
     ("reviews_dir", DEFAULT_REVIEWS_DATA_DIR, Path("reviews")),
-    ("logs_dir", DEFAULT_LOGS_DATA_DIR, Path("logs")),
     ("models_dir", DEFAULT_MODELS_DATA_DIR, Path("models")),
     ("cache_dir", DEFAULT_CACHE_DATA_DIR, Path("cache")),
     ("benchmarks_dir", DEFAULT_BENCHMARKS_DATA_DIR, Path("benchmarks")),
@@ -1457,7 +1451,8 @@ class GitHubAppConfig(BaseModel):
         pattern=r"^[\w.-]+/[\w.-]+$",
         description=(
             "owner/name of the one repository that an installation token may name. Set on a "
-            "runner Job by the Service, so a step cannot push to another repository. With it "
+            "runner Job by the Service, so a step cannot push to another repository. Refine files "
+            "a deferred part in another repository with a token that names that repository. With it "
             "unset, a token covers every repository of the installation. It also names the task "
             "repository of the RAG search of the process"
         ),
@@ -1924,19 +1919,6 @@ class ServiceConfig(BaseModel):
     )
     api: ServiceApiConfig = Field(default_factory=ServiceApiConfig)
     github_app: GitHubAppConfig = Field(default_factory=GitHubAppConfig)
-    poll_interval_seconds: Annotated[int, Variable()] = Field(
-        description="Periodic polling interval for service mode in seconds",
-        default=DEFAULT_SERVICE_POLL_INTERVAL_SECONDS,
-        ge=60,
-    )
-    poll_interval_idle_seconds: Annotated[int, Variable()] = Field(
-        description=(
-            "Polling interval for a repository with no open issues and no open pull requests, "
-            "in seconds; a webhook starts its update at once"
-        ),
-        default=DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS,
-        ge=60,
-    )
     webhook_url: Annotated[str, Variable()] = Field(
         description="Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config",
         default=DEFAULT_SERVICE_WEBHOOK_URL,
@@ -1958,13 +1940,6 @@ class ServiceConfig(BaseModel):
         gt=0,
         le=500,
     )
-
-    @model_validator(mode="after")
-    def _idle_interval_not_shorter(self) -> Self:
-        """A repository without open work polls no more often than one with work (#3672)."""
-        if self.poll_interval_idle_seconds < self.poll_interval_seconds:
-            raise ValueError("poll_interval_idle_seconds must not be below poll_interval_seconds")
-        return self
 
     model_call_concurrency: Annotated[int, Variable()] = Field(
         description="The most model calls of the local tier the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs",
@@ -2290,14 +2265,6 @@ class RoadmapBrainConfig(BaseModel):
     pending_curator_bytes_max: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
         "The most bytes of all pending curator proposals, summed over the scopes (#9691)",
-    )
-    deny_bytes_max: Annotated[int, Variable()] = _brain_cap(
-        DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX,
-        "The most bytes of all brain deny hashes, summed over the scopes (#9691)",
-    )
-    jobdigest_bytes_max: Annotated[int, Variable()] = _brain_cap(
-        DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX,
-        "The most bytes of all job digests, summed over the repositories (#9691)",
     )
     total_bytes_max: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX,
@@ -3029,13 +2996,6 @@ class TrialMode(StrEnum):
     SHARE = "share"
 
 
-class TrialReason(StrEnum):
-    """Target tier rationale for a roadmap model trial (#5177)."""
-
-    LOCAL = "local"
-    FRONTIER = "frontier"
-
-
 class ModelTrialConfig(BaseModel):
     """Configuration for a model tier trial on a roadmap task (#5177)."""
 
@@ -3049,19 +3009,6 @@ class ModelTrialConfig(BaseModel):
         ge=0.0,
         le=1.0,
         description="Share of items routed to `candidate` when `mode` is `share`",
-    )
-    min_attempts: int = Field(
-        default=30,
-        ge=1,
-        description="Minimum attempts per arm before statistical comparison unless `max_days` elapses",
-    )
-    max_days: int = Field(
-        default=7,
-        ge=1,
-        description="Maximum trial duration in days before statistical evaluation runs",
-    )
-    reason: TrialReason = Field(
-        description="Tier rationale (`local` requires grade 80 and <=25% cost/time increase; `frontier` holds current grade)",
     )
     name: str | None = Field(
         default=None,
@@ -3144,8 +3091,8 @@ class RoadmapConfig(BaseModel):
         default_factory=list,
         description=(
             "Model-tier trials for roadmap workflows (#5177). Each entry names `task`, "
-            "`candidate`, `mode` (`shadow` or `share`), `share`, `min_attempts`, `max_days`, "
-            "and `reason` (`local` or `frontier`). Defaults to empty (no active trial)"
+            "`candidate` and `mode` (`shadow` or `share`); `share` (default 0.2) and `name` are "
+            "optional. Defaults to empty (no active trial)"
         ),
     )
 
@@ -3219,10 +3166,6 @@ class DataConfig(BaseModel):
     reviews_dir: Annotated[Path, Variable()] = Field(
         description="Storage directory for review session finding reports and artifacts",
         default_factory=lambda: DEFAULT_REVIEWS_DATA_DIR,
-    )
-    logs_dir: Annotated[Path, Variable()] = Field(
-        description="Storage directory for CLI execution and SIEM audit logs",
-        default_factory=lambda: DEFAULT_LOGS_DATA_DIR,
     )
     models_dir: Annotated[Path, Variable()] = Field(
         description="Storage directory for local model checkpoints and weights",

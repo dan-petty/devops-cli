@@ -298,7 +298,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS": (
         "window",
         "comments of the item in the first plan request, out of the room of the body and the "
-        "context; the older ones go to an index and `read_comment` reads them, so none is lost",
+        "context; the older ones go to an index",
     ),
     "CONST_ROADMAP_STAGE_REFERENCE_NAME_MAX_CHARS": (
         "kept",
@@ -528,15 +528,11 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS": (
         "window",
         "comments of the item in the inputs of a step, as much as one packed file and never more "
-        "than the room under the window; `read_comment` reads the others",
+        "than the room under the window",
     ),
     "CONST_ROADMAP_COMMENT_INDEX_CHARS": (
         "kept",
-        "the label of a line of the index of the comments; `read_comment` reads the comment whole",
-    ),
-    "CONST_ROADMAP_COMMENT_LINE_CHARS": (
-        "kept",
-        "a line of a `read_comment` page; a longer line comes as more lines, so no text is lost",
+        "the label of a line of the index of the comments",
     ),
     "CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES": (
         "kept",
@@ -1184,14 +1180,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX": (
         "setting",
         "hard cap `roadmap.brain.pending_curator_bytes_max`: most bytes of all pending curator proposals (#9691)",
-    ),
-    "DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX": (
-        "setting",
-        "hard cap `roadmap.brain.deny_bytes_max`: most bytes of all brain deny hashes (#9691)",
-    ),
-    "DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX": (
-        "setting",
-        "hard cap `roadmap.brain.jobdigest_bytes_max`: most bytes of all job digests (#9691)",
     ),
     "DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX": (
         "setting",

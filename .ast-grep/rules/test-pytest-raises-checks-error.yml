@@ -3,25 +3,85 @@ language: python
 severity: error
 files:
   - "tests/**"
-message: pytest.raises must pass match= or bind the exception with as.
+message: pytest.raises must pass match=, or bind the exception with as and read the name after the block.
 note: |
   A test of an error path checks the error code, the exit code, or the error message (docs/TESTING.md, "Names and assertions").
-rule:
-  kind: with_item
-  all:
-    - has:
-        kind: call
-        all:
-          - has:
-              field: function
-              regex: "^pytest\\.raises$"
+  Read the name after the `with` block and before the next `as` with the same name. A read inside the block never runs, because the error ends the block.
+  Ruff F841 reports only a name that the function never reads.
+utils:
+  raises-call:
+    kind: call
+    has:
+      field: function
+      regex: "^pytest\\.raises$"
+  binding:
+    kind: as_pattern_target
+    has:
+      kind: identifier
+      pattern: $NAME
+  # The left side of `=`, an attribute and a keyword have the name but do not read the exception.
+  read:
+    kind: identifier
+    pattern: $NAME
+    not:
+      any:
+        - inside:
+            kind: as_pattern_target
+        - inside:
+            kind: assignment
+            field: left
+        - inside:
+            kind: attribute
+            field: attribute
+        - inside:
+            kind: keyword_argument
+            field: name
+  # This node or a later sibling reads the name, and no sibling before that binds it again.
+  read-before-binding:
+    any:
+      - matches: read
+      - has:
+          stopBy: end
+          matches: read
+      - all:
           - not:
               has:
                 stopBy: end
-                kind: keyword_argument
-                has:
-                  field: name
-                  regex: "^match$"
-    - not:
-        has:
-          kind: as_pattern
+                matches: binding
+          - precedes:
+              matches: read-before-binding
+rule:
+  kind: with_item
+  any:
+    - all:
+        - has:
+            all:
+              - matches: raises-call
+              - not:
+                  has:
+                    stopBy: end
+                    kind: keyword_argument
+                    has:
+                      field: name
+                      regex: "^match$"
+        - not:
+            has:
+              kind: as_pattern
+    - all:
+        - has:
+            kind: as_pattern
+            all:
+              - has:
+                  matches: raises-call
+              - has:
+                  matches: binding
+        - not:
+            inside:
+              stopBy:
+                kind: function_definition
+              not:
+                any:
+                  - kind: with_clause
+                  - kind: function_definition
+              precedes:
+                matches: read-before-binding

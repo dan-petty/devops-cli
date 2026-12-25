@@ -566,11 +566,12 @@ def test_doc_generator_introspect_single_group_untrusted_prefix_rejected(
 def test_doc_generator_configuration_docs(generator: DocGenerator) -> None:
     """Verify programmatic generation of CONFIGURATION.md from Pydantic settings."""
     content = generator.generate_configuration_docs()
-    assert "# DevOps CLI configuration reference" in content
-    assert "SSH Configuration" in content or "ssh" in content.lower()
-    assert "Telemetry Configuration" in content or "telemetry" in content.lower()
-    assert "AI Configuration" in content or "ai" in content.lower()
-    assert "DEVOPS_CLI_" in content
+    lines = content.splitlines()
+    assert lines[0] == "# DevOps CLI configuration reference"
+    assert "## SSH configuration (`ssh`)" in lines
+    assert "## Telemetry & metrics (`telemetry`)" in lines
+    assert "## AI & LLM configuration (`ai`)" in lines
+    assert "`DEVOPS_CLI_SSH_KEY_DIR`" in content
     assert "| Option | Type | Default | Environment Variable | Description |" in content
 
 

@@ -11,6 +11,7 @@ import httpx2
 import pytest
 
 from devops_cli.models.argo import GitOpsDriftEvent, GitOpsSyncTriggerResult
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
@@ -37,16 +38,16 @@ def test_gitops_models() -> None:
     result = GitOpsSyncTriggerResult(
         app_name="root-app",
         changed_files=["k8s/deploy.yaml"],
-        status="Synced",
+        status="Sync requested",
         sync_mode="api",
-        message="Synced successfully",
+        message="Argo CD accepted the request",
         duration_seconds=0.45,
         timestamp=1700000001.0,
         success=True,
     )
     dumped = result.model_dump()
     assert dumped["app_name"] == "root-app"
-    assert dumped["status"] == "Synced"
+    assert dumped["status"] == "Sync requested"
     assert dumped["success"] is True
 
 
@@ -130,10 +131,12 @@ def argocd(config: Callable[..., Path], keyring_store: Any) -> str:
     return ARGOCD
 
 
-def test_trigger_argocd_sync_api_success(web: WebFake, argocd: str) -> None:
-    """Ensure API sync succeeds with valid mock ArgoCD endpoint."""
+def test_an_accepted_api_sync_is_reported_as_requested(web: WebFake, argocd: str) -> None:
+    """A sync request that Argo CD accepts gives the status `Sync requested`, not `Synced`, in the
+    result and in the counter (#11386)."""
     from devops_cli.argo.gitops import trigger_argocd_sync
 
+    GLOBAL_METRICS.reset()
     web.respond("POST", SYNC_URL, 200, {})
 
     result = trigger_argocd_sync(
@@ -144,7 +147,14 @@ def test_trigger_argocd_sync_api_success(web: WebFake, argocd: str) -> None:
         sync_mode="api",
     )
 
-    assert (result.status, result.success) == ("Synced", True)
+    assert (result.status, result.success) == ("Sync requested", True)
+    assert (
+        GLOBAL_METRICS.get_counter(
+            "devops_cli_argo_gitops_sync_total",
+            {"app": "root-app", "status": "Sync requested", "mode": "api"},
+        )
+        == 1.0
+    )
     [sent] = web.recorded
     assert (sent.method, sent.url, sent.json, sent.headers["authorization"]) == (
         "POST",
@@ -253,9 +263,9 @@ def test_gitops_tables_formatting() -> None:
         GitOpsSyncTriggerResult(
             app_name="root-app",
             changed_files=["k8s/app.yaml"],
-            status="Synced",
+            status="Sync requested",
             sync_mode="api",
-            message="Reconciliation successful",
+            message="Argo CD accepted the request",
             duration_seconds=0.25,
             timestamp=1700000006.0,
             success=True,
@@ -263,7 +273,7 @@ def test_gitops_tables_formatting() -> None:
     ]
     sync_table = format_gitops_sync_table(sync_results)
     assert "GitOps Synchronization History" in sync_table.title
-    assert len(sync_table.rows) == 1
+    assert [row[2] for row in sync_table.rows] == ["[status.ok]Sync requested[/status.ok]"]
 
 
 def test_cli_gitops_watch_dry_run_once(tmp_path: Path, cli: Callable[..., Any]) -> None:
@@ -428,6 +438,40 @@ def test_cli_gitops_sync_command(cli: Callable[..., Any]) -> None:
     """Test CLI command devops argo gitops sync with --dry-run."""
     result = cli("argo", "cd", "gitops", "sync", "--app-name", "root-app", "--dry-run")
     assert (result.exit_code, "Plan for GitOps sync on 'root-app'" in result.output) == (0, True)
+
+
+@pytest.mark.parametrize("extra", [(), ("--json",)])
+def test_the_gitops_sync_command_reports_an_accepted_request_as_requested(
+    extra: tuple[str, ...], cli: Callable[..., Any], web: WebFake, argocd: str
+) -> None:
+    """`argo cd gitops sync` says `Sync requested` in its table and in its JSON output, because
+    Argo CD did not end the sync when it accepts the request (#11386)."""
+    web.respond("POST", SYNC_URL, 200, {})
+
+    result = cli("argo", "cd", "gitops", "sync", "--app-name", "root-app", *extra)
+
+    assert (
+        result.exit_code,
+        "Sync requested" in result.output,
+        "synced" in result.output.lower(),
+        web.requested,
+    ) == (0, True, False, [SYNC_URL])
+
+
+@pytest.mark.parametrize("extra", [(), ("--json",)])
+def test_the_gitops_sync_command_exits_1_when_argo_cd_refuses_the_request(
+    extra: tuple[str, ...], cli: Callable[..., Any], web: WebFake, argocd: str
+) -> None:
+    """A refused sync request gives the status Failed and exit status 1."""
+    web.respond("POST", SYNC_URL, 403, {"error": "permission denied"})
+
+    result = cli("argo", "cd", "gitops", "sync", "--app-name", "root-app", *extra)
+
+    assert (result.exit_code, "Failed" in result.output, "Sync requested" in result.output) == (
+        1,
+        True,
+        False,
+    )
 
 
 def test_cli_gitops_subcommand_under_cd(tmp_path: Path, cli: Callable[..., Any]) -> None:

@@ -32,7 +32,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Evidence.** Length-capped item need, candidate path, description, license, and matched symbols.
 - **Cuts file.** `src/devops_cli/roadmap/references/reference_relevance_cuts.json`.
 - **Bands.** `continue` links the candidate; `review` omits it; `flag` omits it and logs the case.
-- **Mode now.** `off`. The reference step runs in the `publish` phase, because it reads GitHub. That container holds no model key ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md)), so in the cluster each request would fail with HTTP 401 (`#11159`). ADR 0071 item 7 gives the mode `shadow`, which waits for a phase that has the model key. `#10673` fits the cuts from the logged links.
+- **Mode now.** `off`. The reference step runs in the `publish` phase, because it reads GitHub. That container holds no model key ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md)), so in the cluster each request would fail with HTTP 401 (`#11159`). ADR 0071 item 7 gives the mode `shadow`, which waits for a phase that has the model key. `#10673` closed as not planned, and the point stays `off`.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4672`, `#4847`).
 
 ### `premise.verdict`
@@ -114,7 +114,7 @@ A point that is `off` writes no decision record. When the log and public sources
 3. Build one `RelevanceCase` for each link: `need` is the title of the item, `symbols` is the query, `path` and `snippet` are the file and the lines of the permalink, and `description` and `license` come from the GitHub repository.
 4. Ask with `ResolverChain(REFERENCE_RELEVANCE, Mode.SHADOW, model_name=..., settings=...).decide(...)`, one question at a time. `model_name` is the decision model of the settings, and the chain stops with an error without it. Keep each `DecisionRecord` whose resolver is `model`.
 5. Write one `OutcomeRecord` for each decision, with the same `id` and `point`. The fields `weight` (1 for each link) and `result` (the label) are also necessary. Set `must_run` to true for a link that is not relevant.
-6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`.
+6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`, and then checks the cuts again after the clamp.
 
 Change the cuts file only when `halves_passed` is true. If it is false, record the numbers on the issue and leave the point `off`.
 
