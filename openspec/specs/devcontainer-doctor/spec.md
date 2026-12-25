@@ -17,6 +17,14 @@ How `devops devcontainer doctor` reports what a workstation still needs: its che
 - **WHEN** the keyring is locked and each other check passes
 - **THEN** the rows Credentials and Sign-ins have the state `warn`, and the command exits 0
 
+### Requirement: Each fix is complete in a narrow terminal
+Without `--json`, `devops devcontainer doctor` SHALL print the name, the state and the evidence of the rows as a table, and each fix one time on a line of its own below the table. It SHALL not cut the evidence or a fix, at any width of the terminal.
+
+#### Scenario: A terminal of 80 columns
+- **WHEN** a test runs the command at 80 columns with a fix that is longer than 80 characters
+- **THEN** each fix of the `--json` output is a complete line of the output
+- **AND** the output holds no ellipsis
+
 ### Requirement: The checks of the checkouts name the clone and the fix
 The command SHALL check the workspace folder when it is a checkout, each own clone of `workspace-clone-hooks` and each own checkout of `gitea.extra_checkouts`. Environment SHALL fail for a Python project for which `uv sync --all-groups --all-extras --check` does not exit 0, and for a `package.json` with no `node_modules`. Git hooks SHALL fail when a type of `default_install_hook_types` has no hook. Each fix SHALL run from the workspace folder.
 

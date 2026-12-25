@@ -55,7 +55,7 @@ from devops_cli.devcontainer.devcontainer_plans import (
     _gh_hosts_file,
     _gh_plaintext_token_hosts,
 )
-from devops_cli.devcontainer.doctor import local_rows, needs_fix, workstation_rows
+from devops_cli.devcontainer.doctor import DoctorRow, local_rows, needs_fix, workstation_rows
 from devops_cli.devcontainer.own_clones import install_clone_hooks, install_git_hooks
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
@@ -64,6 +64,7 @@ from devops_cli.exceptions import AgentStateError, DevOpsCLIError
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
+    TableColumn,
     get_stderr_console,
     print_error,
     print_info,
@@ -1465,6 +1466,26 @@ def post_start(
 # =============================================================================
 
 
+def _print_workstation_rows(rows: list[DoctorRow], workspace_dir: Path) -> None:
+    """Print the rows as a table, and the fixes below it.
+
+    A table cuts or wraps a long command, so each fix has a line of its own to copy.
+    """
+    text = MESSAGES.devcontainer
+    print_table(
+        title=text.doctor_title,
+        columns=[
+            TableColumn(header=text.doctor_col_check, style="accent"),
+            TableColumn(header=text.doctor_col_state),
+            TableColumn(header=text.doctor_col_evidence, overflow="fold"),
+        ],
+        rows=[[row.name, row.state.value, row.evidence] for row in rows],
+    )
+    if fixes := dict.fromkeys(row.fix for row in rows if row.fix):
+        print_info(text.doctor_fixes.format(workspace=workspace_dir), prefix=False)
+        write_stdout("".join(f"{fix}\n" for fix in fixes))
+
+
 @app.command("doctor", help=HELP.devcontainer.doctor)
 @dry_run_class("request-plan")
 @trace_span("devcontainer.doctor")
@@ -1492,17 +1513,7 @@ def doctor(
     if json_output:
         emit_serialized({"rows": [row._asdict() for row in rows]}, "json")
     else:
-        text = MESSAGES.devcontainer
-        print_table(
-            title=text.doctor_title,
-            columns=[
-                (text.doctor_col_check, "accent"),
-                text.doctor_col_state,
-                text.doctor_col_evidence,
-                text.doctor_col_fix,
-            ],
-            rows=[[row.name, row.state.value, row.evidence, row.fix] for row in rows],
-        )
+        _print_workstation_rows(rows, workspace.resolve())
     if needs_fix(rows):
         raise typer.Exit(1)
 

@@ -6,7 +6,7 @@ After a move to a new workstation, no command says what is still missing (#11374
 
 ## What Changes
 
-- `devops devcontainer doctor` prints a row for each missing thing of six checks: Environment, Git hooks, Settings paths, Credentials, Sign-ins and Plugins. A row has the state, the evidence and the command that fixes it. `--json` gives the same rows. The command exits 1 when a row has the state `fail`.
+- `devops devcontainer doctor` prints a row for each missing thing of six checks: Environment, Git hooks, Settings paths, Credentials, Sign-ins and Plugins. A row has the state, the evidence and the command that fixes it. The commands are complete lines below the table. `--json` gives the same rows. The command exits 1 when a row has the state `fail`.
 - `post-start` makes the four checks that need no keyring and no sign-in, and prints one line that names the command when a row fails.
 - `docs/DEVCONTAINER_USAGE.md` puts the command in the steps for a new workstation.
 

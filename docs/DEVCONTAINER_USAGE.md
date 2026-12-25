@@ -353,7 +353,7 @@ Agents keep their settings and memory notes in the home folder, not in the repos
    - Move your SSH keys to the `~/.ssh` folder of the host, or make new ones.
    - Get the credentials of each cluster (section 8).
    - Sign in to the providers of Kilo. In each project with Kilo notes, run `/memory on`, which writes the new path in the manifest of the folder.
-5. Run `devops devcontainer doctor`, and run each command in the column `Fix` (next section).
+5. Run `devops devcontainer doctor`, and run each command that it prints below the table (next section).
 6. Delete the archive on both workstations.
 
 - **A new checkout path**: each `--map` new path must be an existing folder on the workstation. If it is not, `import-state` exits 1 and writes no file. The output of an import and of a `--dry-run` names each memory folder that gets files.
@@ -365,7 +365,7 @@ Agents keep their settings and memory notes in the home folder, not in the repos
 - **A full copy**: the archive is not a backup. To copy a home volume with its credentials and caches, use `podman volume export` as above, then `podman volume import` on the new workstation.
 
 ### Find what a workstation still needs
-`devops devcontainer doctor` prints one row for each missing thing, with the command that fixes it. It only reads. It exits 1 when a row has the state `fail`, and `--json` gives the same rows.
+`devops devcontainer doctor` prints one row for each missing thing, and below the table the commands that fix them. It only reads. It exits 1 when a row has the state `fail`, and `--json` gives the same rows.
 
 | Check | A row fails when |
 | :--- | :--- |

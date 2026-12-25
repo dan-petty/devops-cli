@@ -2606,7 +2606,10 @@ class DevcontainerMessages:
     doctor_col_check: str = "Check"
     doctor_col_state: str = "State"
     doctor_col_evidence: str = "Evidence"
-    doctor_col_fix: str = "Fix"
+    doctor_fixes: str = (
+        "Commands that fix the rows, from {workspace}. A line that starts with / is a command of "
+        "Claude Code:"
+    )
     bootstrap_k8s_start: str = "Starting background Kubernetes bootstrap for {workspace}..."
     bootstrap_k8s_ready: str = "✓ Background Kubernetes bootstrap complete."
     updated_image: str = "Updated image → python:{version}"

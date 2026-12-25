@@ -129,6 +129,32 @@ def test_a_new_clone_fails_until_the_printed_fixes_ran(
     assert doctor() == (0, [])
 
 
+def test_a_terminal_of_80_columns_gets_each_complete_fix_on_a_line(
+    cli: Callable[..., Any], workspace: Path, git_fake: GitFake
+) -> None:
+    """A person copies the command, so no cut and no line break of a table may be in it. The
+    evidence keeps each character, on more than one line when it is long."""
+    _python_clone(workspace, git_fake, "my-org/a-repository-with-a-name-that-fills-the-line")
+    _turn_on_plugin(workspace)
+    option = "service_account_token_of_the_monitoring_system"
+    _answer_plugins(
+        git_fake,
+        [{"id": _PLUGIN, "enabled": True}],
+        schema={option: {"required": True}},
+        unconfigured=[option],
+    )
+    command = ("devcontainer", "doctor", "--workspace", str(workspace))
+    fixes = [row["fix"] for row in json.loads(cli(*command, "--json").stdout)["rows"] if row["fix"]]
+
+    result = cli(*command, env={"COLUMNS": "80"})
+
+    lines = [line.strip() for line in result.output.splitlines()]
+    assert max(map(len, fixes)) > 80
+    assert [line for line in lines if line in fixes] == fixes
+    assert "\N{HORIZONTAL ELLIPSIS}" not in result.output
+    assert option in "".join(result.output.split())
+
+
 def test_the_hook_row_names_only_the_missing_type(
     workspace: Path, doctor: Callable[..., tuple[int, list[dict[str, str]]]]
 ) -> None:
