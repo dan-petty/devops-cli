@@ -816,21 +816,21 @@ serverFiles:
             annotations:
               summary: "OpenRouter spend reconciliation Job {{ $labels.job_name }} failed"
               description: "Daily OpenRouter spend reconciliation Job {{ $labels.job_name }} failed. Check `kubectl -n devops logs job/{{ $labels.job_name }}`. The Job stays for one hour; after that, read its log in Loki by the label app_kubernetes_io_name openrouter-reconcile (k8s/README.md, Alerting)."
-      # Argo workflow for RAG ingestion (#1653). With no series of the freshness metric, the first
-      # branch gives no result, so the `absent()` branch fires (#4566). Its alert has no `repo`
-      # label.
+      # Argo workflow for RAG ingestion (#1653). The rule reads the series over one hour, so a late
+      # repository keeps its `repo` label when its series is stale (#11326). The `absent()` branch
+      # fires only when the last hour holds no sample, and its alert has no `repo` label (#4566).
       - name: rag-ingest
         rules:
           - alert: RagIngestBehind
             expr: >-
-              time() - max by (repo) (devops_cli_rag_ingest_last_success_timestamp_seconds) > 360
-              or absent(devops_cli_rag_ingest_last_success_timestamp_seconds)
+              time() - max by (repo) (last_over_time(devops_cli_rag_ingest_last_success_timestamp_seconds[1h])) > 360
+              or absent(last_over_time(devops_cli_rag_ingest_last_success_timestamp_seconds[1h]))
             for: 0m
             labels:
               severity: warning
             annotations:
               summary: "RAG index{{ with $labels.repo }} for repository {{ . }}{{ end }} is behind"
-              description: "{{ with $labels.repo }}No RAG ingestion run succeeded for repository {{ . }} in the last two schedule periods{{ else }}Prometheus has no series devops_cli_rag_ingest_last_success_timestamp_seconds, so no RAG ingestion run reported a success{{ end }} (k8s/README.md, Alerting)."
+              description: "{{ with $labels.repo }}No RAG ingestion run succeeded for repository {{ . }} in the last two schedule periods{{ else }}Prometheus has no sample of devops_cli_rag_ingest_last_success_timestamp_seconds in the last hour, so no RAG ingestion run reported a success{{ end }} (k8s/README.md, Alerting)."
       # The person causes of the roadmap (#2968, #8970): the items that a typed person cause adds
       # to the roadmap, as the counter devops_cli_roadmap_person_cause_inflow_total of the roadmap
       # Service counts them. A day that brings more than 24 items to a person is over the daily
