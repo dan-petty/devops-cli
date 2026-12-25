@@ -104,6 +104,19 @@ worker.
   `FakeValkey(server=valkey_server, decode_responses=True).exists(sweep_lock_key(REPO))`, the pattern
   of `tests/commands/test_roadmap_halt.py:57`.
 
+### One test of today changes
+
+`test_the_deadline_in_a_later_repository_keeps_the_time_of_the_earlier_one`
+(`tests/telemetry/test_roadmap_sweep_gauges.py:85-102`) sends SIGTERM in a row of the second
+repository and expects that the sweep goes on, because a Python handler is in place under
+`SigtermExport`. With the change `AttemptKilled` leaves `run_sweep_for_repo` at the signal, and the
+test fails: a probe of this tree with the block above gave 1 failed and 66 passed over the files that
+call `run_sweep_for_repo`, `acquire_sweep_lock` or `devops roadmap sweep`. The scenario of the living
+spec stays ("The deadline ends a later repository", `openspec/specs/metric-instruments/spec.md`): the
+collector holds the time of the first repository. Only the time of the export moves, from the signal
+to the exit of the command, which sends the queued telemetry. The changed test passed in the same
+probe.
+
 ### Risks
 
 - A second SIGTERM during the release ends the process at once, because `_raise_killed` set `SIG_DFL`

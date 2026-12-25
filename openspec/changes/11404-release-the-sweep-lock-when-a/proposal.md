@@ -39,7 +39,9 @@ None.
 ## Impact
 
 - `src/devops_cli/roadmap/sweep.py`, `src/devops_cli/commands/roadmap_jobs.py`.
-- `tests/roadmap/test_roadmap_sweep_sigterm.py`, `tests/commands/test_roadmap_sweep_sigterm.py`.
+- `tests/roadmap/test_roadmap_sweep_sigterm.py`, `tests/commands/test_roadmap_sweep_sigterm.py`, and
+  one test of `tests/telemetry/test_roadmap_sweep_gauges.py` that expects today that the sweep goes on
+  after SIGTERM.
 - `docs/SERVICE_PATTERNS.md`, one row (WK2) and its list of tests.
 - No dependency change, no new message, no option, no manifest change.
 
