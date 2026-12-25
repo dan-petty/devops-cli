@@ -4176,9 +4176,9 @@ class RoadmapMessages:
         "The body form refuses the proposal sections: {problems}. The body of the pull request "
         "uses the title of the issue."
     )
-    implement_stop_body_too_long: str = (
-        "The proposal sections `What Changes` and `Why` do not fit the limit of {limit} characters "
-        "with one whole unit of each. No sentence is cut."
+    implement_body_section_too_long: str = (
+        "No whole list point or sentence at the start of the proposal section `{section}` fits the "
+        "limit of {limit} characters. The body of the pull request uses the title of the issue."
     )
     implement_stop_labels_refused: str = (
         "The file `{path}` of the new tree is not a valid label list: {error}"

@@ -765,26 +765,22 @@ def _section_units(section: str) -> list[str]:
 
 def _joined_sections(what_changes: list[str], why: list[str]) -> str:
     """The two sections joined in order: the units of a section by a newline and the two sections
-    by a blank line."""
-    return "\n\n".join(("\n".join(what_changes), "\n".join(why)))
+    by a blank line. A section with no unit adds nothing."""
+    return "\n\n".join("\n".join(units) for units in (what_changes, why) if units)
 
 
 def _fit_sections(what_changes: list[str], why: list[str]) -> str | None:
-    """The two sections joined in order, with whole trailing units dropped until the text is at
-    most `BODY_MAX_CHARS` characters. Each section keeps at least one whole unit; None says that
-    one whole unit of each does not fit."""
-    what_units = list(what_changes)
-    why_units = list(why)
-    while True:
-        text = _joined_sections(what_units, why_units)
-        if len(text) <= BODY_MAX_CHARS:
-            return text
-        if len(why_units) > 1:
-            why_units.pop()
-        elif len(what_units) > 1:
-            what_units.pop()
-        else:
-            return None
+    """The longest text of at most `BODY_MAX_CHARS` characters that holds whole units only. The
+    trailing units of `why` go first, then those of `what_changes`, and each section keeps one
+    unit. When one unit of each does not fit, the text holds `what_changes` alone. None says that
+    the first unit of `what_changes` does not fit."""
+    choices = (
+        *((what_changes, why[:count]) for count in range(len(why), 0, -1)),
+        *((what_changes[:count], why[:1]) for count in range(len(what_changes) - 1, 0, -1)),
+        *((what_changes[:count], []) for count in range(len(what_changes), 0, -1)),
+    )
+    texts = (_joined_sections(what_units, why_units) for what_units, why_units in choices)
+    return next((text for text in texts if len(text) <= BODY_MAX_CHARS), None)
 
 
 def _section_fallback(what_changes: str, why: str) -> str | None:
@@ -827,24 +823,21 @@ def _title_body(item: Item, change: str) -> str:
 def _body(item: Item, change: str, what_changes: str, why: str) -> str:
     """The body of the pull request from the `## What Changes` and `## Why` sections of the
     proposal, checked (#3215, #11553): masked, short enough, and with no closing keyword; else the
-    title of the item, with one WARNING record that names the reason."""
+    title of the item, with one WARNING record that names the reason. The length of a section
+    stops no delivery."""
+    texts = MESSAGES.roadmap
     fallback = _section_fallback(what_changes, why)
     if fallback is None:
         text = _fit_sections(_section_units(what_changes), _section_units(why))
         if text is None:
-            raise _PublishStop(
-                StopFacts(
-                    step=ImplementStep.PULL_REQUEST,
-                    reason=MESSAGES.roadmap.implement_stop_body_too_long.format(
-                        limit=BODY_MAX_CHARS
-                    ),
-                    failure_class=FailureClass.REFUSED_REPLY,
-                )
+            fallback = texts.implement_body_section_too_long.format(
+                section=_WHAT_CHANGES_SECTION, limit=BODY_MAX_CHARS
             )
-        try:
-            return build_body(why=text, issue=item.number, change=change)
-        except BodyFormError as exc:
-            fallback = MESSAGES.roadmap.implement_body_section_refused.format(problems=exc)
+        else:
+            try:
+                return build_body(why=text, issue=item.number, change=change)
+            except BodyFormError as exc:
+                fallback = texts.implement_body_section_refused.format(problems=exc)
     logger.warning(fallback)
     return _title_body(item, change)
 

@@ -282,15 +282,19 @@ When `ImplementState.plan_older` is true, `_describe` SHALL resolve the PR title
 - **THEN** `draft_readiness` answers ready
 
 ### Requirement: The body shortens two over-limit sections in whole units
-When the `## What Changes` and `## Why` texts together exceed `BODY_MAX_CHARS`, the job SHALL shorten them by whole list points or whole sentences, SHALL keep the `## What Changes` text before the `## Why` text, and SHALL NOT cut a sentence or use the issue title as a replacement.
+When the `## What Changes` and `## Why` texts together exceed `BODY_MAX_CHARS`, the job SHALL drop whole trailing list points or sentences, first of `## Why` and then of `## What Changes`, and SHALL cut no sentence. Each section SHALL keep one unit when one of each fits; else the body SHALL hold `## What Changes` alone. The length of a section SHALL NOT stop the item.
 
 #### Scenario: Sections longer than the limit
 - **WHEN** the combined text of `## What Changes` and `## Why` is longer than `BODY_MAX_CHARS`
 - **THEN** the body holds at most `BODY_MAX_CHARS` characters of those texts, holds complete list points or sentences from each section, and is not the title of the issue
 
-#### Scenario: No whole unit of each section fits
+#### Scenario: No whole unit of the why fits
 - **WHEN** one whole list point or sentence of each section does not fit together in `BODY_MAX_CHARS`
-- **THEN** the job stops the item with the class `refused_reply` and cuts no sentence
+- **THEN** the body holds the whole list points or sentences of `## What Changes` that fit, and no text of `## Why`
+
+#### Scenario: No whole unit of what changes fits
+- **WHEN** the first list point or sentence of `## What Changes` is longer than `BODY_MAX_CHARS`
+- **THEN** the body of the pull request holds the title of the issue as its text, and a WARNING log record names the section and the limit
 
 ### Requirement: A closing keyword in a section falls back to the title with a warning
 When the `## What Changes` or `## Why` text holds a GitHub closing keyword, the job SHALL fall back to the title of the issue and SHALL write a WARNING log record that names the section and the closing keyword. A title of the issue with a closing keyword SHALL stop the item with the class `refused_reply`.

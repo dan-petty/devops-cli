@@ -2,7 +2,8 @@
 
 `_body` builds the body text from the `## What Changes` and `## Why` sections of the proposal: the
 `## What Changes` text first, then the `## Why` text. An over-limit pair of sections loses whole
-trailing list points or sentences. A missing section, a closing keyword or a body form refusal
+trailing list points or sentences, and the `## Why` text goes when no unit of it fits. A missing
+section, a closing keyword, a `## What Changes` text with no unit that fits or a body form refusal
 falls back to the title of the issue and writes a WARNING record.
 """
 
@@ -119,14 +120,29 @@ def test_an_unindented_continuation_line_is_not_dropped_alone() -> None:
     assert all(unit in expected for unit in list_units)
 
 
-def test_sections_whose_whole_units_do_not_fit_stop_the_item() -> None:
-    what_changes = "a" * 600 + "."
-    why = "b" * 600 + "."
+def test_a_why_with_no_unit_that_fits_leaves_what_changes_alone() -> None:
+    points = [f"- List point {index} describes one whole change." for index in range(40)]
+    why = "b" * BODY_MAX_CHARS + "."
 
-    with pytest.raises(phases._PublishStop) as caught:
-        phases._body(_item(), CHANGE, what_changes, why)
+    body = phases._body(_item(), CHANGE, "\n".join(points), why)
+    units = _text_above_closes(body).split("\n")
 
-    assert caught.value.stop.failure_class == FailureClass.REFUSED_REPLY
+    # One more list point would pass the limit, so the text of the long why costs no point.
+    assert units == points[: len(units)]
+    assert len("\n".join(points[: len(units) + 1])) > BODY_MAX_CHARS
+
+
+def test_a_what_changes_with_no_unit_that_fits_falls_back_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    what_changes = "- " + "a" * BODY_MAX_CHARS + "."
+
+    with caplog.at_level(logging.WARNING, logger=phases.__name__):
+        body = phases._body(_item(), CHANGE, what_changes, WHY)
+
+    assert _text_above_closes(body) == TITLE
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("What Changes" in text and str(BODY_MAX_CHARS) in text for text in messages)
 
 
 @pytest.mark.parametrize(
