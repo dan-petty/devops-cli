@@ -9,6 +9,7 @@ The test has a second race with the same sign: a signal that comes just before t
 ## What Changes
 
 - `tests/core/test_process.py`: the child of this test reads one line of input before it writes its pids. The runner writes the input after it records the child, so the signal comes only when the stop can find the child.
+- `test_a_signal_stop_keeps_the_output_when_a_lost_grandchild_holds_the_pipe` in the same file has the same race: its child sends the signal 0.2 s after it starts. That child now reads one line first too.
 
 ## Capabilities
 

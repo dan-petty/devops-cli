@@ -1498,16 +1498,17 @@ def test_a_signal_stop_keeps_the_output_when_a_lost_grandchild_holds_the_pipe(
     tmp_path: Path,
 ) -> None:
     """The stop does not find a grandchild whose parent ended, so it holds the pipe open. The
-    runner waits a fixed time and keeps what the child wrote (#10355)."""
+    runner waits a fixed time and keeps what the child wrote (#10355). The child sends the signal
+    after it reads a line, so the runner has started its wait (#11658)."""
     pid_file = tmp_path / "grandchild.pid"
     script = (
-        f"(sleep 30 & echo $! > '{pid_file}'); echo written; sleep 0.2; "
+        f"read go; (sleep 30 & echo $! > '{pid_file}'); echo written; sleep 0.2; "
         "kill -USR1 $PPID; exec sleep 30"
     )
     previous = signal.signal(signal.SIGUSR1, _raise_signal_stop)
     try:
         with pytest.raises(_SignalStop) as stopped:
-            run_subprocess(["sh", "-c", script], timeout=60)
+            run_subprocess(["sh", "-c", script], input="go\n", timeout=60)
     finally:
         signal.signal(signal.SIGUSR1, previous)
         if pid_file.exists():
