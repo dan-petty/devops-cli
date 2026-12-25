@@ -19,5 +19,5 @@ When Argo CD accepts the sync request of `devops argo cd fleet sync`, or of `dev
 `devops argo cd fleet sync` SHALL have no default for `--clusters`. When the option is absent or holds no cluster name, a run and a dry run SHALL exit with status 2, name the option in the error, and send no request.
 
 #### Scenario: No cluster is named
-- **WHEN** `devops argo cd fleet sync web` runs with no `--clusters`, with `--clusters ""` or with `--clusters ,`, with and without `--dry-run`
+- **WHEN** `devops argo cd fleet sync` runs for the application `web` with no `--clusters`, with `--clusters ""` or with `--clusters ,`, with and without `--dry-run`
 - **THEN** the command exits with status 2, the error names `--clusters`, and Argo CD gets no request
