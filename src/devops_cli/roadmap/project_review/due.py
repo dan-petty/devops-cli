@@ -172,9 +172,12 @@ def collect_due_reviews(
     created: dict[str, datetime | None] = {}
 
     def _read(repo: str) -> list[dict[str, str]]:
-        facts = client_gh.get_repo_facts(repo)
-        created[repo] = facts.created_at
-        return read_window_index(repo, store_client=client_store, is_private=facts.private)
+        from devops_cli.github.request_scope import request_scope
+
+        with request_scope(repo=repo, row="project_review"):
+            facts = client_gh.get_repo_facts(repo)
+            created[repo] = facts.created_at
+            return read_window_index(repo, store_client=client_store, is_private=facts.private)
 
     return select_due_weeks(
         repos,

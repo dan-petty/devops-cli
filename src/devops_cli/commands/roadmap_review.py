@@ -169,10 +169,15 @@ def _run_due_reviews(selected: Sequence[DueReview], *, timeout_seconds: int) -> 
 
     One failed week must not stop the others: the oldest week would block every repository
     behind it on each run (#10656)."""
+    from devops_cli.github.request_scope import request_scope
+
     failures: list[str] = []
     for item in selected:
         try:
-            execute_due_review(item, timeout_seconds=timeout_seconds, publish=True, replace=True)
+            with request_scope(repo=item.repo, row="project_review"):
+                execute_due_review(
+                    item, timeout_seconds=timeout_seconds, publish=True, replace=True
+                )
         except RoadmapReviewError as exc:
             failures.append(str(exc))
     if failures:
@@ -210,13 +215,16 @@ def due_cmd(
         if not run:
             write_stdout(f"{target}\t{window}\n")
             return
-        execute_version_review(
-            repo=target,
-            window=window,
-            timeout_seconds=review_cfg.review_timeout_seconds,
-            publish=True,
-            replace=True,
-        )
+        from devops_cli.github.request_scope import request_scope
+
+        with request_scope(repo=target, row="project_review"):
+            execute_version_review(
+                repo=target,
+                window=window,
+                timeout_seconds=review_cfg.review_timeout_seconds,
+                publish=True,
+                replace=True,
+            )
         return
 
     now = datetime.now(UTC)
