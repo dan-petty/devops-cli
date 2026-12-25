@@ -96,6 +96,14 @@ _SKILLS_DIR: Final[str] = ".agents/skills"
 _MAKEFILE: Final[str] = "Makefile"
 # The names before the colon of a rule line of a Makefile. An assignment (`:=`) is no rule.
 _RULE_LINE: Final[re.Pattern[str]] = re.compile(r"^(?P<names>[^\t#=:][^#=:]*)::?(?![:=])", re.M)
+# The metadata lines of one failed hook block of a pre-commit run, directly below its `Failed`
+# status line. The output of a hook comes after them, so a `- hook id:` line inside that output
+# gives no name.
+_FAILED_HOOK: Final[re.Pattern[str]] = re.compile(
+    r"^.*\.Failed\n- hook id: (?P<id>.+)\n(?:- duration: .+\n)?"
+    r"(?:- exit code: (?P<code>-?\d+)|- files were modified by this hook)$",
+    re.M,
+)
 _STAGES: Final[tuple[str, ...]] = (CONST_PRE_COMMIT_COMMIT_STAGE, CONST_PRE_COMMIT_PRE_PUSH_STAGE)
 # The exit status of a command that ran out of time, as the `timeout` program reports it.
 _TIMED_OUT: Final[int] = 124
@@ -287,10 +295,11 @@ def _seconds_left(ends: datetime | None) -> float | None:
 
 
 def pre_commit(
-    checkout: Path, env: dict[str, str], *args: str, limit: float | None = None
+    checkout: Path, env: dict[str, str], *args: str, limit: float | None = None, cut: bool = True
 ) -> tuple[int, str]:
     """Run `pre-commit <args>` in the checkout: its exit status, and the masked end of its output.
-    The child is no `git` client, so it gets no token."""
+    With `cut=False` it returns the full masked output. The child is no `git` client, so it gets no
+    token."""
     effective = (
         float(load_settings().roadmap.implement.command_timeout_seconds) if limit is None else limit
     )
@@ -303,7 +312,21 @@ def pre_commit(
         text = MESSAGES.roadmap.agent_command_timeout.format(command=command, seconds=effective)
         return _TIMED_OUT, text
     output = mask_secrets(f"{done.stdout or ''}{done.stderr or ''}").strip()
+    if not cut:
+        return done.returncode, output
     return done.returncode, output[-CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS:]
+
+
+def _failed_hooks(output: str) -> str:
+    """The failed hooks of a pre-commit run, as `<id> [<exit code>]`, or `<id> [files modified]`
+    when the hook changed files and gave no exit code. The entries come from the lines directly
+    below a `Failed` status line, in the order of the configuration."""
+    entries: list[str] = []
+    for found in _FAILED_HOOK.finditer(output):
+        code = found.group("code")
+        mark = code if code is not None else MESSAGES.roadmap.agent_hook_files_modified
+        entries.append(f"{found.group('id')} [{mark}]")
+    return ", ".join(entries)
 
 
 def trusted_config(checkout: Path, ref: str, folder: Path) -> Path | None:
@@ -343,13 +366,26 @@ def _hooks_failure(
         limit = min(cmd_limit, left) if left is not None else None
         span = ("--from-ref", base, "--to-ref", "HEAD")
         status, output = pre_commit(
-            checkout, env, "run", "--config", str(config), "--hook-stage", stage, *span, limit=limit
+            checkout,
+            env,
+            "run",
+            "--config",
+            str(config),
+            "--hook-stage",
+            stage,
+            *span,
+            limit=limit,
+            cut=False,
         )
-        print_muted(MESSAGES.roadmap.agent_hooks_ran.format(stage=stage, status=status))
+        hooks = _failed_hooks(output) if status != 0 else ""
+        line = MESSAGES.roadmap.agent_hooks_ran.format(
+            stage=stage, status=status, hooks=f": {hooks}" if hooks else ""
+        )
+        print_muted(line, safe=True)
         if status != 0:
             return _HookFailure(
                 f"{BIN_PRE_COMMIT} {stage}",
-                output,
+                output[-CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS:],
                 timed_out=status == _TIMED_OUT and capped_by_ends,
             )
     return None
