@@ -120,14 +120,15 @@ Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`,
 
 A workflow holds a floor `F` (`90`, `80`, `70`, `60`, or `100` for every attempt being a first pass) when its 7-day ratio `p >= F` with 30 or more attempts at 3 daily checks in a row, and keeps `F` until the Wilson 95% upper bound falls strictly below `F`. The held grade is the highest floor that the workflow holds.
 
-`devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day snapshots (#5173), 1 day apart (a run every 6 hours counts each day once), and reads recorded limits and efficiency signals from Prometheus (#5174) instead of running 4-week Loki baseline queries. The JSON line of a run gives in `baselines` the number of workflows with a recorded baseline. A run that reads none logs one line that names the cause: no `prometheus.url`, or no series (#11401).
+`devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day snapshots (#5173), 1 day apart (a run every 6 hours counts each day once), and reads recorded limits and efficiency signals from Prometheus (#5174) instead of running 4-week Loki baseline queries. One range query gives the records at the same 14 daily checks (#11520). The JSON line of a run gives in `baselines` the number of workflows with a recorded baseline. A run that reads none logs one line that names the cause: no `prometheus.url`, or no series (#11401).
 
 ### The grade issue of a workflow
 
-When `roadmap.grade_check.mode` is `on`, the step keeps at most one open issue for each workflow and repository. It files an issue for a drop to a lower grade, for grade `100` (a check of the measure), and for the signal `efficiency` at grade `80` or `90`. The body follows the held grade and the top failure classes. The issue ends as follows (#11399):
+When `roadmap.grade_check.mode` is `on`, the step keeps at most one open issue for each workflow and repository. It files an issue for a drop to a lower grade, for grade `100` (a check of the measure), and for the signal `efficiency` at grade `80` or `90`. The body follows the held grade and the top failure classes. Its marker keeps the trigger that filed the issue: `drop`, `grade_100`, or the resource `tokens`, `seconds` or `cost` of an `efficiency` issue (#11520). A marker with no trigger reads as `grade_100` at grade `100` and as `drop` at each other grade. The issue ends as follows (#11399):
 
 - **Grade `100`.** The agent or person that checks the measure closes the issue. The closed issue stops a new one while the workflow holds grade `100`. The workflow leaves grade `100` when a later daily check misses a first pass or holds another grade. When it then holds grade `100` again, the step files a new issue.
-- **A grade below `100`.** The step closes the issue after 7 daily checks in a row at grade `80` or better with no `efficiency` signal.
+- **A drop.** The step closes the issue after 7 daily checks in a row at grade `80` or better with no `efficiency` signal.
+- **`efficiency`.** The step closes the issue after the same 7 checks, when the records show that the 7-day median of its resource is not over the limit. A run with no baseline changes no `efficiency` issue. A closed issue stops a new one for its resource while the median stays over the limit at each daily check. When a check finds the median under the limit, from the last check before the close on, the next rise files a new issue (#11520).
 - **`too few`.** The step closes the issue of each grade with one comment that names the held grade `too few`.
 
 ## The forge outcome of implement

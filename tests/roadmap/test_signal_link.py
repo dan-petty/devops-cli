@@ -39,6 +39,7 @@ def test_signal_link_round_trip_and_job_grade_marker() -> None:
         key_hash=grade_issue_key("octo/repo", "stage"),
         grade="80",
         classes_hash=classes_digest(()),
+        trigger="drop",
     )
     parsed_grade = parse_signal_links(grade_comment)
     assert len(parsed_grade) == 1
