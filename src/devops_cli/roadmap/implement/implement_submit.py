@@ -51,9 +51,9 @@ each limit equal to its request (`implement_size.py`, #3193, #7422, #8213).
 
 **Clear.** After the report, the round clears the stop of each item that the Service set Blocked
 when a person asked for a retry, when the stop is `job` and a continuation is left (#3721), or when
-the digest in the CronJob template differs from the digest of the Job that stopped it
-(`stop_clear.py`, #2912). A cleared item is eligible in the same round, so the plan below can take
-it. `implement.job_digest` is the digest in the template at the time of the create, recorded with
+the watch row stopped the item at its plan pull request and the plan merged (`stop_clear.py`, #2912,
+#11339). A cleared item is eligible in the same round, so the plan below can take it.
+`implement.job_digest` is the digest in the template at the time of the create, recorded with
 the Job.
 
 **Failure class** (#3065). Each Job that left a stop is counted once, in the counter
