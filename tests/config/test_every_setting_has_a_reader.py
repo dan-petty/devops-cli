@@ -22,7 +22,7 @@ ALLOWLIST: dict[str, str] = {
     "gitea.argocd_username": (
         "read through `dotted_get` by the `[secret.entry.setting]` row of `cluster-secrets.toml`"
     ),
-    "roadmap.stage.branch_runs": "#11390 builds the reader of the stage row",
+    "roadmap.stage.branch_runs": "#11390 sets the stage row to accept only 1",
     "roadmap.implement.branch_runs": "#11390 sets the implement row to accept only 1",
     "roadmap.refine.branch_runs": "#11390 builds the reader of the refine row",
 }

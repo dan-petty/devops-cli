@@ -7,7 +7,7 @@ Configure, route, and record `share` and `shadow` model-tier trials for roadmap 
 ## Requirements
 
 ### Requirement: Model trial settings
-The settings MUST accept a list of model trials under `roadmap.model_trials`; each trial MUST name `task`, `candidate` and `mode`; the optional keys `name` and `share` stay, and `share` has the default 0.2; and the default list MUST be empty.
+The settings MUST accept a list of model trials under `roadmap.model_trials`; each trial MUST name `task`, `candidate` and `mode`; the keys `name` and `share` are optional, and `share` has the default 0.2; and the default list MUST be empty.
 
 #### Scenario: One share trial is loaded and the default list is empty
 - **WHEN** A test builds the settings with `roadmap.model_trials` set to one trial with `mode = share` and `share = 0.2`, and builds the settings with no such key.

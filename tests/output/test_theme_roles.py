@@ -14,7 +14,7 @@ from rich.syntax import Syntax
 
 from devops_cli.commands import review as review_cmd
 from devops_cli.commands import scan as scan_cmd
-from devops_cli.config.settings import Settings, reset_settings_cache
+from devops_cli.config.settings import reset_settings_cache
 from devops_cli.output import (
     MarkdownPayload,
     SecurityStatus,
@@ -108,22 +108,21 @@ def test_status_logic_has_zero_emoji_comparisons() -> None:
 
 
 @pytest.mark.parametrize(
-    ("theme", "expected"),
-    [("ansi_dark", "ansi_dark"), ("ansi_light", "ansi_light")],
+    ("settings_text", "expected"),
+    [("{}\n", "ansi_dark"), ("output:\n  syntax_theme: ansi_light\n", "ansi_light")],
 )
 def test_syntax_theme_comes_from_the_settings(
-    theme: str,
+    settings_text: str,
     expected: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each console renderer takes output.syntax_theme when the caller names no theme."""
     config = tmp_path / "config.yaml"
-    config.write_text(f"output:\n  syntax_theme: {theme}\n", encoding="utf-8")
+    config.write_text(settings_text, encoding="utf-8")
     monkeypatch.setenv("DEVOPS_CLI_CONFIG", str(config))
     reset_settings_cache()
     try:
-        assert Settings(output={"syntax_theme": theme}).output.syntax_theme == theme
         seen: list[str] = []
         original = Syntax.get_theme.__func__
 

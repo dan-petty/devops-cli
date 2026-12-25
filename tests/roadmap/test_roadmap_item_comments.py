@@ -19,6 +19,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.roadmap.alternatives import alternatives_request
 from devops_cli.roadmap.item_comments import (
+    SUPERSEDED_COMMENT_MARKER,
     HeldComment,
     RequestForm,
     SectionForm,
@@ -52,6 +53,14 @@ def _words(count: int, word: str = "word") -> str:
 
 def _held(*bodies: str) -> tuple[HeldComment, ...]:
     return held_comments([_comment(n, body) for n, body in enumerate(bodies, 1)])
+
+
+def test_held_comments_leaves_out_a_superseded_comment() -> None:
+    """A comment with the superseded marker reaches no model, and the number of each other
+    comment stays (#10583)."""
+    held = _held(f"{SUPERSEDED_COMMENT_MARKER}\nOld triage.", "Current triage.")
+
+    assert [(comment.number, comment.text) for comment in held] == [(2, "Current triage.")]
 
 
 def test_the_jobs_get_the_comments_of_persons_and_of_jobs_oldest_first_and_no_untrusted_one() -> (
