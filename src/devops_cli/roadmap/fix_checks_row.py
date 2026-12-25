@@ -643,6 +643,7 @@ def _record_unit(
     if item_text.isdecimal():
         if store is None:
             return
+        # Fresh read: keep a job record that another row wrote before this write.
         item = store.item(int(item_text), fresh=True)
         if item is None:
             return

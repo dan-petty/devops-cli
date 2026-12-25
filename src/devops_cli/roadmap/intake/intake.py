@@ -2220,6 +2220,7 @@ def _reconcile_changed_candidate(
     """Re-read a newly filed issue on `RoadmapItemChangedError` in case another writer placed it."""
     number = decision.subject.number
     target_num = filed_here[0] if filed_here else number
+    # Fresh read: see whether another writer placed the issue after the error.
     external_item = store.item(filed_here[0], fresh=True) if number is None and filed_here else None
     if external_item is not None and external_item.priority is not None:
         written.append(
