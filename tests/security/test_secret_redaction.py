@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import itertools
 import json
+import re
 
 import pytest
 from hypothesis import example, given
@@ -1609,6 +1611,260 @@ def test_a_json_key_that_ends_with_a_separator_leaves_its_item_alone(
         text = json.dumps({"log": text, "n": 1}, separators=separators)
 
     assert redact_text(text) == text
+
+
+# The first part of a value, with the length and the characters that the rule of each name reads.
+_READ_BY_NAME = {
+    "password": "Winter2024",
+    "auth_token": "Winter2024",
+    "client_secret": "Wq7Zt4Lm9Xc2Vb6Np1Rs",
+    "aws_secret_access_key": "Wq7Zt4Lm9Xc2Vb6Np1Rs" * 2,
+    "api_key": "Wq7Zt4Lm9Xc2Vb6Np1Rs",
+}
+
+
+@pytest.mark.parametrize("name", _READ_BY_NAME)
+@pytest.mark.parametrize("mark", ["'", '"'])
+def test_a_value_in_quote_marks_is_masked_to_its_closing_mark(name: str, mark: str) -> None:
+    """The mark ends the value, and no character inside the marks does."""
+    other = {"'": '" ', '"': "' "}[mark]
+    parts = [" ", ", ", "; ", "+", "/", "=", "#", "}", "](", ": ", "<", "\\\\", other]
+    first = _READ_BY_NAME[name]
+
+    for part, syntax in itertools.product(parts, ("data", "code")):
+        text = f"run {name}={mark}{first}{part}{_VALUE}{mark} next\nstatus=ok"
+        masked = redact_text(text, syntax=syntax)
+
+        assert first not in masked, text
+        assert _VALUE not in masked, text
+        assert masked.startswith("run "), text
+        assert masked.endswith(" next\nstatus=ok"), text
+
+
+@pytest.mark.parametrize("name", ["password", "auth_token", "client_secret", "api_key"])
+@pytest.mark.parametrize("apostrophe", ["''", "'\\''"])
+def test_an_apostrophe_of_yaml_or_of_a_shell_ends_no_value(name: str, apostrophe: str) -> None:
+    """YAML writes an apostrophe as two of them, and a shell closes and opens the string again."""
+    masked = redact_text(f"{name}='{_READ_BY_NAME[name]}{apostrophe}s {_VALUE}' next")
+
+    assert _VALUE not in masked
+    assert masked.endswith(" next")
+
+
+@pytest.mark.parametrize("name", ["client_secret", "aws_secret_access_key", "api_key"])
+def test_a_value_with_no_quote_marks_is_masked_to_its_end(name: str) -> None:
+    """The alphabet of a format does not end a value. White space and a closing mark do."""
+    texts = (
+        "{} next",
+        "`{}`.",
+        "call({}), next",
+        "https://x.example.com/?{}&page=2",
+        "https://x.example.com/?{}&amp;page[a]=2",
+        "https://x.example.com/?{}\\u0026page=2",
+        "{}\\n",
+    )
+    parts = ("+", "/", "=", "~", "#", "$", "%2B", "*", "!", "@", ":", "?")
+
+    for text, separator, part in itertools.product(texts, ("=", ": "), parts):
+        line = text.format(f"{name}{separator}{_READ_BY_NAME[name]}{part}{_VALUE}")
+        masked = redact_text(line)
+
+        assert _VALUE not in masked, line
+        assert masked.endswith(text.split("{}")[1]), line
+
+
+@pytest.mark.parametrize("name", list(_READ_BY_NAME)[:4])
+def test_a_value_with_no_closing_mark_ends_in_its_json_string(name: str) -> None:
+    """An apostrophe in a later member does not close the value, so each document stays valid."""
+    later = f"it's {_VALUE}"
+
+    cut = f"{name}='{_READ_BY_NAME[name]} cut"
+    documents = (
+        [cut, later],
+        [cut, 5, later],
+        [[{"q": cut}], later],
+        [{"q": [cut]}, None, later],
+        [later, [cut]],
+    )
+
+    for document, indent, depth in itertools.product(documents, (None, 2, "\t"), range(4)):
+        text = json.dumps(document, indent=indent)
+        for _ in range(depth):
+            text = json.dumps({"log": text, "b": later}, indent=indent)
+
+        masked = json.loads(redact_text(text))
+        for _ in range(depth):
+            assert masked["b"] == later, text
+            masked = json.loads(masked["log"])
+
+        assert _READ_BY_NAME[name] not in str(masked), text
+        assert later in masked, text
+
+
+def test_the_mark_of_the_json_string_after_an_open_api_key_stays() -> None:
+    """The other mark ends the JSON string, and the document stays valid."""
+    text = json.dumps({"q": "api_key='Wq7Zt4Lm9Xc2Vb6Np1Rs"})
+
+    assert redact_text(text) == '{"q": "api_key=<masked-api-key>"}'
+
+
+@pytest.mark.parametrize("separator", ["=", ": "])
+@pytest.mark.parametrize("between", ["<br>", "</td><td>", "|", "/", "&", "+"])
+def test_the_whole_name_of_the_next_credential_stays(between: str, separator: str) -> None:
+    """The mask takes no part of the next name, because its rule reads the whole name."""
+    names = ("client_secret", "access_token", "refresh_token", "api_key")
+    text = between.join(f"{name}{separator}Wq7Zt4Lm9Xc2Vb6Np1Rs{name[0]}" for name in names)
+    words = f"api_key{separator}Wq7Zt4Lm9Xc2Vb6Np1Rs{between}access_token{separator}"
+
+    assert "Wq7Zt4" not in redact_text(text)
+    assert "horse" not in redact_text(f"{words}correct_horse_battery_staple next")
+
+
+@pytest.mark.parametrize("between", ["][", "|", " ", "/", "<br>", "&"])
+def test_the_next_credential_with_no_name_is_masked(between: str) -> None:
+    """The word before a value, such as `Basic`, stays for the rule that reads it."""
+    first = f"client_secret=Wq7Zt4Lm9Xc2Vb6Np1Rs{between}"
+    key = "-----BEGIN " + f"PRIVATE KEY-----\n{_VALUE}\n-----END " + "PRIVATE KEY-----"
+
+    assert _BASIC_PAIR not in redact_text(f"{first}auth=Basic {_BASIC_PAIR}")
+    assert _VALUE not in redact_text(f"{first}Bearer {_VALUE}")
+    assert _VALUE not in redact_text(f"{first}tls={key}")
+
+
+def test_a_bare_value_with_a_credential_word_at_its_end_is_masked_whole() -> None:
+    """The mark after the value ends a JSON key, and no other credential starts there."""
+    assert redact_text('{"password=mysecretpassword": 1}') == '{"password=<masked-password>": 1}'
+
+
+def test_the_text_after_a_json_document_with_an_open_value_stays() -> None:
+    """The closing bracket and a space end the document, so an apostrophe after it closes nothing."""
+    text = json.dumps({"q": f"password='{_VALUE} cut"}) + " it's here"
+
+    assert redact_text(text) == text.replace(f"'{_VALUE}", "<masked-password>")
+
+
+def test_an_index_of_a_program_stays_after_a_credential_name() -> None:
+    """In code syntax, an expression with an index is no value."""
+    text = "client_secret = config.clients.production[0].secret"
+
+    assert redact_text(text, syntax="code").endswith("[0].secret")
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize(
+    ("text", "rest"),
+    [
+        ("client_secret=get_client_secret_from_vault(path)", "(path)"),
+        ("api_key = settings.provider.credentials.get(name)", "get(name)"),
+    ],
+)
+def test_the_arguments_of_a_call_stay_after_a_credential_name(
+    text: str, rest: str, syntax: str
+) -> None:
+    """A call is no value, so the mask does not grow over it."""
+    assert redact_text(text, syntax=syntax).endswith(rest)
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "Wq7Zt4Lm9Xc2+Vb6Np1Rs/Kx83Jd52Qv==",
+        "Wq7+Zt4Lm9Xc2Vb6/Np1RsKx83Jd52Qv",
+        "Wq/7+Zt4Lm9Xc2Vb6=",
+        "WqZtLmXc+VbNpRsKxJd/QvTb",
+        "WqZtLmXcVbNp/RsKxJdQvTb==",
+        "Wq7Zt4Lm9Xc2\\/Vb6Np1Rs\\/Kx83",
+        "Wq7\\u002BZt4Lm9Xc2Vb6\\/Np1Rs=",
+        "sha256~Wq7Zt4Lm9Xc2Vb6Np1Rs-Kx83Jd52Qv_a",
+        "17|Wq7Zt4Lm9Xc2Vb6Np1RsKx83Jd52Qv",
+    ],
+)
+def test_a_bearer_token_is_masked_whole(token: str) -> None:
+    """RFC 6750 allows `-._~+/` and `=` at the end. Laravel writes a number and `|` before it."""
+
+    def document(word: str, value: str, depth: int) -> str:
+        text = f"started\nAuthorization: {word} {value}"
+        for _ in range(depth):
+            text = json.dumps({"log": text, "n": 1})
+        return text
+
+    for word, depth in itertools.product(("Bearer", "bearer", "BEARER"), range(3)):
+        masked = redact_text(document(word, token, depth))
+
+        assert masked == document(word, "<masked-token>", depth)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a bearer authentication/authorization header",
+        "Bearer OAuth2/OIDC",
+        "Bearer docs/authentication.md",
+        "Bearer RFC-6750/SECTION-2.1",
+        '{"msg": "uses bearer OAuth2\\nauthentication"}',
+        "bearer tokens/API-keys-and-passwords",
+    ],
+)
+def test_words_after_bearer_stay(text: str) -> None:
+    """Words and a path hold no `+`, `~` or `=`, and a short text can hold a digit."""
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize("word", ["token", "secret", "password"])
+def test_a_value_after_a_space_is_masked_whole(word: str) -> None:
+    """The first part of the value has the shape of a token, so the rest of it belongs to it."""
+    assert redact_text(f"the {word} Wq7Zt4Lm9Xc2+Vb6/Np1== is old") == (
+        f"the {word} <masked-token> is old"
+    )
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "password='Winter2024 cut, ",
+        "password='Winter2024\\n",
+        "password=Winter2024&",
+        "token=Winter2024&",
+        'client_secret="Wq7Zt4Lm9Xc2Vb6Np1Rs cut, ',
+        "api_key=Wq7Zt4Lm9Xc2Vb6Np1Rs/",
+        "Bearer Wq7Zt4Lm9Xc2+Vb6Np1Rs/",
+        "token Wq7Zt4Lm9Xc2+Vb6Np1Rs/",
+    ],
+)
+def test_the_next_credential_is_masked_after_an_open_value(first: str) -> None:
+    """The mask of the first value takes neither the name nor the opening mark of the second."""
+    names = ("token", "DB_PASSWORD", "app_secret", "signing_key")
+    values = ("{}='{}'", '{}="{} x"', "{} := '{} x'", '{} = ["{} x"]', "{}=b'{} x'", "{}={}")
+
+    for name, value in itertools.product(names, values):
+        text = first + value.format(name, _VALUE)
+        masked = redact_text(text)
+
+        assert not re.search(f"Wq7Zt4|Winter2024|{_VALUE}", masked), text
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "password='{} x ",
+        "password='{}''",
+        "password='{}\\",
+        'client_secret="{} ',
+        "client_secret='{}\" ",
+        "api_key={}+",
+        "Bearer {}+",
+    ],
+)
+def test_a_long_line_of_open_values_is_masked(unit: str) -> None:
+    """The mark that opens the next value closes no value, so each value is masked.
+
+    The time grows with the length of the text. With a faster growth, this test hangs.
+    """
+    text = unit.format("Wq7Zt4Lm9Xc2Vb6Np1Rs")
+
+    masked = redact_text(text * (400_000 // len(text)))
+
+    assert masked.count("Wq7Zt4Lm9Xc2Vb6Np1Rs") == 0
 
 
 @pytest.mark.parametrize("value", ["C:\\Temp\\New:" + _VALUE, "Zq7\\Tx9=" + _VALUE])

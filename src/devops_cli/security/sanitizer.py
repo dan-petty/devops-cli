@@ -95,7 +95,16 @@ def _mask_credential_like_value(match: re.Match[str]) -> str:
     value = match.group(1)
     if not _looks_like_a_credential(value) or not _has_a_token_shape(value):
         return match.group(0)
-    return match.group(0).replace(value, "<masked-token>")
+    return match.group(0)[: match.start(1) - match.start()] + "<masked-token>"
+
+
+def _mask_bearer_token(match: re.Match[str]) -> str:
+    """Mask a bearer token, and leave words and paths, such as `authentication/authorization`."""
+    value = match["value"]
+    has_both_cases = any(map(str.isupper, value)) and any(map(str.islower, value))
+    if not (has_both_cases and any(char.isdigit() or char in "+~=" for char in value)):
+        return match.group(0)
+    return match.group(0)[: match.start("value") - match.start()] + "<masked-token>"
 
 
 # The quote mark that ends a string, with the backslashes that a JSON document inside a string of
@@ -287,8 +296,36 @@ _VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\(?!\\{1,15}["'])|\\(?![\\\"']))"""
 # with a separator. It ends a value with no quote marks, so the value does not take the name of the
 # next one. The escape has more backslashes in a document inside a string of another one.
 _NEXT_LINE = r"""\\{1,15}(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
+# The whole name of another credential in the text after a value, such as `access_token`.
+_CREDENTIAL_NAME = (
+    r"(?:(?<![\w-])[\w-]{1,40})?(?i:password|passwd|passphrase|pwd|token|bearer|secret"
+    r"|(?:api|access|secret|private|signing|encryption)[_-]?key)"
+)
+# That name with the text after it, or the first word of a credential with no name.
+_NEXT_CREDENTIAL = (
+    rf"(?:{_CREDENTIAL_NAME}(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
+)
+
+
+# The text between a name and the opening mark of its value.
+_BEFORE_MARK = r"[^\S\r\n]*(?::=|=>|[:=])[^\S\r\n]*\[?b?"
+
+
+def _before_no_mark_of_another_credential(mark: str) -> str:
+    """Check that the next mark does not end the name or open the value of another credential.
+
+    A log can cut the closing mark of a value. Then such a mark does not close the value.
+    """
+    return (
+        rf"""(?!{_CREDENTIAL_NAME}(?:{mark}[^\S\r\n]*[:=]"""
+        rf"""|(?:\\{{0,15}}["'])?{_BEFORE_MARK}{mark}))"""
+    )
+
+
 _KEYWORD_VALUE = (
-    rf"(?!<masked-)(?(quote)(?!:))(?P<value>(?:(?(quote)|(?!{_NEXT_LINE})){_VALUE_CHAR}){{8,}})"
+    r"(?!<masked-)(?(quote)(?!:))(?P<value>(?:(?(quote)"
+    + _before_no_mark_of_another_credential("[\"']")
+    + rf"|(?!{_CREDENTIAL_NAME}{_BEFORE_MARK}[\"']|{_NEXT_LINE})){_VALUE_CHAR}){{8,}})"
 )
 
 
@@ -310,8 +347,23 @@ _SK_START = (
 )
 
 
+# The rest of a value in quote marks, up to its closing mark, for a rule that reads only a part. An
+# escaped mark and the apostrophe of YAML (`''`) or of a shell (`'\''`) are parts of the value. A log
+# can cut the closing mark. Then the end of the JSON string around a value in `'` ends the reading,
+# at each depth of JSON. White space is an escape in a document inside a string of another one.
+_JSON_SPACE = r"(?:[^\S\r\n]|\\{1,15}[nrt])*"
+_QUOTED_REST = (
+    rf"""(?>(?:(?(double)|(?!\\{{0,15}}"(?:{_JSON_SPACE}[}}\]])*(?:{_JSON_SPACE}[,:]{_JSON_SPACE}"""
+    r"""(?:\\{0,15}"|[{\[]|-?\d|true|false|null)|(?<=[}\]])(?:\s|\Z|\\{0,15}["nrt]))))"""
+    + _before_no_mark_of_another_credential("(?P=quote)")
+    + r"""(?:''|'\\{1,15}''|\\[\\"']?|(?!(?P=quote))[^\\\r\n]))*)"""
+)
+
+
 def _quoted(value: str) -> str:
     """Wrap the pattern of an assigned value in an optional pair of quote marks.
+
+    In the pair, the closing mark ends the value, and no character before it does.
 
     The pair is the group `quote` and a closing quote mark of the same kind. A match with no
     opening quote mark has no closing one. A value such as the token in
@@ -320,7 +372,28 @@ def _quoted(value: str) -> str:
     After an opening quote mark, the closing one stays optional, so a value with no closing mark
     is masked.
     """
-    return r"""(?P<quote>["'])?""" + value + r"(?(quote)(?P=quote)?)"
+    end = rf"(?(quote)(?:{_QUOTED_REST}(?P=quote)|(?P=quote))?)"
+    return r"""(?P<quote>(?P<double>")|')?""" + value + end
+
+
+# The rest of a bearer token after its letters, digits, `_`, `-` and dots (RFC 6750). In JSON text, PHP
+# writes `/` as `\/` and .NET writes `+` as `\u002B`.
+_ESCAPED_CHAR = r"\\{1,15}(?:/|u002[Bb])"
+_BEARER_CHAR = rf"(?:[A-Za-z0-9._~+/-]|{_ESCAPED_CHAR})"
+_BEARER_REST = rf"(?:(?=[~+/\\])(?:(?!{_NEXT_CREDENTIAL}){_BEARER_CHAR})*)?(?:={{1,2}}(?![\w=]))?"
+
+
+# The rest of a bare value after the characters that the format of a rule holds. A bracket, `|`, `&`, `<`, `>`
+# and a backtick end it, because they separate it from the text after it. A dot or a colon at the end is
+# punctuation. A name with a parenthesis after it is a call.
+_BARE_REST = (
+    rf"(?:(?![\w.]*\()(?:[:@#$!?*^.]*(?!{_NEXT_CREDENTIAL})(?:[\w=%~+/-]|{_ESCAPED_CHAR}))+)?"
+)
+
+
+def _of_format(characters: str) -> str:
+    """Match a value that starts with the characters of a format, to the end of the value."""
+    return _quoted(characters) + rf"(?(quote)|{_BARE_REST})"
 
 
 _NAMED_VALUE_MIN_LENGTH = 8
@@ -615,14 +688,14 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         (
             re.compile(
                 r"(?:aws_secret_access_key|AWS_SECRET_ACCESS_KEY)[^\S\r\n]*[:=][^\S\r\n]*"
-                + _quoted(r"[A-Za-z0-9/+=]{40}")
+                + _of_format(r"[A-Za-z0-9/+=]{40}")
             ),
             "aws_secret_access_key=<masked-aws-secret>",
         ),
         (
             re.compile(
                 r"(?:client_secret|client-secret|AZURE_CLIENT_SECRET)[^\S\r\n]*[:=][^\S\r\n]*"
-                + _quoted(r"[A-Za-z0-9_\-~.]{20,}")
+                + _of_format(r"[A-Za-z0-9_\-~.]{20,}")
             ),
             "client_secret=<masked-client-secret>",
         ),
@@ -637,10 +710,9 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             re.compile(
                 r"\b(?:api[_-]?key|access[_-]?token|bearer[_-]?token|auth[_-]?token)"
                 r"[^\S\r\n]*[:=][^\S\r\n]*"
-                # A mark of either kind ends the value, and only the kind that opened it is removed.
-                r"(?:(?P<quote>[\"'])[A-Za-z0-9_\-.]{16,}(?=[\"'])(?P=quote)?"
-                r"|(?![\"'])[A-Za-z0-9_\-.]{20,}\b"
-                r"(?![^\S\r\n]*\())",
+                r"(?:(?P<quote>(?P<double>\")|')[A-Za-z0-9_\-.]{16,}"
+                rf"(?=[\"'])(?:{_QUOTED_REST}(?P=quote))?"
+                r"|(?![\"'])[A-Za-z0-9_\-.]{20,}\b(?![^\S\r\n]*\()" + _BARE_REST + ")",
                 re.IGNORECASE,
             ),
             "api_key=<masked-api-key>",
@@ -661,10 +733,18 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             r"\g<1><masked-secret>",
         ),
         (
+            # Laravel writes a number and `|` before its token.
+            re.compile(
+                _at_word_start("[Bb]") + r"(?i:earer)[^\S\r\n]+"
+                rf"(?P<value>(?:\d{{1,20}}\|)?(?={_BEARER_CHAR}{{16}})[A-Za-z0-9_\-.]*{_BEARER_REST})"
+            ),
+            _mask_bearer_token,
+        ),
+        (
             re.compile(
                 _at_word_start("[TtBbSsPpAa]")
                 + r"(?i:(?<=t)oken|(?<=b)earer|(?<=s)ecret|(?<=p)assword|(?<=a)pi_key)"
-                r"[^\S\r\n]+([A-Za-z0-9_\-.]{10,})\b"
+                rf"[^\S\r\n]+([A-Za-z0-9_\-.]{{10,}})\b{_BEARER_REST}"
             ),
             _mask_credential_like_value,
         ),
