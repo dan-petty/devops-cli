@@ -4338,7 +4338,8 @@ CONST_ROADMAP_IMPLEMENT_STEPS_FILE: Final[str] = ".devops/roadmap.toml"
 CONST_ROADMAP_REVIEW_TAG_PATTERN: Final[str] = "v*"
 # The most characters of the output of a hook stage that a step keeps (#3043). The stop comment and
 # the message of a repair turn cut a reason to the limit above, so the output leaves room for the
-# line that names the stage. The output keeps its end, where pre-commit prints the failed hooks.
+# line that names the stage. The output keeps its end, and the cut can remove the block of a
+# failed hook.
 CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS: Final[int] = 3000
 # The folder of the scratch files of the agent of an implement step, which git ignores (AGENTS.md
 # rule 12). The job makes it before the first step and empties it when a step ends (#6076).
