@@ -45,8 +45,8 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the alert stays quiet
 
 #### Scenario: An ended pod with a higher count
-- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case that evaluates 28 from an ended metrics pod, 12 from a second ended metrics pod and 4 from a newer metrics pod of one repository and phase, in the 30-minute window of the rule
-- **THEN** the command exits 0, the alert fires with the value 4, and the two ended pods do not fire or hold the alert
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case that evaluates at 90m 28 from an ended metrics pod whose last sample is at 65m, 12 from a second ended metrics pod whose last sample is at 75m and 4 from a newer metrics pod that runs to 90m, of one repository and phase, so the two ended pods are in the 30-minute window `[60m, 90m]` of the rule
+- **THEN** the command exits 0, the alert fires with the value 4, and the two ended pods do not fire or hold the alert: a `max by (repo, phase) (last_over_time(...[30m]))` over the same series gives 28
 
 ### Requirement: An issue with two branches fires an alert
 The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapIssueTwoBranches`. It SHALL fire when `devops_cli_roadmap_issue_branches{job="roadmap-sweep"}` of the newest sweep pod of a repository and issue is above 1 for 1 hour, with the labels `repo` and `issue`. Its expression MUST NOT select or group by `pod` or `instance`.
@@ -56,8 +56,8 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the check passes, the alert fires for the first issue after 1 hour and not before, and it stays quiet for the second
 
 #### Scenario: An ended sweep pod with more branches
-- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case that evaluates 3 branches of issue 5027 from an ended sweep pod and 2 branches of issue 5027 from the newest sweep pod, in the 30-minute window of the rule
-- **THEN** the command exits 0, the alert fires with 2 branches, and the ended pod does not hold it
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case that evaluates at 90m 3 branches of issue 5027 from an ended sweep pod whose last sample is at 65m and 2 branches of issue 5027 from the newest sweep pod that runs from 66m to 90m, so the ended pod is in the 30-minute window `[60m, 90m]` of the rule
+- **THEN** the command exits 0, the alert fires with 2 branches, and the ended pod does not hold it: a `max by (repo, issue) (last_over_time(...[30m]))` over the same series gives 3
 
 ### Requirement: No alternatives search with unchecked items warns
 `RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which `devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"}` of the newest sweep pod in 7 days is above 0 and no job `roadmap-service` or `roadmap-` Job has sent a web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.

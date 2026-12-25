@@ -83,7 +83,7 @@ The alert row of `RoadmapServiceItemStuck` (`:185`) and of `RoadmapIssueTwoBranc
 
 The fixtures of the four series send `job="roadmap-service"` today (`tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml:21,41,43,80,99,111,113,123,125,135,137`, `roadmap_service_activity_hourly_tests.yaml:26,44,54,72,85,97,116,129,142,144`, `browser_tests.yaml:23,25,41,43,62,72,74,84,86`). Replace the label with the job of the pod that sends the series, and add a quiet case with `job="roadmap-service"` for each of the four, so the case that fails on the rules of today is the firing case of the present job. The web-search series of `roadmap_service_activity_hourly_tests.yaml` keep the jobs that #11408 gave them (`:114,127`).
 
-The case with two ended pods and one new pod writes the ended pods as series that stop before the evaluation and the new pod as a series that runs to it, as `max by (repo)` of the two shapes shows in D2.
+The case with two ended pods and one new pod writes the ended pods as series whose last samples are inside the 30-minute window at the evaluation: the series stop at 65m and 75m of a 90m case, and the new pod runs to 90m. Thus `max by (repo, phase) (last_over_time(...[30m]))` gives 28 and the newest-pod join gives 4, as D2 shows for the two shapes.
 
 ## Rejected alternatives
 
