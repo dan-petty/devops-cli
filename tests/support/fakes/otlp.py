@@ -27,7 +27,7 @@ from __future__ import annotations
 import base64
 import json
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -198,6 +198,26 @@ def metric_points(
         if metric["name"] == name
         for point in _metric_points(metric)
     ]
+
+
+def labels_match(attributes: Mapping[str, Any], labels: Mapping[str, str]) -> bool:
+    """Whether `attributes` holds each label of `labels` with its value."""
+    return all(str(attributes.get(key)) == value for key, value in labels.items())
+
+
+def counter_value(collector: FakeCollector, name: str, labels: Mapping[str, str]) -> float:
+    """The value of the counter `name` with `labels`: the sum of its exported deltas."""
+    return sum(
+        value for attributes, value in collector.points(name) if labels_match(attributes, labels)
+    )
+
+
+def gauge_value(collector: FakeCollector, name: str, labels: Mapping[str, str]) -> float | None:
+    """The value of the newest exported point of the gauge `name` with `labels`, or None."""
+    points = [
+        value for attributes, value in collector.points(name) if labels_match(attributes, labels)
+    ]
+    return points[-1] if points else None
 
 
 class FakeCollector:

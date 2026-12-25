@@ -153,6 +153,15 @@ The promtool cases SHALL hold a firing case with raw series of `job="roadmap-swe
 - **WHEN** `promtool test rules` evaluates errors of the row `metrics` with `job="roadmap-metrics"` beside successes of the row `watch` with `job="roadmap-sweep"`, both of `example/app`
 - **THEN** `RoadmapServiceJobsFailing` fires with the row `metrics` after 30 minutes, and it does not fire for the row `watch`
 
+### Requirement: An old success does not hold back the alert on the failed rows
+
+`RoadmapServiceJobsFailing` SHALL read `repo_lane_row:devops_cli_service_jobs_total:increase1h` over the last 5 minutes. No pod sends 0 for a result that it did not count, so the recorded series of the successes ends 1 hour after the last success, and a longer range keeps its last value.
+
+#### Scenario: The last success is 70 minutes old
+
+- **WHEN** `promtool test rules` evaluates a row of `example/app` whose last success is at minute 10 and which counts an error each 20 minutes after it
+- **THEN** `RoadmapServiceJobsFailing` is pending at minute 80, and it fires at minute 110
+
 ## REMOVED Requirements
 
 ### Requirement: A refused identity is critical and a low GitHub budget warns

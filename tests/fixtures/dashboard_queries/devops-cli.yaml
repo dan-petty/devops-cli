@@ -421,3 +421,29 @@ tests:
         exp_samples:
           - labels: '{command="roadmap"}'
             value: 1
+
+  # Two sweep pods and one metrics pod that each send 0 and then their rows, and end (#11126). The
+  # rows of a workstation run (`job="devops-cli"`) are not in the panel.
+  - name: the row pods send the job counter as 0 and then N (#11126)
+    shape: zero_start
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="watch", result="success", severity="ok", class="none"}'
+        values: "_x69 0 1"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="stage", result="success", severity="ok", class="none"}'
+        values: "_x89 0 1"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-metrics", instance="roadmap-metrics-a", repo="example/app", row="metrics", result="error", severity="handled_error", class="network"}'
+        values: "_x79 0 1"
+      - series: 'devops_cli_service_jobs_total{job="devops-cli", instance="workstation", repo="example/app", row="watch", result="success", severity="ok", class="none"}'
+        values: "_x79 0 5"
+    promql_expr_test:
+      - panel: "Severity: runs per hour by severity"
+        ref_id: C
+        variables: { __interval: 1h }
+        expr: 'sum by (severity) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics"}[$__interval] anchored))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{severity="handled_error"}'
+            value: 1
+          - labels: '{severity="ok"}'
+            value: 2

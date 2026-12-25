@@ -1992,39 +1992,17 @@ CONST_SERVICE_ROADMAP_CLOSE_REASONS: Final[tuple[str, ...]] = (
 )
 CONST_SERVICE_METRIC_TRIGGERS: Final[str] = "devops_cli_service_triggers_total"
 CONST_SERVICE_METRIC_JOBS: Final[str] = "devops_cli_service_jobs_total"
-CONST_SERVICE_METRIC_JOB_SECONDS: Final[str] = "devops_cli_service_job_seconds_total"
-# The rounds whose job raised an error before its rows ran, by repository and lane (#3666). A round
-# that the stop of the Service ends is no failure, and a row keeps its own count in the jobs counter.
-CONST_SERVICE_METRIC_ROUND_FAILURES: Final[str] = "devops_cli_service_round_failures_total"
 # The `result` values of the jobs counter: a stop of the Service is no failure of its row (#2753).
 CONST_SERVICE_JOB_RESULT_SUCCESS: Final[str] = "success"
 CONST_SERVICE_JOB_RESULT_ERROR: Final[str] = "error"
 CONST_SERVICE_JOB_RESULT_STOPPED: Final[str] = "stopped"
 # A job that a shared-state outage ended: the outage is no defect of the row (#10638).
 CONST_SERVICE_JOB_RESULT_HELD: Final[str] = "held"
-# The time the last job of a lane started, or the time its worker started before its first job
-# (#2505).
-CONST_SERVICE_METRIC_JOB_START_TIMESTAMP: Final[str] = (
-    "devops_cli_service_job_start_timestamp_seconds"
-)
-# Number of absent repositories waiting for the 7-day cleanup window (#4603).
-CONST_ROADMAP_ABSENT_REPOSITORIES: Final[str] = "roadmap_absent_repositories"
-# Counts each time GitHub refused the Service's identity and every round stopped (#2161), and
-# each start that finds the halt kept from before, so the count stays above 0 while the Service
-# is halted (#2474). The `identity` label names the account, as the refusal does.
-CONST_SERVICE_METRIC_IDENTITY_REFUSED: Final[str] = "devops_cli_service_identity_refused_total"
 # The Service's shared GitHub request windows (#2475, #4563): its hourly limit, the requests of
-# the window as of the last round or check, a count of each hold when it begins, whether the
-# installation is halted (1 or 0), the clock skew against Valkey TIME in seconds, and whether the
-# sentinel key roadmap:v1:sentinel is missing (1 or 0).
+# the window as of the last round or check, and a count of each hold when it begins.
 CONST_SERVICE_METRIC_BUDGET_LIMIT: Final[str] = "devops_cli_service_budget_limit_requests"
 CONST_SERVICE_METRIC_BUDGET_SPENT: Final[str] = "devops_cli_service_budget_spent_requests"
 CONST_SERVICE_METRIC_BUDGET_HOLDS: Final[str] = "devops_cli_service_budget_holds_total"
-CONST_SERVICE_METRIC_HALTED: Final[str] = "devops_cli_service_halted"
-CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS: Final[str] = "devops_cli_service_clock_skew_seconds"
-CONST_SERVICE_METRIC_SENTINEL_MISSING: Final[str] = (
-    "devops_cli_service_shared_state_sentinel_missing"
-)
 # Longest a normal round waits for valkey-roadmap to answer before failing closed with exit 75, and
 # the slice between retries (#4563).
 CONST_SERVICE_SHARED_STATE_WAIT_SECONDS: Final[float] = 60.0
@@ -2063,8 +2041,8 @@ CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept
 CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: Final[str] = (
     "devops_cli_service_webhook_delivery_failures"
 )
-# Counts the stops of the implement job by failure `class` (#3065). The Service counts when a round
-# reports the Job that ended, because the pod of a runner Job is not scraped.
+# Counts the stops of the implement job by failure `class` (#3065). The row pod that reports the
+# ended Job sends the series over OTLP (#11126).
 CONST_SERVICE_METRIC_IMPLEMENT_FAILURES: Final[str] = "devops_cli_service_implement_failures_total"
 # Counts the runner Jobs that the implement row reports, by `repo`, `item_class` and `result` (#3069):
 # `succeeded`, `failed`, `stopped` (a stop that the runner wrote), `evicted` and `gone` (#10639).

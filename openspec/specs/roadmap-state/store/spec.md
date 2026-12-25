@@ -70,7 +70,6 @@ The aclfile of the store SHALL hold `user default off` and one line for each of 
 - **WHEN** a test replays the recorded replies and sends `HSET roadmap:v1:brain-pending-ws:x f v` and `HSET roadmap:v1:brain-limits:ws:x f v` as `sweep`, `HSET roadmap:v1:brain-pending-job:x f v` as `brainmcp`, `MEMORY USAGE roadmap:v1:brain-entries:x SAMPLES 0` as `brainmcp`, and `INFO` as `brain`
 - **THEN** `sweep` and `brainmcp` get `NOPERM` for the three writes, and `brainmcp` reads the size and `brain` reads `INFO`
 
-
 ### Requirement: brainmcp measures each brain hash
 The user `brainmcp` SHALL read each brain hash that `measure_hashes` measures, so the `MEMORY USAGE` pipeline of the brain state cycle and of the caps of a workstation proposal gets no `NOPERM`.
 
@@ -221,7 +220,7 @@ The start gate of a pod with a store SHALL log one message for the Lease conditi
 
 ### Requirement: The valkey-roadmap section says what a missing sentinel after a rollout means
 
-The `A missing sentinel` bullet of the `valkey-roadmap` section of `docs/CLUSTER.md` SHALL state that a missing sentinel right after a rollout means that nobody set up the store, and that the key never existed. It SHALL give the same case as the row of `ValkeyRoadmapSentinelMissing` in `k8s/README.md`.
+The `A missing sentinel` bullet of the `valkey-roadmap` section of `docs/CLUSTER.md` SHALL state that a missing sentinel right after a rollout means that nobody set up the store, and that the key never existed.
 
 #### Scenario: The sentence of the runbook
 

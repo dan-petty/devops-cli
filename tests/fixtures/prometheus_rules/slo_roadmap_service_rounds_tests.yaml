@@ -9,9 +9,9 @@ tests:
   - name: Half of the runs of a row fail, so both page and ticket alerts fire
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", row="refine", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="refine", result="error"}'
         values: '0+1x100'
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", row="refine", result="success"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="refine", result="success"}'
         values: '0+1x100'
     alert_rule_test:
       - eval_time: 85m
@@ -41,9 +41,9 @@ tests:
   - name: Every run of the row succeeds, so no alert fires
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", row="refine", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="refine", result="error"}'
         values: '0x91'
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", row="refine", result="success"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="refine", result="success"}'
         values: '0+1x90'
     alert_rule_test:
       - eval_time: 90m
@@ -54,9 +54,9 @@ tests:
     interval: 1m
     input_series:
       # 3 percent error ratio is 3x the 1 percent budget: above ticket (2.8x/0.93x) and below page (5.6x/13.44x).
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", row="refine", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="refine", result="error"}'
         values: '0+3x190'
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", row="refine", result="success"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="refine", result="success"}'
         values: '0+97x190'
     alert_rule_test:
       - eval_time: 175m
@@ -72,3 +72,37 @@ tests:
             exp_annotations:
               summary: "roadmap-service rounds SLO error budget burn rate is over expected."
               title: "(ticket) roadmap-service rounds SLO error budget burn rate is too fast."
+
+  - name: Each run that a command on another host counts fails, so no alert fires
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="devops-cli", repo="example/app", row="refine", result="error"}'
+        values: '0+1x100'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RoadmapServiceRounds
+        exp_alerts: []
+    promql_expr_test:
+      - expr: 'slo:sli_error:ratio_rate1h'
+        eval_time: 85m
+        exp_samples: []
+
+  # Each sweep pod sends 0 and 1 for the result that it counted, and then ends. No pod counted an
+  # error, so no series of the result error exists, and the ratio of the row is still 0.
+  - name: Two sweep pods count a success and none counts an error, so the error ratio is 0
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="pod-a", repo="example/app", row="refine", result="success"}'
+        values: '_x40 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="pod-b", repo="example/app", row="refine", result="success"}'
+        values: '_x60 0 1'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RoadmapServiceRounds
+        exp_alerts: []
+    promql_expr_test:
+      - expr: 'slo:sli_error:ratio_rate1h'
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{repo="example/app", row="refine", sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds", sloth_window="1h"}'
+            value: 0

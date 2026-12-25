@@ -26,8 +26,6 @@ import pytest
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
 from devops_cli.config.constants import (
     CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-    CONST_SERVICE_METRIC_JOB_SUSPENDED,
 )
 from devops_cli.config.defaults import DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 from devops_cli.exceptions import (
@@ -45,7 +43,12 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     run_due_jobs,
 )
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import (
+    SERVICE_JOB_RETRY_AFTER_SECONDS,
+    SERVICE_JOB_SUSPENDED,
+    Instrument,
+)
+from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import lane_table
 
@@ -72,9 +75,14 @@ FAILURES: list[tuple[Callable[[], Exception], FailureClass]] = [
 FAILURE_IDS = ["provider", "parser", "plan_defect", "ci_infra", "plain_error", "head_moved"]
 
 
+_OTLP: FakeCollector | None = None
+
+
 @pytest.fixture(autouse=True)
-def _fresh_metrics() -> None:
-    GLOBAL_METRICS.reset()
+def _collector(otlp: FakeCollector) -> None:
+    """Each test reads the gauges of its own rows from the OTLP export."""
+    global _OTLP
+    _OTLP = otlp
 
 
 class _World:
@@ -144,8 +152,9 @@ class _World:
         return loaded
 
 
-def _gauge(name: str, row: str = "intake", **extra: str) -> float:
-    return float(GLOBAL_METRICS.get_gauge_value(name, labels={"repo": REPO, "row": row, **extra}))
+def _gauge(instrument: Instrument, row: str = "intake", **extra: str) -> float:
+    assert _OTLP is not None
+    return float(gauge_value(_OTLP, instrument.name, {"repo": REPO, "row": row, **extra}) or 0.0)
 
 
 # ── The row runs after its time (retry_after) ─────────────────────────────────────────────
@@ -236,7 +245,7 @@ def test_a_half_open_probe_round_that_succeeds_clears_the_record(tmp_path: Path)
     assert (
         probe_ran,
         world.entries(),
-        _gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, **{"class": "provider"}),
+        _gauge(SERVICE_JOB_SUSPENDED, **{"class": "provider"}),
     ) == (True, [], 0.0)
 
 
@@ -336,8 +345,8 @@ def test_an_old_record_shows_the_unknown_class_and_no_seconds_on_the_gauges(
 
     unknown = {"class": "unknown"}
     assert (
-        _gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, **unknown),
-        _gauge(CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS, **unknown),
+        _gauge(SERVICE_JOB_SUSPENDED, **unknown),
+        _gauge(SERVICE_JOB_RETRY_AFTER_SECONDS, **unknown),
     ) == (1.0, 0.0)
 
 
@@ -408,7 +417,7 @@ def test_the_ledger_file_holds_the_class_value_and_the_gauge_has_the_class_label
 
     assert (
         kept[4],
-        _gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, **{"class": klass.value}),
+        _gauge(SERVICE_JOB_SUSPENDED, **{"class": klass.value}),
     ) == ([klass.value] * LIMIT, 1.0)
 
 
@@ -422,8 +431,8 @@ def test_a_class_that_changes_moves_the_suspended_gauge_to_the_new_class_and_its
     retry = START + RETRY_AFTER[FailureClass.PARSER]
 
     assert [
-        _gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, **{"class": "provider"}),
-        _gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, **{"class": "parser"}),
+        _gauge(SERVICE_JOB_SUSPENDED, **{"class": "provider"}),
+        _gauge(SERVICE_JOB_SUSPENDED, **{"class": "parser"}),
         ledger.suspended(REPO, "intake", "input", retry - timedelta(seconds=1)),
         ledger.suspended(REPO, "intake", "input", retry),
     ] == [0.0, 1.0, True, False]
@@ -437,8 +446,8 @@ def test_a_cleared_row_sets_the_gauge_of_its_last_class_to_zero() -> None:
     ledger.succeeded(REPO, "intake")
 
     assert [
-        _gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, **{"class": "ci_infra"}),
-        _gauge(CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS, **{"class": "ci_infra"}),
+        _gauge(SERVICE_JOB_SUSPENDED, **{"class": "ci_infra"}),
+        _gauge(SERVICE_JOB_RETRY_AFTER_SECONDS, **{"class": "ci_infra"}),
     ] == [0.0, 0.0]
 
 
@@ -447,11 +456,11 @@ def test_the_seconds_gauge_holds_the_seconds_left_as_of_the_last_check() -> None
     for _ in range(3):
         ledger.failed(REPO, "intake", "input", FailureClass.PROVIDER.value, START)
     seconds = {"class": "provider"}
-    after_failure = _gauge(CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS, **seconds)
+    after_failure = _gauge(SERVICE_JOB_RETRY_AFTER_SECONDS, **seconds)
     ledger.suspended(REPO, "intake", "input", START + timedelta(minutes=10))
-    after_check = _gauge(CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS, **seconds)
+    after_check = _gauge(SERVICE_JOB_RETRY_AFTER_SECONDS, **seconds)
     ledger.suspended(REPO, "intake", "input", START + HOUR)
-    after_time = _gauge(CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS, **seconds)
+    after_time = _gauge(SERVICE_JOB_RETRY_AFTER_SECONDS, **seconds)
 
     assert (after_failure, after_check, after_time) == (3600.0, 3000.0, 0.0)
 
