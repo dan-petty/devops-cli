@@ -502,6 +502,30 @@ def test_each_brain_answer_holds_the_contract_and_the_highest_record_schema(
     )
 
 
+def test_an_mcp_client_accepts_the_answer_of_each_brain_tool(mcp_dispatcher: Any) -> None:
+    """An MCP client checks an answer against the output schema that the tool declares. The answer of
+    a brain tool is the JSON of its command with the contract, so no brain tool declares the
+    `{"result": text}` of the stdio tool (#9694)."""
+    import asyncio
+
+    from fastmcp import Client
+
+    from devops_cli.ai.mcp.remote import build_role_server
+
+    mcp_dispatcher.answer('{"records": []}', command=("brain", "search"))
+    server = build_role_server("brain")
+
+    async def call() -> tuple[dict[str, Any], list[str]]:
+        async with Client(server) as client:
+            answer = await client.call_tool("brain_search", {"text": "x", "repo": "acme/widgets"})
+            tools = await client.list_tools()
+        return answer.structured_content, [t.name for t in tools if t.output_schema is not None]
+
+    answer, declared = asyncio.run(call())
+
+    assert (answer["records"], answer["contract"], declared) == ([], 1, [])
+
+
 @pytest.mark.usefixtures("mcp_dispatcher")
 def test_the_previous_contract_passes_and_an_older_one_gets_the_upgrade_message(
     brain_client: TestClient, mcp_dispatcher: Any

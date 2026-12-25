@@ -32,7 +32,8 @@ through this module, so the rank, the fallback and the repository scope live in 
   keeps its last result in the local tier of the process, and while the store does not answer,
   that result answers, marked `local`. With no such result the search gives no entry and marks
   the brain index `unavailable`, so a reader tells a miss from an outage. A process that names no
-  `roadmap.state.url`, as on a workstation, has no shared tier and reads the local tier alone.
+  `roadmap.state.url` marks it `not configured`. A workstation reads the shared tier through the
+  brain endpoint of `roadmap.brain.url` (`devops_cli.roadmap.brain_remote`, #9694).
 
 **Fail soft.** Each read of the index gives None while the store does not answer, and no command
 raises (ADR 0071 item 4).
@@ -80,10 +81,11 @@ from devops_cli.valkey.cache import roadmap_state_tier
 logger = logging.getLogger(__name__)
 
 # The tier that answered a search: the shared `valkey-roadmap`, the local tier of the process, and
-# none, which marks the brain index unavailable.
+# none, which marks the brain index unavailable or, with no `roadmap.state.url`, not configured.
 _TIER_SHARED: Final[str] = "shared"
 _TIER_LOCAL: Final[str] = "local"
 _TIER_UNAVAILABLE: Final[str] = "unavailable"
+_TIER_NOT_CONFIGURED: Final[str] = "not configured"
 _SOURCE_DIGEST: Final[str] = "digest"
 _SOURCE_DOCS: Final[str] = "docs"
 _SOURCE_INDEX: Final[str] = "index"
@@ -168,7 +170,7 @@ class BrainRecord:
 @dataclass(frozen=True)
 class BrainSearch:
     """What a search gave: the entries in rank order, and the tier that answered, which is
-    `shared`, `local` or `unavailable`."""
+    `shared`, `local`, `unavailable` or `not configured`."""
 
     records: tuple[BrainRecord, ...] = ()
     tier: str = _TIER_UNAVAILABLE
@@ -262,8 +264,8 @@ def _ranked(text: str, records: Iterable[BrainRecord]) -> list[BrainRecord]:
 
 
 def brain_index_for(repo: str) -> BrainIndex | None:
-    """The brain index of `repo` over the tier of `valkey-roadmap`; None when the process has no
-    such tier, as on a workstation that names no `roadmap.state.url`."""
+    """The brain index of `repo` over the tier of `valkey-roadmap`; None when the process names no
+    `roadmap.state.url`."""
     tier = roadmap_state_tier()
     return None if tier is None else BrainIndex(tier, RepoRef(repo))
 
@@ -612,6 +614,8 @@ def _checkout_records(text: str, repo: str, root: Path | None) -> tuple[BrainRec
 
 def _index_search(text: str, repo: str) -> BrainSearch:
     """Search `valkey-roadmap` index or process-local fallback, updating local cache on hit."""
+    if roadmap_state_tier() is None:
+        return BrainSearch(tier=_TIER_NOT_CONFIGURED)
     key = (repo, _normalized(text))
     records = _shared_records(repo)
     if records is None:

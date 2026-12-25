@@ -41,6 +41,10 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ArgoResourceNotFoundError` | `ARGO_RESOURCE_NOT_FOUND` | `1` | Argo | Raised when an Argo custom resource does not exist in the target cluster. |
 | `ArgoWorkflowTimeoutError` | `ARGO_WORKFLOW_TIMEOUT` | `1` | Argo | Raised when an Argo Workflow does not reach a terminal phase within the wait budget. |
 | `BaselineUnreadableError` | `ONBOARD_BASELINE_UNREADABLE` | `1` | Github | The baseline cannot be read: no ref, no `copier` program, or a failed render. `step` is the person step that makes it readable, if any. `output` is the full masked output of a failed render, which the layer that handles the error logs, so the cause of the failure survives. |
+| `BrainEndpointError` | `BRAIN_ENDPOINT_ERROR` | `1` | Roadmap | Raised when a call to the brain endpoint gives no answer that the caller can use (#9694). |
+| `BrainEndpointRefusedError` | `BRAIN_ENDPOINT_REFUSED` | `1` | Roadmap | Raised when the endpoint, or the proxy before it, refuses the client: a missing or wrong token, a redirect to a login page, or an address that the egress check refuses. A person repairs it, so the client does not try again and does not hide it behind a local answer. |
+| `BrainEndpointStoreError` | `BRAIN_ENDPOINT_STORE_UNAVAILABLE` | `1` | Roadmap | Raised when the endpoint answers that its store does not. |
+| `BrainEndpointUnavailableError` | `BRAIN_ENDPOINT_UNAVAILABLE` | `1` | Roadmap | Raised when the endpoint does not answer: a timeout, a 5xx, a failed connection, an answer that is not one of the endpoint, or an open breaker after one of them. |
 | `BrainStoreError` | `BRAIN_STORE_ERROR` | `1` | Roadmap | Raised when the project brain in `valkey-roadmap` cannot take or give a write (#9691). |
 | `BranchAlreadyExistsError` | `BRANCH_ALREADY_EXISTS` | `1` | Git | Raised when attempting to create a branch that already exists. |
 | `CallDeferred` | `CALL_DEFERRED` | `18` | Ai | Raised by a tool when execution is deferred to an external worker or async system. |

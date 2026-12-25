@@ -96,6 +96,42 @@ class BrainStoreError(DevOpsCLIError):
     error_code = "BRAIN_STORE_ERROR"
 
 
+class BrainEndpointError(DevOpsCLIError):
+    """Raised when a call to the brain endpoint gives no answer that the caller can use (#9694).
+
+    `outcome` is the label of the call in `devops_cli_brain_client_calls_total`. The message names
+    the cause and the setting that repairs it, and never the token, the URL or an argument of the
+    call.
+    """
+
+    error_code = "BRAIN_ENDPOINT_ERROR"
+    outcome = "error"
+
+
+class BrainEndpointRefusedError(BrainEndpointError):
+    """Raised when the endpoint, or the proxy before it, refuses the client: a missing or wrong
+    token, a redirect to a login page, or an address that the egress check refuses. A person
+    repairs it, so the client does not try again and does not hide it behind a local answer."""
+
+    error_code = "BRAIN_ENDPOINT_REFUSED"
+    outcome = "refused"
+
+
+class BrainEndpointStoreError(BrainEndpointError):
+    """Raised when the endpoint answers that its store does not."""
+
+    error_code = "BRAIN_ENDPOINT_STORE_UNAVAILABLE"
+    outcome = "store_unavailable"
+
+
+class BrainEndpointUnavailableError(BrainEndpointError):
+    """Raised when the endpoint does not answer: a timeout, a 5xx, a failed connection, an answer
+    that is not one of the endpoint, or an open breaker after one of them."""
+
+    error_code = "BRAIN_ENDPOINT_UNAVAILABLE"
+    outcome = "unavailable"
+
+
 def ended_by_stop(exc: BaseException) -> bool:
     """Whether `exc` is the error of a request that ended because the Service is stopping
     (`ServiceStoppingError`), or has it as its cause. A group is a stop when each member is: a

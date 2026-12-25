@@ -26,6 +26,7 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 
+from devops_cli.roadmap.brain_contract import BRAIN_CONTRACT, CONTRACT_HEADER, refusal_text
 from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.telemetry.instruments import (
     BRAIN_MCP_REQUEST_DURATION_SECONDS,
@@ -35,9 +36,6 @@ from devops_cli.telemetry.instruments import (
 
 logger = logging.getLogger("devops_cli.ai.mcp.remote")
 
-# The contract of the MCP answers of the brain endpoint. A change that breaks a client raises it.
-BRAIN_CONTRACT: Final = 1
-CONTRACT_HEADER: Final = "X-Brain-Contract"
 _UNKNOWN_CLIENT: Final = "unknown"
 
 OUTCOME_OK: Final = "ok"
@@ -109,10 +107,7 @@ class BrainEndpointMiddleware(Middleware):
             speaks = _contract_of_the_call()
             if speaks not in (BRAIN_CONTRACT, BRAIN_CONTRACT - 1):
                 outcome = OUTCOME_REFUSED
-                raise ToolError(
-                    f"Upgrade the client: the server speaks contract {BRAIN_CONTRACT} "
-                    f"and {BRAIN_CONTRACT - 1}."
-                )
+                raise ToolError(refusal_text(BRAIN_CONTRACT))
             answered, outcome = with_contract(await call_next(context))
             return answered
         except ToolError:
