@@ -9,6 +9,8 @@ none.
 from __future__ import annotations
 
 import copy
+import logging
+import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -774,6 +776,53 @@ def test_a_pod_that_never_becomes_ready_ends_its_workflow_after_seven_minutes(
         STALLED in wf["metadata"]["annotations"],
         wf["metadata"]["annotations"].get(NOT_READY),
     ) == (("Terminate" if stops else None), stops, ("main:PodInitializing" if stops else None))
+
+
+def _says(template: str, line: str) -> bool:
+    """Whether log `line` is `template` with a value in each of its placeholders."""
+    pattern = r".+".join(re.escape(part) for part in re.split(r"\{\w+\}", template))
+    return re.fullmatch(pattern, line) is not None
+
+
+@pytest.mark.parametrize(
+    ("held", "expected", "other"),
+    [
+        (_unschedulable_pod(START), "unschedulable", "not ready"),
+        (_not_ready_pod(START), "not ready", "unschedulable"),
+    ],
+)
+def test_the_log_line_of_an_ended_workflow_names_its_own_case(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    caplog: pytest.LogCaptureFixture,
+    held: Any,
+    expected: str,
+    other: str,
+) -> None:
+    """A Workflow that the Service ends for a pod that is not ready gets the log text of that rule,
+    and an unschedulable Workflow keeps the log text of its own rule (#10926)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, held)
+    now.shift(8 * 60)
+    module = "devops_cli.roadmap.implement.implement_deadline"
+    caplog.set_level(logging.INFO, logger=module)
+
+    _round(store, staged_repo)
+
+    texts = MESSAGES.roadmap
+    templates = {
+        "unschedulable": texts.implement_deadline_unschedulable,
+        "not ready": texts.implement_deadline_not_ready,
+    }
+    lines = [r.getMessage() for r in caplog.records if r.name == module]
+    assert (
+        any(_says(templates[expected], line) for line in lines),
+        any(_says(templates[other], line) for line in lines),
+    ) == (True, False)
 
 
 def test_a_pod_whose_sidecar_never_becomes_ready_is_marked_not_ready(

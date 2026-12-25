@@ -141,12 +141,11 @@ def _record(change: DeadlineChange, silence: int | None = None) -> None:
                 )
             )
         else:
-            text = (
-                texts.implement_deadline_not_ready
-                if change.reason == REASON_NOT_READY
-                else texts.implement_deadline_stalled
-            )
-            logger.info(text.format(job=change.job, silence=silence, seconds=change.seconds))
+            chosen = {
+                REASON_NOT_READY: texts.implement_deadline_not_ready,
+                REASON_UNSCHEDULABLE: texts.implement_deadline_unschedulable,
+            }.get(change.reason, texts.implement_deadline_stalled)
+            logger.info(chosen.format(job=change.job, silence=silence, seconds=change.seconds))
 
 
 def _progress(
