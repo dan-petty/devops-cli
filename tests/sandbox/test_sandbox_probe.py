@@ -5,13 +5,17 @@ from __future__ import annotations
 import json
 import socket
 import threading
-from collections.abc import Callable, Generator
+import typing
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
+import grpc
 import pytest
+from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 
 from devops_cli.exceptions import ValidationError
 from devops_cli.exceptions.sandbox import SandboxNotFoundError
@@ -32,6 +36,7 @@ from devops_cli.sandbox.probe import (
     probe_tcp,
     run_sandbox_probes,
 )
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.dns import DnsFake
 from tests.support.waits import POLL_INTERVAL_SECONDS
 
@@ -257,27 +262,223 @@ def test_probe_openapi_missing(http_server: str) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_probe_grpc_reachability() -> None:
-    """Test gRPC health probing asserting socket connection and health protocol."""
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.bind(("127.0.0.1", 0))
-    server.listen(1)
-    host, port = server.getsockname()
-
-    try:
-        res = probe_grpc(host, port, service="test.Service", timeout=2.0)
-        assert res.protocol == ProbeProtocol.GRPC
-        assert res.status in (ProbeStatus.PASS, ProbeStatus.SKIPPED)
-        assert res.latency_ms >= 0
-    finally:
-        server.close()
-
-
 def test_probe_grpc_unreachable(refusing_port: int) -> None:
     """Test gRPC probe on unreachable host:port."""
     res = probe_grpc("127.0.0.1", refusing_port, timeout=1.0)
     assert res.protocol == ProbeProtocol.GRPC
     assert res.status == ProbeStatus.FAIL
+
+
+class _RecordingHealth(health.HealthServicer):
+    """A health servicer that records each service name that the client asks about."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: list[str] = []
+
+    @typing.override
+    def Check(self, request: Any, context: Any) -> Any:
+        self.requests.append(str(request.service))
+        return super().Check(request, context)
+
+
+class _AbortingHealth(health.HealthServicer):
+    """A health servicer that ends each call with INTERNAL and a text in brackets."""
+
+    @typing.override
+    def Check(self, request: Any, context: Any) -> Any:
+        context.abort(grpc.StatusCode.INTERNAL, "[/run/db] refused")
+
+
+@contextmanager
+def _grpc_server(servicer: health.HealthServicer | None) -> Iterator[int]:
+    """Run a gRPC server on `127.0.0.1:0` and yield its port; with None it serves no health service."""
+    server = grpc.server(ContextPropagatingThreadPoolExecutor(max_workers=2))
+    if servicer is not None:
+        health_pb2_grpc.add_HealthServicer_to_server(servicer, server)
+    port = int(server.add_insecure_port("127.0.0.1:0"))
+    server.start()
+    try:
+        yield port
+    finally:
+        server.stop(grace=None)
+
+
+@contextmanager
+def _silent_listener(address: str, port: int = 0) -> Iterator[int]:
+    """Listen on a TCP port and never accept, so a client connects and gets no answer."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind((address, port))
+        listener.listen(1)
+        yield int(listener.getsockname()[1])
+
+
+def _serve_one_http2_connection(listener: socket.socket, received: list[bytes]) -> None:
+    """Accept one connection, send the empty SETTINGS frame and keep what the client sends."""
+    try:
+        connection, _ = listener.accept()
+    except OSError:
+        return
+    with connection:
+        connection.sendall(bytes([0, 0, 0, 4, 0, 0, 0, 0, 0]))
+        try:
+            while chunk := connection.recv(4096):
+                received.append(chunk)
+        except OSError:
+            return
+
+
+@pytest.fixture
+def health_server() -> Iterator[tuple[int, _RecordingHealth]]:
+    """The port and the servicer of a health server: `checkout` serves and `stopped` does not."""
+    servicer = _RecordingHealth()
+    servicer.set("checkout", health_pb2.HealthCheckResponse.SERVING)
+    servicer.set("stopped", health_pb2.HealthCheckResponse.NOT_SERVING)
+    with _grpc_server(servicer) as port:
+        yield port, servicer
+
+
+@pytest.mark.parametrize(
+    ("service", "status", "text", "grpc_status"),
+    [
+        ("checkout", ProbeStatus.PASS, "SERVING", "SERVING"),
+        ("", ProbeStatus.PASS, "SERVING", "SERVING"),
+        ("stopped", ProbeStatus.FAIL, "NOT_SERVING", "NOT_SERVING"),
+        ("absent", ProbeStatus.FAIL, "the health service does not know the service", "NOT_FOUND"),
+    ],
+)
+def test_the_grpc_probe_reports_the_health_status_of_the_service(
+    health_server: tuple[int, _RecordingHealth],
+    service: str,
+    status: ProbeStatus,
+    text: str,
+    grpc_status: str,
+) -> None:
+    """The probe passes only for SERVING, names the service and sends the name in the request."""
+    port, servicer = health_server
+    subject = f"gRPC service '{service}'" if service else "gRPC server"
+
+    res = probe_grpc("127.0.0.1", port, service=service, timeout=2.0)
+
+    assert (res.protocol, res.status, res.message) == (
+        ProbeProtocol.GRPC,
+        status,
+        f"{subject} on 127.0.0.1:{port}: {text}",
+    )
+    assert (servicer.requests, res.details["grpc_status"]) == ([service], grpc_status)
+
+
+def test_the_grpc_probe_fails_when_the_server_has_no_health_service() -> None:
+    """A gRPC server that implements no `grpc.health.v1.Health` fails and says so."""
+    with _grpc_server(None) as port:
+        res = probe_grpc("127.0.0.1", port, timeout=2.0)
+
+    assert (res.status, res.message) == (
+        ProbeStatus.FAIL,
+        f"gRPC server on 127.0.0.1:{port}: the health service is not available",
+    )
+
+
+def test_the_grpc_probe_fails_for_an_open_port_that_speaks_http(http_server: str) -> None:
+    """An open TCP port with no gRPC server fails: before this change it gave PASS."""
+    host, _, port = http_server.removeprefix("http://").rpartition(":")
+
+    res = probe_grpc(host, int(port), timeout=2.0)
+
+    assert res.status == ProbeStatus.FAIL
+    assert res.details["grpc_status"] == "UNAVAILABLE"
+
+
+def test_the_grpc_probe_times_out_for_a_silent_listener() -> None:
+    """A listener that accepts the connection and never answers gives TIMEOUT."""
+    with _silent_listener("127.0.0.1") as port:
+        res = probe_grpc("127.0.0.1", port, timeout=0.2)
+
+    assert (res.status, res.message) == (
+        ProbeStatus.TIMEOUT,
+        f"gRPC server on 127.0.0.1:{port}: no answer after 0.2s",
+    )
+
+
+def test_the_grpc_probe_dials_each_vetted_address_and_takes_no_proxy(
+    dns: DnsFake, monkeypatch: pytest.MonkeyPatch, refusing_port: int
+) -> None:
+    """The probe resolves the host once, dials each admitted address and ignores each proxy."""
+    servicer = _RecordingHealth()
+    with _grpc_server(servicer) as port, _silent_listener("127.0.0.2", port):
+        dns.script("svc.example.com", ["127.0.0.3", "127.0.0.2", "127.0.0.1"], ["192.0.2.1"])
+        proxy = f"http://127.0.0.1:{refusing_port}"
+        for name in ("grpc_proxy", "https_proxy", "http_proxy"):
+            monkeypatch.setenv(name, proxy)
+        monkeypatch.setenv("GRPC_ADDRESS_HTTP_PROXY", f"127.0.0.1:{refusing_port}")
+        monkeypatch.setenv("GRPC_ADDRESS_HTTP_PROXY_ENABLED_ADDRESSES", "127.0.0.0/8")
+
+        res = probe_grpc("svc.example.com", port, timeout=0.5)
+
+    assert (res.status, len(dns.lookups_of("svc.example.com")), servicer.requests) == (
+        ProbeStatus.PASS,
+        1,
+        [""],
+    )
+
+
+def test_the_grpc_probe_stops_at_the_first_answer(
+    dns: DnsFake, health_server: tuple[int, _RecordingHealth]
+) -> None:
+    """An answer of the server ends the loop over the addresses, also when it is NOT_SERVING."""
+    port, servicer = health_server
+    dns.add("svc.example.com", "127.0.0.1", "127.0.0.3")
+
+    res = probe_grpc("svc.example.com", port, service="stopped", timeout=0.5)
+
+    assert (res.status, res.message, servicer.requests) == (
+        ProbeStatus.FAIL,
+        f"gRPC service 'stopped' on svc.example.com:{port}: NOT_SERVING",
+        ["stopped"],
+    )
+
+
+def test_the_grpc_probe_names_the_target_as_the_authority(dns: DnsFake) -> None:
+    """A server that routes by host name sees the target in the authority of the request."""
+    dns.add("svc.example.com", "127.0.0.1")
+    received: list[bytes] = []
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(2.0)
+        port = int(listener.getsockname()[1])
+        thread = threading.Thread(
+            target=_serve_one_http2_connection, args=(listener, received), daemon=True
+        )
+        thread.start()
+        probe_grpc("svc.example.com", port, timeout=1.0)
+        thread.join(timeout=2.0)
+
+    assert f"svc.example.com:{port}".encode() in b"".join(received)
+
+
+def test_the_grpc_probe_refuses_a_cloud_metadata_target(dns: DnsFake) -> None:
+    """A metadata name and a name that answers a metadata address fail, with no dial."""
+    dns.script("example.com", ["169.254.169.254"])
+    results = [
+        probe_grpc("metadata.google.internal", 80, timeout=1.0),
+        probe_grpc("example.com", 80, timeout=1.0),
+    ]
+
+    assert [(res.status, "cloud metadata" in (res.message or "")) for res in results] == [
+        (ProbeStatus.FAIL, True),
+        (ProbeStatus.FAIL, True),
+    ]
+
+
+def test_the_grpc_probe_fails_when_the_lookup_finds_no_address(dns: DnsFake) -> None:
+    """A name that no lookup finds fails with the lookup error."""
+    res = probe_grpc("absent.example.com", 50051, timeout=1.0)
+
+    assert res.status == ProbeStatus.FAIL
+    assert (res.message or "").startswith(
+        "gRPC server on absent.example.com:50051: the lookup of the host failed: "
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -373,6 +574,56 @@ def test_cli_sandbox_probe_instance_not_found(cli: Callable[..., Any], docker_da
 
     assert result.exit_code != 0
     assert "not found" in result.output.lower()
+
+
+@pytest.mark.parametrize("service", ["checkout", ""])
+@pytest.mark.parametrize("target_kind", ["instance", "address"])
+def test_cli_sandbox_probe_grpc_passes_the_service_name(
+    cli: Callable[..., Any],
+    register_sandbox: Callable[..., SandboxInstance],
+    health_server: tuple[int, _RecordingHealth],
+    target_kind: str,
+    service: str,
+) -> None:
+    """`--service` reaches the health request, for a registered sandbox and for a raw address."""
+    port, servicer = health_server
+    register_sandbox("sandbox-grpc-1", host_ports=[port])
+    target = "sandbox-grpc-1" if target_kind == "instance" else f"127.0.0.1:{port}"
+    args = ["sandbox", "probe", target, "--protocol", "grpc"]
+    if service:
+        args += ["--service", service]
+
+    result = cli(*args)
+
+    assert (result.exit_code, "PASS" in result.output, servicer.requests) == (0, True, [service])
+
+
+def test_cli_sandbox_probe_grpc_prints_an_error_text_with_brackets(
+    cli: Callable[..., Any],
+) -> None:
+    """A server error text in brackets is printed as text, and the command exits 1."""
+    with _grpc_server(_AbortingHealth()) as port:
+        result = cli("sandbox", "probe", f"127.0.0.1:{port}", "--protocol", "grpc")
+
+    assert result.exit_code == 1
+    assert "INTERNAL: [/run/db] refused" in " ".join(result.output.split())
+
+
+def test_cli_sandbox_probe_grpc_prints_an_ipv6_target(cli: Callable[..., Any]) -> None:
+    """A target with brackets is printed as text, in the title and in the target column."""
+    result = cli("sandbox", "probe", "[fd00:ec2::254]:9", "--protocol", "grpc", "--timeout", "0.2")
+
+    lines = [" ".join(line.split()) for line in result.output.splitlines()]
+    assert "Probe Results: [fd00:ec2::254]:9" in lines
+    assert [line for line in lines if line.split()[:2] == ["GRPC", "[fd00:ec2::254]:9"]]
+
+
+def test_cli_sandbox_probe_help_names_the_service_option(cli: Callable[..., Any]) -> None:
+    """The help of `devops sandbox probe` documents `--service`."""
+    result = cli("sandbox", "probe", "--help")
+
+    assert result.exit_code == 0
+    assert "--service" in result.output
 
 
 def test_engine_probe_reports_on_a_registered_instance(
