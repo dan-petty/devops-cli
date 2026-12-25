@@ -408,8 +408,8 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
         ),
         (
             [
+                PRCheckItem(name="Browser", bucket=CheckBucket.CANCEL, state="cancelled"),
                 PRCheckItem(name="Semantic PR title", bucket=CheckBucket.FAIL, state="failure"),
-                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
             ],
             {},
             None,
