@@ -33,7 +33,7 @@ tests:
       - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service"}'
         values: '500x61'
       # A workstation's series. A rule that matches them records 660 failed jobs of the row, an
-      # extra suspended row and a ratio of 1400 over 510, and the case fails.
+      # extra suspended row and a ratio of 1000 over 500, and the case fails.
       - series: 'devops_cli_service_jobs_total{job="devops-cli", repo="example-repo", row="refine", result="error"}'
         values: '0+10x60'
       - series: 'devops_cli_service_job_suspended{job="devops-cli", repo="example-repo", row="intake", class="provider"}'
@@ -105,9 +105,9 @@ tests:
   # roadmap-implement, roadmap-fix-checks and roadmap-fix-conflict) sets the spent gauge to another
   # reading of the one shared count and the limit gauge to the same shared limit. Each Job pod
   # reports the same shared limit with another reading of the spent count, and not a budget of its
-  # own, so the ratio must leave its series out: the Service alone sent 250 of 500, which is 0.5. A
-  # rule that sums the four readings too gives 1750 of 2500, which is 0.7, and the case fails. A
-  # rule that leaves out only the stage Job gives 1300 of 2000, which is 0.65, and fails too.
+  # own, so the ratio must leave its series out: the Service alone reads 250 of 500, which is 0.5. A
+  # rule that reads the four Jobs too gives 450 of 500, which is 0.9, and the case fails. A rule that
+  # leaves out only the stage Job gives 400 of 500, which is 0.8, and fails too.
   - name: A Job reading does not change the Service budget ratio
     interval: 1m
     input_series:
@@ -137,6 +137,30 @@ tests:
         exp_samples:
           - labels: 'service:devops_cli_service_budget_requests_per_limit:ratio'
             value: 0.5
+
+  # Each replica of the Service reads the one shared window. A replica that has just started reports
+  # the limit before its first read of the window. The replicas read at different times, and the last
+  # reading is the larger one while the window fills. A rule that sums the sides gives 580 of 1500, and
+  # a rule that takes the smallest reading gives 280 of 500. Both fail (#11670).
+  - name: The replicas of the Service do not add up in the budget ratio
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-service", pod="roadmap-service-a"}'
+        values: '300x61'
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-service", pod="roadmap-service-b"}'
+        values: '280x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service", pod="roadmap-service-a"}'
+        values: '500x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service", pod="roadmap-service-b"}'
+        values: '500x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service", pod="roadmap-service-c"}'
+        values: '500x61'
+    promql_expr_test:
+      - expr: service:devops_cli_service_budget_requests_per_limit:ratio
+        eval_time: 60m
+        exp_samples:
+          - labels: 'service:devops_cli_service_budget_requests_per_limit:ratio'
+            value: 0.6
 
   # The controller gauge has no job in the case, because no row pod sends it. A Workflow that runs
   # is no pending work: one bare sum of the phase Pending gives 2, and the record carries no label.

@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from devops_cli.config.constants import (
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_SOURCE_POLL,
     CONST_SERVICE_SOURCE_WEBHOOK,
@@ -24,8 +23,7 @@ _SERVICE_TRIGGER_SOURCES = (CONST_SERVICE_SOURCE_WEBHOOK, CONST_SERVICE_SOURCE_P
 
 def prime_service_counters(repos: Iterable[str]) -> None:
     """Create the bounded label sets of the Service counters at zero for the repositories
-    `repos`: each repository and source on the trigger counter, and the one series of the budget
-    holds, which has no label."""
+    `repos`: each repository and source on the trigger counter."""
     repo_names = list(repos)
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_TRIGGERS,
@@ -35,4 +33,3 @@ def prime_service_counters(repos: Iterable[str]) -> None:
             for source in _SERVICE_TRIGGER_SOURCES
         ),
     )
-    GLOBAL_METRICS.prime_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS, [{}])

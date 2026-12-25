@@ -454,13 +454,12 @@ tests:
         alertname: RoadmapServiceUnavailable
         exp_alerts: []
 
-  - name: 600 GitHub requests in an hour fire
+  - name: Requests that wait 20 minutes in an hour fire
     interval: 1m
     input_series:
-      # The recorded ratio of the last hour (#4562): the spent requests of the Service over the
-      # limit it reports. 600 of the 500 requests of the hour is 1.2.
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '1.2x120'
+      # Each minute 1 request ends a wait of 20 s, so the hour holds 1200 s (#11670).
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-refine", instance="roadmap-refine-a", repo="example/app", row="refine"}'
+        values: '{{schema:0 count:1 sum:20 buckets:[1]}}+{{schema:0 count:1 sum:20 buckets:[1]}}x120'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceGitHubRequestsHigh
@@ -468,137 +467,79 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service used 120% of its hourly GitHub request budget"
-              description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap jobs waited 20m 0s for the GitHub request window in the last hour"
+              description: "The requests of the roadmap jobs waited more than 15 minutes in one hour, because the shared GitHub request window was full (docs/CLUSTER.md, Roadmap service)."
 
-  - name: 600 GitHub requests in an hour with 480 answered 304 stay quiet
+  - name: The waits of the pods of an hour add up, and the one sample of a short pod counts in full
     interval: 1m
     input_series:
-      # GitHub does not count a 304 answer against its rate limit, and the budget leaves it out
-      # (#3939): 120 of the 600 requests counted, 120 of 500 is 0.24.
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '0.24x120'
+      # Three pods start in the hour. Two send their histogram one time and end, with 400 s and
+      # 350 s. The third sends 100 s and then 250 s. The sum is 1000 s, and increase() alone gives
+      # no value for the first two.
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="watch"}'
+        values: '_x40 {{schema:0 count:40 sum:400 buckets:[40]}}'
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-metrics", instance="roadmap-metrics-a", repo="other", row="other"}'
+        values: '_x50 {{schema:0 count:30 sum:350 buckets:[30]}}'
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-stage", instance="roadmap-stage-a", repo="example/app", row="stage"}'
+        values: '_x60 {{schema:0 count:10 sum:100 buckets:[10]}} {{schema:0 count:20 sum:250 buckets:[20]}}'
     alert_rule_test:
       - eval_time: 90m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
-
-  - name: A GitHub request stream that starts in the hour counts its first flush
-    interval: 5m
-    input_series:
-      # The recorded ratio of the hour (#4562): 300 of the 500 requests of the hour at 60m (0.6),
-      # and 20 more every 5 minutes, 520 at 115m (1.04).
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '_x12 0.6+0.04x11'
-    alert_rule_test:
-      - eval_time: 115m
         alertname: RoadmapServiceGitHubRequestsHigh
         exp_alerts:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service used 104% of its hourly GitHub request budget"
-              description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap jobs waited 16m 40s for the GitHub request window in the last hour"
+              description: "The requests of the roadmap jobs waited more than 15 minutes in one hour, because the shared GitHub request window was full (docs/CLUSTER.md, Roadmap service)."
 
-  - name: A GitHub request stream from before the hour counts only the requests of the hour
-    interval: 10m
-    input_series:
-      # The recorded ratio of the hour (#4562) at 0.4: the recording rule counts the requests of the
-      # hour alone, so the ratio stays below 0.9.
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '_x5 0.4x8'
-    alert_rule_test:
-      - eval_time: 120m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
-
-  - name: 300 GitHub requests in an hour stay quiet; a workstation's requests do not count
+  - name: A full window stays quiet when no request waits for it
     interval: 1m
     input_series:
-      # The recorded ratio of the Service: 300 of the 500 requests of the hour (0.6).
+      # Each request counts the time of its state writes: 600 requests in the hour, 1 s for each
+      # 60. The budget is spent, and nothing is lost.
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-refine", instance="roadmap-refine-a", repo="example/app", row="refine"}'
+        values: '{{schema:0 count:10 sum:1 buckets:[10]}}+{{schema:0 count:10 sum:0.1 buckets:[10]}}x120'
       - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '0.6x120'
-      # The raw series of another job: the recorded ratio holds no job label, and no rule reads it.
-      - series: 'devops_cli_github_requests_total{job="devops-cli", resource="graphql"}'
-        values: '0+10x90'
+        values: '1x120'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceGitHubRequestsHigh
         exp_alerts: []
 
-  - name: 400 GitHub requests in an hour stay quiet for a limit of 500
-    interval: 5m
-    input_series:
-      # The recorded ratio of the hour (#4562): 400 of the 500 requests of the limit (0.8).
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '_x12 0.8x11'
-    alert_rule_test:
-      - eval_time: 115m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
-
-  - name: 900 GitHub requests in an hour stay quiet for a limit of 2000
-    interval: 5m
-    input_series:
-      # The recorded ratio of the hour (#4562): 900 of the 2000 requests of the limit (0.45).
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '_x12 0.45x11'
-    alert_rule_test:
-      - eval_time: 115m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
-
-  - name: 600 GitHub requests in an hour stay quiet for a limit of 2000, where they fire for 500
-    interval: 5m
-    input_series:
-      # The recorded ratio of the hour (#4562): 600 of the 2000 requests of the limit (0.3), which
-      # is above 0.9 for a limit of 500.
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '_x12 0.3x11'
-    alert_rule_test:
-      - eval_time: 115m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
-
-  - name: 1900 GitHub requests in an hour fire for a limit of 2000
-    interval: 5m
-    input_series:
-      # The recorded ratio of the hour (#4562): 1900 of the 2000 requests of the limit (0.95).
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '_x12 0.95x11'
-    alert_rule_test:
-      - eval_time: 115m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-            exp_annotations:
-              summary: "The roadmap Service used 95% of its hourly GitHub request budget"
-              description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
-
-  - name: A Service that reports no limit raises no volume alert; RoadmapServiceUnavailable covers a Service that is down
-    interval: 5m
-    input_series:
-      # No limit means no recorded ratio, so the alert stays quiet. The raw request series of the
-      # Service is in the case, and no rule reads it.
-      - series: 'devops_cli_github_requests_total{job="roadmap-service", instance="roadmap-service", resource="graphql"}'
-        values: '_x12 1900x11'
-    alert_rule_test:
-      - eval_time: 115m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
-
-  - name: The GitHub requests of the stage Jobs do not count in the budget of the Service
+  - name: Waits of 800 seconds in one hour stay quiet
     interval: 1m
     input_series:
-      # The recorded ratio of the Service: 300 of the 500 requests of the hour (0.6). A stage Job
-      # sends its telemetry as job="roadmap-stage" (#4559), and the Service reports the shared
-      # budget of service.github_requests_per_hour (500) in
-      # devops_cli_service_budget_limit_requests{job="roadmap-service"} (#10342), which
-      # RoadmapStageGitHubRequestsHigh watches: 300 of 500. Its 240 GraphQL requests have their own
-      # limit and do not count here (#11446).
-      - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
-        values: '0.6x120'
+      # 600 requests in the hour, and the 60 minutes add up to 798 s.
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-refine", instance="roadmap-refine-a", repo="example/app", row="refine"}'
+        values: '{{schema:0 count:10 sum:1 buckets:[10]}}+{{schema:0 count:10 sum:13.3 buckets:[10]}}x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceGitHubRequestsHigh
+        exp_alerts: []
+
+  - name: The waits of an earlier hour and the waits of a workstation stay quiet
+    interval: 1m
+    input_series:
+      # The pod of the first hour lost 5000 s and ended after minute 10. The second pod still
+      # runs: it lost 5000 s in its first minute and nothing since.
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-refine", instance="roadmap-refine-a", repo="example/app", row="refine"}'
+        values: '{{schema:0 count:1 sum:5000 buckets:[1]}}x10'
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-stage", instance="roadmap-stage-a", repo="example/app", row="stage"}'
+        values: '{{schema:0 count:1 sum:5000 buckets:[1]}}x120'
+      - series: 'devops_cli_service_budget_wait_seconds{job="devops-cli", instance="workstation", repo="other", row="other"}'
+        values: '{{schema:0 count:1 sum:60 buckets:[1]}}+{{schema:0 count:1 sum:60 buckets:[1]}}x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceGitHubRequestsHigh
+        exp_alerts: []
+
+  - name: 300 core requests of a stage Job stay quiet, and its GraphQL requests do not count
+    interval: 1m
+    input_series:
+      # A stage Job sends its telemetry as job="roadmap-stage" (#4559), and the Service reports the
+      # shared budget of service.github_requests_per_hour (500) in
+      # devops_cli_service_budget_limit_requests{job="roadmap-service"} (#10342): 300 of 500. The
+      # 240 GraphQL requests of the Job have their own limit and do not count here (#11446).
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="roadmap-stage", resource="core", status="200"}'
         values: '0+5x90'
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="roadmap-stage", resource="graphql", status="200"}'
@@ -606,9 +547,6 @@ tests:
       - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service"}'
         values: '500x120'
     alert_rule_test:
-      - eval_time: 90m
-        alertname: RoadmapServiceGitHubRequestsHigh
-        exp_alerts: []
       - eval_time: 90m
         alertname: RoadmapStageGitHubRequestsHigh
         exp_alerts: []

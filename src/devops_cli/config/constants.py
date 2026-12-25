@@ -2011,11 +2011,13 @@ CONST_SERVICE_JOB_RESULT_ERROR: Final[str] = "error"
 CONST_SERVICE_JOB_RESULT_STOPPED: Final[str] = "stopped"
 # A job that a shared-state outage ended: the outage is no defect of the row (#10638).
 CONST_SERVICE_JOB_RESULT_HELD: Final[str] = "held"
-# The Service's shared GitHub request windows (#2475, #4563): its hourly limit, the requests of
-# the window as of the last round or check, and a count of each hold when it begins.
+# The shared GitHub request windows (#2475, #4563): the hourly limit, and the requests in the window
+# as of the last read of the Service.
 CONST_SERVICE_METRIC_BUDGET_LIMIT: Final[str] = "devops_cli_service_budget_limit_requests"
 CONST_SERVICE_METRIC_BUDGET_SPENT: Final[str] = "devops_cli_service_budget_spent_requests"
-CONST_SERVICE_METRIC_BUDGET_HOLDS: Final[str] = "devops_cli_service_budget_holds_total"
+# The seconds between two reads of the shared window by the Service. The pods of the rows send the
+# requests, and Prometheus does not scrape them, so the Service reads what they spent (#11670).
+CONST_SERVICE_BUDGET_READ_SECONDS: Final[float] = 60.0
 # Longest a normal round waits for valkey-roadmap to answer before failing closed with exit 75, and
 # the slice between retries (#4563).
 CONST_SERVICE_SHARED_STATE_WAIT_SECONDS: Final[float] = 60.0

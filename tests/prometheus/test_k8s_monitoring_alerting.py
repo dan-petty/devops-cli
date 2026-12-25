@@ -75,6 +75,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_USEFUL_TOTAL,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
+    SERVICE_BUDGET_WAIT_SECONDS,
     VALKEY_CACHE_ERRORS_TOTAL,
     WEB_SEARCHES_TOTAL,
 )
@@ -428,6 +429,7 @@ SERVED_SERIES = frozenset(
         # is a native histogram under the instrument's own name.
         CONST_SERVICE_METRIC_BUDGET_LIMIT,
         CONST_SERVICE_METRIC_BUDGET_SPENT,
+        SERVICE_BUDGET_WAIT_SECONDS.name,
         CONST_SERVICE_METRIC_JOBS,
         # The fix-checks Jobs that the watch row starts and reports (#5027).
         CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,

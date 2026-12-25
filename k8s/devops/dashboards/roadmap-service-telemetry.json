@@ -410,7 +410,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Spent requests and current limit of the GitHub API budget for the Service.",
+      "description": "The requests in the shared GitHub request window of the installation, which the pods of all roadmap jobs fill, and its hourly limit (service.github_requests_per_hour). The Service reads the window each minute (#11670).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -523,7 +523,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of GitHub API budget holds per hour when the Service quota is exhausted.",
+      "description": "Seconds that the GitHub requests of the roadmap jobs waited for the shared request window, for each hour of the time range (#11670). The value stays near 0 while the window has room. RoadmapServiceGitHubRequestsHigh fires above 900 s in one hour. Metric: devops_cli_service_budget_wait_seconds. A pod that sends its histogram one time only adds nothing here, so the panel can show less than the alert reads.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -533,9 +533,9 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "axisLabel": "Budget holds (holds/h)"
+            "axisLabel": "Waits in one hour (s)"
           },
-          "unit": "/h",
+          "unit": "s",
           "min": 0,
           "noValue": "No data in the selected range."
         },
@@ -554,7 +554,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Saturation: budget holds per hour",
+      "title": "Saturation: waits for the GitHub request window",
       "type": "timeseries",
       "targets": [
         {
@@ -562,8 +562,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_service_budget_holds_total{job=~\"$job\"}[$__rate_interval])) * 3600",
-          "legendFormat": "budget holds",
+          "expr": "sum(histogram_sum(rate(devops_cli_service_budget_wait_seconds{job=~\"$job\"}[$__rate_interval]))) * 3600",
+          "legendFormat": "waits",
           "refId": "A"
         }
       ]

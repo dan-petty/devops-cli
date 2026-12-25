@@ -140,17 +140,6 @@ When a GitHub request of one worker meets a rate limit, no worker SHALL send a G
 - **WHEN** one worker's request meets a secondary limit at each attempt, through the session with `retry-after: 60` or through gh, its round fails when its retries are spent, and another worker then sends a request
 - **THEN** the other worker's request waits at least 60 s after the last refusal
 
-### Requirement: The Service shows its budget and each hold
-The Service's `/metrics` SHALL hold `devops_cli_service_budget_limit_requests`, the hourly budget, and `devops_cli_service_budget_spent_requests`, the GitHub requests of the resource `core` in the last hour as of the last request or check. The Service SHALL add 1 to `devops_cli_service_budget_holds_total` each time a hold of a window begins.
-
-#### Scenario: A hold that begins, ends and begins again
-- **WHEN** a budget of 100 sees 100 requests and two checks, then the window slides past those requests, then 100 more requests and a check
-- **THEN** the gauges and the counter read (limit 100, spent 0, holds 0), then (100, 100, 1), then (100, 0, 1), then (100, 100, 2)
-
-#### Scenario: Another resource passes during a hold
-- **WHEN** a request of the resource `core` waits for its full window, and a GraphQL request passes between two of its checks
-- **THEN** the counter of the holds reads 1
-
 ### Requirement: The Service shows each suspended job
 `devops_cli_service_job_suspended` SHALL be 1, with the labels `repo`, `row` and `class`, while a job has failed its limit of rounds in a row, and 0 after it fails on new input or succeeds. The label `class` SHALL be the class of the last cause of the job, or `unknown` when that cause is no failure class. When the class of a job changes, or its entry clears, the series of the old class SHALL read 0. A ledger and a budget read back at start SHALL show what they hold.
 
@@ -482,3 +471,18 @@ A lane SHALL wait for a model call slot of the Service at most `service.model_ca
 #### Scenario: The chat span starts after the slot is free
 - **WHEN** a test sets the local limit to 1, holds the local slot in one thread, starts `chat_structured` with a pydantic-ai test model and a `local/` model name in a second thread, and frees the slot while the call waits
 - **THEN** the `chat` span of the call starts after the slot is free, and the `ai.llm.model_call_slot` span of the call is a child of its `ai.client.chat_structured` span and ends before the `chat` span starts
+
+### Requirement: The Service shows its budget
+The Service's `/metrics` SHALL hold `devops_cli_service_budget_limit_requests`, the hourly budget, and `devops_cli_service_budget_spent_requests`, the requests of the resource `core` in the shared window. Prometheus scrapes no pod of a row, so the Service SHALL read the shared window when its rows start and then every `CONST_SERVICE_BUDGET_READ_SECONDS`. A read that fails SHALL write one error log line, keep the last value and end no other work.
+
+#### Scenario: Another pod sends the requests
+- **WHEN** a pod sends 3 requests, the Service reads the window, the pod sends 1 more request, and the Service reads the window again
+- **THEN** the gauge of the spent requests reads 3, and then 4
+
+#### Scenario: The store does not answer one read
+- **WHEN** the store does not answer the second read of the Service and answers the third read
+- **THEN** one error log line names the shared window, the gauge keeps the value of the first read, and the third read sets it
+
+#### Scenario: Requests of other resources
+- **WHEN** 1 request of the resource `core`, 1 search and 2 GraphQL requests pass
+- **THEN** the gauge of the spent requests reads 1

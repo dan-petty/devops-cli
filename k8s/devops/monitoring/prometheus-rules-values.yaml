@@ -51,14 +51,15 @@ serverFiles:
                   max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"})[1h:1m]))
                 )
               )
-          # The spent requests of the last hour over the hourly budget (#3939). The request
-          # counter comes over OTLP and the limit from the scrape of the pod, so their instance
-          # labels differ: each side is summed to one series, and the ratio needs no join.
+          # The spent requests of the last hour over the hourly budget (#3939). Each pod of the
+          # Service reads both values from the one shared window, so the ratio takes the maximum
+          # of each side: the replicas do not add up, and a pod that has no read yet does not
+          # count as a second budget (#11670).
           - record: service:devops_cli_service_budget_requests_per_limit:ratio
             expr: >-
-              sum(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
+              max(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
               /
-              sum(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
+              max(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
           # The Workflows that wait, for each repository and row together (#4606). The row work
           # runs as Argo Workflows, and the controller gauge counts those that wait for a lock or
           # a semaphore slot (ADR 0049). The gauge carries only the label phase, so a bare sum
@@ -274,26 +275,26 @@ serverFiles:
             annotations:
               summary: "The roadmap Service has an unavailable replica"
               description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has had an unavailable replica for 10 minutes (docs/CLUSTER.md, Roadmap service)."
-          # 90% of the hourly budget that the Service reports (service.github_requests_per_hour,
-          # 500 by default). The recorded ratio of the last hour is the spent requests over that
-          # limit (#4562): the request counter comes over OTLP and the limit from the scrape of the
-          # pod, so their instance labels differ, and the recording rule sums each side to one
-          # series. A Service that is down reports no limit: RoadmapServiceUnavailable covers that
-          # case. The budget leaves out the answers with status 304: GitHub does not count such an
-          # answer against its rate limit, and the budget does not count it either (#3939). A stage
-          # Job (job roadmap-stage, #4559) runs on the same shared budget of
-          # service.github_requests_per_hour, and RoadmapStageGitHubRequestsHigh watches its
-          # requests. Only the Service reports that budget to Prometheus, in
-          # devops_cli_service_budget_limit_requests{job="roadmap-service"}, because only the
-          # Service pod has the scrape annotation (#10342).
+          # The rows of the roadmap run in pods, and a request waits when the shared window of the
+          # installation has no room (service.github_requests_per_hour). Each pod sends the
+          # seconds of its waits over OTLP. A window that is full costs nothing when no request
+          # waits, so the alert reads the lost time and not the spent requests (#11670). The sum
+          # of an hour is below 20 seconds when the window has room, because each request also
+          # counts the time of its state writes. A pod can send its histogram one time only, so
+          # the first sample of a series counts in full.
           - alert: RoadmapServiceGitHubRequestsHigh
-            expr: service:devops_cli_service_budget_requests_per_limit:ratio > 0.9
+            expr: >-
+              sum(
+              histogram_sum(last_over_time(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h])
+              unless last_over_time(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h] offset 1h))
+              or histogram_sum(increase(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h]))
+              ) > 900
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service used {{ $value | humanizePercentage }} of its hourly GitHub request budget'
-              description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs waited {{ $value | humanizeDuration }} for the GitHub request window in the last hour'
+              description: "The requests of the roadmap jobs waited more than 15 minutes in one hour, because the shared GitHub request window was full (docs/CLUSTER.md, Roadmap service)."
           # 90% of the shared hourly budget of the installation (service.github_requests_per_hour),
           # which counts each rate limit resource of GitHub apart: the alert reads `core` (#11446),
           # which only the Service reports to Prometheus, in
