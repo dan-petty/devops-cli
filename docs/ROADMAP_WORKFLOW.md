@@ -119,6 +119,7 @@ Each row is one change of the Status label of an Item. A job never reverts a lab
 | `status/in-progress` | A step stops, or the Job ends with the Item not finished | `status/blocked`, with `implement.stopped` | Runner Job or Service job |
 | `status/blocked`, with `implement.stopped` | An account with write access (the owner, a member or a collaborator) comments `implement: retry` after the stop comment. An agent comments it through the login of the owner | `status/ready`, or `status/planned` when the plan is on the default branch. The same round of row `implement` takes the Item, then it is `status/in-progress` | Agentic coder or person, then Service job |
 | `status/blocked`, with `implement.stopped` as `job` | The class in `implement.failure` has the action `retry`, and `implement.continuations` is less than `roadmap.implement.continuations_per_item` | `status/ready`, or `status/planned` when the plan is on the default branch, and `implement.continuations` goes up by 1. The same round of row `implement` takes the Item | Service job |
+| `status/blocked`, with `implement.stopped` as `pull request` | The watch row stopped the Item at its plan pull request, and the plan is on the default branch now | `status/planned`. The same round of row `implement` takes the Item | Service job |
 | `status/in-progress` or `status/in-review` | A delivery pull request closes with no merge, and the Item has no `owner/*` label, no running Job, no other open pull request and a recorded Status | `status/ready`, or `status/planned` when the plan is on the default branch | The row `watch` or the sweep |
 | `status/in-review` | A person merges the pull request (G2) and the issue closes | Closed, with no `status/*` label | Person, then the row `implement` of the Service |
 | Closed | An agent or a person reopens the issue | `status/new` | The row `intake` of the Service |
@@ -140,7 +141,7 @@ Claims are a second family of labels. An Item has at most one `owner/*` label.
 | `owner/agent` or `owner/human` | Another actor claims the Item | Refused. The Service takes no claimed Item | Service job, agentic coder |
 | Any owner | The issue closes | No owner | The row `implement` of the Service |
 
-A claim of an agent or a person ends a running Job before its push: `prepare` and `publish` check the claim (#3702). The Job pushes nothing and opens no pull request. No job releases the claim of a person; the `recover` step releases an idle `owner/agent` claim as above. The facts give Planned when the plan is merged, In Progress while a Job or an open pull request holds the Item, New when the claim replaced `New`, Ready otherwise, and no Status write for a Blocked Item, a closed issue or a Status that a person set.
+A claim of an agent or a person ends a running Job before its push: `prepare` and `publish` check the claim (#3702). The Job pushes nothing and opens no pull request. No job releases the claim of a person; the `recover` step releases an idle `owner/agent` claim as above. The facts give Planned when the plan is merged, In Progress while a Job or an open pull request holds the Item, New when the claim replaced `New`, Ready otherwise. The release writes no Status for a closed issue or for a Status that a person set. A Blocked Item keeps its Status until a clear rule runs ([The stop and retry path](#the-stop-and-retry-path)).
 
 ## Labels and record keys
 
@@ -242,9 +243,10 @@ The log comment, the suspension of a row and the other details are in [docs/CLUS
 2. The Job sets `status/blocked` and records the step in `implement.stopped` and the class of the failure in `implement.failure`. The Status function of the Service derives Blocked from that record, so the runner and the Service name the Status in one place.
 3. A Job that ends with the Item still in progress, or Ready or Planned with no stop, is a stop that the runner could not write. The next round of row `implement` sets the Item to Blocked and records `implement.stopped` as `job`, and the class of the log in `implement.failure`. A Job with the result `skipped` is no such stop (#8001).
 4. The Service records the digest of the runner image in `implement.job_digest` when it makes a Job. The report comment of the Job names that digest. This is the digest of the stop.
-5. The Service makes no Job for a Blocked Item. Two rules take it out of Blocked, and a comment of the Service names the rule that ran:
+5. The Service makes no Job for a Blocked Item. Three rules take it out of Blocked, and a comment of the Service names the rule that ran:
    - **retry**: an account with write access comments `implement: retry` after the stop comment. An agent comments it only after the fix of the cause merges, at most 1 time for each stop. The next round clears the stop at once, whatever the runner image. The clear also starts each ended fix-checks unit of the item again, so the same head of its pull request gets a new fix round (#11284). When that unit, or the unit of a later head, ends with no repair, the watch row stops the item again. A branch with a commit by a person gets no fix round, so the item gets no stop for that check, and one comment on its pull request says why (#11293). The caps on the repair rounds and on the failed heads of the pull request still hold after a retry, so a stop that came from a cap comes again.
    - **continue**: the stop is `job`, and the class of the stop in `implement.failure` has the action `retry` in `ACTION_BY_CLASS`. The Job ended with no result. Examples are a pod that the kernel killed or evicted, a stalled Job that the Service ended, and a Job that no longer exists. The count in `implement.continuations` is less than `roadmap.implement.continuations_per_item`. The Service makes a new Job at once.
+   - **merged**: the watch row stopped the Item at its plan pull request, and the change folder of the Item is on the default branch now (#11339). The stop is `pull request`, `stage.pr` names the plan pull request, and `implement.pr` names no other pull request. A stop of a separate delivery pull request stays. A stop that a runner Job wrote (`implement.stop_step`) also stays, because the merge of a plan does not show that its cause is gone. The rule sends no GitHub request to decide. The fix-checks units keep their counts.
 6. A clear removes `implement.stopped` and sets `status/ready`, or `status/planned` when the plan is on the default branch. The same round takes the Item again, with its branch and its draft pull request.
 
 The commands `devops roadmap explain` and `devops roadmap inbox` print the state of a stop from the job record, and send no request for it. `devops roadmap explain` prints the step of `implement.stopped`, the class of `implement.failure` and the action left in `implement.left_action`. The line of a Blocked Item in `devops roadmap inbox` names the class and the action left. A stop whose record holds no class and no action left, as a stop of an earlier runner image, prints that the record holds none.
@@ -327,7 +329,7 @@ The row `watch` reads the authors of the head branch from its clone when a fix u
 When a ready pull request authored by the App bot (`service.github_app.bot_login`) gets a deterministic failure — a failed required check or a merge conflict — `watch` converts it back to draft (`gh pr ready --undo` / `convertPullRequestToDraft`) (#5505):
 
 - A pull request of a person stays ready and receives 0 draft requests and 0 increments of `watch.cycles`.
-- Each draft conversion increments `watch.cycles` for that pull request up to 3 cycles. On the fourth cycle (`watch.cycles` at 3), `watch` sends 0 draft requests and writes a stop with action `wait` for a person (`status/blocked`, cleared only by `implement: retry`).
+- Each draft conversion increments `watch.cycles` for that pull request up to 3 cycles. On the fourth cycle (`watch.cycles` at 3), `watch` sends 0 draft requests and writes a stop with action `wait` for a person (`status/blocked`). `implement: retry` clears this stop. When the pull request is the plan of the Item, its merge also clears the stop (rule **merged**).
 - `watch` keeps the `[skip ci]` guard (giving no verdict when the tip commit message contains `[skip ci]`) and exits with code 75 (`EX_TEMPFAIL`) without further writes when a ready or draft write hits a retryable hold.
 
 ## Inbox
@@ -340,7 +342,7 @@ A person reads the panel, and not the issue. So the gauge proves itself with liv
 
 ## The manual path
 
-An agent or a person can run the work of the Service for one Item. The Item must be Staged or Planned, and nobody may hold its claim. A Blocked Item is not startable: comment `implement: retry`, and the next round of row `implement` clears the stop. The command `devops k8s run-job --template runner <args>` makes the Job. Its options, and the rule for `--repo`, are in [docs/CLUSTER.md](CLUSTER.md#runner-jobs), Runner Jobs. The same stop and retry path applies.
+An agent or a person can run the work of the Service for one Item. The Item must be Staged or Planned, and nobody may hold its claim. A Blocked Item is not startable: comment `implement: retry`, and the next round of row `implement` clears the stop. After a stop at the plan pull request, the merge of the plan clears it with no comment. The command `devops k8s run-job --template runner <args>` makes the Job. Its options, and the rule for `--repo`, are in [docs/CLUSTER.md](CLUSTER.md#runner-jobs), Runner Jobs. The same stop and retry path applies.
 
 ## The diagram
 
@@ -354,7 +356,8 @@ stateDiagram-v2
     planned --> in_progress: 4 Claim, 5 Implement
     in_progress --> in_review: 6 Verify, pull request ready
     in_progress --> blocked: stop
-    blocked --> ready: implement retry, a continuation of a Job with no result, or a new runner image for a retry class within the limits
+    blocked --> ready: implement retry, or a continuation of a Job with no result within the limit
+    blocked --> planned: the same rules when the plan is merged, or the merge of the plan after a stop at its pull request
     in_review --> closed: G2 merge, 7 Review and merge
     closed --> new: Reopen
     closed --> released: G3 release pull request, 8 Release and learn

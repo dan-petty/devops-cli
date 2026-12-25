@@ -72,7 +72,7 @@ make lint
 
 1. **Fix Errors Progressively**: Resolve linting and formatting first, then type checking, then unit tests, and finally documentation sync.
 2. **Synchronize Docs**: If the hook `docs-check` reports discrepancies, run `devops docs generate` to regenerate markdown reference files.
-3. **Parallel Test Execution**: `make test` runs the full suite on every logical CPU via `pytest-xdist`. Run `uv run pytest -n 4 <paths>` for a change of a few modules. pytest-timeout fails a test that hangs, so no run stalls on one.
+3. **Parallel Test Execution**: `make test` runs the full suite with up to one `pytest-xdist` worker for each logical CPU, limited by the free memory. Set `PYTEST_XDIST_AUTO_NUM_WORKERS` for another number. Run `uv run pytest -n 4 <paths>` for a change of a few modules. pytest-timeout fails a test that hangs, so no run stalls on one.
 4. **Pre-Commit Enforcement**: Pre-commit hooks run the fast static checks on `git commit`, and the pre-push hooks run the checks that a push needs. Push only when they pass, and never use `--no-verify`.
 
 ---

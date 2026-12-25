@@ -4126,6 +4126,11 @@ class RoadmapMessages:
     stop_clear_continue_last: str = (
         " No continuation is left. A comment `implement: retry` clears the next stop of this kind."
     )
+    stop_clear_merged: str = (
+        "{marker}\nCleared the stop at {stopped} by the rule `{rule}`: the plan pull request "
+        "#{pull} merged, and the plan is on the default branch. The item is {status} again, and the "
+        "Service takes it in the next round."
+    )
     implement_comment_finished: str = (
         "{marker}\nThe draft pull request #{pull} holds the final title and body. In mode "
         "`on` of `roadmap.fix_checks.mode`, the watch row marks it ready when its checks pass, "

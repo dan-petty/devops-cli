@@ -384,8 +384,6 @@ def test_group_tools_resolves_in_cli_tree_and_names_each_tool() -> None:
         "uv",
         "test",
         "pipeline",
-        "docker sign",
-        "docker verify",
     }
     assert set(GROUP_TOOLS) == expected_groups
 

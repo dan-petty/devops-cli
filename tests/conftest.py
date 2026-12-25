@@ -53,6 +53,19 @@ pytest.register_assert_rewrite("tests.support")
 pytest_plugins = ("tests.support.bootstrap",)
 
 
+def pytest_xdist_auto_num_workers() -> int:
+    """The workers of `-n logical`, limited by the free memory (#11400). pytest-xdist takes the
+    first answer, so its own hook does not run, and this one reads the variable of that hook."""
+    from tests.support import pytest_workers as workers
+
+    return workers.worker_count(
+        os.process_cpu_count() or os.cpu_count() or 1,
+        workers.read_mem_available(),
+        workers.read_cgroup_headroom(),
+        os.environ.get(workers.WORKERS_VARIABLE),
+    )
+
+
 @pytest.fixture(autouse=True, scope="session")
 def isolate_kubeconfig(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Point KUBECONFIG at a throwaway file for the whole run.

@@ -159,8 +159,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops docker stats [OPTIONS]` | Display live container CPU, memory, and network I/O statistics. |
 | | `devops docker cache [OPTIONS]` | Introspect BuildKit multi-stage layer cache occupancy, reuse, and reclaimable space. |
 | | `devops docker sandbox [OPTIONS] <command>` | Execute workload inside an isolated, disposable Docker container sandbox. |
-| | `devops docker sign [OPTIONS] <image>` | Sign a container image using Sigstore Cosign (keyless or keyed). |
-| | `devops docker verify [OPTIONS] <image>` | Verify container image signature or attestation using Sigstore Cosign. |
 | [**grafana**](commands/grafana.md) | `devops grafana search [OPTIONS]` | Search Grafana dashboards and folders by query string. |
 | | `devops grafana dashboards COMMAND [ARGS]...` | Manage Grafana dashboards. |
 | | `devops grafana alert-rules COMMAND [ARGS]...` | Inspect Grafana alert rules. |

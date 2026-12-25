@@ -1222,11 +1222,13 @@ def test_run_agent_past_ends_skips_hook_install_and_model_with_timeout(
     assert report.limit == "deadline"
 
 
+@pytest.mark.usefixtures("clock")
 def test_run_agent_hook_install_timeout_by_ends_returns_timeout(
     repo: Path, process_fake: ProcessFake
 ) -> None:
     """When `pre-commit install` runs past the limit set by `request.ends`, `run_agent` ends
-    with `FailureClass.TIMEOUT` (not `CI_INFRA`) (#8522)."""
+    with `FailureClass.TIMEOUT` (not `CI_INFRA`) (#8522). The wall clock is frozen, so the time
+    of the real git commands before the install uses none of the limit (#11320)."""
     seen_timeouts: list[float | None] = []
     process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
 
@@ -1252,9 +1254,7 @@ def test_run_agent_hook_install_timeout_by_ends_returns_timeout(
     )
 
     pre_commit_calls = [c for c in process_fake.calls if c.argv and c.argv[0] == "pre-commit"]
-    assert len(pre_commit_calls) == 1
-    assert pre_commit_calls[0].timeout is not None
-    assert pre_commit_calls[0].timeout < 1.0
+    assert [call.timeout for call in pre_commit_calls] == [0.1]
     assert report.failure is FailureClass.TIMEOUT
 
 
