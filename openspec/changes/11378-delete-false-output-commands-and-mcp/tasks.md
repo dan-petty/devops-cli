@@ -5,9 +5,9 @@
 Kind: other.
 
 - [ ] 1.1 Delete the directories and files `src/devops_cli/ai/spec/`, `src/devops_cli/ai/diagram.py`, `src/devops_cli/ai/chaos/` and `src/devops_cli/commands/ai_chaos.py`.
-  Verification: `$ ! git grep -n -E 'devops_cli\.ai\.(spec|diagram|chaos)|commands\.ai_chaos' -- src`
+  Verification: `$ test ! -e src/devops_cli/ai/spec && test ! -e src/devops_cli/ai/diagram.py && test ! -e src/devops_cli/ai/chaos && test ! -e src/devops_cli/commands/ai_chaos.py`
 - [ ] 1.2 In `src/devops_cli/commands/ai.py`, remove the command `spec` (`spec_verify_cmd`), the command `diagram` (`diagram_cmd`), the registration `app.command("chaos-model", ...)` and the import of `run_chaos_model_cmd`. In `src/devops_cli/commands/config.py`, remove the command `audit-stream` (`audit_stream`).
-  Verification: `$ ! git grep -n -E 'audit-stream|ai chaos-model|ai diagram|ai spec\b' -- src/devops_cli/commands`
+  Verification: `$ ! git grep -n -E 'audit-stream|ai chaos-model|ai diagram|ai spec\b|devops_cli\.ai\.(spec|diagram|chaos)|commands\.ai_chaos' -- src/devops_cli/commands`
 - [ ] 1.3 In `src/devops_cli/core/audit.py`, delete `stream_audit_records` and keep `record_audit_event` and `_resolve_audit_log_dest`. In `src/devops_cli/ai/ai_plans.py`, delete `plan_ai_chaos_model`.
   Verification: `$ ! git grep -n -E 'stream_audit_records|plan_ai_chaos_model' -- src`
 - [ ] 1.4 In `src/devops_cli/config/constants.py`, delete the two rows `("ai", "chaos-model")` and `("ai", "diagram")` of `CONST_MCP_EXPOSURE_TABLE`. In `src/devops_cli/ai/mcp/path_confinement.py`, delete the row `"ai_diagram"` of `PATH_CONFINEMENTS`. In `src/devops_cli/ai/mcp/server.py`, delete the resources `resource://tf/cost/latest` and `resource://k8s/logs/recent` with the functions `get_tf_cost_latest_resource` and `get_k8s_logs_recent_resource`.
@@ -20,11 +20,13 @@ Kind: other.
 Kind: other.
 
 - [ ] 2.1 Delete `tests/ai/spec/test_ai_spec.py`, `tests/ai/test_ai_diagram.py` and `tests/telemetry/test_ai_chaos_model.py`. In `tests/core/test_audit_stream.py` and `tests/core/test_audit_logger.py`, drop the cases that call `stream_audit_records` and keep the cases of `record_audit_event` and `_resolve_audit_log_dest`.
-  Verification: `$ uv run pytest -n 4 tests/core/test_audit_stream.py tests/core/test_audit_logger.py && ! git grep -n -E 'tests/(ai/spec|ai/test_ai_diagram|telemetry/test_ai_chaos_model)' -- tests ':(exclude)tests/module_durations.json'`
+  Verification: `$ uv run pytest -n 4 tests/core/test_audit_stream.py tests/core/test_audit_logger.py`
 - [ ] 2.2 Drop the entries of the deleted commands from the command registries of the tests: `"ai chaos-model"`, `"ai diagram"` and `"ai spec"` in `tests/commands/test_cli_format_adoption.py`, whose count at `:113` goes from 125 to 122; the entries and imports of `diagram_cmd` and `spec_verify_cmd` in `tests/commands/test_ai_local_dry_run.py`; the `ai chaos-model` entries in `tests/commands/test_ai_model_gateway_dry_run.py`; the `audit-stream` cases in `tests/commands/test_config_cmd.py`, `tests/commands/test_config_commands.py` and `tests/commands/test_config_workspace_docs_dry_run.py`, keeping their `auth-headless` cases.
   Verification: `$ uv run pytest -n 4 tests/commands/test_cli_format_adoption.py tests/commands/test_ai_local_dry_run.py tests/commands/test_ai_model_gateway_dry_run.py tests/commands/test_config_cmd.py tests/commands/test_config_commands.py tests/commands/test_config_workspace_docs_dry_run.py`
 - [ ] 2.3 Drop `"ai_diagram"` and `"ai_chaos_model"` from the literal tool list of `tests/ai/mcp/test_mcp_tool_registry.py`. Update the tool listing snapshot with `uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update`, then read `git diff -- tests/ai/mcp/__snapshots__/test_mcp_tool_listing/` and confirm that only these two tools left.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp`
+- [ ] 2.4 Delete the rows `"tests/ai/spec/test_ai_spec.py"`, `"tests/ai/test_ai_diagram.py"` and `"tests/telemetry/test_ai_chaos_model.py"` of `tests/module_durations.json`. #11378 exempts only `CHANGELOG.md` and `docs/agent/archive/`, so the census over `tests` must find no deleted name. The next run of the `test-durations` workflow writes the file from the JUnit reports of the shards, and a deleted test module has no report, so it writes no row for these three modules.
+  Verification: `$ ! git grep -n -E 'tests/(ai/spec|ai/test_ai_diagram|telemetry/test_ai_chaos_model)' -- tests`
 
 ## 3. Regenerate the generated documents
 
@@ -39,8 +41,8 @@ Kind: other.
 
 - [ ] 4.1 In `openspec/specs/lint-nesting-cap/spec.md`, correct the Purpose sentence so that it reads "and with no nesting figure in `devops scan complexity`." Archive seeds a Purpose only into a spec that does not exist yet and ignores the `## Purpose` of a delta for a spec that exists, so this sentence is edited in the spec file. Do not edit a requirement of the three target specs: the delta `specs/lint-nesting-cap/spec.md` of this change carries the REMOVED requirement, and the deltas of `command-dry-run-class` and `docs-site` carry the changed and removed requirements of those specs. A hand edit of a target requirement would make its delta invalid.
   Verification: `$ uv run pre-commit run openspec-validate --all-files`
-- [ ] 4.2 Run the census of the deleted names over `src`, `tests` and `docs`, and remove each remaining match. The census over `openspec/specs` runs after the archive, as the bullet of Workflow follow-up gives it: the target specs still name a deleted item until `openspec archive` applies the MODIFIED and REMOVED deltas of this change, and a hand edit of a target requirement would make its delta invalid. Three places keep a deleted name and stay unchanged: `CHANGELOG.md`, `docs/agent/archive/` and `tests/module_durations.json`.
-  Verification: `$ ! git grep -n -E 'audit-stream|stream_audit_records|devops_cli\.ai\.(spec|diagram|chaos)|ai_diagram|ai_chaos_model|resource://tf/cost/latest|resource://k8s/logs/recent|ai chaos-model|ai diagram|ai spec\b' -- src tests docs ':(exclude)docs/agent/archive' ':(exclude)tests/module_durations.json'`
+- [ ] 4.2 Run the census of the deleted names over `src`, `tests` and `docs`, and remove each remaining match. The census over `openspec/specs` runs after the archive, as the bullet of Workflow follow-up gives it: the target specs still name a deleted item until `openspec archive` applies the MODIFIED and REMOVED deltas of this change, and a hand edit of a target requirement would make its delta invalid. Two places keep a deleted name and stay unchanged: `CHANGELOG.md` and `docs/agent/archive/`. Task 2.4 deletes the rows of the three deleted test modules from `tests/module_durations.json`.
+  Verification: `$ ! git grep -n -E 'audit-stream|stream_audit_records|devops_cli\.ai\.(spec|diagram|chaos)|ai_diagram|ai_chaos_model|resource://tf/cost/latest|resource://k8s/logs/recent|ai chaos-model|ai diagram|ai spec\b' -- src tests docs ':(exclude)docs/agent/archive'`
 
 ## Workflow follow-up
 

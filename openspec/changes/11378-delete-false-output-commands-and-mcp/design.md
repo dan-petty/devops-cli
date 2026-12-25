@@ -43,13 +43,14 @@ The census over `openspec/specs` therefore runs after the archive and not in the
 
 **Rejected**: a delta `## Purpose`. Archive ignores it and prints a warning, so the stale name would stay in the spec tree and fail the census. **Rejected**: the census over `openspec/specs` before the archive. The target specs still name the deleted items until the archive applies the deltas, so the command exits 1 there; a hand edit of those requirements would make the REMOVED and MODIFIED deltas invalid.
 
-### 5. Keep the three places that still hold a deleted name
+### 5. Keep the two places that still hold a deleted name
 
 - `CHANGELOG.md` holds the history of the releases.
 - `docs/agent/archive/` holds the phase notes of work already done.
-- `tests/module_durations.json` holds the mean seconds of each test module, which the `test-durations` workflow writes again from the JUnit reports of the shards (`.github/workflows/test-durations.yml:107`, `:116`). It names `tests/ai/spec/test_ai_spec.py`, `tests/ai/test_ai_diagram.py` and `tests/telemetry/test_ai_chaos_model.py`, and the next run of that workflow drops them. A hand edit adds a conflict to that branch for no gain.
 
-**Rejected**: a hand edit of `tests/module_durations.json`. The workflow owns the file and rewrites every entry.
+#11378 exempts these two places only. Its census must find no deleted name in `tests`, so task 2.4 also deletes the rows `"tests/ai/spec/test_ai_spec.py"`, `"tests/ai/test_ai_diagram.py"` and `"tests/telemetry/test_ai_chaos_model.py"` of `tests/module_durations.json`. The `test-durations` workflow writes that file from the JUnit reports of the shards (`.github/workflows/test-durations.yml:107`, `:116`), and a deleted test module has no report, so its next run writes no row for these three modules and the hand edit does not come back.
+
+**Rejected**: leaving the three rows in `tests/module_durations.json` for the workflow to drop. That keeps a deleted name in `tests`, and #11378 fails its census there.
 
 ### 6. Count test registries that list the deleted commands
 
@@ -73,7 +74,7 @@ The knowledge base page `src/devops_cli/ai/knowledge_base/it_domains/topics/mode
 
 - [A test outside the census files asserts a tool count or a command count] → the tasks run the whole `tests/ai/mcp` folder and the listed `tests/commands` files after the deletion, and the diff of the snapshot is read.
 - [The `lint-nesting-cap` spec Purpose is edited by hand and a later archive rewrites it] → archive writes the Purpose of the existing file unchanged when no delta carries one, so the corrected sentence stays.
-- [A stale entry in `tests/module_durations.json` splits the test shards unevenly] → the weight of a deleted module is at most 5.1 s (`tests/ai/spec/test_ai_spec.py`) against a shard budget that the `test-durations` workflow recomputes on each run of `main`.
+- [A hand edit of `tests/module_durations.json` conflicts with the weekly `test-durations` pull request] → the conflict is in the three deleted rows only, and a person resolves it when that pull request merges.
 
 ## Open Questions
 
