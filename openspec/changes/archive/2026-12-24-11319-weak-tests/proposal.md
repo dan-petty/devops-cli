@@ -34,7 +34,7 @@ Each mutation ran on `main` at ba8cf6c44 with the old tests, and all of them pas
 
 The old brain test removed no key, so `or True` hid a missing setup: without it, the test failed on the unchanged source.
 
-A scan of `tests/` finds 1199 names that `pytest.raises` binds, and the test reads each of them. The full scans of the new ast-grep rule and of `SIM222` report no other fault. The time of `ast-grep scan` stays at 21.4 s of processor time.
+With this change on 36265bad6, a scan of `tests/` finds 1203 names that `pytest.raises` binds, and the test reads each of them. The full scans of the new ast-grep rule and of `SIM222` report no other fault. The time of `ast-grep scan` stays at 21.4 s of processor time.
 
 ## Existing Tool Considered
 Ruff 0.17.8 and ast-grep, which the hooks already run. `SIM222` covers `or True`. Ruff `F841` reports a name that the function never reads, but not a name that has one read binding and one unread binding, and not a read inside the block that raises. The ast-grep rule covers these cases. The change deletes no internal code.
