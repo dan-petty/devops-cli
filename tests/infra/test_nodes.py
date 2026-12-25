@@ -18,14 +18,17 @@ from devops_cli.config.settings import load_settings
 from devops_cli.infra.nodes import (
     Cluster,
     CnpgCluster,
+    PodNode,
     boot_id,
     cnpg_field_in_git,
     critical_alerts,
     drain_args,
     grace_period,
     has_cnpg_ignore_differences,
+    is_control_plane,
     is_evicted,
     is_pinned,
+    kubectl_argv,
     node_problems,
     parse_node,
     pinned_workloads,
@@ -35,7 +38,7 @@ from devops_cli.infra.nodes import (
 from devops_cli.models.infra import NodeState
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.infra import KUBE_CONTEXT, FakeCluster, FakeCNPGCluster, FakeNode
 
 _GIB = 1024**3
@@ -72,6 +75,142 @@ def cluster(process_fake: ProcessFake, config: Callable[..., Path]) -> FakeClust
     nodes = FakeCluster.of(FakeNode("node-1"), FakeNode("node-2"))
     nodes.install(process_fake)
     return nodes
+
+
+def test_the_control_plane_guard_reads_the_labels_of_the_node_document() -> None:
+    """The control-plane guard is a pure check of the node document: it reads no cluster (#11297)."""
+    from devops_cli.config.constants import CONST_K8S_CONTROL_PLANE_LABEL
+
+    assert is_control_plane(_node("node-1", {CONST_K8S_CONTROL_PLANE_LABEL: ""}))
+    assert not is_control_plane(_node("node-2"))
+    assert is_control_plane(_node("node-3", {"node-role.kubernetes.io/master": ""}))
+
+
+def _pod_env(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> None:
+    """Remove the environment that names the pod of the process, then set `env`."""
+    for name in ("NODE_NAME", "POD_NAME", "HOSTNAME", "POD_NAMESPACE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.parametrize(
+    ("env", "pod_nodes", "failing", "node", "problem"),
+    [
+        pytest.param({"NODE_NAME": "node-2"}, {}, set(), "node-2", None, id="node-name-env"),
+        pytest.param({}, {}, set(), None, None, id="no-pod-name"),
+        pytest.param({"HOSTNAME": "unknown-pod"}, {}, set(), None, None, id="pod-not-found"),
+        pytest.param(
+            {"HOSTNAME": "apply-pod"},
+            {},
+            {"pod"},
+            None,
+            'the read of "pod" failed',
+            id="pod-read-problem",
+        ),
+        pytest.param(
+            {"HOSTNAME": "apply-pod"},
+            {"apply-pod": "node-2"},
+            set(),
+            "node-2",
+            None,
+            id="pod-node",
+        ),
+    ],
+)
+def test_current_pod_node_tells_no_pod_from_a_read_problem(
+    cluster: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    pod_nodes: dict[str, str],
+    failing: set[str],
+    node: str | None,
+    problem: str | None,
+) -> None:
+    """`current_pod_node` gives the node of the pod of the process, and a read problem as a
+    problem; a pod that the cluster does not hold is the answer that the process runs in no pod
+    (#11297)."""
+    _pod_env(monkeypatch, env)
+    cluster.pod_nodes = pod_nodes
+    cluster.failing = failing
+    nodes = Cluster(KUBE_CONTEXT, load_settings())
+
+    result = nodes.current_pod_node()
+
+    assert result.node == node
+    if problem is None:
+        assert result.problem is None
+    else:
+        assert result.problem is not None
+        assert problem in result.problem
+    assert isinstance(result, PodNode)
+
+
+_NO_POD_NODE = "the read of the pod apply-pod gave no node"
+
+
+def _refused_pod(stderr: str) -> ProcessAnswer:
+    """The answer of a `kubectl get pod` that stops with the error text `stderr`."""
+    return ProcessAnswer(returncode=1, stderr=f"{stderr}\n")
+
+
+@pytest.mark.parametrize(
+    ("answer", "problem"),
+    [
+        pytest.param(
+            _refused_pod('Error from server (NotFound): pods "apply-pod" not found'),
+            None,
+            id="no-such-pod",
+        ),
+        pytest.param(
+            _refused_pod(
+                'Error from server (Forbidden): pods "apply-pod" is forbidden: User "runner" '
+                'cannot get resource "pods" in API group "" in the namespace "devops": RBAC: '
+                'clusterrole.rbac.authorization.k8s.io "pod-reader" not found'
+            ),
+            '"pod-reader" not found',
+            id="forbidden-with-a-missing-role",
+        ),
+        pytest.param(
+            _refused_pod(
+                "Error from server (NotFound): the server could not find the requested resource"
+            ),
+            "could not find the requested resource",
+            id="another-404",
+        ),
+        pytest.param(
+            _refused_pod('Error from server (NotFound): namespaces "devops" not found'),
+            'namespaces "devops" not found',
+            id="no-such-namespace",
+        ),
+        pytest.param(
+            _refused_pod('Error from server (NotFound): pods "other-pod" not found'),
+            'pods "other-pod" not found',
+            id="another-pod",
+        ),
+        pytest.param(ProcessAnswer(stdout=""), _NO_POD_NODE, id="empty"),
+        pytest.param(ProcessAnswer(stdout='{"spec": {"nodeNa'), _NO_POD_NODE, id="malformed"),
+        pytest.param(ProcessAnswer(stdout="[]"), _NO_POD_NODE, id="list"),
+        pytest.param(ProcessAnswer(stdout='{"spec": {}}'), _NO_POD_NODE, id="no-node-name"),
+    ],
+)
+def test_only_the_absence_of_this_pod_reads_as_no_pod(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: ProcessAnswer,
+    problem: str | None,
+) -> None:
+    """The process runs in no pod only when `kubectl` names its pod as absent; each other error
+    text, and an answer that holds no node, is a problem (#11297)."""
+    _pod_env(monkeypatch, {"POD_NAME": "apply-pod", "POD_NAMESPACE": "devops"})
+    process_fake.answer(kubectl_argv(KUBE_CONTEXT, "get", "pod", "apply-pod"), answer)
+
+    result = Cluster(KUBE_CONTEXT, load_settings()).current_pod_node()
+
+    assert result.node is None
+    assert (result.problem is None) == (problem is None)
+    assert (problem or "") in (result.problem or "")
 
 
 def test_the_health_gate_does_not_read_a_node_out_of_service(cluster: FakeCluster) -> None:

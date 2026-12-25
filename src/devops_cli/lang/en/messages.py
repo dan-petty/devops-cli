@@ -1736,6 +1736,7 @@ class InfraMessages:
     apply_node_not_ready: str = "{node} is not Ready ({ready})"
     apply_node_pressure: str = "{node} has {condition}"
     apply_no_node: str = "the cluster has no node {node}"
+    apply_pod_no_node: str = "the read of the pod {pod} gave no node"
     apply_kubectl_failed: str = "kubectl {command} stopped with exit code {code}: {detail}"
     apply_gpu_differs: str = "{node} has {now} GPUs, not the {before} that it had before the run"
     apply_alert_firing: str = "the critical alert {name} fires"
