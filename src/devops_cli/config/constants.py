@@ -4804,7 +4804,7 @@ CONST_ROADMAP_SPLIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap split -->"
 CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN: Final[int] = 2
 CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD: Final[float] = 0.05
 # The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
-# class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
+# class, file and content, each of the 19 person steps becomes a criterion, and none of the 10 owner
 # questions gets an answer. The score of the last gold-set run is a file of the data directory. A
 # gold run asks the model for 68 cases, and one case costs about 0.0055 USD, so the run has a cap of
 # its own above `roadmap.resolve.run_cap_usd`, the cap of a job run of 5 items (#11402).

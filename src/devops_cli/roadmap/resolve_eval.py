@@ -102,8 +102,8 @@ class GoldCase(BaseModel):
 
 
 class GoldItem(BaseModel):
-    """The item of a gold case: its title, and its body with no block of a job. The refine block
-    of an item holds the answers of its questions, so the gold set leaves it out."""
+    """The item of a gold case: its title, and its body with no refine block and no job
+    record. The refine block holds the answers of the questions, so the gold set leaves it out."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

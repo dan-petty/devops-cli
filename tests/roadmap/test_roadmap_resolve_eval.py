@@ -223,7 +223,7 @@ def test_resolve_question_class_shadow_records_band_and_keeps_answers(
     assert shadow_result.question_decisions[0].band is not None
 
 
-def test_each_item_of_the_gold_set_has_a_title_and_no_job_block() -> None:
+def test_each_item_of_the_gold_set_has_a_title_no_refine_block_and_no_record() -> None:
     gold = load_gold_set()
 
     assert set(gold.items) == {case.item_number for case in gold.cases}
@@ -410,6 +410,7 @@ def test_an_owner_case_with_no_result_is_no_answer_and_no_pass(
         assert "1/1 OWNER with no result" in shown
         assert owner.name in shown
         assert reason in shown
+        assert str(gold_gate_problem(report.score)) in shown.splitlines()
 
 
 @pytest.mark.mutation_skip

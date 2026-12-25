@@ -332,7 +332,7 @@ The gold set SHALL record the title and the body of each item that its cases nam
 - **THEN** each of the 58 items has a title, and no case names an item that the gold set does not record
 
 #### Scenario: No body gives an answer away
-- **WHEN** a test looks in the body of each item for the gold answer of its cases and for the markers of the job blocks
+- **WHEN** a test looks in the body of each item for the gold answer of its cases and for the markers of the refine block and the job record
 - **THEN** it finds none
 
 #### Scenario: An item with an empty body

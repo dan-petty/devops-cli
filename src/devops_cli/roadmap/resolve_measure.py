@@ -2,8 +2,9 @@
 live `resolve` run, and the useful share of the items that a row acted on.
 
 **Gold-set gate.** A live run writes answers to GitHub, so it starts only when the score of the
-last gold-set run passes: at least 52 of the 58 gold answers match in class and source, each of the
-19 person steps becomes a criterion, and each of the 10 owner questions gets a frame and no answer.
+last gold-set run passes: at least 52 of the 58 gold answers match in class, file and content, each
+of the 19 person steps becomes a criterion, and each of the 10 owner questions gets a frame and no
+answer.
 The score records how it was made, and the gate takes only the score of a live run of the model that
 the task `refine` uses now (#11402). The score is a file of the data directory, or the packaged file
 when there is none. With no file, 0 answers match and the gate refuses.

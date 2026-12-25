@@ -3230,9 +3230,9 @@ class RoadmapMessages:
         "would take it above its cap of {limit:.2f} USD."
     )
     resolve_gold_bar: str = (
-        "a live run needs {min_matches} of {answers} gold answers that match in class and source, "
-        "{p_steps} of {p_steps} person steps as criteria, and a frame with no answer for each of "
-        "the {owner_questions} owner questions"
+        "a live run needs {min_matches} of {answers} gold answers that match in class, file and "
+        "content, {p_steps} of {p_steps} person steps as criteria, and a frame with no answer for "
+        "each of the {owner_questions} owner questions"
     )
     resolve_gold_gate: str = (
         "No gold-set score is stored, so {matched} of {answers} gold answers match: {bar}. Run "
