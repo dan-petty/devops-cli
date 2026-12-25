@@ -215,6 +215,28 @@ def test_a_retry_of_a_person_starts_the_ended_fix_units_of_the_item_again(
     ) == (key, result, failure, 3, used, klass)
 
 
+def test_a_retry_clears_the_cancel_try_and_a_continuation_keeps_it(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """`implement: retry` gives the item its one cancel try again, while a continuation of the
+    Service keeps the mark (#11599)."""
+    number = _blocked(store, stopped="job", implement_failure="provider")
+    store.set_marks(_item(store, number), {ImplementRecordKey.CANCEL_TRY: "7:abc"})
+    _ask_retry(store, number)
+
+    _clear(store)
+
+    assert _item(store, number).job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+
+    other = InMemoryRoadmapStore(repo=STAGE_REPO)
+    kept = _blocked(other, stopped="job", implement_failure="provider")
+    other.set_marks(_item(other, kept), {ImplementRecordKey.CANCEL_TRY: "7:abc"})
+
+    _clear(other)
+
+    assert _item(other, kept).job_record.get(ImplementRecordKey.CANCEL_TRY) == "7:abc"
+
+
 def test_a_retry_of_a_person_starts_an_ended_unit_that_ended_for_its_memory(
     store: InMemoryRoadmapStore,
 ) -> None:
