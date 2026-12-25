@@ -2546,6 +2546,10 @@ class DevcontainerMessages:
         "--context {context}. It reads the environment tree of --k8s-dir or infra.repos."
     )
     created_file: str = "Created: {path}"
+    agent_files_exist: str = "Each agent file of {path} exists already."
+    agent_files_dry_run: str = "Would write the missing agent files in {path}"
+    scaffolded_agent_file: str = "Scaffolded the {label} at {path}"
+    linked_skills: str = "Linked {count} devops-cli skills in {path}"
     no_manifest_found: str = "No devcontainer.json found: {path}"
     manifest_valid: str = "✓ DevContainer manifest is valid: {path}"
     manifest_validation_failed: str = "✗ DevContainer manifest validation failed for {path}:"

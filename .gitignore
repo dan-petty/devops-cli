@@ -92,6 +92,9 @@ secrets/
 !.claude/skills/ask-jev/
 !.claude/skills/project-brain/
 
+# Antigravity: each container start writes the MCP file with the path of its own clone
+/.agents/mcp_config.json
+
 # mutmut's copy of the tree, mutated by `make mutate`; `rm -rf mutants` resets it
 /mutants/
 

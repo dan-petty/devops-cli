@@ -1157,6 +1157,10 @@ class DevcontainerCommandHelp:
     image: str = "Base container image (defaults to published devops-cli image)."
     volume_name: str = "Custom volume name for /home/vscode (defaults to `<project_name>-home`)."
     overwrite: str = "Overwrite existing devcontainer.json and configurations."
+    agent_files: str = (
+        "Write only the files of the coding agents (MCP servers, Claude Code settings, "
+        "instructions and skill links) that are missing, and leave devcontainer.json unchanged."
+    )
     workspace_dir: str = "Path to workspace directory containing .devcontainer."
     config_file: str = "Direct path to devcontainer.json."
     validate_dry_run: str = "Simulate DevContainer manifest validation."
