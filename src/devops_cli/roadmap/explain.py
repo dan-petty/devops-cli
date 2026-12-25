@@ -14,7 +14,9 @@ left (#3648).
 The stage job finds a task group over the budget only after the model plans the item, so the
 command reports that rule from the record of an earlier run (`stage.needs_split`), as the job
 does. The failures ledger of the Service counts failed rounds for each job, not for each item, and
-the Service keeps it on its own volume: the command does not read it.
+the Service keeps it on its own volume: the command does not read it. It reads the hold of the
+implement lane of the repository (#11389), which `valkey-roadmap` holds, so a process with no
+`roadmap.state.url` names no hold.
 """
 
 from __future__ import annotations
@@ -35,13 +37,19 @@ from devops_cli.lang import MESSAGES
 from devops_cli.output.formatters.scalars import format_duration
 from devops_cli.roadmap.dependencies import TrackerEntry, TrackerWork, tracker_work
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.follow import follow_command
+from devops_cli.roadmap.implement.consecutive_failures import (
+    ImplementHold,
+    get_consecutive_failures,
+)
 from devops_cli.roadmap.implement.implement import (
     ImplementPlan,
     effort_filter,
     implement_efforts,
     plan_implement,
 )
+from devops_cli.roadmap.pause import format_utc_iso
 from devops_cli.roadmap.phase import phase as derive_phase
 from devops_cli.roadmap.phase import phase_age as derive_phase_age
 from devops_cli.roadmap.plan_read import tree_files
@@ -76,7 +84,7 @@ class Explanation:
     """The verdict of each job for one issue. `title` is empty only for an issue that does not
     exist or is a pull request: an onboarding issue and an issue of an author in
     `roadmap.skip_authors` are no item and keep their title. `stop` is None for an item whose
-    record holds no stop."""
+    record holds no stop, and `implement_hold` is None when the implement lane is not held."""
 
     repo: str
     number: int
@@ -93,6 +101,7 @@ class Explanation:
     tracker_sub_issues: tuple[TrackerEntry, ...] = ()
     tracker_related_issues: tuple[TrackerEntry, ...] = ()
     onboarding_issue: int | None = None
+    implement_hold: ImplementHold | None = None
 
 
 def _verdict(
@@ -385,6 +394,7 @@ def explain_item(
         tracker_sub_issues=work.sub_issues,
         tracker_related_issues=work.related,
         onboarding_issue=onboarding_issue,
+        implement_hold=get_consecutive_failures().hold(repo),
     )
 
 
@@ -472,7 +482,7 @@ def _tracker_lines(explained: Explanation) -> list[str]:
 
 def render_explanation(explained: Explanation) -> str:
     """The explanation as the report of the command: the issue, then one line for each job, the
-    lines of the stop of the item, the line of the effort set, and the command that follows the
+    line of the hold of the implement lane, the lines of the stop of the item, the line of the effort set, and the command that follows the
     run of the item."""
     texts = MESSAGES.roadmap
     title = (
@@ -508,6 +518,13 @@ def render_explanation(explained: Explanation) -> str:
             else texts.explain_line_no
         )
         lines.append(line.format(job=job, reason=verdict.reason))
+    if explained.implement_hold is not None:
+        lines.append(
+            texts.explain_implement_hold.format(
+                since=format_utc_iso(explained.implement_hold.since),
+                failure_class=FailureClass.JOB_START_FAILED.value,
+            )
+        )
     if explained.onboarding_issue is not None:
         lines.append(texts.explain_onboarding_issue.format(number=explained.onboarding_issue))
     lines.extend(_stop_lines(explained))

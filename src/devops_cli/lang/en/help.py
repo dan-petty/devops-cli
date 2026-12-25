@@ -2409,6 +2409,8 @@ class RoadmapCommandHelp:
         "a run. For refine the reason is the wait of the item, such as a question for a person. "
         "For a stopped item it prints the state of the stop from the job record: the class, the "
         "attempts of the stopped step and the action left. "
+        "While the implement lane of the repository is held, it prints the start time and the "
+        "cause of the hold, which it reads from the store of roadmap.state.url. "
         "The reasons are the texts of the 'Left out' list of stage --plan and implement "
         "--plan. The command reads "
         "GitHub and git, calls no model and writes nothing. It uses the filter and the limit "

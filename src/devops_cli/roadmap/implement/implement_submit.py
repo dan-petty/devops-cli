@@ -56,6 +56,13 @@ the digest in the CronJob template differs from the digest of the Job that stopp
 it. `implement.job_digest` is the digest in the template at the time of the create, recorded with
 the Job.
 
+**Hold** (#11389). A Job that ends with an error line of the CLI and records no result and no token
+failed at its start, with the class `job_start_failed`. It is no stop and no attempt of its item.
+After 3 such Jobs of the repository in a row the lane is held (`consecutive_failures.py`), and the
+round creates no Job. A new runner image, or 1 hour after the last stop, lets one test Job run at a
+time. A Job that recorded tokens ends the hold. The limit of the parallel Jobs is the one place
+that reads the hold (`_lane_limit`).
+
 **Failure class** (#3065). Each Job that left a stop is counted once, in the counter
 `devops_cli_service_implement_failures_total` by `class` and `repo`, when the round reports it. The
 counter `devops_cli_service_implement_jobs_total` counts the same Job once with the `result`
@@ -102,6 +109,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_ROADMAP_IMPLEMENT_JOB_STEP,
     CONST_ROADMAP_IMPLEMENT_LOG_CHARS,
+    CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
     CONST_ROADMAP_STATUS_PLANNED,
     CONST_ROADMAP_STATUS_READY,
@@ -118,6 +126,7 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.catalog import CatalogServiceEntry
 from devops_cli.k8s.cluster_job import (
     ITEM_LABEL,
+    RUNNER_TEMPLATE,
     implement_workflow,
     repository_label,
     runner_job_name,
@@ -140,7 +149,10 @@ from devops_cli.roadmap.failure import (
     failure_lines,
 )
 from devops_cli.roadmap.fence import code_fence
-from devops_cli.roadmap.implement.consecutive_failures import get_consecutive_failures
+from devops_cli.roadmap.implement.consecutive_failures import (
+    get_consecutive_failures,
+    hold_refuses,
+)
 from devops_cli.roadmap.implement.implement import (
     GIT_OPERATION,
     ImplementTarget,
@@ -162,6 +174,7 @@ from devops_cli.roadmap.job_result import (
     log_job_result,
     stop_names,
 )
+from devops_cli.roadmap.pause import format_utc_iso
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.round_log import log_implement_attempt
@@ -192,9 +205,11 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.instruments import (
     SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP,
     SERVICE_IMPLEMENT_JOBS_TOTAL,
     SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
     SERVICE_IMPLEMENT_TOKENS_TOTAL,
+    emit,
     emit_primed,
 )
 
@@ -247,6 +262,14 @@ def _counted_tokens(item: Item) -> int:
         return max(int(_record(item, ImplementRecordKey.SPEND_COUNTED) or 0), 0)
     except ValueError:
         return 0
+
+
+def _new_tokens(item: Item) -> int:
+    """The tokens that the Job added to the record. The spend is the sum of all Jobs, so only the
+    part after the count is new. A spend below the count means the record started again: the whole
+    spend is new (#4200)."""
+    spend, counted = _spend_tokens(item), _counted_tokens(item)
+    return spend - counted if spend >= counted else spend
 
 
 def _unreported(store: RoadmapStore, held: Mapping[str, ClusterJob]) -> list[tuple[Item, str]]:
@@ -319,6 +342,7 @@ def _failure_of(
     stops: bool,
     stalled: bool,
     failed: bool,
+    tokens: int,
     unschedulable: bool = False,
 ) -> FailureClass | None:
     """The class of the failure that a Job left. A stop that the runner wrote has its class on
@@ -329,7 +353,9 @@ def _failure_of(
     its active deadline (#3063). A Job that `failed` and left no result gets the class of its end
     also when the report stops nothing, as for an item that closed during the run (#8176). Each
     other Job that the report does not stop has no failure. A Workflow that the Service ended for an
-    unschedulable pod gets the class `unschedulable` (#10639)."""
+    unschedulable pod gets the class `unschedulable` (#10639). `tokens` are the tokens that the Job
+    recorded: a Job with no result, no token and an error line of the CLI failed at its start
+    (#11389)."""
     if not stops:
         if _record(item, ImplementRecordKey.STOPPED):
             return _recorded_failure(item)
@@ -346,6 +372,8 @@ def _failure_of(
             container_reason=pod.container_reason,
             pod_reason=pod.reason,
             pod_message=pod.message,
+            result=_record(item, ImplementRecordKey.RESULT) or "",
+            tokens=tokens,
         )
     )
     return classify_failure(evidence)
@@ -388,6 +416,10 @@ def _comment(
         body += texts.implement_job_report_evicted.format(message=evicted)
     if not stopped or failure is None:
         return body
+    if failure is FailureClass.JOB_START_FAILED:
+        return body + texts.implement_job_report_start_failed.format(
+            failure_class=failure.value, stops=CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS
+        )
     return body + texts.implement_job_report_stopped.format(failure=failure_lines(failure))
 
 
@@ -449,7 +481,9 @@ def _report(
     comment comes first, so a write that fails is reported again. The item is read again after
     the log, which is a request to the cluster: the runner can write its stop in that time, and a
     stop that it wrote keeps its class (#3476). This narrows the race and does not close it: a stop
-    that the runner writes after this read can still be overwritten."""
+    that the runner writes after this read can still be overwritten. A Job that failed at its start
+    is no stop and no attempt: its item goes back to the Status that its plan gives, and the round
+    writes no result line (#11389)."""
     state = ended.state.value if ended else _GONE
     log = _log_of(jobs, name, workflow=ended.workflow) if ended else ""
     pod = _pod_end_of(jobs, name, workflow=ended.workflow) if ended else PodEnd()
@@ -466,6 +500,8 @@ def _report(
         ended and CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE in ended.annotations
     )
     failed = ended is not None and ended.state is JobState.FAILED
+    # The release below counts the spend of the record, so the new tokens are read before it.
+    new_tokens = _new_tokens(item)
     failure = _failure_of(
         item,
         log,
@@ -473,6 +509,7 @@ def _report(
         stops=stops,
         stalled=stalled,
         failed=failed,
+        tokens=new_tokens,
         unschedulable=unschedulable,
     )
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
@@ -502,17 +539,14 @@ def _report(
             ),
         )
     attempt_n = current_attempt(item, CheckoutJob.IMPLEMENT)
-    spend = _spend_tokens(item)
-    counted = _counted_tokens(item)
-    # The spend is the sum of all Jobs, so only the part after the count is new. A spend below the
-    # count means the record started again: the whole spend is new (#4200).
-    new_tokens = spend - counted if spend >= counted else spend
     result = _attempt_result(item)
-    marks = _release_marks(item, state, result, spend)
+    marks = _release_marks(item, state, result, failure)
     service_release(store, item.number, marks)
     if stops and failure is not None:
         item = _fresh(store, item.number, repo=repo)
         if failure is FailureClass.SPEND_LIMIT and ERRORS.ai.gateway_budget_spend_limit in log:
+            write_status(store, item, StatusFacts(plan_merged=plan_merged(item, planned)))
+        elif failure is FailureClass.JOB_START_FAILED and _settles_as_stop(item):
             write_status(store, item, StatusFacts(plan_merged=plan_merged(item, planned)))
         elif _settles_as_stop(item):
             write_status(
@@ -532,6 +566,7 @@ def _report(
                 stops=False,
                 stalled=stalled,
                 failed=failed,
+                tokens=new_tokens,
                 unschedulable=unschedulable,
             )
             result = _attempt_result(item)
@@ -546,6 +581,7 @@ def _report(
         _outcome(state, failure, evicted=pod.reason == CONST_K8S_REASON_EVICTED),
         failure,
         new_tokens,
+        digest,
     )
     log_implement_attempt(
         repo,
@@ -556,17 +592,22 @@ def _report(
         tokens=new_tokens,
         digest=digest,
     )
-    _report_result_line(repo, item, name, ended, result, failure, new_tokens, attempt_n)
+    if failure is not FailureClass.JOB_START_FAILED:
+        _report_result_line(repo, item, name, ended, result, failure, new_tokens, attempt_n)
 
 
 def _release_marks(
-    item: Item, state: str, result: str, spend: int
+    item: Item, state: str, result: str, failure: FailureClass | None
 ) -> dict[ImplementRecordKey, str | None]:
-    """Build the marks written by `service_release` at the end of an implement Job."""
+    """Build the marks written by `service_release` at the end of an implement Job. A Job that
+    failed at its start gives back the attempt that its create counted (#11389)."""
     marks: dict[ImplementRecordKey, str | None] = {ImplementRecordKey.JOB_STATE: state}
     if result in SUCCESS_RESULTS[RoadmapJob.IMPLEMENT]:
         marks[ImplementRecordKey.ATTEMPTS] = "0"
-    if spend > 0:
+    attempt = current_attempt(item, CheckoutJob.IMPLEMENT)
+    if failure is FailureClass.JOB_START_FAILED and attempt is not None:
+        marks[ImplementRecordKey.ATTEMPTS] = str(attempt - 1)
+    if (spend := _spend_tokens(item)) > 0:
         marks[ImplementRecordKey.SPEND_COUNTED] = str(spend)
     left_out = _record(item, ImplementRecordKey.RESULT) == ImplementResult.SKIPPED.value
     if not left_out and _record(item, ImplementRecordKey.SKIPS) is not None:
@@ -697,7 +738,12 @@ def _outcome(state: str, failure: FailureClass | None, *, evicted: bool = False)
 
 
 def _emit_implement_metrics(
-    repo: str, item: Item, result: str, failure: FailureClass | None, new_tokens: int
+    repo: str,
+    item: Item,
+    result: str,
+    failure: FailureClass | None,
+    new_tokens: int,
+    digest: str | None,
 ) -> None:
     item_class = item_class_of(item.title)
     size_bucket = recorded_bucket(item).value
@@ -730,7 +776,7 @@ def _emit_implement_metrics(
             1.0,
             {"class": failure.value, "repo": repo},
         )
-        tracker.failed(repo, failure.value)
+        tracker.failed(repo, failure.value, tokens=new_tokens, job_digest=digest or "")
     else:
         tracker.delivered(repo)
 
@@ -761,6 +807,17 @@ def _report_ended(
     return tuple(reported)
 
 
+def _runner_digest(jobs: ClusterJobs) -> str | None:
+    """The digest of the runner image in CronJob `devops-cli-runner`, which the release pins to the
+    image of the implement Workflow. None when the image names no digest or the API refuses the
+    read: a create needs no CronJob (#3105), and a hold then waits for its hour (#11389)."""
+    try:
+        return jobs.template_digest(RUNNER_TEMPLATE)
+    except ClusterJobError as error:
+        logger.warning("The digest of the runner image is not known: %s", error)
+        return None
+
+
 def _create(
     store: RoadmapStore,
     jobs: ClusterJobs,
@@ -781,7 +838,7 @@ def _create(
     marks: dict[ImplementRecordKey, str | None] = {
         ImplementRecordKey.JOB: name,
         ImplementRecordKey.ATTEMPTS: str(attempt),
-        ImplementRecordKey.JOB_DIGEST: None,
+        ImplementRecordKey.JOB_DIGEST: _runner_digest(jobs),
         ImplementRecordKey.JOB_STATE: None,
         ImplementRecordKey.RESULT: None,
         ImplementRecordKey.TOOLS: None,
@@ -1045,6 +1102,30 @@ def _give_efforts(store: RoadmapStore) -> tuple[StageFailure, ...]:
     return tuple(failed)
 
 
+def _lane_limit(api: ClusterJobs, repo: str) -> int:
+    """The most implement Jobs of `repo` that may run at one time. This is
+    `roadmap.implement.max_parallel_jobs`, but a held lane has 0, or 1 for the test Job that a new
+    runner image or the end of the wait allows (#11389). The CronJob is read only for a held lane.
+    A round sends the start time of the hold, and no series when the lane is not held."""
+    hold = get_consecutive_failures().hold(repo)
+    if hold is None:
+        return load_settings().roadmap.implement.max_parallel_jobs
+    cause = FailureClass.JOB_START_FAILED.value
+    emit(
+        SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP,
+        hold.since.timestamp(),
+        {"repo": repo, "class": cause},
+    )
+    if not hold_refuses(hold, digest=_runner_digest(api), now=datetime.now(UTC)):
+        return 1
+    logger.info(
+        MESSAGES.roadmap.implement_held.format(
+            repo=repo, since=format_utc_iso(hold.since), failure_class=cause
+        )
+    )
+    return 0
+
+
 def run_implement_round(
     store: RoadmapStore, *, repo: str, source: Path | str, jobs: ClusterJobs | None = None
 ) -> SubmitResult:
@@ -1052,10 +1133,11 @@ def run_implement_round(
     create the Job for the first Staged or Planned item that the default filter names. Before it
     waits, the round sets the Status of the items that the Service owns, removes the `status/*`
     and `owner/*` labels of each closed issue (#4660), and gives each planned bug item with no
-    effort the effort of its plan (#11289).
+    effort the effort of its plan (#11289). While the lane is held, the round creates no Job, or
+    one test Job (#11389).
 
     Raises ClusterJobError when the Kubernetes API refuses a call, other than the patch of a
-    deadline (#11248), or CronJob `devops-cli-runner` is missing. Raises RoadmapImplementError
+    deadline (#11248) and the read of the runner image (#11389). Raises RoadmapImplementError
     before any request when `repo` is empty: each counter of the round has the label `repo`, and a
     series with no repository is read by no rule of a repository (#4703).
     """
@@ -1072,12 +1154,12 @@ def run_implement_round(
     stops = clear_stops(store, planned=planned)
     efforts = _give_efforts(store)
     failed = (*swept, *closed, *stops.failed, *efforts)
+    max_parallel = _lane_limit(api, repo)
     active_jobs = [job for job in held.values() if job.state is JobState.RUNNING]
     if any(job.started is None for job in active_jobs):
         return SubmitResult(
             reported=reported, waiting=True, status_failed=failed, cleared=stops.cleared
         )
-    max_parallel = load_settings().roadmap.implement.max_parallel_jobs
     free_model = model_slots(api).for_new
     if len(active_jobs) >= max_parallel or free_model <= 0:
         return SubmitResult(
