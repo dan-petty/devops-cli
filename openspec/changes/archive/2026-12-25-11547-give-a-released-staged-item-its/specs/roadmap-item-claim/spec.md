@@ -53,8 +53,12 @@ The claim of an agent SHALL record the Status that the Item held before the clai
 - **THEN** The Item holds `status/in-progress` and no `owner/*` label.
 
 #### Scenario: A released staged Item whose plan draft is its delivery pull request
-- **WHEN** A staged Item holds In Progress before an agent claims it, `stage.branch` and `implement.branch` of its record hold the branch of its only open pull request, and a person releases the claim.
+- **WHEN** A staged Item holds In Progress before an agent claims it, `stage.branch` and `implement.branch` of its record hold the branch of its only open pull request, `implement.result` is empty or `drafted`, and a person releases the claim.
 - **THEN** The Item holds `status/in-progress` and no `owner/*` label.
+
+#### Scenario: A released staged Item whose run yielded to the claim
+- **WHEN** A staged Item holds In Progress before an agent claims it, `stage.branch` and `implement.branch` of its record hold the branch of its only open pull request, its implement run ends with `implement.result` `yielded`, and a person releases the claim.
+- **THEN** The Item holds `status/ready` and no `owner/*` label.
 
 #### Scenario: A released waiting Item whose Job stopped on the plan branch
 - **WHEN** A staged Item holds `status/ready`, `stage.branch` and `implement.branch` of its record hold the branch of its only open pull request, an agent claims it and a person releases the claim.

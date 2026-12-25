@@ -28,8 +28,8 @@ runner Job or the tools of a pull request set those, and the Service must not tu
 item in In Progress or In Review with no owner, no Job and no open pull request goes back to Ready
 or Planned (#8937). The recorded plan pull request of a staged item is no work on the item, so it
 neither moves the item to In Progress nor holds it there while it is open (#11405, #11547). It is
-work on an item in In Review, and on an item in In Progress whose implement run uses the branch of
-the plan. The same function, `work_is_open`, gives the open pull request fact of the release of a
+work on an item in In Review, and on an item in In Progress whose implement run works on the branch
+of the plan or ended with its draft there. The same function, `work_is_open`, gives the open pull request fact of the release of a
 claim, for the Status that the claim replaced.
 
 **What a closed issue holds.** A closed issue is done, so it holds no `status/*` and no `owner/*`
@@ -67,6 +67,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
+    ImplementResult,
     Item,
     ItemField,
     OpenPull,
@@ -88,6 +89,10 @@ _WRITTEN_FROM = frozenset({CONST_ROADMAP_STATUS_READY, CONST_ROADMAP_STATUS_PLAN
 # Delivery Statuses synced back when an unowned PR closed unmerged and no open PR or Job holds
 # the Item (#8937). Kept separate from `_WRITTEN_FROM` / `owns_status` so refine stays unchanged.
 _DELIVERY_STATUSES = frozenset({CONST_ROADMAP_STATUS_IN_PROGRESS, CONST_ROADMAP_STATUS_IN_REVIEW})
+# The results of an implement run that ended and delivered nothing on its branch.
+_ENDED_WITH_NO_DELIVERY = frozenset(
+    {ImplementResult.STOPPED, ImplementResult.YIELDED, ImplementResult.SKIPPED}
+)
 # The label families that a closed issue does not hold (ADR 0042).
 _CLOSED_CLEARS: Final[tuple[str, ...]] = (
     family_prefix(ItemField.STATUS),
@@ -293,13 +298,15 @@ def work_is_open(item: Item, pulls: Iterable[OpenPull], *, status: str | None = 
 
 def _plan_is_work(item: Item, plan: RecordedPlan, status: str | None) -> bool:
     """Whether the recorded plan pull request works on an item in `status`: in In Review, and in In
-    Progress while the last implement run of the item uses the branch of the plan. `prepare` records
-    that branch (`implement.branch`), also in a run that a person started with the command."""
+    Progress while an implement run works on the branch of the plan or ended with its draft there.
+    `prepare` records that branch (`implement.branch`) and clears `implement.result`, also in a run
+    that a person started with the command. The record keeps the branch after the run ends."""
     if status == CONST_ROADMAP_STATUS_IN_REVIEW:
         return True
     return (
         status == CONST_ROADMAP_STATUS_IN_PROGRESS
         and item.job_record.get(ImplementRecordKey.BRANCH) == plan.branch
+        and item.job_record.get(ImplementRecordKey.RESULT) not in _ENDED_WITH_NO_DELIVERY
     )
 
 

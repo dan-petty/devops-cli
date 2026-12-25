@@ -39,6 +39,7 @@ from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
     ImplementRecordKey,
+    ImplementResult,
     IssueRecord,
     Item,
     ItemField,
@@ -814,6 +815,30 @@ def test_a_sweep_repairs_an_unowned_in_progress_item_with_only_its_plan_draft_op
         _status(store, merged),
         _status(store, delivery),
     ) == ("Ready", "Planned", "In Progress")
+
+
+@pytest.mark.parametrize(
+    ("result", "status"),
+    [
+        (ImplementResult.DRAFTED, "In Progress"),
+        (ImplementResult.STOPPED, "Ready"),
+        (ImplementResult.YIELDED, "Ready"),
+        (ImplementResult.SKIPPED, "Ready"),
+    ],
+)
+def test_a_sweep_repairs_an_in_progress_item_whose_run_on_the_plan_branch_gave_no_delivery(
+    store: InMemoryRoadmapStore, result: ImplementResult, status: str
+) -> None:
+    """The record keeps the branch of a run that ended. A run that yields to a claim gives no
+    delivery, so after the release its Item waits for the next implement Job (#11547). A run that
+    ended at its draft delivered on the plan pull request, so that Item keeps In Progress."""
+    number = _job_item(store, "In Progress")
+    _open_plan_draft(store, number, implement=True)
+    store.set_marks(_item(store, number), {ImplementRecordKey.RESULT: result.value})
+
+    sync_statuses(store, repo=STAGE_REPO, planned=NO_PLANS)
+
+    assert _status(store, number) == status
 
 
 @pytest.mark.parametrize("status", ["Ready", "Planned"])

@@ -29,6 +29,7 @@ from devops_cli.roadmap.stores.store import (
     ClaimRecordKey,
     GitHubState,
     ImplementRecordKey,
+    ImplementResult,
     Item,
     ItemField,
     RoadmapStore,
@@ -498,6 +499,23 @@ def test_a_release_keeps_in_progress_for_a_delivery_on_the_plan_branch(world: Wo
     assert (read(world, number).owner, status_labels(world, number)) == (
         None,
         ["status/in-progress"],
+    )
+
+
+def test_a_release_gives_an_item_back_whose_run_on_the_plan_branch_yielded(world: World) -> None:
+    """An agent claims an Item while an implement run works on the branch of its plan. The run
+    yields to the claim and delivers nothing, so the released Item waits for its next Job."""
+    number = world.seed(*ITEM, "status/ready")
+    implement_on_plan_branch(world, number)
+    write_status(world.store, read(world, number), StatusFacts(pull_open=True))
+    assert claim(world, number, Claimant.AGENT) is True
+    world.store.set_marks(
+        read(world, number), {ImplementRecordKey.RESULT: ImplementResult.YIELDED.value}
+    )
+    assert claim(world, number, None) is True
+    assert (read(world, number).owner, status_labels(world, number)) == (
+        None,
+        ["status/ready"],
     )
 
 

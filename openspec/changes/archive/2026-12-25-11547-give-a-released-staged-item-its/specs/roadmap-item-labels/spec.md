@@ -30,7 +30,7 @@ One function SHALL derive the Status of an item, in this order: New while it wai
 - **THEN** the derived Status is New, In Review and In Progress, in that order
 
 ### Requirement: The plan draft of a staged item is no work on the item
-The Status sweep SHALL NOT count the recorded plan pull request of an Item that waits for its implement Job as a pull request that works on the Item. The recorded plan draft SHALL count as work on an Item in In Review, and on an Item in In Progress whose `implement.branch` is the branch of the plan. Each other open pull request whose branch names the Item SHALL count as work.
+The Status sweep SHALL NOT count the recorded plan pull request of an Item that waits for its implement Job as a pull request that works on the Item. The recorded plan draft SHALL count as work on an Item in In Review, and on an Item in In Progress whose `implement.branch` is the branch of the plan and whose `implement.result` is empty or `drafted`. Each other open pull request whose branch names the Item SHALL count as work.
 
 #### Scenario: A staged item next to an item in review
 - **WHEN** a Ready bug item has an open plan draft, a second item with no owner holds In Review with an open pull request, and an implement round runs
@@ -45,7 +45,7 @@ The Status sweep SHALL NOT count the recorded plan pull request of an Item that 
 - **THEN** the item keeps its Status
 
 #### Scenario: A sweep of a stuck item in In Progress
-- **WHEN** a sweep reads an open item in In Progress with no owner, no running Job, no `implement.branch`, its Status equal to the Status that the job record holds, and its only open pull request is its recorded plan draft
+- **WHEN** a sweep reads an open item in In Progress with no owner, no running Job, an `implement.branch` that is empty or an `implement.result` that is `stopped`, `yielded` or `skipped`, its Status equal to the Status that the job record holds, and its only open pull request is its recorded plan draft
 - **THEN** the sweep writes `status/ready`, or `status/planned` when its change folder is on the default branch
 
 #### Scenario: A staged item in In Review
@@ -53,7 +53,7 @@ The Status sweep SHALL NOT count the recorded plan pull request of an Item that 
 - **THEN** the sweep writes nothing and the item keeps In Review
 
 #### Scenario: A plan draft that is also the delivery pull request
-- **WHEN** a sweep reads an open item in In Progress whose only open pull request is its recorded plan draft, and `stage.branch` and `implement.branch` of its record hold one branch
+- **WHEN** a sweep reads an open item in In Progress whose only open pull request is its recorded plan draft, `stage.branch` and `implement.branch` of its record hold one branch, and `implement.result` is empty or `drafted`
 - **THEN** the sweep writes nothing and the item keeps In Progress
 
 #### Scenario: A waiting item whose implement run ended on the plan branch
