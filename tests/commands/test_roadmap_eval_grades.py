@@ -408,6 +408,41 @@ def test_eval_grades_by_effort_cli_and_dry_run(
     ]
 
 
+def test_eval_grades_by_branch_runs_cli_and_dry_run(
+    cli: Cli, config: Callable[..., Path], web: WebFake
+) -> None:
+    """`--by branch_runs` adds its two queries, and gives a row for each value (#11390)."""
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    config(loki={"url": LOKI_URL})
+    dry = cli("roadmap", "eval", "grades", "--by", "branch_runs", "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    assert f"{len(plan_grade_queries(GradeWindow.D7)) + 2} LogQL instant queries" in dry.output
+
+    loki = LokiFake()
+    for item, field in ((1, "branch_runs=2 "), (2, "")):
+        loki.push(
+            SERVICE_STREAM,
+            f"roadmap job result: job=refine repo=example/app item=#{item} result=ready "
+            f"success=true class=none infra=false first_pass=true {field}cost_usd_micros=2000 "
+            "pipeline=1 unit=- version=0.279.8",
+        )
+    loki.serve(web)
+
+    assert "branch_runs" not in cli("roadmap", "eval", "grades").output
+    argv = ("roadmap", "eval", "grades", "--window", "7d", "--by", "branch_runs")
+    result = cli(*argv, "--format", "json")
+
+    assert result.exit_code == 0, result.output
+    (row,) = [row for row in json.loads(result.output)["workflows"] if row["job"] == "refine"]
+    seen = [
+        (entry["branch_runs"], entry["measure"]["attempts"], entry["cost_usd"])
+        for entry in row["branch_runs"]
+    ]
+    assert seen == [(1, 1, 0.002), (2, 1, 0.002)]
+
+
 def test_jev_row_shows_none_or_last_stored_eval_score(
     cli: Cli, config: Callable[..., Path], web: WebFake
 ) -> None:

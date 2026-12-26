@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from devops_cli import __version__
+from devops_cli.roadmap.job_result import AttemptContext
 from tests.support.roadmap_job_result import result_lines
 
 if TYPE_CHECKING:
@@ -295,3 +296,45 @@ def test_model_call_in_job_pod_adds_to_counters_with_row_label(
         rows = [labels.get("row") for _, _, labels in emitted_records]
         assert len(rows) > 0
         assert all(row == job_row for row in rows)
+
+
+def test_the_tally_of_an_attempt_joins_the_tallies_of_runs_at_the_same_time() -> None:
+    """The counts add up, `seconds` counts the longest run, and the result shares nothing with a
+    run that still works (#11390)."""
+    base = AttemptContext(start_time=-10.0, gh_requests=3)
+    first = AttemptContext(start_time=-40.0)
+    first.record_model(100, 0.25, model="a", route="r/a", input_tokens=60)
+    first.record_tool("read", error_class="timeout")
+    second = AttemptContext(start_time=-90.0)
+    second.record_trial("trial-1", model="b", current_band="low")
+    for tokens in (200, 300):
+        second.record_model(tokens, 0.5, model="b", route="r/b", input_tokens=tokens)
+    second.record_tool("read", error_class="timeout")
+    second.record_tool("read", error_class="denied")
+
+    joined = base.joined(first, second)
+
+    second.record_model(999, 9.0, model="c", input_tokens=999)
+    second.record_tool("grep", error_class="timeout")
+    assert joined.start_time == -100.0
+    counts = joined.shifted(100.0).counts()
+    assert {key: counts[key] for key in counts if key != "seconds"} == {
+        "model_calls": 3,
+        "tokens": 600,
+        "cost_usd_micros": 1_250_000,
+        "gh_requests": 3,
+        "tool_calls": 3,
+        "tool_errors": 3,
+        "models": 2,
+        "input_tokens_p50": 200,
+        "input_tokens_max": 300,
+    }
+    assert joined.names() == {
+        "tool_error_top": "read",
+        "tool_error_class": "timeout",
+        "model": "b",
+        "route": "r/b",
+        "trial": "trial-1",
+        "current_band": "low",
+    }
+    assert base.joined() == base

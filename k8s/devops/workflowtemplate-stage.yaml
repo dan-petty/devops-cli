@@ -146,11 +146,13 @@ spec:
           factor: "2"
         expression: "asInt(lastRetry.exitCode) == 75"
       # `prepare` is an init container. The containers of the `containerSet` run in the same pod,
-      # `main` after `agent`. An init container keeps the pod Pending while it works, and a
-      # `containerSet` container that ended keeps a Running pod not ready: each fires
-      # `KubePodNotReady` after 15 minutes (#10284). So the short `prepare` is the init container
-      # and the long `agent` is a container. Argo reads only the exit code of the container named
-      # `main`, so `publish` has that name.
+      # `main` after `agent`. A `containerSet` container that ended keeps a Running pod not ready,
+      # which fires `KubePodNotReady` after 15 minutes, so `prepare` is no container of the set. A
+      # Pending pod whose init container runs fires no alert (guideline T5 of
+      # docs/guidelines/kubernetes.md), so the alert gives no reason to keep `agent` in the set. A
+      # new template can use an init container for each phase before `publish`, as
+      # workflowtemplate-roadmap-refine.yaml does. Argo reads only the exit code of the container
+      # named `main`, so `publish` has that name.
       initContainers:
         # The sidecar `gateway-proxy` holds `DEVOPS_CLI_AI_API_KEY` and adds it to each request
         # to the gateway, so no process of `agent` holds the key (#10353). The Argo executor is
