@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.438.0](https://github.com/dan-petty/devops-cli/compare/v0.437.1...v0.438.0) (2026-12-26)
+
+
+### Features
+
+* **roadmap:** write notes to the brain and list their ids ([#11808](https://github.com/dan-petty/devops-cli/issues/11808)) ([16bf05e](https://github.com/dan-petty/devops-cli/commit/16bf05ebb1ec5c45bb2408ebae716f3d3b9b6223)), refs [#11734](https://github.com/dan-petty/devops-cli/issues/11734) [#11735](https://github.com/dan-petty/devops-cli/issues/11735)
+
+
+### Bug Fixes
+
+* **roadmap:** count the memory peak of a restarted container once ([#11809](https://github.com/dan-petty/devops-cli/issues/11809)) ([e3b8eed](https://github.com/dan-petty/devops-cli/commit/e3b8eed171f6474a9d320eaa36b5305bc4f19348))
+
 ## [0.437.1](https://github.com/dan-petty/devops-cli/compare/v0.437.0...v0.437.1) (2026-12-26)
 
 
