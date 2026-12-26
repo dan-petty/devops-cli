@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.434.0](https://github.com/dan-petty/devops-cli/compare/v0.433.3...v0.434.0) (2026-12-26)
+
+
+### Features
+
+* **monitoring:** alert on a drift of the GitHub settings ([#11741](https://github.com/dan-petty/devops-cli/issues/11741)) ([700a036](https://github.com/dan-petty/devops-cli/commit/700a036e1fd07d747cf95473b11b9b52cdb4ba14)), refs [#11630](https://github.com/dan-petty/devops-cli/issues/11630)
+
+
+### Bug Fixes
+
+* **cli:** stop a child that starts when a SIGTERM comes ([#11738](https://github.com/dan-petty/devops-cli/issues/11738)) ([5213e92](https://github.com/dan-petty/devops-cli/commit/5213e92574b850511b47e2ae19612f06deb38264)), refs [#11672](https://github.com/dan-petty/devops-cli/issues/11672)
+* **security:** mask lists, `passwords` and the value after a cut one ([#11739](https://github.com/dan-petty/devops-cli/issues/11739)) ([9495602](https://github.com/dan-petty/devops-cli/commit/9495602211ec98fc5bebcf5bbdd062bd4e3712f9)), refs [#11540](https://github.com/dan-petty/devops-cli/issues/11540) [#11642](https://github.com/dan-petty/devops-cli/issues/11642) [#11579](https://github.com/dan-petty/devops-cli/issues/11579) [#11673](https://github.com/dan-petty/devops-cli/issues/11673)
+
 ## [0.433.3](https://github.com/dan-petty/devops-cli/compare/v0.433.2...v0.433.3) (2026-12-26)
 
 
