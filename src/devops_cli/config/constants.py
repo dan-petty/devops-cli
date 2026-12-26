@@ -2153,6 +2153,9 @@ CONST_EXIT_SUCCESS: int = 0
 CONST_EXIT_FAILURE: int = 1
 CONST_EXIT_USAGE: int = 2
 CONST_EXIT_ERROR_INFERENCE: int = 10
+# `EX_NOINPUT` of sysexits.h: `devops brain show` got an answer of the brain, and the brain holds no
+# such entry or the caller may not read it. The brain endpoint counts it as no failure (#11802).
+CONST_EXIT_NO_INPUT: int = 66
 # `EX_TEMPFAIL` of sysexits.h: a coordination key of `valkey-roadmap` did not answer, so the
 # process starts no round, and the engine runs it again (#4563).
 CONST_EXIT_TEMPFAIL: int = 75

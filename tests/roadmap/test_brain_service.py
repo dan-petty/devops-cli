@@ -21,6 +21,7 @@ import httpx2
 import pytest
 from fakeredis import FakeServer
 
+from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
@@ -149,6 +150,29 @@ def test_search_brain_gives_the_cached_result_marked_local_when_the_store_does_n
 
     assert (shared.tier, [record.number for record in shared.records]) == ("shared", [7])
     assert (found.tier, found.records) == ("local", shared.records)
+
+
+def test_search_brain_gives_the_local_result_when_the_store_stops_inside_the_read(
+    brain: BrainIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The store gives the list of the entries and the first entry, and then does not answer. The
+    search gives the last whole result, marked `local`, and no part of the new one (#11802)."""
+    service = _service()
+    brain.write(_entry(7), Related())
+    brain.write(_entry(9), Related())
+    whole = service.search_brain("token budget", REPO)
+    read = BrainIndex.held_entry
+
+    def stops(self: BrainIndex, number: int) -> Any:
+        if number == 9:
+            raise BrainStoreError("The brain store did not answer")
+        return read(self, number)
+
+    monkeypatch.setattr(BrainIndex, "held_entry", stops)
+
+    found = service.search_brain("token budget", REPO)
+
+    assert (found.tier, found.records) == ("local", whole.records)
 
 
 def test_search_brain_marks_the_brain_not_configured_with_no_tier() -> None:

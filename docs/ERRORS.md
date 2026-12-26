@@ -13,6 +13,7 @@ and domain categorization for all exceptions inheriting from `DevOpsCLIError`.
 | `1` | `CONST_EXIT_FAILURE` | General operational failure, unhandled runtime defect, or schema violation. |
 | `2` | `CONST_EXIT_USAGE` | Invalid CLI arguments, missing parameters, or syntax validation error. |
 | `10` | `CONST_EXIT_ERROR_INFERENCE` | AI model inference failed or returned an unusable response. |
+| `66` | `CONST_EXIT_NO_INPUT` | The named input does not exist, or the caller may not read it (`EX_NOINPUT`), for example an unknown brain entry. |
 | `75` | `CONST_EXIT_TEMPFAIL` | Temporary failure (`EX_TEMPFAIL`); a retry can succeed later (for example, shared state unavailable). |
 | `127` | `CONST_EXIT_COMMAND_NOT_FOUND` | Required executable not found on `PATH` (POSIX command not found). |
 | `130` | `CONST_EXIT_CANCELLED` | Execution interrupted by user signal (`SIGINT` / `Ctrl+C`). |
