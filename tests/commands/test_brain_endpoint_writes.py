@@ -141,7 +141,9 @@ def test_a_known_proposal_prints_its_state(brain_endpoint: BrainEndpointFake) ->
 
 
 def test_an_answer_with_no_result_is_never_a_success(brain_endpoint: BrainEndpointFake) -> None:
-    """A tool that answers with another text leaves the write unproved, so the command fails."""
+    """An answer that names no held proposal leaves the write unproved, so the command fails."""
+    brain_endpoint.answer("add", {})
+
     result = _run(*ADD)
 
     said = " ".join(result.output.split())

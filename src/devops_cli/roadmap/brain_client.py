@@ -12,6 +12,8 @@ the only code that sends `roadmap.brain.token`, and it follows these rules:
   of the endpoint raise `BrainEndpointUnavailableError` and open a pybreaker circuit breaker for
   `DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS`. Each command is its own process, so the breaker
   keeps the time of the outage in the state folder of the user, in one file for each URL.
+- **A cut answer is an error.** An endpoint can drop records of an answer that is too long, or cut
+  its text. The client gives no shorter answer in its place (#11720).
 - **The older side sets the contract.** The client speaks `BRAIN_CONTRACT`. When the endpoint
   refuses it and names the contract before it, the client asks again with that one. Two contracts
   apart, the error names the side to upgrade. An answer of a newer endpoint prints an upgrade
@@ -85,6 +87,10 @@ _EGRESS: Final = (
 _UNAVAILABLE: Final = (
     "The brain endpoint is unavailable ({cause}). Check the setting roadmap.brain.url. The client "
     "sends its next request {seconds:.0f} s after the failure."
+)
+_NOT_COMPLETE: Final = (
+    "The answer of the brain endpoint is not complete: {cause}. Upgrade the endpoint, or ask for "
+    "less in one call."
 )
 _UPGRADE_CLIENT: Final = "Upgrade the client: this devops-cli is older than the brain endpoint."
 _UPGRADE_ENDPOINT: Final = (
@@ -250,8 +256,19 @@ def _tool_error(text: str) -> BrainEndpointError:
     return BrainEndpointError(said)
 
 
+def _missing(answer: dict[str, Any]) -> str | None:
+    """What `answer` lacks; None for a whole answer. An endpoint that cuts an answer names the
+    number of the records that it dropped. When the rest is no JSON, the endpoint gives the text
+    under the key `output` (`with_contract` in `devops_cli.ai.mcp.brain_endpoint`)."""
+    if "output" in answer:
+        return "it is a text and no JSON"
+    meta = answer.get("_meta")
+    dropped = meta.get("dropped") if isinstance(meta, dict) else None
+    return f"{dropped} records are missing" if dropped else None
+
+
 def _answer(text: str) -> BrainAnswer:
-    """The answer that the JSON object of `text` holds."""
+    """The answer that the JSON object of `text` holds. A cut answer is an error."""
     try:
         answer = json.loads(text)
     except ValueError:
@@ -262,6 +279,8 @@ def _answer(text: str) -> BrainAnswer:
     max_schema = named if isinstance(named, int) else None
     if contract > BRAIN_CONTRACT or (max_schema is not None and max_schema > SCHEMA):
         print_warning(_UPGRADE_CLIENT, to_stderr=True)
+    if (missing := _missing(answer)) is not None:
+        raise BrainEndpointError(_NOT_COMPLETE.format(cause=missing))
     return BrainAnswer(answer, contract, max_schema)
 
 

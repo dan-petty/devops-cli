@@ -7,7 +7,8 @@ import json
 import logging
 import re
 import threading
-from typing import Any, Literal, Protocol
+from contextvars import ContextVar
+from typing import Any, Final, Literal, Protocol
 
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
@@ -50,6 +51,12 @@ _SESSION_STATE = MemoryStore()
 _SESSION_STATE_COLLECTION = "fastmcp_state"
 # Holds an item once a session has hydrated a domain, until the next reset.
 _hydrated_since_reset: set[str] = set()
+
+# The most characters of a tool answer. A model reads the answer, so each server keeps the default.
+# Only the brain endpoint sets another one, for the time of one call (`brain_endpoint`, #11720).
+max_output_chars: Final[ContextVar[int]] = ContextVar(
+    "mcp_max_output_chars", default=CONST_MCP_MAX_COMMAND_OUTPUT_CHARS
+)
 
 mcp = FastMCP(
     name="devops-cli",
@@ -149,7 +156,7 @@ def _finalize_tool_output(text: str) -> str:
     """Mask secrets and bound text before returning it from any MCP text tool (#9766)."""
     from devops_cli.security.sanitizer import mask_secrets
 
-    return _bound_output(mask_secrets(text.strip()))
+    return _bound_output(mask_secrets(text.strip()), max_output_chars.get())
 
 
 def _run_mcp_cmd(

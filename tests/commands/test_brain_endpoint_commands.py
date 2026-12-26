@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typer.testing import CliRunner
 
+from devops_cli.config.constants import CONST_MCP_MAX_COMMAND_OUTPUT_CHARS
+from devops_cli.config.defaults import DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES
 from devops_cli.main import app
-from devops_cli.roadmap import brain_service
+from devops_cli.roadmap import brain_durable, brain_service
 from tests.support.fakes.brain_endpoint import BRAIN_URL
 
 if TYPE_CHECKING:
@@ -642,3 +644,81 @@ def test_the_stdio_brain_search_tool_reads_the_endpoint(
 
     assert _sources(payload) == ["entries", "checkout"]
     assert len(brain_endpoint.commands) == 1
+
+
+# ── long answers (#11720) ─────────────────────────────────────────────────────────────────
+
+# JSON writes this character with 6 characters, and a JSON string in a JSON string with 7. No other
+# byte of a text becomes longer.
+_LONGEST = "\x01"
+
+
+def _largest_record(number: int) -> dict[str, Any]:
+    """The record of a search for the largest entry that the brain takes."""
+    body = json.dumps(_LONGEST * DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES)
+    return {
+        **PUBLIC_HIT,
+        "id": f"entry:{number:016d}",
+        "title": _LONGEST * 200,
+        "snippet": json.dumps(_LONGEST * 240),
+        "links": [f"url:https://example.com/{link}/{'a' * 170}" for link in range(20)],
+        "body": f"```data origin=workstation\n{body}\n```",
+    }
+
+
+def _long_answer(command: str) -> tuple[tuple[str, ...], dict[str, Any]]:
+    """The arguments of a read command, and the longest answer that the server has for them."""
+    if command == "search":
+        hits = brain_service._MAX_HITS_PER_LIST
+        return ("nowhere",), {
+            "records": [_largest_record(n) for n in range(hits)],
+            "tier": "shared",
+        }
+    if command == "show":
+        return ("entry:1",), _largest_record(1)
+    if command == "list":
+        row = {**dict.fromkeys(brain_durable.LIST_FIELDS, "a" * 40), "title": _LONGEST * 200}
+        row["visibility"] = "public"
+        rows = [{**row, "identifier": f"{n:016d}"} for n in range(brain_durable.LIST_MAX_LIMIT)]
+        fields = ("--limit", "200", "--fields", ",".join(brain_durable.LIST_FIELDS))
+        return fields, {"entries": rows, "next_cursor": f"{REPO}|{rows[-1]['identifier']}"}
+    lines = [json.dumps(_LONGEST * 16)] * 81
+    text = "\n".join(lines).ljust(brain_durable.DIGEST_MAX_CHARS, "a")
+    return ("--harness", "codex"), {"harness": "codex", "lines": text.split("\n"), "text": text}
+
+
+@pytest.mark.parametrize("command", ["search", "show", "list", "digest"])
+def test_the_longest_answer_of_the_endpoint_arrives_whole(
+    brain_endpoint: BrainEndpointFake, visibility: dict[str, str], command: str
+) -> None:
+    """10 records with a body of 16 KiB, one such entry, 200 rows and a digest of 8,000 characters:
+    the client gets each of them as the command of the server gave it."""
+    visibility[REPO] = "public"
+    arguments, value = _long_answer(command)
+    brain_endpoint.answer(command, value)
+
+    assert _payload(_run(command, *arguments, "--json")) == value
+
+
+@pytest.mark.parametrize("command", ["search", "show", "list", "digest"])
+def test_a_cut_answer_is_an_error_and_not_a_shorter_answer(
+    brain_endpoint: BrainEndpointFake,
+    visibility: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    """An endpoint of a release before #11720 cuts each answer at 4,000 characters. It drops records
+    of a list, and an object that is too long after that becomes a text that is no JSON."""
+    from devops_cli.ai.mcp import brain_endpoint as server
+
+    monkeypatch.setattr(
+        server, "CONST_MCP_MAX_BRAIN_OUTPUT_CHARS", CONST_MCP_MAX_COMMAND_OUTPUT_CHARS
+    )
+    visibility[REPO] = "public"
+    arguments, value = _long_answer(command)
+    brain_endpoint.answer(command, value)
+
+    result = _run(command, *arguments, "--json")
+
+    assert (result.exit_code, result.stdout) == (1, "")
+    assert "is not complete" in " ".join(result.output.split())
