@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx2
@@ -31,7 +32,6 @@ from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from devops_cli.valkey.cache import ValkeyCacheTier
     from tests.support.fakes.clock import ClockFake
@@ -54,6 +54,7 @@ def _checkout_of_the_project(git_fake: GitFake) -> None:
     """The working directory is a checkout of the project at `GIT_REPO_COMMIT`."""
     answer_origin(git_fake, "dan-petty/devops-cli")
     answer_head(git_fake)
+    git_fake.answer(lambda call: "status" in call.argv, ProcessAnswer())
 
 
 def _service() -> Any:
@@ -553,6 +554,141 @@ def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retri
         "Project brain", "dan-petty/devops-cli", retriever=_RaisingRetriever()
     )
     assert any(record.source == "checkout" for record in fallback.records)
+
+
+@pytest.fixture
+def digest_builds(git_fake: GitFake, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The commit of each build of the project digest. The real build takes some seconds, so a
+    digest with one setting stands in for it."""
+    from devops_cli.ai import project_digest
+
+    git_fake.answer(lambda call: "grep" in call.argv, ProcessAnswer(returncode=1))
+    _next_process(monkeypatch)
+    built: list[str] = []
+
+    def build(_root: Path, commit: str) -> project_digest.ProjectDigest:
+        built.append(commit)
+        return project_digest.digest_of(
+            {"settings": {"demo": [{"name": "demo.kept", "annotation": "str", "default": "x"}]}},
+            commit,
+        )
+
+    monkeypatch.setattr(project_digest, "build_project_digest", build)
+    return built
+
+
+def _next_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Forget the digest of the process, as the start of the next command does."""
+    monkeypatch.setattr(_service(), "_DIGEST_CACHE", {})
+
+
+def _digest_texts() -> list[str]:
+    found = _service().search_brain("demo.kept", "dan-petty/devops-cli")
+    return [record.text for record in found.records if record.source == "digest"]
+
+
+def _kept_files() -> list[Path]:
+    from devops_cli.ai.project_digest import kept_digest_folder
+
+    return sorted(kept_digest_folder().iterdir())
+
+
+def test_a_second_search_in_a_new_process_reads_the_kept_digest(
+    digest_builds: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each command is a process of its own, and the build takes many seconds (#11660)."""
+    first = _digest_texts()
+    _next_process(monkeypatch)
+    second = _digest_texts()
+
+    assert (digest_builds, len(first), second, len(_kept_files())) == (
+        [GIT_REPO_COMMIT],
+        1,
+        first,
+        1,
+    )
+
+
+def test_a_new_commit_a_new_release_and_a_changed_file_build_the_digest_again(
+    digest_builds: list[str],
+    git_fake: GitFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The digest holds the facts of the files and of the release that read them (#11660)."""
+    from devops_cli.ai import project_digest
+
+    _digest_texts()
+    for change in (
+        lambda: answer_head(git_fake, "b" * 40),
+        lambda: monkeypatch.setattr(project_digest, "get_version", lambda: "999.0.0"),
+        lambda: git_fake.answer(
+            lambda call: "status" in call.argv, ProcessAnswer(stdout=" M pyproject.toml\0")
+        ),
+    ):
+        change()
+        for _ in range(2):
+            _next_process(monkeypatch)
+            _digest_texts()
+
+    assert (digest_builds, len(_kept_files())) == ([GIT_REPO_COMMIT, *["b" * 40] * 3], 4)
+
+
+def test_a_digest_is_not_kept_when_git_does_not_name_the_changed_files(
+    digest_builds: list[str], git_fake: GitFake
+) -> None:
+    """With no list of the changed files, a kept digest could hide an edit (#11660)."""
+    from devops_cli.ai.project_digest import kept_digest_folder
+
+    git_fake.answer(lambda call: "status" in call.argv, ProcessAnswer(returncode=128))
+
+    assert (len(_digest_texts()), len(_digest_texts()), len(digest_builds)) == (1, 1, 2)
+    assert not kept_digest_folder().exists()
+
+
+@pytest.mark.parametrize("damage", ["{", "{}", "[]", '{"settings": {}, "content_hash": "0"}'])
+def test_a_damaged_digest_file_is_built_again(
+    digest_builds: list[str], monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    """A damaged file stops no search, and the next process reads the new one (#11660)."""
+    first = _digest_texts()
+    _kept_files()[0].write_text(damage, encoding="utf-8")
+    found = []
+    for _ in range(2):
+        _next_process(monkeypatch)
+        found.append(_digest_texts())
+
+    assert (found, len(digest_builds), len(_kept_files())) == ([first, first], 2, 1)
+
+
+def test_a_cache_folder_that_cannot_be_written_stops_no_search(
+    digest_builds: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The root file system of a pod can be read-only (#11660)."""
+    (tmp_path / "a-file").touch()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "a-file"))
+
+    assert (len(_digest_texts()), digest_builds) == (1, [GIT_REPO_COMMIT])
+
+
+def test_a_digest_of_a_checkout_that_moves_during_the_build_is_not_kept(
+    digest_builds: list[str], git_fake: GitFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another command can pull while the build runs. The digest then mixes two commits (#11660)."""
+    from devops_cli.ai import project_digest
+
+    build = project_digest.build_project_digest
+
+    def pull_during_the_build(root: Path, commit: str) -> Any:
+        answer_head(git_fake, "b" * 40)
+        return build(root, commit)
+
+    monkeypatch.setattr(project_digest, "build_project_digest", pull_during_the_build)
+
+    assert (len(_digest_texts()), digest_builds) == (1, [GIT_REPO_COMMIT])
+    answer_head(git_fake)
+    _next_process(monkeypatch)
+    _digest_texts()
+    assert digest_builds == [GIT_REPO_COMMIT, GIT_REPO_COMMIT]
 
 
 def test_shared_records_refuses_private_repo_without_calling_brain_index_for(

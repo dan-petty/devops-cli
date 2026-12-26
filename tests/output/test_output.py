@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -323,6 +324,25 @@ def test_file_writer_atomic_text_json_yaml_bytes(tmp_path: Path) -> None:
     # 6. base_dir boundary validation
     with pytest.raises(SecurityError, match="escapes allowed base directory"):
         write_file(tmp_path.parent / "escape.txt", "data", base_dir=tmp_path)
+
+
+def test_a_write_that_fails_keeps_the_old_file_and_leaves_no_partial_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk or a refused rename stops the write after the partial file exists (#11660)."""
+    target = tmp_path / "folder" / "kept.json"
+    write_text_file(target, "old")
+
+    def refuse(*_: object) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(OSError, match="no space left"):
+        write_text_file(target, "new")
+
+    assert [(path.name, path.read_text()) for path in target.parent.iterdir()] == [
+        ("kept.json", "old")
+    ]
 
 
 def test_format_location_canonical_syntax() -> None:

@@ -7,16 +7,24 @@ import json
 import logging
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
+from platformdirs import user_cache_path
 from pydantic import BaseModel, Field
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
+from devops_cli.config.constants import CONST_APP_NAME
+from devops_cli.config.metadata import get_version
 from devops_cli.core.process import run_subprocess
 from devops_cli.docs.generator import CommandDoc, CommandGroupDoc, iter_settings_fields
+from devops_cli.exceptions import SecurityError
+from devops_cli.output import write_text_file
 
 logger = logging.getLogger(__name__)
+
+# How many digests the user cache folder keeps. A digest of this repository has about 280 kB.
+_KEPT_DIGESTS: Final[int] = 32
 
 
 def _format_annotation(annotation: Any) -> str:
@@ -162,6 +170,18 @@ class ProjectDigest(BaseModel):
     commit: str = ""
 
 
+def digest_of(sections: dict[str, Any], commit: str) -> ProjectDigest:
+    """The digest of `sections` at `commit`, with the hash of its content."""
+    digest = ProjectDigest(**sections, commit=commit)
+    return digest.model_copy(update={"content_hash": _content_hash(digest)})
+
+
+def _content_hash(digest: ProjectDigest) -> str:
+    sections = digest.model_dump(exclude={"content_hash", "commit"})
+    raw = json.dumps(sections, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def build_project_digest(root: Path, commit: str) -> ProjectDigest:
     """Build the project digest from the repository at root with the given commit."""
     from devops_cli.docs.generator import DocGenerator
@@ -182,24 +202,71 @@ def build_project_digest(root: Path, commit: str) -> ProjectDigest:
         "architecture": architecture,
         "decisions": decisions,
     }
-    raw = json.dumps(sections, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-    return ProjectDigest(
-        commands=commands,
-        settings=settings,
-        pins=pins,
-        architecture=architecture,
-        decisions=decisions,
-        content_hash=content_hash,
-        commit=commit,
-    )
+    return digest_of(sections, commit)
 
 
 def head_commit(root: Path) -> str:
     """Return the commit SHA of HEAD for the repository at root."""
     res = run_subprocess(["git", "rev-parse", "HEAD"], cwd=root, local_read=True)
     return res.stdout.strip()
+
+
+def _file_state(path: Path) -> list[int]:
+    """The size and the time of the last change of `path`; nothing for a file that is gone."""
+    try:
+        held = path.lstat()
+    except OSError:
+        return []
+    return [held.st_size, held.st_mtime_ns]
+
+
+def digest_key(root: Path, commit: str) -> str | None:
+    """What tells one kept digest from another: the checkout, the commit, each file that differs
+    from the commit, and the devops-cli that reads them. None when git does not name those files,
+    because a kept digest could then hide an edit."""
+    res = run_subprocess(
+        ["git", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"],
+        cwd=root,
+        local_read=True,
+    )
+    if res.returncode != 0:
+        return None
+    # Each record is two letters of state, a space and the path.
+    changed = [
+        [record, _file_state(root / record[3:])] for record in res.stdout.split("\0") if record
+    ]
+    parts = [str(root), commit, changed, get_version(), str(Path(__file__).parent)]
+    return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+
+
+def kept_digest_folder() -> Path:
+    """The folder of the user cache that keeps the digests, one file for each key."""
+    return user_cache_path(CONST_APP_NAME) / "project-digest"
+
+
+def kept_digest(key: str) -> ProjectDigest | None:
+    """The digest that an earlier process kept for `key`; None for no file and for a damaged one."""
+    try:
+        held = ProjectDigest.model_validate_json(
+            (kept_digest_folder() / f"{key}.json").read_bytes()
+        )
+    except (OSError, ValueError) as exc:
+        logger.debug("No kept project digest: %s", exc)
+        return None
+    return held if held.content_hash == _content_hash(held) else None
+
+
+def keep_digest(key: str, digest: ProjectDigest) -> None:
+    """Keep `digest` for the next process, and only the newest `_KEPT_DIGESTS` files. A folder that
+    cannot be written costs the next process a build, and it stops no search."""
+    folder = kept_digest_folder()
+    try:
+        write_text_file(folder / f"{key}.json", digest.model_dump_json(), mode=0o600)
+        files = sorted(folder.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+        for old in files[_KEPT_DIGESTS:]:
+            old.unlink(missing_ok=True)
+    except (OSError, SecurityError) as exc:
+        logger.debug("The project digest was not kept: %s", exc)
 
 
 def digest_index_section(digest: ProjectDigest | None = None) -> str:
