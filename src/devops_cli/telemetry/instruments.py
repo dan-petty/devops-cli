@@ -887,8 +887,9 @@ BRAIN_READS_TOTAL = Instrument(
     "devops_cli_brain_reads_total",
     InstrumentKind.COUNTER,
     "1",
-    "Reads of the project brain (#4668), by store (snapshot, fact, issue, or brain_index for the "
-    "index of the alternatives results, #4676) and result: memory, "
+    "Reads of the project brain (#4668), by store (snapshot, fact, issue, traffic for the traffic "
+    "reads that the pods of the metrics row share, #11664, or brain_index for the index of the "
+    "alternatives results, #4676) and result: memory, "
     "local or shared for the tier that gave the value (local is the snapshot file of the "
     "process), source when no tier held it, fallback when the shared tier failed or its breaker "
     "was open, or when a brain-sync did not complete because the store of the index did not "

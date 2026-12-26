@@ -576,7 +576,10 @@ class GitHubFake:
         return {"sbom": {"spdxVersion": "SPDX-2.3", "packages": packages}}
 
     def _commit_route(self, parts: list[str]) -> Any:
-        """The check runs of a commit, or the commit itself when the fake holds it."""
+        """The check runs of a commit, or the commit itself when the fake holds it. The listing of
+        the commits of a path is empty: the fake keeps no history of its files."""
+        if len(parts) == 1:
+            return []
         if parts[-1:] == ["check-runs"]:
             runs = self.check_runs.get(parts[1], [])
             return {"total_count": len(runs), "check_runs": runs}

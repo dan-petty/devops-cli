@@ -1938,7 +1938,10 @@ CONST_GH_WEBHOOK_EVENT_HEADER: Final[str] = "X-GitHub-Event"
 CONST_GH_WEBHOOK_DELIVERY_HEADER: Final[str] = "X-GitHub-Delivery"
 CONST_SERVICE_MAX_BODY_BYTES: Final[int] = 25 * 1024 * 1024
 CONST_SERVICE_DELIVERY_LRU_CAPACITY: Final[int] = 10_000
-# The most repositories whose traffic read a process holds (#4118).
+# The metrics row reads the labels file from the clone that the rows share only when a fetch ended
+# in that clone at most this many seconds ago: the interval of its CronWorkflow (#11680).
+CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS: Final[int] = 900
+# The most repositories whose traffic read the memory of a process holds (#4118).
 CONST_GITHUB_TRAFFIC_CACHE_SIZE: Final[int] = 256
 # The most repositories whose issue forms the retitle step holds, and the seconds that it holds
 # them: the forms change seldom, so a sweep inside the hour sends no request for them (#9196).
@@ -3200,8 +3203,9 @@ CONST_VALKEY_TLS_SCHEME: Final[str] = "valkeys"
 CONST_VALKEY_URL_QUERY_KEYS: Final[frozenset[str]] = frozenset({"db"})
 
 # The key prefixes of the project brain in the cache Valkey (#4668, ADR 0071 items 3 and 6): the
-# tool facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is
-# part of the prefix, so a reader of a new version never reads a key of an older one.
+# tool facts under `valkey:brain`, the listing snapshots, the cached issues and the traffic reads
+# of the metrics row (#11664) under `valkey:roadmap`. The version is part of the prefix, so a
+# reader of a new version never reads a key of an older one.
 CONST_VALKEY_BRAIN_PREFIX: Final[str] = "valkey:brain:v1"
 CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 
@@ -3222,13 +3226,15 @@ CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
 
 class BrainStore(StrEnum):
     """The `store` label of the counters of the project brain (#4668). `BRAIN_INDEX` is the index
-    of the alternatives results in `valkey-roadmap` (#4676)."""
+    of the alternatives results in `valkey-roadmap` (#4676). `TRAFFIC` is the traffic reads that
+    the pods of the metrics row share (#11664)."""
 
     SNAPSHOT = "snapshot"
     FACT = "fact"
     ISSUE = "issue"
     PULL_REQUEST = "pull_request"
     BRAIN_INDEX = "brain_index"
+    TRAFFIC = "traffic"
 
 
 class BrainRead(StrEnum):
