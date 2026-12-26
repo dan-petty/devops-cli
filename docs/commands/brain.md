@@ -74,6 +74,7 @@ devops brain list [OPTIONS]
 | `--cursor` | `string` | `` | The `next_cursor` of the page before. |
 | `--limit` | `integer` | `50` | The most rows of one page. |
 | `--fields` | `string` | `identifier,scope,rev,kind,title,state,review_state,visibility` | The fields of each row, separated by commas. |
+| `--own-ids` | `boolean` | - | Read the ids of each entry and each pending proposal of your client in one answer, with no title and no text. The other options that choose rows and fields do not apply. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
@@ -118,6 +119,13 @@ devops brain add [OPTIONS]
 | `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
+| `--origin-key` | `string` | `` | The stable name of a note. A later text with the same name, harness and repository updates the same entry, also with another title. |
+| `--owner-scope` | `boolean` | - | Write the entry for all repositories of the owner. It arrives as private. |
+| `--harness` | `choice (claude-code|kilo)` | - | The agent harness that wrote the note. |
+| `--adapter` | `choice (memory)` | - | The adapter that sends the note. The note then arrives as private. |
+| `--valid-from` | `string` | `` | The ISO 8601 time since which the text is true. |
+| `--review-by` | `string` | `` | The ISO 8601 time of the next review. |
+| `--security` | `boolean` | - | Give the note the security class: it stays private. A later text of the note cannot clear it. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 

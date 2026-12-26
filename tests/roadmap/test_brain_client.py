@@ -336,7 +336,7 @@ def test_a_client_that_is_one_contract_older_answers_and_asks_for_an_upgrade(
     from devops_cli.ai.mcp import brain_endpoint as server
 
     monkeypatch.setattr(server, "BRAIN_CONTRACT", 2)
-    monkeypatch.setattr(server, "SCHEMA", 2)
+    monkeypatch.setattr(server, "SCHEMA", server.SCHEMA + 1)
     brain_endpoint.answer("search", FOUND)
 
     assert _search() == FOUND

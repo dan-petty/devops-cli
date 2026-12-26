@@ -28,6 +28,13 @@ A verdict SHALL name the rev that it judged in `target_rev`, and a verdict on a 
 - **WHEN** another client writes a new text of the entry after the writer read it and before its `EXEC`
 - **THEN** the writer reads the entry again and refuses the verdict with the rule `changed`
 
+### Requirement: A verdict on a note needs the title that it judged
+The rev of an entry of a note SHALL be the rev of the note. A verdict on an earlier title, kind or class SHALL be refused with the rule `changed`, also when the body did not change.
+
+#### Scenario: A new title after the review
+- **WHEN** a test accepts a note, accepts it again with only a new title, and sends `approve` with the first rev and then with the second
+- **THEN** the first decision is `refused` with the rule `changed`, and the second is `accepted`
+
 ### Requirement: One verdict applies once
 The writer SHALL apply a verdict only while its pending field exists, and SHALL delete the field in the transaction that writes the entries. An approval op SHALL need the state `active` and `review_state` `pending_review`, a lifecycle op SHALL need a state that it can change, and a label op SHALL need a label that is new on one of the entries.
 
@@ -44,7 +51,7 @@ The writer SHALL apply a verdict only while its pending field exists, and SHALL 
 - **THEN** each decision is `refused` with the rule `state`, and the entry stays private and retired
 
 ### Requirement: No verdict makes a private entry public
-The writer SHALL refuse `publish` unless the stored entry has `gate_private` false and no mark, the privacy gate finds nothing in any text of the entry, the private rule file holds a rule, and the caller names each repository of the entry as public: its scope and each repository of a link, an address or a reference (`owner/name#12`) in its text. The accept step SHALL take the visibility from GitHub, and an unknown visibility SHALL count as private.
+The writer SHALL refuse `publish` unless the stored entry has `gate_private` false and no mark, the privacy gate finds nothing in any text of the entry, the private rule file holds a rule, and the caller names each repository of the entry as public: its scope, the repository of its note, and each repository of a link, an address or a reference (`owner/name#12`) in its text. The accept step SHALL take the visibility from GitHub, and an unknown visibility SHALL count as private.
 
 #### Scenario: An entry with private data
 - **WHEN** a test sends `publish` for an entry with `gate_private` true, with each mark, with a private host in its title, topic, link or variant, and with a private repository in a link, an address or a reference
@@ -53,6 +60,10 @@ The writer SHALL refuse `publish` unless the stored entry has `gate_private` fal
 #### Scenario: No rule file or no visibility
 - **WHEN** a test sends `publish` with no private rule file, for an entry of a private repository, and for one whose visibility GitHub does not give
 - **THEN** each decision is `refused`, and each entry stays private
+
+#### Scenario: A note of a private repository
+- **WHEN** a test sends `publish` for an entry whose note comes from a private repository
+- **THEN** the decision is `refused` with the rule `scope`, and the entry stays private
 
 ### Requirement: A restore gives back the entry from before its end
 The verdicts `stale`, `retire` and `supersede` SHALL change only the state, `invalid_at`, `updated_at` and `superseded_by` of an entry. The verdict `restore` SHALL make the entry active, SHALL remove `invalid_at` and `superseded_by`, and SHALL keep each other field. A new text of an ended entry SHALL also remove the two fields.

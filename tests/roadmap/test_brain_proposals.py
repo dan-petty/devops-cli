@@ -210,7 +210,7 @@ def test_a_record_of_a_newer_schema_stays_for_a_newer_release(reader: FakeValkey
     """The accept step does not decide, delete or write a record whose schema it does not read."""
     sent = _propose()
     record = json.loads(reader.hget(PENDING, sent.id) or "{}")
-    reader.hset(PENDING, sent.id, json.dumps(record | {"schema": 2}))
+    reader.hset(PENDING, sent.id, json.dumps(record | {"schema": brain_store.SCHEMA + 1}))
 
     assert accept_proposals(REPO, NOW) == ()
     assert reader.hlen(PENDING) == 1
