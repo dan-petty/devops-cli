@@ -232,6 +232,7 @@ def test_a_crash_after_a_model_call_records_the_spend(
     record = _record(job_world)
     spend = json.loads(record["implement.spend"])
     assert (record["implement.result"], record["implement.failure"]) == ("stopped", "ci_infra")
+    assert record["implement.stop_error"] == "RuntimeError"
     assert spend["input_tokens"] > 0
     assert spend["output_tokens"] > 0
 

@@ -5,15 +5,16 @@
 ### Requirement: The implement run records the spend of an agent crash after a model call
 When an unexpected error ends the agent phase after at least one model request completed, the
 phase `publish` SHALL write `implement.spend` with the tokens of the model calls of that run and
-with the spend that the record held before the run, and SHALL write `implement.result` as
-`stopped` and `implement.failure` as `ci_infra`. The record SHALL hold the spend of the crash in
-the cost of the item.
+with the spend that the record held before the run. It SHALL write `implement.result` as `stopped`,
+`implement.failure` as the class of the report and `implement.stop_error` as the class name of the
+error.
 
 #### Scenario: Crash after one model call
 - **WHEN** a test runs the agent phase of an item with a model that answers one tool call and raises
   `RuntimeError` on its next request, and then runs the publish phase
 - **THEN** the record of the item holds `implement.spend` with the input and output tokens of the
-  answered call, `implement.result` equal to `stopped` and `implement.failure` equal to `ci_infra`
+  answered call, `implement.result` equal to `stopped`, `implement.failure` equal to `ci_infra` and
+  `implement.stop_error` equal to `RuntimeError`
 
 ### Requirement: An error before the first model call keeps the start failure
 When an unexpected error ends the agent phase before any model request completed, the record SHALL
@@ -23,8 +24,7 @@ class `job_start_failed` with 0 tokens and SHALL count the Job in the lane hold.
 #### Scenario: Failure before the first model call
 - **WHEN** a test runs the agent phase of an item with a model that raises `RuntimeError` on its
   first request, and reports the failed Job whose record holds no `implement.result` and no
-  `implement.spend` and whose log holds the line `agent call 1` of a tool call and then an error
-  line of the CLI
+  `implement.spend` and whose log holds an error line of the CLI
 - **THEN** the implement result line holds the class `job_start_failed` and `tokens=0`, and the
   record holds no `implement.failure`
 - **AND** 3 such Jobs of one repository in a row hold the implement lane of that repository

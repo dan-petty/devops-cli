@@ -3703,7 +3703,7 @@ def test_a_job_with_no_spend_and_no_result_keeps_job_start_failed_and_the_hold(
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
         for index, item in enumerate(items):
             store.set_field(_held(store, item), ItemField.STATUS, "In Progress")
-            _fail_at_the_start(store, stage_repo, kube, log=_tool_call_and_error_log(), index=index)
+            _fail_at_the_start(store, stage_repo, kube, index=index)
 
     lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
     assert len(lines) == 3

@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Any, cast
 
 import pytest
@@ -31,6 +32,7 @@ from pydantic_ai_harness.coder import Coder
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.core.process import build_subprocess_env
+from devops_cli.exceptions import GitOperationError, SecurityError
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.phases.agent import (
     AgentReport,
@@ -547,6 +549,56 @@ def test_an_unexpected_error_after_a_model_call_returns_a_report_with_its_spend(
     assert "RuntimeError" in report.reason
     assert report.spend.input_tokens > 0
     assert report.spend.output_tokens > 0
+
+
+@pytest.mark.parametrize(
+    ("error", "failure"),
+    [
+        pytest.param(RuntimeError("boom"), FailureClass.CI_INFRA, id="unexpected"),
+        pytest.param(SecurityError("Command refused"), FailureClass.REFUSED_TOOL, id="refused"),
+        pytest.param(TimeoutExpired(["git"], 5), FailureClass.TIMEOUT, id="timeout"),
+        pytest.param(
+            GitOperationError("Connection reset by peer"), FailureClass.PROVIDER, id="message"
+        ),
+    ],
+)
+def test_the_report_of_a_crash_names_the_error_and_keeps_its_class(
+    repo: Path, process_fake: ProcessFake, error: Exception, failure: FailureClass
+) -> None:
+    """The class of a crash after a model call is the class that the stop of the same error had
+    before the run recorded its spend (#11674)."""
+    Hooks(process_fake)
+
+    report = _run(ModelScript(tool_call("read_file", path="a"), error), repo)
+
+    assert (report.failure, report.error) == (failure, type(error).__name__)
+
+
+@pytest.mark.parametrize(
+    ("error", "logged"),
+    [
+        pytest.param(RuntimeError("boom"), [("ERROR", "RuntimeError")], id="unexpected"),
+        pytest.param(GitOperationError("no such ref"), [], id="handled"),
+    ],
+)
+def test_only_an_unexpected_crash_logs_its_traceback(
+    repo: Path,
+    process_fake: ProcessFake,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    logged: list[tuple[str, str]],
+) -> None:
+    """The run returns a report, so no other code logs the traceback of the fault (#11674)."""
+    Hooks(process_fake)
+
+    _run(ModelScript(tool_call("read_file", path="a"), error), repo)
+
+    traced = [
+        (record.levelname, record.exc_info[0].__name__)
+        for record in caplog.records
+        if record.exc_info and record.exc_info[0]
+    ]
+    assert traced == logged
 
 
 def test_an_unexpected_error_before_the_first_model_call_raises(

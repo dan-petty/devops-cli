@@ -20,14 +20,18 @@ named this gap in its risks.
 ## What Changes
 
 - In `src/devops_cli/roadmap/phases/agent.py`, `run_agent` catches the error of the conversation
-  and returns an `AgentReport` that holds the spend of the model calls made so far and the class
-  `ci_infra` when at least one model request completed. The agent phase then writes the stop to
+  and returns an `AgentReport` that holds the spend of the model calls made so far, the failure class
+  and the class name of the error when at least one model request completed. The class is the one that
+  a stop of the same error had before; an error that no rule matches gets `ci_infra`. An error that is
+  no `DevOpsCLIError` leaves its traceback in the log. The agent phase then writes the stop to
   `outcome.json`, exits 0, and the Workflow runs `publish`, which writes `implement.spend` with the
   stop through `RunReport` (`implement_report.py:153-164` and `:352-366`).
 - An unexpected error before the first completed model request is raised again, so the Job keeps
   no result, no spend, and the class `job_start_failed` with 0 tokens.
 - `AICredentialsError`, `GitHubUnauthenticatedError` and `ServiceStoppingError` are raised again
   as they are now (`src/devops_cli/roadmap/implement/implement_phases.py:567-568`).
+- `_agent_outcome` (`src/devops_cli/roadmap/implement/implement_phases.py`) gives the error name of
+  the report to the stop.
 - No change to `src/devops_cli/roadmap/failure.py`, `src/devops_cli/roadmap/implement/implement_submit.py`
   or `src/devops_cli/roadmap/implement/consecutive_failures.py`: the classifier already requires an
   empty result and 0 tokens for `job_start_failed`, and a failure with more than 0 tokens already
@@ -57,16 +61,19 @@ None.
 
 ## Impact
 
-- Code: `src/devops_cli/roadmap/phases/agent.py` (one error path in `run_agent`).
+- Code: `src/devops_cli/roadmap/phases/agent.py` (one error path in `run_agent`),
+  `src/devops_cli/roadmap/implement/implement_phases.py` (the error name of the stop) and one message
+  in `src/devops_cli/lang/en/messages.py`.
+- Documentation: `docs/ROADMAP_WORKFLOW.md`, the class `job_start_failed`.
 - Tests: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
   `tests/roadmap/implement/test_roadmap_implement_phases.py`,
   `tests/roadmap/implement/test_roadmap_implement_submit.py`.
 - Specification: the deltas `specs/roadmap-implement-job/agent/spec.md` and
   `specs/roadmap-implement-job/record/spec.md`.
 - The fix-checks agent phase shares `run_agent` (`src/devops_cli/roadmap/steps/fix_checks_phases.py:429`),
-  so its outcome also holds the tokens and the class `ci_infra` of such a crash
+  so its outcome also holds the tokens and the class of such a crash
   (`fix_checks_phases.py:374-393`).
-- No new dependency, setting, command, message, manifest or Workflow step. The change deletes no
+- No new dependency, setting, command, manifest or Workflow step. The change deletes no
   internal code.
 
 ## Feasibility

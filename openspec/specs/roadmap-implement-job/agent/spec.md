@@ -123,21 +123,29 @@ The repair request SHALL state that `git reset --hard` does not remove an untrac
 - **THEN** the request states that `git reset --hard` does not remove an untracked file, names `root-untracked-files`, and tells the agent to commit the file if it belongs to the task, else to remove it
 
 ### Requirement: The agent runner reports spend when an unexpected error ends a run after a model call
-When an error that `_Conversation.turn` does not handle ends the run of the agent after at least
-one model request has completed, `run_agent` SHALL return an `AgentReport` with a reason, the class
-`ci_infra`, and the `spend` of the requests and tokens of the conversation. The runner SHALL NOT
-raise that error. The report SHALL hold the warnings that the run printed and the tool statistics of
-the tool calls that it logged.
+When an error that `_Conversation.turn` does not handle ends the run after at least one completed
+model request, `run_agent` SHALL return an `AgentReport` with the `spend` of the conversation, the
+reason, the class name of the error in `error`, the warnings and the tool statistics. The class SHALL
+be `refused_tool` for a `SecurityError`, else the class that `classify_failure` gives to the text of
+the error. An error that is no `DevOpsCLIError` SHALL leave its traceback in an ERROR record.
 
 #### Scenario: Unexpected error after one model call
 - **WHEN** a model of `run_agent` answers one tool call and raises `RuntimeError` on its next request
 - **THEN** `run_agent` returns a report with a non-empty `reason`, `failure` equal to
-  `FailureClass.CI_INFRA`, and `spend` with the input and output tokens of the answered call
+  `FailureClass.CI_INFRA`, `error` equal to `RuntimeError`, and `spend` with the input and output
+  tokens of the answered call
+- **AND** the log holds one ERROR record with the traceback of the error
 
 #### Scenario: Error of the checkout after the model call
 - **WHEN** the model answers one turn and a git call of the run after that turn raises
   `GitOperationError`
-- **THEN** `run_agent` returns the same report, with the spend of that turn
+- **THEN** `run_agent` returns a report with the spend of that turn, `error` equal to
+  `GitOperationError` and the class of its text, and the log holds no traceback
+
+#### Scenario: A command that the process runner refuses after a model call
+- **WHEN** the model answers one turn and a hook run after that turn raises `SecurityError`
+- **THEN** the report holds the class `refused_tool`, and the item keeps `implement.failure` equal to
+  `refused_tool`
 
 ### Requirement: An unexpected error before the first model call raises from the agent runner
 When an unexpected error ends the run before any model request completed, `run_agent` SHALL raise

@@ -26,6 +26,7 @@ the runner pod is the sandbox.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
@@ -75,7 +76,12 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_data_path
-from devops_cli.exceptions import GitHubUnauthenticatedError, ServiceStoppingError
+from devops_cli.exceptions import (
+    DevOpsCLIError,
+    GitHubUnauthenticatedError,
+    SecurityError,
+    ServiceStoppingError,
+)
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import (
@@ -90,6 +96,8 @@ from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.implement.implement_usage_ledger import ImplementUsageLedger
 from devops_cli.security.sanitizer import mask_secrets
+
+logger = logging.getLogger(__name__)
 
 _OPERATION: Final[str] = "roadmap.phases.agent"
 _PROMPT: Final[str] = "roadmap_implement.md"
@@ -172,7 +180,8 @@ class AgentReport(BaseModel):
     hooks. Else it says why not, with the class of the failure, and for a failed hook the name of
     the check and the end of its output. `added` says that the run added a commit. `limit` is the
     setting of `roadmap.implement` that stopped the run, `deadline` for a run whose time ran
-    out, or empty (#4589)."""
+    out, or empty (#4589). `error` is the class name of the exception that ended the run after a
+    model call, or empty (#11674)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -185,6 +194,7 @@ class AgentReport(BaseModel):
     warnings: tuple[str, ...] = ()
     repair_rounds: int = 0
     limit: str = ""
+    error: str = ""
     spend: AgentSpend = AgentSpend()
     tools: ToolStats = ToolStats()
 
@@ -616,12 +626,27 @@ def _checked(
         message = texts.agent_repair_request.format(check=failed.check, output=failed.output)
 
 
+def _crash_report(exc: Exception) -> AgentReport:
+    """The report of a run that `exc` ended after a model call (#11674). Its class is the class of
+    a stop for the same error: `refused_tool` for a command that the process runner refused, else
+    the class of the text. The error ends here, so an error that is no `DevOpsCLIError`, which is a
+    fault of the code, leaves its traceback in the log."""
+    if not isinstance(exc, DevOpsCLIError):
+        logger.error(MESSAGES.roadmap.agent_crashed, exc_info=exc)
+    error = type(exc).__name__
+    failure = (
+        FailureClass.REFUSED_TOOL
+        if isinstance(exc, SecurityError)
+        else classify_failure(FailureEvidence(text=f"{error}: {exc}"))
+    )
+    return AgentReport(reason=f"{error}: {bounded_text(str(exc))}", failure=failure, error=error)
+
+
 def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
     """Run the agent on the task of `request` with `model`, whose context window is `window`, as
-    the module says. Raises `AICredentialsError` when the model refuses the key, and
-    `GitOperationError` when a git command of the run fails. An unexpected error after the first
-    completed model request gives a report with a reason, the class `ci_infra` and the spend of
-    those requests (#11674); before that request the error raises."""
+    the module says. Raises `AICredentialsError` when the model refuses the key. An error after the
+    first completed model request, such as a failed git command, ends the run with a report that
+    holds the spend of those requests (#11674). An error before that request raises."""
     from devops_cli.roadmap.job_result import attempt_context
 
     texts = MESSAGES.roadmap
@@ -675,13 +700,10 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
                 report = _checked(conversation, replace(request, task=task), env, config)
             except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
                 raise
-            except Exception as exc:  # a crash after a call records its spend
+            except Exception as exc:
                 if conversation.usage.requests == 0:
                     raise
-                report = AgentReport(
-                    reason=f"{type(exc).__name__}: {bounded_text(str(exc))}",
-                    failure=FailureClass.CI_INFRA,
-                )
+                report = _crash_report(exc)
             finally:
                 # The usage errors of `devops` commands that the agent ran reach job telemetry
                 # (#5453).

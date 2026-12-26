@@ -32,11 +32,12 @@ is 3600 in `src/devops_cli/config/constants.py:4394-4395`).
 
 **Goals:**
 
-- `run_agent` returns an `AgentReport` with the spend of the completed model requests and the class
-  `ci_infra` when an error that it does not handle ends the run after at least one completed model
-  request.
+- `run_agent` returns an `AgentReport` with the spend of the completed model requests when an error
+  that it does not handle ends the run after at least one completed model request. The report keeps
+  the failure class and the error name that a stop of the same error had before.
 - The record of the item holds `implement.spend` with those tokens after `publish`, with
-  `implement.result` `stopped` and `implement.failure` `ci_infra`.
+  `implement.result` `stopped`, the class in `implement.failure` and the error name in
+  `implement.stop_error`.
 - An unexpected error before the first completed model request still raises, so the Job keeps no
   result, no spend, the class `job_start_failed` and 0 tokens, and the lane hold counts it.
 - A Job with recorded spend and no result gets a class other than `job_start_failed`, and 3 such
@@ -57,13 +58,10 @@ is 3600 in `src/devops_cli/config/constants.py:4394-4395`).
 
 Add a handler around the call of `_checked` in `run_agent` (`agent.py:671-676`), inside the block
 of `attempt_context`, so that the final copy at `:677-685` still adds the warnings, the spend and
-the tool statistics. The handler builds
+the tool statistics. The handler calls `_crash_report(exc)`, which gives
 
 ```python
-report = AgentReport(
-    reason=f"{type(exc).__name__}: {bounded_text(str(exc))}",
-    failure=FailureClass.CI_INFRA,
-)
+AgentReport(reason=f"{error}: {bounded_text(str(exc))}", failure=failure, error=error)
 ```
 
 and the function falls through to the existing `report.model_copy(update=...)` at `:677-685`. The
@@ -71,15 +69,23 @@ form of `reason` is the one that `turn` uses for an error of the workspace (`age
 `RunReport.stop` and `read_implement_outcome` mask each text again
 (`implement_report.py:301-302`, `implement_phases.py:614-632`).
 
-The class `ci_infra` is the class that `classify_failure` gives to a failure of the log with no
-other match (`failure.py:558`), and `ACTION_BY_CLASS` maps it to `retry` (`failure.py:182`). The
-round reads this class from `implement.failure` (`implement_submit.py:330-335`), and the token
-count of the record keeps it from the start-failure rule (`failure.py:530`).
+`_agent_outcome` gave a `DevOpsCLIError`, an `AIClientError` and a `subprocess.TimeoutExpired` to
+`_error_stop` before this change. That stop has the class `refused_tool` for a `SecurityError`
+(#5887), else the class that `classify_failure` gives to the text, and it holds the class name of the
+error (#9275). These errors now end in the report, so `_crash_report` gives the same class, and
+`AgentReport.error` carries the name to `StopFacts.error`. A fixed class `ci_infra` would lose the
+action `wait` of a refused command and the class `timeout` of a late one. An error with no other
+match, such as a `RuntimeError`, gets `ci_infra` (`failure.py:558`), with the action `retry`. The
+round reads the class from `implement.failure` (`implement_submit.py:330-335`).
+
+`main.py` wrote the traceback of an error that no command handled. The report ends that error, so
+`_crash_report` writes the traceback as one ERROR record for an error that is no `DevOpsCLIError`.
+A `DevOpsCLIError` left no traceback before and leaves none now.
 
 The handler holds the `except (AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError)`
 clause first, so those three errors still raise as they do now (`implement_phases.py:567-568`), and
-then `except Exception` with `# noqa: BLE001` and the reason on its line, as CONTRIBUTING.md
-requires for a broad catch with a reason.
+then `except Exception`. Ruff needs no `noqa` there, because the handler raises the error again in
+one of its branches.
 
 ### Raise the error again when no model request completed
 
@@ -112,7 +118,8 @@ requirement in `roadmap-implement-job/agent` describes the runner that both phas
 
 - `tests/roadmap/phases/test_roadmap_phase_agent.py`: `run_agent` with `ModelScript(tool_call("shell", command="ls"), RuntimeError("boom"))`
   gives a report with a reason, `FailureClass.CI_INFRA` and `spend.input_tokens > 0` and
-  `spend.output_tokens > 0`; a model that raises on its first request raises from `run_agent`; a
+  `spend.output_tokens > 0`; a refused command, a late command and an error of the text keep their
+  classes; only an error that is no `DevOpsCLIError` logs its traceback; a model that raises on its first request raises from `run_agent`; a
   second request that makes the model refuse the key raises `AICredentialsError`.
 - `tests/roadmap/implement/test_roadmap_implement_phases.py`: with the `JobWorld` helpers `_prepare`,
   `_agent` and `_publish` (`:60-87`), a run whose agent makes one model call and then ends with an
@@ -121,8 +128,8 @@ requirement in `roadmap-implement-job/agent` describes the runner that both phas
 - `tests/roadmap/implement/test_roadmap_implement_submit.py`: the round of an ended Job whose record
   holds `implement.spend` with tokens and no `implement.result`, and whose log holds the line of a
   tool call and an error line of the CLI, records `implement.failure` `ci_infra`; 3 such Jobs in a
-  row leave the lane unheld; a failed Job with no spend and the same log keeps `job_start_failed`,
-  0 tokens and the hold.
+  row leave the lane unheld; a failed Job with no spend and an error line of the CLI keeps
+  `job_start_failed`, 0 tokens and the hold.
 
 ## Rejected alternatives
 
