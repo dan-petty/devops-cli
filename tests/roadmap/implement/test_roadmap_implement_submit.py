@@ -3607,6 +3607,110 @@ def test_three_start_failures_in_a_row_hold_the_lane(
     assert hold.job_digest == DIGEST_A
 
 
+def _ready_items(
+    store: InMemoryRoadmapStore, api: GitHubApiFake, repo: StageRepo, count: int
+) -> list[int]:
+    """`count` Ready Staged items of `repo`, each with its branch and its draft pull request."""
+    pulls = [PULL, SECOND_PULL, *range(7, 7 + max(count - 2, 0))]
+    items: list[int] = []
+    for number, pull in enumerate(pulls[:count], start=1):
+        push_staged_branch(repo, number=number)
+        if pull not in (PULL, SECOND_PULL):
+            route_pull_status(api, pull=pull, branch=branch_of(number))
+        item = seed_staged(store, pull=pull)
+        store.set_field(_held(store, item), ItemField.STATUS, "Ready")
+        items.append(item)
+    return items
+
+
+def _tool_call_and_error_log() -> str:
+    """The log of a Job that made a tool call and then ended with an error line of the CLI."""
+    call = MESSAGES.roadmap.agent_tool_call.format(number=1, tool="shell", outcome="ok")
+    return f"{call}\n{ERROR_LINE}\n"
+
+
+def test_a_job_with_recorded_spend_and_no_result_is_no_start_failure(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The Job spent tokens on a model call, so its log is no start failure (#11674)."""
+    config(roadmap={"implement": {"continuations_per_item": 0}})
+    number = _ready_item(store)
+    _roll(kube, DIGEST_A)
+    _round(store, staged_repo)
+    store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
+    store.set_marks(_held(store, number), {ImplementRecordKey.SPEND: _spend_of(40)})
+    before = (
+        _failures("job_start_failed"),
+        _consecutive_failures_count("job_start_failed"),
+    )
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        _fail_at_the_start(store, staged_repo, kube, log=_tool_call_and_error_log())
+
+    lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
+    assert _record(store, number)["implement.failure"] == "ci_infra"
+    assert len(lines) == 1
+    assert "class=ci_infra" in lines[0]
+    assert "tokens=40" in lines[0]
+    assert (
+        _failures("job_start_failed") - before[0],
+        _consecutive_failures_count("job_start_failed") - before[1],
+    ) == (0, 0)
+
+
+def test_three_spent_crashes_in_a_row_hold_no_lane(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+) -> None:
+    """A Job with recorded spend is no start failure, so three of them hold no lane (#11674)."""
+    config(roadmap={"implement": {"continuations_per_item": 4}})
+    items = _ready_items(store, api, stage_repo, 4)
+    _roll(kube, DIGEST_A)
+    _round(store, stage_repo)
+    for index, item in enumerate(items[:3]):
+        store.set_field(_held(store, item), ItemField.STATUS, "In Progress")
+        store.set_marks(_held(store, item), {ImplementRecordKey.SPEND: _spend_of(40)})
+        _fail_at_the_start(store, stage_repo, kube, log=_tool_call_and_error_log(), index=index)
+
+    _round(store, stage_repo)
+
+    assert get_consecutive_failures().hold(STAGE_REPO) is None
+    assert len(_jobs(kube)) == 4
+
+
+def test_a_job_with_no_spend_and_no_result_keeps_job_start_failed_and_the_hold(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A Job that stops before its first model call keeps the class `job_start_failed`, 0 tokens
+    and the hold of its lane (#11674)."""
+    config(roadmap={"implement": {"continuations_per_item": 0}})
+    items = _ready_items(store, api, stage_repo, 3)
+    _roll(kube, DIGEST_A)
+    _round(store, stage_repo)
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+        for index, item in enumerate(items):
+            store.set_field(_held(store, item), ItemField.STATUS, "In Progress")
+            _fail_at_the_start(store, stage_repo, kube, index=index)
+
+    lines = [line for line in caplog.messages if line.startswith("roadmap job result:")]
+    assert len(lines) == 3
+    assert all("class=job_start_failed" in line and "tokens=0" in line for line in lines)
+    assert get_consecutive_failures().hold(STAGE_REPO) is not None
+
+
 def test_a_held_lane_creates_no_job_and_writes_nothing_on_the_item(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,

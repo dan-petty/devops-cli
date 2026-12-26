@@ -38,6 +38,7 @@ from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions.roadmap import PhaseOutputError, RoadmapImplementError
 from devops_cli.git.operations import clone_repo
+from devops_cli.github.request_scope import request_scope
 from devops_cli.roadmap.phases.files import (
     AgentSummary,
     OutputModel,
@@ -354,6 +355,88 @@ def _question_of(entry: ResolveQuestionInput) -> ClassifiedQuestion:
     )
 
 
+def _prepare_repo(
+    target: str,
+    *,
+    store: RoadmapStore,
+    work: Path,
+    source: Path | None,
+    item: int | None,
+    share: int,
+    now: datetime,
+) -> tuple[ResolveRepoInput | None, ResolveRepoState, int]:
+    """The input of `target` for the agent, which is None when the run takes no item of it, its
+    private state, and how many items of it the run takes."""
+    candidates = select_resolve_candidates(store, item_number=item, limit=share, now=now)
+    prepared_items: list[ResolveItemInput] = []
+    item_states: list[ResolveItemState] = []
+    allowed_numbers: list[int] = []
+    input_hashes: dict[int, str] = {}
+    last_hashes: dict[int, str] = {}
+    repo_input: ResolveRepoInput | None = None
+
+    if candidates:
+        checkout, sha = _prepare_checkout(target, source, work)
+        for candidate in candidates:
+            comments = store.comments_on(candidate.number)
+            digest = resolve_input_hash(candidate, comments)
+            if candidate.job_record.get(ResolveRecordKey.INPUT_HASH) == digest:
+                continue
+            causes = _detect_causes(candidate, comments)
+            extracted = extract_questions(candidate, comments)
+            classified = tuple(classify_question(q.text, source=q.source) for q in extracted)
+            prev_hash = last_answers_hash(comments) or ""
+            allowed_numbers.append(candidate.number)
+            input_hashes[candidate.number] = digest
+            last_hashes[candidate.number] = prev_hash
+            questions = tuple(_question_input(q) for q in classified)
+            item_states.append(
+                ResolveItemState(
+                    number=candidate.number,
+                    title=candidate.title,
+                    causes=tuple(causes),
+                    questions=questions,
+                )
+            )
+            prepared_items.append(
+                ResolveItemInput(
+                    number=candidate.number,
+                    title=candidate.title,
+                    body=candidate.body,
+                    labels=tuple(candidate.labels),
+                    job_record={k: v for k, v in candidate.job_record.items() if v is not None},
+                    input_hash=digest,
+                    last_answers_hash=prev_hash,
+                    comments=tuple(
+                        ResolveCommentInput(
+                            id=c.id,
+                            author=getattr(c, "author_login", ""),
+                            body=c.body,
+                            created_at=c.created_at.isoformat() if c.created_at else "",
+                            url=c.url,
+                        )
+                        for c in comments
+                    ),
+                    causes=tuple(causes),
+                    questions=questions,
+                )
+            )
+        repo_input = ResolveRepoInput(
+            repo=target,
+            sha=sha,
+            checkout_dir=str(checkout),
+            items=tuple(prepared_items),
+        )
+    repo_state = ResolveRepoState(
+        repo=target,
+        allowed_items=tuple(allowed_numbers),
+        items=tuple(item_states),
+        input_hashes=input_hashes,
+        last_answers_hashes=last_hashes,
+    )
+    return repo_input, repo_state, len(candidates)
+
+
 def prepare_resolve(
     targets: Sequence[str],
     *,
@@ -379,84 +462,20 @@ def prepare_resolve(
     repo_states: list[ResolveRepoState] = []
 
     for index, target in enumerate(ordered_targets):
-        store = store_factory(target)
-        share = repo_share(remaining, len(ordered_targets) - index)
-        candidates = select_resolve_candidates(
-            store,
-            item_number=item,
-            limit=share,
-            now=current_now,
-        )
-        prepared_items: list[ResolveItemInput] = []
-        item_states: list[ResolveItemState] = []
-        allowed_numbers: list[int] = []
-        input_hashes: dict[int, str] = {}
-        last_hashes: dict[int, str] = {}
-
-        if candidates:
-            checkout, sha = _prepare_checkout(target, source, folders.work)
-            for candidate in candidates:
-                comments = store.comments_on(candidate.number)
-                digest = resolve_input_hash(candidate, comments)
-                if candidate.job_record.get(ResolveRecordKey.INPUT_HASH) == digest:
-                    continue
-                causes = _detect_causes(candidate, comments)
-                extracted = extract_questions(candidate, comments)
-                classified = tuple(classify_question(q.text, source=q.source) for q in extracted)
-                prev_hash = last_answers_hash(comments) or ""
-                allowed_numbers.append(candidate.number)
-                input_hashes[candidate.number] = digest
-                last_hashes[candidate.number] = prev_hash
-                questions = tuple(_question_input(q) for q in classified)
-                item_states.append(
-                    ResolveItemState(
-                        number=candidate.number,
-                        title=candidate.title,
-                        causes=tuple(causes),
-                        questions=questions,
-                    )
-                )
-                prepared_items.append(
-                    ResolveItemInput(
-                        number=candidate.number,
-                        title=candidate.title,
-                        body=candidate.body,
-                        labels=tuple(candidate.labels),
-                        job_record={k: v for k, v in candidate.job_record.items() if v is not None},
-                        input_hash=digest,
-                        last_answers_hash=prev_hash,
-                        comments=tuple(
-                            ResolveCommentInput(
-                                id=c.id,
-                                author=getattr(c, "author_login", ""),
-                                body=c.body,
-                                created_at=c.created_at.isoformat() if c.created_at else "",
-                                url=c.url,
-                            )
-                            for c in comments
-                        ),
-                        causes=tuple(causes),
-                        questions=questions,
-                    )
-                )
-            remaining -= len(candidates)
-            repo_inputs.append(
-                ResolveRepoInput(
-                    repo=target,
-                    sha=sha,
-                    checkout_dir=str(checkout),
-                    items=tuple(prepared_items),
-                )
+        with request_scope(repo=target, row="resolve"):
+            repo_input, repo_state, taken = _prepare_repo(
+                target,
+                store=store_factory(target),
+                work=folders.work,
+                source=source,
+                item=item,
+                share=repo_share(remaining, len(ordered_targets) - index),
+                now=current_now,
             )
-        repo_states.append(
-            ResolveRepoState(
-                repo=target,
-                allowed_items=tuple(allowed_numbers),
-                items=tuple(item_states),
-                input_hashes=input_hashes,
-                last_answers_hashes=last_hashes,
-            )
-        )
+        remaining -= taken
+        if repo_input is not None:
+            repo_inputs.append(repo_input)
+        repo_states.append(repo_state)
 
     prepare_input = ResolvePrepareInput(
         now_iso=current_now.isoformat(),
@@ -809,8 +828,9 @@ def _apply_capped_proposals(
             continue
         used_counts[cap_key] += 1
         if effective_mode == "on":
-            store = stores.setdefault(proposal.repo, store_factory(proposal.repo))
-            _apply_one_write(store, proposal)
+            with request_scope(repo=proposal.repo, row="resolve"):
+                store = stores.setdefault(proposal.repo, store_factory(proposal.repo))
+                _apply_one_write(store, proposal)
             applied += 1
     return applied, refused
 
@@ -864,8 +884,9 @@ def publish_resolve(
             for it in agent_result.items
             if it.repo == repo_state.repo and it.number in states
         )
-        store = stores.setdefault(repo_state.repo, store_factory(repo_state.repo))
-        share = measure_useful(store, now=current_now, write=effective_mode == "on")
+        with request_scope(repo=repo_state.repo, row="resolve"):
+            store = stores.setdefault(repo_state.repo, store_factory(repo_state.repo))
+            share = measure_useful(store, now=current_now, write=effective_mode == "on")
         results_by_repo[repo_state.repo] = ResolveResult(
             processed=len(repo_items) if effective_mode == "on" else 0,
             skipped=0,

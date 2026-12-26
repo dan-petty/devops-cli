@@ -1249,6 +1249,7 @@ def _run_onboard_targets(
         render_once_only_steps,
         render_report,
     )
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.github.session import get_github_session
 
     settings = load_settings()
@@ -1259,7 +1260,8 @@ def _run_onboard_targets(
     reports: list[OnboardReport] = []
     multi = len(targets) > 1
     for target in targets:
-        report = onboard_repository(options_for(target), session=session, settings=settings)
+        with request_scope(repo=target, row="onboard"):
+            report = onboard_repository(options_for(target), session=session, settings=settings)
         reports.append(report)
         write_stdout(render_report(report, include_once_only=not multi) + "\n")
         drifting = drifting or report.drifting

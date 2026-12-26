@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.429.4](https://github.com/dan-petty/devops-cli/compare/v0.429.3...v0.429.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** record the spend of an implement run that crashes ([#11684](https://github.com/dan-petty/devops-cli/issues/11684)) ([1d3646a](https://github.com/dan-petty/devops-cli/commit/1d3646a5bae54b15d10aa41c01575bb79a033720))
+* **telemetry:** name the repository of the requests of row pods ([#11676](https://github.com/dan-petty/devops-cli/issues/11676)) ([f55d013](https://github.com/dan-petty/devops-cli/commit/f55d013238fe972d652e956dbcc06fa0d2a68fa2))
+
 ## [0.429.3](https://github.com/dan-petty/devops-cli/compare/v0.429.2...v0.429.3) (2026-12-26)
 
 

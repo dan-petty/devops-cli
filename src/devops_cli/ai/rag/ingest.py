@@ -26,6 +26,7 @@ from devops_cli.exceptions import (
 from devops_cli.exceptions.ai import RagIngestError
 from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
 from devops_cli.github.pr_threads import graphql_args
+from devops_cli.github.request_scope import request_scope
 from devops_cli.telemetry.instruments import (
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     RAG_INGEST_RUNS_TOTAL,
@@ -453,6 +454,7 @@ def run_ingest_pass(
         # The scope lets a GitHub App with several owners pick the installation of this repo.
         with (
             repo_scope(repo),
+            request_scope(repo=repo, row="rag_ingest"),
             trace_span("ai.rag.ingest", attributes={"rag.repo": repo, "repo": repo}),
         ):
             try:

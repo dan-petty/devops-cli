@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from devops_cli.telemetry.exporter import OtlpSignal
-from devops_cli.telemetry.instruments import COMMAND_TOTAL
+from devops_cli.telemetry.instruments import COMMAND_TOTAL, GITHUB_REQUESTS_TOTAL
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.otlp import FakeCollector, metric_points
 from tests.support.github_repository import (
@@ -471,6 +471,29 @@ def test_the_drift_check_with_a_write_token_sends_only_gets(
     assert (permissions["contents"], permissions["administration"]) == ("write", "write")
     assert others
     assert {request.method for request in others} == {"GET"}
+
+
+def test_each_repository_of_a_run_names_its_requests(
+    cli: Callable[..., Any],
+    onboard_github: OnboardHarness,
+    config: Callable[..., Any],
+    otlp: FakeCollector,
+) -> None:
+    """The nightly drift check and the child process of a project review send most of their
+    requests here, so each request names the repository and the row `onboard` (#11663)."""
+    other = RepositoryState(OTHER)
+    onboard_github.api.serve(other.answer)
+    _onboarded(onboard_github, onboard_github.state)
+    _onboarded(onboard_github, other)
+    config(service={"repos": [REPO, OTHER], "webhook_url": WEBHOOK_URL})
+
+    cli("repos", "onboard", "--all", "--plan")
+
+    points = otlp.points(GITHUB_REQUESTS_TOTAL.name)
+    assert {(labels["repo"], labels["row"]) for labels, _ in points} == {
+        (REPO, "onboard"),
+        (OTHER, "onboard"),
+    }
 
 
 def test_all_plan_prints_once_only_steps_once_with_count(
