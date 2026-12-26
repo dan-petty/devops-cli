@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.436.2](https://github.com/dan-petty/devops-cli/compare/v0.436.1...v0.436.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** take the entry of a deleted note out of the brain ([#11781](https://github.com/dan-petty/devops-cli/issues/11781)) ([59f3d47](https://github.com/dan-petty/devops-cli/commit/59f3d47daa0c1999469cced78cd5a2aedde83889)), refs [#11736](https://github.com/dan-petty/devops-cli/issues/11736)
+
 ## [0.436.1](https://github.com/dan-petty/devops-cli/compare/v0.436.0...v0.436.1) (2026-12-26)
 
 
