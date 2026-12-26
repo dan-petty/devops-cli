@@ -14,7 +14,6 @@ retry time and not each hour (#9203). Most rounds below run the row `intake` ove
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -33,7 +32,6 @@ from devops_cli.exceptions import (
     RoadmapRunError,
     RoadmapStageError,
 )
-from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import RETRY_AFTER, FailureClass
 from devops_cli.roadmap.run import (
     NO_MODEL_ROWS,
@@ -48,7 +46,6 @@ from devops_cli.telemetry.instruments import (
     SERVICE_JOB_SUSPENDED,
     Instrument,
 )
-from devops_cli.valkey.client import ValkeyClient
 from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
@@ -292,41 +289,29 @@ def test_a_new_input_after_the_limit_restarts_the_row_on_the_ledger_alone() -> N
     assert ledger.suspended(REPO, "intake", "new input", START + STEP) is False
 
 
-# ── An entry with no retry time (no_time) ─────────────────────────────────────────────────
+# ── A limit that a person lowers (lower_limit) ────────────────────────────────────────────
 
 
-def _entry_without_time(client: ValkeyClient) -> None:
-    """Write an entry at the limit with no retry time, whose cause is no failure class."""
-    key = RepoRef(REPO).valkey_key("failures")
-    causes = json.dumps(["GitHubOperationError"] * LIMIT)
-    client.execute(
-        "HSET", key, "intake", str(LIMIT), "intake:key", "input", "intake:causes", causes
-    )
-
-
-def test_an_entry_with_no_retry_time_keeps_the_digest_rule() -> None:
-    """The row is suspended at any later time on the same input, and runs on a new input."""
-    client = valkey_client_on(FakeServer())
-    _entry_without_time(client)
-    ledger = FailureLedger(client=client)
-
-    assert [
-        ledger.suspended(REPO, "intake", "input", START),
-        ledger.suspended(REPO, "intake", "input", START + timedelta(days=30)),
-        ledger.suspended(REPO, "intake", "other", START),
-        ledger.causes(REPO, "intake"),
-    ] == [True, True, False, ("GitHubOperationError",) * LIMIT]
-
-
-def test_an_entry_with_no_retry_time_keeps_the_row_suspended_in_the_rounds_of_30_days(
-    tmp_path: Path,
+def test_a_row_past_a_lowered_limit_runs_one_probe_round_and_a_failure_suspends_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Polls with no new input run no row."""
+    """The row fails 4 rounds with the limit 6, so its entry has no retry time. A new pod with the
+    limit 3 runs one probe round. Its failure sets the retry time and the gauge, and logs the
+    suspension; the failure of the next probe round logs no line (#11774)."""
     world = _World(tmp_path)
-    world.suspend()
-    world.client.execute("HDEL", RepoRef(REPO).valkey_key("failures"), "intake:retry")
+    assert [world.round() for _ in range(4)] == [True] * 4
+    world.ledger = FailureLedger(limit=3, client=world.client)
 
-    assert [world.round(timedelta(days=1)) for _ in range(30)] == [False] * 30
+    with caplog.at_level(logging.WARNING):
+        probe_ran = world.round()
+        rounds, _, _, retry_at = world.entry()
+        suspended = _gauge(SERVICE_JOB_SUSPENDED, **{"class": "provider"})
+        later = [world.round(HOUR - STEP), world.round(STEP), world.round()]
+
+    assert (probe_ran, rounds, retry_at, suspended) == (True, 5, START + 5 * STEP + HOUR, 1.0)
+    assert later == [False, True, False]
+    lines = [r.getMessage() for r in caplog.records if "rounds in a row" in r.getMessage()]
+    assert [(START + 5 * STEP + HOUR).isoformat() in line for line in lines] == [True]
 
 
 # ── The class as the cause (class_cause) ──────────────────────────────────────────────────
