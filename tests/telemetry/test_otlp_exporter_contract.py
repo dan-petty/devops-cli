@@ -277,8 +277,9 @@ def _protobuf_log_request() -> bytes:
     from opentelemetry.exporter.otlp.proto.common._log_encoder import encode_logs
     from opentelemetry.sdk._logs import LoggerProvider
     from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
-    from opentelemetry.trace import TraceFlags
+    from opentelemetry.trace import NonRecordingSpan, TraceFlags, set_span_in_context
 
+    span_context = SpanContext(int(TRACE_ID, 16), int(SPAN_ID, 16), False, TraceFlags(1))
     exporter = InMemoryLogRecordExporter()
     provider = LoggerProvider(resource=Resource.create({"service.name": "contract"}))
     provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
@@ -286,9 +287,7 @@ def _protobuf_log_request() -> bytes:
         LogRecord(
             timestamp=1_700_000_000_000_000_000,
             observed_timestamp=1_700_000_000_000_000_000,
-            trace_id=int(TRACE_ID, 16),
-            span_id=int(SPAN_ID, 16),
-            trace_flags=TraceFlags(1),
+            context=set_span_in_context(NonRecordingSpan(span_context)),
             severity_text="WARN",
             severity_number=SeverityNumber.WARN,
             body="contract log",
