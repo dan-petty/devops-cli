@@ -32,8 +32,14 @@ from pydantic_ai_harness.coder import Coder
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.core.process import build_subprocess_env
-from devops_cli.exceptions import GitOperationError, SecurityError
+from devops_cli.exceptions import (
+    GitHubUnauthenticatedError,
+    GitOperationError,
+    SecurityError,
+    ServiceStoppingError,
+)
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
+from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.phases.agent import (
     AgentReport,
     AgentRequest,
@@ -545,8 +551,7 @@ def test_an_unexpected_error_after_a_model_call_returns_a_report_with_its_spend(
 
     report = _run(script, repo)
 
-    assert report.failure is FailureClass.CI_INFRA
-    assert "RuntimeError" in report.reason
+    assert (report.failure, report.reason) == (FailureClass.CI_INFRA, "RuntimeError: boom")
     assert report.spend.input_tokens > 0
     assert report.spend.output_tokens > 0
 
@@ -579,6 +584,7 @@ def test_the_report_of_a_crash_names_the_error_and_keeps_its_class(
     [
         pytest.param(RuntimeError("boom"), [("ERROR", "RuntimeError")], id="unexpected"),
         pytest.param(GitOperationError("no such ref"), [], id="handled"),
+        pytest.param(TimeoutExpired(["git"], 5), [], id="timeout"),
     ],
 )
 def test_only_an_unexpected_crash_logs_its_traceback(
@@ -601,6 +607,28 @@ def test_only_an_unexpected_crash_logs_its_traceback(
     assert traced == logged
 
 
+def test_an_unexpected_crash_writes_its_masked_traceback_to_the_log_of_the_pod(
+    repo: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The log of the pod is where an agent looks for the fault of an ended Job (#9842, #11674)."""
+    Hooks(process_fake)
+    secret = "ghp_" + "a" * 36
+    script = ModelScript(tool_call("read_file", path="a"), RuntimeError(f"boom {secret}"))
+
+    with job_lines_to_stderr():
+        _run(script, repo)
+
+    (record,) = [
+        line
+        for line in map(json.loads, capsys.readouterr().err.splitlines())
+        if line["logger"] == "devops_cli.roadmap.phases.agent"
+    ]
+    assert record["level"] == "ERROR"
+    assert record["exception"].startswith("Traceback (most recent call last)")
+    assert "RuntimeError: boom" in record["exception"]
+    assert secret not in record["exception"]
+
+
 def test_an_unexpected_error_before_the_first_model_call_raises(
     repo: Path, process_fake: ProcessFake
 ) -> None:
@@ -612,13 +640,27 @@ def test_an_unexpected_error_before_the_first_model_call_raises(
         _run(script, repo)
 
 
-def test_a_refused_key_after_a_model_call_raises(repo: Path, process_fake: ProcessFake) -> None:
-    """A refused key still raises, so the Job stops the run for the key (#11674)."""
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        pytest.param(ModelHTTPError(401, "example-model", {}), AICredentialsError, id="key"),
+        pytest.param(
+            GitHubUnauthenticatedError("no login"), GitHubUnauthenticatedError, id="login"
+        ),
+        pytest.param(ServiceStoppingError("stop"), ServiceStoppingError, id="service-stop"),
+    ],
+)
+def test_a_refused_key_and_a_stop_after_a_model_call_raise(
+    repo: Path, process_fake: ProcessFake, error: Exception, raised: type[Exception]
+) -> None:
+    """These errors say nothing about the work on the item, so the run still raises them and
+    writes no report (#11674)."""
     Hooks(process_fake)
-    script = ModelScript(tool_call("read_file", path="a"), ModelHTTPError(401, "example-model", {}))
 
-    with pytest.raises(AICredentialsError, match="refused the key"):
-        _run(script, repo)
+    with pytest.raises(raised) as caught:
+        _run(ModelScript(tool_call("read_file", path="a"), error), repo)
+
+    assert type(caught.value) is raised
 
 
 def test_the_agent_allows_six_hook_repair_rounds(

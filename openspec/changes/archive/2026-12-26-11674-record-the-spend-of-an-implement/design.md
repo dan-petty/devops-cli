@@ -79,8 +79,10 @@ match, such as a `RuntimeError`, gets `ci_infra` (`failure.py:558`), with the ac
 round reads the class from `implement.failure` (`implement_submit.py:330-335`).
 
 `main.py` wrote the traceback of an error that no command handled. The report ends that error, so
-`_crash_report` writes the traceback as one ERROR record for an error that is no `DevOpsCLIError`.
-A `DevOpsCLIError` left no traceback before and leaves none now.
+`_crash_report` writes the traceback as one ERROR record for an error that is no `DevOpsCLIError`
+and no `subprocess.TimeoutExpired`. Those two left no traceback before and leave none now. The
+logger of the module is in `_LINE_LOGGERS` of `job_result.py`, so the masked record is a line of the
+pod log, where `main.py` wrote the traceback before (#9842).
 
 The handler holds the `except (AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError)`
 clause first, so those three errors still raise as they do now (`implement_phases.py:567-568`), and
@@ -111,8 +113,14 @@ plan named would add nothing that the code does not do.
 `run_agent` is the agent of the fix-checks phase too (`src/devops_cli/roadmap/steps/fix_checks_phases.py:429`).
 `_outcome` there already reads `report.spend` and `report.failure`
 (`fix_checks_phases.py:374-393`), so a crash after a model call gives that phase an outcome with
-the tokens and the class `ci_infra` instead of an exception. No fix-checks code changes; the
-requirement in `roadmap-implement-job/agent` describes the runner that both phases call.
+the tokens and the class instead of an exception. No fix-checks code changes; the requirement in
+`roadmap-implement-job/agent` describes the runner that both phases call.
+
+The number of fix-checks attempts changes. Before, the exception gave the outcome `error` with no
+class, and the unit ended after that attempt. Now the outcome is `failed` with a class. A class whose
+action is `retry`, such as `ci_infra`, `provider` or `timeout`, makes the round lost (`is_lost`,
+#11284), so the unit gets up to `roadmap.implement.continuations_per_item` more attempts, as for each
+other cause outside the pull request. `refused_tool` still ends the unit.
 
 ### Tests
 

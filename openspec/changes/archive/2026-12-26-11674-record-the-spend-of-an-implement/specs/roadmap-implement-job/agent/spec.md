@@ -4,17 +4,18 @@
 
 ### Requirement: The agent runner reports spend when an unexpected error ends a run after a model call
 When an error that `_Conversation.turn` does not handle ends the run after at least one completed
-model request, `run_agent` SHALL return an `AgentReport` with the `spend` of the conversation, the
-reason, the class name of the error in `error`, the warnings and the tool statistics. The class SHALL
-be `refused_tool` for a `SecurityError`, else the class that `classify_failure` gives to the text of
-the error. An error that is no `DevOpsCLIError` SHALL leave its traceback in an ERROR record.
+model request, `run_agent` SHALL return an `AgentReport` with the `spend`, the reason, the class name
+in `error`, the warnings and the tool statistics. The class SHALL be `refused_tool` for
+a `SecurityError`, else the class that `classify_failure` gives to the text. An error that is no
+`DevOpsCLIError` and no `TimeoutExpired` SHALL leave its masked traceback in one ERROR line of the
+pod log.
 
 #### Scenario: Unexpected error after one model call
 - **WHEN** a model of `run_agent` answers one tool call and raises `RuntimeError` on its next request
 - **THEN** `run_agent` returns a report with a non-empty `reason`, `failure` equal to
   `FailureClass.CI_INFRA`, `error` equal to `RuntimeError`, and `spend` with the input and output
   tokens of the answered call
-- **AND** the log holds one ERROR record with the traceback of the error
+- **AND** the log of the pod holds one ERROR line with the masked traceback of the error
 
 #### Scenario: Error of the checkout after the model call
 - **WHEN** the model answers one turn and a git call of the run after that turn raises
@@ -29,8 +30,8 @@ the error. An error that is no `DevOpsCLIError` SHALL leave its traceback in an 
 
 ### Requirement: An unexpected error before the first model call raises from the agent runner
 When an unexpected error ends the run before any model request completed, `run_agent` SHALL raise
-that error and SHALL return no report. The agent phase SHALL then write no `outcome.json`, so the
-Job keeps no result and no spend.
+that error and SHALL return no report. For an error that the agent phase does not handle, that phase
+SHALL then write no `outcome.json`, so the Job keeps no result and no spend.
 
 #### Scenario: Unexpected error before the first model call
 - **WHEN** a model of `run_agent` raises `RuntimeError` on its first request

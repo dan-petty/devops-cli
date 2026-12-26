@@ -17,9 +17,10 @@ error.
   `implement.stop_error` equal to `RuntimeError`
 
 ### Requirement: An error before the first model call keeps the start failure
-When an unexpected error ends the agent phase before any model request completed, the record SHALL
-hold no `implement.spend` and no `implement.result`, and the round SHALL give the failed Job the
-class `job_start_failed` with 0 tokens and SHALL count the Job in the lane hold.
+When an error that the agent phase does not handle, such as a `RuntimeError`, ends that phase
+before any model request completed, the record SHALL hold no `implement.spend` and no
+`implement.result`, and the round SHALL give the failed Job the class `job_start_failed` with
+0 tokens and SHALL count the Job in the lane hold.
 
 #### Scenario: Failure before the first model call
 - **WHEN** a test runs the agent phase of an item with a model that raises `RuntimeError` on its
@@ -30,10 +31,10 @@ class `job_start_failed` with 0 tokens and SHALL count the Job in the lane hold.
 - **AND** 3 such Jobs of one repository in a row hold the implement lane of that repository
 
 ### Requirement: A Job with recorded spend and no result is no start failure and holds no lane
-The round SHALL NOT give the class `job_start_failed` to a Job whose record holds tokens above 0,
-even when the Job recorded no `implement.result` and its log holds an error line of the CLI. The
-class of such a Job SHALL be the class of its log, its pod end and its tokens (`ci_infra` when no
-other rule matches). 3 such Jobs of one repository in a row SHALL NOT hold the implement lane.
+The round SHALL NOT give the class `job_start_failed` to a Job whose record holds tokens that no
+earlier round counted, even when the Job recorded no `implement.result` and its log holds an error
+line of the CLI. The class of such a Job SHALL be the class of its log, its pod end and its tokens
+(`ci_infra` when no other rule matches). 3 such Jobs of one repository in a row SHALL NOT hold the implement lane.
 
 #### Scenario: Crash with recorded spend
 - **WHEN** a test reports an ended implement Job of an In Progress item whose record holds

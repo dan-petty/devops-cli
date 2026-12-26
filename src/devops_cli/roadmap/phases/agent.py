@@ -629,9 +629,9 @@ def _checked(
 def _crash_report(exc: Exception) -> AgentReport:
     """The report of a run that `exc` ended after a model call (#11674). Its class is the class of
     a stop for the same error: `refused_tool` for a command that the process runner refused, else
-    the class of the text. The error ends here, so an error that is no `DevOpsCLIError`, which is a
-    fault of the code, leaves its traceback in the log."""
-    if not isinstance(exc, DevOpsCLIError):
+    the class of the text. The error ends here, so an error that is a fault of the code, thus no
+    `DevOpsCLIError` and no command past its time, leaves its traceback in the log."""
+    if not isinstance(exc, (DevOpsCLIError, subprocess.TimeoutExpired)):
         logger.error(MESSAGES.roadmap.agent_crashed, exc_info=exc)
     error = type(exc).__name__
     failure = (
