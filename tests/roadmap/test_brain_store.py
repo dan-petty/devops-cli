@@ -1044,12 +1044,13 @@ def test_an_entry_over_its_count_cap_is_refused_and_its_proposal_stays(
     assert (reader.hlen(ENTRIES), reader.hlen(PENDING_WS)) == (1, 1)
 
 
-@pytest.mark.parametrize("op", ["retire", "supersede", "merge", "tombstone", "confirm"])
-def test_the_writer_applies_only_the_ops_add_and_update(
+@pytest.mark.parametrize("op", ["retire", "supersede", "merge", "tombstone"])
+def test_the_writer_raises_for_an_op_that_it_does_not_apply(
     store: Any, reader: FakeValkey, op: str
 ) -> None:
-    """Each other op waits for the review of #9640: the writer raises for it, and a retire,
-    supersede or merge of a decision entry never reaches a write."""
+    """The writer applies `add`, `update` and the verdicts of the curator (#11728). It raises for
+    a merge and for a tombstone, and a retire, supersede or merge of a decision entry never reaches
+    a write."""
     propose(WORKSTATION_CALLER, _request(kind="decision"), now=NOW)
     identifier = _accept(reader, PENDING_WS)
     pending = {"id": "p" * 16, "identifier": identifier, "op": op, "scope": REPO}
