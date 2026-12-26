@@ -45,6 +45,7 @@ from tests.support.roadmap_run import (
     REPO,
     REPO_DIR,
     TWENTY_MINUTES_AGO,
+    StoreSpy,
     poll_round,
     read_schedule,
     recorded,
@@ -52,25 +53,6 @@ from tests.support.roadmap_run import (
 )
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
-
-
-class StoreSpy:
-    """Proxy tracking invocations on a roadmap store."""
-
-    def __init__(self, inner: InMemoryRoadmapStore) -> None:
-        self.inner = inner
-        self.calls: list[str] = []
-
-    def __getattr__(self, name: str) -> Any:
-        attr = getattr(self.inner, name)
-        if callable(attr):
-
-            def wrapper(*args: Any, **kwargs: Any) -> Any:
-                self.calls.append(name)
-                return attr(*args, **kwargs)
-
-            return wrapper
-        return attr
 
 
 # Just under the shortest interval of the hourly rows (refine, 7 minutes), and over all of them.

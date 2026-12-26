@@ -98,7 +98,7 @@ The setting `roadmap.alternatives.recheck_days` SHALL be an integer of at least 
 - **THEN** the plan checks 5 items
 
 ### Requirement: The Service runs the check at the interval of its backlog rule
-The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run, every `roadmap.alternatives.interval_minutes` (239) after its last success, or every `roadmap.alternatives.backlog_interval_minutes` while its last round counted `backlog_threshold` or more items with no check that it can take, and no item in the retry delay. A webhook hint SHALL NOT make it due, but the key `urgent_placed` SHALL. It SHALL fail a round only when it tried items and checked none.
+The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run, every `roadmap.alternatives.interval_minutes` (239) after its last success, or every `roadmap.alternatives.backlog_interval_minutes` while its last round or the round of now counts `backlog_threshold` or more unchecked items that it can take, with no item in the retry delay. A webhook hint SHALL NOT make it due, but the key `urgent_placed` SHALL. It SHALL fail a round only when it tried items and checked none.
 
 #### Scenario: A first run
 - **WHEN** a round runs on a roadmap whose `schedule.json` holds no success of the row
@@ -147,6 +147,29 @@ The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run
 #### Scenario: A dry run lists the row
 - **WHEN** `devops roadmap run --dry-run` runs on a roadmap whose rows are all due
 - **THEN** its `Due:` line ends with `alternatives`, after `refine`
+
+### Requirement: A round counts the unchecked items before it judges the row
+Before a round judges whether `alternatives` is due, it SHALL count the open items that the check can take, that hold no check and that are not in the retry delay. It SHALL use this count as the queue of the row when it is above the recorded queue. The count SHALL come from the one listing of open items that the round reads, with no request of its own. A row with no recorded queue, as while the check is off, SHALL keep its interval. The round SHALL NOT record the count.
+
+#### Scenario: An item comes after an empty round
+- **WHEN** `backlog_interval_minutes` is 20, `backlog_threshold` is 1, the last round recorded a queue of 0, and an open New P2 item with no check exists
+- **THEN** a round 19 minutes after the last success does not list the row, and a round 20 minutes after it does
+
+#### Scenario: No item that the check can take
+- **WHEN** the last round recorded a queue of 0, and the one New item has a check or failed its check 1 day ago
+- **THEN** the row is due 239 minutes after its last success and not before
+
+#### Scenario: The check is off
+- **WHEN** no round recorded a queue for the row, and an open New item has no check
+- **THEN** the row is due 239 minutes after its last success and not before
+
+#### Scenario: A recorded backlog holds
+- **WHEN** the last round recorded a queue of 1, and each open item has a check now
+- **THEN** the row is due 20 minutes after its last success
+
+#### Scenario: The requests of a round that is not due
+- **WHEN** a round of the row runs 19 minutes after its last success with an unchecked New item
+- **THEN** the round reads the open items one time and reads nothing else
 
 ### Requirement: A failed check is recorded and tried again later
 `devops roadmap alternatives --confirm` and the row SHALL record each failed check, whether a failed model call, a stopped run or a refused reply, in the job record of its item with `alternatives.failed_at` (the time of the failure) and `alternatives.failed_error` (the class of the error). A written check SHALL clear both keys. The reason of a stopped run SHALL hold the class of the error and its masked message, and the job record SHALL hold no text of the model.

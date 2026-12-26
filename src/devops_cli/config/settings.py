@@ -1587,7 +1587,7 @@ class RowCadenceConfig(RowIntervalConfig):
         ge=1,
     )
     backlog_threshold: Annotated[int | None, Variable()] = Field(
-        description="The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off",
+        description="The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads, and the row `alternatives` also counts it before the Service judges whether the row is due. Empty by default, which turns the backlog rule off",
         default=None,
         ge=1,
     )

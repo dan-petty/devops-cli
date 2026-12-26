@@ -816,7 +816,8 @@ ROADMAP_ROW_INTERVAL_SECONDS = Instrument(
     "s",
     "Seconds from the start of a round of a roadmap row to the start of its next round, by repo "
     "and row: the backlog interval while the queue holds the backlog threshold or more items, else "
-    "the interval of the settings of the row (#5470, #9204). It is sent with "
+    "the interval of the settings of the row (#5470, #9204). An unchecked item that comes after a "
+    "round of alternatives makes its next round earlier than this value (#11697). It is sent with "
     "devops_cli_roadmap_row_queue_items. One repository adds at most 6 series",
 )
 ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP = Instrument(

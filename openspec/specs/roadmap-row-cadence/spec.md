@@ -17,7 +17,7 @@ The rows `intake`, `stage`, `refine` and `alternatives` SHALL be due by the inte
 - **THEN** The round at 20 minutes lists stage, and the round at 19 minutes does not.
 
 ### Requirement: A backlog makes a row due at its backlog interval
-While the queue that the last round of a row recorded holds `roadmap.<row>.backlog_threshold` or more items, the row SHALL be due at `roadmap.<row>.backlog_interval_minutes`. A queue below the threshold, a row with no recorded queue, and a section in which one of the two settings is empty SHALL keep `interval_minutes`. The settings SHALL refuse a `backlog_interval_minutes` above `interval_minutes`.
+While the queue that the last round of a row recorded holds `roadmap.<row>.backlog_threshold` or more items, the row SHALL be due at `roadmap.<row>.backlog_interval_minutes`. A queue below the threshold, a row with no recorded queue, and a section in which one of the two settings is empty SHALL keep `interval_minutes`. For `alternatives`, the count of `roadmap-alternatives/selection` SHALL replace a smaller queue. The settings SHALL refuse a `backlog_interval_minutes` above `interval_minutes`.
 
 #### Scenario: A queue at the threshold uses the backlog interval
 - **WHEN** The record holds a stage queue of 50, the threshold is 50 and the backlog interval is 13 minutes, and a test runs a dry round 13 minutes and 12 minutes after the last success of stage.
