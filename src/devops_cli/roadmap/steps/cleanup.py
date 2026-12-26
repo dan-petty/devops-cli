@@ -203,8 +203,9 @@ def _closed_plan_branches(
     """The recorded plan branches of open items whose Status is neither New nor Ready that the
     closed plan branch rule deletes: the recorded plan pull request is closed with no merge, its
     head is the tip of the branch, only the identity of the clone wrote to the branch, and no open
-    pull request has the branch as its head. A branch that is not on origin costs no request. A
-    failed read of the pull request becomes a failure of the item."""
+    pull request has the branch as its head. A branch that is not on origin, or that
+    a person wrote to, costs no request. A failed read of the pull request becomes a failure of
+    the item."""
     removals: list[Removal] = []
     failures: list[StageFailure] = []
     for item in items:
@@ -216,6 +217,7 @@ def _closed_plan_branches(
             or plan.branch not in tips
             or plan.branch in claimed
             or plan.branch in drafts
+            or not _is_app_only_branch(source, plan.branch)
         ):
             continue
         try:
@@ -224,8 +226,6 @@ def _closed_plan_branches(
             failures.append(write_failure(item, exc))
             continue
         if status is None or status.head_sha != tips[plan.branch]:
-            continue
-        if not _is_app_only_branch(source, plan.branch):
             continue
         removals.append(Removal(item, plan.branch, None, tip=tips[plan.branch]))
     return removals, failures
@@ -340,7 +340,12 @@ def run_cleanup(
         *(r.branch for r in read.live),
         *(found.branch for found in plan.rejections if found.branch is not None),
     }
-    drafts = {pull.head_ref for pull in store.open_pulls()}
+    # Both rules judge only a branch that names an issue, so a repository with none sends no request.
+    drafts = (
+        {pull.head_ref for pull in store.open_pulls()}
+        if any(parse_branch(branch) for branch in tips)
+        else set()
+    )
     closed_branches, closed_failures = _closed_plan_branches(
         store, repo, source, tips, items, claimed, drafts
     )

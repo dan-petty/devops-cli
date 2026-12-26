@@ -34,9 +34,9 @@ The rule takes an item when each of these holds, in this order:
 2. `recorded_plan(item)` is not None, so the record names a pull request and a branch of the item.
 3. `plan.branch in tips`: the branch is on `origin`. A branch that is gone is skipped here, before any GitHub request.
 4. `plan.branch` is not in `claimed` and is not the head branch of an open pull request (`store.open_pulls()`).
-5. `closed_plan_status(repo, plan)` gives a `PullStatus`: the pull request has the recorded branch as its head, its state is `closed` and `merged` is false.
-6. `status.head_sha == tips[plan.branch]`: the tip of the branch is the head commit of the pull request.
-7. `_is_app_only_branch(source, plan.branch)` is true: `foreign_commits` (`src/devops_cli/roadmap/stage/stage.py:1140`) is 0, so only the identity of the clone wrote to the branch past the default branch.
+5. `_is_app_only_branch(source, plan.branch)` is true: `foreign_commits` (`src/devops_cli/roadmap/stage/stage.py:1140`) is 0, so only the identity of the clone wrote to the branch past the default branch. This read is local, so a branch that a person wrote to costs no request in any round.
+6. `closed_plan_status(repo, plan)` gives a `PullStatus`: the pull request has the recorded branch as its head, its state is `closed` and `merged` is false.
+7. `status.head_sha == tips[plan.branch]`: the tip of the branch is the head commit of the pull request.
 
 The rule then gives `Removal(item, plan.branch, None, tip=tips[plan.branch])`. The `tip` is the head commit of the pull request, so `_delete_rejected_branch` leases that commit. `pull=None` keeps `_remove_staged` from closing a pull request. A branch that fails one of these conditions gets no line, as a branch that `_app_only` keeps gets none.
 
@@ -52,7 +52,7 @@ A `DevOpsCLIError` of `get_pull_status` becomes `StageFailure` through `write_fa
 
 ### One read of the open pull requests per round
 
-`_app_only` reads `store.open_pulls()` at `src/devops_cli/roadmap/steps/cleanup.py:206`. The new rule needs the same head branches, so `run_cleanup` makes the one read and passes `drafts`, the set of head branches, to both rules.
+`_app_only` reads `store.open_pulls()` at `src/devops_cli/roadmap/steps/cleanup.py:206`. The new rule needs the same head branches, so `run_cleanup` makes the one read and passes `drafts`, the set of head branches, to both rules. It makes no read when no branch on `origin` names an issue.
 
 ### The document table
 

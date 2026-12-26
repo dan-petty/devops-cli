@@ -27,7 +27,7 @@ The cleanup step SHALL keep the recorded plan branch on `origin` when a commit p
 
 #### Scenario: A commit of a person on the plan branch
 - **WHEN** a commit past the default branch of the plan branch has an author other than the identity of the clone
-- **THEN** the step keeps the branch on `origin`
+- **THEN** the step keeps the branch on `origin` and sends no request for the pull request
 
 #### Scenario: An open pull request on the plan branch
 - **WHEN** an open pull request has the plan branch as its head
@@ -45,7 +45,7 @@ The cleanup step SHALL delete the recorded plan branch with the lease on the hea
 - **THEN** the lease stops the delete, the branch stays on `origin` and the result line reports the delete as `refused`
 
 ### Requirement: Plan pull request read only while the branch is on origin
-The cleanup step SHALL read the status of a recorded plan pull request of an open item that is neither New nor Ready only when the recorded plan branch is on `origin`.
+The cleanup step SHALL read the status of a recorded plan pull request of an open item that is neither New nor Ready only when the recorded plan branch is on `origin` and only the identity of the clone wrote to it.
 
 #### Scenario: A recorded plan branch that is gone
 - **WHEN** the record of an open In Progress item names a plan branch and a plan pull request, and `origin` holds no branch of that name

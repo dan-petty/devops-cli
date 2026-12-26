@@ -415,28 +415,19 @@ def test_the_closed_plan_branch_of_a_started_item_goes(
     assert github_api.requested == [f"GET {API}/repos/{STAGE_REPO}/pulls/{pull}"]
 
 
-def test_a_closed_plan_branch_of_a_started_item_with_a_person_commit_stays(
+def test_a_closed_plan_branch_with_a_person_commit_stays_and_sends_no_request(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
 ) -> None:
-    _, pull = _started_plan(store, stage_repo, github_api)
+    _started_plan(store, stage_repo, github_api)
     stage_repo.push_branch(BRANCH, author="Person")
-    sha = stage_repo.origin_git("rev-parse", BRANCH)
-    github_api.route(
-        "GET",
-        f"/repos/{STAGE_REPO}/pulls/{pull}",
-        github_json(
-            {
-                "state": "closed",
-                "merged": False,
-                "draft": False,
-                "head": {"sha": sha, "ref": BRANCH},
-            }
-        ),
-    )
 
     result = _run(store, stage_repo)
 
-    assert (BRANCH in _branches(stage_repo), _actions(result)) == (True, [])
+    assert (BRANCH in _branches(stage_repo), github_api.requested, _actions(result)) == (
+        True,
+        [],
+        [],
+    )
 
 
 def test_a_closed_plan_branch_of_a_started_item_with_an_open_pull_request_stays(
@@ -558,6 +549,21 @@ def test_a_closed_plan_branch_that_is_gone_sends_no_request(
 
     assert (github_api.requested, _actions(result)) == ([], [])
     assert all(line.branch != BRANCH for line in result.lines)
+
+
+def test_a_repository_with_no_issue_branch_sends_no_read_of_the_open_pull_requests(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: list[str] = []
+    listed = store.open_pulls
+    monkeypatch.setattr(store, "open_pulls", lambda: (reads.append("read"), listed())[1])
+
+    _run(store, stage_repo)
+    without = len(reads)
+    stage_repo.push_branch(BRANCH, author=STAGE_NAME)
+    _run(store, stage_repo)
+
+    assert (without, len(reads)) == (0, 1)
 
 
 def test_a_second_round_sends_no_request_after_a_closed_plan_branch_goes(
