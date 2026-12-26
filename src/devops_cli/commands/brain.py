@@ -188,7 +188,7 @@ def _brain_errors() -> Iterator[None]:
     except BrainStoreError as exc:
         _refuse(f"{exc} Check the setting roadmap.state.url.")
     except (BrainEndpointError, ValidationError) as exc:
-        _refuse(str(exc))
+        _refuse(str(exc), exc.exit_code)
 
 
 def _plan(

@@ -69,6 +69,7 @@ from devops_cli.config.constants import (
     CONST_DOCS_CLASS_GENERATED,
     CONST_DOCS_CLASS_HAND_WRITTEN,
     CONST_DOCS_CLASS_RECORD,
+    CONST_EXIT_USAGE,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
     CONST_ROADMAP_BRAIN_ENDPOINT_USER,
 )
@@ -896,9 +897,11 @@ def list_brain_entries(
 def own_brain_ids(repo: str, *, reader: Reader | None = None) -> dict[str, Any]:
     """The ids of the entries and the pending proposals of the client of the reader of `repo`
     (`brain list --own-ids`). A repository outside the access scope is an error and no empty list,
-    because the caller takes a missing id for a note that the brain does not hold."""
+    because the caller takes a missing id for a note that the brain does not hold. The exit code is
+    the one of a wrong argument, so the endpoint counts no outage (#11833)."""
     if not _can_read_shared_index(repo):
-        raise ValidationError(f"The brain does not serve the repository {repo}.", field="repo")
+        text = f"The brain does not serve the repository {repo}."
+        raise ValidationError(text, field="repo", exit_code=CONST_EXIT_USAGE)
     return brain_durable.own_ids(reader or _default_reader(repo))
 
 
