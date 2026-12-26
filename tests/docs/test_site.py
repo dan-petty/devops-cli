@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,11 +18,17 @@ from devops_cli.docs.site import (
 )
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.exceptions.validation import DocsSiteError
-from tests.support.docs_site import SITE_SHA, built_page, write_files, write_site_repository
+from tests.support.docs_site import (
+    SITE_SHA,
+    built_page,
+    pin_mermaid,
+    write_files,
+    write_site_repository,
+)
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
-    from tests.support.fakes.process import ProcessCall, ProcessFake
+    from tests.support.fakes.process import ProcessFake
 
 SHA = SITE_SHA
 BLOB = f"https://github.com/example/site/blob/{SHA}"
@@ -336,22 +341,13 @@ def test_the_stage_writes_the_phosphor_stylesheet_that_the_site_settings_name(
     ) == export_text(PHOSPHOR_CSS_FILE)
 
 
-def _install_mermaid(call: ProcessCall) -> subprocess.CompletedProcess[str]:
-    """Do the work of `npm ci`: put the browser build of Mermaid below the working folder."""
-    library = {"node_modules/mermaid/dist/mermaid.min.js": "mermaid 1.2.3\n"}
-    write_files(Path(str(call.cwd)), library)
-    return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
-
-
 def test_the_stage_holds_the_mermaid_of_the_npm_pins_of_the_site(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
     """The site serves the browser build of the version that `web/docs-site/package-lock.json` pins.
     `npm ci` checks the hash of each package and runs no install script (#11763)."""
     repo = write_site_repository(tmp_path / "repo")
-    pins = {"package.json": '{"private": true}\n', "package-lock.json": '{"packages": {}}\n'}
-    write_files(repo / "web/docs-site", pins)
-    process_fake.answer(["npm", "ci"], ProcessAnswer(side_effect=_install_mermaid))
+    pin_mermaid(process_fake, repo)
 
     staged = stage_site(repo, tmp_path / "stage", BUILD)
 
@@ -359,7 +355,8 @@ def test_the_stage_holds_the_mermaid_of_the_npm_pins_of_the_site(
     installed = Path(str(call.cwd))
     assert "--ignore-scripts" in call.argv
     assert installed.is_relative_to(tmp_path / "stage")
-    assert {name: (installed / name).read_text(encoding="utf-8") for name in pins} == pins
+    for name in ("package.json", "package-lock.json"):
+        assert (installed / name).read_bytes() == (repo / "web/docs-site" / name).read_bytes()
     assert (staged.pages_dir / "docs/assets/js/mermaid.min.js").read_text(
         encoding="utf-8"
     ) == "mermaid 1.2.3\n"

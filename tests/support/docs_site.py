@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from tests.support.fakes.process import ProcessAnswer
+
+if TYPE_CHECKING:
+    from tests.support.fakes.process import ProcessCall, ProcessFake
 
 SITE_SHA = "0123456789abcdef0123456789abcdef01234567"
 SITE_CONFIG = """\
@@ -56,6 +63,21 @@ def write_site_repository(root: Path, readme: str = "# Site\n", guide: str = "# 
         },
     )
     return root
+
+
+def pin_mermaid(process_fake: ProcessFake, repo: Path, library: str = "mermaid 1.2.3\n") -> None:
+    """Write the npm pins of the browser libraries into `repo`, and let `npm ci` do its work: put
+    `library` as the browser build of Mermaid below its working folder."""
+
+    def install(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        write_files(Path(str(call.cwd)), {"node_modules/mermaid/dist/mermaid.min.js": library})
+        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+
+    write_files(
+        repo / "web/docs-site",
+        {"package.json": '{"private": true}\n', "package-lock.json": '{"packages": {}}\n'},
+    )
+    process_fake.answer(["npm", "ci"], ProcessAnswer(side_effect=install))
 
 
 def built_page(nav: list[str], commit: str = SITE_SHA) -> str:

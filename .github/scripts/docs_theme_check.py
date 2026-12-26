@@ -1,7 +1,7 @@
 """Check the layout, the contrast and the page frame of the built docs site in a headless Google
 Chrome (#4745, #10918).
 
-Usage: `python .github/scripts/docs_theme_check.py <built site folder>`
+Usage: `python .github/scripts/docs_theme_check.py [--vue] <built site folder>`
 
 The script serves the folder on a loopback port and opens 4 pages at 2 widths with the light and
 the dark color scheme of the browser. That gives 16 views. A view fails when:
@@ -24,6 +24,11 @@ The script reads the HTML of each page of the site, and a script element with an
 host is a failure. The 404 page loads its files from the path of the published site, so the script
 reads its HTML and does not open it.
 
+With `--vue` the folder is a site of the Vue renderer, as the workflow Pages publishes it. The script
+then opens only the pages with a Mermaid diagram, first in the light scheme and then after a change
+to the dark scheme. A page fails when a diagram is not drawn in the colors of the scheme (#11807).
+The browser refuses each request to another host, and a script of another host is a failure here too.
+
 axe-core computes each text pair (rule `color-contrast`), so this script holds no contrast code. An
 element that the rule cannot compute is printed and does not fail the view. The script starts the
 Google Chrome of the runner image (Playwright channel `chrome`) and installs no browser.
@@ -43,6 +48,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Route
+
+VUE_OPTION: Final[str] = "--vue"
 
 PAGES: Final[tuple[str, ...]] = ("", "docs/", "docs/DESIGN/", "docs/CLI_REFERENCE/")
 WIDTHS: Final[tuple[int, ...]] = (400, 1280)
@@ -116,6 +123,11 @@ _AXE_OPTIONS: Final[dict[str, Any]] = {
     "resultTypes": ["passes", "violations", "incomplete"],
 }
 _PRE_MERMAID_RE: Final[re.Pattern[str]] = re.compile(r'<pre\s+class="mermaid"')
+_VUE_MERMAID_RE: Final[re.Pattern[str]] = re.compile(r'<code class="language-mermaid"')
+_NODE_SHAPES: Final[str] = (
+    ".node rect, .node polygon, .node circle:not(.state-start):not(.state-end), .node ellipse, "
+    "g.stateGroup rect, g.classGroup rect, rect.actor"
+)
 _SHADOW_CAPTURE_SCRIPT: Final[str] = """(() => {
   const attach = Element.prototype.attachShadow;
   const roots = new WeakMap();
@@ -135,7 +147,7 @@ _MERMAID_WAIT_SCRIPT: Final[str] = """(expectedCount) => {
     hosts.every((el) => Boolean(getter(el)?.querySelector('svg')))
   );
 }"""
-_MERMAID_STATE_SCRIPT: Final[str] = """() => {
+_MERMAID_STATE_SCRIPT: Final[str] = """(selector) => {
   const probe = document.createElement('div');
   probe.style.color = 'var(--color-surface)';
   probe.style.display = 'none';
@@ -146,8 +158,6 @@ _MERMAID_STATE_SCRIPT: Final[str] = """() => {
   const hosts = Array.from(document.querySelectorAll('div.mermaid'));
   const getter = window.__testShadowRoot || ((el) => el.shadowRoot);
   const svgs = hosts.map((el) => getter(el)?.querySelector('svg')).filter(Boolean);
-  const selector =
-    '.node rect, .node polygon, .node circle:not(.state-start):not(.state-end), .node ellipse, g.stateGroup rect, g.classGroup rect, rect.actor';
   const nodeFills = [];
   for (const svg of svgs) {
     for (const shape of svg.querySelectorAll(selector)) {
@@ -165,6 +175,27 @@ _MERMAID_STATE_SCRIPT: Final[str] = """() => {
     nodeFills,
   };
 }"""
+# The bundle of the Vue site puts each drawing in the place of its code block, and the code block in
+# a closed box after it. A code block outside such a box is a diagram that is not drawn.
+_VUE_STATE_SCRIPT: Final[str] = """(selector) => {
+  const probe = document.createElement('div');
+  probe.style.color = 'var(--color-surface)';
+  document.body.appendChild(probe);
+  const surface = getComputedStyle(probe).color;
+  probe.remove();
+  const svgs = [...document.querySelectorAll('.docs-site__diagram > [role="region"] > svg')];
+  const nodes = svgs.flatMap((svg) => [...svg.querySelectorAll(selector)]);
+  return {
+    remainingPre: document.querySelectorAll('pre:not(details > pre) > code.language-mermaid').length,
+    svgCount: svgs.length,
+    surface,
+    nodeFills: nodes.map((node) => getComputedStyle(node).fill),
+  };
+}"""
+_VUE_WAIT_SCRIPT: Final[str] = f"""([selector, expectedCount]) => {{
+  const state = ({_VUE_STATE_SCRIPT})(selector);
+  return state.svgCount === expectedCount && state.nodeFills.every((fill) => fill === state.surface);
+}}"""
 _MERMAID_SWITCH_DARK_SCRIPT: Final[str] = """() => {
   const radio = document.querySelector('input[name="__palette"][data-md-color-scheme="slate"]');
   if (!radio) return false;
@@ -320,11 +351,14 @@ def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     return failures
 
 
-def discover_mermaid_pages(site: Path) -> list[tuple[str, int]]:
-    """Return `(relative_url, block_count)` for each HTML page under `site` with Mermaid blocks."""
+def discover_mermaid_pages(
+    site: Path, block: re.Pattern[str] = _PRE_MERMAID_RE
+) -> list[tuple[str, int]]:
+    """Return `(relative_url, block_count)` for each HTML page under `site` with Mermaid blocks,
+    which `block` finds."""
     pages: list[tuple[str, int]] = []
     for html_path in sorted(site.rglob("*.html")):
-        count = len(_PRE_MERMAID_RE.findall(html_path.read_text(encoding="utf-8", errors="ignore")))
+        count = len(block.findall(html_path.read_text(encoding="utf-8", errors="ignore")))
         if count == 0:
             continue
         rel = html_path.relative_to(site)
@@ -404,9 +438,9 @@ def _evaluate_mermaid(page: Page, expected_count: int) -> dict[str, Any]:
     try:
         page.wait_for_function(_MERMAID_WAIT_SCRIPT, arg=expected_count, timeout=MERMAID_TIMEOUT_MS)
     except playwright_error as error:
-        state: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT)
+        state: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT, _NODE_SHAPES)
         return {**state, "timedOut": str(error).splitlines()[0]}
-    result: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT)
+    result: dict[str, Any] = page.evaluate(_MERMAID_STATE_SCRIPT, _NODE_SHAPES)
     return result
 
 
@@ -516,25 +550,68 @@ def check_diagrams(
         context.close()
 
 
+def _vue_diagram_failures(page: Page, label: str, expected_count: int) -> list[str]:
+    """Wait until the open page shows each diagram in the surface color of its scheme, and list what
+    is wrong when it does not."""
+    try:
+        page.wait_for_function(
+            _VUE_WAIT_SCRIPT, arg=[_NODE_SHAPES, expected_count], timeout=MERMAID_TIMEOUT_MS
+        )
+    except _playwright_error():
+        print(f"{label}: the diagrams are not drawn after {MERMAID_TIMEOUT_MS} ms")
+    state: dict[str, Any] = page.evaluate(_VUE_STATE_SCRIPT, _NODE_SHAPES)
+    return _mermaid_state_failures(label, state, expected_count)
+
+
+def check_vue_diagrams(
+    browser: Browser, base: str, mermaid_pages: list[tuple[str, int]]
+) -> list[str]:
+    """Check the diagrams of each page of a site of the Vue renderer in the light scheme, and after
+    a change to the dark scheme. The check stops at the first page with a failure, because a fault
+    of the library or of the bundle takes the full wait on each page."""
+    context = browser.new_context()
+    outside = guard_requests(context, base)
+    page = context.new_page()
+    failures: list[str] = []
+    try:
+        for path, count in mermaid_pages:
+            page.emulate_media(color_scheme="light")
+            page.goto(base + path, wait_until="load", timeout=TIMEOUT_MS)
+            failures = _vue_diagram_failures(page, f"{path or '/'} light", count)
+            page.emulate_media(color_scheme="dark")
+            failures += _vue_diagram_failures(page, f"{path or '/'} change to dark", count)
+            print(f"{path or '/'}: {count} diagrams, {len(failures)} failures")
+            if failures:
+                break
+        return [*failures, *outside_script_failures("diagrams", outside)]
+    finally:
+        context.close()
+
+
 def main(argv: list[str]) -> int:
-    """Check each view of the built site and give the exit code."""
-    if len(argv) != 2:
-        print(f"usage: {Path(argv[0]).name} <built site folder>", file=sys.stderr)
+    """Check the built site and give the exit code."""
+    vue = argv[1:2] == [VUE_OPTION]
+    if len(argv) != (3 if vue else 2):
+        print(f"usage: {Path(argv[0]).name} [{VUE_OPTION}] <built site folder>", file=sys.stderr)
         return 2
-    site = Path(argv[1])
-    mermaid_pages = discover_mermaid_pages(site)
+    site = Path(argv[-1])
+    mermaid_pages = discover_mermaid_pages(site, _VUE_MERMAID_RE if vue else _PRE_MERMAID_RE)
     if not mermaid_pages:
         print("FAIL no Mermaid pages found in built site", file=sys.stderr)
         return 1
-    failures: list[str] = [*not_found_failures(site), *outside_script_elements(site)]
+    failures = outside_script_elements(site)
     from playwright.sync_api import sync_playwright
 
     with serve(site) as base, sync_playwright() as playwright:
         browser = launch_chrome(playwright)
         try:
-            for scheme in SCHEMES:
-                failures.extend(check_views(browser, base, scheme))
-                failures.extend(check_diagrams(browser, base, scheme, mermaid_pages))
+            if vue:
+                failures.extend(check_vue_diagrams(browser, base, mermaid_pages))
+            else:
+                failures.extend(not_found_failures(site))
+                for scheme in SCHEMES:
+                    failures.extend(check_views(browser, base, scheme))
+                    failures.extend(check_diagrams(browser, base, scheme, mermaid_pages))
         finally:
             browser.close()
     for failure in failures:

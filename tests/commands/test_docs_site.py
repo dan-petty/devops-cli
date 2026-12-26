@@ -188,22 +188,15 @@ def test_site_build_with_serve_serves_the_staged_site(
     ), result.output
 
 
-@pytest.mark.parametrize(
-    ("options", "requests"),
-    [
-        ([], ["npm ci --ignore-scripts --no-audit --no-fund"]),
-        (["--renderer", "vue"], []),
-    ],
-)
+@pytest.mark.parametrize("options", [[], ["--renderer", "vue"]], ids=["zensical", "vue"])
 def test_a_dry_run_of_the_site_build_prints_its_requests_and_writes_nothing(
     cli: Callable[..., Any],
     process_fake: ProcessFake,
     tmp_path: Path,
     options: list[str],
-    requests: list[str],
 ) -> None:
-    """The dry run names the npm install that a build of the Zensical site needs. It starts no
-    program and stages no page (#11763)."""
+    """The dry run names the npm install that a build of the site needs, with the two renderers. It
+    starts no program and stages no page (#11763, #11807)."""
     repo = write_site_repository(tmp_path / "repo")
     write_files(repo / "web/docs-site", {"package.json": "{}\n", "package-lock.json": "{}\n"})
 
@@ -211,6 +204,7 @@ def test_a_dry_run_of_the_site_build_prints_its_requests_and_writes_nothing(
 
     assert result.exit_code == 0, result.output
     plan = json.loads(result.stdout[result.stdout.index("{") :])
+    requests = ["npm ci --ignore-scripts --no-audit --no-fund"]
     assert (plan["command"], plan["details"]) == ("docs site build", {"requests": requests})
     assert process_fake.calls == []
     assert not resolve_store_path("site-src", start_path=repo).exists()

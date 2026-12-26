@@ -55,7 +55,8 @@ _LIBRARY_PINS: Final = "web/docs-site"
 _NPM_MANIFESTS: Final = ("package.json", CONST_NPM_LOCKFILE)
 _STAGED_LIBRARIES: Final = "libraries"
 _MERMAID_PACKAGE_FILE: Final = "node_modules/mermaid/dist/mermaid.min.js"
-# `overrides/main.html` loads this file on each page with a diagram.
+# Each page with a diagram loads this file: `overrides/main.html` does so on the Zensical site, and
+# `vue_pages.py` on the published site.
 _MERMAID_JS: Final = "docs/assets/js/mermaid.min.js"
 # The root documents that the site publishes besides `docs/`.
 SITE_ROOT_DOCUMENTS: Final = (

@@ -2,11 +2,12 @@ name: Docs Site Build
 
 # Builds the docs site with Zensical when a pull request changes a site source, the build code, a
 # dependency or this workflow, so a broken link or anchor, a page that no nav tab lists or a
-# Zensical update that breaks the build fails the pull request before `pages.yml` deploys from
-# main (#1651, #5152). The native `paths` filter stops the run before a runner starts, so a pull
-# request that changes none of the paths starts no job and shows no check (#4653). The check is
-# not required. The release pull request skips the job: release-please changes only the version
-# and CHANGELOG.md, and `pages.yml` builds the site again when the release merges.
+# Zensical update that breaks the build fails the pull request before `pages.yml` deploys from main
+# (#1651, #5152). It builds the site of the Vue renderer too, which `pages.yml` publishes, and
+# checks that each Mermaid diagram is drawn (#11807). The native `paths` filter stops the run before
+# a runner starts, so a pull request that changes none of the paths starts no job and shows no check
+# (#4653). The check is not required. The release pull request skips the job: release-please changes
+# only the version and CHANGELOG.md, and `pages.yml` builds the site again when the release merges.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +28,10 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/devops_cli/docs/site.py"
+      - "src/devops_cli/docs/vue_pages.py"
+      - "src/devops_cli/design/css/docs-site.css"
       - "src/devops_cli/design/css/phosphor.css"
+      - "src/devops_cli/roadmap/project_review/assets/ui/**"
       - ".github/workflows/docs-site.yml"
       - ".github/scripts/docs_theme_check.py"
 
@@ -71,8 +75,7 @@ jobs:
           tooling-cache-paths: ""
           save-uv-cache: "false"
 
-      # The same command as `pages.yml`. `--strict` fails on a broken link or anchor, and on a
-      # page that no nav tab lists.
+      # `--strict` fails on a broken link or anchor, and on a page that no nav tab lists.
       - name: Build the Site with Zensical
         run: uv run devops docs site build --strict
 
@@ -97,3 +100,12 @@ jobs:
       - name: Check the Theme Layout of the Built Site
         timeout-minutes: 3
         run: uv run python .github/scripts/docs_theme_check.py "$GITHUB_WORKSPACE/.data/site-src/site"
+
+      # The same build as `pages.yml`. Google Chrome opens each page with a Mermaid diagram, and the
+      # step fails when a diagram is not drawn in the colors of the light and the dark scheme.
+      - name: Check the Diagrams of the Published Site
+        timeout-minutes: 3
+        run: |
+          site="$GITHUB_WORKSPACE/.data/site-src/vue-site"
+          uv run devops docs site build --renderer vue --strict --output "$site"
+          uv run python .github/scripts/docs_theme_check.py --vue "$site"

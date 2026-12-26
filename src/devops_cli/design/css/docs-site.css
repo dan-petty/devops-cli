@@ -451,6 +451,22 @@ body.docs-site {
   font-size: inherit;
 }
 
+/* A Mermaid diagram that the bundle draws: the drawing in a scroll box, then its source. */
+.docs-site__diagram {
+  margin: 0 0 var(--space-6);
+}
+.docs-site__diagram > [role="region"] {
+  overflow-x: auto;
+}
+.docs-site__diagram summary {
+  margin-top: var(--space-2);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+  cursor: pointer;
+}
+
 /* Tables: rules T2, T3, T4 and T7 of docs/DESIGN.md. */
 .docs-site__table {
   max-width: var(--size-wide);
