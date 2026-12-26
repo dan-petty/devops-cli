@@ -50,7 +50,7 @@ jobs:
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
-    uses: dan-petty/github-workflows/.github/workflows/image.yml@df6c74b53be8b120d88e0fca8e98492cafb630cc # v0.27.1
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@efab8fbf64704d3e7805edfcf1cb554e75af37ae # v0.27.2
     permissions:
       contents: read
       security-events: write
@@ -69,7 +69,7 @@ jobs:
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
-    uses: dan-petty/github-workflows/.github/workflows/image.yml@df6c74b53be8b120d88e0fca8e98492cafb630cc # v0.27.1
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@efab8fbf64704d3e7805edfcf1cb554e75af37ae # v0.27.2
     permissions:
       contents: read
       security-events: write
