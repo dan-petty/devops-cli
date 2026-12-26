@@ -1450,8 +1450,8 @@ class FailureLedger:
     the class of its last failure (#2475, #11126).
 
     The ledger also holds the cause of each failed round: the value of its failure class, for the
-    log line that suspends a job (#3493). An entry with no retry time keeps the rule of the input
-    digest alone.
+    log line that suspends a job (#3493). An entry can be at the limit with no retry time, because
+    a person lowered the limit. Its job then runs one probe round (#11774).
     """
 
     def __init__(
@@ -1483,8 +1483,7 @@ class FailureLedger:
         self, repo: str, job: str, current: str, now: datetime, *, item: int | None = None
     ) -> bool:
         """Whether `job` (or `(job, item)`) failed `limit` rounds in a row on this same input and
-        `now` is before its retry time. An entry with no retry time is suspended until its input
-        changes."""
+        `now` is before its retry time. An entry with no retry time is not suspended."""
         from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
 
         client = self._active_client()
@@ -1502,10 +1501,8 @@ class FailureLedger:
                     self._causes.pop((repo, entry_name), None)
             else:
                 rounds, failed_on, retry_at = self._failed.get((repo, entry_name), (0, None, None))
-            if rounds < self._limit or failed_on != current:
+            if rounds < self._limit or failed_on != current or retry_at is None:
                 return False
-            if retry_at is None:
-                return True
             if item is None:
                 self._report_locked(repo, job, now)
             return now < retry_at
@@ -1758,8 +1755,9 @@ def _count_failure(
     exc: BaseException,
     now: datetime,
 ) -> None:
-    """Count a failed round of `job` at `now`, and log once when it reaches the limit. A round
-    that the stop of the Service ends is not at fault, so it leaves the count as it was (#2753).
+    """Count a failed round of `job` at `now`, and log once when it reaches the limit, or when it
+    is past a limit that a person lowered (#11774). A round that the stop of the Service ends is
+    not at fault, so it leaves the count as it was (#2753).
     So is a network failure that stayed after the retries of the git call: the next round reads
     again, and no row waits for it (#10637).
     The cause is the value of the failure class of `exc`. An error that is no `DevOpsCLIError`
@@ -1769,9 +1767,10 @@ def _count_failure(
     klass = failure_class_of(exc) if isinstance(exc, DevOpsCLIError) else FailureClass.CI_INFRA
     if klass is FailureClass.NETWORK:
         return
+    had_retry_time = failures.retry_at(repo, job) is not None
     rounds = failures.failed(repo, job, current, klass.value, now)
     retry_at = failures.retry_at(repo, job)
-    if rounds == failures.limit and retry_at is not None:
+    if retry_at is not None and (rounds == failures.limit or not had_retry_time):
         message = MESSAGES.serve.job_suspended.format(
             job=job,
             repo=repo,
