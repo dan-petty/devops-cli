@@ -272,12 +272,17 @@ def test_no_output_holds_the_value_of_a_credential(
     assert "gitea.token" in result.output
 
 
+@pytest.mark.parametrize("stored", [{}, {"gitea_token": "****"}], ids=["none", "masked"])
 def test_a_missing_credential_of_a_configured_service_fails(
     workspace: Path,
     config: Callable[..., Path],
     doctor: Callable[..., tuple[int, list[dict[str, str]]]],
+    keyring_store: FakeKeyring,
+    stored: dict[str, str],
 ) -> None:
-    """A service that the settings do not name needs no credential."""
+    """A service that the settings do not name needs no credential. An export leaves a masked value
+    in the place of a credential, and such a value is none."""
+    keyring_store.values.update(stored)
     config(gitea={"url": "https://gitea.example.com"})
 
     code, rows = doctor()
