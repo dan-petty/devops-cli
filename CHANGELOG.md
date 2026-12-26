@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.431.0](https://github.com/dan-petty/devops-cli/compare/v0.430.0...v0.431.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **roadmap:** refuse only a false premise in the triage step ([#11698](https://github.com/dan-petty/devops-cli/issues/11698))
+
+### Features
+
+* **k8s:** show the repository of each service in the catalog ([#11699](https://github.com/dan-petty/devops-cli/issues/11699)) ([4975d8f](https://github.com/dan-petty/devops-cli/commit/4975d8f7bd3c388a59322215abd0f0724946ffce)), refs [#11567](https://github.com/dan-petty/devops-cli/issues/11567)
+* **roadmap:** read the brain endpoint from a workstation ([#11718](https://github.com/dan-petty/devops-cli/issues/11718)) ([2840bb7](https://github.com/dan-petty/devops-cli/commit/2840bb7abb194b63ef6c7ed6ced71c27103d9277)), refs [#9694](https://github.com/dan-petty/devops-cli/issues/9694)
+
+
+### Bug Fixes
+
+* **hooks:** refuse a push when git log of its texts fails ([#11717](https://github.com/dan-petty/devops-cli/issues/11717)) ([7a63237](https://github.com/dan-petty/devops-cli/commit/7a632379c7b1b9243ac51a7bb4bcf57e133e9126)), refs [#11594](https://github.com/dan-petty/devops-cli/issues/11594)
+* **rag:** index unchanged files again and embed only their new chunks ([#11690](https://github.com/dan-petty/devops-cli/issues/11690)) ([b93510b](https://github.com/dan-petty/devops-cli/commit/b93510b279686b56345fd254678d9ce0cdcaf762)), refs [#11649](https://github.com/dan-petty/devops-cli/issues/11649) [#11693](https://github.com/dan-petty/devops-cli/issues/11693) [#11692](https://github.com/dan-petty/devops-cli/issues/11692)
+* **roadmap:** check a new P2 item after 20 minutes ([#11704](https://github.com/dan-petty/devops-cli/issues/11704)) ([ca1137b](https://github.com/dan-petty/devops-cli/commit/ca1137b0dd7adb0618d67d0aacbca5a3d1d97d88))
+* **roadmap:** keep a verdict label set during the review ([#11707](https://github.com/dan-petty/devops-cli/issues/11707)) ([5aa3ca3](https://github.com/dan-petty/devops-cli/commit/5aa3ca35e13aeadf83401328b06f9f51de28e3a4)), refs [#11646](https://github.com/dan-petty/devops-cli/issues/11646)
+* **roadmap:** keep the canary field in restore-entries ([#11585](https://github.com/dan-petty/devops-cli/issues/11585)) ([6df51a6](https://github.com/dan-petty/devops-cli/commit/6df51a607b72de93b65f05d0e59c1b1cab0b9ae3)), refs [#11564](https://github.com/dan-petty/devops-cli/issues/11564)
+* **roadmap:** keep the trigger of a grade issue in its marker ([#11596](https://github.com/dan-petty/devops-cli/issues/11596)) ([449aac4](https://github.com/dan-petty/devops-cli/commit/449aac4c52a9da744ec831c8f7a60c7297afeae0)), refs [#11520](https://github.com/dan-petty/devops-cli/issues/11520)
+* **roadmap:** let the task agent read comments below a long body ([#11714](https://github.com/dan-petty/devops-cli/issues/11714)) ([e5f1d35](https://github.com/dan-petty/devops-cli/commit/e5f1d35bbf40f2c909688e502866610c9f746883)), refs [#11632](https://github.com/dan-petty/devops-cli/issues/11632)
+* **roadmap:** refuse only a false premise in the triage step ([#11698](https://github.com/dan-petty/devops-cli/issues/11698)) ([a0226aa](https://github.com/dan-petty/devops-cli/commit/a0226aad186a352e22efca321ecd8baf21f02f82))
+* **security:** renew the pillow ignore entry to 2026-12-31 ([#11706](https://github.com/dan-petty/devops-cli/issues/11706)) ([ba55191](https://github.com/dan-petty/devops-cli/commit/ba55191de78dd84baf53ae8e4d9fc4c8e7419fdb)), refs [#11705](https://github.com/dan-petty/devops-cli/issues/11705)
+
 ## [0.430.0](https://github.com/dan-petty/devops-cli/compare/v0.429.4...v0.430.0) (2026-12-26)
 
 
