@@ -22,6 +22,7 @@ CAPS: dict[str, int] = {
     "ws_per_day": 300,
     "job_per_day": 10,
     "job_per_run": 1,
+    "job_wrong_per_run": 5,
     "pending_ws_max": 1_000,
     "pending_job_max": 100,
     "pending_curator_max": 100,
@@ -40,10 +41,10 @@ CAPS: dict[str, int] = {
 
 
 def test_each_cap_has_the_default_of_its_budget() -> None:
-    """The settings hold 19 caps, and each default is the budget of the design."""
+    """The settings hold 20 caps, and each default is the budget of the design."""
     config = RoadmapBrainConfig()
 
-    assert len(CAPS) == 19
+    assert len(CAPS) == 20
     assert {name: getattr(config, name) for name in CAPS} == CAPS
 
 

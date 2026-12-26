@@ -1161,6 +1161,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "hard cap `roadmap.brain.job_per_run`: most brain proposals of one job run (#9691)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN": (
+        "setting",
+        "hard cap `roadmap.brain.job_wrong_per_run`: most `wrong` flags of one job run (#11727)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX": (
         "setting",
         "hard cap `roadmap.brain.pending_ws_max`: most pending workstation proposals in the hash of one scope (#9691)",
