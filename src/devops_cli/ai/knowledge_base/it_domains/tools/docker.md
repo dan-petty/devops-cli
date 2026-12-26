@@ -20,7 +20,7 @@ Docker provides OS-level virtualization to deliver software in lightweight, isol
 
 ## 2. Usage Information & Architecture
 
-- **DevContainer Base Architecture**: `devops-cli` provides an enterprise-ready base image (`ghcr.io/dan-petty/devops-cli/devcontainer:latest`) containing Python 3.14, Podman with a Docker-compatible `docker` command (no Docker CLI), Kubernetes CLI tools, OpenTofu, and DevOps CLI binaries.
+- **DevContainer Base Architecture**: `devops-cli` provides a base image, `ghcr.io/dan-petty/devops-cli/devcontainer:latest`. It holds Python, Podman with a Docker-compatible `docker` command (no Docker CLI), Kubernetes CLI tools, OpenTofu and the DevOps CLI binaries. `.python-version` names the Python version.
 - **Podman in the devcontainer**: The devcontainer runs Podman (the `podman-in-podman` Feature with `dockerCompat`). `docker` runs rootless Podman, and `/var/run/docker.sock` is the socket of a rootful Podman API service for Docker SDK clients, such as `devops docker`.
 - **GPU Passthrough**: Development containers and Minikube clusters are configured with automatic NVIDIA GPU passthrough (`--gpus all`) when `nvidia-smi` is detected on the host.
 - **CLI Subcommand**: `devops docker` provides stats, container status, image inspection, and cleanup operations.
@@ -61,7 +61,7 @@ docker logs -f --tail 100 <container_id>
 ## 4. Best Practice Guidance
 
 1. **Multi-Stage Builds**: Always utilize multi-stage Dockerfiles to separate build tools, compiler dependencies, and cache from lightweight final runtime images.
-2. **Deterministic Base Images**: Base images must pin specific major/minor tags (e.g. `python:3.14-trixie`) rather than floating `latest` tags during production image assembly.
+2. **Deterministic Base Images**: In a `Dockerfile`, give each external base image a version tag and a digest. Do not use the tag `latest` there. The `FROM` lines of the [`Dockerfile`](../../../../../../Dockerfile) show the form.
 3. **Build Context Optimization**: Use `.dockerignore` to exclude `.git/`, `.venv/`, `__pycache__/`, `.data/`, and scratch logs from being transferred into the Docker build daemon context.
 4. **Non-Root Execution**: Development environments default to standard developer user accounts (`vscode`) with sanitized sudo privileges rather than running applications as bare `root`.
 

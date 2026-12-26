@@ -95,7 +95,7 @@ patches:
 
 - **Secret Generator Protection**: Do not use `secretGenerator` for a secret value: the value goes into git. A service Secret comes from an `ExternalSecret` of the External Secrets Operator, and a platform Secret from `devops k8s push-secrets` (ADR 0033).
 - **Path Traversal Restrictions**: Ensure overlays only reference relative paths inside the project repository tree.
-- **Pre-Deployment Linting**: Pipe Kustomize output through `kubelinter` and `pluto` before applying to live clusters.
+- **Pre-Deployment Linting**: Pipe Kustomize output through `kube-linter` and `pluto` before applying to live clusters.
 
 ---
 
