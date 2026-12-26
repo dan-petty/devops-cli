@@ -80,9 +80,9 @@ _WORKFLOW_ENDED = {"Succeeded": "succeeded", "Failed": "failed", "Error": "faile
 _POD_NODE = "Pod"
 # The phases of a pod that has not ended: it holds its memory request when it has a node.
 _LIVE_POD_PHASES = frozenset({"Pending", "Running"})
-# The containers that Argo adds to the pod of a Workflow. The log and the end of a unit are those of
-# the containers of its template.
-_ARGO_CONTAINERS = frozenset({"init", "wait"})
+# The containers that Argo adds to the pod of a Workflow: `init` and `wait`, or `supervisor` in the
+# init-less layout. The log and the end of a unit are those of the containers of its template.
+_ARGO_CONTAINERS = frozenset({"init", "wait", "supervisor"})
 # The `type` of the node of a container of a `containerSet`, and the container whose exit code
 # Argo records for the pod.
 _CONTAINER_NODE = "Container"

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+import pytest
 
 from devops_cli.core.repo import resolve_store_path
 from tests.support.docs_site import SITE_SHA, built_page, write_files, write_site_repository
@@ -183,3 +186,25 @@ def test_site_build_with_serve_serves_the_staged_site(
             )
         ],
     ), result.output
+
+
+@pytest.mark.parametrize("options", [[], ["--renderer", "vue"]], ids=["zensical", "vue"])
+def test_a_dry_run_of_the_site_build_prints_its_requests_and_writes_nothing(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+    options: list[str],
+) -> None:
+    """The dry run names the npm install that a build of the site needs, with the two renderers. It
+    starts no program and stages no page (#11763, #11807)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(repo / "web/docs-site", {"package.json": "{}\n", "package-lock.json": "{}\n"})
+
+    result = cli("docs", "site", "build", "--dry-run", "--root", str(repo), *options)
+
+    assert result.exit_code == 0, result.output
+    plan = json.loads(result.stdout[result.stdout.index("{") :])
+    requests = ["npm ci --ignore-scripts --no-audit --no-fund"]
+    assert (plan["command"], plan["details"]) == ("docs site build", {"requests": requests})
+    assert process_fake.calls == []
+    assert not resolve_store_path("site-src", start_path=repo).exists()

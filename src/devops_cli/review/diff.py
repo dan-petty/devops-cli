@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 
 _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _HUNK_MARKERS = (" ", "+", "-", "\\")
+_DIFF_GIT_HEADER = re.compile(r"^diff --git a/.+ b/(?P<new>.+)$")
 # A review line's number column: digits, or none on a removed diff line, then a tab.
 _LINE_NUMBER_COLUMN = re.compile(r"^(\d*)\t", re.MULTILINE)
 
@@ -90,6 +92,9 @@ def extract_diff_hunks(diff_text: str) -> list[tuple[int, int]]:
 def _parse_diff_header_filename(line: str) -> str | None:
     """Parse target file path from diff --git or ### File: line."""
     if line.startswith("diff --git "):
+        match = _DIFF_GIT_HEADER.match(line)
+        if match:
+            return match["new"]
         parts = line.split()
         if len(parts) >= 4:
             return parts[3].removeprefix("b/")
@@ -100,23 +105,31 @@ def _parse_diff_header_filename(line: str) -> str | None:
     return None
 
 
-def _process_diff_segment_lines(
-    segment: str,
-    current_file: str | None,
-    file_hunks: dict[str, list[tuple[int, int]]],
-) -> str | None:
-    """Process lines in a single diff segment, appending hunk ranges."""
+@dataclass
+class _FileBlock:
+    """One file block of a diff segment: its path and its hunk ranges."""
+
+    path: str | None
+    hunks: list[tuple[int, int]] = field(default_factory=list)
+
+
+def _file_blocks(segment: str) -> list[_FileBlock]:
+    """Split a diff segment into file blocks, taking the path from the `+++ b/` line."""
+    blocks = [_FileBlock(path=None)]
+    current = blocks[0]
     for line in segment.splitlines():
-        parsed_fn = _parse_diff_header_filename(line)
-        if parsed_fn:
-            current_file = parsed_fn
-            file_hunks.setdefault(current_file, [])
+        header_path = _parse_diff_header_filename(line)
+        if header_path is not None:
+            current = _FileBlock(path=header_path)
+            blocks.append(current)
             continue
-        if current_file is not None:
-            hunk_range = _parse_hunk_header_range(line)
-            if hunk_range is not None:
-                file_hunks[current_file].append(hunk_range)
-    return current_file
+        if line.startswith("+++ b/") and not current.hunks:
+            current.path = line[6:].strip()
+            continue
+        hunk_range = _parse_hunk_header_range(line)
+        if hunk_range is not None:
+            current.hunks.append(hunk_range)
+    return blocks
 
 
 def extract_file_diff_hunks(segments: Iterable[str]) -> dict[str, list[tuple[int, int]]]:
@@ -124,32 +137,30 @@ def extract_file_diff_hunks(segments: Iterable[str]) -> dict[str, list[tuple[int
     file_hunks: dict[str, list[tuple[int, int]]] = {}
     current_file: str | None = None
     for segment in segments:
-        current_file = _process_diff_segment_lines(segment, current_file, file_hunks)
+        for block in _file_blocks(segment):
+            if block.path is not None:
+                current_file = block.path
+                file_hunks.setdefault(current_file, [])
+            if current_file is not None:
+                file_hunks[current_file].extend(block.hunks)
     return file_hunks
 
 
 def diff_file_names(segment: str) -> list[str]:
-    """Extract unique filenames from git diff ('diff --git') or file ('### File:') headers."""
-    items: list[str] = []
-    for line in segment.splitlines():
-        if line.startswith("diff --git "):
-            parts = line.split()
-            if len(parts) >= 4:
-                items.append(parts[3].removeprefix("b/"))
-        elif line.startswith("### File: "):
-            item = line.removeprefix("### File: ").strip()
-            item = item.split(" (part ", 1)[0].strip()
-            if item:
-                items.append(item)
-    return list(dict.fromkeys(items))
+    """Extract unique target file names from git diff or file headers."""
+    return list(
+        dict.fromkeys(block.path for block in _file_blocks(segment) if block.path is not None)
+    )
 
 
-def _resolve_diff_path(line: str, current_path: str | None) -> str | None:
+def _resolve_diff_path(
+    line: str, current_path: str | None, *, allow_target_line: bool = True
+) -> str | None:
     """Resolve target file path from diff header line or retain existing path."""
     header_path = _parse_diff_header_filename(line)
     if header_path:
         return header_path
-    if line.startswith("+++ b/"):
+    if allow_target_line and line.startswith("+++ b/"):
         return line[6:].strip()
     return current_path
 
@@ -189,14 +200,21 @@ def extract_added_diff_lines(
     added_lines: set[tuple[str, int]] = set()
     current_path = default_path
     current_line = 0
+    in_hunk = False
 
     for raw_line in diff_text.splitlines():
         line = raw_line.strip("\r")
-        new_path = _resolve_diff_path(line, current_path)
+        header_path = _parse_diff_header_filename(line)
+        new_path = _resolve_diff_path(line, current_path, allow_target_line=not in_hunk)
         if new_path != current_path:
             current_path = new_path
             current_line = 0
+            in_hunk = False
             continue
+        if header_path is not None:
+            in_hunk = False
+        if _parse_hunk_header_range(line) is not None:
+            in_hunk = True
         numbered_coord = _parse_numbered_diff_line(line, current_path)
         if numbered_coord:
             added_lines.add(numbered_coord)

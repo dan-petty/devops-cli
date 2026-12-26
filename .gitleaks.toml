@@ -30,6 +30,12 @@ paths = [
   '''^\.gitleaks\.toml$''',
 ]
 
+# The minified code of Chart.js calls a method `local`, and `e.local()` reads as a host name (#11607).
+# The file is a byte copy of the npm package, and `make web-ui-check` compares the two in CI.
+[[rules.allowlists]]
+description = "Skip the packaged copy of Chart.js"
+paths = ['''^src/devops_cli/roadmap/project_review/assets/vendor/chart\.umd\.min\.js$''']
+
 [[rules]]
 id = "local-network-name-python"
 description = "A quoted or URL host name ending in .local in Python files"

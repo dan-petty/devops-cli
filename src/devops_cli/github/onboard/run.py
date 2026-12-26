@@ -58,14 +58,11 @@ from devops_cli.github.onboard.service_rows import (
 )
 from devops_cli.github.onboard.settings_rows import (
     code_quality_row,
-    create_row,
-    environment_row,
     preflight_row,
     probe_rulesets,
+    quality_ruleset_row,
     read_repository,
     release_secret_row,
-    repository_row,
-    ruleset_row,
     security_row,
     token_scopes,
 )
@@ -81,19 +78,17 @@ if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
     from devops_cli.github.session import GitHubSession
 
-# The number and name of each row, in the order of the output (design of #6773).
+# The number and name of each row, in the order of the output (design of #6773). The numbers of
+# `OPENTOFU_ROWS` stay free, so a list of `--only` keeps its meaning.
 ROW_NAMES: Final[dict[int, str]] = {
     0: "Preflight",
-    1: "Create",
-    2: "Repository",
     3: "Security",
     4: "Code Quality",
-    5: "Environment",
     6: "Release secret",
     7: "App check",
     8: "Labels",
     9: "Template pull request",
-    10: "Ruleset",
+    10: "Quality ruleset",
     11: "Ready",
     12: "Webhook",
     13: "Service",
@@ -101,9 +96,9 @@ ROW_NAMES: Final[dict[int, str]] = {
     15: "RAG",
     16: "OpenSpec",
 }
-# The states of a template pull request whose checks have not passed: the ruleset waits, so it
-# requires only the checks that reported (D3).
-_OPEN_CHECKS: Final[frozenset[RowState]] = frozenset({RowState.WAITING, RowState.FAILED})
+# The numbers of the rows whose settings the OpenTofu roots hold (ADR 0041): the repository, its
+# settings and its release environment. `--only` refuses them.
+OPENTOFU_ROWS: Final[frozenset[int]] = frozenset({1, 2, 5})
 # Why rows 9 and 11 of `github.template_repository` are skipped (#7873).
 _TEMPLATE_SOURCE_REASON: Final[str] = (
     "the template repository is the source of the template files and holds no render of them"
@@ -229,11 +224,7 @@ class _Run:
     def read_baseline(self, template: str) -> None:
         """Read the answers file, check the flags, resolve the ref and render the template."""
         options, ctx = self.ctx.options, self.ctx
-        answers = (
-            read_answers(self.session, ctx.repo, ctx.default_branch)
-            if ctx.repo_payload is not None
-            else None
-        )
+        answers = read_answers(self.session, ctx.repo, ctx.default_branch)
         check_answer_flags(answers, options)
         try:
             ref = resolve_ref(self.session, template, options, answers)
@@ -242,7 +233,7 @@ class _Run:
             self.answer_entries = answer_sources(
                 answers, options, plan_limited=ctx.plan_limited, derived=derived
             )
-            self.baseline = render_baseline(self.session, template, options.repo.name, ref, given)
+            self.baseline = render_baseline(template, options.repo.name, ref, given)
         except BaselineUnreadableError as exc:
             if exc.output:
                 logger.warning(
@@ -258,19 +249,17 @@ class _Run:
 
 
 def _skip_rest(run: _Run, reason: str) -> None:
-    """Mark each row after row 1 skipped, for a repository that does not exist."""
+    """Mark each row after row 0 skipped, for a repository that does not exist."""
     for number in ROW_NAMES:
-        if number > 1 and run.wanted(number):
+        if number > 0 and run.wanted(number):
             run.rows[number] = Row(number, ROW_NAMES[number], RowState.SKIPPED, reason=reason)
 
 
 def _settings_rows(run: _Run) -> None:
-    """Rows 2 to 8: the settings, the release flow, the Apps and the labels."""
+    """Rows 3 to 8: the settings, the release key, the Apps and the labels."""
     session, writer, ctx, settings = run.session, run.writer, run.ctx, run.settings
-    run.with_baseline(2, lambda baseline: repository_row(writer, ctx, baseline))
-    run.with_baseline(3, lambda baseline: security_row(session, writer, ctx, baseline))
+    run.put(3, lambda: security_row(session, writer, ctx))
     run.put(4, lambda: code_quality_row(session, writer, ctx))
-    run.with_baseline(5, lambda baseline: environment_row(session, writer, ctx, baseline, settings))
     run.with_baseline(
         6, lambda baseline: release_secret_row(session, writer, ctx, baseline, settings)
     )
@@ -285,7 +274,7 @@ def _settings_rows(run: _Run) -> None:
 
 
 def _pull_rows(run: _Run, template: str) -> None:
-    """Rows 9 to 11: the template pull request, the ruleset and the merge."""
+    """Rows 9 to 11: the template pull request, the ruleset `quality` and the merge."""
     session, writer, ctx = run.session, run.writer, run.ctx
 
     def template_pull(baseline: Baseline) -> Row:
@@ -294,14 +283,7 @@ def _pull_rows(run: _Run, template: str) -> None:
         return row
 
     pull = run.with_render(9, template, template_pull)
-    if pull is not None and pull.state in _OPEN_CHECKS and not ctx.checks_passed:
-        reason = "the ruleset waits for the checks of the template pull request"
-        run.put(10, lambda: Row(10, ROW_NAMES[10], RowState.SKIPPED, reason=reason))
-    else:
-        run.with_baseline(
-            10,
-            lambda baseline: ruleset_row(session, writer, ctx, baseline, leaf=run.is_leaf()),
-        )
+    run.put(10, lambda: quality_ruleset_row(session, writer, ctx))
     state = pull.state if pull is not None else RowState.SKIPPED
     run.with_render(11, template, lambda _baseline: ready_row(session, writer, ctx, state))
 
@@ -319,7 +301,7 @@ def onboard_repository(
     session: GitHubSession,
     settings: Settings,
 ) -> OnboardReport:
-    """Run rows 0 to 16 over one repository and give the report.
+    """Run the rows of `ROW_NAMES` over one repository and give the report.
 
     Raises `AnswerFlagError` when a flag differs from `.copier-answers.yml`, before any write.
     """
@@ -329,18 +311,13 @@ def onboard_repository(
     scopes = token_scopes(session)
     read_repository(session, ctx)
     if ctx.repo_payload is None:
-        # Without a repository, row 0 checks the scopes only, before row 1 can create it.
-        _preflight(run, lambda: preflight_row(session, ctx, None, scopes=scopes, probe=None))
-    create = run.put(1, lambda: create_row(session, writer, ctx))
-    if ctx.repo_payload is None:
-        reason = ctx.stopped or "the repository does not exist yet"
-        if create is not None and create.state is RowState.PENDING:
-            reason = "--confirm creates the repository first"
-        _skip_rest(run, reason)
+        # An OpenTofu root creates the repository (ADR 0041), so no row reads or writes it now.
+        run.put(0, lambda: preflight_row(session, ctx, scopes=scopes, probe=None))
+        _skip_rest(run, "the repository does not exist yet")
         return _report(run)
     probe = probe_rulesets(session, ctx)
     run.read_baseline(template)
-    _preflight(run, lambda: preflight_row(session, ctx, run.baseline, scopes=scopes, probe=probe))
+    _preflight(run, lambda: preflight_row(session, ctx, scopes=scopes, probe=probe))
     _settings_rows(run)
     _pull_rows(run, template)
     deploy = deploy_plan(settings, ctx, wanted=run.wanted)
@@ -364,12 +341,10 @@ def _report(run: _Run) -> OnboardReport:
 
 
 def _row_lines(row: Row) -> list[str]:
-    """The lines of one row: its number, name and state, its reason, each change, and each setting
-    that it keeps because the live value is stricter than the baseline value."""
+    """The lines of one row: its number, name and state, its reason, and each change."""
     head = f"{row.number}. {row.name}: {row.state.value}"
     lines = [head if row.reason is None else f"{head} ({row.reason})"]
     lines.extend(f"   - {change}" for change in row.changes)
-    lines.extend(f" ! {warning}" for warning in row.warnings)
     return lines
 
 
@@ -462,6 +437,7 @@ def planned_requests(
 
 
 __all__ = [
+    "OPENTOFU_ROWS",
     "ROW_NAMES",
     "onboard_repository",
     "planned_requests",

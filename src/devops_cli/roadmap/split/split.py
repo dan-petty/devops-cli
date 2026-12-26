@@ -27,6 +27,7 @@ from pydantic import Field
 from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
+    CONST_ROADMAP_COMMIT_TYPE_LABELS,
     CONST_ROADMAP_SPLIT_COMMENT_MARKER,
     CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN,
     CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD,
@@ -378,6 +379,11 @@ def _check_part_bounds(parts: Sequence[SplitPart]) -> list[str]:
     for idx, part in enumerate(parts):
         if not part.title.strip():
             errors.append(f"Part {idx} title is empty.")
+        elif requested_labels(part.title)[0] is None:
+            errors.append(
+                f"Part {idx} title has no known type. "
+                f"Use one of: {', '.join(CONST_ROADMAP_COMMIT_TYPE_LABELS)}."
+            )
         if not part.criteria_ids:
             errors.append(f"Part {idx} has no criteria_ids.")
         for grp_idx, group in enumerate(part.task_groups):

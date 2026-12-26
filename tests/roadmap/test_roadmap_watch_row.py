@@ -20,6 +20,7 @@ from typing import Any, Final
 import httpx2
 import pytest
 
+from devops_cli.ai.personas import Persona
 from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_ROADMAP_IMPLEMENT_JOB_STEP,
@@ -27,12 +28,14 @@ from devops_cli.config.constants import (
 )
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
+from devops_cli.github.review_records import ReviewVerdict
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
     JOB_NAME_LABEL,
     JOB_NAME_LABEL_VALUE,
     MANAGED_BY_LABEL,
     MANAGED_BY_LABEL_VALUE,
+    RUNNER_FIX_CONFLICT_TEMPLATE,
     RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
 )
@@ -45,6 +48,7 @@ from devops_cli.roadmap.stop_clear import clear_stops
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
+    FixConflictRecordKey,
     ImplementRecordKey,
     ItemField,
     ReviewRecordKey,
@@ -64,10 +68,11 @@ from devops_cli.telemetry.instruments import (
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
+    review_record_comment,
     route_compare_files,
     route_file,
 )
-from tests.support.fakes.kubernetes import FakeCluster, pod
+from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
 from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -204,6 +209,7 @@ def _route_draft(
         changed.append({"filename": tasks[0], "status": "added"})
         route_file(api, REPO, tasks[0], HEAD_PASS, tasks[1])
     route_compare_files(api, REPO, "main", HEAD_PASS, *changed, merge_base="c" * 40)
+    api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
 
 
 def test_watch_row_sends_one_graphql_request_and_backs_off_failed_head(
@@ -521,6 +527,7 @@ def test_a_green_delivery_draft_gets_the_ready_path_after_a_fix_or_a_drafted_end
     }
     store.set_marks(held, marks)
     pr_num = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv", draft=True)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     if staged:
         store.set_marks(
             held,
@@ -575,6 +582,7 @@ def test_a_green_delivery_draft_gets_the_ready_path_after_a_fix_or_a_drafted_end
         if (r.method, r.url.path) != ("POST", "/graphql")
         and not (staged and (r.method, r.url.path) == plan_read)
         and "/compare/" not in r.url.path
+        and not r.url.path.endswith("/comments")
     ] == []
 
 
@@ -603,6 +611,7 @@ def test_a_ready_path_that_raises_runs_again_for_the_same_head(
         },
     )
     pr_num = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv", draft=True)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     node = _graphql_pr_node(
         number=pr_num,
         head=HEAD_PASS,
@@ -730,6 +739,10 @@ def test_a_drafted_delivery_draft_that_no_unit_takes_stops_its_item_once(
     names the cause (#6559). A Staged item whose plan pull request is also its delivery draft gets
     the same stop: the record, not the kind of the pull request, says that it is the delivery."""
     issue, pr_num = _drafted_delivery(store, staged=staged)
+    if klass == "ci_infra":
+        held = store.item(issue)
+        assert held is not None
+        store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_PASS}"})
     node = _delivery_node(
         pr_num,
         issue,
@@ -750,6 +763,450 @@ def test_a_drafted_delivery_draft_that_no_unit_takes_stops_its_item_once(
         1,
         True,
     )
+
+
+def test_a_cancelled_check_of_a_delivery_draft_gets_one_new_head_and_no_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A delivery draft with one cancelled check and no failed check gets one cancel try: the row
+    writes `implement.cancel_try` and pushes one empty commit on the head branch, with no stop
+    comment, no Status change and no result line (#11599)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="CANCELLED",
+        check_name="OpenSpec",
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == _NOT_STOPPED
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    posts = [
+        request
+        for request in github_api.sent
+        if request.method == "POST" and request.url.path == f"/repos/{REPO}/git/commits"
+    ]
+    patches = [
+        request
+        for request in github_api.sent
+        if request.method == "PATCH"
+        and request.url.path == f"/repos/{REPO}/git/refs/heads/{branch}"
+    ]
+    assert len(posts) == 1
+    assert len(patches) == 1
+    commit_body = json.loads(posts[0].content)
+    assert commit_body["parents"] == [HEAD_FAIL]
+    assert commit_body["tree"] == "t" * 40
+    ref_body = json.loads(patches[0].content)
+    assert ref_body["sha"] == HEAD_NEW
+    assert ref_body["force"] is False
+    assert store.comments_on(issue) == []
+
+
+def test_a_failed_infrastructure_check_of_a_delivery_draft_gets_one_new_head_and_no_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A delivery draft with one failed check of class `ci_infra` and each other check passed gets
+    one new try: the row writes `implement.cancel_try` and pushes one empty commit on the head
+    branch, with no stop comment, no Status change and no result line (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="K8s / Validate",
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == _NOT_STOPPED
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    posts = [
+        request
+        for request in github_api.sent
+        if request.method == "POST" and request.url.path == f"/repos/{REPO}/git/commits"
+    ]
+    patches = [
+        request
+        for request in github_api.sent
+        if request.method == "PATCH"
+        and request.url.path == f"/repos/{REPO}/git/refs/heads/{branch}"
+    ]
+    assert len(posts) == 1
+    assert len(patches) == 1
+    commit_body = json.loads(posts[0].content)
+    assert commit_body["parents"] == [HEAD_FAIL]
+    assert commit_body["tree"] == "t" * 40
+    ref_body = json.loads(patches[0].content)
+    assert ref_body["sha"] == HEAD_NEW
+    assert ref_body["force"] is False
+    assert store.comments_on(issue) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("FAILURE", "FAILURE"), ("FAILURE", "CANCELLED"), ("CANCELLED", "FAILURE")],
+    ids=["failed-twice", "cancelled-after-failed", "failed-after-cancelled"],
+)
+def test_a_check_that_ends_badly_again_after_the_one_try_stops_and_names_the_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    first: str,
+    second: str,
+) -> None:
+    """A failed check of class `ci_infra` and a cancelled check share the one new try of the item.
+    The first round makes a new head, and a second bad end on that head stops the item with the
+    class `ci_infra`, one comment that names the try and no second push (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    _route_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    for minutes, head, conclusion in ((0, HEAD_FAIL, first), (30, HEAD_NEW, second)):
+        node = _delivery_node(
+            pr_num,
+            issue,
+            head=head,
+            check_state="FAILURE",
+            check_conclusion=conclusion,
+            check_name="K8s / Validate",
+        )
+        _rounds(store, github_api, ledger, [node], (minutes,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert "one new try" in store.comments_on(issue)[0].body
+    pushes = [request for request in github_api.requested if "PATCH" in request]
+    assert len(pushes) == 1
+
+
+def test_a_failed_test_check_after_the_one_try_stops_with_its_class_and_names_no_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """The item used its one new try for a cancelled check. A later head with a failed check that
+    gets no try stops with the class of that check, and the comment names no try (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
+    node = _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_NEW,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="Tests & Coverage",
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "test", "stopped", 1)
+    assert "one new try" not in store.comments_on(issue)[0].body
+
+
+@pytest.mark.parametrize(
+    "contexts",
+    [
+        [
+            {
+                "__typename": "CheckRun",
+                "name": "K8s / Validate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "Tests & Coverage",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+        ],
+        [
+            {
+                "__typename": "CheckRun",
+                "name": "Tests & Coverage",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "K8s / Validate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+        ],
+    ],
+    ids=["infra-first", "fix-first"],
+)
+def test_a_failed_fix_check_beside_a_failed_infrastructure_check_keeps_the_fix_path(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+    contexts: list[dict[str, Any]],
+) -> None:
+    """A failed check of `FIX_CHECK_CLASSES` keeps the fix-checks path in either order of the
+    rollup, also beside a failed check of class `ci_infra`, with no stop and no try (#11652)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.fix_checks_row import FixChecksRound
+
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    handed: list[tuple[int, str, str]] = []
+
+    def fix_round(repo: str, due: Sequence[Any], **kwargs: Any) -> FixChecksRound:
+        handed.extend((unit.pull, unit.head, unit.check) for unit in due)
+        return FixChecksRound()
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", fix_round)
+    node = _delivery_node(pr_num, issue, check_state="FAILURE", contexts=contexts)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    held = store.item(issue)
+    assert held is not None
+    assert (handed, _stop_facts(store, issue)) == (
+        [(pr_num, HEAD_FAIL, "Tests & Coverage")],
+        _NOT_STOPPED,
+    )
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+    assert not any("git/commits" in request for request in github_api.requested)
+
+
+def test_a_failed_join_gate_beside_a_failed_infrastructure_check_does_not_prevent_the_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A failed `CI gate` beside a failed check of class `ci_infra` does not hide the cause: the
+    row starts the one try for `K8s / Validate`, with no stop and no comment (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        contexts=[
+            {
+                "__typename": "CheckRun",
+                "name": "CI gate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "K8s / Validate",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+        ],
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == _NOT_STOPPED
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    posts = [
+        request
+        for request in github_api.sent
+        if request.method == "POST" and request.url.path == f"/repos/{REPO}/git/commits"
+    ]
+    patches = [
+        request
+        for request in github_api.sent
+        if request.method == "PATCH"
+        and request.url.path == f"/repos/{REPO}/git/refs/heads/{branch}"
+    ]
+    assert (len(posts), len(patches), store.comments_on(issue)) == (1, 1, [])
+
+
+def test_the_try_of_a_failed_infrastructure_check_sends_no_request_that_needs_new_permission(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """The try makes its new head with the permissions that the Service token holds today: it
+    sends only the read of the head commit, the create of the commit and the update of the branch,
+    and no Actions request (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="FAILURE",
+        check_name="K8s / Validate",
+    )
+    branch = f"feat/{issue}-deliv"
+    _route_try(github_api, branch, HEAD_FAIL, HEAD_NEW)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    assert sorted(github_api.requested) == sorted(
+        [
+            "POST https://api.github.com/graphql",
+            f"GET https://api.github.com/repos/{REPO}/compare/main...{HEAD_FAIL}?per_page=1",
+            f"GET https://api.github.com/repos/{REPO}/git/commits/{HEAD_FAIL}",
+            f"POST https://api.github.com/repos/{REPO}/git/commits",
+            f"PATCH https://api.github.com/repos/{REPO}/git/refs/heads/{branch}",
+        ]
+    )
+    assert not [request for request in github_api.requested if "actions" in request]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [("POST", "git/commits", 502), ("PATCH", "git/refs/heads/feat/{issue}-deliv", 422)],
+    ids=["no-commit", "branch-moved"],
+)
+def test_a_cancel_try_that_github_does_not_take_stops_the_item(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    method: str,
+    path: str,
+    status: int,
+) -> None:
+    """When GitHub refuses the empty commit or the update of the branch, no new head starts the
+    checks again: the round stops the item, and neither the record nor the comment names a try
+    (#11599)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="CANCELLED",
+        check_name="OpenSpec",
+    )
+    _route_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    refused = github_json({"message": "refused"}, status=status)
+    github_api.route(method, f"/repos/{REPO}/{path.format(issue=issue)}", refused)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+    assert "one new try" not in store.comments_on(issue)[0].body
+
+
+def test_a_cancelled_check_on_the_new_head_stops_with_ci_infra_and_names_the_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A check cancelled again on a head that is not the head of the cancel try stops the item
+    with the class `ci_infra`, and the stop comment names the one new try (#11599)."""
+    issue, pr_num = _drafted_delivery(store)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
+    node = _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_NEW,
+        check_state="FAILURE",
+        check_conclusion="CANCELLED",
+        check_name="OpenSpec",
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert "one new try" in store.comments_on(issue)[0].body
+    assert not any(
+        "git/commits" in request or "git/refs" in request for request in github_api.requested
+    )
+
+
+def test_a_failed_check_beside_a_cancelled_check_keeps_its_path(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A failed check of `FIX_CHECK_CLASSES` beside a cancelled check keeps the failed-check path,
+    and requests no try (#11599, #11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        contexts=[
+            {
+                "__typename": "CheckRun",
+                "name": "Tests & Coverage",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "OpenSpec",
+                "status": "COMPLETED",
+                "conclusion": "CANCELLED",
+            },
+        ],
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "test", "stopped", 1)
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+    assert not any("git/commits" in request for request in github_api.requested)
+
+
+def test_a_repeated_round_on_the_same_head_starts_no_second_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A repeated round on the same head after the cancel try starts no second try and no stop
+    (#11599)."""
+    issue, pr_num = _drafted_delivery(store)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="CANCELLED",
+        check_name="OpenSpec",
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node] * 2, (0, 31))
+
+    refreshed = store.item(issue)
+    assert refreshed is not None
+    assert _stop_facts(store, issue) == _NOT_STOPPED
+    assert refreshed.job_record.get(ImplementRecordKey.CANCEL_TRY) == f"{pr_num}:{HEAD_FAIL}"
+    assert not any("git/commits" in request for request in github_api.requested)
+    assert store.comments_on(issue) == []
 
 
 @pytest.mark.parametrize(
@@ -777,6 +1234,10 @@ def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
     so the measure of the job shows the stop (#8183). The row stops an item once, so three rounds
     log one line."""
     issue, pr_num = _drafted_delivery(store)
+    if conclusion == "CANCELLED":
+        held = store.item(issue)
+        assert held is not None
+        store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_PASS}"})
     node = _delivery_node(
         pr_num,
         issue,
@@ -798,6 +1259,110 @@ def test_a_stop_of_the_watch_row_logs_one_result_line_of_implement(
             "success": "false",
             "class": klass,
             "infra": infra,
+            "first_pass": "false",
+            "effort": "none",
+            "pull": str(pr_num),
+            "row": "watch",
+            "step": "pull_request",
+            "error": "none",
+            "pipeline": "1",
+            "unit": "-",
+        }
+    ]
+
+
+def test_a_plan_draft_stop_logs_one_stage_result_line_and_no_implement_line(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    config: Any,
+) -> None:
+    """The watch row stops a plan draft whose review fix rounds are used up. The plan has no
+    implement Job, so the stop is one `stage` result line and no `implement` line (#11558)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue = store.seed_issue("Issue 1", fields={ItemField.PRIORITY: "P1-High"})
+    branch = f"feat/{issue}-plan"
+    pr_num = store.seed_pull(f"docs(spec): plan #{issue} x", head_ref=branch, draft=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            StageRecordKey.PR: str(pr_num),
+            StageRecordKey.BRANCH: branch,
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "3",
+        },
+    )
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
+    node = _green_node(pr_num, issue, "verdict/fix-implementation") | {
+        "headRefName": branch,
+        "title": f"docs(spec): plan #{issue} x",
+        "body": "The plan of the item.",
+    }
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert result_fields(caplog) == [
+        {
+            "job": "stage",
+            "repo": REPO,
+            "item": f"#{issue}",
+            "result": "stopped",
+            "success": "false",
+            "class": "no_change_in_fix",
+            "infra": "false",
+            "first_pass": "false",
+            "effort": "none",
+            "pull": str(pr_num),
+            "row": "watch",
+            "pipeline": "1",
+            "unit": "-",
+        }
+    ]
+
+
+def test_a_delivery_stop_on_the_plan_branch_logs_the_implement_result_line(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    config: Any,
+) -> None:
+    """A delivery on its plan branch has both `is_plan` and `implement.pr`. The record decides:
+    the stop is one `implement` result line and no `stage` line (#11558)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store, staged=True)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "3",
+        },
+    )
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
+    node = _green_node(pr_num, issue, "verdict/fix-implementation")
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert result_fields(caplog) == [
+        {
+            "job": "implement",
+            "repo": REPO,
+            "item": f"#{issue}",
+            "result": "stopped",
+            "success": "false",
+            "class": "no_change_in_fix",
+            "infra": "false",
             "first_pass": "false",
             "effort": "none",
             "pull": str(pr_num),
@@ -930,6 +1495,7 @@ def test_a_green_delivery_draft_goes_through_its_reviews_before_the_ready_mark(
 
     config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
     issue, pr_num = _drafted_delivery(store)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     item = store.item(issue)
     assert item is not None
     if record:
@@ -981,6 +1547,106 @@ def test_a_green_delivery_draft_goes_through_its_reviews_before_the_ready_mark(
         assert "reviews" in store.comments_on(issue)[0].body
 
 
+@pytest.mark.parametrize(
+    ("verdict", "labels", "expected"),
+    [
+        ("mergeable", ("verdict/fix-implementation",), "verdict/mergeable"),
+        ("mergeable", ("verdict/issue-changed", "verdict/mergeable"), "verdict/mergeable"),
+        ("needs_fix", ("verdict/issue-changed",), "verdict/fix-implementation"),
+    ],
+    ids=["another-label", "two-labels", "a-label-after-needs-fix"],
+)
+def test_the_stop_of_a_draft_whose_label_is_not_the_recorded_verdict_names_both(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    verdict: str,
+    labels: tuple[str, ...],
+    expected: str,
+) -> None:
+    """Scenario: A person set another verdict label than the reviews of the head gave. The stop
+    names the labels, the recorded verdict and the label that accepts the reviews, and it does not
+    say that the last fix changed nothing (#11646)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: verdict,
+            ReviewRecordKey.ROUNDS: "1",
+        },
+    )
+
+    node = _green_node(pr_num, issue, "scope/roadmap", *labels)
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node] * 3)
+
+    assert _stop_facts(store, issue) == (
+        "Blocked",
+        "pull request",
+        "verdict_mismatch",
+        "stopped",
+        1,
+    )
+    body = store.comments_on(issue)[0].body
+    held = ", ".join(f"`{name}`" for name in labels)
+    assert f"#{pr_num} holds the verdict label {held}" in body
+    assert f"the recorded verdict of the reviews of its head is `{verdict}`" in body
+    assert f"set `{expected}` as the only verdict label" in body
+    assert "the last fix changed nothing" not in body
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ("verdict/fix-implementation",),
+        ("verdict/fix-implementation", "verdict/issue-changed"),
+    ],
+    ids=["one-label", "a-second-label"],
+)
+def test_the_stop_of_a_draft_with_no_fix_round_left_names_no_label_mismatch(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    labels: tuple[str, ...],
+) -> None:
+    """Scenario: The reviews ask for a fix and no round is left. The fix units take a draft that
+    holds the label of a fix, also beside a second verdict label, so the spent rounds are the cause
+    of its stop and not the labels (#11646)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "3",
+        },
+    )
+
+    node = _green_node(pr_num, issue, *labels)
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert _stop_facts(store, issue) == (
+        "Blocked",
+        "pull request",
+        "no_change_in_fix",
+        "stopped",
+        1,
+    )
+    body = store.comments_on(issue)[0].body
+    assert "no fix round is left" in body
+    assert "holds the verdict label" not in body
+
+
 def _green_node(pr_num: int, issue: int, *labels: str) -> dict[str, Any]:
     """The node of a green draft of the App with the verdict labels `labels`."""
     return _delivery_node(
@@ -1013,6 +1679,26 @@ def _route_head(github_api: GitHubApiFake, pr_num: int, issue: int, head: str) -
     """GitHub answers a read of the draft `pr_num` with `head`."""
     status = {"state": "open", "draft": True, "head": {"ref": f"feat/{issue}-deliv", "sha": head}}
     github_api.route("GET", f"/repos/{REPO}/pulls/{pr_num}", github_json(status))
+
+
+def _route_try(
+    github_api: GitHubApiFake,
+    branch: str,
+    head: str,
+    new_head: str,
+    tree: str = "t" * 40,
+) -> None:
+    """GitHub answers the three requests of a try: the head commit, the new commit and the update
+    of the branch ref (#11599, #11652)."""
+    github_api.route(
+        "GET", f"/repos/{REPO}/git/commits/{head}", github_json({"tree": {"sha": tree}})
+    )
+    github_api.route("POST", f"/repos/{REPO}/git/commits", github_json({"sha": new_head}))
+    github_api.route(
+        "PATCH",
+        f"/repos/{REPO}/git/refs/heads/{branch}",
+        github_json({"ref": f"refs/heads/{branch}"}),
+    )
 
 
 def _needs_fix(store: InMemoryRoadmapStore, issue: int, pr_num: int) -> None:
@@ -1331,7 +2017,7 @@ def test_after_a_retry_the_row_stops_no_item_whose_fix_job_runs_or_waits(
 @pytest.mark.parametrize(
     ("node", "marks", "stop"),
     [
-        ({"check_conclusion": "CANCELLED"}, {}, ("Blocked", "pull request", "ci_infra", 1)),
+        ({"check_conclusion": "CANCELLED"}, {}, ("Ready", None, None, 0)),
         ({"check_name": "Semantic PR title"}, {}, ("Blocked", "pull request", "ci_infra", 1)),
         (
             {"check_conclusion": "SUCCESS", "mergeable": "CONFLICTING"},
@@ -1387,6 +2073,12 @@ def test_after_a_retry_the_row_owns_only_a_draft_that_the_implement_job_leaves_o
     config(roadmap={"fix_checks": {"mode": "on"}})
     issue, pr_num = _drafted_delivery(store)
     _after_retry(store, issue, marks)
+    if node.get("check_conclusion") == "CANCELLED" and not marks:
+        _route_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    if node.get("check_name") == "Semantic PR title":
+        held = store.item(issue)
+        assert held is not None
+        store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_PASS}"})
 
     ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
     _rounds(store, github_api, ledger, [_delivery_node(pr_num, issue, **node)] * 3)
@@ -1434,6 +2126,11 @@ def test_the_stop_after_a_round_that_judged_the_work_names_the_class_of_the_roun
             FixChecksRecordKey.KEY: key,
             FixChecksRecordKey.RESULT: "failed",
             FixChecksRecordKey.FAILURE: failure,
+            **(
+                {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_PASS}"}
+                if conclusion == "CANCELLED" and not review
+                else {}
+            ),
         },
     )
 
@@ -1681,6 +2378,7 @@ def test_a_staged_delivery_draft_gets_the_ready_mark_only_in_mode_on(
 
     config(roadmap={"fix_checks": {"mode": mode}})
     issue, pr_num = _drafted_delivery(store, staged=True)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     github_api.route(
         "GET",
         f"/repos/{REPO}/pulls/{pr_num}",
@@ -1695,7 +2393,8 @@ def test_a_staged_delivery_draft_gets_the_ready_mark_only_in_mode_on(
         ),
     )
     marks: list[int] = []
-    monkeypatch.setattr(watch_row, "read_ready_draft", lambda repo, pull, **kwargs: pull)
+    draft = SimpleNamespace(review_records=None)
+    monkeypatch.setattr(watch_row, "read_ready_draft", lambda repo, pull, **kwargs: draft)
     monkeypatch.setattr(
         watch_row, "draft_readiness", lambda draft: SimpleNamespace(answer=Answer.READY, reason="")
     )
@@ -1725,6 +2424,9 @@ def test_a_stopped_delivery_draft_gets_no_ready_mark_when_its_checks_pass(
 
     config(roadmap={"fix_checks": {"mode": "on"}})
     issue, pr_num = _drafted_delivery(store, staged=staged)
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_NEW}"})
     calls: list[tuple[str, int]] = []
     monkeypatch.setattr(
         watch_row, "run_fix_checks", lambda store, repo, pull, **kwargs: calls.append(("fix", pull))
@@ -1798,6 +2500,7 @@ def test_a_cancelled_run_beside_a_newer_passing_run_of_the_same_check_stops_noth
     from devops_cli.roadmap.stores.store import FixChecksResult
 
     issue, pr_num = _drafted_delivery(store)
+    github_api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
     calls: list[int] = []
 
     def ready_path(store: Any, repo: str, pull: int, **kwargs: Any) -> FixChecksReport:
@@ -1870,6 +2573,257 @@ def test_watch_row_marks_ready_bot_plan_draft(
     updated_item = store.item(issue_num)
     assert updated_item is not None
     assert updated_item.job_record.get(StageRecordKey.READY) == str(pr_num)
+
+
+def test_a_defects_record_for_the_head_holds_a_green_plan_draft(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+) -> None:
+    """A green bot plan draft with `verdict/mergeable` and a `defects` record for its head gets no
+    ready mark and no `gh pr ready` call (#11455)."""
+    _, gh = github_api_and_gh
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        number=pr_num,
+        head=HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        labels=("verdict/mergeable",),
+    )
+    _route_graphql(github_api, [node])
+    _route_draft(github_api, pr_num, branch)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100",
+        github_json(
+            [
+                review_record_comment(
+                    31,
+                    head=HEAD_PASS,
+                    verdict=ReviewVerdict.DEFECTS,
+                    lens=Persona.CHALLENGER,
+                    author="reviewer-a",
+                    repo=REPO,
+                )
+            ]
+        ),
+    )
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert (res.marked_ready, _ready_calls(gh)) == ((), [])
+    # The hold ends the ready step, so the ready path reads nothing after the read of the row.
+    comments = f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100"
+    assert sum(url.endswith(comments) for url in github_api.requested) == 1
+
+
+def _defects_record(lens: Persona = Persona.CHALLENGER) -> dict[str, Any]:
+    """The comment of a `defects` review record of `lens` for `HEAD_PASS`."""
+    return review_record_comment(
+        31,
+        head=HEAD_PASS,
+        verdict=ReviewVerdict.DEFECTS,
+        lens=lens,
+        author="reviewer-a",
+        repo=REPO,
+    )
+
+
+def _clean_record(lens: Persona = Persona.CHALLENGER) -> dict[str, Any]:
+    """The comment of a later `clean` review record of `lens` for `HEAD_PASS`."""
+    comment = review_record_comment(
+        32,
+        head=HEAD_PASS,
+        verdict=ReviewVerdict.CLEAN,
+        lens=lens,
+        author="reviewer-a",
+        repo=REPO,
+    )
+    return {**comment, "created_at": "2026-12-14T01:00:00Z"}
+
+
+def _route_records(api: GitHubApiFake, pull: int, *reads: list[dict[str, Any]]) -> str:
+    """Answer each read of the comments of `pull` with the next list of `reads`. Return the path."""
+    path = f"/repos/{REPO}/issues/{pull}/comments?per_page=100"
+    api.route("GET", path, *(github_json(read) for read in reads))
+    return path
+
+
+def test_a_record_that_appears_after_the_row_read_holds_the_draft_until_a_clean_record(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+) -> None:
+    """A `defects` record that appears between the read of the row and the ready mark leaves the
+    draft with no comment. The row does not count the head as judged, so a later `clean` record of
+    the lens lets it mark the same head ready (#11455)."""
+    _, gh = github_api_and_gh
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch)])
+    _route_draft(github_api, pull, branch)
+    held = [_defects_record()]
+    _route_records(github_api, pull, [], held)
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    raced = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    assert (raced.marked_ready, _ready_calls(gh)) == ((), [])
+    assert [sent.url.path for sent in github_api.sent if sent.method == "POST"] == ["/graphql"]
+
+    _route_records(github_api, pull, [*held, _clean_record()])
+    cleared = watch_round(
+        store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=10)
+    )
+
+    assert (cleared.marked_ready, _ready_calls(gh)) == ((pull,), [str(pull)])
+
+
+@pytest.mark.parametrize("failed_read", [False, True], ids=["next-round", "failed-read-between"])
+def test_a_record_that_appears_in_the_ready_path_of_a_delivery_is_no_judgement_of_its_head(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    config: Any,
+    failed_read: bool,
+) -> None:
+    """The ready path of the step `fix-checks` reads a `defects` record that the row did not see.
+    The ledger does not count the head as judged, so the row marks it ready after the `clean`
+    record, also when no round between them could read the records (#11455)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    _, gh = github_api_and_gh
+    issue, pull = _drafted_delivery(store)
+    branch = f"feat/{issue}-deliv"
+    tasks = f"openspec/changes/archive/2026-12-25-{issue}-sample/tasks.md"
+    _route_draft(
+        github_api, pull, branch, tasks=(tasks, "# Tasks\n\n## 1. Do it\n\n- [x] 1.1 Do it\n")
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "title": "feat(roadmap): add the sample",
+                "body": f"Closes #{issue}",
+                "head": {"sha": HEAD_PASS, "ref": branch},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                "user": {"login": "devops-cli-service[bot]"},
+                "labels": [{"name": "verdict/mergeable"}],
+            }
+        ),
+    )
+    passed = {"id": 1, "name": "Tests & Coverage", "status": "completed", "conclusion": "success"}
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits/{HEAD_PASS}/check-runs?per_page=100",
+        github_json({"total_count": 1, "check_runs": [passed]}),
+    )
+    held = github_json([_defects_record()])
+    failed = [github_json({"message": "Not Found"}, status=404)] if failed_read else []
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pull}/comments?per_page=100",
+        github_json([]),
+        held,
+        *failed,
+        github_json([_defects_record(), _clean_record()]),
+    )
+    nodes = [_green_node(pull, issue, "verdict/mergeable")] * 3
+
+    results = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, nodes)
+
+    expected = [(), (), (pull,)] if failed_read else [(), (pull,), ()]
+    assert [found.marked_ready for found in results] == expected
+    assert _ready_calls(gh) == [str(pull)]
+
+
+def test_a_held_head_is_judged_again_after_a_clean_record(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The ready path of the step `fix-checks` can count a head as judged while a record holds it.
+    The round that reads the record logs the lens and forgets that head, so the row marks it ready
+    after the `clean` record (#11455)."""
+    _, gh = github_api_and_gh
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch)])
+    _route_draft(github_api, pull, branch)
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    WatchLedger(
+        pulls={pull: WatchLedgerEntry(head=HEAD_PASS, verdict="ready", ready_head=HEAD_PASS)}
+    ).write(ledger_path)
+    _route_records(github_api, pull, [_defects_record(Persona.QA)])
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.watch_row"):
+        held = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    assert (held.marked_ready, _ready_calls(gh)) == ((), [])
+    assert [f"#{pull} a draft" in line and "qa" in line for line in caplog.messages].count(
+        True
+    ) == 1
+
+    _route_records(github_api, pull, [_defects_record(Persona.QA), _clean_record(Persona.QA)])
+    cleared = watch_round(
+        store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=10)
+    )
+
+    assert (cleared.marked_ready, _ready_calls(gh)) == ((pull,), [str(pull)])
+
+
+def test_a_failed_read_of_the_review_records_sends_no_ready_mark(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A round that cannot read the records leaves the draft, and the next round marks it (#11455)."""
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch)])
+    _route_draft(github_api, pull, branch)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pull}/comments?per_page=100",
+        github_json({"message": "Not Found"}, status=404),
+        github_json([]),
+    )
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    rounds = [
+        watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=late))
+        for late in (0, 10)
+    ]
+
+    assert [found.marked_ready for found in rounds] == [(), (pull,)]
+
+
+def test_a_ready_pull_request_gets_no_read_of_its_review_records(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A pull request that is ready needs no ready mark, so the row reads no comments (#11455)."""
+    pull, branch = _plan_draft(store, "my plan")
+    _route_graphql(github_api, [_green_plan_node(pull, branch, is_draft=False)])
+    path = _route_records(github_api, pull, [_defects_record()])
+
+    watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    assert not [url for url in github_api.requested if url.endswith(path)]
 
 
 def _plan_draft(store: InMemoryRoadmapStore, title: str) -> tuple[int, str]:
@@ -2647,6 +3601,7 @@ def test_watch_row_comments_once_when_leaving_a_refused_green_draft(
     github_api.route(
         "POST", f"/repos/{REPO}/issues/{pull}/comments", github_json({"id": 41}, status=201)
     )
+    github_api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
     first = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
     writes_after_first = [
         (sent.method, sent.url.path, json.loads(sent.content)["body"])
@@ -3782,3 +4737,181 @@ def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
     )
 
     assert result.review_due == ()
+
+
+def test_a_conflict_unit_that_ended_for_its_memory_stops_the_item_with_its_class(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """The stop of a conflict takes the class of its last fix-conflict round, so its comment names
+    `oom` and `raise_limit`, and not a repair of the code (#11524)."""
+    config(roadmap={"fix_conflict": {"mode": "on"}})
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE),
+        cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE),
+    ]
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        mergeable="CONFLICTING",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _rounds(store, github_api, ledger, [node], (0,))
+    (job,) = _fix_jobs(cluster)
+    ended_at = (NOW + timedelta(minutes=5)).isoformat()
+    job["status"] = {
+        "conditions": [{"type": "Failed", "status": "True", "lastTransitionTime": ended_at}]
+    }
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(
+            f"{job['metadata']['name']}-x1",
+            "devops",
+            statuses=[status("runner", terminated(137, "OOMKilled"))],
+        )
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node] * 3, (6, 40, 200))
+
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 1)
+    [stop] = store.comments_on(issue)
+    assert "`raise_limit`" in stop.body
+    assert "of the job `fix_conflict`" in stop.body
+
+
+def test_a_retry_starts_one_new_fix_conflict_job_and_its_second_end_stops_the_item(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """A delivery draft with a conflict and a failed check keeps its ended fix-conflict unit after
+    a retry. `implement: retry` restarts that unit, so two rounds create one new fix-conflict Job
+    for the same head. When the restarted unit ends with no result line and class `oom`, the next
+    round stops the item with that class (#11584)."""
+    config(
+        roadmap={
+            "fix_conflict": {"mode": "on"},
+            "implement": {"continuations_per_item": 1},
+        }
+    )
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE),
+        cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE),
+    ]
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(pr_num, issue, mergeable="CONFLICTING")
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            FixConflictRecordKey.UNITS: json.dumps(
+                {
+                    f"{pr_num}:main:{HEAD_FAIL}": {
+                        "attempt": 1,
+                        "outcome": "failed",
+                        "failure": "conflict",
+                    }
+                }
+            )
+        },
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _rounds(store, github_api, ledger, [node], (0,))
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "conflict", "stopped", 1)
+
+    _retry(store, issue)
+    _rounds(store, github_api, ledger, [node, node], (31, 62))
+
+    (job,) = _fix_jobs(cluster)
+    assert job["metadata"]["annotations"]["roadmap.devops-cli/attempt"] == "2"
+    assert job["metadata"]["annotations"][UNIT_KEY_ANNOTATION] == f"{pr_num}:main:{HEAD_FAIL}"
+    assert _record_stop(store, issue) is None
+
+    job["status"] = {
+        "conditions": [
+            {
+                "type": "Failed",
+                "status": "True",
+                "lastTransitionTime": (NOW + timedelta(minutes=65)).isoformat(),
+            }
+        ]
+    }
+    name = job["metadata"]["name"]
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node, node], (93, 124))
+
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 4)
+    assert "`oom`" in store.comments_on(issue)[-1].body
+
+
+def _record_stop(store: InMemoryRoadmapStore, issue: int) -> str | None:
+    held = store.item(issue)
+    assert held is not None
+    return held.job_record.get(ImplementRecordKey.STOPPED)
+
+
+def test_a_fix_unit_that_ended_for_its_memory_stops_the_item_and_a_retry_starts_it(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """A fix-checks unit with the outcome `none` and the class `oom` gets no next attempt by
+    itself. The watch row stops the item with Status Blocked, the class `oom` and a stop comment
+    that names `oom` and `raise_limit`. `implement: retry` clears the stop and starts the unit
+    again (#11524)."""
+    on = {"mode": "on"}
+    config(roadmap={"fix_checks": on, "implement": {"continuations_per_item": 1}})
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    _rounds(store, github_api, ledger, [node], (0,))
+    (job,) = _fix_jobs(cluster)
+    job["status"] = {
+        "conditions": [
+            {
+                "type": "Complete",
+                "status": "True",
+                "lastTransitionTime": (NOW + timedelta(minutes=5)).isoformat(),
+            }
+        ]
+    }
+    name = job["metadata"]["name"]
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node], (31,))
+    _rounds(store, github_api, ledger, [node], (62,))
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 1)
+    [stop] = store.comments_on(issue)
+    assert "oom" in stop.body
+    assert "raise_limit" in stop.body
+    assert "of the job `fix_checks`" in stop.body
+
+    _retry(store, issue)
+    _rounds(store, github_api, ledger, [node], (93,))
+
+    assert len(_fix_jobs(cluster)) == 2
+    assert _fix_jobs(cluster)[-1]["metadata"]["annotations"]["roadmap.devops-cli/attempt"] == "2"

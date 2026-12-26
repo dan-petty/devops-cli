@@ -70,17 +70,18 @@ class RunFolders:
             folder.mkdir(mode=_FOLDER_MODE, parents=True, exist_ok=True)
         return self
 
-    def make_out(self) -> Path:
-        """Make `out/` for the user only and give it. The agent can write the run folder, so the
-        outputs go into a new folder: a link or a FIFO in an `out/` that is there already would
-        turn or hold the write (#6655)."""
+    def make_out(self, folder: Path | None = None) -> Path:
+        """Make `out/`, or the `folder` of a second model phase, for the user only and give it.
+        The agent can write the run folder, so the outputs go into a new folder: a link or a FIFO
+        in an `out/` that is there already would turn or hold the write (#6655)."""
+        made = self.out if folder is None else folder
         try:
-            self.out.mkdir(mode=_FOLDER_MODE)
+            made.mkdir(mode=_FOLDER_MODE)
         except FileExistsError:
             raise PhaseOutputError(
                 "The output folder of the run is there before the outputs"
             ) from None
-        return self.out
+        return made
 
 
 class OutcomeKind(StrEnum):

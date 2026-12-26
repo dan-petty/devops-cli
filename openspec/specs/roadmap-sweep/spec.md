@@ -176,18 +176,11 @@ The due rule of the row `intake` reads the issue changes since the last success 
 - **WHEN** the row `intake` is suspended, an account with no write access closes its own issue, and the sweep of that `issues` `closed` delivery runs
 - **THEN** the sweep runs `intake`, `implement`, `stage` and `cleanup`
 
-### Requirement: The maintenance pause names the event that it stops
-During the maintenance pause, the router SHALL still create the sweep of an event. That sweep SHALL run no row, SHALL print one line that names the event, and SHALL end with status 0. The rows of the event SHALL then run at their interval.
-
-#### Scenario: A retry comment during the pause
-- **WHEN** the maintenance pause is in force, and the sweep of a trusted `implement: retry` comment runs
-- **THEN** no row runs, the output names the event `issue_comment.retry`, and the command ends with status 0
-
 ### Requirement: The cleanup skips a Valkey key that names no repository
 The cleanup of absent repositories SHALL take a key under `roadmap:v1:*` for a repository only when its `owner/name` segment is a GitHub repository name. It SHALL skip each other key: no waiting record, no deletion and no error.
 
 #### Scenario: A shared request window key is present
-- **WHEN** the cleanup scans `roadmap:v1:*` and finds the shared request window key `roadmap:v1:limits:LIMITER/abc/all/4000/1/hour`, and a repository that the configuration does not name has a waiting record of 8 days
+- **WHEN** the cleanup scans `roadmap:v1:*` and finds the shared request window key `roadmap:v1:limits:LIMITER/abc/core/4000/1/hour`, and a repository that the configuration does not name has a waiting record of 8 days
 - **THEN** the cleanup completes with no `ValidationError`, deletes the keys and the clone of that repository, and the shared request window key stays
 
 ### Requirement: A full sweep gives the cleanup the data folder of the clone
@@ -198,10 +191,10 @@ The cleanup of absent repositories SHALL take a key under `roadmap:v1:*` for a r
 - **THEN** the command ends with status 0, the clone folder is gone, and the log holds no error of the cleanup
 
 ### Requirement: The near-cap skip reads both hourly windows
-`devops roadmap sweep` SHALL skip a low-priority row when less than 15% of the hourly window of all requests is free, or less than 15% of the hourly window of the requests that make content. `RequestWindows.remaining_ratio` SHALL give the smaller one of the two free parts, from 0 to 1.
+`devops roadmap sweep` SHALL skip a low-priority row when less than 15% of the hourly window of `core` is free, or less than 15% of the hourly window of the requests that make content. `RequestWindows.remaining_ratio` SHALL give the smaller one of the two free parts, from 0 to 1.
 
 #### Scenario: A full window of the content requests
-- **WHEN** the hourly window of the content requests is full, and the hourly window of all requests has room
+- **WHEN** the hourly window of the content requests is full, and the hourly window of `core` has room
 - **THEN** `remaining_ratio` gives 0, and the sweep skips the row `redeliver`
 
 ### Requirement: A SIGTERM while the sweep holds the lock releases the sweep lock
@@ -240,3 +233,71 @@ The sweep path SHALL hold no SIGTERM handler of its own.
 #### Scenario: One SIGTERM helper in the sweep path
 - **WHEN** a source test reads `src/devops_cli/roadmap/sweep.py` and `src/devops_cli/commands/roadmap_jobs.py`
 - **THEN** `sweep.py` imports `sigterm_raises`, and neither file calls `signal.signal`
+
+### Requirement: A refused identity writes the halt of the installation
+When GitHub refuses the identity in the work of a repository, `devops roadmap sweep` and `devops roadmap metrics` SHALL write the halt of the installation of that repository to `valkey-roadmap`, SHALL write one error line that names the identity, the repository and the command that removes the halt, and SHALL end with status 1.
+
+#### Scenario: GitHub answers with HTTP 401
+- **WHEN** a request of a row, or of the metrics of a repository, gets HTTP 401 from GitHub
+- **THEN** no other row and no other repository starts, `roadmap:v1:halt:<installation>` holds the identity and the repository, one error line names them, and the command ends with status 1
+
+### Requirement: A run sends no GitHub request during a halt
+Before the rows of each repository, `devops roadmap sweep` and `devops roadmap metrics` SHALL read `SharedState.round_hold()` of its installation. With a halt, the run SHALL send no GitHub request for that repository, SHALL write one warning that names the halt, SHALL send no success time, and SHALL end with status 0.
+
+#### Scenario: A halt is in the store
+- **WHEN** a test runs `devops roadmap sweep` and `devops roadmap metrics` with a halt of the installation in the store
+- **THEN** each command sends 0 GitHub requests, starts no row and ends with status 0
+
+#### Scenario: A person clears the halt
+- **WHEN** `devops roadmap halt --clear --confirm` runs, and then the same command runs again
+- **THEN** the command does the work of each repository
+
+#### Scenario: Another pod writes the halt during a sweep
+- **WHEN** a halt appears while a sweep runs its first repository
+- **THEN** the sweep starts no row of the second repository
+
+### Requirement: A sweep during the maintenance pause creates no unit
+`devops roadmap sweep --skip-if-paused` SHALL run its rows also during the maintenance pause. The rows SHALL read the pause before each create, and SHALL create no Job and no Workflow during it. `WorkflowTemplate/roadmap-sweep` SHALL pass the option. A sweep without the option SHALL create its units.
+
+#### Scenario: The pause starts between two rows
+- **WHEN** a person sets the pause while the first row of a scheduled sweep, or of the sweep of an event, runs
+- **THEN** the later rows run, they create 0 Jobs and 0 Workflows, and the command ends with status 0
+
+#### Scenario: A manual sweep during the pause
+- **WHEN** a person runs `devops roadmap sweep` with no pause option while the pause is in force
+- **THEN** the rows create their units
+
+### Requirement: A sweep in the pause names the event
+When the pause is in force at the start of a sweep with `--skip-if-paused`, the sweep SHALL print one line with the end time of the pause and with the event of the sweep. The rows of the event SHALL run again at their interval after the pause.
+
+#### Scenario: A retry comment during the pause
+- **WHEN** the maintenance pause is in force, and the sweep of a trusted `implement: retry` comment runs
+- **THEN** the rows run, the output names the event `issue_comment.retry`, and the command ends with status 0
+
+### Requirement: A sweep that lost its lock ends its work on the repository
+Before each row, the sweep SHALL ask `valkey-roadmap` whether it still owns the lock of the repository. When it does not, the sweep SHALL start no later row of that repository, SHALL write one error line that names the lock, SHALL send no success time for the repository, and SHALL end with status 1 after the other repositories.
+
+#### Scenario: The lock is gone between two rows
+- **WHEN** the key of the sweep lock goes away, or another sweep takes it, while a row runs
+- **THEN** the next row of that repository does not start, and the next repository gets its work
+
+### Requirement: A row that reads the job clone declares it
+A row of `DEFAULT_DUE_TABLE` whose runner calls `_job_clone` SHALL set `needs_clone=True`.
+
+#### Scenario: The guard over each row
+- **WHEN** A test reads the source of the runner of each row with `inspect.getsource`, parses it with `ast`, and finds a call to `_job_clone`
+- **THEN** The row sets `needs_clone=True`, and the message of a failing assertion names the row
+
+### Requirement: Each runner that reads the clone fails without one and names its row
+A runner that reads the job clone SHALL raise `GitOperationError` when its round gives it no clone, and its message SHALL name its row and `needs_clone`.
+
+#### Scenario: The refine adapter without a clone
+- **WHEN** A test calls `_run_refine_adapter` with `clone_path=None`
+- **THEN** The call raises `GitOperationError` whose message names `refine` and `needs_clone`
+
+### Requirement: The sync of a clone runs fetch, symbolic-ref and checkout without redundant git calls
+`ensure_checkout` in `src/devops_cli/roadmap/run.py` SHALL update `refs/remotes/origin/HEAD` via `git -c remote.origin.followRemoteHEAD=always fetch --prune origin`, read it with `symbolic-ref`, check out the tip with `checkout --force -B` without `reset --hard`, and write `user.name`/`user.email` only at clone time and on the first sync per clone in a process. The Service image SHALL install git >= 2.48 from Debian `trixie-backports`, verified by `service-smoke`.
+
+#### Scenario: Second sync runs three git commands and follows default-branch renames
+- **WHEN** `uv run pytest tests/roadmap/test_roadmap_run_checkout.py` runs
+- **THEN** a second sync runs only `fetch`, `symbolic-ref`, and `checkout`, default-branch renames and tracked-file discards succeed, dangling remote HEAD raises `GitOperationError` naming `git symbolic-ref`, and `ensure_checkout.__doc__` omits `remote set-head`

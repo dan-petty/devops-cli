@@ -97,18 +97,26 @@ def validate_declared_metrics(dashboard: Dashboard) -> list[str]:
     return errors
 
 
+def _is_one_hour_or_more(window: str) -> bool:
+    """Return True when a `last_over_time` window reads as one hour or more."""
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.prometheus.client import DurationTooLongError, parse_duration
+
+    try:
+        return parse_duration(window) >= _MIN_GAUGE_WINDOW_SECONDS
+    except ValidationError:
+        return False
+    except DurationTooLongError:
+        return True
+
+
 def _window_at_least_one_hour(expr: str, gauge: str) -> bool:
     """Return True when every read of `gauge` in `expr` uses last_over_time >= 1h."""
-    from devops_cli.prometheus.client import parse_duration
-
     pattern = re.compile(rf"last_over_time\(\s*{re.escape(gauge)}\b[^[]*\[([^\]]+)\]")
     matches = pattern.findall(expr)
     if not matches:
         return False
-    return all(
-        window == "$__range" or parse_duration(window) >= _MIN_GAUGE_WINDOW_SECONDS
-        for window in matches
-    )
+    return all(window == "$__range" or _is_one_hour_or_more(window) for window in matches)
 
 
 def _check_query_filters_and_gauges(panel: Panel, expr: str) -> list[str]:

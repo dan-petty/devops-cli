@@ -60,6 +60,7 @@ from tests.support.hung_children import (
 )
 from tests.support.paths import REPO_ROOT
 from tests.support.sigterm_children import (
+    START_PROGRAM,
     STOP_PROGRAM,
     StopOutcome,
     fresh_interpreter,
@@ -1082,6 +1083,31 @@ def test_a_kill_while_the_main_thread_removes_a_private_folder_leaves_no_child_a
         child_tmpdir_left=False,
         tmpdirs_left=[],
     ), message
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+@pytest.mark.parametrize("point", ["exec", "record"])
+@pytest.mark.parametrize(
+    ("handler", "returncode"), [("export", -signal.SIGTERM), ("kill", 128 + signal.SIGTERM)]
+)
+def test_a_sigterm_while_a_child_starts_stops_the_child_tree(
+    tmp_path: Path, handler: str, returncode: int, point: str
+) -> None:
+    """SIGTERM comes after the exec of the child and before the runner has its record. Each handler
+    stops the recorded children only, so the runner holds the signal until the record, and the
+    handler then stops this child and its grandchild (#11672)."""
+    with fresh_interpreter(
+        tmp_path, START_PROGRAM, handler, point, reads_line=False
+    ) as interpreter:
+        interpreter.child_started()
+        outcome, stderr = interpreter.outcome()
+
+    assert (outcome.returncode, outcome.children_stopped, outcome.signals) == (
+        returncode,
+        True,
+        ["term"],
+    ), stderr
 
 
 def test_process_fake_records_the_private_tmpdir_option(process_fake: ProcessFake) -> None:

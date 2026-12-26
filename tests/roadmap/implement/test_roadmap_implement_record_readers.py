@@ -53,6 +53,7 @@ READERS: Final[dict[str, tuple[str, ...]]] = {
     "implement.repair_rounds": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.skips": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.tools": ("code", f"{ROADMAP}/implement/implement_submit.py"),
+    "implement.cancel_try": ("code", f"{ROADMAP}/watch_row.py"),
 }
 
 

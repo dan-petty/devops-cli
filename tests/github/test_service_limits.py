@@ -1,11 +1,11 @@
 """What stops the roadmap Service's GitHub requests: a refused identity, a spent hourly budget, a
 job that fails every round (#2161), and a rate limit that one worker meets (#2474). A restart
-keeps the halt, the budget window and the failure ledger, which the Service keeps on its volume
-(#2474). The Service's /metrics shows the budget, each hold and each suspended job, and each
+keeps the halt, the budget window and the failure ledger, which are in `valkey-roadmap`
+(#2474, #4565). The Service's /metrics shows the budget, each hold and each suspended job, and each
 GitHub request names the worker's repository and the job row that sent it (#2475).
 
 The jobs and the request counter are the process edges the tests replace; the engine, the
-budget and the ledger are real, and the volume is a directory under `tmp_path`. A job that sends
+budget and the ledger are real, over a fake Valkey server. A job that sends
 a GitHub request sends it through the real session and `run_gh`, to the fake GitHub API and the
 process fake. A conditional read of an unchanged listing is covered where the session keeps its
 ETags (`tests/test_github_session.py`).
@@ -14,9 +14,9 @@ ETags (`tests/test_github_session.py`).
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -25,13 +25,10 @@ from typing import Any
 import httpx2
 import pytest
 from fakeredis import FakeServer
-from pydantic import TypeAdapter
 
 from devops_cli import exceptions
 from devops_cli.ai.client import AIClientError, network
 from devops_cli.config.constants import (
-    CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
@@ -42,6 +39,7 @@ from devops_cli.exceptions.git import (
     GitHubOperationError,
     GitHubUnauthenticatedError,
 )
+from devops_cli.github.rate_limiter import GitHubRateLimiter
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.run import (
     FailureLedger,
@@ -49,11 +47,9 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     identity_refused,
     run_due_jobs,
-    service_state_dir,
 )
 from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
-from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
-from devops_cli.server.service import ServiceManager, TriggerBatch
+from devops_cli.server.service import ServiceManager
 from devops_cli.telemetry.instruments import SERVICE_JOB_SUSPENDED
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
@@ -63,7 +59,7 @@ from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.service_stop import stop_error
-from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
+from tests.support.waits import wait_until
 
 REPO_A, REPO_B = "example-org/repo1", "example-org/repo2"
 START = datetime(2026, 10, 9, 12, tzinfo=UTC)
@@ -123,54 +119,21 @@ def _suspended() -> GitHubUnauthenticatedError:
     return GitHubUnauthenticatedError(SUSPENDED)
 
 
-def _manager(
-    jobs: Mapping[str, Callable[[TriggerBatch], None]],
-    *,
-    clock: _Clock,
-    per_hour: int = 500,
-    volume: Path | None = None,
-    model_call_concurrency: int = 1,
-    server: FakeServer | None = None,
-    **service: Any,
-) -> ServiceManager:
-    shared_state = None
-    windows = None
-    if server is not None:
-        client = valkey_client_on(server)
-        shared_state = SharedState(client, "42", clock=lambda: clock().timestamp())
-        windows = RequestWindows(
-            client,
-            "42",
-            RequestLimits(per_hour=per_hour, content_per_minute=60, content_per_hour=400),
-        )
-    manager = ServiceManager(
+def _manager(*, model_call_concurrency: int = 1, **service: Any) -> ServiceManager:
+    return ServiceManager(
         config=ServiceConfig(
             repos=[REPO_A, REPO_B],
             github_app=GitHubAppConfig(
                 app_id=1001, installation_ids={"example-org": 42}, slug="bot-account"
             ),
-            github_requests_per_hour=per_hour,
             model_call_concurrency=model_call_concurrency,
             **service,
         ),
         webhook_secret="",
-        jobs=jobs,
-        clock=clock,
+        clock=_Clock(),
         sleep_func=asyncio.sleep,
         identity_refused=identity_refused,
-        state_dir=volume,
-        shared_state=shared_state,
-        windows=windows,
     )
-    for worker in manager.workers.values():
-        worker.start()
-    return manager
-
-
-def _stop(manager: ServiceManager) -> None:
-    for worker in manager.workers.values():
-        worker.stop()
-        worker.join(THREAD_HANDOFF_BOUND_SECONDS)
 
 
 # ── The model call slot ──────────────────────────────────────────────────────────────────────
@@ -181,7 +144,7 @@ _LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek
 def test_the_service_installs_its_model_call_limit() -> None:
     """Verify the Service admits two local-tier model calls at once and holds a third, from its
     setting, rather than queueing at the gateway's stall timer (#2564)."""
-    _manager({"lane": lambda batch: None}, clock=_Clock(), model_call_concurrency=2)
+    _manager(model_call_concurrency=2)
 
     admitted = False
 
@@ -205,12 +168,7 @@ def test_the_service_installs_its_hosted_limit_and_its_slot_timeout() -> None:
     """Verify the Service gives the hosted tier slots of its own and bounds the wait for a slot,
     both from its settings: with the one hosted slot held, a local-tier call takes its slot, and
     a second hosted-tier call fails once the slot timeout passes (#9272)."""
-    _manager(
-        {"lane": lambda batch: None},
-        clock=_Clock(),
-        model_call_concurrency_hosted=1,
-        model_call_slot_timeout_seconds=0.01,
-    )
+    _manager(model_call_concurrency_hosted=1, model_call_slot_timeout_seconds=0.01)
 
     with (
         network.model_call_slot(_HOSTED_MODEL),
@@ -225,13 +183,10 @@ def test_the_service_installs_its_hosted_limit_and_its_slot_timeout() -> None:
 
 
 def test_a_second_refusal_raises_no_second_alert(caplog: pytest.LogCaptureFixture) -> None:
-    manager = _manager({"lane": lambda batch: None}, clock=_Clock())
+    manager = _manager()
     caplog.set_level(logging.ERROR, logger="devops_cli.server.service")
-    try:
-        manager.pause.after(_suspended(), REPO_A)
-        manager.pause.after(_suspended(), REPO_B)
-    finally:
-        _stop(manager)
+    manager.pause.after(_suspended(), REPO_A)
+    manager.pause.after(_suspended(), REPO_B)
 
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1
@@ -239,13 +194,10 @@ def test_a_second_refusal_raises_no_second_alert(caplog: pytest.LogCaptureFixtur
 
 
 def test_a_round_that_fails_for_another_reason_halts_nothing() -> None:
-    manager = _manager({"lane": lambda batch: None}, clock=_Clock())
-    try:
-        manager.pause.after(GitHubOperationError("GitHub gave a 500"), REPO_A)
-        assert not manager.pause.halted()
-        assert not manager.pause.holds()
-    finally:
-        _stop(manager)
+    manager = _manager()
+    manager.pause.after(GitHubOperationError("GitHub gave a 500"), REPO_A)
+    assert not manager.pause.halted()
+    assert not manager.pause.holds()
 
 
 def test_the_refusal_is_found_in_the_failures_a_round_groups(tmp_path: Path) -> None:
@@ -288,16 +240,6 @@ def test_a_refusal_ends_the_round_before_the_next_job_sends_a_request(tmp_path: 
     assert ran == ["intake"]
 
 
-def _comment_through_gh(batch: TriggerBatch) -> None:
-    """A round that writes one comment through `gh`, as the roadmap store writes."""
-    GitHubRoadmapStore(batch.repo).comment(1, "A note.")
-
-
-def _comment_through_the_session(batch: TriggerBatch) -> None:
-    """A round that writes one comment through the GitHub session."""
-    get_github_session().rest("POST", f"/repos/{batch.repo}/issues/1/comments", body={"body": "x"})
-
-
 # ── The shared request windows ──────────────────────────────────────────────────────────────
 
 
@@ -311,20 +253,6 @@ def test_a_request_the_windows_have_no_room_for_ends_when_closed() -> None:
         windows.admit()
 
     assert windows.spent() == 2
-
-
-@pytest.mark.usefixtures("clock")
-def test_cut_windows_refuse_a_request_that_the_window_has_room_for() -> None:
-    """At the end of the drain wait the windows refuse every request, so a round still in flight
-    ends at its next request through the stop path."""
-    windows = _windows(_shared_server(), 100)
-    _send(windows, 1)
-    windows.cut()
-
-    with pytest.raises(exceptions.ServiceStoppingError) as raised:
-        windows.admit()
-
-    assert (exceptions.ended_by_stop(raised.value), windows.spent()) == (True, 1)
 
 
 @pytest.mark.usefixtures("clock")
@@ -344,6 +272,60 @@ def test_the_requests_of_a_session_are_admitted_by_the_shared_windows(
         set_request_gate(None)
 
     assert windows.spent() == 1
+
+
+def _give_quota(limiter: GitHubRateLimiter) -> None:
+    """Give each resource of the ledger room, so that no test request waits for its quota."""
+    for resource in ("core", "graphql", "search"):
+        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=time.time() + 60)
+
+
+@pytest.mark.usefixtures("clock")
+def test_the_gate_counts_a_request_in_the_window_of_its_resource(
+    github_api: GitHubApiFake,
+) -> None:
+    """With room for one request in an hour, one REST, one GraphQL and one search request go out,
+    and the second REST request does not (#11446)."""
+    from devops_cli.github.rate_limiter import identity_rate_limiter, set_request_gate
+
+    issues = f"/repos/{REPO_A}/issues"
+    github_api.route("GET", issues, github_json([]))
+    github_api.route("GET", "/search/issues?q=lock", github_json({"items": []}))
+    github_api.route("POST", "/graphql", github_json({"data": {}}))
+    windows = _windows(_shared_server(), 1)
+    windows.close()
+    session = get_github_session()
+    _give_quota(identity_rate_limiter(session.identity.key))
+    set_request_gate(windows.admit)
+    try:
+        session.rest("GET", issues)
+        session.rest("GET", "/search/issues?q=lock")
+        session.rest("POST", "/graphql", body={"query": "query { viewer { login } }"})
+        with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
+            session.rest("GET", issues)
+    finally:
+        set_request_gate(None)
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_graphql_request_takes_no_place_that_was_kept_for_a_rest_request() -> None:
+    """A record write keeps the places of its two REST requests before it takes the lock. A GraphQL
+    read in between takes its own place (#11446)."""
+    from devops_cli.github.rate_limiter import pre_admitted_requests, set_request_gate
+
+    admitted: list[tuple[str, bool]] = []
+    limiter = GitHubRateLimiter(min_interval=0.0, mutation_min_interval=0.0)
+    _give_quota(limiter)
+    set_request_gate(lambda *, content=False, resource="core": admitted.append((resource, content)))
+    try:
+        with pre_admitted_requests(reads=1, mutations=1):
+            limiter.acquire("graphql")
+            limiter.acquire("core")
+            limiter.acquire("core", is_mutation=True)
+    finally:
+        set_request_gate(None)
+
+    assert admitted == [("core", False), ("core", True), ("graphql", False)]
 
 
 @pytest.mark.usefixtures("clock")
@@ -390,14 +372,6 @@ def test_a_request_that_gets_no_answer_stays_in_the_shared_windows(
         set_request_gate(None)
 
     assert (type(raised.value), windows.spent()) == (exceptions.GitHubUnreadError, 1)
-
-
-# ── A rate limit ────────────────────────────────────────────────────────────────────────────
-
-
-def _read_through_the_session(batch: TriggerBatch) -> None:
-    """A round that reads one listing through the GitHub session."""
-    get_github_session().rest("GET", f"/repos/{batch.repo}/issues")
 
 
 # ── A job that fails each round ─────────────────────────────────────────────────────────────
@@ -604,13 +578,13 @@ def test_the_line_that_suspends_a_row_names_the_cause_of_each_round(
     assert "(causes: ci_infra, ci_infra, ci_infra)" in line
 
 
-def test_a_round_that_an_earlier_process_counted_keeps_its_cause(tmp_path: Path) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    before = FailureLedger(record=record)
+def test_a_round_that_an_earlier_process_counted_keeps_its_cause() -> None:
+    server = _shared_server()
+    before = FailureLedger(client=valkey_client_on(server))
     for _ in range(2):
         before.failed(REPO_A, "intake", "a", _CAUSE, START)
 
-    after = FailureLedger(record=record)
+    after = FailureLedger(client=valkey_client_on(server))
     after.failed(REPO_A, "intake", "a", "RoadmapRefineError", START)
 
     assert after.causes(REPO_A, "intake") == (_CAUSE, _CAUSE, "RoadmapRefineError")
@@ -625,62 +599,6 @@ def test_a_failure_on_new_input_starts_the_causes_again_and_a_success_clears_the
     ledger.succeeded(REPO_A, "intake")
 
     assert (new_input, ledger.causes(REPO_A, "intake")) == (("RoadmapRefineError",), ())
-
-
-_KEPT_RECORD = TypeAdapter(list[tuple[str, str, int, str, list[str], str | None]])
-"""The type of the entries that the ledger writes: the causes are the fifth field (#3493), and the
-time of the next probe round is the sixth (#4065)."""
-
-
-def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_causes(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(json.dumps([[REPO_A, "refine", 3, "abc"]]), encoding="utf-8")
-
-    kept = FailureLedger(limit=3, record=record)
-    assert kept.suspended(REPO_A, "refine", "abc", START)
-    assert (
-        gauge_value(
-            otlp,
-            SERVICE_JOB_SUSPENDED.name,
-            {"repo": REPO_A, "row": "refine", "class": "unknown"},
-        )
-        == 1
-    )
-
-    kept.failed(REPO_B, "implement", "x", "ServiceStoppingError", START)
-    assert _KEPT_RECORD.validate_json(record.read_bytes()) == [
-        (REPO_A, "refine", 3, "abc", [], None),
-        (REPO_B, "implement", 1, "x", ["ServiceStoppingError"], None),
-    ]
-
-
-# ── A restart ───────────────────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("name", "start"),
-    [
-        pytest.param(
-            CONST_SERVICE_FAILURES_FILENAME,
-            lambda volume: FailureLedger(record=volume / CONST_SERVICE_FAILURES_FILENAME),
-            id="ledger",
-        ),
-    ],
-)
-def test_a_record_that_cannot_be_read_stops_the_start_and_names_the_file(
-    tmp_path: Path, name: str, start: Callable[[Path], object]
-) -> None:
-    """Read as empty, the record would let the Service send again what it held back (#2474)."""
-    volume = service_state_dir(tmp_path)
-    volume.mkdir(parents=True)
-    (volume / name).write_text("{not json", encoding="utf-8")
-
-    with pytest.raises(RoadmapRunError) as raised:
-        start(volume)
-
-    assert raised.value.details == {"path": str(volume / name)}
 
 
 # ── What the Service reports (#2475) ────────────────────────────────────────────────────────
@@ -698,23 +616,55 @@ def _suspended_metric(otlp: FakeCollector) -> float | None:
     )
 
 
-def _budget_report() -> tuple[float, float, float]:
-    """The window limit and spent requests as gauges, and the holds counted."""
-    return (
-        _gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT),
-        _gauge(CONST_SERVICE_METRIC_BUDGET_SPENT),
-        GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_BUDGET_HOLDS),
-    )
-
-
-def test_the_shared_windows_report_limit_spent_and_holds(clock: ClockFake) -> None:
-    """The gauges follow the shared window and a hold counts once when a wait begins."""
+def test_the_shared_windows_report_limit_and_spent(clock: ClockFake) -> None:
+    """The gauges hold the limit, and the requests that the window holds at a report."""
     windows = _windows(_shared_server(), 2, clock=clock)
     _send(windows, 2)
-    windows.close()
+    windows.report_spent()
+    assert (
+        _gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT),
+        _gauge(CONST_SERVICE_METRIC_BUDGET_SPENT),
+    ) == (2.0, 2.0)
+
+
+def test_two_waits_at_the_same_time_count_one_time(clock: ClockFake) -> None:
+    """The second request starts its wait 2 s after the first one, and both end. `waited` counts no
+    second two times, so a clock without it never goes backward (#11593)."""
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock.shift(2)
+        if len(waits) == 1:
+            with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
+                windows.admit()
+        windows.close()
+        clock.shift(1)
+
+    limits = RequestLimits(per_hour=1, content_per_minute=60, content_per_hour=400)
+    windows = RequestWindows(valkey_client_on(_shared_server()), "42", limits, sleep=sleep)
+    windows.admit()
+    before = clock.monotonic()
+
     with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
         windows.admit()
-    assert _budget_report() == (2.0, 2.0, 1.0)
+
+    assert (len(waits), windows.waited(), clock.monotonic() - before) == (2, 6, 6)
+
+
+def test_the_end_of_a_wait_refuses_only_a_request_that_meets_a_full_window(
+    clock: ClockFake,
+) -> None:
+    """After `wait_end`, a request that the windows have room for still goes out (#11593)."""
+    limits = RequestLimits(per_hour=1, content_per_minute=60, content_per_hour=400)
+    windows = RequestWindows(valkey_client_on(_shared_server()), "42", limits, wait_end=60)
+    clock.shift(61)
+
+    windows.admit()
+
+    assert windows.spent(content=False) == 1
+    with pytest.raises(exceptions.RequestWindowFullError, match="waited"):
+        windows.admit()
 
 
 def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it(
@@ -762,6 +712,6 @@ def test_budget_wait_is_observed_in_request_windows_admit(
     ]
     assert len(points) == 1
     attrs, count, total = points[0]
-    assert attrs == {"row": "watch"}
+    assert attrs == {"repo": REPO_A, "row": "watch"}
     assert count == 1
     assert total > 0.0

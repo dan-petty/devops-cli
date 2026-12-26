@@ -151,11 +151,9 @@ def test_fastmcp_tools_registration() -> None:
         "tls_inspect",
         # AI Architecture & AST
         "ai_repomap",
-        "ai_diagram",
         "ai_test_gen",
         "ai_harness_status",
         "ai_harness_offload",
-        "ai_chaos_model",
         "ai_quiesce",
         "ai_failover",
         "ai_resume",

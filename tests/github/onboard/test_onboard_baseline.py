@@ -140,9 +140,9 @@ def test_onboard_keeps_defaults_on_empty_repo_and_stops_on_invalid_release_confi
 
     _commit_files(onboard_github, {"release-please-config.json": "{"})
     report = onboard_repository(options, session=get_github_session(), settings=load_settings())
-    row2 = next(row for row in report.rows if row.number == 2)
-    assert row2.state is RowState.NOT_READABLE
-    assert "--release-type" in str(row2.reason)
+    row9 = next(row for row in report.rows if row.number == 9)
+    assert row9.state is RowState.NOT_READABLE
+    assert "--release-type" in str(row9.reason)
 
 
 def test_onboard_reads_scopes_from_labels_file_excluding_template_scopes_and_prints_sources(
@@ -342,12 +342,12 @@ def test_onboard_logs_the_full_copier_output_once(
         for record in caplog.records
         if record.name == "devops_cli.github.onboard.run" and record.levelno == logging.WARNING
     ]
-    row2 = next(row for row in report.rows if row.number == 2)
+    row9 = next(row for row in report.rows if row.number == 9)
     assert len(warnings) == 1
     assert "[new ref]" in warnings[0].getMessage()
     assert secret not in warnings[0].getMessage()
-    assert "[new ref]" not in str(row2.reason)
-    assert "error: cannot lock ref" in str(row2.reason)
+    assert "[new ref]" not in str(row9.reason)
+    assert "error: cannot lock ref" in str(row9.reason)
 
 
 def test_onboard_logs_no_warning_when_copier_is_not_on_path(
@@ -373,10 +373,10 @@ def test_onboard_logs_no_warning_when_copier_is_not_on_path(
         settings=load_settings(),
     )
 
-    row2 = next(row for row in report.rows if row.number == 2)
+    row9 = next(row for row in report.rows if row.number == 9)
     records = [
         record for record in caplog.records if record.name == "devops_cli.github.onboard.run"
     ]
     assert records == []
-    assert row2.state is RowState.NOT_READABLE
-    assert row2.agent_steps
+    assert row9.state is RowState.NOT_READABLE
+    assert row9.agent_steps

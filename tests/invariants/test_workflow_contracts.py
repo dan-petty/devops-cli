@@ -74,6 +74,56 @@ def _extract_steps_with_action(
     return steps_found
 
 
+def test_each_job_in_the_devtools_image_runs_the_pin_of_the_dev_container() -> None:
+    """A branch that adds such a job keeps its old pin with no merge conflict when `main` moves the
+    other pins, and its tools then differ from the tools of the dev container (#9839)."""
+    pin = re.compile(r"ghcr\.io/dan-petty/devtools:\S+")
+    expected = pin.findall(Path(".devcontainer/Dockerfile").read_text(encoding="utf-8"))
+    pins = {
+        path.name: found
+        for path in sorted(WORKFLOWS_DIR.glob("*.yml"))
+        if (found := set(pin.findall(path.read_text(encoding="utf-8"))))
+    }
+
+    assert len(expected) == 1
+    assert "pr-checks.yml" in pins
+    assert pins == {name: set(expected) for name in pins}
+
+
+# Git ends a transfer that stays below 1000 bytes a second for 30 seconds. The longest usual checkout
+# step took 20 s, and the hung ones took 110 s and more (#11615).
+_STALLED_FETCH_ENV = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "30"}
+
+
+def test_git_ends_a_stalled_checkout_in_each_pull_request_workflow() -> None:
+    """`actions/checkout` tries a failed fetch again, and a fetch that hangs does not fail. Without
+    the two variables, it hangs until GitHub cancels the job at its limit (#11615)."""
+    checked = {
+        path.name: workflow.get("env") or {}
+        for path in sorted(WORKFLOWS_DIR.glob("*.yml"))
+        if "pull_request" in (workflow := _load_workflow(path))["on"]
+        and _extract_steps_with_action(workflow, "actions/checkout")
+    }
+
+    assert "ci.yml" in checked
+    assert [
+        name for name, env in checked.items() if not _STALLED_FETCH_ENV.items() <= env.items()
+    ] == []
+
+
+def test_no_step_of_a_pull_request_workflow_fetches_with_no_second_try() -> None:
+    """The two variables end a slow `git fetch` of a step too, and only `actions/checkout` tries
+    again. Its `fetch-depth: 0` gets each branch, so a step needs no fetch of its own (#11615)."""
+    assert [
+        f"{path.name}:{job_id}:{step.get('name')}"
+        for path in sorted(WORKFLOWS_DIR.glob("*.yml"))
+        if "pull_request" in (workflow := _load_workflow(path))["on"]
+        for job_id, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if "git fetch" in step.get("run", "")
+    ] == []
+
+
 def _assert_attest_build_provenance_contract(workflow: dict[str, Any]) -> None:
     """Assert that each actions/attest step with a subject-digest specifies subject-name."""
     attest_steps = _extract_steps_with_action(workflow, "actions/attest")
@@ -542,9 +592,8 @@ def test_the_required_title_job_checks_the_ui_bundle_on_each_pull_request() -> N
 def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
     mutation: str, problem: str
 ) -> None:
-    """Each way to lose the rule gives its problem: no install of the lock file packages (#9839
-    removes the Node setup of the job), no check, a shell
-    form that hides the exit code, a condition, a soft failure or a path filter."""
+    """Each way to lose the rule gives its problem: no install of the lock file packages, no check,
+    a shell form that hides the exit code, a condition, a soft failure or a path filter."""
     workflow = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
     steps = workflow["jobs"]["semantic-title"]["steps"]
     check = next(step for step in steps if step.get("run") == BUNDLE_CHECK)
@@ -742,6 +791,26 @@ def test_renovate_config_enables_automerge_without_approval_gates() -> None:
     assert all(rule.get("automerge") is not False for rule in rules)
     assert all(rule.get("dependencyDashboardApproval") is not True for rule in rules)
     assert all(rule.get("platformAutomerge") is not False for rule in rules)
+
+
+def test_renovate_opens_the_updates_of_the_base_images_first() -> None:
+    """Renovate opens 2 pull requests in a run and sorts by `prPriority`, then patch before minor.
+    Without a priority, the update of a base image waits behind each patch update (#11586)."""
+    rules = json.loads((GITHUB_DIR / "renovate.json").read_text(encoding="utf-8"))["packageRules"]
+    froms = re.findall(
+        r"^FROM ([^\s:@]+)[:@]", Path("Dockerfile").read_text(encoding="utf-8"), re.MULTILINE
+    )
+    base_image_rules = [
+        rule
+        for rule in rules
+        if rule.get("matchFileNames") == ["Dockerfile"]
+        or set(froms) & set(rule.get("matchPackageNames", []))
+    ]
+
+    grouped = {name for rule in base_image_rules for name in rule.get("matchPackageNames", [])}
+    assert set(froms) <= grouped, "a base image has no rule of its own"
+    assert [rule for rule in base_image_rules if rule.get("prPriority", 0) <= 0] == []
+    assert [rule for rule in rules if "prPriority" in rule and rule not in base_image_rules] == []
 
 
 # ── The title of a Renovate update of the UI bundle (#11050) ──────────────────

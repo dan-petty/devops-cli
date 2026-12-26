@@ -40,6 +40,8 @@ class FakeEmbedder(EmbedderProtocol):
         self.dimension = dimension
         # The name the indexer records in each point as `embedding_model`.
         self.model = "fake-embed-model"
+        # The service that answers for the model, which the vector key holds with its name.
+        self.provider = "fake"
         # How many texts the indexer sends in one request.
         self.batch_size = 32
         self.failing = failing
@@ -64,6 +66,10 @@ class FakeEmbedder(EmbedderProtocol):
         for t in texts:
             self.recorded_texts.append((t, is_query))
         return [_deterministic_vector(t, self.dimension) for t in texts]
+
+    def vector_key(self, text: str) -> str:
+        """The key of the vector of `text`, as `EmbeddingsEngine` gives one for its model."""
+        return hashlib.sha256(f"{self.provider}/{self.model}\x00{text}".encode()).hexdigest()
 
     def embed_text(self, text: str) -> list[float]:
         return self.embed_texts([text], is_query=False)[0]

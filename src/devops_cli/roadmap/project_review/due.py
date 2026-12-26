@@ -18,6 +18,7 @@ from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.roadmap import RoadmapReviewError
+from devops_cli.github.request_scope import request_scope
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.security.sanitizer import mask_secrets
@@ -172,9 +173,10 @@ def collect_due_reviews(
     created: dict[str, datetime | None] = {}
 
     def _read(repo: str) -> list[dict[str, str]]:
-        facts = client_gh.get_repo_facts(repo)
-        created[repo] = facts.created_at
-        return read_window_index(repo, store_client=client_store, is_private=facts.private)
+        with request_scope(repo=repo, row="project_review"):
+            facts = client_gh.get_repo_facts(repo)
+            created[repo] = facts.created_at
+            return read_window_index(repo, store_client=client_store, is_private=facts.private)
 
     return select_due_weeks(
         repos,

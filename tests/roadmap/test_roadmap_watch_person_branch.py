@@ -71,6 +71,7 @@ def _node(
     issue: int | None = None,
     is_draft: bool = True,
     mergeable: str = "MERGEABLE",
+    check_name: str = "Tests & Coverage",
     check_conclusion: str = "FAILURE",
     author: str = STAGE_NAME,
 ) -> dict[str, Any]:
@@ -100,7 +101,7 @@ def _node(
                                 "nodes": [
                                     {
                                         "__typename": "CheckRun",
-                                        "name": "Tests & Coverage",
+                                        "name": check_name,
                                         "status": "COMPLETED",
                                         "conclusion": check_conclusion,
                                     }
@@ -246,6 +247,72 @@ def test_the_row_starts_a_fix_job_only_for_a_branch_with_no_commit_by_a_person(
 
     created = cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])
     assert (len(result.fix_checks.created), len(created)) == (jobs, jobs)
+
+
+@pytest.mark.parametrize(
+    ("check", "conclusion"),
+    [("K8s / Validate", "FAILURE"), ("OpenSpec", "CANCELLED")],
+    ids=["failed", "cancelled"],
+)
+@pytest.mark.parametrize(
+    ("branch", "author", "pushes", "status"),
+    [(PERSON_BRANCH, "Person", 0, "Blocked"), (APP_BRANCH, STAGE_NAME, 1, "In Review")],
+    ids=["person-commit", "app-only"],
+)
+def test_the_one_new_try_pushes_no_commit_on_a_branch_with_a_commit_by_a_person(
+    store: InMemoryRoadmapStore,
+    gh_api: GitHubApiFake,
+    stage_repo: StageRepo,
+    config: Callable[..., object],
+    tmp_path: Path,
+    check: str,
+    conclusion: str,
+    branch: str,
+    author: str,
+    pushes: int,
+    status: str,
+) -> None:
+    """A cancelled check or a failed check of class `ci_infra` on a branch with a commit by a
+    person stops the item with no push and no mark. An App-only branch gets the one new try
+    (#11652)."""
+    config(service={"github_app": {"slug": "devops-roadmap"}})
+    issue, pull = _seed_bot_pull(store, branch)
+    held = store.item(issue)
+    assert held is not None
+    store.set_field(
+        held,
+        ItemField.STATUS,
+        "In Review",
+        marks={ImplementRecordKey.RESULT: "drafted", ImplementRecordKey.PR: str(pull)},
+    )
+    stage_repo.push_branch(branch, author=author)
+    node = _node(
+        pull, HEAD_FAIL, branch, issue=issue, check_name=check, check_conclusion=conclusion
+    )
+    _route_graphql(gh_api, [node])
+    ref = f"/repos/{REPO}/git/refs/heads/{branch}"
+    commits = f"/repos/{REPO}/git/commits"
+    gh_api.route("GET", f"{commits}/{HEAD_FAIL}", github_json({"tree": {"sha": "t" * 40}}))
+    gh_api.route("POST", commits, github_json({"sha": HEAD_MERGE}))
+    gh_api.route("PATCH", ref, github_json({"ref": f"refs/heads/{branch}"}))
+
+    watch_round(
+        store,
+        repo=REPO,
+        ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
+        clone=stage_repo.clone,
+        now=NOW,
+    )
+
+    after = store.item(issue)
+    assert after is not None
+    refs = [sent for sent in gh_api.sent if sent.url.path == ref]
+    mark = after.job_record.get(ImplementRecordKey.CANCEL_TRY)
+    assert (len(refs), after.status, mark) == (
+        pushes,
+        status,
+        f"{pull}:{HEAD_FAIL}" if pushes else None,
+    )
 
 
 def test_a_conflicting_pull_request_with_no_item_and_a_person_branch_gets_no_job(

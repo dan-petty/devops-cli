@@ -11,9 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -27,6 +25,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_SERVICE_STATUS_OWN_WRITE,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
@@ -47,35 +46,21 @@ SECRET = "secret-1"
 BOT = "devops-cli-service[bot]"
 """The login of the GitHub App's own bot."""
 
-STATUS_LANE = "status"
-"""The lane of the status rows, the `watch` row among them (#5553)."""
-
 HEAD = "4" * 40
 
 INFRA_CHECK = "Semantic PR title"
 
 
 @dataclass
-class _ServiceConfig:
-    """The setting `service.lanes` of the fake Service: the status lane holds the `watch` row."""
+class _Service:
+    """The Service, as the roadmap consumer and the webhook route reach it: the repository, its
+    secret and the delivery cache."""
 
-    lanes: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {STATUS_LANE: ("metrics", "watch")}
-    )
-
-
-@dataclass
-class _Lanes:
-    """The Service, as the roadmap consumer and the webhook route reach it: the lanes, the
-    repository, its secret and the delivery cache."""
-
-    state_dir: Path
     bot_login: str | None = None
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
-    jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
-    config: _ServiceConfig = field(default_factory=_ServiceConfig)
+    config: ServiceConfig = field(default_factory=ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
 
     def is_draining(self) -> bool:
@@ -132,10 +117,10 @@ def _route_open_draft(api: GitHubApiFake, pull: int) -> None:
     )
 
 
-def _app(lanes: _Lanes) -> FastAPI:
-    """The Service's webhook route over `lanes`, with the roadmap consumer alone."""
+def _app(service: _Service) -> FastAPI:
+    """The Service's webhook route over `service`, with the roadmap consumer alone."""
     app = FastAPI()
-    app.include_router(create_webhook_router(lanes, consumers=(roadmap_consumer(lanes),)))
+    app.include_router(create_webhook_router(service, consumers=(roadmap_consumer(service),)))
     return app
 
 
@@ -178,7 +163,6 @@ def _requests_for(api: GitHubApiFake, pull: int) -> list[str]:
 def test_a_signed_pull_request_delivery_creates_a_sweep(
     roadmap_store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Signed `pull_request` and `check_suite` deliveries submit stateless roadmap-sweep Workflows;
@@ -191,10 +175,9 @@ def test_a_signed_pull_request_delivery_creates_a_sweep(
     _staged_draft(roadmap_store, 42)
     _staged_draft(roadmap_store, 43)
     _route_open_draft(github_api, 42)
-    lanes = _Lanes(state_dir=tmp_path / "state")
-    lanes.bot_login = BOT
+    service = _Service(bot_login=BOT)
 
-    with TestClient(_app(lanes)) as client:
+    with TestClient(_app(service)) as client:
         delivered = _deliver(
             client, "pull_request", _payload("synchronize", pull_request={"number": 42}), "pull-42"
         )

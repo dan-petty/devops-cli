@@ -23,7 +23,6 @@ from devops_cli.lang import ERRORS
 PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "ai_ast_graph": frozenset({"target_dir"}),
     "ai_ast_parse": frozenset({"file_path"}),
-    "ai_diagram": frozenset({"target_dir"}),
     "ai_harness_offload": frozenset({"repo"}),
     "ai_pack_context": frozenset({"target_path"}),
     "ai_rag_drift": frozenset({"path"}),

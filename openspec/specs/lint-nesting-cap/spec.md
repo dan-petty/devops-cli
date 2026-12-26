@@ -1,7 +1,7 @@
 # lint-nesting-cap Specification
 
 ## Purpose
-How the project caps the nesting of a function: Ruff's PLR1702 at 4 blocks, run through explicit lint preview by the same `ruff check` as every other rule, and with no nesting figure in `devops scan complexity` or `devops ai spec`.
+How the project caps the nesting of a function: Ruff's PLR1702 at 4 blocks, run through explicit lint preview by the same `ruff check` as every other rule, and with no nesting figure in `devops scan complexity`.
 
 ## Requirements
 
@@ -29,10 +29,3 @@ The Ruff configuration SHALL enable lint preview with `explicit-preview-rules = 
 #### Scenario: The removed option
 - **WHEN** `devops scan complexity <path> --max-indent 5` *(example)* runs
 - **THEN** it exits 2 with a usage error
-
-### Requirement: The architecture spec verifier has no indentation rule
-`devops ai spec` SHALL record one forbidden-import rule for each source file, passed when the file imports no forbidden module, and SHALL record no rule for nesting depth.
-
-#### Scenario: A deep function with no forbidden import
-- **WHEN** the verifier reads a source file with six nested `if` blocks and no forbidden import
-- **THEN** its report holds one passed `forbidden_import` rule for that file and no other rule

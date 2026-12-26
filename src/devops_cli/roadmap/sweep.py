@@ -7,8 +7,6 @@ Replaces the in-process Service poll and lane workers:
   not wait for it.
 - `SWEEP_ROWS` holds every deterministic row of `NO_MODEL_ROWS` except `metrics`, `github_status`
   and `cloudflare_status`, plus the unit-submit rows (`intake`, `refine`, `alternatives`, `task`).
-- `round_interval_minutes` and `repo_tick_due` round intervals up to 5-minute ticks with a
-  per-repository `index % 5` minute offset.
 - `should_skip_near_cap` skips non-urgent rows (`metrics` and status pages first) near the shared
   GitHub request cap without waiting; `implement` and `recover` still run.
 - `submit_sweep_workflow` creates a stateless `roadmap-sweep` Workflow, ignoring HTTP 409 and
@@ -18,6 +16,9 @@ Replaces the in-process Service poll and lane workers:
 - `run_metrics_sweep` reads the GitHub and Cloudflare status pages once across all repositories.
 - `keep_going` lets a run go on after one failed row, status page or repository. A refused identity
   and `SharedStateUnavailableError` still end the run at once (#11128).
+- `halt_on_refusal` writes the halt of the installation when GitHub refuses the identity, and
+  `halted` tells a later run to send no GitHub request until a person removes the halt (#11130).
+- `SweepLock.owned` ends the work on a repository when its sweep lost the lock (#11130).
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import shutil
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -44,6 +44,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_POLL,
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
+from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, repo_ref_or_none
@@ -71,9 +72,9 @@ from devops_cli.roadmap.run import (
     identity_refused,
     repo_clone_path,
 )
-from devops_cli.roadmap.shared_state import _fails_closed
+from devops_cli.roadmap.shared_state import _fails_closed, shared_state_of
 from devops_cli.telemetry.instruments import ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP, emit
-from devops_cli.valkey.client import ValkeyClient
+from devops_cli.valkey.client import ValkeyClient, ValkeyLock
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,6 @@ ROW_METRICS: Final[str] = "metrics"
 """The name of the row that `run_metrics_sweep` counts for each repository."""
 ABSENT_REPO_PREFIX: Final[str] = "roadmap:v1:absent:"
 ABSENT_REPO_WAIT_DAYS: Final[int] = 7
-SWEEP_TICK_MINUTES: Final[int] = 5
 SWEEP_LOCK_TIMEOUT_SECONDS: Final[int] = 300
 SWEEP_LOCK_RENEW_INTERVAL_SECONDS: Final[float] = 60.0
 # How long the sweep of an event waits for the lock of another sweep: the time that a killed sweep
@@ -207,24 +207,53 @@ def keep_going(failed: list[str], part: str, repo: str | None = None) -> Iterato
         )
 
 
+def halted(repo: str) -> bool:
+    """Whether a halt stops the GitHub requests of the installation of `repo`, with one log line
+    that names the halt and the command that removes it (#11130). A process with no store of the
+    roadmap state reads no halt."""
+    state = shared_state_of(repo)
+    if state is None or state.round_hold() != "halt":
+        return False
+    logger.warning(
+        MESSAGES.roadmap.run_halted.format(
+            repo=repo, key=state.halt_key, installation=state.installation
+        ),
+        extra={"repo": repo},
+    )
+    return True
+
+
+@contextmanager
+def halt_on_refusal(repo: str) -> Iterator[None]:
+    """Write the halt of the installation of `repo` and one error line when GitHub refuses the
+    identity in the block (#11130). The error leaves the block again, so `keep_going` ends the run.
+    A process with no store of the roadmap state writes no halt."""
+    try:
+        yield
+    except Exception as exc:
+        state = shared_state_of(repo) if identity_refused(exc) else None
+        if state is not None:
+            identity = load_settings().service.github_app.bot_login or "unknown"
+            kind = type(exc).__name__
+            at = datetime.now(UTC).isoformat()
+            state.halt(json.dumps({"identity": identity, "repo": repo, "kind": kind, "at": at}))
+            logger.exception(
+                MESSAGES.roadmap.run_identity_refused.format(
+                    identity=identity,
+                    kind=kind,
+                    error=exc,
+                    repo=repo,
+                    installation=state.installation,
+                ),
+                extra={"repo": repo, "identity": identity},
+            )
+        raise
+
+
 def sweep_lock_key(repo: str | RepoRef) -> str:
     """Return `roadmap:v1:lock:sweep:<owner>/<name>` built via `RepoRef.valkey_key`."""
     ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
     return ref.valkey_key(SWEEP_LOCK_KIND)
-
-
-def round_interval_minutes(minutes: int) -> int:
-    """Round an interval in minutes up to the next 5-minute tick (minimum 5)."""
-    if minutes <= SWEEP_TICK_MINUTES:
-        return SWEEP_TICK_MINUTES
-    return math.ceil(minutes / SWEEP_TICK_MINUTES) * SWEEP_TICK_MINUTES
-
-
-def repo_tick_due(now_minute: int, interval_minutes: int, *, repo_index: int) -> bool:
-    """Return whether `now_minute` matches `interval_minutes` offset by `repo_index % 5`."""
-    rounded = round_interval_minutes(interval_minutes)
-    offset = repo_index % SWEEP_TICK_MINUTES
-    return ((now_minute - offset) % rounded) == 0
 
 
 def should_skip_near_cap(
@@ -239,6 +268,23 @@ def should_skip_near_cap(
     return row_name in _LOW_PRIORITY_ROWS
 
 
+@dataclass(frozen=True)
+class SweepLock:
+    """The lock that a sweep holds on its repository. A process with no store of the roadmap state
+    has no lock to lose."""
+
+    key: str = ""
+    lock: ValkeyLock | None = None
+
+    def owned(self) -> bool:
+        """Whether the store still holds the lock for this sweep. The renewal of the lock can fail,
+        and then a second sweep can start on the same clone (#11130)."""
+        if self.lock is None:
+            return True
+        with _fails_closed(f"the sweep lock {self.key}"):
+            return self.lock.owned()
+
+
 @contextmanager
 def acquire_sweep_lock(
     repo: str | RepoRef,
@@ -247,17 +293,17 @@ def acquire_sweep_lock(
     timeout: int = SWEEP_LOCK_TIMEOUT_SECONDS,
     renew_interval: float = SWEEP_LOCK_RENEW_INTERVAL_SECONDS,
     wait: float = 0.0,
-) -> Iterator[bool]:
+) -> Iterator[SweepLock | None]:
     """Acquire the Valkey lock for `repo`, failing closed on Valkey errors.
 
-    Yields `True` when this sweep owns the lock, or `False` when another sweep holds it. The
+    Yields the lock when this sweep has it, or None when another sweep holds it. The
     acquire is non-blocking, or waits at most `wait` seconds for the other sweep (#11132). A
     SIGTERM while the block holds the lock raises `AttemptKilled`, so the lock is released before
     the process ends (#11404).
     """
     active_client = _resolve_state_client(client)
     if active_client is None:
-        yield True
+        yield SweepLock()
         return
 
     key = sweep_lock_key(repo)
@@ -271,7 +317,7 @@ def acquire_sweep_lock(
             else lock.acquire(blocking=False)
         )
     if not acquired:
-        yield False
+        yield None
         return
 
     stop_event = threading.Event()
@@ -285,7 +331,7 @@ def acquire_sweep_lock(
     renewer.start()
     try:
         with sigterm_raises():
-            yield True
+            yield SweepLock(key, lock)
     finally:
         stop_event.set()
         renewer.join(timeout=_RENEW_JOIN_TIMEOUT_SECONDS)
@@ -298,9 +344,7 @@ def run_sweep_for_repo(
     client: ValkeyClient | None = None,
     due_names: Sequence[str] | None = None,
     remaining_ratio: Callable[[], float | None] | None = None,
-    orphan_check: Callable[[], object] | None = None,
     step_runner: Callable[[str], object] | None = None,
-    reread_item: Callable[[str], object] | None = None,
     event: str = "",
 ) -> SweepResult:
     """Execute one locked reconcile sweep pass for `repo` in pipeline order.
@@ -313,11 +357,12 @@ def run_sweep_for_repo(
     lock, because the other sweep spends requests during the wait.
 
     A failed row does not stop the rows after it. A pass with a failed row is not complete, so it
-    sends no success time (#11128).
+    sends no success time (#11128). A pass that lost its lock starts no later row, and it is not
+    complete either (#11130).
     """
     wait = SWEEP_EVENT_LOCK_WAIT_SECONDS if event else 0.0
-    with acquire_sweep_lock(repo, client=client, wait=wait) as acquired:
-        if not acquired:
+    with acquire_sweep_lock(repo, client=client, wait=wait) as held:
+        if held is None:
             if event:
                 logger.warning(
                     MESSAGES.roadmap.sweep_event_lock_held.format(
@@ -331,10 +376,6 @@ def run_sweep_for_repo(
 
         free_ratio = remaining_ratio() if remaining_ratio is not None else None
         failed: list[str] = []
-        if orphan_check is not None:
-            with keep_going(failed, "orphan check", repo):
-                orphan_check()
-
         names = tuple(due_names) if due_names is not None else tuple(row.name for row in SWEEP_ROWS)
         ran: list[str] = []
         skipped_budget: list[str] = []
@@ -342,11 +383,16 @@ def run_sweep_for_repo(
             if should_skip_near_cap(name, remaining_ratio=free_ratio):
                 skipped_budget.append(name)
                 continue
+            if not held.owned():
+                failed.append(f"lock of {repo}")
+                logger.error(
+                    MESSAGES.roadmap.sweep_lock_lost.format(repo=repo, key=held.key, row=name),
+                    extra={"repo": repo},
+                )
+                break
             with keep_going(failed, f"row {name}", repo):
                 if step_runner is not None:
                     step_runner(name)
-                if reread_item is not None:
-                    reread_item(name)
                 ran.append(name)
         if not failed:
             emit(
@@ -662,7 +708,8 @@ def run_metrics_sweep(
     run_repo_metrics: Callable[[str], object] | None = None,
 ) -> MetricsSweepResult:
     """Read each status page once across `repos`, record it, and run metrics for each repo. A failed
-    page or repository does not stop the others (#11128)."""
+    page or repository does not stop the others (#11128). A repository whose installation is halted
+    gets no metrics, because only the status pages need no identity (#11130)."""
     failed: list[str] = []
     statuses: dict[str, str] = {}
     for source, fetch in (("github", fetch_github), ("cloudflare", fetch_cloudflare)):
@@ -671,10 +718,12 @@ def run_metrics_sweep(
                 statuses[source] = fetch()
     collected: list[str] = []
     for repo in repos:
-        with keep_going(failed, "metrics", repo):
+        with keep_going(failed, "metrics", repo), halt_on_refusal(repo):
             if emit_status is not None:
                 for source, status in statuses.items():
                     emit_status(status, source, repo)
+            if halted(repo):
+                continue
             if run_repo_metrics is not None:
                 _run_repo_metrics(repo, run_repo_metrics)
             collected.append(repo)
@@ -694,18 +743,18 @@ __all__ = [
     "SWEEP_LOCK_KIND",
     "SWEEP_NEAR_CAP_RATIO",
     "SWEEP_ROWS",
-    "SWEEP_TICK_MINUTES",
     "AbsentRepoCleanupResult",
     "MetricsSweepResult",
+    "SweepLock",
     "SweepResult",
     "SweepSubmitResult",
     "absent_repo_waiting_key",
     "acquire_sweep_lock",
     "cleanup_absent_repositories",
+    "halt_on_refusal",
+    "halted",
     "keep_going",
     "known_sweep_event",
-    "repo_tick_due",
-    "round_interval_minutes",
     "row_batch",
     "rows_of_event_first",
     "run_metrics_sweep",

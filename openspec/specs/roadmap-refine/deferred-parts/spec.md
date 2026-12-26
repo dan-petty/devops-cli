@@ -40,7 +40,7 @@ Refine SHALL decide `is_ready` on the proposal without its deferred parts. `fits
 - **THEN** the next step is `split` and the item is not Ready
 
 ### Requirement: Refine files each deferred part through intake when it sets the item Ready
-When refine plans an item Ready with deferred parts, it SHALL build an intake plan per part against its target repository, with no `source`, and `--confirm` SHALL file the parts before writing the section or status. Each body SHALL start with the link to the item (`Split from #<issue>.` or `Split from <owner>/<name>#<n>.`), followed by `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings. Refine SHALL file no part unless Ready, and SHALL set no milestone.
+When refine plans an item Ready with deferred parts, it SHALL build an intake plan per part against its target repository, with no `source`, and `--confirm` SHALL file the parts before the section or status. Each body SHALL start with the link to the item (`Split from #<issue>.` or `Split from <owner>/<name>#<n>.`), then any `## Dependencies` section, `## Problem`, `## Why deferred`, and `## Acceptance criteria` headings. Refine SHALL file no part unless Ready, and SHALL set no milestone.
 
 #### Scenario: Two parts on a Ready item
 - **WHEN** a round with `--confirm` refines a New item whose proposal is complete and holds two own-repository deferred parts, and intake places both
@@ -133,3 +133,28 @@ Refine SHALL write the reference of a new issue in `refine.deferred` before each
 #### Scenario: A write fails after the creation of the issue
 - **WHEN** GitHub refuses the comment on a new issue, or a rate limit ends the filing after the creation
 - **THEN** the job record holds the reference of the new issue as `refine.deferred`, and the next round names the issue in `deferred_issues` and files no second issue
+
+### Requirement: A deferred task part waits for its source issue
+A deferred part whose title has the type `task` SHALL write a `## Dependencies` section in its new issue body, after the split line and before `## Problem`, naming the source issue as `- #<n>` in the item repository. The section SHALL hold the form that `body_dependencies` reads.
+
+#### Scenario: The source issue is open
+- **WHEN** refine files a deferred `task` part of issue #7, and #7 is open
+- **THEN** `open_dependency` gives a reason for the new issue, and the task job does not take it
+
+#### Scenario: The source issue closes
+- **WHEN** issue #7 closes
+- **THEN** the new issue is due for the task job with no change of its text
+
+### Requirement: A deferred task part in another repository names its source repository
+When a deferred part whose title has the type `task` targets another repository, its new issue body SHALL name the source issue as `- <owner>/<name>#<n>` in the `## Dependencies` section, where `<owner>/<name>` is the source issue repository.
+
+#### Scenario: Cross-repository source issue
+- **WHEN** refine files a deferred `task` part in another repository from issue #7 of `example/roadmap`
+- **THEN** the new issue body holds `- example/roadmap#7` in its `## Dependencies` section
+
+### Requirement: A deferred part that is not a task keeps its body
+When a deferred part title has a type other than `task`, refine SHALL write no `## Dependencies` section in the new issue body.
+
+#### Scenario: A part that is no task
+- **WHEN** refine files a `fix` part of issue #7
+- **THEN** the new issue body has no `## Dependencies` section

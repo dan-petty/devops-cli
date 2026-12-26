@@ -95,6 +95,34 @@ def test_otel_logging_handler_formats_otlp_log_record() -> None:
     assert attrs["code.lineno"] == 42
 
 
+@pytest.mark.parametrize(
+    ("trace_id", "span_id", "flags"),
+    [
+        ("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", 1),
+        ("4bf92f3577b34da6a3ce929d0e0e4736", "", 1),
+        ("", "", 0),
+    ],
+    ids=["trace-and-span", "trace-only", "no-span"],
+)
+def test_the_log_entry_holds_its_span_in_the_context(
+    trace_id: str, span_id: str, flags: int
+) -> None:
+    """opentelemetry-api 1.46 takes the ids of a log record from its context only (#11811)."""
+    from opentelemetry.trace import get_current_span
+
+    entries: list[Any] = []
+    record = logging.LogRecord("test", logging.WARNING, "test.py", 10, "message", (), None)
+    record.trace_id = trace_id
+    record.span_id = span_id
+
+    OTelLoggingHandler(exporter=entries.append).emit(record)
+
+    span = get_current_span(entries[0].context).get_span_context()
+    expected = (int(trace_id or "0", 16), int(span_id or "0", 16), flags)
+    assert (span.trace_id, span.span_id, span.trace_flags) == expected
+    assert (entries[0].trace_id, entries[0].span_id, entries[0].trace_flags) == expected
+
+
 def test_otel_logging_handler_filters_below_warning() -> None:
     sent_records: list[dict[str, Any]] = []
     exporter = MagicMock(side_effect=lambda record: sent_records.append(record))

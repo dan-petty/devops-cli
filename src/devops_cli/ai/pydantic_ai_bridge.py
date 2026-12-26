@@ -527,12 +527,11 @@ def close_thread_event_loop() -> None:
 
 
 def close_model_http_client(model_obj: Any) -> None:
-    """Close an explicit `http_client` on `model_obj`'s provider using its thread event loop."""
-    provider = getattr(model_obj, "_provider", None)
-    client = getattr(provider, "client", None)
-    aclose = getattr(client, "aclose", None)
-    if aclose is None or getattr(client, "is_closed", False):
-        return
+    """Close the HTTP clients of `model_obj` on the event loop of the thread. The next run of the
+    model gets a new client (`provider_of_own_client`).
+
+    A model closes the client of its provider when its context ends, and a fallback or wrapped
+    model closes the clients of the models that it holds."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -542,9 +541,15 @@ def close_model_http_client(model_obj: Any) -> None:
     try:
         loop = asyncio.get_event_loop()
     except RuntimeError:
-        loop = None
-    if loop is not None and not loop.is_closed() and not loop.is_running():
-        loop.run_until_complete(aclose())
+        return
+    if loop.is_closed():
+        return
+
+    async def _enter_and_leave() -> None:
+        async with model_obj:
+            pass
+
+    loop.run_until_complete(_enter_and_leave())
 
 
 @contextmanager

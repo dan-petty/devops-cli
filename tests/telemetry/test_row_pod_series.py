@@ -32,6 +32,7 @@ from devops_cli.telemetry.instruments import (
     SERVICE_FIX_CHECKS_JOBS_TOTAL,
     SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
     SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP,
     SERVICE_IMPLEMENT_JOBS_TOTAL,
     SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
     SERVICE_IMPLEMENT_TOKENS_TOTAL,
@@ -66,6 +67,7 @@ ROW_POD_GAUGES = (
     SERVICE_JOB_SUSPENDED,
     SERVICE_JOB_RETRY_AFTER_SECONDS,
     SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
+    SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP,
     SERVICE_WEBHOOK_DELIVERY_FAILURES,
 )
 # The OTLP series of one short pod that `docs/TELEMETRY.md` allows.
@@ -117,13 +119,12 @@ def _modules(*folders: str) -> dict[str, str]:
 
 
 def test_a_row_pod_module_writes_only_a_series_of_the_service_to_the_registry() -> None:
-    """A module of `roadmap/` or `github/` writes to `GLOBAL_METRICS` only the 4 series that the
+    """A module of `roadmap/` or `github/` writes to `GLOBAL_METRICS` only the 3 series that the
     Service process writes too. The found writes prove that the guard reads the modules."""
     modules = _modules("roadmap", "github")
 
     assert [message for path, text in modules.items() for message in _undeclared(path, text)] == []
     assert {write.series for text in modules.values() for write in _writes(text)} == {
-        "devops_cli_service_budget_holds_total",
         "devops_cli_service_budget_limit_requests",
         "devops_cli_service_budget_spent_requests",
         "devops_cli_service_job_create_refused",
@@ -131,7 +132,7 @@ def test_a_row_pod_module_writes_only_a_series_of_the_service_to_the_registry() 
 
 
 def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> None:
-    """`SERVICE_SERIES_NAMES` holds 8 names, none of a row pod, and the code of the Service
+    """`SERVICE_SERIES_NAMES` holds 6 names, none of a row pod, and the code of the Service
     process has a write of each one."""
     modules = _modules("server") | {
         path: text
@@ -140,7 +141,7 @@ def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> 
     }
     written = {write.series for text in modules.values() for write in _writes(text)}
 
-    assert len(SERVICE_SERIES_NAMES) == 8
+    assert len(SERVICE_SERIES_NAMES) == 6
     assert SERVICE_SERIES_NAMES - written == set()
     assert (
         SERVICE_SERIES_NAMES & {series.name for series in (*ROW_POD_COUNTERS, *ROW_POD_GAUGES)}
@@ -227,11 +228,9 @@ def test_a_count_with_no_label_gets_its_zero_sample(
 # ── The gauges ────────────────────────────────────────────────────────────────
 
 
-def test_the_ledger_sends_the_suspension_and_the_wait_of_a_row(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
+def test_the_ledger_sends_the_suspension_and_the_wait_of_a_row(otlp: FakeCollector) -> None:
     """The round that reaches the limit sends 1 and the seconds before the next probe round."""
-    ledger = FailureLedger(limit=1, record=tmp_path / "failures.json")
+    ledger = FailureLedger(limit=1)
 
     ledger.failed(REPO, "implement", "input", FailureClass.PROVIDER.value, NOW)
 

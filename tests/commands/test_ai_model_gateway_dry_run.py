@@ -24,7 +24,6 @@ from devops_cli.commands.ai import (
 from devops_cli.commands.ai import (
     test as ai_test_cmd,
 )
-from devops_cli.commands.ai_chaos import run_chaos_model_cmd
 from devops_cli.commands.ai_gateway import (
     connect_cmd,
     failover_cmd,
@@ -47,7 +46,6 @@ runner = CliRunner()
 REQUEST_PLAN_COMMANDS = [
     ("ai agents", agents, ["ai", "agents", "--dry-run"]),
     ("ai benchmark", run_benchmark, ["ai", "benchmark", "--dry-run"]),
-    ("ai chaos-model", run_chaos_model_cmd, ["ai", "chaos-model", "--dry-run"]),
     ("ai chat", chat, ["ai", "chat", "--dry-run"]),
     ("ai chat-eval", chat_eval_cmd, ["ai", "chat-eval", "--dry-run"]),
     ("ai gateway connect", connect_cmd, ["ai", "gateway", "connect", "--dry-run"]),
@@ -162,16 +160,6 @@ def test_ai_gateway_load_json_dry_run() -> None:
     """Verify ai gateway load returns PoolLoad model dump with dry_run=True when format=json."""
     result = runner.invoke(app, ["ai", "gateway", "load", "--dry-run", "--format", "json"])
     assert result.exit_code == 0, f"load --format json failed: {result.output}"
-    data = json.loads(result.output)
-    assert data.get("dry_run") is True
-    assert "requests" in data
-    assert len(data["requests"]) > 0
-
-
-def test_ai_chaos_model_json_dry_run() -> None:
-    """Verify ai chaos-model returns ModelChaosReport with dry_run=True when format=json."""
-    result = runner.invoke(app, ["ai", "chaos-model", "--dry-run", "--format", "json"])
-    assert result.exit_code == 0, f"chaos-model --format json failed: {result.output}"
     data = json.loads(result.output)
     assert data.get("dry_run") is True
     assert "requests" in data

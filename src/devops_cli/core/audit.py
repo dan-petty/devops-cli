@@ -98,23 +98,3 @@ def _resolve_audit_log_dest(log_file: Path | None) -> Path:
             )
         return candidate
     return resolve_data_path(settings.data.audit_log_path)
-
-
-def stream_audit_records(destination_url: str, log_file: Path | None = None) -> int:
-    """Stream stored audit records to SIEM destination URL.
-
-    Returns streamed record count.
-    """
-    dest = _resolve_audit_log_dest(log_file)
-    if not dest.exists():
-        return 0
-
-    count = 0
-    try:
-        with dest.open(encoding="utf-8") as f:
-            for _line in f:
-                if _line.strip():
-                    count += 1
-    except OSError:
-        return count
-    return count

@@ -18,7 +18,13 @@ from devops_cli.docs.site import (
 )
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.exceptions.validation import DocsSiteError
-from tests.support.docs_site import SITE_SHA, built_page, write_files, write_site_repository
+from tests.support.docs_site import (
+    SITE_SHA,
+    built_page,
+    pin_mermaid,
+    write_files,
+    write_site_repository,
+)
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
@@ -333,3 +339,52 @@ def test_the_stage_writes_the_phosphor_stylesheet_that_the_site_settings_name(
     assert (staged.pages_dir / "docs/assets/css/phosphor.css").read_text(
         encoding="utf-8"
     ) == export_text(PHOSPHOR_CSS_FILE)
+
+
+def test_the_stage_holds_the_mermaid_of_the_npm_pins_of_the_site(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The site serves the browser build of the version that `web/docs-site/package-lock.json` pins.
+    `npm ci` checks the hash of each package and runs no install script (#11763)."""
+    repo = write_site_repository(tmp_path / "repo")
+    pin_mermaid(process_fake, repo)
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    (call,) = process_fake.calls
+    installed = Path(str(call.cwd))
+    assert "--ignore-scripts" in call.argv
+    assert installed.is_relative_to(tmp_path / "stage")
+    for name in ("package.json", "package-lock.json"):
+        assert (installed / name).read_bytes() == (repo / "web/docs-site" / name).read_bytes()
+    assert (staged.pages_dir / "docs/assets/js/mermaid.min.js").read_text(
+        encoding="utf-8"
+    ) == "mermaid 1.2.3\n"
+
+
+def test_a_failed_install_of_mermaid_stops_the_site_build(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A package whose hash differs from the pin makes `npm ci` fail, and the build stops (#11763)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(repo / "web/docs-site", {"package.json": "{}\n", "package-lock.json": "{}\n"})
+    process_fake.answer(
+        ["npm", "ci"], ProcessAnswer(returncode=1, stderr="npm error code EINTEGRITY\n")
+    )
+
+    with pytest.raises(SubprocessError, match="EINTEGRITY") as raised:
+        stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert raised.value.exit_code == 1
+
+
+def test_a_site_with_no_npm_pins_starts_no_npm(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """A repository with no lockfile in `web/docs-site/` gets no Mermaid file and needs no npm
+    (#11763)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(repo / "web/docs-site", {"README.md": "# Libraries\n"})
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert process_fake.calls == []
+    assert not (staged.pages_dir / "docs/assets/js").exists()

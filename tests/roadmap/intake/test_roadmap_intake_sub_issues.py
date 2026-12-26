@@ -318,7 +318,7 @@ def test_new_candidate_apart_excludes_named_issues_without_a_source(roadmap: Roa
     candidate = NewCandidate(
         title="feat(roadmap): split deferred part",
         body=f"Split from #{parent}.",
-        apart={parent},
+        apart=frozenset({parent}),
     )
     model = FakeModel()
     plan = roadmap.plan(model, new=candidate)

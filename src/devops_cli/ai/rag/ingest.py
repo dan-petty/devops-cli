@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
 from devops_cli.ai.rag.qdrant import QdrantClientError, is_transient_qdrant_failure
@@ -26,6 +27,7 @@ from devops_cli.exceptions import (
 from devops_cli.exceptions.ai import RagIngestError
 from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
 from devops_cli.github.pr_threads import graphql_args
+from devops_cli.github.request_scope import request_scope
 from devops_cli.telemetry.instruments import (
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     RAG_INGEST_RUNS_TOTAL,
@@ -84,19 +86,25 @@ def visibility_from_payload(data: dict[str, Any]) -> str:
     return "private"
 
 
-def read_repo_visibility(repo: str, gh_runner: Any) -> str:
-    """Read repository visibility from GitHub API, counting public as public and others as private."""
+def github_visibility(repo: str, gh_runner: Any) -> str | None:
+    """The visibility that GitHub reports for `repo`: `public` or `private`, and None when GitHub
+    gives no answer."""
     owner, name = repo.split("/")
     res = gh_runner([CONST_GH_CLI, "api", f"repos/{owner}/{name}"], check=False, quiet=True)
     if res.returncode != 0:
-        return "private"
+        return None
     try:
         stdout_text = res.stdout if isinstance(res.stdout, str) else ""
         data = json.loads(stdout_text or "{}")
         return visibility_from_payload(data)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         logger.debug("Failed to parse GitHub repo payload for %s: %s", repo, exc)
-    return "private"
+    return None
+
+
+def read_repo_visibility(repo: str, gh_runner: Any) -> str:
+    """The visibility of `repo` for an ingest: a repository that GitHub does not report is private."""
+    return github_visibility(repo, gh_runner) or "private"
 
 
 def _build_visibility_batch_query(
@@ -270,7 +278,7 @@ def ingest_repository(
         gh_runner = run_gh
     if indexer is None:
         settings = settings or load_settings()
-        components = resolve_rag_components(settings=settings)
+        components = resolve_rag_components(settings=settings, wait_for_rate_limit=True)
         indexer = WorkspaceIndexer(
             qdrant=components.qdrant,
             embedder=components.embedder,
@@ -312,9 +320,13 @@ def ingest_repository(
             skipped=True,
         )
 
-    recorded_head = state.get("head")
+    # A state with no version is of a release before #11649. The files that a later version
+    # indexed are current, as in the skip of one file.
+    recorded = state.get("head") == head and state.get("chunker_version", 0) >= (
+        SemanticChunker.version
+    )
     intact = repo_indexer.points_intact(repo)
-    if recorded_head == head and intact:
+    if recorded and intact:
         return IngestResult(
             repo=repo,
             head=head,
@@ -334,7 +346,9 @@ def ingest_repository(
         commit=head,
     )
 
-    repo_indexer.write_project_state(repo, {"head": head, "branch": branch})
+    repo_indexer.write_project_state(
+        repo, {"head": head, "branch": branch, "chunker_version": SemanticChunker.version}
+    )
     return IngestResult(
         repo=repo, head=head, branch=branch, visibility=resolved_visibility, success=True
     )
@@ -375,7 +389,7 @@ def _validate_target_repos(
 
 def _build_default_indexer(settings: Settings, rag_dir: Path) -> WorkspaceIndexer:
     """Build default WorkspaceIndexer with resolved RAG components."""
-    components = resolve_rag_components(settings=settings)
+    components = resolve_rag_components(settings=settings, wait_for_rate_limit=True)
     return WorkspaceIndexer(
         qdrant=components.qdrant,
         embedder=components.embedder,
@@ -453,6 +467,7 @@ def run_ingest_pass(
         # The scope lets a GitHub App with several owners pick the installation of this repo.
         with (
             repo_scope(repo),
+            request_scope(repo=repo, row="rag_ingest"),
             trace_span("ai.rag.ingest", attributes={"rag.repo": repo, "repo": repo}),
         ):
             try:

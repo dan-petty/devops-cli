@@ -35,21 +35,30 @@ refused checkout, and `none` for each other end: a pod that an eviction or a dra
 75, or that left no status. The alert `RoadmapFixChecksJobWithoutResult` reads the three.
 
 **Next attempt.** A unit whose last round was lost gets the next attempt as a new Job, named from
-`<pr>:<head>:<check>#<n>`. A lost round did not judge the work (`is_lost`, #11284): its Job has the
-outcome `none`, or its result line says `failed` with a class whose action in `ACTION_BY_CLASS` is
-`retry`, such as `provider` for a model gateway that gave no answer. The step then records no end
-of the round. The attempts after the first are at most `roadmap.implement.continuations_per_item`,
-and each waits after the end of the last Job, from `CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`,
-doubled at each attempt, up to `CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. Each other result
-line, and the outcome `error` or `deadline`, ends the unit: the step records what it did, and an
-error or a slow step would come again. A new head or another check is a new unit.
+`<pr>:<head>:<check>#<n>`. A lost round did not judge the work (`is_lost`, #11284, #11524): its Job
+has the outcome `none` with no failure class or with a class whose action in `ACTION_BY_CLASS` is
+`retry`, or its result line says `failed` with a class whose action is `retry`, such as `provider`
+for a model gateway that gave no answer. The step then records no end of the round. An outcome
+`none` with a class whose action is another action, such as `oom` with `raise_limit`, ends the unit
+and gets no next attempt. The attempts after the first are at most
+`roadmap.implement.continuations_per_item`, and each waits after the end of the last Job, from
+`CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`, doubled at each attempt, up to
+`CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. Each other result line, and the outcome `error` or
+`deadline`, ends the unit: the step records what it did, and an error or a slow step would come
+again. A new head or another check is a new unit.
 
 **Unit record.** In mode `on`, the round writes the attempt, the outcome, the failure class and the
 next allowed time of each reported unit in the item record, `fix_checks.units`, keyed by the unit.
 The runner template deletes an ended Job after 24 hours; a unit with no Job takes its last attempt
 from the record, so the cap and the wait do not start again (#6018). `implement: retry` starts the
-count of an ended unit again (`UnitRecord.restarted`, #11284). The number of the attempt goes on,
-because it names the Job, and the cluster can still keep the Job of the last attempt.
+count of an ended unit again (`UnitRecord.restarted`, #11284). It does the same for each
+fix-conflict unit that did not resolve (#11584). The number of the attempt goes on, because it names
+the Job, and the cluster can still keep the Job of the last attempt.
+
+**Fix-conflict units.** A fix-conflict unit decides its end from `fix_conflict.units` for
+`<pull>:<base>:<head>`; `fix_conflict.key` holds the base commit, not the base branch (#11584). On a
+delivery draft with a conflict and a failed check, the due step starts the fix-conflict unit. After
+`implement: retry`, the row starts that unit again for the same head.
 
 **Mode.** `roadmap.fix_checks.mode`: `off` reads and writes nothing, and `plan` and `on` work as
 above. In mode `plan` the Service writes nothing to GitHub, so no unit record holds the class, and
@@ -171,9 +180,14 @@ _STEP_JOB: Final[str] = "fix_checks"
 _CONFLICT_STEP_JOB: Final[str] = "fix_conflict"
 # The units that the record of one item keeps, the last written first to go after the others.
 _MAX_UNITS: Final[int] = 8
-# Fix-conflict results that end resolution of a conflicting head without retry (#5028).
-_CONFLICT_ENDED_RESULTS: Final[frozenset[str]] = frozenset({"refused", "stopped", "failed"})
+# Fix-conflict results that end resolution of a conflicting head with no conflict left (#5028).
 _CONFLICT_RESOLVED_RESULTS: Final[frozenset[str]] = frozenset({"resolved", "no_conflict"})
+
+
+def conflict_resolved(outcome: str) -> bool:
+    """Whether the fix-conflict outcome `outcome` resolved the conflict or found none, so the unit
+    stays after `implement: retry` (#11584)."""
+    return outcome in _CONFLICT_RESOLVED_RESULTS
 
 
 @dataclass(frozen=True)
@@ -219,12 +233,13 @@ def class_of(value: object) -> FailureClass | None:
 
 def is_lost(outcome: str, failure: FailureClass | None) -> bool:
     """Whether a round with `outcome` and the class `failure` is lost: it did not judge the work, so
-    the same head gets the next attempt (#11284). A Job with no result line is lost, and so is a
-    round that `failed` with a class whose action in `ACTION_BY_CLASS` is `retry`. The row and the
-    step read this one rule."""
-    if outcome == OUTCOME_NONE:
-        return True
+    the same head gets the next attempt (#11284, #11524). A round that `failed` is lost only with a
+    class whose action in `ACTION_BY_CLASS` is `retry`. A Job with no result line is lost with no
+    failure class or with a class whose action is `retry`; a class with another action, such as
+    `oom` with `raise_limit`, ends its unit. The row and the step read this one rule."""
     retried = failure is not None and ACTION_BY_CLASS[failure] is FailureAction.RETRY
+    if outcome == OUTCOME_NONE:
+        return failure is None or retried
     return outcome == FixChecksResult.FAILED.value and retried
 
 
@@ -429,17 +444,23 @@ def conflict_units_ended(
     unit = unit_records(units_text).get(f"{pull}:{base}:{head}")
     if unit is None:
         return False
-    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS and not unit.goes_on(extra)
+    return not conflict_resolved(unit.outcome) and not unit.goes_on(extra)
 
 
 def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extra: int) -> bool:
-    """Whether the fix-conflict unit for `<pull>:<base>:<head>` ended without resolving (#5028)."""
-    if (
-        record.get(FixConflictRecordKey.KEY) == f"{base}:{head}"
-        and record.get(FixConflictRecordKey.RESULT) in _CONFLICT_ENDED_RESULTS
-    ):
-        return True
+    """Whether the fix-conflict unit for `<pull>:<base>:<head>` ended without resolving (#5028).
+    The unit record decides it; `fix_conflict.key` holds the base commit and no branch name
+    (#11584)."""
     return conflict_units_ended(record.get(FixConflictRecordKey.UNITS), pull, base, head, extra)
+
+
+def last_conflict_failure(
+    record: JobRecord, pull: int, base: str, head: str
+) -> FailureClass | None:
+    """The failure class of the last attempt of the fix-conflict unit `<pull>:<base>:<head>`, or None
+    when it has none, as for a Job that gave a result line (#11524)."""
+    unit = unit_records(record.get(FixConflictRecordKey.UNITS)).get(f"{pull}:{base}:{head}")
+    return unit.failure if unit is not None else None
 
 
 @dataclass(frozen=True)
@@ -693,9 +714,7 @@ def _report(
     return reported
 
 
-def _last_try(
-    jobs: Sequence[ClusterJob], outcomes: Mapping[str, str], record: UnitRecord | None
-) -> UnitRecord | None:
+def _last_try(jobs: Sequence[ClusterJob], record: UnitRecord | None) -> UnitRecord | None:
     """The last attempt of a unit: from its unit record, or from its last Job in the cluster when
     the record holds an earlier attempt or none. The record of the last attempt wins: it holds the
     failure class and a count that started again, and the annotation of the Job holds neither."""
@@ -708,7 +727,7 @@ def _last_try(
     counted_from = record.counted_from if record is not None else 0
     return UnitRecord(
         attempt=attempt,
-        outcome=outcomes.get(last.name) or last.annotations.get(OUTCOME_ANNOTATION, ""),
+        outcome=last.annotations.get(OUTCOME_ANNOTATION, ""),
         retry_at=_retry_at(last.ended, attempt - counted_from),
         counted_from=counted_from,
     )
@@ -723,10 +742,11 @@ def _next_attempt(
 ) -> int | None:
     """The attempt to create for a unit whose Jobs are `jobs` and whose unit record is `record`,
     or None: 1 with no attempt, else the attempt after the last when the unit goes on with `extra`
-    more attempts, after its wait."""
-    if any(job.state is JobState.RUNNING for job in jobs):
+    more attempts, after its wait. A unit with a Job in `outcomes`, which this round reported, waits
+    for the next round: `record` is older than that report and has no failure class of it (#11524)."""
+    if any(job.state is JobState.RUNNING or job.name in outcomes for job in jobs):
         return None
-    last = _last_try(jobs, outcomes, record)
+    last = _last_try(jobs, record)
     if last is None:
         return 1
     if not last.goes_on(extra) or now.timestamp() < last.retry_at:
@@ -808,13 +828,9 @@ def _starts(
 
 
 def _current_pull_head(repo: str, pull: int) -> str | None:
-    """The current head SHA of open pull request `pull` in `repo`, or None when unreadable or
-    not open (#6359)."""
-    try:
-        status = get_github_session().client.get_pull_status(repo, pull)
-    except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
-        logger.warning("Could not read pull request #%d head for %s: %s", pull, repo, exc)
-        return None
+    """The current head SHA of open pull request `pull` in `repo`, or None when it is not open
+    (#6359)."""
+    status = get_github_session().client.get_pull_status(repo, pull)
     return status.head_sha if status.state == "open" else None
 
 
@@ -829,9 +845,13 @@ def _run_fix_round(
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
     unlinked_units: dict[int, str] | None = None,
+    settled: set[int] | None = None,
 ) -> FixChecksRound:
-    """Execute one watch-row round of fix units described by `spec`."""
+    """Execute one watch-row round of fix units described by `spec`. The round adds to `settled`
+    each due pull request that it holds on purpose, whose head moved, or that got its Job."""
+    settled = set() if settled is None else settled
     if mode == "off":
+        settled.update(unit_due.pull for unit_due in due)
         return FixChecksRound()
     settings = load_settings().roadmap
     api = jobs or ClusterJobs()
@@ -848,6 +868,7 @@ def _run_fix_round(
         unlinked_units=unlinked_units if mode == "on" else None,
     )
     starts = _starts(due, held, reported, now, settings.implement.continuations_per_item)
+    settled.update({unit_due.pull for unit_due in due} - {unit_due.pull for unit_due, _ in starts})
     waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
     if not starts and not waiting:
         return _logged(spec.label, repo, mode, FixChecksRound(expired=expired, reported=reported))
@@ -857,7 +878,15 @@ def _run_fix_round(
     queue = _Queue(api, repo, model_slots(api, now=now), metric=spec.metric)
     resumed = queue.resume(waiting)
     for unit_due, attempt in starts:
-        if read_head is not None and read_head(unit_due.pull) != unit_due.head:
+        try:
+            moved = read_head is not None and read_head(unit_due.pull) != unit_due.head
+        except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
+            logger.warning(
+                "Could not read pull request #%d head for %s: %s", unit_due.pull, repo, exc
+            )
+            continue
+        if moved:
+            settled.add(unit_due.pull)
             logger.info(
                 "Skipping %s unit %s: pull request #%d head moved from %s",
                 spec.label,
@@ -870,6 +899,7 @@ def _run_fix_round(
             repo, unit_due, attempt=attempt, confirm=mode == "on", suspend=queue.full, now=now
         )
         queue.start(unit)
+        settled.add(unit_due.pull)
     return _logged(
         spec.label,
         repo,
@@ -893,10 +923,13 @@ def run_fix_checks_round(
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
+    settled: set[int] | None = None,
 ) -> FixChecksRound:
     """One round of the fix-checks units of `repo`, after a tick of the watch row that found the
     units `due`, as the module says. In mode `on` the round writes the unit record of each Job
-    that it reports in `store`.
+    that it reports in `store`. It adds to `settled` each due pull request that it holds on purpose,
+    whose head moved, or that got its Job. So the caller knows which pull requests got none because
+    the round ended with an exception or GitHub did not give the head (#11681).
 
     Raises ClusterJobError when the Kubernetes API refuses a call or CronJob `devops-cli-runner` is
     missing, and ConfigurationError when the limits of a fix Job do not nest.
@@ -924,6 +957,7 @@ def run_fix_checks_round(
         jobs=jobs,
         store=store,
         head_of=head_of,
+        settled=settled,
     )
 
 
@@ -1073,6 +1107,7 @@ __all__ = [
     "FixDue",
     "UnitRecord",
     "class_of",
+    "conflict_resolved",
     "conflict_unit_ended",
     "conflict_units_ended",
     "fix_args",
@@ -1081,6 +1116,7 @@ __all__ = [
     "fix_conflict_unit",
     "fix_unit",
     "is_lost",
+    "last_conflict_failure",
     "result_of",
     "round_failed",
     "run_fix_checks_round",

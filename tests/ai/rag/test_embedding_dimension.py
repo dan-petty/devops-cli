@@ -108,3 +108,22 @@ def test_the_dimension_probe_of_an_ollama_node_passes_num_ctx(web: WebFake) -> N
         1,
         {"num_ctx": CONST_RAG_MAX_CHUNK_TOKENS},
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("qwen3-embedding:4b", 2560),
+        ("qwen3-embedding:8b", 4096),
+        ("Qwen/Qwen3-Embedding-8B", 4096),
+        ("qwen3-embedding", 1024),
+        ("qwen3-embedding:0.6b", 1024),
+        ("text-embedding-3-large", 3072),
+    ],
+)
+def test_the_dimension_of_a_known_model_follows_its_size(model: str, expected: int) -> None:
+    """With no node to probe, the known dimension of the longest matching name is used."""
+    ai_cfg = AIConfig(provider="ollama", ollama_urls=[], allow_private_network=True)
+    ai_cfg.tasks.embedding.model = model
+
+    assert EmbeddingsEngine(ai_cfg).dimension == expected

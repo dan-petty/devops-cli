@@ -1,12 +1,12 @@
-"""The roadmap consumer refuses a `release` delivery that it does not take, before it reaches a
-lane and before it spends a GitHub request (#4416).
+"""The roadmap consumer refuses a `release` delivery that it does not take, before it creates a
+sweep and before it spends a GitHub request (#4416).
 
 Verifies:
 1. A release delivery whose action is not `published` is refused.
 2. A draft release is refused.
 3. A prerelease is refused.
 4. A release that holds no publication time is refused.
-5. Each refusal answers `CONST_SERVICE_STATUS_RELEASE_REFUSED`, reaches no lane and records no
+5. Each refusal answers `CONST_SERVICE_STATUS_RELEASE_REFUSED`, creates no sweep and records no
    GitHub request.
 6. A release delivery whose payload holds no release object is not refused.
 7. A published release delivery creates a sweep, with a release object in its payload or without.
@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,6 +31,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_SERVICE_OUTCOME_ACCEPTED,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
@@ -58,9 +58,6 @@ TAG = "v1.2.3"
 PUBLISHED_AT = "2026-11-24T12:00:00Z"
 """The publication time that a published release carries."""
 
-RELEASE_LANE = "model"
-"""The lane that the `release_comments` row runs in, as the fake Service puts its rows."""
-
 REFUSED = "ignored_release_refused"
 """The status that the roadmap consumer answers for a release delivery that it ignores, which
 `CONST_SERVICE_STATUS_RELEASE_REFUSED` of `devops_cli.config.constants` holds. The test spells it
@@ -68,25 +65,15 @@ out, so that it fails on an assertion of a base that knows no release refusal.""
 
 
 @dataclass
-class _ServiceConfig:
-    """The setting `service.lanes` of the fake Service: the `release_comments` row runs in the
-    model lane."""
-
-    lanes: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {RELEASE_LANE: ("release_comments",)}
-    )
-
-
-@dataclass
 class _Service:
     """The Service as the webhook route reaches it: the repository, its secret, the login of the
-    App's own bot, the lanes of its rows and the delivery cache."""
+    App's own bot and the delivery cache."""
 
     bot_login: str | None = BOT
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
-    config: _ServiceConfig = field(default_factory=_ServiceConfig)
+    config: ServiceConfig = field(default_factory=ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
 
     def is_draining(self) -> bool:

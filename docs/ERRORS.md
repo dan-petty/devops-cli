@@ -40,7 +40,12 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ArgoError` | `ARGO_ERROR` | `1` | Argo | Base exception for Argo CD, Rollouts, and Workflows operations. |
 | `ArgoResourceNotFoundError` | `ARGO_RESOURCE_NOT_FOUND` | `1` | Argo | Raised when an Argo custom resource does not exist in the target cluster. |
 | `ArgoWorkflowTimeoutError` | `ARGO_WORKFLOW_TIMEOUT` | `1` | Argo | Raised when an Argo Workflow does not reach a terminal phase within the wait budget. |
-| `BaselineUnreadableError` | `ONBOARD_BASELINE_UNREADABLE` | `1` | Github | The baseline cannot be read: no ref, no `copier` program, a failed render, or a settings file that the schema refuses. `step` is the person step that makes it readable, if any. `output` is the full masked output of a failed render, which the layer that handles the error logs, so the cause of the failure survives. |
+| `BaselineUnreadableError` | `ONBOARD_BASELINE_UNREADABLE` | `1` | Github | The baseline cannot be read: no ref, no `copier` program, or a failed render. `step` is the person step that makes it readable, if any. `output` is the full masked output of a failed render, which the layer that handles the error logs, so the cause of the failure survives. |
+| `BrainEndpointError` | `BRAIN_ENDPOINT_ERROR` | `1` | Roadmap | Raised when a call to the brain endpoint gives no answer that the caller can use (#9694). |
+| `BrainEndpointRecordError` | `BRAIN_ENDPOINT_RECORD_REFUSED` | `1` | Roadmap | Raised when the endpoint refuses a request for the form of its record: it is too large (`refused:http_413`), or the server does not read it (`refused:schema`). `rule` names the cause, and `max_schema` is the highest schema of the server when the answer tells it. |
+| `BrainEndpointRefusedError` | `BRAIN_ENDPOINT_REFUSED` | `1` | Roadmap | Raised when the endpoint, or the proxy before it, refuses the client: a missing or wrong token, a redirect to a login page, or an address that the egress check refuses. A person repairs it, so the client does not try again and does not hide it behind a local answer. |
+| `BrainEndpointStoreError` | `BRAIN_ENDPOINT_STORE_UNAVAILABLE` | `1` | Roadmap | Raised when the endpoint answers that its store does not. |
+| `BrainEndpointUnavailableError` | `BRAIN_ENDPOINT_UNAVAILABLE` | `1` | Roadmap | Raised when the endpoint does not answer: a timeout, a 5xx, a failed connection, an answer that is not one of the endpoint, or an open breaker after one of them. |
 | `BrainStoreError` | `BRAIN_STORE_ERROR` | `1` | Roadmap | Raised when the project brain in `valkey-roadmap` cannot take or give a write (#9691). |
 | `BranchAlreadyExistsError` | `BRANCH_ALREADY_EXISTS` | `1` | Git | Raised when attempting to create a branch that already exists. |
 | `CallDeferred` | `CALL_DEFERRED` | `18` | Ai | Raised by a tool when execution is deferred to an external worker or async system. |
@@ -125,6 +130,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `RegistryReadError` | `DOCKER_REGISTRY_READ_ERROR` | `1` | Docker | Raised when an image registry gives no digest for a tag: no anonymous pull, or a reply with no digest. |
 | `RegistryTagNotFoundError` | `DOCKER_REGISTRY_TAG_NOT_FOUND` | `1` | Docker | Raised when an image registry answers HTTP 404 for a tag: the tag is not there (yet). |
 | `ReplyRejectedError` | `LLM_INFERENCE_ERROR` | `10` | Ai | Raised when the caller's validator refused a reply; it carries the reply, never cached. |
+| `RequestWindowFullError` | `REQUEST_WINDOW_FULL` | `75` | Roadmap | Raised when a shared GitHub request window stays full for longer than the process can wait (#11593). |
 | `ResearchSourceError` | `RESEARCH_SOURCE_ERROR` | `1` | Research | Raised when curated research sources or allow-list checks fail (#3913). |
 | `ResponseTooLargeError` | `RESPONSE_TOO_LARGE` | `1` | Security | Raised when the body of a response passes the byte cap of its client. |
 | `ReviewHandOffRefusedError` | `REVIEW_HAND_OFF_REFUSED` | `1` | Ai | Raised when `devops review intake` refuses a session that is not on merged code. |

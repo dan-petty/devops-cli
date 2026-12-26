@@ -307,6 +307,7 @@ def test_dry_run_plans_include_prometheus_when_configured(
         key_hash=grade_issue_key(REPO, "stage"),
         grade="80",
         classes_hash=classes_digest(()),
+        trigger="tokens",
     )
     body = _render_body(hist, JobGrade.ACCEPTABLE, marker)
     assert "### Signals" in body

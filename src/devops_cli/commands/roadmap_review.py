@@ -22,6 +22,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions.roadmap import RoadmapReviewError
+from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import write_stdout
 from devops_cli.roadmap.project_review.catalog import load_catalog
@@ -100,9 +101,10 @@ def run_cmd(
         from devops_cli.github.session import get_github_session
 
         target = _repository(checkout, repo)
-        readiness, _is_private = evaluate_repository_readiness(
-            target, session=get_github_session(), now=now, ref=ref
-        )
+        with request_scope(repo=target, row="project_review"):
+            readiness, _is_private = evaluate_repository_readiness(
+                target, session=get_github_session(), now=now, ref=ref
+            )
         if json_output:
             write_stdout(readiness.model_dump_json(indent=2) + "\n")
         else:
@@ -114,7 +116,9 @@ def run_cmd(
         render_request_plan(heading, planned_review(checkout, request, repo=repo, ref=ref))
         return
     target = _repository(checkout, repo)
-    data = run_review(checkout, target, request, now=now, ref=ref)
+    # `review due` starts this command in a child process, which no scope of the parent reaches.
+    with request_scope(repo=target, row="project_review"):
+        data = run_review(checkout, target, request, now=now, ref=ref)
     folder = out or review_folder(target, data.window.id)
     written = write_review(data, folder)
     if json_output:
@@ -122,7 +126,8 @@ def run_cmd(
     else:
         write_stdout(render_review(data, written) + "\n")
     if publish:
-        report = publish_review(written.parent, replace=replace)
+        with request_scope(repo=target, row="project_review"):
+            report = publish_review(written.parent, replace=replace)
         if not json_output:
             write_stdout(
                 MESSAGES.roadmap.review_published.format(

@@ -35,7 +35,7 @@ The writer function SHALL merge the fields of a proposal over the old record of 
 - **THEN** the new record holds `x_future` with its old value, the proposal field is gone, and one `HINCRBY roadmap:v1:brain-rev <scope> 1` ran after the batch
 
 ### Requirement: No step deletes an entry because of its schema
-No step of the brain SHALL delete or retire an entry because its `schema` is above the highest that the release reads. A proposal of such a schema SHALL get `refused_schema` and no write.
+No step of the brain SHALL delete or retire an entry because its `schema` is above the highest that the release reads. A proposal of such a schema SHALL get `refused:schema` and no write.
 
 #### Scenario: Newer schema stays
 - **WHEN** a test runs the lifecycle expiry over a stale entry of a newer schema, and sends a proposal of a newer schema
@@ -118,3 +118,28 @@ The lifecycle expiry SHALL set the state `retired` on an entry whose state is `s
 #### Scenario: The lifecycle after a restore
 - **WHEN** a test restores an entry with an `invalid_at` of 60 days ago in the state `stale` and an entry with an `updated_at` of 60 days ago in the state `retired`, and then runs the lifecycle expiry
 - **THEN** the expiry retires the first entry and deletes the second one
+
+### Requirement: A restore deletes the live entries that the snapshot lacks, and no other field
+For each scope whose entries hash is in the snapshot, `restore_entries` SHALL delete and count each live entry of the scope that this hash does not hold. It SHALL change no entry of a scope that has no hash in the snapshot. A live field whose name starts `_`, such as `_canary`, is no entry: the restore SHALL keep it and SHALL not count it.
+
+#### Scenario: The canary and an entry that the snapshot lacks
+- **WHEN** a test restores a snapshot that holds only `_canary` on a live store that holds `_canary`, a second field that starts `_`, one entry whose name holds `_canary` in the middle, and one entry of a scope with no hash in the snapshot
+- **THEN** the live store holds its own two fields and the entry of the other scope, and the result counts 0 restored entries and 1 deleted entry
+
+### Requirement: A job proposal measures only the hashes that the user sweep reads
+A proposal with origin `job` SHALL measure with `MEMORY USAGE` only the pending job hash and the deny hash of the owner scope, and those two hashes and the job digest hash of each repository of `service.repos` and of its own scope. Its `total` sum SHALL be the sum of those hashes, and the fill guard of `INFO` SHALL bound the store.
+
+#### Scenario: The measured hashes of a job proposal
+- **WHEN** a test records the `MEMORY USAGE` pipeline of a job proposal for one repository of `service.repos` and for one repository that `service.repos` does not list
+- **THEN** the pipeline holds `roadmap:v1:brain-pending-job:<repo>`, the deny hash and the job digest hash of each repository, and it holds no key of `roadmap:v1:brain-entries`, `roadmap:v1:brain-pending-ws` or `roadmap:v1:brain-pending-curator` for the owner scope or for a repository
+
+#### Scenario: A job pending byte cap
+- **WHEN** a test sets `DEVOPS_CLI_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX` to a value that one job proposal of a repository fits and two of them do not, and submits one in `run-1` and a second in `run-2` of that repository
+- **THEN** the second proposal gives `refused_cap` with the reason `pending_scope_bytes`
+
+### Requirement: A record with a note has schema 2, and each other record has schema 1
+A record that names a note SHALL have schema 2 and SHALL hold the optional fields `valid_from`, `review_by` and `security`, and `repository` in `provenance`. A record with no note SHALL hold none of them and SHALL have schema 1. An entry of schema 2 SHALL keep that schema after a proposal of schema 1. `brain show` SHALL give each field of a note.
+
+#### Scenario: Note and plain write
+- **WHEN** a test accepts a note with each field and a write of `brain add` with no option of a note, and shows both
+- **THEN** the first hit holds the repository, the harness, the adapter, both dates and the mark `security`, and the second hit holds the fields that it held before

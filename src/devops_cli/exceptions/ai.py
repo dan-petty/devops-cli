@@ -92,7 +92,7 @@ class CapabilityDegradationError(DevOpsCLIError, ValueError):
         role: str,
         required_tier_b: int,
         model: str,
-        candidate_tier_b: int | None = None,
+        candidate_tier_b: float | None = None,
         details: dict[str, Any] | None = None,
     ) -> None:
         err_details: dict[str, Any] = {

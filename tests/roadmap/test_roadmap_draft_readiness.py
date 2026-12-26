@@ -8,14 +8,17 @@ waits. Then each extra check runs.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
+from devops_cli.ai.personas import Persona
 from devops_cli.config.constants import CONST_GITHUB_COMPARE_FILES_LIMIT
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.client import CompareFiles, PullRequestFile, PullStatus
+from devops_cli.github.review_records import ReviewRecord, ReviewRecordsSummary, ReviewVerdict
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement_pull import (
@@ -33,7 +36,9 @@ from devops_cli.roadmap.stores.store import ImplementRecordKey, Item, ItemField,
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import (
     GitHubApiFake,
+    github_json,
     pull_request_file_payload,
+    review_record_comment,
     route_compare_files,
     route_file,
 )
@@ -219,6 +224,65 @@ def test_draft_readiness_extra_check_refuses_complete_draft() -> None:
     assert result.reason == "evaluated alignment failed"
 
 
+_HEAD = "a" * 40
+_OLDER_HEAD = "b" * 40
+
+
+def _record(head: str, verdict: ReviewVerdict, *, minutes: int = 0) -> ReviewRecord:
+    return ReviewRecord(
+        head=head,
+        verdict=verdict,
+        lens=Persona.CHALLENGER,
+        updated_at=datetime(2026, 12, 25, 4, minutes, tzinfo=UTC),
+    )
+
+
+def _summary(*records: ReviewRecord) -> ReviewRecordsSummary:
+    return ReviewRecordsSummary(pull_request=335, repo=_REPO, head=_HEAD, records=tuple(records))
+
+
+def _implement_draft(review_records: ReviewRecordsSummary | None) -> Draft:
+    return Draft(
+        kind=DraftKind.IMPLEMENT,
+        pull=PullStatus(state="open", draft=True, head_sha=_HEAD),
+        change=ChangeFacts(archived=True, tasks_text=_COMPLETE_TASKS),
+        checks=_PASSING,
+        review_records=review_records,
+    )
+
+
+def test_draft_readiness_refuses_a_head_with_a_defects_record_naming_the_lens() -> None:
+    draft = _implement_draft(_summary(_record(_HEAD, ReviewVerdict.DEFECTS)))
+
+    result = draft_readiness(draft)
+
+    assert result == Readiness(
+        Answer.REFUSE,
+        MESSAGES.roadmap.draft_review_defects.format(head=_HEAD, lenses="challenger"),
+    )
+
+
+def test_draft_readiness_ignores_a_defects_record_of_an_older_head() -> None:
+    draft = _implement_draft(_summary(_record(_OLDER_HEAD, ReviewVerdict.DEFECTS)))
+
+    assert draft_readiness(draft).answer is Answer.READY
+
+
+def test_draft_readiness_clears_after_a_later_clean_record_of_the_same_lens() -> None:
+    draft = _implement_draft(
+        _summary(
+            _record(_HEAD, ReviewVerdict.DEFECTS),
+            _record(_HEAD, ReviewVerdict.CLEAN, minutes=1),
+        )
+    )
+
+    assert draft_readiness(draft).answer is Answer.READY
+
+
+def test_draft_readiness_with_no_review_record_answers_ready() -> None:
+    assert draft_readiness(_implement_draft(None)).answer is Answer.READY
+
+
 def test_kind_of_resolves_the_four_kinds_from_records_and_claims() -> None:
     item_implement = Item(
         number=1,
@@ -354,6 +418,7 @@ def test_read_draft_reads_the_files_from_the_compare_of_the_base_branch_and_head
         merge_base="c" * 40,
     )
     route_file(github_api, _REPO, tasks, head, _COMPLETE_TASKS)
+    github_api.route("GET", f"/repos/{_REPO}/issues/335/comments?per_page=100", github_json([]))
 
     draft = read_draft(_REPO, 335, pull=pull, store=store, client=get_github_session().client)
 
@@ -362,6 +427,7 @@ def test_read_draft_reads_the_files_from_the_compare_of_the_base_branch_and_head
         [],
     )
     assert [request.split("?")[0] for request in github_api.requested] == [
+        f"GET https://api.github.com/repos/{_REPO}/issues/335/comments",
         f"GET https://api.github.com/repos/{_REPO}/compare/main...{head}",
         f"GET https://api.github.com/repos/{_REPO}/contents/{tasks}",
     ]
@@ -398,6 +464,7 @@ def test_an_implement_draft_whose_compare_holds_the_file_limit_is_refused_naming
         pull_request_file_payload(f"src/m{n}.py") for n in range(CONST_GITHUB_COMPARE_FILES_LIMIT)
     ]
     route_compare_files(github_api, _REPO, "main", head, *files, merge_base="c" * 40)
+    github_api.route("GET", f"/repos/{_REPO}/issues/335/comments?per_page=100", github_json([]))
 
     draft = read_draft(_REPO, 335, pull=pull, store=store, client=get_github_session().client)
     readiness = draft_readiness(draft)
@@ -407,6 +474,95 @@ def test_an_implement_draft_whose_compare_holds_the_file_limit_is_refused_naming
         "The compare answer holds GitHub's limit of 300 files, so the list of changed files can "
         "be incomplete and the change folder cannot be found in it."
     )
+
+
+def test_read_draft_reads_the_review_records_of_the_head(
+    github_api: GitHubApiFake,
+) -> None:
+    """`read_draft` reads the review records of the head, so `draft_readiness` holds a draft whose
+    head has a `defects` record (#11455)."""
+    store = InMemoryRoadmapStore()
+    issue_num = store.seed_issue(
+        "Issue 1",
+        body=with_record("", encode_job_record({}, {ImplementRecordKey.PR: "335"})),
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
+    head = "a" * 40
+    pull = PullStatus.model_validate(
+        {
+            "state": "open",
+            "draft": True,
+            "head": {"ref": f"fix/{issue_num}-feature", "sha": head},
+            "base": {"ref": "main", "sha": "b" * 40},
+        }
+    )
+    tasks = f"openspec/changes/archive/2026-12-25-{issue_num}-feature/tasks.md"
+    route_compare_files(
+        github_api,
+        _REPO,
+        "main",
+        head,
+        pull_request_file_payload(tasks, "added"),
+        merge_base="c" * 40,
+    )
+    route_file(github_api, _REPO, tasks, head, _COMPLETE_TASKS)
+    github_api.route(
+        "GET",
+        f"/repos/{_REPO}/issues/335/comments?per_page=100",
+        github_json(
+            [
+                review_record_comment(
+                    11,
+                    head=head,
+                    verdict=ReviewVerdict.DEFECTS,
+                    lens=Persona.CHALLENGER,
+                    author="reviewer-a",
+                    repo=_REPO,
+                )
+            ]
+        ),
+    )
+
+    draft = read_draft(_REPO, 335, pull=pull, store=store, client=get_github_session().client)
+    readiness = draft_readiness(draft)
+
+    assert draft.review_records is not None
+    assert [record.verdict for record in draft.review_records.records] == [ReviewVerdict.DEFECTS]
+    assert readiness == Readiness(
+        Answer.REFUSE,
+        MESSAGES.roadmap.draft_review_defects.format(head=head, lenses="challenger"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("branch", "kind"), [("fix/1-agent-task", DraftKind.AGENT), ("no-item", DraftKind.PERSON)]
+)
+def test_read_draft_keeps_the_given_records_for_a_draft_of_an_agent_or_a_person(
+    branch: str, kind: DraftKind
+) -> None:
+    """`devops pr ready` gives the records that it read, for a draft with and without an item."""
+    store = InMemoryRoadmapStore()
+    store.seed_issue(
+        "Issue 1", labels=("owner/agent",), fields={ItemField.PRIORITY: "P2-Medium"}, body=""
+    )
+    client = MagicMock()
+    client.get_compare_files.return_value = CompareFiles(files=(), truncated=False, merge_base="b")
+    pull = PullStatus(state="open", draft=True, head_ref=branch, head_sha=_HEAD, base_ref="main")
+    records = _summary(_record(_HEAD, ReviewVerdict.DEFECTS))
+
+    draft = read_draft(
+        _REPO,
+        335,
+        pull=pull,
+        declared=True,
+        store=store,
+        client=client,
+        review_records=records,
+        read_records=False,
+    )
+
+    assert (draft.kind, draft_readiness(draft).answer) == (kind, Answer.REFUSE)
+    client.list_issue_comments.assert_not_called()
 
 
 def test_read_draft_non_implement_kind_reads_the_compare_files_once() -> None:

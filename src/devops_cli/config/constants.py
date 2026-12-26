@@ -184,6 +184,10 @@ CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
         "Content store (`store`)",
         "S3-compatible content store endpoint, public web base URL, and signing region.",
     ),
+    "devcontainer": (
+        "Dev container (`devcontainer`)",
+        "The restic repository that `devops devcontainer backup-state` writes the agent state to.",
+    ),
 }
 CONST_PROJECT_CONFIG_ENV = "DEVOPS_CLI_CONFIG"  # absolute path overrides CWD lookup
 CONST_CONFIG_OVERRIDE_ENV: Final[str] = "DEVOPS_CLI_CONFIG_OVERRIDE"
@@ -262,6 +266,23 @@ CONST_MCP_JSON_NAME = "mcp.json"
 # copy of the VS Code file would hand the server a literal `${workspaceFolder}` on PATH.
 CONST_CLAUDE_MCP_JSON_NAME = ".mcp.json"
 CONST_CLAUDE_SETTINGS_PATH = ".claude/settings.json"
+CONST_CLAUDE_SKILLS_PATH: Final[str] = ".claude/skills"
+CONST_SKILL_FILENAME: Final[str] = "SKILL.md"
+# The skills of devops-cli that an agent can use in each repository of a workspace. `new-scaffold`
+# is not one of them, because it writes only files of `src/devops_cli`.
+CONST_WORKSPACE_SKILLS: Final[tuple[str, ...]] = (
+    "ask-jev",
+    "devops-openspec-new",
+    "devops-pr-ci",
+    "devops-pr-review",
+    "devops-review",
+    "devops-roadmap",
+    "openspec-apply-change",
+    "openspec-explore",
+    "openspec-propose",
+    "openspec-update-change",
+    "project-brain",
+)
 # Kilo Code reads project-scoped MCP servers from `kilo.jsonc` at the repository root. It reads
 # neither `.mcp.json` nor `.vscode/mcp.json`, and `.kilo/kilo.jsonc` is left out of git.
 CONST_KILO_CONFIG_NAME = "kilo.jsonc"
@@ -326,10 +347,8 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("ai", "ast", "parse"), 60.0, True, True),
     (("ai", "ask-jev"), 60.0, True, True),
     (("ai", "benchmark"), 300.0, True, False),
-    (("ai", "chaos-model"), 300.0, False, False),
     (("ai", "constellation"), 30.0, True, True),
     (("ai", "cost", "report"), 30.0, True, True),
-    (("ai", "diagram"), 60.0, True, False),
     (("ai", "failover"), 60.0, False, False),
     (("ai", "fetch-page"), 120.0, True, False),
     (("ai", "gateway", "failover"), 30.0, False, True),
@@ -564,6 +583,7 @@ CONST_DOCS_NAME_CHECKED_CLASSES: Final[tuple[str, ...]] = (
 # or review fact catalogs whose prefix matches a top-level `Settings` section (#4910).
 CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
     {
+        "devcontainer.metadata",
         "infra.apply",
         "k8s.cluster.name",
         "k8s.namespace.name",
@@ -579,6 +599,12 @@ CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
 CONST_ARGV_EXTENDING_METHODS: Final[frozenset[str]] = frozenset({"append", "extend"})
 # Bound on the length of command output returned to an MCP client.
 CONST_MCP_MAX_COMMAND_OUTPUT_CHARS: Final[int] = 4000
+# The same bound for the brain endpoint, whose client is a program that needs the whole answer
+# (#11720). It is above the largest answer, which is a search with 10 records of the largest entry.
+# The body of an entry has at most 16,384 bytes (`DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES`). It is a
+# JSON string in a JSON string, so one byte takes at most 7 characters, and the 8th is for the
+# title, the snippet and the links. That is 1,310,720 characters.
+CONST_MCP_MAX_BRAIN_OUTPUT_CHARS: Final[int] = 10 * 8 * 16_384
 # Terminal width passed to MCP child commands so Rich tables keep whole column heads (#9766).
 CONST_MCP_CHILD_COLUMNS: Final[int] = 160
 # Marker of an MCP tool call in the environment of the child process that runs one command
@@ -924,6 +950,12 @@ CONST_DEVCONTAINER_JSON_NAME = "devcontainer.json"
 CONST_DEVCONTAINER_JSON_PATH = Path(CONST_DEVCONTAINER_DIR_NAME) / CONST_DEVCONTAINER_JSON_NAME
 CONST_DEVCONTAINER_IMAGE_PREFIX = "mcr.microsoft.com/devcontainers/python:"
 CONST_DEVCONTAINER_PUBLISHED_IMAGE = "ghcr.io/dan-petty/devops-cli/devcontainer:latest"
+# The limit of one program that `devops devcontainer doctor` asks. Of the programs, `uv sync --check`
+# takes the longest: it reads the index when a clone has no current lock file.
+CONST_WORKSTATION_CHECK_TIMEOUT_SECONDS: Final[float] = 60.0
+# The folder and the name of the file in which Claude Code keeps its state.
+CONST_CLAUDE_CONFIG_DIR_ENV: Final[str] = "CLAUDE_CONFIG_DIR"
+CONST_CLAUDE_STATE_NAME: Final[str] = ".claude.json"
 CONST_CANONICAL_OCI_SOURCE: Final[str] = "https://github.com/dan-petty/devops-cli"
 # The public image of the development tools (dan-petty/devtools). Renovate keeps the version
 # of weaver and of the other binary tools in its mise files, so an install hint names the image
@@ -937,7 +969,6 @@ CONST_KEYRING_PACKAGES: Final[tuple[str, ...]] = ("gnome-keyring", "dbus-x11")
 CONST_KEYRING_BACKUP_COUNT: Final[int] = 10
 
 # ── Specifications, Load Testing & Chaos ──────────────────────────────────────
-CONST_SPECS_DIR_NAME = ".devops/specs"
 # Review-specific conventions a project keeps for devops ai review: read in full, beside the
 # general conventions file, by the personas and the verifier.
 # Declarative path classes configuration file for review routing and tool scoping (#1047).
@@ -956,7 +987,6 @@ CONST_DEFAULT_PATH_CLASSES: Final[dict[str, tuple[str, ...]]] = {
     "iac": ("k8s/**", "helm/**", "Dockerfile*", "Containerfile*", "*.tf", "*.tfvars"),
     "docs": ("docs/**", "*.md", "*.rst", "LICENSE*", "NOTICE*"),
 }
-CONST_SPECS_DIR_PATH = Path(CONST_SPECS_DIR_NAME)
 # ── OpenTofu & Infrastructure ──────────────────────────────────────────────────
 CONST_TF_DIR_NAME = "tf"
 CONST_TF_DIR_PATH = Path(CONST_TF_DIR_NAME)
@@ -1147,8 +1177,6 @@ CONST_GITHUB_DIFF_MEDIA_TYPE: Final[str] = "application/vnd.github.diff"
 CONST_GITHUB_COMPARE_FILES_LIMIT: Final[int] = 300
 # The `repo` and `row` of a GitHub request that no Service worker and no job row sent (#2475).
 CONST_GITHUB_REQUEST_SCOPE_OTHER: Final[str] = "other"
-# The `row` of the read of the open work of a repository after a Service round (#3672, #6012).
-CONST_GITHUB_REQUEST_ROW_IDLE_CHECK: Final[str] = "idle_check"
 # The characters that open and close an expression in a URI template (RFC 6570, section 2.2).
 # gidgethub expands every path as a template, so the session sends them percent-encoded.
 CONST_URI_TEMPLATE_EXPRESSION_DELIMITERS: Final[str] = "{}"
@@ -1766,15 +1794,16 @@ CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
 }
 # What the token of the drift check asks for instead, as the nightly drift Job of
 # `devops repos onboard --all --plan` sets with `service.github_app.drift_check` (#6783): each
-# permission of the GETs of the rows that the Job runs. The GitHub page "Permissions required for
+# permission of the GETs of the rows that the Job runs. The drift Job of the OpenTofu roots
+# (`github-settings-drift`, #5328) asks for the same set. The GitHub page "Permissions required for
 # GitHub Apps" names Administration for the security toggles and the workflow permissions,
 # Metadata for the rulesets, Actions for the environments, Environments for their variables and
 # secrets, Secrets for the names of the Actions secrets, and Issues for the labels. GitHub gives
-# some fields only to a write permission (#6888): the merge settings of a repository need Contents
-# write ("Get a repository"), and `bypass_actors` of a ruleset and the Code Quality setup need
-# Administration write ("Get a repository ruleset", "Permissions required for GitHub Apps"). The
-# pod holds the key of the App, which can mint a write token anyway; a plan sends GET requests
-# only, because `RouteWriter` sends no write without `--confirm`.
+# some fields only to a write permission (#6888): the merge settings of a repository, which the
+# plan of a root reads, need Contents write ("Get a repository"). `bypass_actors` of a ruleset and
+# the Code Quality setup need Administration write ("Get a repository ruleset", "Permissions
+# required for GitHub Apps"). The pod holds the key of the App, which can mint a write token anyway;
+# a plan sends GET requests only, because `RouteWriter` sends no write without `--confirm`.
 CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     **CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
     "administration": "write",
@@ -1784,8 +1813,8 @@ CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
 # of the drift check, because the round reads the same rows, and the writes of the round. The labels
 # and the onboarding issue need Issues write. The draft template pull request needs Pull requests
 # write, and Workflows write for the workflow files of the template. The round sends only the
-# writes of rows 8 and 9, so Administration write reads the Code Quality setup and the bypass actors
-# and changes no setting. The tokens of the other rows of the Service keep their own set.
+# writes of rows 8 and 9, so Administration write reads the Code Quality setup and changes no
+# setting. The tokens of the other rows of the Service keep their own set.
 CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     **CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
     "issues": "write",
@@ -1913,7 +1942,10 @@ CONST_GH_WEBHOOK_EVENT_HEADER: Final[str] = "X-GitHub-Event"
 CONST_GH_WEBHOOK_DELIVERY_HEADER: Final[str] = "X-GitHub-Delivery"
 CONST_SERVICE_MAX_BODY_BYTES: Final[int] = 25 * 1024 * 1024
 CONST_SERVICE_DELIVERY_LRU_CAPACITY: Final[int] = 10_000
-# The most repositories whose traffic read a process holds (#4118).
+# The metrics row reads the labels file from the clone that the rows share only when a fetch ended
+# in that clone at most this many seconds ago: the interval of its CronWorkflow (#11680).
+CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS: Final[int] = 900
+# The most repositories whose traffic read the memory of a process holds (#4118).
 CONST_GITHUB_TRAFFIC_CACHE_SIZE: Final[int] = 256
 # The most repositories whose issue forms the retitle step holds, and the seconds that it holds
 # them: the forms change seldom, so a sweep inside the hour sends no request for them (#9196).
@@ -1986,22 +2018,17 @@ CONST_SERVICE_JOB_RESULT_ERROR: Final[str] = "error"
 CONST_SERVICE_JOB_RESULT_STOPPED: Final[str] = "stopped"
 # A job that a shared-state outage ended: the outage is no defect of the row (#10638).
 CONST_SERVICE_JOB_RESULT_HELD: Final[str] = "held"
-# The Service's shared GitHub request windows (#2475, #4563): its hourly limit, the requests of
-# the window as of the last round or check, and a count of each hold when it begins.
+# The shared GitHub request windows (#2475, #4563): the hourly limit, and the requests in the window
+# as of the last read of the Service.
 CONST_SERVICE_METRIC_BUDGET_LIMIT: Final[str] = "devops_cli_service_budget_limit_requests"
 CONST_SERVICE_METRIC_BUDGET_SPENT: Final[str] = "devops_cli_service_budget_spent_requests"
-CONST_SERVICE_METRIC_BUDGET_HOLDS: Final[str] = "devops_cli_service_budget_holds_total"
+# The seconds between two reads of the shared window by the Service. The pods of the rows send the
+# requests, and Prometheus does not scrape them, so the Service reads what they spent (#11670).
+CONST_SERVICE_BUDGET_READ_SECONDS: Final[float] = 60.0
 # Longest a normal round waits for valkey-roadmap to answer before failing closed with exit 75, and
 # the slice between retries (#4563).
 CONST_SERVICE_SHARED_STATE_WAIT_SECONDS: Final[float] = 60.0
 CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS: Final[float] = 1.0
-# The seconds between two reads of `roadmap:v1:sentinel` by the start gate of a Service pod that
-# waits for the Lease of the rows: the pod reports ready only after a read that finds the sentinel,
-# or when it holds the Lease (#9468, ADR 0068).
-CONST_SERVICE_START_GATE_RETRY_SECONDS: Final[float] = 5.0
-# The lane that extends or ends running implement Jobs using only the Kubernetes API, so it still
-# runs while valkey-roadmap does not answer (#4563).
-CONST_SERVICE_LANE_IMPLEMENT_DEADLINE: Final[str] = "implement_deadline"
 # 1 while the API server refused the last dry-run create or the last real create of a Job of a row
 # with HTTP 403 or 422, else 0, by `row` and `repo` (#9493). A refusal comes from an admission
 # policy, a Role or a schema, so the name says "create refused". The probe of the Service sets it at
@@ -2010,6 +2037,9 @@ CONST_SERVICE_METRIC_JOB_CREATE_REFUSED: Final[str] = "devops_cli_service_job_cr
 # The seconds between two probes of the Job creates. A Kubernetes upgrade can change the type check
 # of the admission policy, so the probe repeats (#9493, #7713).
 CONST_SERVICE_JOB_PROBE_SECONDS: Final[float] = 3600.0
+# The seconds between two deletes of the expired pages of the research index by the Service. A page
+# lives for days (`roadmap.research.answer_expiry_days`), so one delete in a day is enough (#11227).
+CONST_SERVICE_RESEARCH_EXPIRY_SECONDS: Final[float] = 86400.0
 # 1 while a job of a repository failed its limit of rounds in a row and waits for new input, else
 # 0, by `repo` and `row` (#2475). The label is `row`, not `job`, which is the scrape's label.
 CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspended"
@@ -2018,10 +2048,6 @@ CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspend
 CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS: Final[str] = (
     "devops_cli_service_job_retry_after_seconds"
 )
-# 1 while the last write of a state record that the Service keeps on its volume failed, else 0, by
-# `record`: `ledger` (#4048, #4563). The Service sets the gauge to 0 for each state record when it
-# starts (#10698).
-CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept"
 # The deliveries of the hooks of a repository that got no 2xx answer since the last read of the
 # metrics row, and at least in the last `DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES`, by `repo`
 # and `code`, as GitHub records them (#5017, #6012). A refusal at the Cloudflare edge never gets to the webhook route, so the deliveries
@@ -2055,48 +2081,28 @@ CONST_SERVICE_METRIC_IMPLEMENT_TOKENS: Final[str] = "devops_cli_service_implemen
 CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: Final[str] = (
     "devops_cli_service_implement_consecutive_failures"
 )
+# The time when the hold of the implement lane of a repository began, by `repo` and `class`
+# (#11389). A round sends it only while the lane is held, so a sweep stays in its series budget.
+CONST_SERVICE_METRIC_IMPLEMENT_HOLD_START: Final[str] = (
+    "devops_cli_service_implement_hold_start_timestamp_seconds"
+)
 # The Service's window for its GitHub request budget (#2161).
 CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
-# The stateless webhook router waits for no lane round and holds no Lease (#4575).
+# The stateless webhook router waits for no round (#4575).
 # `uvicorn.Server.shutdown` waits for open HTTP requests before the lifespan shutdown runs.
 # After the shutdown, the stop waits one scrape interval, so the scrape reads the final counts
 # (#4876). The grace period of the pod covers the preStop sleep of
 # k8s/devops/roadmap-service/deployment.yaml (10 s), the exit (15 s) and the scrape wait (60 s).
-CONST_SERVICE_STOP_DRAIN_SECONDS: Final[int] = 600
-CONST_SERVICE_STOP_CUT_SECONDS: Final[int] = 30
 CONST_SERVICE_METRICS_PORT: Final[int] = 8001
 CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
 CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 85
-# The Kubernetes Lease (`coordination.k8s.io/v1`) that a Service pod holds while it runs the rows,
-# so that the old and the new pod of a surge release never run a row at the same time (#6058).
-# The values are the defaults of the leader election of client-go. Each value is inside the one
-# after it: an API call ends before the renew deadline, and the holder stops the rows at the renew
-# deadline, before another pod can take the Lease at the end of its duration. A follower tries
-# again each retry period, so it takes a Lease that a holder gives back within one period.
-CONST_SERVICE_ROWS_LEASE_NAME: Final[str] = "roadmap-service-rows"
-CONST_SERVICE_ROWS_LEASE_CALL_TIMEOUT_SECONDS: Final[float] = 5.0
-CONST_SERVICE_ROWS_LEASE_RENEW_DEADLINE_SECONDS: Final[float] = 10.0
-CONST_SERVICE_ROWS_LEASE_DURATION_SECONDS: Final[int] = 15
-CONST_SERVICE_ROWS_LEASE_RETRY_SECONDS: Final[float] = 2.0
-# The downward API values that name the pod: the holder identity of the Lease and its namespace.
-CONST_POD_NAME_ENV: Final[str] = "POD_NAME"
-CONST_POD_NAMESPACE_ENV: Final[str] = "POD_NAMESPACE"
-# What the Service keeps on its volume so that a restart does not clear it (#2474, #4563), each a
-# file in the `roadmap` directory of the data directory, beside each repository's `schedule.json`:
-# the ledger of failed rounds and consecutive stops. The halt and request windows live in
-# `valkey-roadmap`. A GitHub login has no dot, so no file name is a repository owner's directory.
-CONST_SERVICE_FAILURES_FILENAME: Final[str] = "service-failures.json"
+# Where a process with no `valkey-roadmap` keeps the consecutive stops of the implement lane: a file
+# in the `roadmap` directory of the data directory, beside each repository's `schedule.json`. A
+# GitHub login has no dot, so the file name is no repository owner's directory.
 CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME: Final[str] = "service-consecutive-failures.json"
-# The cause the log line that suspends a job gives for a failed round that an earlier process
-# counted: the file keeps the count and not the cause (#2753).
+# The cause the log line that suspends a job gives for a failed round whose ledger entry holds no
+# cause (#2753).
 CONST_SERVICE_CAUSE_UNKNOWN: Final[str] = "unknown"
-# A lane of the Service is one worker and one trigger queue for each repository (#1532). Each row
-# of the due table runs in a lane of its own, named after the row, unless `service.lanes` puts it
-# into a shared lane (#5553). A service app given no jobs runs its logging job in the default lane.
-CONST_SERVICE_LANE_DEFAULT: Final[str] = "default"
-# The form of a lane name and of a row name in `service.lanes`: the name is a path segment of the
-# clone and the snapshot of the lane, and a label of the metrics (#5553).
-CONST_SERVICE_LANE_NAME_PATTERN: Final[str] = r"[a-z][a-z0-9_]*"
 CONST_SERVICE_PROBE_PATHS: Final[frozenset[str]] = frozenset(
     {
         "/healthz",
@@ -3167,8 +3173,9 @@ CONST_VALKEY_TLS_SCHEME: Final[str] = "valkeys"
 CONST_VALKEY_URL_QUERY_KEYS: Final[frozenset[str]] = frozenset({"db"})
 
 # The key prefixes of the project brain in the cache Valkey (#4668, ADR 0071 items 3 and 6): the
-# tool facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is
-# part of the prefix, so a reader of a new version never reads a key of an older one.
+# tool facts under `valkey:brain`, the listing snapshots, the cached issues and the traffic reads
+# of the metrics row (#11664) under `valkey:roadmap`. The version is part of the prefix, so a
+# reader of a new version never reads a key of an older one.
 CONST_VALKEY_BRAIN_PREFIX: Final[str] = "valkey:brain:v1"
 CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 
@@ -3178,6 +3185,10 @@ CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 # One sync copies at most 500 changed issues. An item entry holds at most 3 references, 5 near items
 # and 10 used entries.
 CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS: Final[int] = 3_888_000
+# The ACL user of `valkey-roadmap` that only the pod `brain-mcp` logs in as (#9693). A process with
+# this `roadmap.state.username` is the brain endpoint (#11659): the store refuses the login of
+# another pod, which does not hold the password.
+CONST_ROADMAP_BRAIN_ENDPOINT_USER: Final[str] = "brainmcp"
 CONST_ROADMAP_BRAIN_SYNC_MAX_ISSUES: Final[int] = 500
 CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5
@@ -3189,13 +3200,15 @@ CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
 
 class BrainStore(StrEnum):
     """The `store` label of the counters of the project brain (#4668). `BRAIN_INDEX` is the index
-    of the alternatives results in `valkey-roadmap` (#4676)."""
+    of the alternatives results in `valkey-roadmap` (#4676). `TRAFFIC` is the traffic reads that
+    the pods of the metrics row share (#11664)."""
 
     SNAPSHOT = "snapshot"
     FACT = "fact"
     ISSUE = "issue"
     PULL_REQUEST = "pull_request"
     BRAIN_INDEX = "brain_index"
+    TRAFFIC = "traffic"
 
 
 class BrainRead(StrEnum):
@@ -3276,6 +3289,10 @@ CONST_KNOWN_EMBEDDING_DIMENSIONS: Final[dict[str, int]] = {
     "text-embedding-ada-002": 1536,
     "all-minilm": 384,
     "qwen3-embedding": 1024,
+    # Qwen3-Embedding model card: 0.6B is 1024, 4B is 2560 and 8B is 4096.
+    "qwen3-embedding-0.6b": 1024,
+    "qwen3-embedding-4b": 2560,
+    "qwen3-embedding-8b": 4096,
     "embeddinggemma": 768,
 }
 
@@ -3429,6 +3446,15 @@ CONST_GH_COMMAND_VALUE_FLAGS: Final[tuple[tuple[str, ...], ...]] = (
 # `graphql` endpoint takes its document and operation name from the `query` and `operationName`
 # fields or body keys.
 CONST_GH_API_SUBCOMMAND: Final[str] = "api"
+# Each rate-limit resource that `detect_resource` names. GitHub has one limit for each of them.
+CONST_GITHUB_RATE_LIMIT_RESOURCES: Final[tuple[str, ...]] = (
+    "core",
+    "graphql",
+    "search",
+    "code_search",
+    "dependency_sbom",
+    "code_scanning_autofix",
+)
 CONST_GH_API_GRAPHQL_ENDPOINT: Final[str] = "graphql"
 CONST_GH_API_DEFAULT_METHOD: Final[str] = "GET"
 CONST_GH_API_PARAMS_METHOD: Final[str] = "POST"
@@ -4237,12 +4263,16 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 48 ADRs in force keep newest ADR 0081 at 228 tokens of options; the cap keeps at least a 1000-token margin.
+# The 47 ADRs in force keep newest ADR 0081 at 228 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
+# The most tries of the alternatives check that come soon after a failure of the infrastructure, for
+# failures in a row on one text of an item (#11686). The failure after the last one waits
+# `roadmap.alternatives.retry_days`.
+CONST_ROADMAP_ALTERNATIVES_EARLY_TRIES: Final[int] = 3
 # The reference step of the alternatives check (#4672). For one item it sends at most 3 code
 # searches and 15 fact reads, and it stops after 120 s. A fact read is each request of the step
 # that is no code search: a repository search, the facts of a repository, a deps.dev read, the
@@ -4363,6 +4393,11 @@ CONST_ROADMAP_IMPLEMENT_JOB_STEP: Final[str] = "job"
 # The Jobs of one item in a row that may leave it out and count no attempt (#8001). The next one
 # stops the item: the selection of the Service and that of the Job do not agree.
 CONST_ROADMAP_IMPLEMENT_FREE_SKIPS: Final[int] = 3
+# The implement Jobs of a repository in a row that fail at their start before the Service holds the
+# lane, and the seconds after the last such stop when one test Job may run on the same image
+# (#11389).
+CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS: Final[int] = 3
+CONST_ROADMAP_IMPLEMENT_START_FAILURE_HOLD_SECONDS: Final[int] = 3600
 # The deadline of a runner Job follows its progress (#3063). The most that a deadline may be, the
 # value in the admission policy `roadmap-service-jobs`; the lines of the log whose digest shows
 # progress; and the annotations of the Job that hold the state: the digest of that tail, the time
@@ -4470,6 +4505,23 @@ CONST_GITHUB_AGENT_REFUSED_ENV: Final[tuple[str, ...]] = (
 # The URL that a job clones a GitHub repository `owner/name` from.
 CONST_GITHUB_CLONE_URL: Final[str] = "https://github.com/{repo}.git"
 CONST_ROADMAP_PHASE_JSON_MAX_BYTES: Final[int] = 1024 * 1024
+# The files of the refine unit on its five phases (#10265). `prepare` and `read` each write one file
+# in `state/` for `publish`, and one in `work/` for the model phase after it. `agent` writes
+# `out/draft.json`, with `out/draft-<run>.json` for each proposal run after the first one (#11390),
+# and `judge` writes `verdict/review.json`.
+CONST_ROADMAP_REFINE_DECISION_FILE: Final[str] = "decision.json"
+CONST_ROADMAP_REFINE_DRAFT_FILE: Final[str] = "draft.json"
+CONST_ROADMAP_REFINE_REVIEW_FILE: Final[str] = "review.json"
+CONST_ROADMAP_REFINE_VERDICT_DIR: Final[str] = "verdict"
+# How long the container `agent` waits for the proposal runs of a refine unit with more than one
+# (#11390). The Workflow ends after 3,600 s, so half of that is left for the other phases. 99% of
+# the refine units of 2026-12-22 to 2026-12-25 took 842 s or less in all.
+CONST_ROADMAP_REFINE_RUN_SECONDS: Final[int] = 1800
+# The most bytes that a phase of refine reads of a file that a phase with the App key wrote. For a
+# deferred part it holds each issue that intake compares: devops-cli had 5062 issues with a mean
+# body of 7.5 KB on 2026-12-25, about 45 MB. The outputs of the model phases keep the limit of
+# `CONST_ROADMAP_PHASE_JSON_MAX_BYTES`.
+CONST_ROADMAP_REFINE_STATE_MAX_BYTES: Final[int] = 256 * 1024 * 1024
 # The git modes of a symbolic link and of a gitlink, which `publish` refuses in a new or changed
 # entry, and the file that names the submodules (#3702).
 CONST_GIT_LINK_MODES: Final[frozenset[str]] = frozenset({"120000", "160000"})
@@ -4789,12 +4841,15 @@ CONST_ROADMAP_SPLIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap split -->"
 CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN: Final[int] = 2
 CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD: Final[float] = 0.05
 # The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
-# class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
-# questions gets an answer. The score of the last gold-set run is a file of the data directory.
+# class, file and content, each of the 19 person steps becomes a criterion, and none of the 10 owner
+# questions gets an answer. The score of the last gold-set run is a file of the data directory. A
+# gold run asks the model for 68 cases, and one case costs about 0.0055 USD, so the run has a cap of
+# its own above `roadmap.resolve.run_cap_usd`, the cap of a job run of 5 items (#11402).
 CONST_ROADMAP_RESOLVE_GOLD_ANSWERS: Final[int] = 58
 CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES: Final[int] = 52
 CONST_ROADMAP_RESOLVE_GOLD_P_STEPS: Final[int] = 19
 CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
+CONST_ROADMAP_RESOLVE_GOLD_RUN_CAP_USD: Final[float] = 1.00
 CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
 # The window of the useful share of the `resolve` and `split` rows (#4808, #8307): an answered item
 # is useful when its status changes or it closes, and a split item is useful when a part moves
@@ -4824,6 +4879,10 @@ CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
 # The wait of one GitHub request for a full shared request window after which the log gets its one
 # line. Near a full window most requests wait for a second or two, which is no finding (#11266).
 CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS: Final[float] = 10.0
+# How long the process of the step `task` can wait for a full shared request window: 5 minutes less
+# than `activeDeadlineSeconds` of the WorkflowTemplate `roadmap-task` (3600 s). After that time a
+# request that meets a full window ends the step with exit status 75, and the item stays due (#11593).
+CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS: Final[float] = 3300.0
 # The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
 CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"
@@ -4870,6 +4929,14 @@ CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
 # The bound of each Prometheus read of the incident step (#10320): up to 2 reads for each SLO with a
 # page alert, under the same deadline of the CronJob.
 CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS: Final[float] = 30.0
+# The evidence of a red required check in the body of a new incident (#11588): the last error lines
+# of a failed job, the characters of one line, the jobs whose log the job reads, and the bound of
+# one read. The first two keep the body small. The last two keep the reads below the deadline of the
+# Job: 5 reads of 30 s.
+CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES: Final[int] = 10
+CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS: Final[int] = 500
+CONST_ROADMAP_INCIDENT_FAILED_LOGS: Final[int] = 5
+CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS: Final[float] = 30.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

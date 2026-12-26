@@ -82,6 +82,7 @@ export function initTheme(): void {
 }
 
 export interface ChartPalette {
+  bg: string;
   fg: string;
   muted: string;
   grid: string;
@@ -95,6 +96,7 @@ export function resolveChartPalette(): ChartPalette {
   const cs = getComputedStyle(document.documentElement);
   const read = (name: string) => cs.getPropertyValue(name).trim();
   return {
+    bg: read("--color-bg"),
     fg: read("--color-fg"),
     muted: read("--color-fg-muted"),
     grid: read("--color-border"),

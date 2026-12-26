@@ -296,3 +296,40 @@ def test_this_repositorys_git_dir_is_still_recognised(tmp_path: Path) -> None:
     """The narrowed check must keep reporting the case it exists for."""
     root = _ignores_pyo(tmp_path)
     assert is_within_git_dir(root, root / ".git" / "config") is True
+
+
+# =============================================================================
+# Bad ignore lines
+# =============================================================================
+
+
+def test_a_bad_ignore_line_keeps_the_valid_patterns(tmp_path: Path) -> None:
+    """A line that the engine refuses is skipped, and the other lines still apply."""
+    for index, bad_line in enumerate(("!", "[z-a]", "[[:digit:]]")):
+        repo = make_repo(
+            tmp_path / f"repo{index}",
+            {
+                ".gitignore": f"*.log\n{bad_line}\n!keep.log\n",
+                "a.log": "",
+                "keep.log": "",
+                "a.py": "",
+            },
+        )
+        assert_is_ignored(repo, "a.log", True, is_dir=False)
+        assert_is_ignored(repo, "keep.log", False, is_dir=False)
+        assert_is_ignored(repo, "a.py", False, is_dir=False)
+
+
+def test_an_ignore_file_that_the_engine_refuses_keeps_the_parent_rules(tmp_path: Path) -> None:
+    """An ignore file that the engine refuses as a whole ignores nothing, and parent rules apply."""
+    many_lines = "".join(f"file{number}.txt\n" for number in range(6000))
+    repo = make_repo(
+        tmp_path,
+        {
+            ".gitignore": "*.foo\n",
+            "d/.gitignore": many_lines,
+            "d/a.foo": "",
+        },
+    )
+
+    assert_is_ignored(repo, "d/a.foo", True, is_dir=False)

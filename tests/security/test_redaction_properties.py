@@ -141,7 +141,9 @@ def test_find_secret_returns_none_iff_redact_text_leaves_text_unchanged(
 
 @given(
     prefix=st.sampled_from(["", "db_", "X-", "app", "a.b."]),
-    word=st.sampled_from(["password", "PASSWORD", "Token", "secret", "api_key", "passphrase"]),
+    word=st.sampled_from(
+        ["password", "PASSWORD", "Token", "secret", "api_key", "passphrase", "passwords", "pw"]
+    ),
     value=st.text(max_size=40),
     number=st.integers(),
     cut=st.integers(min_value=0, max_value=30),
@@ -162,6 +164,44 @@ def test_json_with_a_credential_name_stays_json_and_masking_it_twice_changes_not
     assert json.loads(once)["n"] == 1
     assert json.loads(once_nested)["n"] == 1
     assert cut or json.loads(json.loads(once_nested)["log"])["n"] == 1
+    assert mask_secrets(once, syntax=syntax) == once
+    assert mask_secrets(once_nested, syntax=syntax) == once_nested
+
+
+@given(
+    name=st.sampled_from(["passwords", "DB_PW", "adminPassword"]),
+    items=st.lists(st.one_of(st.text(max_size=20), st.integers(), st.none(), st.booleans())),
+    indent=st.sampled_from([None, 2]),
+    cut=st.integers(min_value=0, max_value=30),
+    syntax=syntaxes,
+)
+def test_an_item_of_a_password_list_is_masked_as_one_value_is(
+    name: str,
+    items: list[str | int | bool | None],
+    indent: int | None,
+    cut: int,
+    syntax: str,
+) -> None:
+    """The list stays a JSON list, also in a document inside a string that a log cut (#11540)."""
+    document = json.dumps({name: items, "n": 1}, indent=indent)
+    nested = json.dumps({"log": document[:-cut] if cut else document, "n": 1})
+
+    once = mask_secrets(document, syntax=syntax)
+    once_nested = mask_secrets(nested, syntax=syntax)
+
+    assert json.loads(once) == {
+        name: [
+            json.loads(mask_secrets(json.dumps({name: item}), syntax=syntax))[name]
+            for item in items
+        ],
+        "n": 1,
+    }
+    assert json.loads(once_nested)["n"] == 1
+    if not cut:
+        # An escape is longer in a string, so a short item can reach the length of a password there.
+        inner = json.loads(json.loads(once_nested)["log"])
+        pairs = zip(json.loads(once)[name], inner[name], strict=True)
+        assert all(shown in (item, "<masked-password>") for item, shown in pairs)
     assert mask_secrets(once, syntax=syntax) == once
     assert mask_secrets(once_nested, syntax=syntax) == once_nested
 

@@ -93,8 +93,11 @@ def _run_with_result_line(
             failure=failure,
         )
 
+    from devops_cli.github.request_scope import request_scope
+
     try:
-        result = _run(repo, pull, head, playbook, phase, work, dry_run)
+        with request_scope(repo=repo, row="infra_plan"):
+            result = _run(repo, pull, head, playbook, phase, work, dry_run)
     except Exception as exc:
         typed = failure_class_of(exc) if isinstance(exc, DevOpsCLIError) else None
         write(InfraPlanResult.FAILED, typed or FailureClass.INFRA_PLAN_PUBLISH)

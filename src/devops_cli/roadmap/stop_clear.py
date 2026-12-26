@@ -23,9 +23,10 @@ plans:
   the cause of that stop is gone.
 
 A `retry` also gives the same head of a pull request a new fix round (`restart_marks`, #11284): the
-end of the last round goes, and each ended fix-checks unit of the item starts its count of attempts
-again. The caps on the repair rounds and on the failed heads of the pull request stay. A `continue`
-and a `merged` start no unit again, because the Service itself clears that stop.
+end of the last round goes, each ended fix-checks unit starts its count of attempts again, and each
+fix-conflict unit that did not resolve starts its count again too (#11584). A resolved fix-conflict
+unit stays. The caps on the repair rounds and on the failed heads of the pull request stay. A
+`continue` and a `merged` start no unit again, because the Service itself clears that stop.
 
 A clear removes `implement.stopped`, sets the Status that `derive_status` gives (Ready, or Planned
 when the plan is on the default branch) through the one Status writer (`write_status`), and
@@ -149,24 +150,27 @@ def _retry_class(item: Item) -> FailureClass | None:
 _COUNT = TypeAdapter(NonNegativeInt)
 
 
-def _continue_decision(item: Item, limits: ClearLimits) -> _Decision | None:
-    """The rule `continue` for `item`, or None. It holds for the stop `job` of a class whose action
-    is `retry`, while the Jobs that the Service started for the item are fewer than the limit. A
-    record that is no count gives None, with a warning: a person clears the stop with
+def next_continuation(item: Item, limits: ClearLimits) -> int | None:
+    """The count of continuations of `item` with one more, or None when the limit has no room for
+    it. A record that is no count gives None, with a warning: a person clears the stop with
     `implement: retry`."""
-    if item.job_record.get(ImplementRecordKey.STOPPED) != CONST_ROADMAP_IMPLEMENT_JOB_STEP:
-        return None
-    klass = _retry_class(item)
-    if klass is None:
-        return None
     try:
         used = _COUNT.validate_python(item.job_record.get(ImplementRecordKey.CONTINUATIONS) or 0)
     except ValidationError as error:
         logger.warning("Item #%d: no continuation, a record is not valid: %s", item.number, error)
         return None
-    if used >= limits.continuations:
+    return used + 1 if used < limits.continuations else None
+
+
+def _continue_decision(item: Item, limits: ClearLimits) -> _Decision | None:
+    """The rule `continue` for `item`, or None. It holds for the stop `job` of a class whose action
+    is `retry`, while the Jobs that the Service started for the item are fewer than the limit."""
+    if item.job_record.get(ImplementRecordKey.STOPPED) != CONST_ROADMAP_IMPLEMENT_JOB_STEP:
         return None
-    return _Decision(ClearRule.CONTINUE, failure_class=klass, continuations=used + 1)
+    klass = _retry_class(item)
+    if klass is None or (count := next_continuation(item, limits)) is None:
+        return None
+    return _Decision(ClearRule.CONTINUE, failure_class=klass, continuations=count)
 
 
 def _merged_decision(item: Item, planned: PlannedChanges) -> _Decision | None:
@@ -235,7 +239,9 @@ def _marks(decision: _Decision, item: Item) -> dict[Any, str | None]:
     """What a clear writes in the record of `item` with the Status: it removes the stop, its step
     key, its error, its class, the action left and the failed check. It keeps the log of the check
     and the conflicted files: the next Job hands them to its first step and clears them (#4071). A
-    retry, and no other rule, also starts the ended fix units again (#11284)."""
+    retry, and no other rule, also starts the ended fix units again (#11284) and clears the one new
+    try, so a cancelled check or a failed check of class `ci_infra` gets its one new try again
+    (#11599, #11652)."""
     marks: dict[Any, str | None] = {
         ImplementRecordKey.STOPPED: None,
         ImplementRecordKey.STOP_STEP: None,
@@ -248,6 +254,7 @@ def _marks(decision: _Decision, item: Item) -> dict[Any, str | None]:
         marks[ImplementRecordKey.CONTINUATIONS] = str(decision.continuations)
     elif decision.rule is ClearRule.RETRY:
         marks |= restart_marks(item.job_record)
+        marks[ImplementRecordKey.CANCEL_TRY] = None
     return marks
 
 
@@ -314,4 +321,11 @@ def clear_stops(
     return StopsCleared(tuple(cleared), tuple(failed))
 
 
-__all__ = ["ClearLimits", "ClearRule", "StopsCleared", "clear_stops", "is_service_stop"]
+__all__ = [
+    "ClearLimits",
+    "ClearRule",
+    "StopsCleared",
+    "clear_stops",
+    "is_service_stop",
+    "next_continuation",
+]

@@ -142,9 +142,6 @@ devops scan aibom . --format json
 devops review corpus score <corpus> --session <id> --json
 devops ai runs compare <run>
 
-# Run Model Dependency Chaos Engineering drill ("Chaos Monkey for Models")
-devops ai chaos-model --fallback-model qwen2.5-coder:14b --mode latency
-
 # Centralized emergency quiesce of all running agent tasks and background cron jobs
 devops ai quiesce --reason "Upstream provider model deprecation failover"
 ```

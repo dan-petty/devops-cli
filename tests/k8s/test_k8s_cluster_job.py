@@ -600,9 +600,9 @@ def _devops_documents() -> list[dict[str, Any]]:
     ]
 
 
-def test_the_implement_and_the_stage_workflows_each_queue_in_a_lane_of_one() -> None:
-    """Argo queues the second unit of a lane before it makes a pod, so the unit does not wait as an
-    unschedulable pod (#11248)."""
+def test_the_implement_and_the_stage_workflows_queue_in_lanes_of_two_and_one() -> None:
+    """Argo queues the next unit of a full lane before it makes a pod, so the unit does not wait as
+    an unschedulable pod (#11248). Two repositories each run an implement Workflow (#11536)."""
     documents = _devops_documents()
     limits = next(
         doc["data"]
@@ -618,7 +618,7 @@ def test_the_implement_and_the_stage_workflows_each_queue_in_a_lane_of_one() -> 
         if doc["kind"] == "WorkflowTemplate"
     }
 
-    assert (lanes["roadmap-implement"], limits["implement"]) == (["implement"], "1")
+    assert (lanes["roadmap-implement"], limits["implement"]) == (["implement"], "2")
     assert (lanes["roadmap-stage"], limits["agent"]) == (["agent"], "1")
     # Argo blocks each Workflow that wants one key of a Workflow that waits for two keys.
     assert {name for name, keys in lanes.items() if len(keys) > 1} == set()

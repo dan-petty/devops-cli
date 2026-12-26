@@ -11,6 +11,7 @@ import pytest
 from pydantic_ai.workspaces import LocalWorkspaceBackend
 from pydantic_ai_harness.skills import Skills
 
+from devops_cli.config.constants import CONST_WORKSPACE_SKILLS
 from tests.support.paths import REPO_ROOT
 
 SKILL_ROOTS = (".claude/skills", ".agents/skills", ".kilocode/skills")
@@ -33,6 +34,14 @@ def test_every_project_skill_holds_the_same_text_in_each_root(skill: str) -> Non
     texts = {(REPO_ROOT / root / skill).read_text(encoding="utf-8") for root in SKILL_ROOTS}
 
     assert len(texts) == 1
+
+
+def test_each_claude_skill_is_for_each_workspace_or_only_for_this_repository() -> None:
+    """A new skill joins `CONST_WORKSPACE_SKILLS`, whose links a repos workspace gets, or it is named
+    here as a skill that writes only files of this repository (#11373)."""
+    skills = {path.parent.name for path in (REPO_ROOT / ".claude/skills").glob("*/SKILL.md")}
+
+    assert skills == {*CONST_WORKSPACE_SKILLS, "new-scaffold"}
 
 
 async def _skipped(folder: Path, root: str) -> list[str]:

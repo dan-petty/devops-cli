@@ -91,3 +91,14 @@ The kube-linter check `roadmap-state-user` of `.kube-linter.yaml` SHALL fail for
 #### Scenario: A template with a user that may not write fails the lint
 - **WHEN** a person sets `DEVOPS_CLI_ROADMAP_STATE_USER` of `k8s/devops/workflowtemplate-roadmap-split.yaml` to `agent`, or sets `roadmap.usage_errors.mode` of `k8s/devops/configmap.yaml` to `on`, and runs `uv run devops k8s lint k8s/devops`
 - **THEN** the command exits 1 and names the check `roadmap-state-user` and the WorkflowTemplate
+
+### Requirement: The pause does not stop the sweep and the metrics
+The maintenance pause SHALL stop the creation of units in the scheduled sweep and SHALL NOT stop its rows, so a sweep reads the end of a unit and enforces its deadline also during the pause (#7454). The review launcher SHALL create no Job and record no start while `is_service_poll_paused()` is true. `WorkflowTemplate/roadmap-metrics` SHALL pass no `--skip-if-paused`, because the metrics create no unit.
+
+#### Scenario: A row that starts a review Job
+- **WHEN** a pull request is due for a review, and the row `watch` runs in a scheduled sweep during the pause
+- **THEN** the launcher creates 0 Jobs, and the row does not fail
+
+#### Scenario: The metrics template
+- **WHEN** an agent runs `git grep -c -e '--skip-if-paused' -- k8s/devops/workflowtemplate-roadmap-metrics.yaml`
+- **THEN** the command prints no count, and `uv run pre-commit run argo-lint --hook-stage manual --all-files` exits 0

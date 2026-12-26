@@ -292,8 +292,8 @@ def test_stage_and_implement_counters_emit_size_bucket_and_item_class(
     sized_item = store.item(sized_num)
     assert sized_item is not None
 
-    _emit_implement_metrics(STAGE_REPO, sized_item, "failed", FailureClass.TEST, 0)
-    _emit_implement_metrics(STAGE_REPO, plain_item, "succeeded", None, 0)
+    _emit_implement_metrics(STAGE_REPO, sized_item, "failed", FailureClass.TEST, 0, None)
+    _emit_implement_metrics(STAGE_REPO, plain_item, "succeeded", None, 0, None)
 
     assert (
         counter_value(

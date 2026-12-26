@@ -1,4 +1,4 @@
-"""The status-lane row `watch`: one row watches open plan and delivery pull requests,
+"""The row `watch`: one row watches open plan and delivery pull requests,
 batches status queries via GraphQL with REST fallback during quota holds, maintains a
 ledger with 30-minute failed-head backoff, and routes lifecycle steps (ADR 0049; #5024).
 
@@ -7,25 +7,34 @@ check-out of a stage Job. The record keeps the name of a runner Job that ended, 
 holds nothing. After the ledger is written, the row runs the fix-checks units of the repository:
 it starts a fix Job for each bot pull request that `due_steps` routes to `fix_checks`, and reports
 the fix Jobs that ended (`fix_checks_row.py`, #5027). A Kubernetes or a configuration error stops
-only that round: the row logs and counts it and gives its result (#6018). A delivery draft that a
+only that round: the row logs and counts it and gives its result (#6018). When an exception ends the
+round before the Job of a due pull request starts (#11665), or GitHub does not give the head of that
+pull request (#11681), the ledger keeps no failed-head backoff for it. A delivery draft that a
 fix Job repaired, or whose implement Job ended at the draft (#6559), and whose checks pass gets
 the ready path of the step `fix-checks` once for each head, and only the ready path: a check that
 fails between the two reads gives `skipped`. The row leaves a delivery draft whose implement Job
 stopped. A delivery draft (`_delivery_draft`) whose failed or cancelled check, or conflict, has no
 repair owner stops its item, once, through the stop flow of the implement Job: Status Blocked,
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
-check or the conflict (#6559). A unit owns a failed check only in mode `on`, for a class in
-FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. A unit
+check or the conflict (#6559). A first cancelled check or a first failed check of class `ci_infra`
+gets one new try: the row pushes one empty commit on the head branch and writes
+`implement.cancel_try`, and stops the item when that push fails, when the branch holds a commit by
+a person, or when such a check fails or is cancelled again on a later head (#11599, #11652). A
+unit owns a failed check only in mode `on`, for a class in FIX_CHECK_CLASSES, while the unit of the
+head and the check has not ended with no repair. A unit
 whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
 the stop after the last attempt names the class of the last round (#11284). After
 `implement: retry`, the row owns a draft with a failed check again (`_retried_draft`), on the same
-head and on each new one, so the end of its last unit stops the item again. The row
+head and on each new one, so the end of its last unit stops the item again. The row decides the end
+of a fix-conflict unit from `fix_conflict.units`, and a retry also restarts an ended fix-conflict
+unit, so a draft with a conflict and a failed check gets one new fix-conflict Job and a second end
+stops the item with the class of the last round (#11584). The row
 judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
 of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
 hold one pull request as the plan and as the delivery of its item, and `read_draft` then judges it
 as the delivery, so a task that is not ticked keeps it a draft; the row judges a refused head once
-(#6123).
+(#6123). A head that a `defects` review record holds is not judged (#11455).
 
 A pull request is the plan of an item only when the record of the item names its number and its
 head branch (`recorded_plan`, #7347). The GraphQL read gives the head branch of each open pull
@@ -46,6 +55,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as MalformedRecordError
@@ -87,6 +97,7 @@ from devops_cli.github.check_verdict import (
 from devops_cli.github.client import GitHubClient, PullStatus
 from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
 from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, get_github_rate_limiter
+from devops_cli.github.review_records import open_defect_lenses, read_pr_review_records
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import branch_person_author
@@ -104,6 +115,7 @@ from devops_cli.roadmap.fix_checks_row import (
     FixDue,
     conflict_unit_ended,
     conflict_units_ended,
+    last_conflict_failure,
     round_failed,
     run_fix_checks_round,
     run_fix_conflict_round,
@@ -122,6 +134,7 @@ from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
+from devops_cli.roadmap.stage.stage import StageResult
 from devops_cli.roadmap.stage.stage_size import missing_effort
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
@@ -148,6 +161,7 @@ from devops_cli.roadmap.steps.review_state import (
     REVIEW_FIX_CHECK,
     ReviewNext,
     ReviewTries,
+    label_mismatch,
     review_head,
     review_next,
 )
@@ -160,6 +174,7 @@ from devops_cli.roadmap.steps.watch import (
     fix_checks_check,
     increment_watch_cycles,
     is_app_bot_author,
+    retry_check,
     review_due,
     unrepaired_check,
     verdict,
@@ -181,6 +196,7 @@ from devops_cli.roadmap.stores.store import (
     ImplementResult,
     ImplementStep,
     Item,
+    ItemField,
     ReviewRecordKey,
     RoadmapStore,
     StageRecordKey,
@@ -198,6 +214,7 @@ logger = logging.getLogger(__name__)
 
 # The operation name of the git reads that the row runs in its clone (#11293).
 _OPERATION: Final[str] = "roadmap.watch"
+_RETRY_COMMIT: Final[str] = "chore(roadmap): start one new try after a failed or cancelled check"
 
 _HEAD_CHARS = 12
 
@@ -550,6 +567,46 @@ def _record_verdict_entry(
     return previous
 
 
+def _with_review_records(
+    ctx: _WatchContext,
+    state: WatchState,
+    steps: tuple[DueStep, ...],
+    pr_number: int,
+    head_sha: str,
+) -> tuple[WatchState, tuple[DueStep, ...]]:
+    """`state` with the review records of the head when `steps` holds `DueStep.READY` for a draft,
+    and the steps that the records give (ADR 0049; #11455). A failed read drops the ready step, so
+    the row sends no ready mark. A head that a record holds is not judged: the ledger forgets it, so
+    a later `clean` record of the lens lets the row judge the same head."""
+    if DueStep.READY not in steps or not state.draft:
+        return state, steps
+    try:
+        review_records = read_pr_review_records(ctx.repo, pr_number, head=head_sha)
+    except (DevOpsCLIError, OSError) as exc:
+        logger.warning(
+            "The watch row cannot read the review records of %s#%d at %s: %s",
+            ctx.repo,
+            pr_number,
+            head_sha[:12],
+            exc,
+        )
+        return state, tuple(step for step in steps if step is not DueStep.READY)
+    lenses = open_defect_lenses(review_records, head_sha)
+    if lenses:
+        logger.info(
+            "The watch row leaves %s#%d a draft: the review records of %s hold open defects of %s.",
+            ctx.repo,
+            pr_number,
+            head_sha[:12],
+            ", ".join(lenses),
+        )
+        entry = ctx.recorded_pulls.get(pr_number)
+        if entry is not None:
+            entry.ready_head = None
+    held = replace(state, review_records=review_records)
+    return held, due_steps(held)
+
+
 def _evaluate_pull(
     ctx: _WatchContext,
     *,
@@ -637,6 +694,7 @@ def _evaluate_pull(
 
     v = verdict(state)
     steps = due_steps(state)
+    state, steps = _with_review_records(ctx, state, steps, pr_number, head_sha)
     state, steps = _skip_person_branch_steps(
         ctx,
         state,
@@ -669,7 +727,7 @@ def _evaluate_pull(
         units = item.job_record.get(FixConflictRecordKey.UNITS)
         ctx.conflict_due.append(FixConflictDue(pr_number, base_ref, head_sha, item.number, units))
     if DueStep.STOP in steps and v is not None:
-        _stop_unowned_draft(ctx, item, state, v)
+        _stop_unowned_draft(ctx, item, state, v, head_ref=head_ref)
 
     previous_entry = _record_verdict_entry(ctx, pr_number, head_sha, base_ref, entry, v)
 
@@ -696,7 +754,7 @@ def _evaluate_pull(
             labels=labels,
             state=state,
         )
-    except DevOpsCLIError:
+    except BaseException:
         if previous_entry is None:
             ctx.recorded_pulls.pop(pr_number, None)
         else:
@@ -786,19 +844,84 @@ def _ended_checks(
     )
 
 
+def _push_retry_commit(ctx: _WatchContext, state: WatchState, head_ref: str) -> bool:
+    """Push one empty commit on `head_ref` at the head of `state` to start each check again
+    (#11599, #11652). Returns False when GitHub does not take the push, with a WARNING. The token
+    has `contents: write` and no `actions: write`, so the row makes a new head instead of a re-run
+    request."""
+    try:
+        session = get_github_session()
+        parent = session.rest("GET", f"/repos/{ctx.repo}/git/commits/{state.head_sha}")
+        tree = str(parent["tree"]["sha"])
+        created = session.rest(
+            "POST",
+            f"/repos/{ctx.repo}/git/commits",
+            body={
+                "message": _RETRY_COMMIT,
+                "tree": tree,
+                "parents": [state.head_sha],
+            },
+        )
+        new_sha = str(created["sha"])
+        session.rest(
+            "PATCH",
+            f"/repos/{ctx.repo}/git/refs/heads/{quote(head_ref, safe='/')}",
+            body={"sha": new_sha, "force": False},
+        )
+    except (GitHubOperationError, GitHubRateLimitError, OSError) as error:
+        logger.warning(
+            "Could not push a retry commit for %s#%d at %s: %s",
+            ctx.repo,
+            state.pull,
+            state.head_sha[:12],
+            error,
+        )
+        return False
+    return True
+
+
+def _retry_before_stop(ctx: _WatchContext, item: Item, state: WatchState, head_ref: str) -> bool:
+    """Give a delivery draft one new try for a cancelled check or a failed check of class `ci_infra`
+    (#11599, #11652): one empty commit on `head_ref`, then the mark `<pull>:<head sha>`. Returns
+    True when the round must not stop the item: this round made the try, or the mark names the head
+    of this round. Returns False when no check gets a try, when the mark names another head, when
+    the branch holds a commit by a person, whose work the Service must not add to (#11293), and
+    when the push failed: no new head starts the checks again then, so the item needs its stop."""
+    if retry_check(state) is None:
+        return False
+    head_key = f"{state.pull}:{state.head_sha}"
+    held = ctx.store.item(item.number) or item
+    mark = held.job_record.get(ImplementRecordKey.CANCEL_TRY)
+    if mark is not None:
+        return mark == head_key
+    if _person_branch_author(ctx, head_ref, state.is_cross_repository) is not None:
+        return False
+    if not head_ref or not _push_retry_commit(ctx, state, head_ref):
+        return False
+    ctx.store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: head_key}, unchanged=ItemField.STATUS)
+    return True
+
+
 def _stop_unowned_draft(
-    ctx: _WatchContext, item: Item, state: WatchState, found: WatchVerdict
+    ctx: _WatchContext, item: Item, state: WatchState, found: WatchVerdict, *, head_ref: str
 ) -> None:
     """Stop the item of a delivery draft that no actor takes (#6559). A failed or cancelled check
     or a conflict has a repair owner only when mode `on` lets a fix-checks unit repair, the class
     of the check is one of FIX_CHECK_CLASSES, and the unit of the head and the check has not ended
-    with no repair; `due_steps` gives `stop` in each other case. The implement Job ended at the
-    draft, so the item takes the stop flow that the Job gave it before: one stop comment that
-    names the check or the conflict, Status Blocked, `implement.stopped`, the class and
-    `implement.result` stopped. The stop holds the item, so the ready path no longer takes the
-    draft (`takes_ready_path`) and the row stops it once. The stop then logs one `stopped` line of
-    implement with its class, the draft in `pull` and the name of `WATCH_STOP`, because the last
-    line of the Job says `drafted` (#8183)."""
+    with no repair; `due_steps` gives `stop` in each other case. A delivery draft with a cancelled
+    check or a failed check of class `ci_infra` and no failed check of `FIX_CHECK_CLASSES` first gets
+    one new try (`_retry_before_stop`): the row pushes one empty commit on the head branch and
+    writes `implement.cancel_try`, and this function returns with no stop and no comment
+    (#11599, #11652). The implement Job ended at the draft, so the item takes the stop flow that the
+    Job gave it before: one stop comment that names the check or the conflict, Status Blocked,
+    `implement.stopped`, the class and `implement.result` stopped. The stop holds the item, so the
+    ready path no longer takes the draft (`takes_ready_path`) and the row stops it once. The stop
+    then logs one `stopped` line of the recorded role: `implement` for a delivery draft, with the
+    draft in `pull`, the name of `WATCH_STOP` and the step and error names, because the last line
+    of the Job says `drafted` (#8183); `stage` for a plan draft that is not `implement.pr`, with
+    the plan in `pull` and the name of `WATCH_STOP`, because a plan has no implement Job (#11558)."""
+    if _retry_before_stop(ctx, item, state, head_ref):
+        return
     texts = MESSAGES.roadmap
     check, klass, reason = _stop_cause(item, state, found)
     draft_cap_stop = not state.draft
@@ -843,14 +966,21 @@ def _stop_unowned_draft(
     )
     if draft_cap_stop:
         emit(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL, 1, {"repo": ctx.repo, "cause": "watch_cycles"})
+    delivery = item.job_record.get(ImplementRecordKey.PR) == str(state.pull)
+    if state.is_plan and not delivery:
+        job, result, names = RoadmapJob.STAGE, StageResult.STOPPED.value, WATCH_STOP
+    else:
+        job = RoadmapJob.IMPLEMENT
+        result = ImplementResult.STOPPED.value
+        names = {**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)}
     log_job_result(
-        RoadmapJob.IMPLEMENT,
+        job,
         ctx.repo,
         item.number,
-        ImplementResult.STOPPED.value,
+        result,
         failure=klass,
         counts={"pull": state.pull},
-        names={**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)},
+        names=names,
         effort=item_effort(held),
     )
 
@@ -861,16 +991,33 @@ def _stop_cause(
     """The failed check, the class and the reason of a stop of the row. A fix round that had a
     failure class gives the class of the stop, and the reason names it (`last_failure`, #11284):
     the default classes say that the code failed or that the fix changed nothing, which is not true
-    for a round that, for example, got no answer of the model. A cancelled check has no fix round
-    (`fix_checks_check`), so it keeps the class of `_stop_class`."""
+    for a round that, for example, got no answer of the model. A conflict takes the class of its last
+    fix-conflict round in the same way (`last_conflict_failure`, #11524). A cancelled check and a
+    failed check of class `ci_infra` have no fix round (`fix_checks_check`), so they keep the class
+    of `_stop_class`, and the reason names the one new try when the item used it (#11599, #11652).
+    A verdict label that is not the label of the recorded verdict has its own class and reason: no
+    fix round is the cause (`label_mismatch`, #11646)."""
     texts = MESSAGES.roadmap
     if found.verdict is PRVerdict.CONFLICT:
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
-        return None, FailureClass.CONFLICT, reason
+        last = last_conflict_failure(item.job_record, state.pull, state.base_ref, state.head_sha)
+        if last is None:
+            return None, FailureClass.CONFLICT, reason
+        return None, last, reason + _last_round(last, RoadmapJob.FIX_CONFLICT)
     reviewed = found.verdict is PRVerdict.READY
     if reviewed and state.review is ReviewNext.GIVE_UP:
         reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
         return None, FailureClass.PROVIDER, reason
+    if reviewed and (
+        mismatch := label_mismatch(item.job_record, state.labels, state.pull, state.head_sha)
+    ):
+        reason = texts.watch_stop_label.format(
+            pull=state.pull,
+            held=", ".join(f"`{name}`" for name in mismatch.held),
+            verdict=mismatch.verdict,
+            label=mismatch.label,
+        )
+        return None, FailureClass.VERDICT_MISMATCH, reason
     check = None if reviewed else unrepaired_check(state)
     unit = REVIEW_FIX_CHECK if reviewed else fix_checks_check(state) or ""
     last = last_failure(item.job_record, state.pull, state.head_sha, unit)
@@ -881,9 +1028,17 @@ def _stop_cause(
     else:
         klass = _stop_class(state, check)
         reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+        tried = item.job_record.get(ImplementRecordKey.CANCEL_TRY) is not None
+        if tried and retry_check(state) is not None:
+            reason += texts.watch_stop_one_try
     if last is None:
         return check, klass, reason
-    return check, last, reason + texts.watch_stop_last_round.format(failure_class=last.value)
+    return check, last, reason + _last_round(last, RoadmapJob.FIX_CHECKS)
+
+
+def _last_round(failure: FailureClass, job: RoadmapJob) -> str:
+    """The sentences of a stop on the last fix round of `job`, which ended with `failure`."""
+    return MESSAGES.roadmap.watch_stop_last_round.format(failure_class=failure.value, job=job.value)
 
 
 def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:
@@ -899,7 +1054,8 @@ def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:
 
 def _stop_class(state: WatchState, check: str | None) -> FailureClass:
     """The class of the stop for `check`: `ci_infra` for a cancelled check, which is no failure of
-    the code, else the class of its name, as the verdict reads it."""
+    the code, else the class of its name, as the verdict reads it. A failed check of class
+    `ci_infra` gets that class from its name (#11652)."""
     cancelled = any(
         item.name == check and item.bucket is CheckBucket.CANCEL
         for item in (state.checks.items if isinstance(state.checks, CheckVerdictSummary) else ())
@@ -914,8 +1070,8 @@ def _person_branch_author(
 ) -> str | None:
     """The first author of the head branch that is not the App, or None when the branch has no
     such commit, when the row has no clone or the head branch, or when the pull request comes from
-    a fork (#11293). A failed read logs a WARNING and gives None: the unit stays and the guard of
-    the Job's `prepare` container refuses the branch."""
+    a fork (#11293). A failed read logs a WARNING and gives None: a fix unit stays, and the guard
+    of the Job's `prepare` container refuses the branch. The one new try goes on (#11652)."""
     if ctx.clone is None or not head_ref or is_cross_repository:
         return None
     try:
@@ -1032,6 +1188,9 @@ def _ready_plan(
         )
         return False
     draft = read_ready_draft(ctx.repo, pull, store=ctx.store, status=fresh, checks=checks)
+    if open_defect_lenses(draft.review_records, head):
+        # The record came after the read of the row: the next round reads it and logs the lens.
+        return False
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
         _post_draft_readiness_comment(ctx, pull, readiness)
@@ -1090,8 +1249,8 @@ def _ready_after_fix(ctx: _WatchContext, item: Item, pull: int, head: str) -> bo
         ctx.store, ctx.repo, pull, head=head, confirm=mode == "on", ready_only=True
     )
     # The head counts as judged only once the path gave a report, so an error leaves it for the
-    # next round (#6559).
-    if entry is not None:
+    # next round (#6559). A review record that holds the head is no judgement of it (#11455).
+    if entry is not None and not report.held_by_record:
         entry.ready_head = head
     logger.info("The ready path of fix-checks on %s#%d: %s", ctx.repo, pull, report.to_json())
     return report.result is FixChecksResult.READY
@@ -1684,6 +1843,44 @@ def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str
     _collect_closed_discard_reviews(ctx)
 
 
+def _restore_due_fix_entries(
+    ctx: _WatchContext, prior_pulls: Mapping[int, WatchLedgerEntry]
+) -> None:
+    """Restore the ledger entry that each due fix-checks pull request held before a poll that
+    stopped, so the ledger keeps no new verdict, step mark or failed-head backoff for it, and the
+    next round starts its `fix_checks` Job (#11633). A pull request that held no entry gets none."""
+    for due in ctx.fix_due:
+        prior = prior_pulls.get(due.pull)
+        if prior is None:
+            ctx.recorded_pulls.pop(due.pull, None)
+        else:
+            ctx.recorded_pulls[due.pull] = prior
+
+
+def _run_fix_checks(ctx: _WatchContext, ledger_path: Path) -> FixChecksRound:
+    """Start the due fix-checks Jobs. Each due pull request that got no Job, because an exception
+    ended the round (#11665) or GitHub did not give its head (#11681), loses its new failed-head
+    backoff, so the next round starts its Job. The poll was complete, so the entry keeps the marks
+    of the steps that the poll made."""
+    settled: set[int] = set()
+    try:
+        return run_fix_checks_round(
+            ctx.repo, ctx.fix_due, now=ctx.current_time, store=ctx.store, settled=settled
+        )
+    except (KubernetesError, ConfigurationError) as error:
+        return round_failed(ctx.repo, error)
+    finally:
+        missed = [
+            entry
+            for due in ctx.fix_due
+            if due.pull not in settled and (entry := ctx.recorded_pulls.get(due.pull)) is not None
+        ]
+        for entry in missed:
+            entry.next_read_at = None
+        if missed:
+            WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+
+
 def _run_conflict_round(
     ctx: _WatchContext,
     default_branch: str,
@@ -1809,18 +2006,18 @@ def watch_round(
         failed_heads=[],
         clone=clone,
     )
+    prior_pulls = {pull: entry.model_copy() for pull, entry in ctx.recorded_pulls.items()}
 
     try:
         _process_poll(ctx, owner, name, default_branch)
+    except BaseException:
+        _restore_due_fix_entries(ctx, prior_pulls)
+        raise
     finally:
         WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
 
     emit(ROADMAP_CONFLICTED_PULLS, ctx.total_conflicted, {"repo": repo})
-    try:
-        fixes = run_fix_checks_round(repo, ctx.fix_due, now=current_time, store=store)
-    except (KubernetesError, ConfigurationError) as error:
-        fixes = round_failed(repo, error)
-
+    fixes = _run_fix_checks(ctx, ledger_path)
     conflicts = _run_conflict_round(ctx, default_branch, ledger_path)
     reviews = _run_review_launcher_round(ctx, ledger_path)
 

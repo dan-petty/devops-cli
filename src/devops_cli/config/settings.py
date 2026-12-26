@@ -51,7 +51,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_SIZE_OPTIONS,
     CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS,
     CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS,
-    CONST_SERVICE_LANE_NAME_PATTERN,
     CONST_SETTINGS_CACHE_SETTLE_SECONDS,
 )
 from devops_cli.config.constants import (
@@ -159,6 +158,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
+    DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX,
@@ -233,7 +233,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
     DEFAULT_ROADMAP_JOB_TOOLSET,
     DEFAULT_ROADMAP_MCP_TIMEOUT_SECONDS,
-    DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_MODEL_JOBS,
     DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_OPEN_MODE,
@@ -414,9 +413,44 @@ def _validate_gitea_url(v: str) -> str:
 GiteaUrlStr = Annotated[
     str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_gitea_url)
 ]
+
+
+def _validate_brain_url(v: str) -> str:
+    """Validate the URL of the brain endpoint. The bearer token goes to this URL, so it is HTTPS, or
+    HTTP to a loopback address, and it carries no credential, query or fragment."""
+    from devops_cli.core.validation import is_loopback_host
+
+    parsed = httpx2.URL(_validate_http_url(v))
+    if parsed.scheme != "https" and not is_loopback_host(parsed.host):
+        raise ConfigurationError(
+            "roadmap.brain.url must use https, or http to a loopback address: the token goes to it"
+        )
+    if parsed.userinfo or parsed.query or parsed.fragment:
+        raise ConfigurationError("roadmap.brain.url must have no user, query or fragment")
+    return v
+
+
+BrainUrlStr = Annotated[
+    str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_brain_url)
+]
 # A Kubernetes namespace name, an RFC 1123 label: it holds only a-z, 0-9 and -, so it cannot
 # change a regular expression or end a quoted PromQL value.
 NamespaceStr = Annotated[str, StringConstraints(pattern=CONST_K8S_LABEL_RE.pattern)]
+
+
+def _json_mapping(value: Any, key: str, entries: str) -> Any:
+    """The mapping of the setting `key` from the JSON object that a variable or `devops config set`
+    gives as text. `entries` names what the object maps, for the refusal of any other text."""
+    if not isinstance(value, str):
+        return value
+    refusal = f"{key} must be a JSON object of {entries}"
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ConfigurationError(f"{refusal}: {exc.msg}") from exc
+    if not isinstance(parsed, dict):
+        raise ConfigurationError(refusal)
+    return parsed
 
 
 def _is_list_annotation(annotation: Any) -> bool:
@@ -464,21 +498,15 @@ class GitHubConfig(BaseModel):
     template_repository: Annotated[str, Variable()] = Field(
         default=DEFAULT_GITHUB_TEMPLATE_REPOSITORY,
         pattern=r"^[\w.-]+/[\w.-]+$",
-        description="owner/name of the repository that holds the Copier template and the settings "
-        "baseline that `devops repos onboard` applies",
+        description="owner/name of the repository that holds the Copier template that "
+        "`devops repos onboard` renders",
     )
     leaf_repositories: Annotated[list[str], Variable()] = Field(
         default_factory=list,
         description=(
             "GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` "
-            "opens no template pull request there and requires no check of a template workflow"
+            "opens no template pull request there"
         ),
-    )
-    release_app_client_id: Annotated[str | None, Variable()] = Field(
-        default=None,
-        min_length=1,
-        description="Client ID of the release App, which `devops repos onboard` writes to the "
-        "variable RELEASE_APP_CLIENT_ID of the environment release",
     )
 
     @field_validator("leaf_repositories")
@@ -1241,7 +1269,10 @@ class AIConfig(BaseModel):
         default=None, description="AI gateway URL"
     )
     gateway_enabled: bool = DEFAULT_AI_GATEWAY_ENABLED
-    gateway_concurrency: dict[str, int] = Field(default_factory=dict)
+    gateway_concurrency: Annotated[dict[str, int], Variable()] = Field(
+        default_factory=dict,
+        description='The requests that one call sends to the AI gateway at once, by the kind of the request, as a JSON object such as `{"embedding": 1}`. `embedding` is the only kind that is read: 1 to 16, and 4 when the mapping does not hold it',
+    )
     api_base_url: Annotated[HttpUrlStr | None, Variable()] = Field(
         default=None, description="AI API base URL"
     )
@@ -1274,6 +1305,12 @@ class AIConfig(BaseModel):
     rag: AIRAGConfig = AIRAGConfig()
     cache: AICacheConfig = AICacheConfig()
     task_name: str | None = None
+
+    @field_validator("gateway_concurrency", mode="before")
+    @classmethod
+    def _parse_gateway_concurrency(cls, value: Any) -> Any:
+        """Read the limits from a JSON object, as a variable and `devops config set` give them."""
+        return _json_mapping(value, "ai.gateway_concurrency", "request kind to number of requests")
 
     @field_validator("decision_model")
     @classmethod
@@ -1463,8 +1500,9 @@ class GitHubAppConfig(BaseModel):
         description=(
             "Ask for an installation token with the permissions of the drift check only "
             "(CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and "
-            "Administration write, which GitHub needs to give the merge settings and the bypass "
-            "actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it"
+            "Administration write, which GitHub needs to give the merge settings, the bypass "
+            "actors of a ruleset and the Code Quality setup. Set on the nightly drift Job. The "
+            "ConfigMap does not carry it"
         ),
     )
 
@@ -1472,20 +1510,9 @@ class GitHubAppConfig(BaseModel):
     @classmethod
     def _parse_installation_ids(cls, value: Any) -> Any:
         """Read the owner-to-installation map from a JSON object when set through an env variable."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    "service.github_app.installation_ids must be a JSON object of owner to "
-                    f"installation ID: {exc.msg}"
-                ) from exc
-            if not isinstance(parsed, dict):
-                raise ValueError(
-                    "service.github_app.installation_ids must be a JSON object of owner to "
-                    "installation ID"
-                )
-            value = parsed
+        value = _json_mapping(
+            value, "service.github_app.installation_ids", "owner to installation ID"
+        )
         if isinstance(value, dict):
             for owner, inst_id in value.items():
                 if isinstance(inst_id, bool):
@@ -1551,30 +1578,9 @@ def _interval_minutes(default: int) -> Any:
     return Field(description=_INTERVAL_MINUTES_TEXT, default=default, ge=1)
 
 
-_ROW_INTERVAL_TEXT = "The minutes from the start of a round of this row of the Service to the start of its next round. Each round reads it again, so a change needs no restart"
-
-
-class RowIntervalConfig(BaseModel):
-    """How often the Service runs one row that counts no queue (#6012): its interval only, so the
-    section holds no backlog setting that would do nothing. `RowCadenceConfig` adds the backlog
-    rule for a row that counts its queue."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    interval_minutes: Annotated[int, Variable()] = Field(description=_ROW_INTERVAL_TEXT, ge=1)
-
-    def minutes_for(self, queue: int | None) -> int:
-        """The minutes between two rounds of the row: its interval, for any `queue`."""
-        return self.interval_minutes
-
-    def in_backlog(self, queue: int | None) -> bool:
-        """Whether the backlog rule applies to a queue of `queue` items: never, with no rule."""
-        return False
-
-
-class RowCadenceConfig(RowIntervalConfig):
+class RowCadenceConfig(BaseModel):
     """How often the Service runs one row (#5470): its interval, and the shorter interval while the
-    queue that its last round counted holds `backlog_threshold` or more items. The rule applies
+    queue of the row holds `backlog_threshold` or more items. The rule applies
     only when both backlog settings have a value. Each section that holds the cadence of a row
     sets the default of `interval_minutes` to the old fixed interval of the row."""
 
@@ -1582,12 +1588,12 @@ class RowCadenceConfig(RowIntervalConfig):
 
     interval_minutes: Annotated[int, Variable()] = Field(description=_INTERVAL_MINUTES_TEXT, ge=1)
     backlog_interval_minutes: Annotated[int | None, Variable()] = Field(
-        description="The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes`",
+        description="The minutes from the start of a round of this row to the start of its next round, while its queue holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes`",
         default=None,
         ge=1,
     )
     backlog_threshold: Annotated[int | None, Variable()] = Field(
-        description="The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off",
+        description="The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads, and the row `alternatives` also counts it before the Service judges whether the row is due. Empty by default, which turns the backlog rule off",
         default=None,
         ge=1,
     )
@@ -1664,6 +1670,16 @@ class _EvaluateSettingsMixin(BaseModel):
         raise ValueError(f"{cls._EVALUATE_SETTING} must be one of {accepted}; got {value!r}")
 
 
+def _one_branch_run(value: int) -> int:
+    """Refuse more than one run for a job whose row reads no `branch_runs` (#11390)."""
+    if value > 1:
+        raise ConfigurationError(
+            "branch_runs above 1 has no effect here, for no row of this job reads it: only "
+            "roadmap.refine.branch_runs takes a value above 1"
+        )
+    return value
+
+
 class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     _EVALUATE_SETTING: ClassVar[str] = "roadmap.stage.evaluate"
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
@@ -1682,11 +1698,10 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_STAGE_LIMIT,
         ge=1,
     )
-    branch_runs: Annotated[int, Variable()] = Field(
-        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+    branch_runs: Annotated[int, Variable(), AfterValidator(_one_branch_run)] = Field(
+        description="How many runs of the job work on one item at the same time (#5533, AW-J5). The only value is 1: no row of this job reads the setting, so the settings load refuses a value above 1 (#11390)",
         default=DEFAULT_ROADMAP_BRANCH_RUNS,
         ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     )
     planned_limit: Annotated[int, Variable()] = Field(
         description="The count of open Planned items at which the stage job plans only items with the priority P0-Critical or P1-High. The item that `--item` names also passes the limit. `devops roadmap explain` names the limit for an item that it holds, and `devops roadmap inbox` states when it holds",
@@ -1754,11 +1769,10 @@ class RoadmapImplementConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         description="Whether this process is the pod of a runner Job. Only then does `devops roadmap implement --confirm` run the agent. The shell of the agent is no security boundary: the runner is the sandbox, with a narrow token and no other credential. The Service pod and a workstation keep this false",
         default=False,
     )
-    branch_runs: Annotated[int, Variable()] = Field(
-        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+    branch_runs: Annotated[int, Variable(), AfterValidator(_one_branch_run)] = Field(
+        description="How many runs of the job work on one item at the same time (#5533, AW-J5). The only value is 1: no row of this job reads the setting, so the settings load refuses a value above 1 (#11390)",
         default=DEFAULT_ROADMAP_BRANCH_RUNS,
         ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     )
     repair_rounds: Annotated[int, Variable()] = Field(
         description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round",
@@ -1783,7 +1797,7 @@ class RoadmapImplementConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
     )
     continuations_per_item: Annotated[int, Variable()] = Field(
-        description="The most Jobs that the Service starts to continue the run of one item whose runner Job ended with no result. These are a pod that the kernel killed or evicted, a stalled Job that the Service ended, and a Job that no longer exists. Only a stop whose failure class has the default action `retry` is continued. An out-of-memory kill stops the continuation only when the log of the Job shows it. The new Job takes the branch from `origin`. Only `publish` pushes, at the end of a run, so a continuation runs every group of the Job that ended again. At the limit, the item stays Blocked until a trusted `implement: retry` comment. 0 turns the continuation off",
+        description="The most Jobs that the Service starts to continue the run of one item whose runner Job ended with no result. These are a pod that the kernel killed or evicted, a stalled Job that the Service ended, and a Job that no longer exists. Only a stop whose failure class has the default action `retry` is continued. A Job that failed at its start (class `job_start_failed`) uses one continuation too. An out-of-memory kill stops the continuation only when the log of the Job shows it. The new Job takes the branch from `origin`. Only `publish` pushes, at the end of a run, so a continuation runs every group of the Job that ended again. At the limit, the item stays Blocked until a trusted `implement: retry` comment. 0 turns the continuation off",
         default=DEFAULT_ROADMAP_IMPLEMENT_CONTINUATIONS_PER_ITEM,
         ge=0,
     )
@@ -1883,16 +1897,7 @@ class ServiceApiConfig(BaseModel):
     @classmethod
     def _parse_tokens(cls, value: Any) -> Any:
         """Read the token map from a JSON object when set through an environment variable."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"service.api.tokens must be a JSON object of token name to token: {exc.msg}"
-                ) from exc
-            if not isinstance(parsed, dict):
-                raise ValueError("service.api.tokens must be a JSON object of token name to token")
-            value = parsed
+        value = _json_mapping(value, "service.api.tokens", "token name to token")
         if isinstance(value, dict):
             for name, token in value.items():
                 if (
@@ -1924,7 +1929,7 @@ class ServiceConfig(BaseModel):
         default=DEFAULT_SERVICE_WEBHOOK_URL,
     )
     github_requests_per_hour: Annotated[int, Variable()] = Field(
-        description="The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`; a 304 answer keeps its place, and a request that the window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit",
+        description="The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`, for each rate-limit resource of GitHub (`core`, `graphql`, `search`); a 304 answer keeps its place, and a request that its window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit",
         default=DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR,
         gt=0,
     )
@@ -1942,12 +1947,12 @@ class ServiceConfig(BaseModel):
     )
 
     model_call_concurrency: Annotated[int, Variable()] = Field(
-        description="The most model calls of the local tier the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs",
+        description="The most model calls of the local tier the Service keeps in flight at once; a call that waits does so in the Service, where no stall timer runs",
         default=DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY,
         ge=1,
     )
     model_call_concurrency_hosted: Annotated[int, Variable()] = Field(
-        description="The most model calls of the hosted tier the Service keeps in flight at once, apart from the slots of the local tier; a lane that waits does so in the Service, where no stall timer runs",
+        description="The most model calls of the hosted tier the Service keeps in flight at once, apart from the slots of the local tier; a call that waits does so in the Service, where no stall timer runs",
         default=DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
         ge=1,
     )
@@ -1961,33 +1966,6 @@ class ServiceConfig(BaseModel):
         default=DEFAULT_SERVICE_MAX_FAILED_ROUNDS,
         ge=1,
     )
-    lanes: dict[str, list[str]] = Field(
-        description="Lanes that each run more than one roadmap job, as a map of a lane name to the jobs (rows of the due table) that the lane runs, such as {model: [stage, refine]}. Each job that no lane names runs in a lane of its own, named after the job. The jobs of a lane run one after the other in the order of the due table; two lanes never wait for each other. The Service reads this setting when it starts, so a change needs a restart",
-        default_factory=dict,
-    )
-
-    @field_validator("lanes")
-    @classmethod
-    def _lanes_hold_each_row_once(cls, lanes: dict[str, list[str]]) -> dict[str, list[str]]:
-        """Each lane name and each row name is a lowercase name, each lane names at least one
-        row, and no row is in two lanes (#5553). The due table checks the row names when the
-        Service builds its lanes."""
-        owner: dict[str, str] = {}
-        for lane, rows in lanes.items():
-            for name in (lane, *rows):
-                if not re.fullmatch(CONST_SERVICE_LANE_NAME_PATTERN, name):
-                    raise ValueError(ERRORS.config.service_lane_name_invalid.format(value=name))
-            if not rows:
-                raise ValueError(ERRORS.config.service_lane_empty.format(lane=lane))
-            for row in rows:
-                if row in owner:
-                    raise ValueError(
-                        ERRORS.config.service_lane_row_repeated.format(
-                            row=row, first=owner[row], second=lane
-                        )
-                    )
-                owner[row] = lane
-        return lanes
 
     @field_validator("repos", mode="before")
     @classmethod
@@ -2076,7 +2054,7 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     )
 
     retry_days: int = Field(
-        description="Days after a failed check of an item before the alternatives check takes the item again",
+        description="Days after a failed check of an item before the alternatives check takes the item again. The first failures of the infrastructure in a row, such as a failed call of the model provider, wait 1 hour",
         default=DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
         ge=1,
     )
@@ -2142,9 +2120,15 @@ def _default_brain_signals() -> list[BrainSignalRow]:
 
 
 class RoadmapBrainConfig(BaseModel):
-    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
+    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6), and where
+    a workstation finds its endpoint (#9694)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    url: Annotated[BrainUrlStr | None, Variable()] = Field(
+        description="URL of the brain endpoint of the cluster, such as `https://brain.example.com/brain/mcp`. When it is set, the `devops brain` commands that read or write entries, and the stdio MCP tools that run them, use the brain there with the bearer token of `roadmap.brain.token`. HTTPS only, or HTTP to a loopback address such as a port-forward. When it is unset, the commands use the store of `roadmap.state.url`, and with neither one the brain is `not configured`. Do not set it in the cluster: the jobs and the endpoint itself use the store (#9694, #11655)",
+        default=None,
+    )
 
     digest: Annotated[BrainDigestMode, Variable()] = Field(
         description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
@@ -2212,7 +2196,11 @@ class RoadmapBrainConfig(BaseModel):
     )
     job_per_run: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
-        "The most brain proposals that one job run sends. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+        "The most lesson proposals that one job run sends to the brain. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+    )
+    job_wrong_per_run: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
+        "The most `wrong` flags that one job run sends, apart from its lesson proposal. A flag over the cap is refused with the rule `cap:rate` (#11727)",
     )
     pending_ws_max: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,
@@ -2323,17 +2311,6 @@ class RoadmapInboxConfig(BaseModel):
         default=DEFAULT_ROADMAP_INBOX_WAIT_DAYS,
         ge=1,
         description="The age in days at which the inbox marks a line as old.",
-    )
-
-
-class RoadmapMetricsConfig(RowIntervalConfig):
-    """The interval of the metrics row of the Service (#6012). The row reads the metrics of the
-    whole repository and counts no queue, so the section has no backlog rule."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    interval_minutes: Annotated[int, Variable()] = Field(
-        description=_ROW_INTERVAL_TEXT, default=DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES, ge=1
     )
 
 
@@ -2677,7 +2654,7 @@ class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES
     )
     branch_runs: Annotated[int, Variable()] = Field(
-        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+        description="How many proposal runs the Workflow of one item makes at the same time, 1 to 4 (#11390, AW-J5). With a value above 1, the container `agent` makes the runs, and the container `judge` compares the proposals that pass the checks of code and takes one. The runs of a Workflow hold one slot of the lane `refine` together, so a higher value needs fewer slots in `k8s/devops/configmap-roadmap-limits.yaml`. The default 1 makes no comparison. A round in one process makes 1 run",
         default=DEFAULT_ROADMAP_BRANCH_RUNS,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
@@ -2929,7 +2906,7 @@ class RoadmapPremiseConfig(BaseModel):
         description=(
             "Mode of `devops roadmap step premise` (`off`, `plan`, or `on`). "
             "`off` runs nothing; `plan` records premise recommendations without `premise_reject`; "
-            "`on` records `premise_reject` after one failed repair check"
+            "`on` records `premise_reject` for each refused item"
         ),
         default=DEFAULT_ROADMAP_PREMISE_MODE,
     )
@@ -3048,7 +3025,6 @@ class RoadmapConfig(BaseModel):
     inbox: RoadmapInboxConfig = Field(default_factory=RoadmapInboxConfig)
     incident: RoadmapIncidentConfig = Field(default_factory=RoadmapIncidentConfig)
     intake: RoadmapIntakeConfig = Field(default_factory=RoadmapIntakeConfig)
-    metrics: RoadmapMetricsConfig = Field(default_factory=RoadmapMetricsConfig)
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
@@ -3127,17 +3103,7 @@ class RoadmapConfig(BaseModel):
     @classmethod
     def _parse_decisions(cls, value: Any) -> Any:
         """Read the modes from a JSON object, as a variable and `devops config set` give them."""
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"roadmap.decisions must be a JSON object of point name to mode: {exc.msg}"
-                ) from exc
-            if not isinstance(parsed, dict):
-                raise ValueError("roadmap.decisions must be a JSON object of point name to mode")
-            return parsed
-        return value
+        return _json_mapping(value, "roadmap.decisions", "point name to mode")
 
     @field_validator("decisions")
     @classmethod
@@ -3411,6 +3377,20 @@ class StoreConfig(BaseModel):
         return value
 
 
+class DevcontainerConfig(BaseModel):
+    """Configuration of the dev container commands (#11581)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    backup_repository: Annotated[str | None, Variable()] = Field(
+        default=None,
+        description=(
+            "restic repository for the backup of the agent state, such as "
+            "`s3:https://s3.example.com/agent-state`. With no value, no backup runs"
+        ),
+    )
+
+
 class ArtifactsConfig(BaseModel):
     """Where Service jobs publish artifacts: the `artifacts` content kind owns bucket and prefix (#10725)."""
 
@@ -3646,6 +3626,7 @@ class Settings(BaseSettings):
     search: SearchConfig = SearchConfig()
     infra: InfraConfig = InfraConfig()
     store: StoreConfig = StoreConfig()
+    devcontainer: DevcontainerConfig = DevcontainerConfig()
     tf: TFConfig = TFConfig()
     output: OutputConfig = OutputConfig()
     ui: UIConfig = UIConfig()
@@ -4371,6 +4352,11 @@ def get_roadmap_state_metrics_password(settings: Settings) -> str | None:
     return _resolve("roadmap.state.metrics_password", settings)
 
 
+def get_roadmap_state_brain_password(settings: Settings) -> str | None:
+    """Resolve the password of the ACL user brain of the roadmap state Valkey (#11622)."""
+    return _resolve("roadmap.state.brain_password", settings)
+
+
 def get_gitea_admin_password(settings: Settings) -> str | None:
     """Resolve the password of Gitea's admin user."""
     return _resolve("gitea.admin_password", settings)
@@ -4424,6 +4410,21 @@ def get_store_access_key_id(settings: Settings | None = None) -> str | None:
 def get_store_secret_access_key(settings: Settings | None = None) -> str | None:
     """Resolve the content store S3 secret access key through keyring, Vault, or env."""
     return _resolve("store.secret_access_key", settings or load_settings())
+
+
+def get_devcontainer_backup_password(settings: Settings) -> str | None:
+    """Resolve the password of the restic repository of the agent state."""
+    return _resolve("devcontainer.backup_password", settings)
+
+
+def get_devcontainer_backup_access_key_id(settings: Settings) -> str | None:
+    """Resolve the S3 access key ID for the restic repository of the agent state."""
+    return _resolve("devcontainer.backup_access_key_id", settings)
+
+
+def get_devcontainer_backup_secret_access_key(settings: Settings) -> str | None:
+    """Resolve the S3 secret access key for the restic repository of the agent state."""
+    return _resolve("devcontainer.backup_secret_access_key", settings)
 
 
 def get_mcp_stage_token(settings: Settings | None = None) -> str | None:

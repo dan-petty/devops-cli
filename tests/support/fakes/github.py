@@ -261,10 +261,12 @@ def review_record_comment(
     lens: Persona,
     commands: Sequence[str] = (),
     author: str = "devops-bot",
+    association: str = "OWNER",
     repo: str = "owner/repo",
 ) -> dict[str, Any]:
     """The issue comment payload of one review record of `lens` on `head`, as GitHub lists it
-    and as `read_pr_review_records` parses it (#9735, #9906)."""
+    and as `read_pr_review_records` parses it (#9735, #9906). `association` is the relation of
+    `author` to the repository."""
     body = format_job_comment(
         JobComment(
             job=CommentJob.PR_REVIEW_RECORD,
@@ -281,6 +283,7 @@ def review_record_comment(
         "body": body,
         "html_url": f"https://github.com/{repo}/pull/42#issuecomment-{comment_id}",
         "user": {"login": author},
+        "author_association": association,
         "created_at": "2026-12-14T00:00:00Z",
     }
 

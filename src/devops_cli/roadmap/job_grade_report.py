@@ -32,7 +32,11 @@ line says.
 The watch row logs a `stopped` line with the name of `WATCH_STOP` when it stops the item of a draft
 (#8183). The Job of that draft logged `drafted`, so one delivery has two lines. The stop is the
 outcome of that hand-off: for each such stop line the report takes one `drafted` line of the same
-pull request out of the attempts, and the stop line counts as written.
+pull request out of the attempts, and the stop line counts as written. The watch row also logs a
+`stopped` line of `stage` for the plan draft that it stops (#11558). The stage Job logged `staged`
+with the pull request in `plan`, so for each such stop line the report takes one `staged` line of
+the same repository, item and plan out of the window attempts, successes and first passes, and the
+stop line counts as written.
 """
 
 from __future__ import annotations
@@ -127,6 +131,8 @@ class GradeQueryKind(StrEnum):
     SECONDS_SUM = "seconds_sum"
     DRAFTED = "drafted"
     WATCH_STOPS = "watch_stops"
+    STAGED = "staged"
+    STAGE_WATCH_STOPS = "stage_watch_stops"
     TOOL_CALLS = "tool_calls"
     TOOL_ERRORS = "tool_errors"
     FAILED_CHECKS = "failed_checks"
@@ -151,6 +157,14 @@ class EffortQueryKind(StrEnum):
     COUNTS = "effort_counts"
 
 
+class BranchRunQueryKind(StrEnum):
+    """Metric instant queries for each value of `branch_runs`, enabled by `--by branch_runs`
+    (#11390)."""
+
+    COUNTS = "branch_run_counts"
+    COST_SUM = "branch_run_cost_sum"
+
+
 class EngineQueryKind(StrEnum):
     """Per-engine metric instant queries for comparing stage harnesses (#7269)."""
 
@@ -164,6 +178,7 @@ class GradeBy(StrEnum):
     """Grouping dimension for `devops roadmap eval grades --by` (#6008)."""
 
     EFFORT = "effort"
+    BRANCH_RUNS = "branch_runs"
 
 
 class GradeSignal(StrEnum):
@@ -176,7 +191,7 @@ class GradeSignal(StrEnum):
 
 
 COLD_START_EFFICIENCY_RISE_RATIO: Final[float] = 1.25
-_BASELINE_RESOURCES: Final[tuple[str, ...]] = ("tokens", "seconds", "cost")
+BASELINE_RESOURCES: Final[tuple[str, ...]] = ("tokens", "seconds", "cost")
 _BASELINE_FLOAT_FIELDS: Final[dict[str, str]] = {
     "devops_cli:job_success_ratio:ratio28d": "baseline_ratio_28d",
     "devops_cli:job_success_pchart_lower:ratio7d": "pchart_lower_7d",
@@ -244,36 +259,35 @@ class HistoryBaseline(BaseModel):
             and current_ratio < self.pchart_lower_7d
         )
 
+    def over_limit(self, resource: str) -> bool | None:
+        """Whether the 7-day median of `resource` is over its limit: the 28-day p90 (ready), or 25%
+        above the 28-day median (cold start). None when the records do not say it: the recorded
+        signal is 0 also for a week with no success. A mean is no input: a few large attempts
+        raise it (#11401)."""
+        signal = getattr(self, f"{resource}_signal") if self.ready else None
+        median = getattr(self, f"{resource}_median_7d")
+        if signal:
+            return True
+        if median is None:
+            return None
+        if signal is not None:
+            return False
+        if self.ready:
+            p90 = getattr(self, f"{resource}_p90_28d")
+            return None if p90 is None else median > p90
+        base = getattr(self, f"{resource}_median_28d")
+        return median >= base * COLD_START_EFFICIENCY_RISE_RATIO if base else None
+
     def efficiency_exceeded(self) -> tuple[str, ...]:
-        """Resources whose 7-day median exceeds the 28-day p90 (ready) or is 25% or more above the
-        28-day median (cold start). A mean is no input: a few large attempts raise it (#11401)."""
-        exceeded: list[str] = []
-        for resource in _BASELINE_RESOURCES:
-            med7 = getattr(self, f"{resource}_median_7d")
-            if self.ready:
-                sig = getattr(self, f"{resource}_signal")
-                p90 = getattr(self, f"{resource}_p90_28d")
-                if sig is True or (
-                    sig is None and med7 is not None and p90 is not None and med7 > p90
-                ):
-                    exceeded.append(resource)
-            else:
-                med28 = getattr(self, f"{resource}_median_28d")
-                if (
-                    med7 is not None
-                    and med28 is not None
-                    and med28 > 0
-                    and med7 >= med28 * COLD_START_EFFICIENCY_RISE_RATIO
-                ):
-                    exceeded.append(resource)
-        return tuple(exceeded)
+        """The resources whose 7-day median is over its limit."""
+        return tuple(name for name in BASELINE_RESOURCES if self.over_limit(name))
 
 
 @dataclass(frozen=True)
 class GradeQuery:
     """One LogQL instant query of the report and the window that it counts."""
 
-    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind | EngineQueryKind
+    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind | BranchRunQueryKind | EngineQueryKind
     window: GradeWindow
     expr: str
 
@@ -286,6 +300,8 @@ class GradeQuery:
 TREND_WINDOWS: Final = (GradeWindow.H24, GradeWindow.H6)
 _EFFORT_ORDER: Final[tuple[str, ...]] = ("low", "medium", "high", "none")
 _VALID_EFFORTS: Final[frozenset[str]] = frozenset(_EFFORT_ORDER)
+# The job that reads its setting `branch_runs` (#11390).
+_BRANCH_RUNS_JOB: Final = RoadmapJob.REFINE
 TOP_CLASSES: Final = 3
 MIN_VERSION_ATTEMPTS: Final = 10
 BROKEN_ATTEMPTS: Final = 5
@@ -330,6 +346,10 @@ _DRAFTED_KEEP: Final = "repo, item, pull, first_pass"
 # The `stopped` lines of implement that the watch row wrote (#8183), by their pull request.
 _WATCH_STOP_KEEP: Final = "repo, item, pull"
 _WATCH_STOP_FILTER: Final = " ".join(f"{name}={value}" for name, value in WATCH_STOP.items())
+# The `staged` lines of stage, by their plan (#11558), and the `stopped` lines of stage that the
+# watch row wrote for a plan draft (#11558), by their pull request.
+_STAGED_KEEP: Final = "repo, item, plan, first_pass"
+_STAGE_WATCH_STOP_KEEP: Final = "repo, item, pull"
 _COUNT_KINDS: Final = frozenset(
     {
         GradeQueryKind.COUNTS,
@@ -338,6 +358,8 @@ _COUNT_KINDS: Final = frozenset(
         GradeQueryKind.FIRST_PASSES,
         GradeQueryKind.DRAFTED,
         GradeQueryKind.WATCH_STOPS,
+        GradeQueryKind.STAGED,
+        GradeQueryKind.STAGE_WATCH_STOPS,
         GradeQueryKind.TOOL_CALLS,
         GradeQueryKind.TOOL_ERRORS,
         GradeQueryKind.EVALUATION_CAUSES,
@@ -487,6 +509,19 @@ class EffortGrade(BaseModel):
     infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
 
 
+class BranchRunGrade(BaseModel):
+    """The measure of one value of `branch_runs` of a workflow and repository (#11390)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    branch_runs: int = Field(description="The proposal runs of each attempt")
+    measure: GradeMeasure = Field(description="Ratio, interval and grades of the value")
+    all_attempts: int = Field(description="All attempts, infrastructure cuts included")
+    infra_attempts: int = Field(description="Attempts that an infrastructure cut ended")
+    cost_usd: float = Field(description="USD cost of all attempts, each with all of its runs")
+    cost_per_success: float | None = Field(description="Total USD cost / successes")
+
+
 class EngineGrade(BaseModel):
     """Per-engine grade and efficiency measures for stage harness comparisons (#7269)."""
 
@@ -603,6 +638,10 @@ class WorkflowGrade(BaseModel):
     efforts: list[EffortGrade] = Field(
         default_factory=list,
         description="Per-effort rows for this workflow and repository when `--by effort` is set",
+    )
+    branch_runs: list[BranchRunGrade] = Field(
+        default_factory=list,
+        description="One row for each value of `branch_runs` when `--by branch_runs` is set",
     )
     engines: list[EngineGrade] = Field(
         default_factory=list,
@@ -785,8 +824,52 @@ def _count_label(count: str) -> str:
     return count_label(count)
 
 
+def _item_result_query_expr(
+    kind: GradeQueryKind, duration: str, repo: RepoRef | None
+) -> str | None:
+    """The item result queries of implement and stage, or None for another kind."""
+    match kind:
+        case GradeQueryKind.DRAFTED:
+            return (
+                f"sum by ({_DRAFTED_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
+                f'| result="drafted" '
+                f'| infra="false" '
+                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
+                f"{_count_label('pull')} "
+                f"| keep {_DRAFTED_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.WATCH_STOPS:
+            return (
+                f"sum by ({_WATCH_STOP_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
+                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
+                f"| keep {_WATCH_STOP_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.STAGED:
+            return (
+                f"sum by ({_STAGED_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.STAGE}" '
+                f'| result="staged" | infra="false" '
+                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
+                f"{_count_label('plan')} "
+                f"| keep {_STAGED_KEEP} [{duration}]))"
+            )
+        case GradeQueryKind.STAGE_WATCH_STOPS:
+            return (
+                f"sum by ({_STAGE_WATCH_STOP_KEEP}) (count_over_time("
+                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.STAGE}" '
+                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
+                f"| keep {_STAGE_WATCH_STOP_KEEP} [{duration}]))"
+            )
+        case _:
+            return None
+
+
 def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> str:
     """Build the LogQL metric expression for `kind` over `duration`, retaining only used labels."""
+    if (item_expr := _item_result_query_expr(kind, duration, repo)) is not None:
+        return item_expr
     lines = _lines(repo)
     match kind:
         case GradeQueryKind.COUNTS:
@@ -805,23 +888,6 @@ def _query_expr(kind: GradeQueryKind, duration: str, repo: RepoRef | None) -> st
                 f'{lines} | roadmap_job="{RoadmapJob.REFINE}" | success="false" | infra="false" '
                 r'|= " failed_1=" | regexp ` failed_1=(?P<failed_1>\S+) ` '
                 f"| keep {by}, success, infra [{duration}]))"
-            )
-        case GradeQueryKind.DRAFTED:
-            return (
-                f"sum by ({_DRAFTED_KEEP}) (count_over_time("
-                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
-                f'| result="drafted" '
-                f'| infra="false" '
-                r"| regexp ` first_pass=(?P<first_pass>\S+) ` "
-                f"{_count_label('pull')} "
-                f"| keep {_DRAFTED_KEEP} [{duration}]))"
-            )
-        case GradeQueryKind.WATCH_STOPS:
-            return (
-                f"sum by ({_WATCH_STOP_KEEP}) (count_over_time("
-                f'{_lines(repo, _ITEM_FIELDS)} | roadmap_job="{RoadmapJob.IMPLEMENT}" '
-                f'| result="stopped" |= " {_WATCH_STOP_FILTER} " {_count_label("pull")} '
-                f"| keep {_WATCH_STOP_KEEP} [{duration}]))"
             )
         case GradeQueryKind.FIRST_PASSES:
             return (
@@ -916,6 +982,21 @@ def _effort_query_expr(duration: str, repo: RepoRef | None) -> str:
     return f"sum by ({keep}) (count_over_time({lines} | keep {keep} [{duration}]))"
 
 
+def _branch_run_query_expr(kind: BranchRunQueryKind, duration: str, repo: RepoRef | None) -> str:
+    """Build LogQL expression for `kind`, grouped by the optional field `branch_runs` (#11390)."""
+    lines = f'{_lines(repo)} | roadmap_job="{_BRANCH_RUNS_JOB}"'
+    key = f"{_KEY}, branch_runs"
+    if kind is BranchRunQueryKind.COUNTS:
+        keep = f"{key}, success, infra"
+        counted = f"{lines} {_count_label('branch_runs')} | keep {keep}"
+        return f"sum by ({keep}) (count_over_time({counted} [{duration}]))"
+    unwrapped = (
+        f'{lines} |~ " cost_usd_micros=[0-9]+ " {_count_label("branch_runs")} '
+        f"{_count_label('cost_usd_micros')} | keep {key}, cost_usd_micros | unwrap cost_usd_micros"
+    )
+    return f"sum by ({key}) (sum_over_time({unwrapped} [{duration}]))"
+
+
 def _engine_lines(repo: RepoRef | None) -> str:
     """LogQL pipeline selecting lines with a recorded `engine=` field (#7269)."""
     return f'{_lines(repo)} |~ " engine=\\\\S+" | regexp ` engine=(?P<engine>\\S+)`'
@@ -952,10 +1033,14 @@ def _engine_query_expr(kind: EngineQueryKind, duration: str, repo: RepoRef | Non
 
 
 def _query_expr_for(
-    kind: GradeQueryKind | EffortQueryKind | EngineQueryKind, duration: str, repo: RepoRef | None
+    kind: GradeQueryKind | EffortQueryKind | BranchRunQueryKind | EngineQueryKind,
+    duration: str,
+    repo: RepoRef | None,
 ) -> str:
     if isinstance(kind, EffortQueryKind):
         return _effort_query_expr(duration, repo)
+    if isinstance(kind, BranchRunQueryKind):
+        return _branch_run_query_expr(kind, duration, repo)
     if isinstance(kind, EngineQueryKind):
         return _engine_query_expr(kind, duration, repo)
     return _query_expr(kind, duration, repo)
@@ -971,10 +1056,12 @@ def plan_grade_queries(
     *,
     by_model: bool = False,
     by_effort: bool = False,
+    by_branch_runs: bool = False,
     window_range: str | None = None,
 ) -> tuple[GradeQuery, ...]:
-    """The queries of the report of `window`: each measure in `window`, the trend counts, and
-    per-model or per-effort queries when enabled (#5165, #5176, #6008, #7269)."""
+    """The queries of the report of `window`: each measure in `window`, the trend counts, and the
+    queries of each model, effort or `branch_runs` value when enabled (#5165, #5176, #6008, #7269,
+    #11390)."""
     duration = window_range or window.value
     queries: list[GradeQuery] = [
         GradeQuery(kind, window, _query_expr(kind, duration, repo)) for kind in GradeQueryKind
@@ -995,6 +1082,11 @@ def plan_grade_queries(
         queries.append(
             GradeQuery(EffortQueryKind.COUNTS, window, _effort_query_expr(duration, repo))
         )
+    if by_branch_runs:
+        queries += [
+            GradeQuery(kind, window, _branch_run_query_expr(kind, duration, repo))
+            for kind in BranchRunQueryKind
+        ]
     return tuple(queries)
 
 
@@ -1182,6 +1274,37 @@ def read_prometheus_baselines(
     return parse_prometheus_baselines(PrometheusQueryResult.from_instant_response(payload))
 
 
+def daily_range(end: datetime, days: int) -> dict[str, str]:
+    """The range of a Prometheus query with one sample a day, `days` samples up to `end`."""
+    return {
+        "start": _utc_stamp(end - timedelta(days=days - 1)),
+        "end": _utc_stamp(end),
+        "step": "1d",
+    }
+
+
+def read_prometheus_daily_baselines(
+    prometheus_url: str, *, repo: RepoRef, end: datetime, days: int
+) -> dict[tuple[str, str], tuple[tuple[datetime, HistoryBaseline], ...]]:
+    """The recorded baselines at `days` daily checks, the oldest first and the last one at `end`,
+    from one range query (#11520). A check with no recorded series has no entry."""
+    with PrometheusClient(prometheus_url, EgressLevel.PRIVATE) as client:
+        payload = client.query_range(plan_prometheus_baseline_query(repo), **daily_range(end, days))
+    checks: dict[float, list[PrometheusSeries]] = defaultdict(list)
+    for series in PrometheusQueryResult.from_range_response(payload).series:
+        for stamp, value in series.values:
+            checks[stamp].append(PrometheusSeries(labels=series.labels, value=value))
+    found: dict[tuple[str, str], list[tuple[datetime, HistoryBaseline]]] = defaultdict(list)
+    for stamp, sampled in sorted(checks.items()):
+        day = datetime.fromtimestamp(stamp, UTC)
+        baselines = parse_prometheus_baselines(
+            PrometheusQueryResult(status="success", series=sampled)
+        )
+        for key, baseline in baselines.items():
+            found[key].append((day, baseline))
+    return {key: tuple(entries) for key, entries in found.items()}
+
+
 @dataclass(frozen=True)
 class _Drafted:
     """The `drafted` lines of implement on one item: the count, the pull request that the lines
@@ -1193,6 +1316,18 @@ class _Drafted:
     lines: int
     first_pass: bool
     pull: int | None = None
+
+
+@dataclass(frozen=True)
+class _Staged:
+    """The `staged` lines of stage on one item: the count, the plan pull request that the lines
+    name (#11558), and whether they had no repair round, so a success of theirs is a first pass."""
+
+    repo: str
+    item: int
+    plan: int | None
+    lines: int
+    first_pass: bool
 
 
 @dataclass(frozen=True)
@@ -1217,6 +1352,8 @@ class _Answers:
     efficiency: Mapping[GradeQueryKind, dict[_Key, float]]
     drafted: list[_Drafted]
     watch_stops: Counter[_Delivery]
+    staged: list[_Staged]
+    stage_watch_stops: Counter[_Delivery]
     tool_calls: dict[_Key, dict[str, int]]
     tool_errors: dict[_Key, list[_ToolErrorEntry]]
     evaluation_causes: dict[_Key, list[CauseShare]]
@@ -1257,7 +1394,8 @@ def _drafted(answer: PrometheusQueryResult) -> list[_Drafted]:
 
 
 def _watch_stops(answer: PrometheusQueryResult) -> Counter[_Delivery]:
-    """The count of the `stopped` lines that the watch row wrote for each pull request (#8183)."""
+    """The count of the `stopped` lines that the watch row wrote for each pull request (#8183,
+    #11558)."""
     stops: Counter[_Delivery] = Counter()
     for series in answer.series:
         labels = series.labels
@@ -1265,6 +1403,53 @@ def _watch_stops(answer: PrometheusQueryResult) -> Counter[_Delivery]:
             delivery = labels.get("repo", "").casefold(), int(labels["item"]), int(labels["pull"])
             stops[delivery] += round(_number(series.value))
     return stops
+
+
+def _staged(answer: PrometheusQueryResult) -> list[_Staged]:
+    """The `staged` lines of stage with the plan pull request of each line (#11558)."""
+    return [
+        _Staged(
+            repo=series.labels.get("repo", ""),
+            item=int(series.labels["item"]),
+            plan=(int(series.labels["plan"]) if series.labels.get("plan", "").isdigit() else None),
+            lines=round(_number(series.value)),
+            first_pass=series.labels.get("first_pass") == "true",
+        )
+        for series in answer.series
+        if series.labels.get("item", "").isdigit()
+    ]
+
+
+@dataclass(frozen=True)
+class _StageLinked:
+    """The `staged` lines that a stage watch-row stop counts in its place (#11558): all of them and
+    the first passes among them."""
+
+    removed: int = 0
+    removed_first_pass: int = 0
+
+
+def _link_stage(
+    staged: Sequence[_Staged], stops: Mapping[_Delivery, int], repo: str | None
+) -> _StageLinked:
+    """Take one `staged` line of `repo`, item and plan out of the attempts for each stage
+    watch-row stop of that plan, capped by the `staged` lines of the plan (#11558)."""
+    linked = _StageLinked()
+    folded = (repo or "").casefold()
+    by_plan: defaultdict[tuple[int, int], list[_Staged]] = defaultdict(list)
+    for lines in staged:
+        if lines.repo.casefold() != folded or lines.plan is None:
+            continue
+        by_plan[lines.item, lines.plan].append(lines)
+    for (item, plan), group in by_plan.items():
+        count = sum(lines.lines for lines in group)
+        taken = min(stops.get((folded, item, plan), 0), count)
+        first_lines = sum(lines.lines for lines in group if lines.first_pass)
+        linked = _StageLinked(
+            removed=linked.removed + taken,
+            removed_first_pass=linked.removed_first_pass + min(taken, first_lines),
+        )
+    return linked
 
 
 @dataclass
@@ -1435,6 +1620,8 @@ def _parse(window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]) ->
         efficiency={kind: _by_key(answer(kind)) for kind in _EFFICIENCY},
         drafted=_drafted(answer(GradeQueryKind.DRAFTED)),
         watch_stops=_watch_stops(answer(GradeQueryKind.WATCH_STOPS)),
+        staged=_staged(answer(GradeQueryKind.STAGED)),
+        stage_watch_stops=_watch_stops(answer(GradeQueryKind.STAGE_WATCH_STOPS)),
         tool_calls=_tool_call_totals(answer(GradeQueryKind.TOOL_CALLS)),
         tool_errors=_tool_error_rows(answer(GradeQueryKind.TOOL_ERRORS)),
         evaluation_causes=_evaluation_causes(answer(GradeQueryKind.EVALUATION_CAUSES)),
@@ -1502,6 +1689,7 @@ def _workflow(
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
     efforts: Sequence[EffortGrade] = (),
+    branch_runs: Sequence[BranchRunGrade] = (),
     engines: Sequence[EngineGrade] = (),
     baseline: HistoryBaseline | None = None,
     jev_score: float | None = None,
@@ -1517,6 +1705,16 @@ def _workflow(
         pending = linked.pending
         if first_pass is not None:
             first_pass += linked.first_successes - linked.first_lines
+    if job == RoadmapJob.STAGE:
+        stage_linked = _link_stage(parsed.staged, parsed.stage_watch_stops, repo)
+        counts = _Counts(
+            attempts=counts.attempts - stage_linked.removed,
+            successes=counts.successes - stage_linked.removed,
+            infra=counts.infra,
+            all_successes=counts.all_successes - stage_linked.removed,
+        )
+        if first_pass is not None:
+            first_pass -= stage_linked.removed_first_pass
     if job == RoadmapJob.REFINE_JUDGE:
         measure, judge_summary = _judge_row_grade(repo, counts, first_pass, judge_outcomes)
     else:
@@ -1576,6 +1774,7 @@ def _workflow(
             else None
         ),
         efforts=list(efforts),
+        branch_runs=list(branch_runs),
         engines=list(engines),
         cause_shares=parsed.evaluation_causes.get(key, []),
     )
@@ -1831,6 +2030,47 @@ def _build_effort_grades(counts_by_effort: Mapping[str, _Counts]) -> list[Effort
     return rows
 
 
+def _branch_runs_of(labels: Mapping[str, str]) -> int:
+    """The value of `branch_runs` of a series. A line without the field had one run (#11390)."""
+    return int(labels.get("branch_runs") or 1)
+
+
+def _branch_run_grade(runs: int, counts: _Counts, cost_usd: float) -> BranchRunGrade:
+    successes = counts.all_successes
+    return BranchRunGrade(
+        branch_runs=runs,
+        measure=measure_grade(
+            attempts=counts.attempts, successes=counts.successes, first_pass=None
+        ),
+        all_attempts=counts.all_attempts,
+        infra_attempts=counts.infra,
+        cost_usd=cost_usd,
+        cost_per_success=cost_usd / successes if successes else None,
+    )
+
+
+def _branch_run_grades(
+    window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]
+) -> dict[_Key, list[BranchRunGrade]]:
+    """The grade of each value of `branch_runs`, or no grade when no query asked for it."""
+    counts: dict[_Key, dict[int, _Counts]] = defaultdict(lambda: defaultdict(_Counts))
+    costs: dict[_Key, Counter[int]] = defaultdict(Counter)
+    empty = PrometheusQueryResult(status="success", series=[])
+    for series in answers.get(f"{BranchRunQueryKind.COUNTS}@{window}", empty).series:
+        runs = _branch_runs_of(series.labels)
+        counts[_key(series.labels)][runs].add(series.labels, round(_number(series.value)))
+    for series in answers.get(f"{BranchRunQueryKind.COST_SUM}@{window}", empty).series:
+        costs[_key(series.labels)][_branch_runs_of(series.labels)] += round(_number(series.value))
+    return {
+        key: [
+            _branch_run_grade(runs, of_runs, costs[key][runs] / 1_000_000)
+            for runs, of_runs in sorted(by_runs.items())
+            if of_runs.all_attempts
+        ]
+        for key, by_runs in counts.items()
+    }
+
+
 def _engine_counts(answer: PrometheusQueryResult) -> dict[_Key, dict[str, _Counts]]:
     grouped: dict[_Key, dict[str, _Counts]] = defaultdict(lambda: defaultdict(_Counts))
     for series in answer.series:
@@ -1939,6 +2179,7 @@ def build_grade_report(
         if by_effort
         else {}
     )
+    branch_runs_by_key = _branch_run_grades(window, answers)
     engines_by_key = _engine_counts(
         answers.get(f"{EngineQueryKind.COUNTS}@{window}")
         or PrometheusQueryResult(status="success", series=[])
@@ -1965,6 +2206,7 @@ def build_grade_report(
             judge_outcomes,
             folded_plan_outcomes,
             efforts=_build_effort_grades(efforts_by_key.get(key, {})),
+            branch_runs=branch_runs_by_key.get(key, ()),
             engines=_build_engine_grades(
                 engines_by_key.get(key, {}),
                 engine_fp.get(key, {}),
@@ -2150,12 +2392,15 @@ def grade_report(
     reads: GraphQLReads | None = None,
     by_model: bool = False,
     by_effort: bool = False,
+    by_branch_runs: bool = False,
     prometheus_url: str | None = None,
 ) -> GradeReport:
     """Send the planned queries to Loki, read the verdicts of the bot pull requests from GitHub
     when a bot is set, and build the report."""
     at = now or datetime.now(UTC)
-    queries = plan_grade_queries(window, repo, by_model=by_model, by_effort=by_effort)
+    queries = plan_grade_queries(
+        window, repo, by_model=by_model, by_effort=by_effort, by_branch_runs=by_branch_runs
+    )
     answers = _query_all(queries, repo, loki_url, end=at)
     search = plan_verdict_search(window, repo, at)
     verdicts: VerdictRead | None = None
@@ -2520,6 +2765,42 @@ def _effort_section(report: GradeReport) -> list[str]:
     return ["", title, "", *_table([header, *table_rows])]
 
 
+def _branch_runs_section(report: GradeReport) -> list[str]:
+    rows = [(row.job, row.repo, entry) for row in report.workflows for entry in row.branch_runs]
+    if not rows:
+        return []
+    texts = MESSAGES.roadmap
+    header = [
+        texts.grades_column_job,
+        texts.grades_column_repo,
+        texts.grades_column_branch_runs,
+        texts.grades_column_attempts,
+        texts.grades_column_successes,
+        texts.grades_column_ratio,
+        texts.grades_column_interval,
+        texts.grades_column_cost,
+        texts.grades_column_cost_success,
+    ]
+    table_rows = [
+        [
+            job,
+            repo or texts.grades_none,
+            str(entry.branch_runs),
+            str(entry.measure.attempts),
+            str(entry.measure.successes),
+            _ratio_text(entry.measure.ratio),
+            _interval_text(entry.measure),
+            f"${entry.cost_usd:.4f}",
+            texts.grades_none
+            if entry.cost_per_success is None
+            else f"${entry.cost_per_success:.4f}",
+        ]
+        for job, repo, entry in rows
+    ]
+    title = texts.grades_branch_runs_title.format(window=report.window)
+    return ["", title, "", *_table([header, *table_rows])]
+
+
 def _engine_section(report: GradeReport) -> list[str]:
     engine_rows = [(row.job, row.repo, entry) for row in report.workflows for entry in row.engines]
     if not engine_rows:
@@ -2603,6 +2884,7 @@ def render_grade_report(report: GradeReport) -> str:
         ):
             lines += ["", *_details(row)]
     lines += _effort_section(report)
+    lines += _branch_runs_section(report)
     lines += _engine_section(report)
     lines += _model_section(report)
     lines += _verdict_lines(report)
@@ -2665,6 +2947,8 @@ __all__ = [
     "RESULT_LINE_SELECTOR",
     "TOP_CLASSES",
     "TREND_WINDOWS",
+    "BranchRunGrade",
+    "BranchRunQueryKind",
     "CauseShare",
     "ClassCount",
     "Efficiency",

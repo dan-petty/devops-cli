@@ -104,6 +104,20 @@ spec:
         # `prepare: Error (exit code 75)`, so the expression reads the message as well.
         expression: >-
           asInt(lastRetry.exitCode) == 75 || lastRetry.message matches "exit code 75[)]$"
+      # The phases need no write access to the Argo volume. Argo adds its mount to each init
+      # container of the template and then applies this patch.
+      podSpecPatch: |
+        initContainers:
+          - name: prepare
+            volumeMounts:
+              - name: var-run-argo
+                mountPath: /var/run/argo
+                readOnly: true
+          - name: agent
+            volumeMounts:
+              - name: var-run-argo
+                mountPath: /var/run/argo
+                readOnly: true
       initContainers:
         - name: prepare
           image: ghcr.io/dan-petty/devops-cli/service:set-by-environment

@@ -78,7 +78,6 @@ _VARIABLES_BEFORE = frozenset(
         "DEVOPS_CLI_FIRECRAWL_API_KEY",
         "DEVOPS_CLI_GITEA_ADMIN_PASSWORD",
         "DEVOPS_CLI_GITHUB_DEFAULT_ORG",
-        "DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID",  # #6773
         "DEVOPS_CLI_GITHUB_RELEASE_APP_PRIVATE_KEY",  # #6773
         "DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY",  # #6773
         "DEVOPS_CLI_GRAFANA_PASSWORD",
@@ -320,7 +319,6 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_REVIEW_TOKEN_BUDGET",  # #5969
         "DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET",  # #3244
         "DEVOPS_CLI_ROADMAP_REVIEW_INFRA_WAIT_HOURS",  # #6024
-        "DEVOPS_CLI_ROADMAP_METRICS_INTERVAL_MINUTES",  # #6012
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER",  # #2665
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_BRANCH_RUNS",  # #5533
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_INTERVAL_MINUTES",  # #9204
@@ -379,6 +377,10 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_STORE_REGION",  # #4761
         "DEVOPS_CLI_STORE_ACCESS_KEY_ID",  # #4761
         "DEVOPS_CLI_STORE_SECRET_ACCESS_KEY",  # #4761
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_REPOSITORY",  # #11581
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_PASSWORD",  # #11581
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_ACCESS_KEY_ID",  # #11581
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_SECRET_ACCESS_KEY",  # #11581
         "DEVOPS_CLI_STORE_REQUEST_TIMEOUT_SECONDS",  # #4733
         "DEVOPS_CLI_TF_GITHUB_READER_APP_ID",  # #5320
         "DEVOPS_CLI_TF_GITHUB_READER_INSTALLATION_ID",  # #5320
@@ -388,6 +390,8 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",  # #7294
         "DEVOPS_CLI_ROADMAP_STATE_SWEEP_PASSWORD",  # #9468
         "DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD",  # #9468
+        "DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD",  # #11622
+        "DEVOPS_CLI_AI_GATEWAY_CONCURRENCY",  # #11622
         "DEVOPS_CLI_INFRA_SSH_PRIVATE_KEY",  # #7428
         "DEVOPS_CLI_HEALTHCHECKS_PING_URL",  # #4999
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE",  # #4714
@@ -475,6 +479,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_BRAIN_WS_PER_DAY",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_JOB_PER_DAY",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_JOB_PER_RUN",  # #9691
+        "DEVOPS_CLI_ROADMAP_BRAIN_JOB_WRONG_PER_RUN",  # #11727
         "DEVOPS_CLI_ROADMAP_BRAIN_PENDING_WS_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_PENDING_JOB_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_PENDING_CURATOR_MAX",  # #9691
@@ -491,6 +496,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_BRAIN_DENY_BYTES_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",  # #9693
+        "DEVOPS_CLI_ROADMAP_BRAIN_URL",  # #9694
         "DEVOPS_CLI_ROADMAP_BRAIN_TOTAL_BYTES_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS",  # #9692
         "DEVOPS_CLI_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS",  # #9692
@@ -548,11 +554,15 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "gitea.gate_token": "gitea_gate_token",  # #9756
     "store.access_key_id": "store_access_key_id",  # #4761
     "store.secret_access_key": "store_secret_access_key",  # #4761
+    "devcontainer.backup_password": "devcontainer_backup_password",  # #11581
+    "devcontainer.backup_access_key_id": "devcontainer_backup_access_key_id",  # #11581
+    "devcontainer.backup_secret_access_key": "devcontainer_backup_secret_access_key",  # #11581
     "tf.github_reader.private_key": "tf_github_reader_private_key",  # #5320
     "roadmap.brain.token": "roadmap_brain_token",  # #9693
     "roadmap.state.password": "roadmap_state_password",  # #7294
     "roadmap.state.sweep_password": "roadmap_state_sweep_password",  # #9468
     "roadmap.state.metrics_password": "roadmap_state_metrics_password",  # #9468
+    "roadmap.state.brain_password": "roadmap_state_brain_password",  # #11622
     "infra.ssh_private_key": "infra_ssh_private_key",  # #7428
     "service.api.cli_token": "roadmap_api_token_cli",  # #4595
 }

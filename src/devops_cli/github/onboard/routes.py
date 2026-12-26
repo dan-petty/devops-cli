@@ -29,9 +29,9 @@ TEMPLATE_BRANCH: Final[str] = "ci/repository-template"
 
 
 class RouteOwner(StrEnum):
-    """Who owns what a route writes (ADR 0035)."""
+    """Who owns what a route writes (ADR 0041)."""
 
-    # The repository settings of the baseline (D1).
+    # The settings that no OpenTofu provider holds, the release key and the labels.
     COMMAND = "command"
     # The files of the template, which reach the default branch only through the pull request.
     TEMPLATE_PULL = "template pull request"
@@ -93,37 +93,10 @@ def _path_pattern(form: str) -> re.Pattern[str]:
     return re.compile(pattern)
 
 
-_ENVIRONMENT: Final[str] = "/repos/{repo}/environments/{environment}"
+# The one environment that a route names. The OpenTofu module creates and protects it (ADR 0041).
+_ENVIRONMENT: Final[str] = "/repos/{repo}/environments/release"
 
 ROUTES: Final[tuple[Route, ...]] = (
-    Route(
-        "create-repository", 1, "POST", "/user/repos", RouteOwner.COMMAND, "create the repository"
-    ),
-    Route(
-        "create-org-repository",
-        1,
-        "POST",
-        "/orgs/{org}/repos",
-        RouteOwner.COMMAND,
-        "create the repository of an organization",
-    ),
-    Route("repository", 2, "PATCH", "/repos/{repo}", RouteOwner.COMMAND, "repository settings"),
-    Route(
-        "vulnerability-alerts-on",
-        3,
-        "PUT",
-        "/repos/{repo}/vulnerability-alerts",
-        RouteOwner.COMMAND,
-        "turn on vulnerability alerts",
-    ),
-    Route(
-        "vulnerability-alerts-off",
-        3,
-        "DELETE",
-        "/repos/{repo}/vulnerability-alerts",
-        RouteOwner.COMMAND,
-        "turn off vulnerability alerts",
-    ),
     Route(
         "private-reporting-on",
         3,
@@ -133,28 +106,12 @@ ROUTES: Final[tuple[Route, ...]] = (
         "turn on private vulnerability reporting",
     ),
     Route(
-        "private-reporting-off",
-        3,
-        "DELETE",
-        "/repos/{repo}/private-vulnerability-reporting",
-        RouteOwner.COMMAND,
-        "turn off private vulnerability reporting",
-    ),
-    Route(
         "immutable-releases-on",
         3,
         "PUT",
         "/repos/{repo}/immutable-releases",
         RouteOwner.COMMAND,
-        "turn on immutable releases",
-    ),
-    Route(
-        "immutable-releases-off",
-        3,
-        "DELETE",
-        "/repos/{repo}/immutable-releases",
-        RouteOwner.COMMAND,
-        "turn off immutable releases",
+        "turn on immutable releases (integrations/terraform-provider-github#2746)",
     ),
     Route(
         "code-scanning",
@@ -162,15 +119,7 @@ ROUTES: Final[tuple[Route, ...]] = (
         "PATCH",
         "/repos/{repo}/code-scanning/default-setup",
         RouteOwner.COMMAND,
-        "CodeQL default setup",
-    ),
-    Route(
-        "workflow-permissions",
-        3,
-        "PUT",
-        "/repos/{repo}/actions/permissions/workflow",
-        RouteOwner.COMMAND,
-        "permissions of the job token",
+        "CodeQL default setup (integrations/terraform-provider-github#3315)",
     ),
     Route(
         "code-quality",
@@ -180,38 +129,29 @@ ROUTES: Final[tuple[Route, ...]] = (
         RouteOwner.COMMAND,
         "Code Quality setup",
     ),
-    Route("environment", 5, "PUT", _ENVIRONMENT, RouteOwner.COMMAND, "environment"),
-    Route(
-        "branch-policy",
-        5,
-        "POST",
-        f"{_ENVIRONMENT}/deployment-branch-policies",
-        RouteOwner.COMMAND,
-        "deployment branch policy",
-    ),
-    Route(
-        "variable-create",
-        5,
-        "POST",
-        f"{_ENVIRONMENT}/variables",
-        RouteOwner.COMMAND,
-        "environment variable",
-    ),
-    Route(
-        "variable-update",
-        5,
-        "PATCH",
-        f"{_ENVIRONMENT}/variables/{{variable}}",
-        RouteOwner.COMMAND,
-        "environment variable",
-    ),
     Route(
         "release-secret",
         6,
         "PUT",
-        f"{_ENVIRONMENT}/secrets/{{secret}}",
+        f"{_ENVIRONMENT}/secrets/RELEASE_APP_PRIVATE_KEY",
         RouteOwner.COMMAND,
         "sealed environment secret, through gh with the body on stdin",
+    ),
+    Route(
+        "fingerprint-create",
+        6,
+        "POST",
+        f"{_ENVIRONMENT}/variables",
+        RouteOwner.COMMAND,
+        "variable RELEASE_APP_KEY_FINGERPRINT",
+    ),
+    Route(
+        "fingerprint-update",
+        6,
+        "PATCH",
+        f"{_ENVIRONMENT}/variables/RELEASE_APP_KEY_FINGERPRINT",
+        RouteOwner.COMMAND,
+        "variable RELEASE_APP_KEY_FINGERPRINT",
     ),
     Route("label", 8, "POST", "/repos/{repo}/labels", RouteOwner.COMMAND, "missing label"),
     Route(
@@ -276,15 +216,7 @@ ROUTES: Final[tuple[Route, ...]] = (
         "POST",
         "/repos/{repo}/rulesets",
         RouteOwner.COMMAND,
-        "ruleset main",
-    ),
-    Route(
-        "ruleset-update",
-        10,
-        "PUT",
-        "/repos/{repo}/rulesets/{ruleset}",
-        RouteOwner.COMMAND,
-        "ruleset main",
+        "ruleset quality (integrations/terraform-provider-github#3664)",
     ),
     Route(
         "pull-ready",
@@ -344,27 +276,22 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (0, "GET /user (header X-OAuth-Scopes)"),
     (0, "GET /repos/{repo}/rulesets"),
     (0, "GET /repos/{repo}/actions/secrets"),
-    (1, "GET /repos/{repo}"),
-    (2, "GET /repos/{repo}/contents/.copier-answers.yml"),
-    (2, "GET /repos/{repo}/contents/release-please-config.json?ref=<default branch>"),
-    (2, "GET /repos/{repo}/labels"),
-    (2, "GET /repos/{template}/releases/latest"),
-    (2, "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone)"),
-    (2, "GET /repos/{template}/contents/templates/github-repository.schema.json?ref=<ref>"),
-    (3, "GET /repos/{repo}/vulnerability-alerts"),
+    (0, "GET /repos/{repo}"),
+    (0, "GET /repos/{repo}/contents/.copier-answers.yml"),
+    (0, "GET /repos/{repo}/contents/release-please-config.json?ref=<default branch>"),
+    (0, "GET /repos/{repo}/labels"),
+    (0, "GET /repos/{template}/releases/latest"),
+    (0, "copier copy --vcs-ref <ref> https://github.com/{template}.git <dir> (a git clone)"),
     (3, "GET /repos/{repo}/private-vulnerability-reporting"),
     (3, "GET /repos/{repo}/immutable-releases"),
     (3, "GET /repos/{repo}/code-scanning/default-setup"),
-    (3, "GET /repos/{repo}/actions/permissions/workflow"),
     (4, "GET /repos/{repo}/code-quality/setup"),
-    (5, "GET /repos/{repo}/environments/{environment}"),
-    (5, "GET /repos/{repo}/environments/{environment}/deployment-branch-policies"),
-    (5, "GET /repos/{repo}/environments/{environment}/variables/{variable}"),
-    (5, "GET /repos/{template}/environments/{environment}/variables/{variable}"),
-    (6, "GET /repos/{repo}/environments/{environment}"),
-    (6, "GET /repos/{repo}/environments/{environment}/deployment-branch-policies"),
-    (6, "GET /repos/{repo}/environments/{environment}/secrets/{secret}"),
-    (6, "GET /repos/{repo}/environments/{environment}/secrets/public-key"),
+    (6, f"GET {_ENVIRONMENT}"),
+    (6, f"GET {_ENVIRONMENT}/deployment-branch-policies"),
+    (6, f"GET {_ENVIRONMENT}/secrets/RELEASE_APP_PRIVATE_KEY"),
+    (6, f"GET {_ENVIRONMENT}/secrets/public-key"),
+    (6, f"GET {_ENVIRONMENT}/variables/RELEASE_APP_CLIENT_ID"),
+    (6, f"GET {_ENVIRONMENT}/variables/RELEASE_APP_KEY_FINGERPRINT"),
     (7, "GET /repos/{repo}/installation (JWT of each configured App)"),
     (8, "GET /repos/{repo}/labels"),
     (8, "GET /repos/{repo}/contents/.github/labels.yml?ref=<default branch>"),
@@ -381,18 +308,8 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (9, "GET /repos/{repo}/git/commits/<parent>"),
     (9, "GET /repos/{repo}/git/trees/<sha>?recursive=1"),
     (9, "gh pr checks <pull> --json name,state,bucket,workflow,link"),
-    (10, "GET /repos/{repo}/contents/github/repository.yaml?ref=<default branch>"),
     (10, "GET /repos/{repo}/rulesets/{ruleset}"),
     (10, "GET /repos/{repo}/code-quality/setup"),
-    (10, "GET /repos/<each of github.leaf_repositories>"),
-    (
-        10,
-        "GET /repos/{repo}/contents/<each workflow that reports a baseline check>?ref=<default branch>",
-    ),
-    (
-        10,
-        "GET /repos/{repo}/commits?sha=<default branch>&path=<each missing one of them>&per_page=1",
-    ),
     (11, "GET /repos/{template}"),
     (11, "GET /repos/<each of github.leaf_repositories>"),
     (11, "GET /repos/{repo}/pulls/{pull}"),

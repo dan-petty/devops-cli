@@ -58,7 +58,7 @@ Each count of `devops_cli_github_requests_total` SHALL carry the label `method`,
 - **THEN** the first counts with `method` `POST` and the second with `method` `GET`
 
 ### Requirement: Each paced GitHub request names its repository and job row
-Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, the repository of the roadmap Service worker whose round sent the request, and `row`, the job row that sent it. A round's own request SHALL name its loop: `poll`, or `webhook` when a trigger of the round is a webhook delivery. Each SHALL be `other` outside a worker. A request of the GitHub session SHALL count under the repository and the row of the thread that sent it.
+Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, the repository whose work sent the request, and `row`, the job row or the loop that sent it. A sweep's own request SHALL name the row `sweep`. A request outside any scope SHALL name `other` for both labels. A request of the GitHub session SHALL count under the repository and the row of the thread that sent it.
 
 #### Scenario: A comment of a job row
 - **WHEN** `run_gh` sends `gh api -X POST repos/octo/repo/issues/7/comments` in the scope of the repository `octo/repo` and the row `refine`
@@ -72,17 +72,13 @@ Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, 
 - **WHEN** the GitHub session sends `PATCH /repos/octo/repo/issues/7` in the scope of the repository `octo/repo` and the row `intake`
 - **THEN** `devops_cli_github_requests_total` has one point with `method` `PATCH`, `repo` `octo/repo` and `row` `intake`
 
-#### Scenario: A round of a Service worker
-- **WHEN** a worker of the repository `example-org/repo1` runs a round for a webhook delivery with the rows `intake` and `refine`
-- **THEN** the round's own requests name `example-org/repo1` and the row `webhook`, and each row's requests name `example-org/repo1` and that row
+#### Scenario: A sweep runs a row
+- **WHEN** `devops roadmap sweep` runs the row `cleanup` for the repository `example-org/repo1`
+- **THEN** the sweep's own requests name `example-org/repo1` and the row `sweep`, and the row's requests name `example-org/repo1` and the row `cleanup`
 
-#### Scenario: A round of a poll
-- **WHEN** the same worker runs a round for a poll
-- **THEN** the round's own requests name the row `poll`
-
-#### Scenario: A webhook joins a pending poll
-- **WHEN** a webhook delivery arrives while a poll waits in the queue of the lane
-- **THEN** the round of both triggers names the row `webhook`
+#### Scenario: The metrics command reads two repositories
+- **WHEN** `devops roadmap metrics` runs with `example/first` and `example/second` in `service.repos`
+- **THEN** each request for `example/first` has `repo` `example/first` and `row` `metrics`, and each request for `example/second` has `repo` `example/second` and `row` `metrics`
 
 ### Requirement: Each paced GitHub request names the HTTP status of its answer
 
@@ -104,12 +100,12 @@ The rate limiter SHALL log each mandatory pause and each quota window reset at D
 - **WHEN** the rate limiter delays a request for its quota.
 - **THEN** the pause record has level DEBUG, and no record of that pause has level INFO.
 
-### Requirement: No request of a Service round counts as other
-Every request that a round of a Service lane sends SHALL name a row other than `other`. The read of the open work after a round SHALL name the row `idle_check`. The ast-grep rule `github-request-scope-row` SHALL fail on a call of `request_scope` in `src/` that names no `row`.
+### Requirement: No request of a sweep counts as other
+Every request that `devops roadmap sweep` sends SHALL name a row other than `other`. The ast-grep rule `github-request-scope-row` SHALL fail on a call of `request_scope` in `src/` that names no `row`.
 
-#### Scenario: Every lane runs a round
-- **WHEN** every lane that `service_jobs` builds runs a round for a poll, each row of the table due and each row reading one issue
-- **THEN** each request names a row of the table, `poll` or `idle_check`, and none names `other`
+#### Scenario: A sweep of each repository
+- **WHEN** a test runs `devops roadmap sweep` with the row `cleanup` and two repositories
+- **THEN** each request names one of the two repositories and the row `cleanup` or `sweep`
 
 #### Scenario: A scope with no row
 - **WHEN** ast-grep scans `with request_scope(repo=repo):` in a file under `src/`
@@ -148,7 +144,7 @@ The `GitHub API` row of `k8s/devops/dashboards/devops-cli.json` SHALL include th
 - **THEN** query A gives 0.98 for core, not 4,900 of 15,000
 
 ### Requirement: GitHub wait and session duration histograms
-The telemetry registry SHALL declare `devops_cli_github_pace_wait_seconds` (`resource`, `row`), `devops_cli_github_ledger_lock_wait_seconds` (`operation`, `row`), `devops_cli_service_budget_wait_seconds` (`row`), and `devops_cli_github_session_request_seconds` (`resource`, `method`, `row`), and `GitHubRateLimiter`, `RequestWindows.admit`, and `SessionGitHubAPI._request` SHALL emit them using `request_labels()["row"]`.
+The telemetry registry SHALL declare `devops_cli_github_pace_wait_seconds` (`resource`, `row`), `devops_cli_github_ledger_lock_wait_seconds` (`operation`, `row`), `devops_cli_service_budget_wait_seconds` (`repo`, `row`), and `devops_cli_github_session_request_seconds` (`resource`, `method`, `row`), and `GitHubRateLimiter`, `RequestWindows.admit`, and `SessionGitHubAPI._request` SHALL emit them with the labels of `request_labels()`.
 
 #### Scenario: Pace sleep, lock wait, budget wait, and session request durations are observed
 - **WHEN** `GitHubRateLimiter.acquire` sleeps 0s and 2s, `_hold_ledger_lock` waits on the lock, `RequestWindows.admit` admits a request, and `SessionGitHubAPI._request` completes a GET inside `request_scope(row="watch")`
@@ -160,3 +156,56 @@ Service row GraphQL queries SHALL embed `GRAPHQL_RATE_LIMIT_SELECTION` from `src
 #### Scenario: Session GraphQL answer charges points with row label
 - **WHEN** `GitHubClient.graphql` receives an answer with `data.rateLimit.cost == 3` inside `request_scope(row="watch")`
 - **THEN** `devops_cli_github_graphql_points_total` records an increase of 3 with `row="watch"`
+
+### Requirement: Each row pod command names its repository and row
+The commands `sweep`, `implement`, `resolve`, `split`, `review due` and `review run` of `devops roadmap`, `devops ai rag ingest`, `devops repos onboard`, and the steps `review`, `fix-checks`, `fix-conflict`, `infra-plan` and `infra-apply` SHALL enter `request_scope(repo=<repository>, row=<row>)` around the requests of each repository. The row SHALL be the command name with underscores, `rag_ingest` for the ingest, `onboard` for `repos onboard` and `project_review` for both `review` commands.
+
+#### Scenario: Two repositories in one sweep
+- **WHEN** a test runs `devops roadmap sweep` over a `service.repos` of two repositories against a fake GitHub client, with one due row whose work sends a GitHub request
+- **THEN** every point of `devops_cli_github_requests_total` has the `repo` label of the repository of its row and the `row` label of that row
+
+#### Scenario: The sweep's own requests
+- **WHEN** the pass of `devops roadmap sweep` over `example/one` sends a GitHub request outside any row
+- **THEN** the point names `repo` `example/one` and `row` `sweep`
+
+#### Scenario: A step command of a row
+- **WHEN** `devops roadmap step fix-checks --repo example/one --pull 1` sends a GitHub request
+- **THEN** the point names `repo` `example/one` and `row` `fix_checks`
+
+#### Scenario: A resolve pod that names no repository
+- **WHEN** the phases `prepare` and `publish` of `devops roadmap resolve` run with no `--repo` over `example/one` and `example/two`, and each sends a GitHub request for each repository
+- **THEN** the points name `example/one` and `example/two`, each with `row` `resolve`
+
+#### Scenario: A project review of each repository
+- **WHEN** `devops roadmap review due --repo example/one` and `devops roadmap review due --repo example/two` each send a GitHub request
+- **THEN** the points name `example/one` and `example/two`, each with `row` `project_review`
+
+#### Scenario: The child process of a project review
+- **WHEN** `devops roadmap review due --repo example/one --run` starts `devops roadmap review run` as a child process, and the child sends a GitHub request
+- **THEN** the point names `repo` `example/one` and `row` `project_review`
+
+#### Scenario: A drift check of each repository
+- **WHEN** `devops repos onboard --all --plan` runs over two repositories of `service.repos`, or a readiness report of a project review starts `devops repos onboard example/one --plan` as a child process
+- **THEN** each point names the repository it read and `row` `onboard`
+
+#### Scenario: A RAG ingest of each repository
+- **WHEN** `devops ai rag ingest` ingests two repositories of `service.repos` and sends a GitHub request for each
+- **THEN** each point names the repository it read and `row` `rag_ingest`
+
+### Requirement: Each pod command that sends GitHub requests enters a scope
+A test SHALL walk each `devops` command that a container of a pod template in `k8s/devops/` starts, and SHALL fail for a command whose code reaches no `request_scope(repo=..., row=...)` call unless a table in the test names the command with its reason.
+
+#### Scenario: A pod command with no scope
+- **WHEN** a pod template in `k8s/devops/` starts a `devops` command whose code reaches no `request_scope` naming `repo` and `row`, and the table does not name the command
+- **THEN** `tests/k8s/test_pod_command_request_scope.py` fails and names the command and its manifest
+
+#### Scenario: The commands of the pod templates of the repository
+- **WHEN** the test walks the pod templates of `k8s/devops/`, and `uv run devops k8s lint k8s/devops` runs
+- **THEN** each of the 33 commands is either one of the 19 that reach a `request_scope` call naming `repo` and `row` with the row of the test's table, or one of the 14 that the table names with a reason, and both commands pass
+
+### Requirement: Cluster documentation names the requests that count as other
+`docs/CLUSTER.md` SHALL state which GitHub requests count as `repo="other"` and which count as `row="other"`.
+
+#### Scenario: A reader finds the requests that count as other
+- **WHEN** a test reads the paragraph of `docs/CLUSTER.md` about `devops_cli_github_requests_total`
+- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`

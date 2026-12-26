@@ -25,14 +25,15 @@ The Python engineering quality suite in `devops-cli` comprises three modern, ind
 
 ## 2. Usage Information & Architecture
 
-- **Ruff Configuration (`pyproject.toml`)**:
-  - Target Python version: `py314`.
-  - Line length limit: 100 characters.
-  - Selected rules: `E`, `F`, `W`, `I` (isort), `UP` (pyupgrade), `B` (bugbear), `SIM` (simplify), `C4` (comprehensions), `T20` (print checks), `RUF`.
+Read each value in [`pyproject.toml`](../../../../../../pyproject.toml). This manual does not repeat it.
+
+- **Ruff Configuration**:
+  - `[tool.ruff]` sets the target Python version and the line length limit.
+  - `[tool.ruff.lint]` sets the selected and the ignored rules. Its comments give the reasons.
 - **Mypy Strict Configuration**:
-  - `strict = true`, `disallow_untyped_defs = true`, `disallow_incomplete_defs = true`, `warn_unused_ignores = true`.
+  - `[tool.mypy]` sets strict mode, the Python version and the plugins.
 - **Pytest Parallel Execution**:
-  - `addopts = "-n auto --dist loadscope --cov=src/devops_cli --cov-report=term-missing"`.
+  - `addopts` in `[tool.pytest.ini_options]` sets the number of `pytest-xdist` workers and how they share the tests.
 - **CI Quality Gate**: Unified under `make lint` (the hooks `ruff-check`, `ruff-format` and `mypy`) and `make test`.
 
 ---
@@ -69,7 +70,7 @@ uv run ruff format path/to/file.py
 uv run mypy src/devops_cli/server src/devops_cli/commands/serve.py
 
 # Run targeted pytest on specific file with parallel workers
-uv run pytest tests/test_server.py -n auto
+uv run pytest -n 4 tests/test_server.py
 
 # Run tests and generate HTML coverage report
 uv run pytest --cov=src/devops_cli --cov-report=html:coverage_html
@@ -80,7 +81,7 @@ uv run pytest --cov=src/devops_cli --cov-report=html:coverage_html
 ## 4. Best Practice Guidance
 
 1. **Progressive Verification**: During active coding loops, run isolated checks (`uv run ruff check <file>`, `uv run pytest <test_file>`); the pre-push hook runs the fast static checks, and the required checks of CI run the full gate before a merge.
-2. **Modern Python 3.14+ Idioms**:
+2. **Modern Python Idioms** (`requires-python` in `pyproject.toml` names the lowest version):
    - Use `from __future__ import annotations`.
    - Use union syntax `A | B` instead of `Union[A, B]` or `Optional[T]`.
    - Use standard collections `list[str]`, `dict[str, Any]`, `set[int]`.

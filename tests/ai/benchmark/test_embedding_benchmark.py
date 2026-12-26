@@ -781,8 +781,8 @@ def test_code_chunks_are_queried_by_their_path_and_symbol_names(tmp_path: Path) 
                 "    def put(self):\n"
                 "        return 2",
             ),
-            _code_task(3, 2, "beta.go:3-4", "beta.go ServeHTTP", "func ServeHTTP() {\n}"),
-            _code_task(4, 3, "beta.go:6-7", "beta.go Router", "type Router struct {\n}"),
+            _code_task(3, 3, "beta.go:3-4", "beta.go ServeHTTP", "func ServeHTTP() {\n}"),
+            _code_task(4, 4, "beta.go:6-7", "beta.go Router", "type Router struct {\n}"),
         ],
         [
             "def load_config(path):\n    return path",
@@ -792,6 +792,7 @@ def test_code_chunks_are_queried_by_their_path_and_symbol_names(tmp_path: Path) 
             "\n"
             "    def put(self):\n"
             "        return 2",
+            "package main",
             "func ServeHTTP() {\n}",
             "type Router struct {\n}",
             "#!/bin/sh\necho hi",
@@ -1052,7 +1053,7 @@ def test_the_code_option_ranks_the_code_chunks_of_a_directory(
         "--dry-run",
     )
 
-    assert (result.exit_code, "Code: pkg (5 chunks)" in result.output) == (0, True)
+    assert (result.exit_code, "Code: pkg (6 chunks)" in result.output) == (0, True)
 
 
 def test_a_code_option_of_dot_names_the_directory_it_stands_in(
@@ -1074,7 +1075,7 @@ def test_a_code_option_of_dot_names_the_directory_it_stands_in(
         "--dry-run",
     )
 
-    assert (result.exit_code, "Code: pkg (5 chunks)" in result.output) == (0, True)
+    assert (result.exit_code, "Code: pkg (6 chunks)" in result.output) == (0, True)
 
 
 def test_a_code_directory_with_nothing_to_query_by_is_the_commands_error(

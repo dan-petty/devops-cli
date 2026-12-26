@@ -4,9 +4,10 @@ Each pod that acts as the installation reads and writes these keys, so a cap or 
 pod sets holds each pod (SERVICE_PATTERNS ST2). Each key name comes from `service_key`:
 
 - `roadmap:v1:limits:*`: the moving windows of the GitHub requests of the installation. The open
-  library `limits` keeps them with its Valkey storage on the pool of the client. One window counts
-  each request in an hour. Two more windows count each request that makes content, in a minute
-  and in an hour, under the secondary limits of GitHub (80 a minute and 500 an hour). A request
+  library `limits` keeps them with its Valkey storage on the pool of the client. One window for
+  each rate-limit resource of GitHub (`core`, `graphql`, `search`) counts its requests in an hour.
+  Two more windows count each request that makes content, in a minute and in an hour, under the
+  secondary limits of GitHub (80 a minute and 500 an hour). A request
   takes a place in each window that counts it, or it waits. A 304 keeps its place: `limits` has
   no refund.
 - `roadmap:v1:hold:graphql:<installation>`: the reset of a refusal of the GraphQL budget. The key
@@ -46,16 +47,21 @@ from limits.storage import RedisStorage
 from limits.strategies import MovingWindowRateLimiter
 
 from devops_cli.config.constants import (
+    CONST_GITHUB_RATE_LIMIT_RESOURCES,
     CONST_ROADMAP_DELIVERY_MARK_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
     CONST_SERVICE_DELIVERY_LRU_CAPACITY,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
-from devops_cli.exceptions import ServiceStoppingError, SharedStateUnavailableError
+from devops_cli.core import clock
+from devops_cli.exceptions import (
+    RequestWindowFullError,
+    ServiceStoppingError,
+    SharedStateUnavailableError,
+)
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import service_key
 from devops_cli.lang import MESSAGES
@@ -71,8 +77,9 @@ SENTINEL_KEY = service_key("sentinel")
 WINDOW_KEY_PREFIX = service_key("limits")
 """The prefix of each key of the request windows. `limits` adds `:LIMITER/<scope>/...`."""
 
-# The scope of each window: `all` counts each request, `content` each request that makes content.
-_ALL = "all"
+# The scope of the windows that count each request that makes content. The scope of each other
+# window is the rate-limit resource of its requests, and the budget is the one of `core` (#11446).
+_CORE = "core"
 _CONTENT = "content"
 
 
@@ -81,7 +88,8 @@ class RequestLimits:
     """The size of each shared request window of an installation."""
 
     per_hour: int
-    """The requests of the installation in any one hour (`service.github_requests_per_hour`)."""
+    """The requests of the installation in any one hour, for each rate-limit resource of GitHub
+    (`service.github_requests_per_hour`)."""
     content_per_minute: int
     """The requests that make content in any one minute, under GitHub's 80."""
     content_per_hour: int
@@ -220,11 +228,14 @@ def _name(item: RateLimitItem, scope: str) -> str:
 class RequestWindows:
     """The moving windows of the GitHub requests of one installation, shared by each pod.
 
-    `admit` takes the place of one request in each window that counts it, and waits while a
-    window is full. Once `close` is called, a request that would wait raises
-    `ServiceStoppingError`, so a stop does not wait for a window. Once `cut` is called, each
-    request raises it, also one that the windows have room for. `sleep` waits the given seconds;
-    by default the wait ends at a `close`.
+    Each rate-limit resource of GitHub (`core`, `graphql`, `search`) has an hourly window of its
+    own, because GitHub has a limit for each: a GraphQL request takes no place of a REST request.
+    A request that makes content also counts in the two content windows. `admit` takes the place of
+    one request in each window that counts it, and waits while a window is full. Once `close` is
+    called, a request that would wait raises `ServiceStoppingError`, so a stop does not wait for a
+    window. `sleep` waits the given seconds; by default the wait ends at a `close`. `wait_end` is
+    the number of seconds after which a request that meets a full window raises
+    `RequestWindowFullError`; by default a wait has no end.
     """
 
     def __init__(
@@ -234,6 +245,7 @@ class RequestWindows:
         limits: RequestLimits,
         *,
         sleep: Callable[[float], None] | None = None,
+        wait_end: float | None = None,
     ) -> None:
         self._client = client
         self.installation = installation
@@ -245,34 +257,59 @@ class RequestWindows:
             key_prefix=WINDOW_KEY_PREFIX,
         )
         self._limiter = MovingWindowRateLimiter(storage)
-        self._all: tuple[RateLimitItem, ...] = (RateLimitItemPerHour(limits.per_hour),)
+        self._hourly: RateLimitItem = RateLimitItemPerHour(limits.per_hour)
         self._content: tuple[RateLimitItem, ...] = (
             RateLimitItemPerMinute(limits.content_per_minute),
             RateLimitItemPerHour(limits.content_per_hour),
         )
         self._closed = threading.Event()
-        self._cut = threading.Event()
         self._sleep = sleep
-        self._holding = False
+        self._wait_end = None if wait_end is None else clock.monotonic() + wait_end
+        self._wait_lock = threading.Lock()
+        self._waiting = 0
+        self._wait_started = 0.0
+        self._waited = 0.0
         GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT, float(limits.per_hour))
 
     @property
     def limit(self) -> int:
-        """The hourly limit of all requests for this installation."""
-        return self._all[0].amount
+        """The hourly limit of the requests of one resource for this installation."""
+        return self._hourly.amount
 
-    def _windows(self, content: bool) -> Sequence[tuple[RateLimitItem, str]]:
-        windows = [(item, _ALL) for item in self._all]
+    def waited(self) -> float:
+        """The seconds in which a request of this process waited for a full window. The waits of two
+        requests at the same time count one time, so the value never grows faster than the clock."""
+        with self._wait_lock:
+            now = clock.monotonic() - self._wait_started if self._waiting else 0.0
+            return self._waited + now
+
+    @contextmanager
+    def _wait_counted(self) -> Iterator[None]:
+        """Count the time of the block in `waited`."""
+        with self._wait_lock:
+            if not self._waiting:
+                self._wait_started = clock.monotonic()
+            self._waiting += 1
+        try:
+            yield
+        finally:
+            with self._wait_lock:
+                self._waiting -= 1
+                if not self._waiting:
+                    self._waited += clock.monotonic() - self._wait_started
+
+    def _windows(self, content: bool, resource: str) -> Sequence[tuple[RateLimitItem, str]]:
+        windows = [(self._hourly, resource)]
         if content:
             windows.extend((item, _CONTENT) for item in self._content)
         return windows
 
-    def _take(self, content: bool) -> tuple[str, float] | None:
+    def _take(self, content: bool, resource: str) -> tuple[str, float] | None:
         """Take a place in each window of the request, or give the full window that has room last,
         as `<scope>/<granularity>`, and the seconds until then. When another pod takes the last
         place between the read and the take, the places that this call took stay spent, and it
         gives 0 seconds: a window never holds more than its limit."""
-        windows = self._windows(content)
+        windows = self._windows(content, resource)
         with _fails_closed("the request windows"):
             stats = [
                 self._client.call(self._limiter.get_window_stats, item, self.installation, scope)
@@ -283,26 +320,17 @@ class RequestWindows:
                 for (item, scope), stat in zip(windows, stats, strict=True)
                 if stat.remaining < 1
             ]
-            all_spent = self._all[0].amount - stats[0].remaining
             if resets:
-                GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(all_spent))
-                if not self._holding:
-                    self._holding = True
-                    GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
                 reset_time, window = max(resets)
                 return window, max(reset_time - time.time(), 0.0)
             for item, scope in windows:
                 if not self._client.call(self._limiter.hit, item, self.installation, scope):
                     return _name(item, scope), 0.0
-            self._holding = False
-            GLOBAL_METRICS.set_gauge(
-                CONST_SERVICE_METRIC_BUDGET_SPENT, float(min(all_spent + 1, self._all[0].amount))
-            )
         return None
 
-    def admit(self, *, content: bool = False) -> None:
-        """Take the place of one request, or wait until the windows have room. `content` counts
-        the request in the windows of the requests that make content too. A wait of
+    def admit(self, *, content: bool = False, resource: str = _CORE) -> None:
+        """Take the place of one request of `resource`, or wait until the windows have room.
+        `content` counts the request in the windows of the requests that make content too. A wait of
         `CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS` writes one log line that names the full window."""
         from devops_cli.github.request_scope import request_labels
         from devops_cli.telemetry.instruments import SERVICE_BUDGET_WAIT_SECONDS, emit
@@ -312,9 +340,7 @@ class RequestWindows:
         logged = False
         try:
             while True:
-                if self._cut.is_set():
-                    raise ServiceStoppingError(MESSAGES.serve.budget_cut)
-                full = self._take(content)
+                full = self._take(content, resource)
                 if full is None:
                     return
                 window, wait = full
@@ -322,14 +348,21 @@ class RequestWindows:
                     raise ServiceStoppingError(
                         MESSAGES.serve.shared_windows_closed.format(installation=self.installation)
                     )
+                if self._wait_end is not None and clock.monotonic() >= self._wait_end:
+                    raise RequestWindowFullError(
+                        MESSAGES.serve.window_stays_full.format(
+                            window=window, installation=self.installation, waited=self.waited()
+                        )
+                    )
                 seconds = min(
                     max(wait, CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS),
                     CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
                 )
-                if self._sleep is None:
-                    self._closed.wait(seconds)
-                else:
-                    self._sleep(seconds)
+                with self._wait_counted():
+                    if self._sleep is None:
+                        self._closed.wait(seconds)
+                    else:
+                        self._sleep(seconds)
                 waited += seconds
                 if not logged and waited >= CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS:
                     logged = True
@@ -346,42 +379,46 @@ class RequestWindows:
             emit(
                 SERVICE_BUDGET_WAIT_SECONDS,
                 max(0.0, time.perf_counter() - start),
-                {"row": request_labels()["row"]},
+                request_labels(),
             )
 
     def spent(self, *, content: bool = False) -> int:
-        """The requests in the hourly window of all requests, or with `content`, in the hourly
-        window of the requests that make content."""
-        item, scope = (self._content[-1], _CONTENT) if content else (self._all[0], _ALL)
+        """The requests in the hourly window of `core`, or with `content`, in the hourly window of
+        the requests that make content."""
+        item, scope = (self._content[-1], _CONTENT) if content else (self._hourly, _CORE)
         with _fails_closed("the request windows"):
             stats = self._client.call(
                 self._limiter.get_window_stats, item, self.installation, scope
             )
         return item.amount - stats.remaining
 
+    def report_spent(self) -> None:
+        """Set the gauge of the spent requests to the count of the shared window. The Service does
+        this each minute, because Prometheus scrapes no pod that sends the requests (#11670)."""
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(self.spent()))
+
     def remaining_ratio(self) -> float:
-        """The free part of the fuller one of the two hourly windows, from 0 to 1: all requests, and
-        the requests that make content. The sweep skips its low-priority rows by it (#11266)."""
+        """The free part of the fuller one of two hourly windows, from 0 to 1: the requests of
+        `core`, and the requests that make content. The sweep skips its low-priority rows by it
+        (#11266)."""
         return min(
             max(0.0, 1 - self.spent(content=content) / item.amount)
-            for item, content in ((self._all[0], False), (self._content[-1], True))
+            for item, content in ((self._hourly, False), (self._content[-1], True))
         )
 
     def clear(self) -> None:
         """Delete each window of the installation. `limits` sends one DEL of the exact key of
         each window, and no KEYS, which the ACL users of the store may not run (#9468)."""
         with _fails_closed("the request windows"):
-            for item, scope in self._windows(content=True):
+            for item, scope in (
+                *((self._hourly, resource) for resource in CONST_GITHUB_RATE_LIMIT_RESOURCES),
+                *((item, _CONTENT) for item in self._content),
+            ):
                 self._client.call(self._limiter.clear, item, self.installation, scope)
 
     def close(self) -> None:
         """End the waits of the requests that the windows have no room for, and refuse the ones
         that come after."""
-        self._closed.set()
-
-    def cut(self) -> None:
-        """Refuse each request from now on, also one the windows have room for."""
-        self._cut.set()
         self._closed.set()
 
 
@@ -439,6 +476,15 @@ def installation_id_from_settings(repo: str | None = None) -> str:
     return "default"
 
 
+def shared_state_of(repo: str) -> SharedState | None:
+    """The shared state of the installation of `repo`, or None when `roadmap.state.url` names no
+    store, as on a workstation."""
+    tier = roadmap_state_tier()
+    if tier is None:
+        return None
+    return SharedState(tier.client, installation_id_from_settings(repo))
+
+
 def request_limits_from_settings() -> RequestLimits:
     """Build `RequestLimits` from `service.github_requests_per_hour` and content window settings."""
     from devops_cli.config.settings import load_settings
@@ -458,11 +504,13 @@ def install_shared_windows(
     limits: RequestLimits | None = None,
     client: ValkeyClient | None = None,
     optional: bool = False,
+    wait_end: float | None = None,
 ) -> RequestWindows | None:
     """Install shared `RequestWindows` as the process GitHub request gate and disable the per-pod
     quota ledger file (#4563). Fails closed (`SharedStateUnavailableError`, exit 75) when
     `valkey-roadmap` is unreachable or holds no sentinel. When `optional` is True and
-    `roadmap.state.url` is unset (local workstation run), returns None without installing a gate."""
+    `roadmap.state.url` is unset (local workstation run), returns None without installing a gate.
+    `wait_end` is the one of `RequestWindows`."""
     from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
 
     if client is None:
@@ -479,7 +527,7 @@ def install_shared_windows(
     )
     active_limits = limits if limits is not None else request_limits_from_settings()
     SharedState(active_client, active_installation).require_sentinel()
-    windows = RequestWindows(active_client, active_installation, active_limits)
+    windows = RequestWindows(active_client, active_installation, active_limits, wait_end=wait_end)
     disable_quota_ledger(disabled=True)
     set_request_gate(windows.admit)
     return windows
@@ -496,4 +544,5 @@ __all__ = [
     "installation_id_from_settings",
     "request_limits_from_settings",
     "shared_state_client",
+    "shared_state_of",
 ]

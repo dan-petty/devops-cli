@@ -15,12 +15,12 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from devops_cli.config.constants import CONST_GITHUB_RATE_LIMIT_RESOURCES
 from devops_cli.config.settings import Settings
 from devops_cli.roadmap.run_record import RunRecord
 from devops_cli.server.roadmap_reader import (
     ClaimSummary,
     HealthSnapshot,
-    InsightSummary,
     InstallationBudget,
     ItemSummary,
     RepoSummary,
@@ -119,7 +119,7 @@ class FakeValkeyReader:
                     graphql_hold_until=None,
                     windows=[
                         WindowStat(
-                            name="all_per_hour", limit=4000, remaining=3950, reset_time=1797339600
+                            name="core_per_hour", limit=4000, remaining=3950, reset_time=1797339600
                         )
                     ],
                 )
@@ -136,7 +136,7 @@ class FakeValkeyReader:
                 limits={
                     "1001": [
                         WindowStat(
-                            name="all_per_hour", limit=4000, remaining=3950, reset_time=1797339600
+                            name="core_per_hour", limit=4000, remaining=3950, reset_time=1797339600
                         )
                     ]
                 },
@@ -183,10 +183,6 @@ class FakeValkeyReader:
     def get_run(self, repo: str, run_id: str) -> RunRecord | None:
         self._check()
         return None
-
-    def list_insights(self, repo: str) -> list[InsightSummary]:
-        self._check()
-        return []
 
 
 def _settings(tokens: dict[str, str] | None = None) -> Settings:
@@ -319,7 +315,6 @@ def test_openapi_schema_has_read_routes_only_and_matches_snapshot_and_docs_404()
     expected_paths = {
         "/api/v1/roadmap/health",
         "/api/v1/roadmap/repos",
-        "/api/v1/roadmap/repos/{owner}/{name}/insights",
         "/api/v1/roadmap/repos/{owner}/{name}/items",
         "/api/v1/roadmap/repos/{owner}/{name}/items/{number}",
         "/api/v1/roadmap/claims",
@@ -340,7 +335,6 @@ def test_valkey_down_gives_503_on_data_routes_and_down_on_health() -> None:
 
     for path in (
         "/api/v1/roadmap/repos",
-        "/api/v1/roadmap/repos/acme/widgets/insights",
         "/api/v1/roadmap/repos/acme/widgets/items",
         "/api/v1/roadmap/repos/acme/widgets/items/1",
         "/api/v1/roadmap/claims",
@@ -458,7 +452,11 @@ def test_valkey_reader_reads_items_claims_schedules_health_and_budgets_from_valk
     assert health.status == "ok"
     assert health.sentinel is True
     assert health.schedules == {"acme/widgets": {"stage": NOW.isoformat()}}
-    assert "1001" in health.limits
+    assert [(window.name, window.limit) for window in health.limits["1001"]] == [
+        *((f"{resource}_per_hour", 500) for resource in CONST_GITHUB_RATE_LIMIT_RESOURCES),
+        ("content_per_minute", 60),
+        ("content_per_hour", 400),
+    ]
 
     repos = reader.list_repos()
     assert len(repos) == 1

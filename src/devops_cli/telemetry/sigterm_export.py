@@ -61,7 +61,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
-from devops_cli.core.sigint_hold import SigintHold
+from devops_cli.core.signal_hold import SignalHold
 from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity
 
 if TYPE_CHECKING:
@@ -290,7 +290,7 @@ class SigtermExport:
         # the hold is in place leaves no guard set.
         try:
             _STOP_RUNNING = True
-            hold = SigintHold.start()
+            hold = SignalHold.start()
         except BaseException:
             _STOP_RUNNING = False
             raise

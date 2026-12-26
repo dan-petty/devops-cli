@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from collections.abc import Iterator
 from typing import Any
 
@@ -15,6 +16,7 @@ from devops_cli.ai.mcp.remote import BearerTokenVerifier, build_http_app, resolv
 from devops_cli.ai.mcp.server import run_mcp_server
 from devops_cli.exceptions import SecurityError
 from devops_cli.lang import ERRORS
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 _TOKEN = "t0ken-" + "a" * 40
 _HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -500,6 +502,115 @@ def test_each_brain_answer_holds_the_contract_and_the_highest_record_schema(
         SCHEMA,
         [],
     )
+
+
+def test_a_line_on_stderr_is_no_part_of_a_brain_answer(
+    brain_client: TestClient, process_fake: ProcessFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A command that succeeds answers with its stdout alone, because the client parses it. The
+    server logs the count of the other lines and no text of them (#11799)."""
+    process_fake.answer(
+        [sys.executable],
+        ProcessAnswer(stdout='{"entries": []}\n', stderr="canary warning\n  canary line\n"),
+    )
+
+    answer = _tool_answer(_call_brain(brain_client, "brain_list", {"repo": "acme/widgets"}))
+
+    assert (answer["entries"], "output" in answer) == ([], False)
+    assert "Dispatch of devops brain list wrote 2 lines to stderr" in caplog.text
+    assert "canary" not in caplog.text
+
+
+def test_a_job_role_still_answers_with_both_streams(
+    client: TestClient, brain_client: TestClient, process_fake: ProcessFake
+) -> None:
+    """A model reads the answer of a job role, so the line on stderr stays in it, also when a brain
+    call ran before in the same process (#11799)."""
+    process_fake.answer(
+        [sys.executable], ProcessAnswer(stdout='{"records": []}\n', stderr="canary line\n")
+    )
+    arguments = {"text": "budget", "repo": "acme/widgets"}
+    brain = _tool_answer(_call_brain(brain_client, "brain_search", arguments))
+
+    response = _post(
+        client,
+        "/implementation/mcp",
+        _rpc("tools/call", {"name": "brain_search", "arguments": arguments}),
+        session_id=_open_session(client, "implementation"),
+    )
+
+    text = _sse_json(response)["result"]["content"][0]["text"]
+    assert ("canary line" in text, "canary line" in json.dumps(brain)) == (True, False)
+
+
+def test_a_brain_command_that_fails_answers_with_both_streams(
+    brain_client: TestClient, process_fake: ProcessFake
+) -> None:
+    """The error of a command is on stderr, so the client gets it (#11799)."""
+    process_fake.answer([sys.executable], ProcessAnswer(returncode=1, stderr="No such entry\n"))
+
+    response = _call_brain(brain_client, "brain_show", {"entry_id": "e1", "repo": "acme/widgets"})
+
+    result = _sse_json(response)["result"]
+    assert (result["isError"], "No such entry" in result["content"][0]["text"]) == (True, True)
+
+
+def test_an_mcp_client_accepts_the_answer_of_each_brain_tool(mcp_dispatcher: Any) -> None:
+    """An MCP client checks an answer against the output schema that the tool declares. The answer of
+    a brain tool is the JSON of its command with the contract, so no brain tool declares the
+    `{"result": text}` of the stdio tool (#9694)."""
+    import asyncio
+
+    from fastmcp import Client
+
+    from devops_cli.ai.mcp.remote import build_role_server
+
+    mcp_dispatcher.answer('{"records": []}', command=("brain", "search"))
+    server = build_role_server("brain")
+
+    async def call() -> tuple[dict[str, Any], list[str]]:
+        async with Client(server) as client:
+            answer = await client.call_tool("brain_search", {"text": "x", "repo": "acme/widgets"})
+            tools = await client.list_tools()
+        return answer.structured_content, [t.name for t in tools if t.output_schema is not None]
+
+    answer, declared = asyncio.run(call())
+
+    assert (answer["records"], answer["contract"], declared) == ([], 1, [])
+
+
+def test_only_the_brain_role_answers_with_more_than_4000_characters(
+    client: TestClient, brain_client: TestClient, mcp_dispatcher: Any
+) -> None:
+    """The brain role gives a client the whole answer. After that call, each job role, also for a
+    call with the contract header of the brain, and the stdio server still give at most 4,000
+    characters, because a model reads their answer (#11720)."""
+    import asyncio
+
+    from devops_cli.ai.mcp.roles import JOB_ROLES
+    from tests.support.mcp_client import call_tool
+
+    records = [{"id": f"item:{number}", "text": "x" * 80} for number in range(100)]
+    printed = json.dumps({"records": records, "tier": "shared"})
+    mcp_dispatcher.answer(printed, command=("brain", "search"))
+    arguments = {"text": "budget", "repo": "acme/widgets"}
+
+    whole = _tool_answer(_call_brain(brain_client, "brain_search", arguments))
+    bounded = [asyncio.run(call_tool("brain_search", arguments))[1]]
+    for role in JOB_ROLES:
+        headers = {
+            **_HEADERS,
+            "Authorization": f"Bearer {_TOKEN}",
+            "Mcp-Session-Id": _open_session(client, role),
+            "X-Brain-Contract": "1",
+        }
+        body = _rpc("tools/call", {"name": "brain_search", "arguments": arguments})
+        answer = client.post(f"/{role}/mcp", headers=headers, json=body)
+        bounded.append(_sse_json(answer)["result"]["content"][0]["text"])
+
+    assert whole["records"] == records
+    assert [len(text) <= 4000 for text in bounded] == [True] * (1 + len(JOB_ROLES))
+    assert all(json.loads(text)["_meta"]["dropped"] > 0 for text in bounded)
 
 
 @pytest.mark.usefixtures("mcp_dispatcher")

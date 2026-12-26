@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.426.1"
+version = "0.439.2"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
 dependencies = [
     "click==8.5.1",
-    "typer==0.29.5",
+    "typer==0.30.1",
     "rich==15.0.0",
     "pydantic==2.14.4",
     "cryptography==51.0.1",
@@ -25,22 +25,22 @@ dependencies = [
     "py-key-value-aio[memory]==0.5.0",
     "qdrant-client==1.21.0",
     "pydantic-settings==2.16.4",
-    "json-repair==0.64.10",
+    "json-repair==0.64.11",
     "jsonschema==4.26.0",
     "tldextract==5.4.0",
     "pathspec==1.1.1",
     "identify==2.6.20",
-    "python-hcl2==8.2.0",
+    "python-hcl2==8.3.0",
     "packaging==26.4",
-    "platformdirs==4.14.10",
-    "fastapi==0.168.4",
-    "uvicorn==0.56.0",
+    "platformdirs==4.16.0",
+    "fastapi==0.168.5",
+    "uvicorn==0.58.0",
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.84.0",
     "pydantic-ai-harness[coder]==1.0.0",
     "logfire[httpx]==6.3.0",
     "pynacl==1.6.2",
-    "anthropic==2.24.0",
+    "anthropic==2.25.0",
     "dnspython[idna]==2.9.2",
     "textual==8.2.8",
     "tree-sitter==0.27.0",
@@ -51,7 +51,7 @@ dependencies = [
     "tree-sitter-rust==0.24.2",
     "tree-sitter-java==0.23.5",
     "tree-sitter-hcl==1.2.0",
-    "tree-sitter-c-sharp==0.24.0",
+    "tree-sitter-c-sharp==0.25.1",
     "tree-sitter-c==0.24.2",
     "tree-sitter-cpp==0.23.4",
     "tree-sitter-bash==0.25.1",
@@ -61,7 +61,7 @@ dependencies = [
     "graphql-core==3.3.2",
     "statsmodels==0.15.0",
     "scipy==1.18.1",
-    "prometheus-client==0.26.0",
+    "prometheus-client==0.27.0",
     "gidgethub==6.0.1",
     "cachetools==8.0.5",
     "valkey==6.2.0",
@@ -116,8 +116,8 @@ dev = [
     "ruff==0.17.8",
     "rumdl==0.4.4",
     "mypy==2.5.0",
-    "ty==1.4.0",
-    "types-PyYAML==6.0.12.20261223",
+    "ty==1.5.0",
+    "types-PyYAML==6.0.12.20261226",
     "pytest-cov==7.1.0",
     {include-group = "coverage"},
     "pytest-xdist==3.9.0",
@@ -126,7 +126,7 @@ dev = [
     "bandit==1.9.4",
     "zizmor==1.33.1",
     "pre-commit==4.7.0",
-    "hypothesis==6.177.5",
+    "hypothesis==6.179.0",
     "deptry==0.25.1",
     "mutmut==3.10.0",
     "syrupy==7.0.4",
@@ -134,13 +134,13 @@ dev = [
     "time-machine==3.6.0",
     "fakeredis[valkey]==2.42.0",
     "types-docker==7.2.0.20261219",
-    "coloraide==8.17.4",
+    "coloraide==8.19",
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
     "lizard==1.26.2",
     "pytest-testmon==2.4.2",
-    # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
-    # .pre-commit-config.yaml run the same release.
+    # `cz check` in the hook `commitizen-branch`, with `[tool.commitizen]`. The hook `commitizen` of
+    # .pre-commit-config.yaml runs the same release.
     "commitizen==4.21.1",
     "types-psutil==7.2.2.20261223",
     "pytest-env==1.11.2",
@@ -148,7 +148,7 @@ dev = [
     # sizes of the runner Jobs (#9813).
     "cel-python==0.5.0",
     # Type information for the gRPC health check of `devops sandbox probe` (#11382).
-    "types-grpcio==1.86.1.20261217",
+    "types-grpcio==1.86.1.20261226",
     "types-grpcio-health-checking==1.86.0.20261217",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
@@ -435,7 +435,7 @@ preview-features = ["malware-check", "check-command", "audit-command"]
 # the expiry date: renew or remove the entry on or before that day.
 ignore-until-fixed = [
     # pillow 13.0.0, CVE-2026-137940, severity medium: no released version holds a fix, and 13.0.0
-    # is the newest release (#10969). Expires 2026-12-28.
+    # is the newest release (#10969). Expires 2026-12-31.
     "GHSA-rr9w-vmjp-9cg9",
 ]
 

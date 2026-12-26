@@ -321,9 +321,8 @@ DEFAULT_VULNERABILITY_LOOKUP_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_OSV_MAX_RESPONSE_BYTES: int = 4 * 1024 * 1024  # 4 MiB
 # The most queries that `POST /v1/querybatch` takes (https://google.github.io/osv.dev/post-v1-querybatch/).
 DEFAULT_OSV_BATCH_MAX_QUERIES: int = 1000
-# The repository that holds the Copier template of a new repository and its settings baseline
-# (`devops repos onboard`, ADR 0035), with the reusable workflows that the template calls
-# (dan-petty/infra#217).
+# The repository that holds the Copier template of a new repository (`devops repos onboard`,
+# ADR 0041), with the reusable workflows that the template calls (dan-petty/infra#217).
 DEFAULT_GITHUB_TEMPLATE_REPOSITORY: str = "dan-petty/github-workflows"
 # Bytes of one reply of api.github.com/advisories that the client reads. A page of 100 advisories
 # held about 0.2 MiB on 2026-11-07. A larger reply is refused.
@@ -751,7 +750,7 @@ DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS: float = 1800.0
 # A process reads the visibility of a repository again after this time when its last read failed
 # (#6611). In this time the process does not use or write the shared copy, keeps a copy whose
 # last save is younger than `DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS` and removes an older one. A
-# process that is out of GitHub quota sends no visibility read for each lane round.
+# process that is out of GitHub quota sends no visibility read for each round.
 DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS: float = 60.0
 
 # ── Sparse Lexical (BM25) Ranking Defaults ───────────────────────────────────
@@ -814,8 +813,9 @@ DEFAULT_ARGO_FLEET_NAME: str = "default-fleet"
 DEFAULT_ARGO_FLEET_CONCURRENCY: int = 3
 # `gh label list` stops at 30 unless asked for more; .github/labels.yml alone holds 31.
 DEFAULT_GH_LABEL_LIST_LIMIT: int = 1000
-# The minutes that a process holds the repository read and the four traffic reads of one repository
-# (#4118). GitHub keeps traffic for 14 days, so one read an hour loses no data.
+# The minutes that a process, or the shared cache of the roadmap rows (#11664), holds the repository
+# read and the four traffic reads of one repository (#4118). GitHub keeps traffic for 14 days, so
+# one read an hour loses no data.
 DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES: int = 60
 # The releases that `devops gh metrics` reads. `--emit-telemetry` refuses another value, so the
 # project series holds the same releases as the snapshots of the metrics row (#4690).
@@ -947,11 +947,10 @@ DEFAULT_ROADMAP_STALL_HOURS: int = 24
 DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE: float = 0.5
 # How often refine is due, besides its first run and its `batch_keys` (#1515).
 DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES: int = 7
-DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES: int = 13
-# How often the rows `github_status` and `cloudflare_status` read their public status page
-# (#4052). They send no GitHub request, so the setting of the metrics row does not slow them.
+# How often `devops roadmap run` runs the rows `metrics`, `github_status` and `cloudflare_status`
+# (#4052). CronWorkflow `roadmap-metrics` runs them on its own schedule.
 DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES: int = 13
-# How often the status-lane row `redeliver` asks GitHub to resend failed App deliveries (#4560).
+# How often the row `redeliver` asks GitHub to resend failed App deliveries (#4560).
 DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES: int = 7
 # Maximum age in days that GitHub keeps App hook deliveries eligible for redelivery (#4560).
 DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS: int = 3
@@ -1036,7 +1035,7 @@ DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN: int = 20
 DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS: int = 30
 # The most items one stage run takes (#2654).
 DEFAULT_ROADMAP_STAGE_LIMIT: int = 3
-# Default parallel branch runs per item for roadmap jobs (#5533, AW-J5).
+# The runs of one item that work at the same time (#5533, AW-J5). Only refine takes more (#11390).
 DEFAULT_ROADMAP_BRANCH_RUNS: int = 1
 # The time budget of a stage Job (#5483): the p99 of a stage round of the Service was 6,547 s
 # (2026-11-13), and the budget with the margin of `CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS` ends at
@@ -1189,6 +1188,7 @@ DEFAULT_ROADMAP_BRAIN_VARIANT_MAX_BYTES: int = 4_096
 DEFAULT_ROADMAP_BRAIN_WS_PER_DAY: int = 300
 DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY: int = 10
 DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN: int = 1
+DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN: int = 5
 DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX: int = 1_000
 DEFAULT_ROADMAP_BRAIN_PENDING_JOB_MAX: int = 100
 DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX: int = 100
@@ -1209,6 +1209,11 @@ DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX: int = 16 * 1024 * 1024
 DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS: float = 2.0
 DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS: float = 3.0
 DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS: float = 8.0
+# The limits of the workstation client of the brain endpoint (#9694, decision 6 of #9643). One call
+# waits longer than the budget of the server, so the server ends a slow read first. After an outage
+# the client sends no request for the breaker time.
+DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS: float = 10.0
+DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS: float = 60.0
 DEFAULT_ROADMAP_BRAIN_DENSE: bool = False
 DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES: bool = False
 DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE: bool = False
@@ -1239,7 +1244,7 @@ DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES: int = 360
 DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS: int = 3
 # The model Jobs that run at once in the cluster, for every repository together: implement, stage
 # and fix-checks Jobs (#5027). The semaphores `implement` and `agent` (stage) of ConfigMap
-# `roadmap-limits` each run 1 Workflow at one time, and a fix-checks Job holds none (#11248).
+# `roadmap-limits` run 2 and 1 Workflows at one time, and a fix-checks Job holds none (#11248).
 DEFAULT_ROADMAP_MODEL_JOBS: int = 2
 # The bots whose issues no roadmap row takes (#6038): the bot of the Renovate App, whose Dependency
 # Dashboard is a tracking issue that Renovate owns and writes again each run, so it is no work item.
@@ -1479,3 +1484,8 @@ DEFAULT_ANALYSIS_SAMPLING_SEED: Final[int] = 42
 DEFAULT_STORE_REGION: Final[str] = "us-east-1"
 DEFAULT_STORE_REQUEST_TIMEOUT_SECONDS: Final[float] = 30.0
 DEFAULT_ARTIFACTS_MAX_BYTES: Final[int] = 5 * 1024 * 1024
+
+# ── Agent State Backup Defaults (#11581) ─────────────────────────────────────
+# The limit of one restic command. restic itself tries a store that does not answer for 15 minutes.
+DEFAULT_AGENT_STATE_BACKUP_TIMEOUT_SECONDS: Final[float] = 300.0
+DEFAULT_AGENT_STATE_BACKUP_INTERVAL_HOURS: Final[int] = 24

@@ -16,6 +16,7 @@ from devops_cli.exceptions.roadmap import PhaseOutputError, RoadmapImplementErro
 from devops_cli.main import app
 from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.phases.files import RunFolders, write_json
+from devops_cli.roadmap.resolve import render_resolve_plan
 from devops_cli.roadmap.resolve_answer import (
     AnswerClass,
     AnswerReply,
@@ -424,22 +425,22 @@ def test_the_agent_phase_of_resolve_writes_its_result_lines_to_stderr(
 def test_offline_sources_recording_answerer_and_agent_error_branches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cover `_OfflineSources`, `_RecordingAnswerer.refutes`, invalid input JSON, and spend cap."""
+    """Cover `OfflineSources`, `_RecordingAnswerer.refutes`, invalid input JSON, and spend cap."""
     from types import SimpleNamespace
 
     from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
     from devops_cli.roadmap.agent_run import ToolOutcome
     from devops_cli.roadmap.resolve_answer import SpendCapReachedError
     from devops_cli.roadmap.resolve_phases import (
+        OfflineSources,
         ResolveCommentInput,
-        _OfflineSources,
         _RecordingAnswerer,
     )
 
     repo_dir = tmp_path / "repo"
     repo_dir.mkdir()
     monkeypatch.setattr("devops_cli.roadmap.resolve_phases.inspect_checkout", lambda _c, _r: SHA)
-    sources = _OfflineSources(
+    sources = OfflineSources(
         repo_dir,
         SHA,
         comments=(
@@ -506,3 +507,98 @@ def test_offline_sources_recording_answerer_and_agent_error_branches(
         answerer_factory=lambda _c, _s, _cap: _SpendCapAnswerer(),  # type: ignore[arg-type,return-value]
     )
     assert cap_output.stopped == "spend_cap"
+
+
+_KEPT = AnswerReply(
+    answers=(
+        ProposedAnswer(
+            question=0,
+            answer_class=AnswerClass.K_DOC,
+            answer="Retries cap at 3 attempts.",
+            sources=(
+                AnswerSource(kind=SourceKind.PATH, ref="src/retries.py:1", quote="MAX_RETRIES = 3"),
+            ),
+        ),
+    )
+)
+
+
+def _plan_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: AnswerReply | None,
+    *,
+    tamper: Callable[[ResolveAgentResult], ResolveAgentResult] = lambda result: result,
+) -> str:
+    """The plan that `publish` prints in mode `plan` for one item, after `tamper` changed the
+    output of the agent phase. The run writes nothing to the store."""
+    for name in ("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    num = _seed_store(store)
+    (tmp_path / "repo").mkdir()
+    monkeypatch.setattr("devops_cli.roadmap.resolve_phases.inspect_checkout", lambda _c, _r: SHA)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.resolve_phases.git_result",
+        lambda _src, *_args: (0, "MAX_RETRIES = 3\n"),
+    )
+    work_dir = tmp_path / "run"
+    prepare_resolve(
+        (REPO,),
+        work_dir=work_dir,
+        store_factory=lambda _r: store,
+        source=tmp_path / "repo",
+        item=num,
+        now=NOW,
+    )
+    result = agent_resolve(
+        work_dir=work_dir, answerer_factory=lambda _c, _s, _cap: _StubAnswerer(reply)
+    )
+    write_json(RunFolders(work_dir).out / RESOLVE_RESULT_FILE, tamper(result))
+    before = store.item(num)
+
+    report = publish_resolve(work_dir=work_dir, store_factory=lambda _r: store, mode="plan")
+
+    assert store.item(num) == before
+    assert len(store.comments_on(num)) == 1
+    assert report.results_by_repo[REPO].processed == 0
+    return render_resolve_plan(report.results_by_repo[REPO])
+
+
+def test_publish_in_plan_mode_prints_the_answer_of_an_item(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _plan_text(tmp_path, monkeypatch, _KEPT).splitlines() == [
+        "#1 Item with open question",
+        "  - [K_DOC] answered (key_questions): Should retries cap at 3 attempts?",
+        "    Retries cap at 3 attempts. [src/retries.py:1]",
+    ]
+
+
+def test_publish_in_plan_mode_prints_the_questions_of_a_stopped_answer_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _plan_text(tmp_path, monkeypatch, None).splitlines() == [
+        "#1 Item with open question",
+        "  The answer run of this item stopped with no reply.",
+        "  - [ANSWERABLE] (key_questions): Should retries cap at 3 attempts?",
+    ]
+
+
+@pytest.mark.parametrize("change", [{"index": 7}, {"text": "Is this another question?"}])
+def test_publish_drops_an_entry_that_names_no_question_and_keeps_the_trusted_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any]
+) -> None:
+    def _tamper(result: ResolveAgentResult) -> ResolveAgentResult:
+        (item,) = result.items
+        ghost = item.answers[0].model_copy(update={"answer": "A forged answer."} | change)
+        forged = {"title": "A forged title", "answers": (*item.answers, ghost)}
+        other = item.model_copy(update={"number": 999, "title": "An item outside the unit"})
+        return result.model_copy(update={"items": (item.model_copy(update=forged), other)})
+
+    text = _plan_text(tmp_path, monkeypatch, _KEPT, tamper=_tamper)
+
+    assert "forged" not in text
+    assert "outside the unit" not in text
+    assert text.splitlines()[0] == "#1 Item with open question"
+    assert "Retries cap at 3 attempts." in text

@@ -22,7 +22,6 @@ from devops_cli.roadmap.run_record import RunRecord
 from devops_cli.server.roadmap_reader import (
     ClaimSummary,
     HealthSnapshot,
-    InsightSummary,
     InstallationBudget,
     ItemSummary,
     RepoSummary,
@@ -61,16 +60,6 @@ class ItemsResponse(BaseModel):
     as_of: str
     links: dict[str, str] = Field(default_factory=dict)
     items: list[ItemSummary]
-    cursor: str | None = None
-    limit: int = _DEFAULT_LIMIT
-
-
-class InsightsResponse(BaseModel):
-    """Paginated envelope returned by `GET /api/v1/roadmap/repos/{owner}/{name}/insights`."""
-
-    as_of: str
-    links: dict[str, str] = Field(default_factory=dict)
-    insights: list[InsightSummary]
     cursor: str | None = None
     limit: int = _DEFAULT_LIMIT
 
@@ -272,28 +261,6 @@ def _register_collection_routes(
             as_of=_as_of(clock),
             links=_page_links(base, cursor=cursor, next_cursor=next_cursor, limit=limit),
             items=page,
-            cursor=next_cursor,
-            limit=limit,
-        )
-
-    @router.get("/repos/{owner}/{name}/insights", response_model=InsightsResponse)
-    def get_repo_insights(
-        owner: str,
-        name: str,
-        reader: Annotated[RoadmapReader, Depends(_request_reader)],
-        cursor: Annotated[str | None, Query()] = None,
-        limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
-    ) -> InsightsResponse:
-        ref = _parse_repo_ref(owner, name)
-        all_insights = _read_or_503(lambda: resolve(reader).list_insights(ref.key))
-        page, next_cursor = _paginate(
-            all_insights, key_fn=lambda ins: [-ins.score, ins.id], cursor=cursor, limit=limit
-        )
-        base = f"{_API_PREFIX}/repos/{ref.key}/insights"
-        return InsightsResponse(
-            as_of=_as_of(clock),
-            links=_page_links(base, cursor=cursor, next_cursor=next_cursor, limit=limit),
-            insights=page,
             cursor=next_cursor,
             limit=limit,
         )
@@ -534,7 +501,6 @@ __all__ = [
     "BudgetsResponse",
     "ClaimsResponse",
     "HealthResponse",
-    "InsightsResponse",
     "ItemResponse",
     "ItemsResponse",
     "ReposResponse",

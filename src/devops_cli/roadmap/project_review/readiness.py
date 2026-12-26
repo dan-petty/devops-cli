@@ -423,9 +423,9 @@ READINESS_ROWS: Final[tuple[ReadinessRowSpec, ...]] = (
     _row(
         "ACC-3",
         _R,
-        "Later, when the onboard command ships, and before a move into an organization",
+        "Required for a repository of a root, and before a move into an organization",
         CheckKind.SETTINGS,
-        "Baseline settings via onboard and OpenTofu.",
+        "Settings in the OpenTofu roots.",
         commands=("devops tf plan",),
     ),
     _row(

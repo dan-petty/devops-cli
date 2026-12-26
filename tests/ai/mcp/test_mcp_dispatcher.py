@@ -25,7 +25,7 @@ from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
-_ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
+_ENTRY_ARGV = [sys.executable, "-P", "-W", "ignore", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
 
 
 def test_the_real_dispatcher_returns_the_output_of_the_child(

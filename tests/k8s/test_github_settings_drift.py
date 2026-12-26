@@ -237,3 +237,18 @@ def test_workflowtemplate_github_settings_drift_declares_ref_input() -> None:
     plan_inputs = [p["name"] for p in templates["plan-stack"]["inputs"]["parameters"]]
     assert "ref" in plan_inputs
     assert "{{inputs.parameters.ref}}" in templates["plan-stack"]["container"]["args"][0]
+
+
+def test_the_drift_check_sends_its_gauge_with_one_instance_for_each_root() -> None:
+    """The value of a run replaces the value of the last run, so a run with no drift ends the
+    alert. A series for each pod keeps the old value for days (#11630)."""
+    manifest = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-github-settings-drift.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    templates = {t["name"]: t for t in manifest["spec"]["templates"]}
+    script = templates["plan-stack"]["container"]["args"][0].replace("\\\n", " ")
+    drift = next(line for line in script.splitlines() if "devops tf drift" in line)
+
+    assert 'OTEL_RESOURCE_ATTRIBUTES="service.instance.id={{inputs.parameters.path}}"' in drift

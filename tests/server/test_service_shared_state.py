@@ -3,8 +3,7 @@
 Two ServiceManagers on one FakeServer stand for two pods of one GitHub App installation. Each
 request goes through RequestWindows (with no 304 refund), round start reads SharedState.round_hold
 and records the halt and clock skew gauges, delivery marks go through DeliveryMarks, and a store
-outage stops normal rounds with exit 75 after at most 60 seconds while the router answers 202 and
-the implement deadline lane runs.
+outage stops normal rounds with exit 75 after at most 60 seconds while the router answers 202.
 """
 
 from __future__ import annotations
@@ -120,23 +119,23 @@ def test_service_admits_requests_through_shared_windows_without_304_refund(
     state = SharedState(client, INSTALLATION, clock=lambda: datetime.now(UTC).timestamp())
     manager = ServiceManager(
         config=_config(per_hour=3, content_per_minute=2, content_per_hour=4),
-        jobs={"intake": lambda _batch: None},
         shared_state=state,
         windows=windows,
         delivery_marks=DeliveryMarks(ValkeyCacheTier(client)),
     )
     limiter = GitHubRateLimiter(persist_path=None, min_interval=0.0, mutation_min_interval=0.0)
     limiter.update_quota("core", limit=5000, remaining=4999, reset_epoch=time.time() + 3600)
-    asyncio.run(manager.start())
-    try:
-        limiter.acquire("core", is_mutation=False)
-        count_request("core", "GET", 304, {"repo": REPO, "row": "intake"})
-        limiter.acquire("core", is_mutation=True)
-        limiter.acquire("core", is_mutation=True)
-        # 304 kept its place: all 3 hourly slots and both per-minute content slots are spent.
-        assert (windows.spent(content=False), windows.spent(content=True)) == (3, 2)
-    finally:
-        asyncio.run(manager.drain_and_stop())
+    with asyncio.Runner() as runner:
+        runner.run(manager.start())
+        try:
+            limiter.acquire("core", is_mutation=False)
+            count_request("core", "GET", 304, {"repo": REPO, "row": "intake"})
+            limiter.acquire("core", is_mutation=True)
+            limiter.acquire("core", is_mutation=True)
+            # 304 kept its place: all 3 hourly slots and both per-minute content slots are spent.
+            assert (windows.spent(content=False), windows.spent(content=True)) == (3, 2)
+        finally:
+            runner.run(manager.drain_and_stop())
 
 
 def test_wait_until_does_not_shift_fake_clock_while_polling(clock: ClockFake) -> None:
@@ -208,7 +207,6 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
     )
     settings = Settings(service=_config())
     app_one = create_service_app(
-        jobs={"intake": lambda _batch: None},
         settings=settings,
         webhook_secret=WEBHOOK_SECRET,
         consumers=(consumer,),
@@ -217,7 +215,6 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
         delivery_marks=DeliveryMarks(ValkeyCacheTier(valkey_client_on(server))),
     )
     app_two = create_service_app(
-        jobs={"intake": lambda _batch: None},
         settings=settings,
         webhook_secret=WEBHOOK_SECRET,
         consumers=(consumer,),
@@ -266,9 +263,8 @@ def test_drain_and_stop_closes_shared_windows(server: FakeServer) -> None:
         shared_state=SharedState(client, INSTALLATION),
         windows=windows,
         delivery_marks=DeliveryMarks(ValkeyCacheTier(client)),
-        drain_seconds=0.05,
-        cut_seconds=1.0,
     )
-    asyncio.run(manager.start())
-    asyncio.run(manager.drain_and_stop())
+    with asyncio.Runner() as runner:
+        runner.run(manager.start())
+        runner.run(manager.drain_and_stop())
     assert windows._closed.is_set() is True

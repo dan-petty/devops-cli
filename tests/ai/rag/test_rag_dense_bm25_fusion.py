@@ -87,7 +87,7 @@ def test_build_chunk_point_requires_visibility_and_attaches_only_dense_vector() 
         visibility="",
     )
     with pytest.raises(ValidationError, match="visibility"):
-        _build_chunk_point(missing, [0.1, 0.2, 0.3, 0.4])
+        _build_chunk_point(missing, [0.1, 0.2, 0.3, 0.4], vector_key="key")
 
     valid = CodeChunk(
         id="c1",
@@ -97,7 +97,7 @@ def test_build_chunk_point_requires_visibility_and_attaches_only_dense_vector() 
         content="def handler(): pass",
         visibility="public",
     )
-    point = _build_chunk_point(valid, [0.1, 0.2, 0.3, 0.4])
+    point = _build_chunk_point(valid, [0.1, 0.2, 0.3, 0.4], vector_key="key")
     assert point["payload"]["visibility"] == "public"
     assert point["payload"]["content"] == "def handler(): pass"
     assert point["vector"] == {"dense": [0.1, 0.2, 0.3, 0.4]}

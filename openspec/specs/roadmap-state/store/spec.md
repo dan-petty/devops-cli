@@ -107,37 +107,6 @@ The Secret table SHALL hold the row `devops/valkey-roadmap-auth` of the stack `d
 - **WHEN** after the merge an agent runs `uv run devops k8s valkey-roadmap-check --only acl --only sentinel`
 - **THEN** the Job of CronJob `valkey-roadmap-check` reads each password from a `secretKeyRef`, both rows pass, and no password is in a command line or in the output
 
-### Requirement: A new Service pod reports ready only after it reads the sentinel or holds the rows Lease
-A pod of the roadmap Service with a store and the Lease `roadmap-service-rows` SHALL report ready only after `EXISTS roadmap:v1:sentinel` gives 1 as its own user, or after it holds the Lease. Until then it SHALL read again each `CONST_SERVICE_START_GATE_RETRY_SECONDS` and stay healthy. The gate SHALL open one time only. A pod with no store or no Lease SHALL report ready at once.
-
-#### Scenario: A standby pod on a store with no sentinel
-- **WHEN** a test starts the Service app with a Lease that another pod holds and an in-memory store that holds no sentinel
-- **THEN** after 3 reads of the gate `/readyz` gives 503, `/healthz` gives 200, and the other pod keeps the Lease
-
-#### Scenario: The sentinel write opens the gate
-- **WHEN** a test writes the sentinel while the standby pod waits
-- **THEN** `/readyz` gives 200 at a later read, and the pod logs one wait line and one open line
-
-#### Scenario: The pod takes the Lease
-- **WHEN** the other pod gives the Lease back while the store holds no sentinel
-- **THEN** the standby pod takes the Lease and `/readyz` gives 200
-
-#### Scenario: A store that does not answer
-- **WHEN** a test starts the standby pod while the in-memory store does not answer
-- **THEN** `/readyz` gives 503 until the store answers with its sentinel
-
-#### Scenario: A later loss of the store
-- **WHEN** the gate opened and the store then stops to answer
-- **THEN** the gate reads no more, and `/readyz` gives 200
-
-#### Scenario: A gate that ends with an error
-- **WHEN** a read of the gate raises an error that is not a refusal of the store
-- **THEN** the gate ends with the pod unready, and `/healthz` gives 503
-
-#### Scenario: The live release
-- **WHEN** after the next release an agent reads `kubectl -n devops get rs -l app.kubernetes.io/name=roadmap-service` and the log of the new pod
-- **THEN** the new ReplicaSet has 1 ready pod, the old one has 0, and the log holds `The start gate of the Service opened`
-
 ### Requirement: The check runs each row of the store with its own error
 With `--in-cluster`, `devops k8s valkey-roadmap-check` SHALL run the rows of the store in its process, in the order `sentinel`, `acl`, `appendonly`, `clock-skew` and `shared-window`, and `--only <row>` SHALL select rows. An error of a row SHALL make that row FAIL and SHALL NOT stop a later row.
 
@@ -199,25 +168,6 @@ With no `--in-cluster`, the command SHALL probe the perimeter from a pod of name
 - **WHEN** a test replays the recorded replies of a real `valkey-server` that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords and runs `read_pause_for_scheduled_run` and `SET roadmap:pause x` as `sweep`
 - **THEN** `read_pause_for_scheduled_run` returns the pause end time (and `None` when absent) and `SET` fails with `NoPermissionError`
 
-### Requirement: The start gate line names the condition that opened it
-
-The start gate of a pod with a store SHALL log one message for the Lease condition and one message for the sentinel condition, and each message SHALL name only the condition that opened the gate. Each message SHALL start with `The start gate of the Service opened`.
-
-#### Scenario: The sentinel read opens the gate
-
-- **WHEN** a test opens the gate of a standby pod with a store that holds the sentinel
-- **THEN** the pod logs one line with the prefix `The start gate of the Service opened`, that line holds `roadmap:v1:sentinel` and `EXISTS`, and that line holds neither `roadmap-service-rows` nor the word `Lease`
-
-#### Scenario: The Lease opens the gate
-
-- **WHEN** a test opens the gate of a standby pod when the other pod gives the Lease back and the store holds no sentinel
-- **THEN** the pod logs one line with the prefix `The start gate of the Service opened`, that line holds `roadmap-service-rows` and says that the pod did not read the sentinel, and that line holds no `roadmap:v1:sentinel`
-
-#### Scenario: The line of the new pod of the next rollout
-
-- **WHEN** an agent runs the Loki query `{namespace="devops"} |= "start gate of the Service opened"` and selects the line of the new pod
-- **THEN** the line names `roadmap-service-rows` or `roadmap:v1:sentinel`, and not both
-
 ### Requirement: The valkey-roadmap section says what a missing sentinel after a rollout means
 
 The `A missing sentinel` bullet of the `valkey-roadmap` section of `docs/CLUSTER.md` SHALL state that a missing sentinel right after a rollout means that nobody set up the store, and that the key never existed.
@@ -226,3 +176,10 @@ The `A missing sentinel` bullet of the `valkey-roadmap` section of `docs/CLUSTER
 
 - **WHEN** an agent runs `git grep -n "missing sentinel right after a rollout" -- docs/CLUSTER.md`
 - **THEN** the command prints one line, and that line is the `A missing sentinel` bullet of the `valkey-roadmap` section
+
+### Requirement: The user sweep sends a job proposal and a wrong flag
+`ROADMAP_STATE_VALKEY_ACL_TEMPLATE` SHALL keep `sweep` without a selector on `roadmap:v1:brain-entries*`, `roadmap:v1:brain-pending-ws*` or `roadmap:v1:brain-pending-curator*`, and `sweep` SHALL send a job lesson proposal, 5 `wrong` flags of one run and the caps check of a repository with no `NOPERM`.
+
+#### Scenario: Sweep job proposal on real Valkey
+- **WHEN** a test replays the recorded replies of a real `valkey-server` 9.2.2 that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords, and runs, as `sweep`, `propose` with origin `job` for one lesson of `example/app`, then 5 `wrong` flags of one run and a 6th one, with a fixed clock, and the size read of the job digest hash of `example/app`
+- **THEN** no command gives `NOPERM`, the lesson and the first 5 flags give `pending`, the 6th flag gives `refused_cap` with the rule `rate`, the size read is above 0, the record holds the exchanges of the scenario and the SHA-256 of `ROADMAP_STATE_VALKEY_ACL_TEMPLATE`

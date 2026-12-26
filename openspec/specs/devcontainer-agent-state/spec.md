@@ -83,3 +83,80 @@ Both commands SHALL accept `--dry-run`, which writes no file and prints what a r
 - **WHEN** a test runs `import-state` with `--dry-run --json`
 - **THEN** the object gives the path and the status of each file
 - **AND** the home folder is unchanged
+
+### Requirement: Refuse a missing new import path
+`devops devcontainer import-state <archive>` SHALL exit 1, name the path, and write no file when a `--map` new path is not an existing directory on the workstation.
+
+#### Scenario: Real import with a missing new path
+- **WHEN** a test runs `devops devcontainer import-state <archive> --map /workspaces/app=/workspaces/missing` with an archive that holds notes for `/workspaces/app`
+- **AND** `/workspaces/missing` is no directory on the workstation
+- **THEN** the command exits 1, names `/workspaces/missing`, and writes no file
+
+### Requirement: Refuse a missing new path in a dry run
+A dry run SHALL apply the same new-path validation as a real import.
+
+#### Scenario: Dry run with a missing new path
+- **WHEN** a test runs `devops devcontainer import-state <archive> --map /workspaces/app=/workspaces/missing --dry-run`
+- **AND** `/workspaces/missing` is no directory on the workstation
+- **THEN** the command exits 1, names `/workspaces/missing`, and writes no file
+
+### Requirement: Name each memory folder that receives files
+The non-JSON output of an import and a dry run SHALL name each Claude Code and Kilo memory folder that receives at least one planned file.
+
+#### Scenario: Import output lists target memory folders
+- **WHEN** a test runs an import and a dry run without `--json` for an archive whose moved notes go to a Claude Code memory folder and a Kilo memory folder
+- **THEN** each output names both target memory folders
+
+### Requirement: An archive goes through a pipe
+`export-state -` SHALL write the archive to stdout, and `import-state -` SHALL read it from stdin. With `-`, both commands SHALL write their messages to stderr.
+
+#### Scenario: Export into import
+- **WHEN** a test gives the stdout of `export-state -` to `import-state -` for a second home folder
+- **THEN** the files of the two home folders are equal
+- **AND** the stdout of the export holds only the archive
+
+### Requirement: An export holds the named files of a workspace folder
+`export-state --workspace <folder>` SHALL add each file of `WORKSPACE_ROWS` in the folder. It SHALL add nothing when the folder is in a git repository or is the home folder. The secret and link checks of an archive SHALL apply to these files.
+
+#### Scenario: A folder in no git repository
+- **WHEN** the folder holds `config.yaml`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/`, `.vscode/` and `.devcontainer/`, and also a `.venv`, a cache, a clone and `.claude/.credentials.json`
+- **THEN** the archive holds the named files and none of the others
+
+#### Scenario: A git repository
+- **WHEN** the folder holds `.git`
+- **THEN** the archive holds no file of the folder
+
+#### Scenario: A file with a token
+- **WHEN** `.mcp.json` holds a GitHub token
+- **THEN** the archive does not hold the file, and the output names the file and not the token
+
+### Requirement: An import restores the workspace files to one folder
+`import-state --workspace <folder>` SHALL write the workspace files of the archive to the folder. It SHALL keep an existing `config.yaml` and each path through a link, and name them. When the archive holds workspace files and the folder is missing, in a git repository or the home folder, the command SHALL exit 1 and write no file.
+
+#### Scenario: Existing files
+- **WHEN** the folder holds a different `config.yaml` and a different `AGENTS.md`
+- **THEN** `config.yaml` is unchanged and has the status `kept`
+- **AND** the archived `AGENTS.md` replaces the other one, and the backup folder holds a copy
+
+#### Scenario: No folder
+- **WHEN** the archive holds workspace files and the command has no `--workspace`
+- **THEN** the command exits 1, names `--workspace` and writes no file
+
+#### Scenario: A linked skill
+- **WHEN** `.claude/skills/own` of the folder is a link to another folder
+- **THEN** the import writes no file to the other folder
+
+### Requirement: A note with the path of a file is in the archive
+The archive SHALL hold a memory note in which the word `token` stands before the path of a file and that holds no secret.
+
+#### Scenario: The path of a document and of a mounted file
+- **WHEN** one memory note holds ``The token: `docs/TESTING.md` tells how.`` and another holds `x-token=/var/run/secrets/app/token`
+- **THEN** the archive holds the two notes
+- **AND** the list of files that the command left out is empty
+
+### Requirement: The help says why no option includes a file
+`devops devcontainer export-state` SHALL have no option that includes a file that the command left out. Its help SHALL say so and give the reason and the step to do by hand.
+
+#### Scenario: The help of the export
+- **WHEN** a person runs `devops devcontainer export-state --help`
+- **THEN** the text says that no option includes a file that it left out, because such an option goes around the check for secrets

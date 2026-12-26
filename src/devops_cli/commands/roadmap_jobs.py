@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn
 
 import typer
 
@@ -58,13 +58,15 @@ from devops_cli.roadmap.intake.intake import (
 from devops_cli.roadmap.intake.intake_model import build_intake_model
 from devops_cli.roadmap.intake.intake_requests import SpendMeter
 from devops_cli.roadmap.intake.timing import IntakeTiming, append_timing_record
-from devops_cli.roadmap.phases.names import RunPhase, StagePhase
+from devops_cli.roadmap.phases.names import RefinePhase, RunPhase, StagePhase
 from devops_cli.roadmap.request_plan import render_dry_run
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.listing_snapshot import intake_listing, lane_listing
 from devops_cli.roadmap.stores.store import RoadmapStore
 
 if TYPE_CHECKING:
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.resolve import ResolveResult
     from devops_cli.roadmap.run import JobRow
     from devops_cli.roadmap.stage.stage_job import StageJobRun
     from devops_cli.roadmap.stores.listing_snapshot import IncrementalListing
@@ -232,11 +234,10 @@ def _intake(
         _record_intake_timing(timing_json, timing, started_mono, started_at)
 
 
-def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, confirm: bool) -> None:
-    """Run the refine unit of `job_item` in a pod: the rules of a round for that item alone, with
-    the token of the refine row, the shared request windows and the result lines on stderr
-    (#4568). The unit clones the repository blobless when no `--source` is given, as a stage unit
-    does (#5483)."""
+@contextmanager
+def _refine_unit(target: str) -> Iterator[RoadmapStore]:
+    """The roadmap of `target` for a refine unit in a pod, with the token of the refine row, the
+    shared request windows and the result lines on stderr (#4568)."""
     from contextlib import ExitStack
 
     from devops_cli.github.app_installation import row_token_permissions
@@ -244,13 +245,10 @@ def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, con
     from devops_cli.github.repo_ref import ServiceRow
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.job_result import job_lines_to_stderr
-    from devops_cli.roadmap.refine.refine import raise_for_failed_items, render_refine_plan
-    from devops_cli.roadmap.refine.refine_job import run_refine_job
-    from devops_cli.roadmap.run import _current_actor, status_clone
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.telemetry.repo_context import repo_scope
 
-    with _exit_on_failure("Could not refine the item"), ExitStack() as stack:
+    with ExitStack() as stack:
         stack.enter_context(token_permissions_scope(row_token_permissions(ServiceRow.REFINE)))
         _set_runner_row("refine")
         stack.enter_context(job_lines_to_stderr())
@@ -259,7 +257,63 @@ def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, con
         if install_shared_windows(target, optional=True) is not None:
             stack.callback(set_request_gate, None)
             stack.callback(disable_quota_ledger, disabled=False)
-        _, store = _open_store(target)
+        yield _open_store(target)[1]
+
+
+def _run_refine_phase(
+    phase: RefinePhase, work: Path, target: str, job_item: int, source: Path | None
+) -> None:
+    """Run one phase of the refine unit of `job_item` on the run folder `work` (#10265). The model
+    phases open no store and refuse to start with a GitHub credential in the environment."""
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.phases.parallel import end_with_late_runs
+    from devops_cli.roadmap.refine import refine_phases as phases
+    from devops_cli.roadmap.refine.refine import render_refine_plan
+    from devops_cli.roadmap.run import _current_actor, status_clone
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    folders = RunFolders(work)
+
+    def clone(folder: Path) -> Path:
+        return source or status_clone(target, blobless=True, data_dir=folder)
+
+    if phase in (RefinePhase.AGENT, RefinePhase.JUDGE):
+        run = phases.agent_refine if phase is RefinePhase.AGENT else phases.judge_refine
+        with (
+            _exit_on_failure("Could not run the model phase of refine"),
+            job_lines_to_stderr(),
+            repo_scope(target),
+        ):
+            report = run(folders)
+    else:
+        with _exit_on_failure("Could not refine the item"), _refine_unit(target) as store:
+            if phase is RefinePhase.PUBLISH:
+                plan = phases.publish_refine(store, folders, repo=target, item=job_item)
+                write_stdout(render_refine_plan(plan) + "\n")
+                return
+            if phase is RefinePhase.READ:
+                report = phases.read_refine(store, folders, repo=target, item=job_item)
+            else:
+                actor = _current_actor(store)
+                report = phases.prepare_refine(
+                    store, folders, repo=target, item=job_item, actor=actor, clone=clone
+                )
+    result = "nothing to do" if report is None else report.result
+    print_info(MESSAGES.roadmap.refine_phase_done.format(phase=phase, item=job_item, result=result))
+    if report is not None and report.late_runs:
+        end_with_late_runs()
+
+
+def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, confirm: bool) -> None:
+    """Run the refine unit of `job_item` in one process: the rules of a round for that item alone
+    (#4568). The unit clones the repository blobless when no `--source` is given, as a stage unit
+    does (#5483)."""
+    from devops_cli.roadmap.refine.refine import raise_for_failed_items, render_refine_plan
+    from devops_cli.roadmap.refine.refine_job import run_refine_job
+    from devops_cli.roadmap.run import _current_actor, status_clone
+
+    with _exit_on_failure("Could not refine the item"), _refine_unit(target) as store:
         clone = source if source is not None else status_clone(target, blobless=True)
         plan = run_refine_job(
             store,
@@ -289,11 +343,21 @@ def refine_cmd(
     ] = DEFAULT_ROADMAP_REFINE_LIMIT,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.refine_dry_run)] = False,
     confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.refine_confirm)] = False,
+    phase: Annotated[
+        RefinePhase | None, typer.Option("--phase", help=HELP.roadmap.refine_phase)
+    ] = None,
+    work: Annotated[
+        Path | None, typer.Option("--work", file_okay=False, help=HELP.roadmap.refine_work)
+    ] = None,
 ) -> None:
     """Refine roadmap items to Ready with proposed design, tasks and acceptance criteria."""
     _one_mode(dry_run=dry_run, confirm=confirm)
     if item is not None and job_item is not None:
         _refuse(MESSAGES.roadmap.refine_item_and_job_item)
+    if (phase is None) != (work is None):
+        _refuse(MESSAGES.roadmap.refine_phase_and_work)
+    if phase is not None and (job_item is None or not (confirm or dry_run)):
+        _refuse(MESSAGES.roadmap.refine_phase_needs_job_item)
     folder = source
     target_repo = repo or get_repo_origin_name(folder)
     if not target_repo or "/" not in target_repo:
@@ -308,9 +372,11 @@ def refine_cmd(
         return
     if job_item is not None:
         # A pod passes no `--source`, so the default `.` means "clone the repository".
-        _run_refine_job_item(
-            target_repo, job_item, None if source == Path(".") else source, confirm=confirm
-        )
+        given = None if source == Path(".") else source
+        if phase is not None and work is not None:
+            _run_refine_phase(phase, work, target_repo, job_item, given)
+        else:
+            _run_refine_job_item(target_repo, job_item, given, confirm=confirm)
         return
 
     from devops_cli.roadmap.refine.refine import (
@@ -604,11 +670,9 @@ def _run_resolve_inline(
 
     from devops_cli.ai.client.factory import get_task_model
     from devops_cli.config.settings import Settings
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap import resolve as job
-    from devops_cli.roadmap.refine.refine import inspect_checkout
-    from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources, SpendCap
-    from devops_cli.roadmap.resolve_measure import measure_useful
-    from devops_cli.roadmap.resolve_question_class import question_class_of
+    from devops_cli.roadmap.resolve_answer import SpendCap
 
     typed_settings = cast(Settings, settings)
     limits = typed_settings.roadmap.resolve
@@ -622,41 +686,21 @@ def _run_resolve_inline(
         # so a plan run reaches each repository though it writes no mark (#9456).
         ordered_targets = job.rotated_targets(targets, now)
         for index, target in enumerate(ordered_targets):
-            _, store = _open_store(target)
-            candidates = job.select_resolve_candidates(
-                store,
-                item_number=item,
-                limit=job.repo_share(remaining, len(ordered_targets) - index),
-                now=now,
-            )
-            if not candidates:
-                # No clone: the run only measures the answered items of the repository, as
-                # `run_resolve` does for each repository that it reads.
-                share = measure_useful(store, now=now, write=not effective_plan)
-                result = job.ResolveResult(processed=0, skipped=0, useful_share=share)
-            else:
-                with _checkout_of(target, source) as checkout:
-                    sha = inspect_checkout(checkout, target)
-                    answerer = AgentAnswerer(
-                        model=model,
-                        source=checkout,
-                        sha=sha,
-                        cap=cap,
-                        max_tool_calls=limits.max_tool_calls,
-                        max_tokens=limits.max_tokens,
-                    )
-                    reader = CheckoutSources(source=checkout, sha=sha, store=store, repo=target)
-                    result = job.run_resolve(
-                        store,
-                        candidates=candidates,
-                        answerer=answerer,
-                        reader=reader,
-                        plan_only=effective_plan,
-                        now=now,
-                        max_questions=limits.max_questions,
-                        question_chain=question_class_of(typed_settings),
-                    )
-                remaining -= len(candidates)
+            with request_scope(repo=target, row="resolve"):
+                result, resolved = _resolve_one_target(
+                    target,
+                    model=model,
+                    cap=cap,
+                    settings=typed_settings,
+                    index=index,
+                    total=len(ordered_targets),
+                    remaining=remaining,
+                    source=source,
+                    item=item,
+                    plan_only=effective_plan,
+                    now=now,
+                )
+            remaining -= resolved
             # Stop before the next repository when the cap has no room for the next model call.
             # The run then lists and clones no later repository. The items of those repositories
             # wait for a later run, also the items whose questions need no model call.
@@ -671,6 +715,64 @@ def _run_resolve_inline(
             )
             if remaining <= 0 or result.stopped == "spend_cap":
                 break
+
+
+def _resolve_one_target(
+    target: str,
+    *,
+    model: Any,
+    cap: Any,
+    settings: Settings,
+    index: int,
+    total: int,
+    remaining: int,
+    source: Path | None,
+    item: int | None,
+    plan_only: bool,
+    now: datetime,
+) -> tuple[ResolveResult, int]:
+    """The resolve pass of `target`, and how many candidates of it the run took."""
+    from devops_cli.roadmap import resolve as job
+    from devops_cli.roadmap.refine.refine import inspect_checkout
+    from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources
+    from devops_cli.roadmap.resolve_measure import measure_useful
+    from devops_cli.roadmap.resolve_question_class import question_class_of
+
+    limits = settings.roadmap.resolve
+    _, store = _open_store(target)
+    candidates = job.select_resolve_candidates(
+        store,
+        item_number=item,
+        limit=job.repo_share(remaining, total - index),
+        now=now,
+    )
+    if not candidates:
+        # No clone: the run only measures the answered items of the repository, as `run_resolve`
+        # does for each repository that it reads.
+        share = measure_useful(store, now=now, write=not plan_only)
+        return job.ResolveResult(processed=0, skipped=0, useful_share=share), 0
+    with _checkout_of(target, source) as checkout:
+        sha = inspect_checkout(checkout, target)
+        answerer = AgentAnswerer(
+            model=model,
+            source=checkout,
+            sha=sha,
+            cap=cap,
+            max_tool_calls=limits.max_tool_calls,
+            max_tokens=limits.max_tokens,
+        )
+        reader = CheckoutSources(source=checkout, sha=sha, store=store, repo=target)
+        result = job.run_resolve(
+            store,
+            candidates=candidates,
+            answerer=answerer,
+            reader=reader,
+            plan_only=plan_only,
+            now=now,
+            max_questions=limits.max_questions,
+            question_chain=question_class_of(settings),
+        )
+    return result, len(candidates)
 
 
 @dry_run_class("request-plan")
@@ -712,18 +814,21 @@ def resolve_cmd(
     effective_plan = effective_mode == "plan"
 
     if phase is not None and work is not None:
-        _run_resolve_phase(
-            phase,
-            work,
-            repo=repo,
-            source=source,
-            item=item,
-            limit=limit,
-            plan_only=plan_only,
-            skip_if_paused=skip_if_paused,
-            settings=settings,
-            effective_mode=effective_mode,
-        )
+        from devops_cli.github.request_scope import request_scope
+
+        with request_scope(repo=repo, row="resolve"):
+            _run_resolve_phase(
+                phase,
+                work,
+                repo=repo,
+                source=source,
+                item=item,
+                limit=limit,
+                plan_only=plan_only,
+                skip_if_paused=skip_if_paused,
+                settings=settings,
+                effective_mode=effective_mode,
+            )
         return
 
     targets = _row_targets(repo, source, item)
@@ -817,18 +922,21 @@ def split_cmd(
     # The bounds of items and of USD count all the repositories of the run.
     remaining = CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN if limit is None else limit
     spent_usd = 0.0
+    from devops_cli.github.request_scope import request_scope
+
     with _exit_on_failure("Could not split stalled items"):
         for target in targets:
-            _, store = _open_store(target)
-            result = job.run_split(
-                store,
-                repo=target,
-                source=source,
-                item_number=item,
-                limit=remaining,
-                plan_only=effective_plan_only,
-                spent_usd=spent_usd,
-            )
+            with request_scope(repo=target, row="split"):
+                _, store = _open_store(target)
+                result = job.run_split(
+                    store,
+                    repo=target,
+                    source=source,
+                    item_number=item,
+                    limit=remaining,
+                    plan_only=effective_plan_only,
+                    spent_usd=spent_usd,
+                )
             remaining -= sum(1 for entry in result.entries if entry.action != "skipped")
             spent_usd += result.cost_usd
             write_stdout(
@@ -1246,10 +1354,11 @@ def _implement_job(
         )
     if not plan_only:
         print_info(MESSAGES.roadmap.implement_job_plain_note)
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.run import model_clone
     from devops_cli.telemetry.repo_context import repo_scope
 
-    with repo_scope(target):
+    with request_scope(repo=target, row="implement"), repo_scope(target):
         with _exit_on_failure("Could not plan the job"):
             _, store = _open_store(target)
             clone = source or model_clone(target)
@@ -1282,6 +1391,7 @@ def _implement_phase(
 
     process_hardening.deny_environment_reads()
     _set_runner_row("implement")
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.implement import implement_phases as phases
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.phases.files import RunFolders
@@ -1290,7 +1400,12 @@ def _implement_phase(
 
     folders = RunFolders(work)
     target = _target(repo)
-    with _exit_on_failure("Could not run the phase"), job_lines_to_stderr(), repo_scope(target):
+    with (
+        _exit_on_failure("Could not run the phase"),
+        job_lines_to_stderr(),
+        request_scope(repo=target, row="implement"),
+        repo_scope(target),
+    ):
         if phase is RunPhase.AGENT:
             require_agent_runner()
             from devops_cli.ai.client.factory import task_model_for_item
@@ -1556,13 +1671,16 @@ def sweep_cmd(
             "--event", envvar=CONST_ROADMAP_SWEEP_EVENT_VARIABLE, help=HELP.roadmap.sweep_event
         ),
     ] = "",
-    skip_if_paused: SkipIfPausedOption = False,
+    skip_if_paused: Annotated[
+        bool, typer.Option("--skip-if-paused", help=HELP.roadmap.sweep_skip_if_paused)
+    ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print planned sweep repositories without running.")
     ] = False,
 ) -> None:
     """Run one locked reconcile sweep pass over due deterministic rows and unit submissions (#4574)."""
-    _skip_scheduled_run_if_paused(skip_if_paused, event)
+    if skip_if_paused:
+        _tell_paused_sweep(event)
     from devops_cli.config.settings import load_settings
 
     settings = load_settings()
@@ -1572,6 +1690,7 @@ def sweep_cmd(
         return
 
     from devops_cli.roadmap.attempt_kill import AttemptKilled
+    from devops_cli.roadmap.pause import service_poll_context
     from devops_cli.roadmap.run import service_state_dir
     from devops_cli.roadmap.sweep import known_sweep_event
 
@@ -1582,12 +1701,29 @@ def sweep_cmd(
     event = known_sweep_event(event)
     listing = lane_listing(service_state_dir(), "sweep")
     try:
-        failed = _sweep_targets(targets, listing, event)
+        with service_poll_context(active=skip_if_paused):
+            failed = _sweep_targets(targets, listing, event)
     except AttemptKilled as killed:
         raise typer.Exit(killed.exit_status) from None
     if not repo.strip():
         _run_absent_repo_cleanup(targets, service_state_dir().parent)
     _raise_for_failed_parts(failed)
+
+
+def _tell_paused_sweep(event: str) -> None:
+    """Print the end time of a maintenance pause in force, and the `event` that made the sweep
+    (#11132). A scheduled sweep then still runs its rows, which read the pause again before each
+    create, so it reads the end of the units that run (#7454, #11130). A store that gives no reply
+    ends the sweep with exit 75."""
+    from devops_cli.roadmap.pause import format_utc_iso, read_pause_for_scheduled_run
+
+    until = read_pause_for_scheduled_run()
+    if until is None:
+        return
+    message = MESSAGES.roadmap.sweep_paused.format(until=format_utc_iso(until))
+    if event:
+        message += MESSAGES.roadmap.sweep_paused_event.format(event=event)
+    print_info(message)
 
 
 def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: str) -> list[str]:
@@ -1596,12 +1732,14 @@ def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: s
     The rows run in this process, and the job grades read the log of its container (#11250).
     """
     from devops_cli.roadmap.job_result import job_lines_to_stderr
-    from devops_cli.roadmap.sweep import keep_going
+    from devops_cli.roadmap.sweep import halt_on_refusal, halted, keep_going
 
     failed: list[str] = []
     with job_lines_to_stderr():
         for target in targets:
-            with keep_going(failed, "sweep", target):
+            with keep_going(failed, "sweep", target), halt_on_refusal(target):
+                if halted(target):
+                    continue
                 result = _sweep_repository(target, listing, event)
                 failed.extend(result.failed)
                 if result.skipped_locked:
@@ -1619,13 +1757,12 @@ def _run_absent_repo_cleanup(configured_repos: Sequence[str], data_dir: Path) ->
 
     A failure logs an error and never alters the row results of the sweep.
     """
-    import os
-
+    from devops_cli.config.settings import get_roadmap_state_brain_password, load_settings
     from devops_cli.roadmap.sweep import cleanup_absent_repositories
 
     brain_client = None
-    brain_password = os.environ.get("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "").strip()
     try:
+        brain_password = get_roadmap_state_brain_password(load_settings())
         if brain_password:
             from devops_cli.valkey.cache import roadmap_state_client_as
 
@@ -1644,9 +1781,9 @@ def _run_absent_repo_cleanup(configured_repos: Sequence[str], data_dir: Path) ->
 def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> SweepResult:
     """Run the pass of one repository over the rows of `SWEEP_ROWS` that are due by `event`, a name
     of `SWEEP_EVENTS` or an empty text, or by their interval (#11132)."""
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.run import run_due_jobs
     from devops_cli.roadmap.shared_state import install_shared_windows
-    from devops_cli.roadmap.stage.stage_pending import orphan_mark
     from devops_cli.roadmap.stores.store import get_roadmap_store
     from devops_cli.roadmap.sweep import (
         SWEEP_ROWS,
@@ -1656,28 +1793,23 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     )
 
     windows = install_shared_windows(target, optional=True)
-    # The store sends no request here: it reads and keeps the listing at the first read of a
-    # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
-    store = get_roadmap_store(target, listing=listing)
+    with request_scope(repo=target, row="sweep"):
+        # The store sends no request here: it reads and keeps the listing at the first read of a
+        # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
+        store = get_roadmap_store(target, listing=listing)
 
-    def _check_orphans() -> None:
-        now = datetime.now(UTC)
-        for item in store.open_items():
-            orphan_mark(item, now)
+        def _run_step(name: str) -> None:
+            selected = tuple(row for row in SWEEP_ROWS if row.name == name)
+            if selected:
+                run_due_jobs(target, store, batch=row_batch(selected[0], event), table=selected)
 
-    def _run_step(name: str) -> None:
-        selected = tuple(row for row in SWEEP_ROWS if row.name == name)
-        if selected:
-            run_due_jobs(target, store, batch=row_batch(selected[0], event), table=selected)
-
-    return run_sweep_for_repo(
-        target,
-        due_names=rows_of_event_first(event),
-        remaining_ratio=None if windows is None else windows.remaining_ratio,
-        orphan_check=_check_orphans,
-        step_runner=_run_step,
-        event=event,
-    )
+        return run_sweep_for_repo(
+            target,
+            due_names=rows_of_event_first(event),
+            remaining_ratio=None if windows is None else windows.remaining_ratio,
+            step_runner=_run_step,
+            event=event,
+        )
 
 
 def _raise_for_failed_parts(failed: Sequence[str]) -> None:
@@ -1709,6 +1841,7 @@ def metrics_cmd(
         return
 
     from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.run import (
         _resolve_data_dir,
         _resolve_roadmap_repo_path,
@@ -1739,14 +1872,17 @@ def metrics_cmd(
             emit_service_status_telemetry(status, source)  # type: ignore[arg-type]
 
     def _collect(repo_name: str) -> None:
-        install_shared_windows(repo_name, optional=True)
-        store = get_roadmap_store(repo_name, listing=listing)
-        _run_metrics_adapter(
-            store,
-            repo=repo_name,
-            clone_path=repo_clone_path(data_dir, repo_name),
-            repo_dir=_resolve_roadmap_repo_path(data_dir, repo_name, ITEM_LABEL_TIMES_FILE).parent,
-        )
+        with request_scope(repo=repo_name, row="metrics"):
+            install_shared_windows(repo_name, optional=True)
+            store = get_roadmap_store(repo_name, listing=listing)
+            _run_metrics_adapter(
+                store,
+                repo=repo_name,
+                clone_path=repo_clone_path(data_dir, repo_name),
+                repo_dir=_resolve_roadmap_repo_path(
+                    data_dir, repo_name, ITEM_LABEL_TIMES_FILE
+                ).parent,
+            )
 
     result = run_metrics_sweep(
         targets,

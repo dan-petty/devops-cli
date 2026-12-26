@@ -24,15 +24,27 @@ The `devops k8s validate` command SHALL say that the manifests are valid only wh
 - **THEN** the command says that the manifests are valid and exits 0
 
 ### Requirement: Unparseable YAML is reported as a finding
-`devops k8s validate` SHALL give kubeconform each YAML file of the target that does not parse, and SHALL report each finding that kubeconform returns for it. A file that does not parse and that holds `{{` and `}}` is a Helm template, and the command SHALL NOT give it to kubeconform.
+`devops k8s validate` SHALL give kubeconform each YAML file of the target that does not parse, and SHALL report each finding that kubeconform returns for it. A file that does not parse, holds `{{` and `}}` and lies below the `templates` directory of a chart (a directory with a `Chart.yaml`) is a Helm template, and the command SHALL NOT give it to kubeconform. The result SHALL be the same when the target is that chart or its `templates` directory.
 
 #### Scenario: Valid manifest beside an unparseable YAML file and a Helm template
-- **WHEN** a test runs `devops k8s validate` on a folder with a valid ConfigMap in `ok.yaml`, `broken.yaml` holding `bad: [unclosed`, and a Helm template in `chart/templates/deploy.yaml` holding `apiVersion: apps/v1` and `name: {{ .Release.Name }}`, and the kubeconform fake reports `statusError` for `broken.yaml`
+- **WHEN** a test runs `devops k8s validate` on a folder with a valid ConfigMap in `ok.yaml`, `broken.yaml` holding `bad: [unclosed`, and a chart with `chart/Chart.yaml` and a Helm template in `chart/templates/deploy.yaml` holding `apiVersion: apps/v1` and `name: {{ .Release.Name }}`, and the kubeconform fake reports `statusError` for `broken.yaml`
 - **THEN** the command prints the finding for `broken.yaml`, prints no finding for `chart/templates/deploy.yaml`, and exits 1
 
 #### Scenario: A target with only an unparseable YAML file
 - **WHEN** a test runs `devops k8s validate` on a folder that holds only `broken.yaml` with `bad: [unclosed`, and the kubeconform fake reports `statusError` for it
 - **THEN** kubeconform starts with `broken.yaml` in its arguments, the command prints the finding, and the command exits 1
+
+#### Scenario: A broken manifest with template brackets outside a templates directory
+- **WHEN** a test runs `devops k8s validate` on a folder with a valid ConfigMap in `ok.yaml` and `alerts/alert.yaml` holding `name: {{ x }}` and `broken: [unclosed`, and the kubeconform fake reports `statusError` for `alerts/alert.yaml`
+- **THEN** kubeconform starts with `alerts/alert.yaml` in its arguments, the command prints the finding for it, and the command exits 1
+
+#### Scenario: The target is the templates directory of a chart
+- **WHEN** a test reads the manifests of `chart/templates`, which holds a Helm template, and `chart` holds a `Chart.yaml`
+- **THEN** the set holds no Helm template
+
+#### Scenario: A broken file below a templates directory is no Helm template
+- **WHEN** a test reads the manifests of a tree with a broken file below `chart/templates` that holds no `{{`, or a broken file with `{{` below a `templates` directory with no `Chart.yaml` beside it
+- **THEN** the set holds the broken file
 
 ### Requirement: A finding exits with code 1 in each output format
 `devops k8s validate` SHALL exit with code 1 after it prints at least one finding, in table output and in each serialized output format. It SHALL exit 0 only when kubeconform ran and reported no finding.
@@ -95,3 +107,18 @@ The MCP tool `k8s_validate` SHALL publish no `schema_locations` parameter and SH
 #### Scenario: Kind absent from all schema locations
 - **WHEN** a test runs `devops k8s validate` with `--json` on a correct document of the kind `Widget`, and this kind is absent from the default schema location and from each given `--schema-location`
 - **THEN** the command exits 1 and prints a finding whose location names the document and whose description is `could not find schema for Widget`
+
+### Requirement: Helm Chart.yaml gives no finding
+`devops k8s validate` SHALL report no finding for a file named `Chart.yaml` when each manifest document in it holds no `kind`. It SHALL exit 0 when the remaining manifests are valid. When no manifest remains, it SHALL say that the validation is `not_applicable` and SHALL exit 1. A YAML document with `apiVersion` and no `kind` in another file SHALL stay a finding.
+
+#### Scenario: A correct manifest beside a Helm Chart.yaml
+- **WHEN** a test runs `devops k8s validate` on a folder with a valid ConfigMap in `ok.yaml` and `chart/Chart.yaml` holding `apiVersion: v2`, `name: web` and `version: 1.0.0`, and the kubeconform fake writes `{"resources": []}` and exits 0
+- **THEN** the command exits 0, prints no finding for `chart/Chart.yaml`, and the kubeconform command contains the path of `ok.yaml` and no item that ends with `Chart.yaml`
+
+#### Scenario: A target with only a Helm Chart.yaml
+- **WHEN** a test runs `devops k8s validate` on a folder that holds only `chart/Chart.yaml` with `apiVersion: v2`, `name: web` and `version: 1.0.0` and no `kind`
+- **THEN** the command says that the validation is `not_applicable` because `No Kubernetes manifest in the target`, says no pass, starts no kubeconform, and exits 1
+
+#### Scenario: A document with apiVersion and no kind in another file
+- **WHEN** a test runs `devops k8s validate` on a folder with `ok.yaml` holding a valid ConfigMap and `other.yaml` holding `apiVersion: v1` and no `kind`, and the kubeconform fake reports `statusError` for `other.yaml`
+- **THEN** the kubeconform command contains the path of `other.yaml`, the command prints the finding for `other.yaml`, and exits 1

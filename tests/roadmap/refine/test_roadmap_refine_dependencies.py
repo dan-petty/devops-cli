@@ -335,3 +335,26 @@ def test_a_copy_of_an_outside_account_never_changes_what_a_title_names(
         if named is None
         else TitleDependencies(numbers=(numbers[named],))
     )
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        pytest.param(f'- {INFRA}#7 "{TITLE}".', id="list-item"),
+        pytest.param(f'- "{TITLE}" ({INFRA}#7)', id="reference-after-the-title"),
+        pytest.param(f'Merge after {INFRA}#7, "{TITLE}".', id="paragraph"),
+        pytest.param(f'- {INFRA}#7: "{TITLE}"\n- acme/other#9 "{TITLE}"', id="two-items"),
+    ],
+)
+def test_a_title_beside_a_qualified_reference_names_no_issue(block: str) -> None:
+    """A list item or a paragraph that names an issue as `owner/name#N` names it by the number, as
+    `#N` does. The title beside it is the title of the other repository, so it names no issue of
+    this one, also when an open issue here has it. A title in a list item of its own still names
+    that issue (#11554)."""
+    store = InMemoryRoadmapStore()
+    (number,) = _seed_title(store, OPEN, author="OWNER")
+
+    beside = title_dependencies(f"## Dependencies\n\n{block}\n", store.items())
+    alone = title_dependencies(f'## Dependencies\n\n{block}\n\n- "{TITLE}"\n', store.items())
+
+    assert (beside, alone) == (TitleDependencies(), TitleDependencies(numbers=(number,)))

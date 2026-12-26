@@ -6,6 +6,8 @@
 # The mutex lets one webhook sweep of a repository have a pod. The other webhook sweeps of that
 # repository wait for the mutex with no pod, and the wait does not use `activeDeadlineSeconds`
 # (#11132). The scheduled sweep covers all repositories, so the Valkey lock keeps it apart.
+# `--skip-if-paused` marks a run that no person starts: during the maintenance pause it runs its
+# rows and creates no Job and no Workflow (#11130).
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:

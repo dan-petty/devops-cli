@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -323,6 +324,25 @@ def test_file_writer_atomic_text_json_yaml_bytes(tmp_path: Path) -> None:
     # 6. base_dir boundary validation
     with pytest.raises(SecurityError, match="escapes allowed base directory"):
         write_file(tmp_path.parent / "escape.txt", "data", base_dir=tmp_path)
+
+
+def test_a_write_that_fails_keeps_the_old_file_and_leaves_no_partial_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk or a refused rename stops the write after the partial file exists (#11660)."""
+    target = tmp_path / "folder" / "kept.json"
+    write_text_file(target, "old")
+
+    def refuse(*_: object) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(OSError, match="no space left"):
+        write_text_file(target, "new")
+
+    assert [(path.name, path.read_text()) for path in target.parent.iterdir()] == [
+        ("kept.json", "old")
+    ]
 
 
 def test_format_location_canonical_syntax() -> None:
@@ -1355,6 +1375,40 @@ def test_formatters_emit_theme_roles_without_raw_color_markup() -> None:
         )
     )
     assert policy_table.rows[0][3] == "[status.ok]pass[/status.ok]"
+
+
+def test_the_policy_table_shows_a_rule_text_with_brackets_as_it_is() -> None:
+    """A policy violation message that holds `[/x]` renders as the policy engine wrote it, and
+    Rich raises no markup error (#11462)."""
+    from types import SimpleNamespace
+
+    from rich.console import Console
+
+    from devops_cli.output.console import ensure_output_theme
+    from devops_cli.output.formatters.tables import format_k8s_policy_table
+
+    payload = format_k8s_policy_table(
+        SimpleNamespace(
+            engine="kyverno",
+            rule_results=[
+                SimpleNamespace(
+                    policy_name="require-label",
+                    rule_name="[r]",
+                    resource_kind="Pod",
+                    resource_name="bad",
+                    status="fail",
+                    message="disallow [/x] label",
+                )
+            ],
+        )
+    )
+    buf = io.StringIO()
+
+    ensure_output_theme(Console(file=buf, width=120, color_system=None)).print(payload.render())
+
+    rendered = buf.getvalue()
+    assert "disallow [/x] label" in rendered
+    assert "[r]" in rendered
 
 
 def test_a_console_does_not_read_force_color_from_the_shell() -> None:

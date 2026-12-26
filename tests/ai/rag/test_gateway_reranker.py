@@ -447,6 +447,8 @@ def test_cli_and_mcp_consumers_return_reranked_order(
         (
             sys.executable,
             "-P",
+            "-W",
+            "ignore",
             "-m",
             "devops_cli.entry",
             "ai",

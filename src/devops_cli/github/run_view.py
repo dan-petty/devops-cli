@@ -95,6 +95,24 @@ def fetch_workflow_run_view(
     )
 
 
+def fetch_job_log(
+    repo: str, job_id: str, *, timeout: float = DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS
+) -> RunViewResult:
+    """The full log of the Actions job `job_id`, with credentials masked and with its terminal
+    styles. GitHub gives it when the job ends; `gh run view` refuses the log of an ended job while
+    its run is still in progress."""
+    res = run_gh(
+        ["api", "--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job_id}/logs"],
+        check=False,
+        timeout=timeout,
+    )
+    return RunViewResult(
+        returncode=res.returncode,
+        stdout=mask_secrets(res.stdout or ""),
+        stderr=mask_secrets(res.stderr or ""),
+    )
+
+
 def runs_view_requests(
     run_id: int | str,
     *,

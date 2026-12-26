@@ -26,7 +26,8 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions import ConfigurationError
-from devops_cli.exceptions.k8s import ClusterJobExistsError
+from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
@@ -42,20 +43,27 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
 from devops_cli.roadmap.fix_checks_row import (
+    OUTCOME_NONE,
     FixDue,
     UnitRecord,
+    conflict_unit_ended,
     fix_checks_deadline,
     fix_unit,
+    is_lost,
     result_of,
     run_fix_checks_round,
     unit_records,
 )
 from devops_cli.roadmap.job_launcher import launch, model_slots, runner_job
 from devops_cli.roadmap.steps.fix_checks import restart_marks
-from devops_cli.roadmap.stores.store import FixChecksRecordKey, ItemField
+from devops_cli.roadmap.stores.store import (
+    FixChecksRecordKey,
+    FixConflictRecordKey,
+    ItemField,
+)
 from devops_cli.telemetry.instruments import SERVICE_FIX_CHECKS_JOBS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
-from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
+from tests.support.fakes.kubernetes import FakeCluster, api_exception, pod, status, terminated
 from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
@@ -872,6 +880,68 @@ def test_no_new_unit_while_a_fix_job_of_the_same_pull_request_lives(
     )
 
 
+def test_a_refused_start_settles_only_the_pull_requests_with_a_fix_job(
+    kube: FakeCluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A round that a refused start ends names the pull requests whose fix Job lives or started,
+    so the watch row tries only the others again in its next round (#11665)."""
+    _round()
+    started, refused = (FixDue(pull=pull, head=HEAD, check=CHECK, item=pull) for pull in (8, 9))
+    create = kube.custom_objects.create_namespaced_custom_object
+
+    def one_start(*args: Any, **kwargs: Any) -> Any:
+        if len(_jobs(kube)) == 2:
+            raise api_exception(500, "Refused")
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(kube.custom_objects, "create_namespaced_custom_object", one_start)
+    settled: set[int] = set()
+
+    with pytest.raises(ClusterJobError) as error:
+        run_fix_checks_round(
+            REPO,
+            (DUE, started, refused),
+            now=NOW,
+            jobs=ClusterJobs(),
+            head_of=lambda _pull: HEAD,
+            settled=settled,
+        )
+
+    assert "HTTP 500 Refused" in str(error.value)
+    assert settled == {DUE.pull, started.pull}
+
+
+def test_a_head_that_github_does_not_give_leaves_only_its_pull_request_unsettled(
+    kube: FakeCluster,
+) -> None:
+    """The round starts the Jobs of the other pull requests, and the watch row reads the checks of
+    the unsettled one again in its next round (#11681)."""
+    unread, moved = (FixDue(pull=pull, head=HEAD, check=CHECK, item=pull) for pull in (8, 9))
+    settled: set[int] = set()
+
+    def head_of(pull: int) -> str | None:
+        if pull == unread.pull:
+            raise GitHubOperationError("502 Bad Gateway", operation="get_pull_status")
+        return None if pull == moved.pull else HEAD
+
+    run_fix_checks_round(
+        REPO, (unread, moved, DUE), now=NOW, jobs=ClusterJobs(), head_of=head_of, settled=settled
+    )
+
+    assert (settled, len(_jobs(kube))) == ({moved.pull, DUE.pull}, 1)
+
+
+def test_a_round_that_is_off_settles_each_due_pull_request(kube: FakeCluster, config: Any) -> None:
+    """With the mode `off` a due pull request keeps its backoff, so the watch row does not read its
+    checks in each round."""
+    config(roadmap={"fix_checks": {"mode": "off"}})
+    settled: set[int] = set()
+
+    run_fix_checks_round(REPO, (DUE,), now=NOW, jobs=ClusterJobs(), settled=settled)
+
+    assert (settled, _jobs(kube)) == ({DUE.pull}, [])
+
+
 def _wait_limit() -> timedelta:
     return timedelta(minutes=load_settings().roadmap.fix_checks.max_wait_minutes)
 
@@ -1167,6 +1237,62 @@ def test_another_result_ends_its_unit_also_with_a_class_that_has_the_action_retr
     assert (ended.reported, later.created) == ({_keyed(due, 1): result}, ())
 
 
+@pytest.mark.parametrize("klass", [None, *FailureClass])
+def test_a_no_result_round_is_lost_only_with_no_class_or_with_a_class_whose_action_is_retry(
+    klass: FailureClass | None,
+) -> None:
+    """A Job with no result line is lost with no failure class or with a class whose action in
+    `ACTION_BY_CLASS` is `retry`. A class with another action, such as `oom` with `raise_limit`,
+    ends its unit and gets no next attempt (#11524)."""
+    lost = klass is None or ACTION_BY_CLASS[klass] is FailureAction.RETRY
+    unit = UnitRecord(attempt=2, outcome=OUTCOME_NONE, failure=klass)
+
+    assert (is_lost(OUTCOME_NONE, klass), unit.goes_on(2)) == (lost, lost)
+
+
+def test_a_restarted_unit_that_ended_for_its_memory_gets_the_next_attempt() -> None:
+    unit = UnitRecord(attempt=2, outcome=OUTCOME_NONE, failure=FailureClass.OOM)
+
+    assert unit.restarted().goes_on(2)
+
+
+@pytest.mark.parametrize("report_after", [1, CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS])
+def test_a_unit_that_ended_for_its_memory_gets_no_next_attempt(
+    kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore, report_after: int
+) -> None:
+    """A Job that the kernel killed for its memory has the outcome `none` and the class `oom`, and
+    creates no attempt 2, also when the round that reports it runs after the wait of a lost round
+    (#11524)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    due = _stored_due(store)
+    _stored_round(store, due)
+    (job,) = _jobs(kube)
+    _end(job, "Failed")
+    name = job["metadata"]["name"]
+    kube.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    ended = _stored_round(store, due, at=NOW + timedelta(seconds=report_after))
+    later = _stored_round(store, due, at=NOW + timedelta(days=1))
+    item = store.item(due.item)
+    assert item is not None
+    [unit] = unit_records(item.job_record.get(FixChecksRecordKey.UNITS)).values()
+
+    assert (ended.reported, later.created, len(_jobs(kube))) == (
+        {_keyed(due, 1): "none"},
+        (),
+        1,
+    )
+    assert (unit.outcome, unit.failure, unit.retry_at, unit.goes_on(2)) == (
+        OUTCOME_NONE,
+        FailureClass.OOM,
+        0,
+        False,
+    )
+
+
 def test_the_lost_rounds_of_a_unit_stop_at_the_continuations_of_an_item(
     kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore
 ) -> None:
@@ -1221,6 +1347,58 @@ def test_a_retry_of_a_person_gives_the_same_head_a_new_round_while_the_ended_job
     for days in (1, 2):
         created.append(_stored_round(store, due, at=at + timedelta(days=days)).created)
     assert created == [(_keyed(due, spent + 1),), (), (), (_keyed(due, spent + 2),), (), ()]
+
+
+def test_conflict_unit_ended_reads_a_non_resolved_unit_record() -> None:
+    """A non-resolved fix-conflict unit record of `<pull>:<base>:<head>` ends the conflict, also
+    when `fix_conflict.key` holds the base commit that the step writes (#11584)."""
+    base, head = "main", "b" * 40
+    record = {
+        FixConflictRecordKey.KEY: f"{'a' * 40}:{head}",
+        FixConflictRecordKey.RESULT: "failed",
+        FixConflictRecordKey.UNITS: json.dumps(
+            {f"7:{base}:{head}": {"attempt": 1, "outcome": "failed"}}
+        ),
+    }
+
+    assert conflict_unit_ended(record, 7, base, head, 2)
+
+
+@pytest.mark.parametrize(
+    ("key", "outcome"),
+    [
+        ("main:" + "b" * 40, "resolved"),
+        ("a" * 40 + ":" + "b" * 40, "resolved"),
+        ("main:" + "b" * 40, "no_conflict"),
+        ("a" * 40 + ":" + "b" * 40, "no_conflict"),
+    ],
+    ids=["branch-resolved", "commit-resolved", "branch-none", "commit-none"],
+)
+def test_conflict_unit_ended_keeps_a_resolved_unit_record(key: str, outcome: str) -> None:
+    """A resolved or no-conflict unit record is not ended, whatever `fix_conflict.key` holds
+    (#11584)."""
+    base, head = "main", "b" * 40
+    record = {
+        FixConflictRecordKey.KEY: key,
+        FixConflictRecordKey.RESULT: "failed",
+        FixConflictRecordKey.UNITS: json.dumps(
+            {f"7:{base}:{head}": {"attempt": 1, "outcome": outcome}}
+        ),
+    }
+
+    assert not conflict_unit_ended(record, 7, base, head, 2)
+
+
+@pytest.mark.parametrize("base_value", ["main", "a" * 40], ids=["branch", "commit"])
+def test_conflict_unit_ended_uses_no_key_when_no_unit_record(base_value: str) -> None:
+    """`fix_conflict.key` and `fix_conflict.result` alone do not end a fix-conflict unit (#11584)."""
+    base, head = "main", "b" * 40
+    record = {
+        FixConflictRecordKey.KEY: f"{base_value}:{head}",
+        FixConflictRecordKey.RESULT: "failed",
+    }
+
+    assert not conflict_unit_ended(record, 7, base, head, 2)
 
 
 @pytest.mark.parametrize("failure", [{}, {"failure": "mallory"}, {"failure": None}])

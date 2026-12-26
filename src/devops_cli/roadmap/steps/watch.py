@@ -20,6 +20,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.merge_readiness import merge_conflict
 from devops_cli.github.pr_threads import ReviewThread
+from devops_cli.github.review_records import ReviewRecordsSummary, open_defect_lenses
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import (
@@ -41,6 +42,10 @@ _SKIP_CI_RE = re.compile(r"\[(?:skip ci|ci skip)\]", re.IGNORECASE)
 FIX_CHECK_CLASSES: Final[frozenset[FailureClass]] = frozenset(
     {FailureClass.TEST, FailureClass.LINT, FailureClass.TYPES, FailureClass.PLAN_DEFECT}
 )
+
+# The gate checks that only join other checks (#11652). A failed gate fails together with the
+# check that it joins, so the row ignores it when another failed check is on the same head.
+_JOIN_GATE_CHECKS: Final[frozenset[str]] = frozenset({"CI gate"})
 
 
 class PRVerdict(StrEnum):
@@ -139,6 +144,9 @@ class WatchState:
     # The first author of the head branch that is not the App, from `branch_person_author`
     # (#11293). None when the branch holds no commit by a person, or when the row reads no branch.
     branch_author: str | None = None
+    # The review records of the head, read from the pull request comments (#11455). None when the
+    # row reads no record, as in the pure tests that give no record.
+    review_records: ReviewRecordsSummary | None = None
 
     @property
     def bot(self) -> bool:
@@ -269,19 +277,27 @@ def _check_items(state: WatchState) -> Sequence[PRCheckItem]:
     return state.checks.items if isinstance(state.checks, CheckVerdictSummary) else state.checks
 
 
+def _without_join_gates(checks: Sequence[PRCheckItem]) -> Sequence[PRCheckItem]:
+    """`checks` without the join gates of `_JOIN_GATE_CHECKS`, or `checks` itself when that leaves
+    none: a failed gate that is the only failed check keeps its path (#11652)."""
+    kept = [check for check in checks if check.name not in _JOIN_GATE_CHECKS]
+    return kept or checks
+
+
 def fix_checks_check(state: WatchState) -> str | None:
     """The check of the fix-checks unit of `state` (#5027): the failed check whose log holds the
     cause, a shard of `Tests & Coverage` first (`_first_failure`), when the class of its name is
-    one of `FIX_CHECK_CLASSES`. None when no check failed or the class is `ci_infra`. A cancelled
-    check is no failure of the code, so it gives no unit. The watch row reads no log, so the class
-    comes from the name, as the verdict reads it."""
-    failed = [check for check in _check_items(state) if check.bucket is CheckBucket.FAIL]
-    if not failed:
-        return None
-    first = _first_failure(failed)
-    if classify_failure(FailureEvidence(check=first.name)) not in FIX_CHECK_CLASSES:
-        return None
-    return first.name
+    one of `FIX_CHECK_CLASSES`. A failed check of the class `ci_infra` does not hide it (#11652).
+    None when no failed check has a class in `FIX_CHECK_CLASSES`. A cancelled check is no failure
+    of the code, so it gives no unit. The watch row reads no log, so the class comes from the name,
+    as the verdict reads it."""
+    fixable = [
+        check
+        for check in _check_items(state)
+        if check.bucket is CheckBucket.FAIL
+        and classify_failure(FailureEvidence(check=check.name)) in FIX_CHECK_CLASSES
+    ]
+    return _first_failure(fixable).name if fixable else None
 
 
 def repair_owner(state: WatchState) -> str | None:
@@ -298,16 +314,33 @@ def repair_owner(state: WatchState) -> str | None:
 def unrepaired_check(state: WatchState) -> str | None:
     """The check of a delivery draft that no actor repairs (#6559): the check that
     `fix_checks_check` names when no unit owns it (`repair_owner`), else the first failed or
-    cancelled check (`_first_failure`). None when no check failed or was cancelled, when a unit
-    owns the check, or when GitHub could not say how the checks ended: a later read may say."""
+    cancelled check (`_first_failure`) other than a join gate beside another failed or cancelled
+    check (#11652). None when no check failed or was cancelled, when a unit owns the check, or when
+    GitHub could not say how the checks ended: a later read may say."""
     if isinstance(state.checks, CheckVerdictSummary) and state.checks.unread_reason:
         return None
     if repair_owner(state) is not None:
         return None
     if (named := fix_checks_check(state)) is not None:
         return named
-    ended = [c for c in _check_items(state) if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL)]
+    ended = _without_join_gates(
+        [c for c in _check_items(state) if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL)]
+    )
     return _first_failure(ended).name if ended else None
+
+
+def retry_check(state: WatchState) -> str | None:
+    """The check of a delivery draft that gets its one new try (#11599, #11652): the check that
+    `unrepaired_check` names, when no failed check has a class in `FIX_CHECK_CLASSES`. So it is a
+    cancelled check or a failed check of class `ci_infra`. None for a pull request that is not a
+    drafted delivery draft, and for a verdict other than `FAILED`: a conflict keeps the conflict
+    path."""
+    if not (state.delivery and state.draft and not state.is_cross_repository):
+        return None
+    found = verdict(state)
+    if found is None or found.verdict is not PRVerdict.FAILED:
+        return None
+    return None if fix_checks_check(state) is not None else unrepaired_check(state)
 
 
 def _checks_verdict(state: WatchState) -> WatchVerdict:
@@ -333,9 +366,9 @@ def _checks_verdict(state: WatchState) -> WatchVerdict:
             reason=state.checks.unread_reason,
         )
 
-    failing = [
-        c for c in items if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL, CheckBucket.UNREAD)
-    ]
+    failing = _without_join_gates(
+        [c for c in items if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL, CheckBucket.UNREAD)]
+    )
     if failing:
         first = _first_failure(failing)
         klass = classify_failure(FailureEvidence(check=first.name))
@@ -470,6 +503,8 @@ _REVIEW_STEPS: Final[Mapping[ReviewNext, DueStep]] = {
 def _ready_steps(state: WatchState) -> tuple[DueStep, ...]:
     """The due step of a green bot pull request (#6024, #5521). Where the reviews gate the ready
     mark, `review_next` says what the head needs."""
+    if open_defect_lenses(state.review_records, state.head_sha):
+        return ()
     if state.review is None:
         return () if ready_held(state.labels) else (DueStep.READY,)
     if state.review is ReviewNext.READY:
@@ -501,8 +536,9 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     - Live unit active: skipped (returns ())
     - Skip-ci: no verdict (returns ())
     - READY: for bot PRs, `ready` unless a verdict label other than `verdict/mergeable` holds it
-      (#6024); with the gate of the reviews, `ready` only for a passed head, and `fix_checks` or
-      `stop` for a head whose reviews ask for a fix (`_ready_steps`, #5521); nothing for person PRs
+      (#6024) or a lens has an open `defects` review record for the head (#11455); with the gate
+      of the reviews, `ready` only for a passed head, and `fix_checks` or `stop` for a head whose
+      reviews ask for a fix (`_ready_steps`, #5521); nothing for person PRs
     - CONFLICT: `()` for stopped items, forks, or untrusted authors; `draft` (or `stop` at cycle 3)
       for unclaimed ready bot PRs; `fix_conflict` for all other trusted same-repo PRs (including
       person PRs, claimed PRs, and delivery drafts when `conflict_repairs` holds) while

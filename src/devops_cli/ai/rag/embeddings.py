@@ -101,6 +101,17 @@ def reset_model_dimension_cache() -> None:
     _MODEL_DIMENSION_CACHE.clear()
 
 
+def _known_embedding_dimension(model: str) -> int | None:
+    """Return the dimension of the longest known name that `model` holds, or None."""
+    normalized = model.lower().replace(":", "-")
+    matches = [
+        (len(name), dimension)
+        for name, dimension in CONST_KNOWN_EMBEDDING_DIMENSIONS.items()
+        if name in normalized
+    ]
+    return max(matches)[1] if matches else None
+
+
 # =============================================================================
 # In-Memory SHA-256 Keyed Embedding LRU Cache
 # =============================================================================
@@ -427,6 +438,8 @@ class EmbedderProtocol(Protocol):
 
     def embed_query(self, text: str) -> list[float]: ...
 
+    def vector_key(self, text: str) -> str: ...
+
 
 _EMBEDDER_OVERRIDE: EmbedderProtocol | None = None
 
@@ -508,8 +521,10 @@ class EmbeddingsEngine:
         self._l2 = self._init_cache_tier(valkey_client)
         # The disk tier, after Valkey: only a caller that keeps vectors between runs gives one.
         self._disk = disk_cache
-        # A gateway batch can wait minutes for the rate limit. Only a caller that embeds a large
-        # set in a job asks for it: a query has a limit of seconds, and its error must come first.
+        # A gateway batch can wait minutes for the rate limit. The scheduled `rag-ingest` pass asks
+        # for it, because it embeds a large set in a job and no second run can start. A query, a
+        # tool read and manual `devops ai rag index` keep the default: a query has a limit of
+        # seconds, and its error must come first.
         self._wait_for_rate_limit = wait_for_rate_limit
         self._configured_batch_size = max(DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE, batch_size)
         self._current_batch_size = self._configured_batch_size
@@ -705,25 +720,29 @@ class EmbeddingsEngine:
             with self._batch_lock:
                 self._consecutive_successes = 0
 
-    def _valkey_key(self, text: str, model: str, *, is_query: bool = False) -> str:
-        """Generate namespaced deterministic Valkey cache key; hashes text after prompt is applied.
+    def vector_key(self, text: str, *, is_query: bool = False) -> str:
+        """The digest of each input of the vector of `text`, so one key is one vector.
 
-        The key holds the provider and the model name that the request sends, as the disk tier
-        does (#4569): a direct OpenAI request sends another name than the gateway for the same
-        configured model, and one vector is no hit for the other."""
+        It holds the service that answers and the model name, as the disk tier does (#4569): a
+        direct request and the gateway can answer one name with different models. It also holds the
+        text with the prompt of the model, and for a direct Ollama request the context length,
+        which cuts a longer text.
+        """
         sent_text = self._apply_model_prefix([text], is_query=is_query)[0]
-        h = hashlib.sha256(
-            f"{self._disk_cache_model()}\x00{model}\x00{sent_text}".encode()
+        context = "" if self._is_openai_compatible() else f"\x00{self._ollama_num_ctx}"
+        return hashlib.sha256(
+            f"{self._disk_cache_model()}\x00{self.model}{context}\x00{sent_text}".encode()
         ).hexdigest()
-        return f"{CONST_VALKEY_EMBEDDING_PREFIX}:{h}"
 
-    def _get_valkey_embedding(
-        self, text: str, model: str, *, is_query: bool = False
-    ) -> list[float] | None:
+    def _valkey_key(self, text: str, *, is_query: bool = False) -> str:
+        """The key of the vector of `text` in Valkey."""
+        return f"{CONST_VALKEY_EMBEDDING_PREFIX}:{self.vector_key(text, is_query=is_query)}"
+
+    def _get_valkey_embedding(self, text: str, *, is_query: bool = False) -> list[float] | None:
         """The cached embedding vector from the Valkey L2 cache; None for a miss or a bad entry."""
         if self._l2 is None:
             return None
-        raw = self._l2.get(self._valkey_key(text, model, is_query=is_query))
+        raw = self._l2.get(self._valkey_key(text, is_query=is_query))
         if not raw:
             return None
         try:
@@ -735,11 +754,11 @@ class EmbeddingsEngine:
         return vector or None
 
     def _set_valkey_embedding(
-        self, text: str, model: str, vector: list[float], *, is_query: bool = False
+        self, text: str, vector: list[float], *, is_query: bool = False
     ) -> None:
         """Store embedding vector into Valkey L2 cache with configured TTL."""
         if self._l2 is not None:
-            key = self._valkey_key(text, model, is_query=is_query)
+            key = self._valkey_key(text, is_query=is_query)
             self._l2.set(key, json.dumps(vector), ex=DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS)
 
     def _partition_with_cache_tiers(
@@ -756,7 +775,7 @@ class EmbeddingsEngine:
             l1_miss_indices, l1_miss_texts = miss_indices, miss_texts
             miss_indices, miss_texts = [], []
             for idx, text in zip(l1_miss_indices, l1_miss_texts, strict=True):
-                v_hit = self._get_valkey_embedding(text, self.model, is_query=is_query)
+                v_hit = self._get_valkey_embedding(text, is_query=is_query)
                 if v_hit is not None:
                     cached[idx] = v_hit
                     self._cache.put(text, self.model, v_hit, is_query=is_query)
@@ -801,8 +820,13 @@ class EmbeddingsEngine:
                 continue
             cached[idx] = vector
             self._cache.put(text, self.model, vector, is_query=is_query)
-            self._set_valkey_embedding(text, self.model, vector, is_query=is_query)
+            self._set_valkey_embedding(text, vector, is_query=is_query)
         return still_indices, still_texts
+
+    @property
+    def wait_for_rate_limit(self) -> bool:
+        """Whether the engine waits on the gateway rate limit of its embedding requests."""
+        return self._wait_for_rate_limit
 
     @property
     def dimension(self) -> int:
@@ -817,11 +841,10 @@ class EmbeddingsEngine:
         if resolved is not None:
             self._record_dimension(resolved)
             return resolved
-        model_clean = self.model.lower().split(":")[0].strip()
-        for known_name, known_dim in CONST_KNOWN_EMBEDDING_DIMENSIONS.items():
-            if known_name in model_clean:
-                self._record_dimension(known_dim)
-                return known_dim
+        known = _known_embedding_dimension(self.model)
+        if known is not None:
+            self._record_dimension(known)
+            return known
         return DEFAULT_DRY_RUN_EMBEDDING_DIMENSION
 
     def _record_dimension(self, dim: int) -> None:
@@ -999,10 +1022,16 @@ class EmbeddingsEngine:
                 miss_texts.append(text)
         return cached, miss_indices, miss_texts
 
+    def _is_openai_compatible(self) -> bool:
+        """Whether an embedding request goes to an OpenAI-compatible API, as the gateway has."""
+        return (
+            self.ai_config.provider.lower() in ("openai", "copilot") or self._is_gateway_provider()
+        )
+
     def _dispatch_embed(self, prefixed_miss: list[str]) -> list[list[float]]:
         """Embed with the configured provider; raise EmbeddingsError when none is configured."""
         provider = self.ai_config.provider.lower()
-        if provider in ("openai", "copilot") or self._is_gateway_provider():
+        if self._is_openai_compatible():
             return self._embed_openai(prefixed_miss)
         if provider == "ollama" or (not provider and self.ai_config.ollama_urls):
             return self._embed_ollama(prefixed_miss)
@@ -1089,7 +1118,7 @@ class EmbeddingsEngine:
         """
         for miss_idx, sent_text, vector in zip(miss_indices, miss_texts, fresh, strict=True):
             self._cache.put(sent_text, self.model, vector, is_query=is_query)
-            self._set_valkey_embedding(sent_text, self.model, vector, is_query=is_query)
+            self._set_valkey_embedding(sent_text, vector, is_query=is_query)
             cached[miss_idx] = vector
 
     def _write_batch_to_disk(self, batch: Sequence[str], vectors: Sequence[list[float]]) -> None:
@@ -1102,15 +1131,15 @@ class EmbeddingsEngine:
             self._disk.put_many(self._disk_cache_model(), list(zip(batch, vectors, strict=True)))
 
     def _disk_cache_model(self) -> str:
-        """The model key of the disk cache: the provider and the model name that the request sends.
+        """The model key of the disk cache: the provider and the configured model name.
 
-        A direct OpenAI request sends another name than the gateway for the same configured model,
-        so the vectors of the one are no hit for the other (#4546).
+        A direct request and the gateway can answer one name with different models, so the
+        provider keeps the vectors of the one apart from the vectors of the other (#4546). With
+        `ai.gateway_enabled`, the gateway answers for another provider too.
         """
         provider = self.ai_config.provider.lower()
-        is_gateway = self._is_gateway_provider()
-        if is_gateway or provider in ("openai", "copilot"):
-            return f"{provider}/{self._openai_request_model(is_gateway)}"
+        if self._is_gateway_provider() and provider not in CONST_AI_GATEWAY_PROVIDERS:
+            provider = CONST_AI_GATEWAY_PROVIDER
         return f"{provider}/{self.model}"
 
     def embed_query(self, text: str) -> list[float]:
@@ -1251,21 +1280,6 @@ class EmbeddingsEngine:
 
         return str(openai.OpenAI(api_key="none").base_url).rstrip("/")
 
-    def _resolve_openai_endpoint_and_model(
-        self, base_url: str, is_gateway: bool
-    ) -> tuple[str, str]:
-        endpoint = (
-            f"{base_url}/embeddings" if base_url.endswith("/v1") else f"{base_url}/v1/embeddings"
-        )
-        return endpoint, self._openai_request_model(is_gateway)
-
-    def _openai_request_model(self, is_gateway: bool) -> str:
-        """The model name that an OpenAI-compatible request sends for the configured model."""
-        model = str(self.model)
-        if not is_gateway and model in ("all-minilm", "qwen3-embedding:0.6b"):
-            return "text-embedding-3-small"
-        return model
-
     def _embed_single_openai_batch(
         self, endpoint: str, headers: dict[str, str], model: str, batch: list[str]
     ) -> list[list[float]]:
@@ -1323,7 +1337,10 @@ class EmbeddingsEngine:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        endpoint, model = self._resolve_openai_endpoint_and_model(base_url, is_gateway)
+        endpoint = (
+            f"{base_url}/embeddings" if base_url.endswith("/v1") else f"{base_url}/v1/embeddings"
+        )
+        model = str(self.model)
         try:
             batch_size = max(DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE, self._current_batch_size)
             batches = [texts[i : i + batch_size] for i in range(0, len(texts), batch_size)]

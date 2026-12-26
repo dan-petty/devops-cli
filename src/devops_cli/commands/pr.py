@@ -1542,7 +1542,15 @@ def _validate_pr_ready(number: int, owner: str, repo_name: str, pr_data: dict[st
     try:
         no_ci = verdict.no_ci
         checks = None if no_ci else verdict.checks
-        draft = read_draft(repo, number, pull=pull, checks=checks, declared=True)
+        draft = read_draft(
+            repo,
+            number,
+            pull=pull,
+            checks=checks,
+            declared=True,
+            review_records=verdict.review_records,
+            read_records=False,
+        )
     except (GitHubOperationError, GitHubUnreadError) as exc:
         print_error(f"Cannot mark PR #{number} as ready for review: {exc}", safe=True)
         raise typer.Exit(1) from exc
@@ -2031,7 +2039,14 @@ def _evaluate_pr_readiness(
     from devops_cli.roadmap.implement.implement_pull import Answer, draft_readiness, read_draft
 
     try:
-        draft = read_draft(repo_slug, pr_num, pull=pull, checks=None, declared=not is_draft)
+        draft = read_draft(
+            repo_slug,
+            pr_num,
+            pull=pull,
+            checks=None,
+            declared=not is_draft,
+            read_records=False,
+        )
         readiness = draft_readiness(draft)
         if readiness.answer is Answer.REFUSE:
             blocker = Blocker(

@@ -51,14 +51,15 @@ serverFiles:
                   max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"})[1h:1m]))
                 )
               )
-          # The spent requests of the last hour over the hourly budget (#3939). The request
-          # counter comes over OTLP and the limit from the scrape of the pod, so their instance
-          # labels differ: each side is summed to one series, and the ratio needs no join.
+          # The spent requests of the last hour over the hourly budget (#3939). Each pod of the
+          # Service reads both values from the one shared window, so the ratio takes the maximum
+          # of each side: the replicas do not add up, and a pod that has no read yet does not
+          # count as a second budget (#11670).
           - record: service:devops_cli_service_budget_requests_per_limit:ratio
             expr: >-
-              sum(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
+              max(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
               /
-              sum(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
+              max(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
           # The Workflows that wait, for each repository and row together (#4606). The row work
           # runs as Argo Workflows, and the controller gauge counts those that wait for a lock or
           # a semaphore slot (ADR 0049). The gauge carries only the label phase, so a bare sum
@@ -138,7 +139,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: "A fix-checks Job of {{ $labels.repo }} ended with no result line in the last hour"
-              description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
+              description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item only when the failure class is absent or has the action retry; a class such as oom ends the unit. After an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
           # One failure class stops the implement job of one repository 3 times in a row (#6039).
           # The gauge counts the stops of the same class in a row and is 0 after a stop of another
           # class or a delivered item (#3069), so the count is the delay and the rule waits no
@@ -164,19 +165,15 @@ serverFiles:
           # repositories of the setting `service.repos`, which the trigger counter of the Service
           # names, and removes those with a complete sweep in the last 15 minutes. Thus the length of
           # a stall has no limit, and a repository that never had a sweep counts. The counter gives a
-          # delivery of each other repository the name `other`, which no sweep has. A scheduled sweep
-          # that the maintenance pause stops sends its time, and the rule gives nothing for 15 minutes.
-          # The first sweep after a deployment can need 25 minutes: 10 for the sweep that runs, 5 to
-          # the next tick and 10 for the new sweep.
+          # delivery of each other repository the name `other`, which no sweep has. A sweep during the
+          # maintenance pause runs its rows and sends its success time (#11130). The first sweep after
+          # a deployment can need 25 minutes: 10 for the sweep that runs, 5 to the next tick and 10
+          # for the new sweep.
           - alert: RoadmapSweepStalled
             expr: >-
-              (
-                group by (repo) (devops_cli_service_triggers_total{job="roadmap-service", repo!="other"})
-                unless on (repo)
-                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
-              )
-              unless on ()
-              time() - max(last_over_time(devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
+              group by (repo) (devops_cli_service_triggers_total{job="roadmap-service", repo!="other"})
+              unless on (repo)
+              time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
             for: 25m
             labels:
               severity: warning
@@ -220,19 +217,6 @@ serverFiles:
               summary: "The roadmap Service container in {{ $labels.pod }} restarted"
               reason: '{{ $labels.reason }}'
               description: 'The restart count of container {{ $labels.container }} of pod {{ $labels.namespace }}/{{ $labels.pod }} increased by {{ printf "%.0f" $value }} in the last 10 minutes (docs/CLUSTER.md, Roadmap service).'
-          # A surge release of the roadmap Service holds its new pod unready until valkey-roadmap
-          # answers with roadmap:v1:sentinel (ADR 0068). The old available replica proves a rollout
-          # is in progress, and 5 minutes fires before progressDeadlineSeconds (600 s) (#9509).
-          - alert: RoadmapServiceStartGateHeld
-            expr: >-
-              max by (namespace, pod) (kube_pod_status_ready{namespace="devops", pod=~"roadmap-service-.+", condition="false"}) == 1
-              and on () max(kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}) > 0
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "The roadmap Service rollout pod {{ $labels.pod }} is held unready"
-              description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} stayed not ready for 5 minutes while Deployment roadmap-service still has an available replica. Read the pod log for 'The start gate of the Service waits' (ADR 0068). If valkey-roadmap holds no sentinel and the owner named the write, run devops k8s valkey-roadmap-check --init-sentinel so the rollout completes (docs/CLUSTER.md, valkey-roadmap)."
           # The kernel kills the container at its memory limit, and RoadmapServiceRestarted fires
           # only after that. The working set grew 100 to 150 MiB each hour before the kill (#4116).
           # The two series come from the kubelet and kube-state-metrics, so max by drops their
@@ -278,27 +262,28 @@ serverFiles:
             annotations:
               summary: "The roadmap Service has an unavailable replica"
               description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has had an unavailable replica for 10 minutes (docs/CLUSTER.md, Roadmap service)."
-          # 90% of the hourly budget that the Service reports (service.github_requests_per_hour,
-          # 500 by default). The recorded ratio of the last hour is the spent requests over that
-          # limit (#4562): the request counter comes over OTLP and the limit from the scrape of the
-          # pod, so their instance labels differ, and the recording rule sums each side to one
-          # series. A Service that is down reports no limit: RoadmapServiceUnavailable covers that
-          # case. The budget leaves out the answers with status 304: GitHub does not count such an
-          # answer against its rate limit, and the budget does not count it either (#3939). A stage
-          # Job (job roadmap-stage, #4559) runs on the same shared budget of
-          # service.github_requests_per_hour, and RoadmapStageGitHubRequestsHigh watches its
-          # requests. Only the Service reports that budget to Prometheus, in
-          # devops_cli_service_budget_limit_requests{job="roadmap-service"}, because only the
-          # Service pod has the scrape annotation (#10342).
+          # The rows of the roadmap run in pods, and a request waits when the shared window of the
+          # installation has no room (service.github_requests_per_hour). Each pod sends the
+          # seconds of its waits over OTLP. A window that is full costs nothing when no request
+          # waits, so the alert reads the lost time and not the spent requests (#11670). The sum
+          # of an hour is below 20 seconds when the window has room, because each request also
+          # counts the time of its state writes. A pod can send its histogram one time only, so
+          # the first sample of a series counts in full.
           - alert: RoadmapServiceGitHubRequestsHigh
-            expr: service:devops_cli_service_budget_requests_per_limit:ratio > 0.9
+            expr: >-
+              sum(
+              histogram_sum(last_over_time(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h])
+              unless last_over_time(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h] offset 1h))
+              or histogram_sum(increase(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h]))
+              ) > 900
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service used {{ $value | humanizePercentage }} of its hourly GitHub request budget'
-              description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs waited {{ $value | humanizeDuration }} for the GitHub request window in the last hour'
+              description: "The requests of the roadmap jobs waited more than 15 minutes in one hour, because the shared GitHub request window was full (docs/CLUSTER.md, Roadmap service)."
           # 90% of the shared hourly budget of the installation (service.github_requests_per_hour),
+          # which counts each rate limit resource of GitHub apart: the alert reads `core` (#11446),
           # which only the Service reports to Prometheus, in
           # devops_cli_service_budget_limit_requests{job="roadmap-service"} (#10342): a stage Job
           # pod has no scrape. Each stage Job receives its own instance id (#6364), so summing by
@@ -306,51 +291,41 @@ serverFiles:
           - alert: RoadmapStageGitHubRequestsHigh
             expr: >-
               sum by (instance) (
-              (last_over_time(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h])
-              unless last_over_time(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h] offset 1h))
-              or increase(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h])
+              (last_over_time(devops_cli_github_requests_total{job="roadmap-stage", resource="core", status!="304"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job="roadmap-stage", resource="core", status!="304"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job="roadmap-stage", resource="core", status!="304"}[1h])
               ) > on() group_left() (0.9 * max(devops_cli_service_budget_limit_requests{job="roadmap-service"}))
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The stage Jobs sent {{ printf "%.0f" $value }} GitHub requests in the last hour'
-              description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
-          # A request that the cache answered does not go to a model. The stage Jobs (job
-          # roadmap-stage, #4559) plan with the same models, so their requests count. The limit is
-          # 3 times the median hourly count of the last 7 days, and the floor of 352 holds where
-          # that median is small or zero, so the line follows the load of the installation (#10217).
+              summary: 'The stage Jobs sent {{ printf "%.0f" $value }} GitHub REST requests in the last hour'
+              description: "The stage Jobs sent more than 90% of the shared hourly budget for GitHub REST requests (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
+          # A request that the cache answered does not go to a model. Each row runs in a pod that
+          # sends its requests as job="roadmap-<row>", so the rule reads each roadmap job (#11679).
+          # The limit is 3 times the median hourly count of the last 7 days, so the line follows the
+          # load of the installation (#10217). The pods work in bursts: in the 7 days before
+          # 2026-12-26 the median was 171 requests an hour and the largest hour 1,191, so the floor
+          # of 1,500 keeps a normal burst quiet until the median is above 500.
           - alert: RoadmapServiceModelRequestsHigh
             expr: >-
               sum(
-              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
-              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h))
-              or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
+              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
+              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h] offset 1h))
+              or increase(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
               ) > clamp_min(3 * quantile_over_time(0.5,
               (sum(
-              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
-              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h))
-              or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
+              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
+              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h] offset 1h))
+              or increase(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
               ))[7d:1h]
-              ), 352)
+              ), 1500)
             for: 30m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service sent {{ printf "%.0f" $value }} model requests in the last hour'
-              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
-          # The Service keeps three records on its volume: the budget, the halt and the failure ledger.
-          # A write error is one log line, and the Service goes on with memory only (#2474). The gauge is
-          # 1 after a write error and 0 after the next good write, by record (#4048). The rule waits 15
-          # minutes, so a fault that the next write repairs does not alert.
-          - alert: RoadmapServiceStateUnkept
-            expr: max by (record) (devops_cli_service_state_unkept{job="roadmap-service"}) > 0
-            for: 15m
-            labels:
-              severity: warning
-            annotations:
-              summary: "The roadmap Service could not write its {{ $labels.record }} record"
-              description: "The roadmap Service could not write its {{ $labels.record }} record to its volume, so a restart loses what the record holds. The Service goes on with memory only. Check the free space and the permissions of the volume, and the log line that starts with Could not write (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs sent {{ printf "%.0f" $value }} model requests in the last hour'
+              description: "The roadmap jobs sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 1500. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
           # A row that failed its limit of rounds in a row waits for its retry time or for new input
           # (#4065). The gauge is 1 while it waits, by repo, row and class, and the series of an old
           # class is set to 0. The recorded gauge of the group `roadmap-service-recording` holds the
@@ -454,21 +429,23 @@ serverFiles:
           # through REST, so the rule counts the REST requests with a write method. It names each
           # write method of the request classifier: PromQL reads an absent label as the empty
           # string, so a matcher such as method!="GET" counts each request of a series with no
-          # method label, such as one of an older image, as a write (#2574). The writes of the stage
-          # Jobs (job roadmap-stage, #4559) count.
+          # method label, such as one of an older image, as a write (#2574). Each row runs in a pod
+          # that sends its writes as job="roadmap-<row>", so the rule reads each roadmap job
+          # (#11679). In the 7 days before 2026-12-26 the median was 98 writes an hour and the
+          # largest hour 357.
           - alert: RoadmapServiceGitHubWritesHigh
             expr: >-
               sum(
-              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
-              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job=~"roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
               ) > 600
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
-              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
+              description: "The roadmap jobs sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
           # A delivery counts as outcome self only when the App bot sent it. A write comes back as
           # one or two deliveries, so the count of these follows the work load, and the rule reads
           # their ratio to the writes of the same hour, p95 1.8 in 7 days (#10065). A high ratio
@@ -523,11 +500,28 @@ serverFiles:
           # of the Service and of each roadmap- Job, refine too (#11323). `or vector(0)` makes a
           # missing counter fire.
           # The search count reads a series that starts in the window as the rules above do
-          # (#2505). The gauge is read over 7 days: the row sends it twice a day, so the last
-          # value stays while the row is suspended, which is how the check stopped on 2026-10-30.
+          # (#2505). The gauge is read over 7 days: the last value stays while the row is
+          # suspended, which is how the check stopped on 2026-10-30. Each round of the row runs in a
+          # new sweep pod, which sends the gauge and ends, so the rule reads the sample of the newest
+          # pod of the repository, as the rules of #11126 do. The step of 5 minutes is the lookback
+          # of an instant selector, so the subquery finds each sample but one that is younger than
+          # its last step. `timestamp()` with no subquery finds that one (#11416).
           - alert: RoadmapServiceAlternativesNotSearching
             expr: >-
-              sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service"}[7d])) > 0
+              max by (repo) (
+                last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"}[7d])
+                and (
+                  (
+                    timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})[7d:5m])
+                  )
+                  == on (repo) group_left ()
+                  max by (repo) (
+                    timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep"})[7d:5m])
+                  )
+                )
+              ) > 0
               and on ()
               (sum(
               (last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+"}[3d])
@@ -545,22 +539,52 @@ serverFiles:
       # items for 1 hour. A Ready or Planned item that neither the stage row nor the implement row
       # takes is parked, and it does not count (#9202). An item that waits behind the stage limit,
       # the Planned limit or the implement limit waits its turn, and it does not count (#10771).
-      # The rule takes the max of the series of a repository and phase, so the old and the new pod
-      # of a roll give the count once.
+      # Each run of the metrics row is a new pod, which sends its samples one time and ends. It
+      # sends no series for a phase with no item, so the rule reads the samples of the newest pod of
+      # the repository, as RoadmapServiceAlternativesNotSearching does (#11416).
       - name: roadmap-service-items
         rules:
           - alert: RoadmapServiceItemStuck
-            expr: max by (repo, phase) (last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-service"}[30m])) > 0
+            expr: >-
+              max by (repo, phase) (
+                last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-metrics"}[30m])
+                and (
+                  (
+                    timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})
+                    or max_over_time(timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})[30m:5m])
+                  )
+                  == on (repo) group_left ()
+                  max by (repo) (
+                    timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})
+                    or max_over_time(timestamp(devops_cli_roadmap_stalled_items{job="roadmap-metrics"})[30m:5m])
+                  )
+                )
+              ) > 0
             for: 1h
             labels:
               severity: warning
             annotations:
               summary: 'Count of stalled items of {{ $labels.repo }} in phase {{ $labels.phase }}: {{ printf "%.0f" $value }}'
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
           # Two branches of one issue on origin (#5026). The cleanup row counts the branches of
-          # each issue in devops_cli_roadmap_issue_branches.
+          # each issue in devops_cli_roadmap_issue_branches. Its sweep pod sends no series for an
+          # issue with no branch, so the rule reads the newest pod of the repository (#11416).
           - alert: RoadmapIssueTwoBranches
-            expr: max by (repo, issue) (last_over_time(devops_cli_roadmap_issue_branches{job="roadmap-service"}[30m])) > 1
+            expr: >-
+              max by (repo, issue) (
+                last_over_time(devops_cli_roadmap_issue_branches{job="roadmap-sweep"}[30m])
+                and (
+                  (
+                    timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})[30m:5m])
+                  )
+                  == on (repo) group_left ()
+                  max by (repo) (
+                    timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})
+                    or max_over_time(timestamp(devops_cli_roadmap_issue_branches{job="roadmap-sweep"})[30m:5m])
+                  )
+                )
+              ) > 1
             for: 1h
             labels:
               severity: warning
@@ -640,13 +664,15 @@ serverFiles:
             annotations:
               summary: "Error rate rose for tool {{ $labels.tool }} in row {{ $labels.row }}"
               description: "The 24-hour error ratio of tool {{ $labels.tool }} in row {{ $labels.row }} is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
-      # The page text of the browser server (#8050). The Service counts each fetch that reaches the
+      # The page text of the browser server (#8050). Each roadmap Job that fetches a page, such as
+      # roadmap-alternatives, roadmap-refine or roadmap-task, counts each fetch that reaches the
       # server in devops_cli_page_text_fetches_total{result} (ok, the HTTP error status of a page,
-      # or error). A page that answers with an error status is not a fault of the server, so only
-      # `error` counts as a failure. The counter comes over OTLP and starts a series at its first
+      # or error). The selectors match each roadmap Job, so a new one counts too (#11416). A page
+      # that answers with an error status is not a fault of the server, so only `error` counts as a
+      # failure. The counter comes over OTLP and starts a series at its first
       # fetch, so each count of the last hour reads a series that starts in the hour as the group
       # roadmap-service does (#2505). A fetch from a workstation has job="devops-cli" and never
-      # counts. With no browser.url the Service sends no fetch, so the counter has no series and the
+      # counts. With no browser.url no Job sends a fetch, so the counter has no series and the
       # rule stays quiet. One failure alone does not fire: the rule needs 5 failed fetches and a
       # failed share above one half. BrowserReleaseCheckFailing watches the Job status of CronJob
       # browser-release-check so a client/server Playwright release mismatch alerts without page
@@ -656,26 +682,26 @@ serverFiles:
           - alert: PageTextFetchesFailing
             expr: >-
               sum(
-              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
-              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h] offset 1h))
-              or increase(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
               )
               / sum(
-              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h])
-              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h] offset 1h))
-              or increase(devops_cli_page_text_fetches_total{job="roadmap-service"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job=~"roadmap-.+"}[1h])
               ) > 0.5
               and on () sum(
-              (last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
-              unless last_over_time(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h] offset 1h))
-              or increase(devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}[1h])
+              (last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
+              unless last_over_time(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h] offset 1h))
+              or increase(devops_cli_page_text_fetches_total{job=~"roadmap-.+", result="error"}[1h])
               ) >= 5
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: '{{ $value | humanizePercentage }} of the page fetches of the roadmap Service got no page in the last hour'
-              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
+              summary: '{{ $value | humanizePercentage }} of the page fetches of the roadmap Jobs got no page in the last hour'
+              description: 'At least 5 page fetches of the roadmap Jobs got no page in the last hour, and more than half of their fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings in Loki with {service_name=~"roadmap-.+"} | log_logger="devops_cli.ai.page_text", and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server).'
           # A Deployment that a person set to 0 replicas wants none, so it stays quiet. A first start
           # pulls an image of about 1 GB, which the wait of 15 minutes covers.
           - alert: BrowserUnavailable
@@ -930,7 +956,7 @@ serverFiles:
             annotations:
               summary: "More than 1000 devops {{ $labels.command }} commands of {{ $labels.job }} failed in the last hour"
               description: 'More than 1000 commands of the group {{ $labels.command }} failed in one hour in {{ $labels.job }}, for 15 minutes: a command fails in a loop. Find the commands and the class of their error in Loki with {service_name="{{ $labels.job }}"} | log_logger="devops_cli.command_result" | cli_command="{{ $labels.command }}". Stop the process that runs the loop, and record the cause in an issue (docs/TELEMETRY.md, Failed-Command Record).'
-      # The nightly drift check of the repository settings (#6783). CronJob repos-drift runs
+      # The nightly drift check of the onboarded repositories (#6783). CronJob repos-drift runs
       # `devops repos onboard --all --plan` each night and sets devops_cli_repos_drift_rows for
       # each repository of service.repos: the rows off the baseline (state="drift") and the rows
       # that the check could not read (state="not_readable"), zero included, so a clean run ends
@@ -948,8 +974,20 @@ serverFiles:
             labels:
               severity: warning
             annotations:
-              summary: 'Repository {{ $labels.repo }} has {{ printf "%.0f" $value }} rows off its settings baseline'
-              description: "The last nightly drift check found rows of {{ $labels.repo }} that differ from the baseline of the template repository. Read the rows in the log of the last Job of CronJob repos-drift, or run `devops repos onboard {{ $labels.repo }} --plan`. Then apply the baseline with `--confirm`, or change the baseline (k8s/README.md, Alerting)."
+              summary: 'Repository {{ $labels.repo }} has {{ printf "%.0f" $value }} onboarding rows to change'
+              description: "The last nightly drift check found onboarding rows of {{ $labels.repo }} that need a change. Read the rows in the log of the last Job of CronJob repos-drift, or run `devops repos onboard {{ $labels.repo }} --plan`. Then apply them with `--confirm` (k8s/README.md, Alerting)."
+          # CronWorkflow github-settings-drift compares each OpenTofu root of the GitHub settings
+          # with GitHub each night. `devops tf drift` sets the changes that it counts, zero
+          # included (#11630). A check that fails sets nothing and fires GitHubSettingsDriftFailed.
+          - alert: GitHubSettingsDrift
+            expr: >-
+              max by (repo, stack) (last_over_time(devops_cli_tf_drift_changes{job="github-settings-drift"}[2d])) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'GitHub differs from {{ printf "%.0f" $value }} settings of {{ $labels.stack }} in {{ $labels.repo }}'
+              description: "The last nightly check found GitHub settings that differ from the state of the OpenTofu root {{ $labels.stack }} of {{ $labels.repo }}: a change that no apply made. Run `devops tf drift {{ $labels.stack }}` in a checkout of {{ $labels.repo }}. It names each resource and its changed attributes. Then run `devops tf converge {{ $labels.stack }}` to set the declared value again, or change the entry of the root (k8s/README.md, Alerting)."
           - alert: RepositorySettingsUnreadable
             expr: >-
               max by (repo) (last_over_time(devops_cli_repos_drift_rows{job="repos-drift", state="not_readable"}[2d])) > 0
@@ -2117,9 +2155,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[5m])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[5m])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2127,9 +2165,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[30m])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[30m])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2137,9 +2175,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1h])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1h])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2147,9 +2185,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[2h])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[2h])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2157,9 +2195,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[6h])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[6h])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2167,9 +2205,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1d])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1d])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2177,9 +2215,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[3d])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[3d])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2187,9 +2225,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[4w])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[4w])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway

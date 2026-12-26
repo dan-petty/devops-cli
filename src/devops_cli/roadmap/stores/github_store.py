@@ -26,8 +26,8 @@ body `PATCH` the store reads GraphQL `userContentEdits` to detect a body edit by
 between its `GET` and `PATCH`; when one is found, it increments `ROADMAP_RECORD_LOST_EDIT_TOTAL`,
 writes its record change once more on the body of that edit (or raises `RoadmapItemChangedError`
 on a `text=` write or a second loss in one write) (#9783). Within one process, `_JOB_RECORD_LOCK`
-holds each write from its read to its `PATCH`, so the Service's lanes, which open a store each,
-never write back a record that another lane changed since it was read (#1532). The only GraphQL
+holds each write from its read to its `PATCH`, so threads that open a store each
+never write back a record that another thread changed since it was read (#1532). The only GraphQL
 reads are an issue's closes, reopens, renames, `userContentEdits`, and the repository's
 visibility; no request reaches a project board.
 
@@ -182,7 +182,7 @@ logger = logging.getLogger(__name__)
 
 _JOB_RECORD_LOCK = threading.Lock()
 """Held from the read of an issue to the write of its job record, across every store in the
-process: the Service's lanes each open a store, and mark the same Items (#1532)."""
+process: threads can each open a store, and mark the same Items (#1532)."""
 
 
 class GhRunner(Protocol):

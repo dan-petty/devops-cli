@@ -170,7 +170,7 @@ def test_the_sweep_cleanup_skips_a_window_key_and_deletes_the_clone_of_a_removed
     after the 7-day wait (#11222)."""
     client = roadmap_state_valkey.client
     client.set(SENTINEL_KEY, NOW.isoformat())
-    window_key = "roadmap:v1:limits:LIMITER/abc/all/4000/1/hour"
+    window_key = "roadmap:v1:limits:LIMITER/abc/core/4000/1/hour"
     client.set(window_key, "1")
     gone = RepoRef("Zeta/Gone")
     record = {

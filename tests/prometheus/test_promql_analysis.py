@@ -419,3 +419,22 @@ def test_a_range_window_pinned_to_one_end_of_the_query_is_the_same_at_each_step(
     """`[$__range] @ end()` is the whole time range at each step of a range query; a bare
     `[$__range]` is a window that ends at each step (#8692)."""
     assert has_unpinned_variable(expression, "__range") is expected
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "up # it's fine",
+        "up # (todo",
+        "rate(up[5m # window\n])",
+        'up{msg="# x"}',
+    ],
+)
+def test_a_comment_is_no_part_of_the_checked_query(query: str) -> None:
+    """A `#` comment to the end of its line is ignored; a `#` in a string stays in the string."""
+    assert validate_promql(query).errors == []
+
+
+def test_a_comment_hides_no_error_of_the_next_line() -> None:
+    """A comment ends at its newline, so the open bracket after it is still reported."""
+    assert not validate_promql("sum( # total\nup")

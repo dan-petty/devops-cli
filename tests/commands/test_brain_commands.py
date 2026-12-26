@@ -23,6 +23,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
 from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
+from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 
 if TYPE_CHECKING:
@@ -642,6 +643,7 @@ def _seed_pending(tier: ValkeyCacheTier, pid: str, *, author: str = "ws-1", **fi
         "marks": [],
         "links": [],
         "gate_private": False,
+        "op": "add",
     }
     record.update(fields)
     tier.client.execute("HSET", pending_key(GateOrigin.WORKSTATION, REPO), pid, json.dumps(record))
@@ -752,6 +754,38 @@ def test_list_gives_no_private_entry_to_a_public_session(
     assert [row["identifier"] for row in payload["entries"]] == ["public"]
 
 
+def _exported(result: Result) -> list[dict[str, Any]]:
+    assert result.exit_code == 0, result.output
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def test_export_with_no_url_gives_the_whole_entries_of_the_store(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    """The scopes of the session are its repository and the owner scope. The entry of another
+    repository and a pending proposal are not in the export."""
+    seeded = [
+        _seed(roadmap_state_valkey, "a", body="line 1\nline 2", later_field={"kept": True}),
+        _seed(roadmap_state_valkey, "b", state="retired"),
+        _seed(roadmap_state_valkey, "c", scope="owner", kind="decision"),
+    ]
+    _seed(roadmap_state_valkey, "other", scope=OTHER)
+    _seed_pending(roadmap_state_valkey, "p1")
+
+    assert _exported(_run("export")) == seeded
+    assert _exported(_run("export", "--scope", "owner")) == seeded[2:]
+
+
+def test_export_gives_no_private_entry_of_the_store_to_a_public_session(
+    roadmap_state_valkey: ValkeyCacheTier, public_repo: None
+) -> None:
+    _seed(roadmap_state_valkey, "private")
+    _seed(roadmap_state_valkey, "owner-private", scope="owner")
+    public = _seed(roadmap_state_valkey, "public", visibility="public")
+
+    assert _exported(_run("export")) == [public]
+
+
 def _digest(harness: str, *extra: str) -> Result:
     return _run("digest", "--harness", harness, "--json", *extra)
 
@@ -806,6 +840,47 @@ def test_a_digest_holds_the_own_pending_entries_of_other_harnesses(
     payload = json.loads(_digest("kilo").stdout)
 
     assert [line.split()[1] for line in payload["lines"]] == ["proposal:p1"]
+
+
+@pytest.mark.parametrize("op", ["confirm", "stale", "wrong", "tombstone"])
+def test_a_digest_holds_no_pending_feedback_proposal(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None, op: str
+) -> None:
+    _seed(roadmap_state_valkey, "e1")
+    _seed_pending(roadmap_state_valkey, "p1", op=op, kind="", title="", body="")
+
+    payload = json.loads(_digest("kilo").stdout)
+
+    assert [line.split()[1] for line in payload["lines"]] == ["entry:e1"]
+
+
+def test_a_digest_holds_a_pending_add_and_a_pending_update(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    _seed_pending(roadmap_state_valkey, "p1", op="add")
+    _seed_pending(
+        roadmap_state_valkey, "p2", op="update", kind="", title="Update of i-p2", body="more on p2"
+    )
+
+    payload = json.loads(_digest("kilo").stdout)
+
+    by_id = {line.split()[1]: line for line in payload["lines"]}
+    assert sorted(by_id) == ["proposal:p1", "proposal:p2"]
+    assert "pending p1" in by_id["proposal:p1"]
+    assert "body of p1" in by_id["proposal:p1"]
+    assert "Update of i-p2" in by_id["proposal:p2"]
+    assert "more on p2" in by_id["proposal:p2"]
+
+
+def test_show_reads_a_pending_feedback_proposal_of_its_own_client(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    _seed_pending(roadmap_state_valkey, "p1", op="stale", kind="", title="", body="")
+
+    result = _run("show", "proposal:p1", "--json")
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["state"] == "pending"
 
 
 def test_a_digest_orders_by_kind_priority_then_recency(
@@ -953,6 +1028,39 @@ def test_a_digest_line_escapes_an_id_with_a_control_character(
 
 ENTRIES = f"roadmap:v1:brain-entries:{REPO}"
 FEEDBACK_ID = "f" * 16
+_WRITES = (
+    ("add", "--title", TITLE, "--body", BODY),
+    ("update", FEEDBACK_ID, "--body", BODY),
+    ("feedback", FEEDBACK_ID, "--op", "stale"),
+)
+
+
+@pytest.mark.parametrize("args", _WRITES, ids=lambda args: args[0])
+def test_a_write_command_takes_the_schema_of_the_record(
+    reader: FakeValkey, args: tuple[str, ...]
+) -> None:
+    """The highest schema of this release is written. The one above it is refused, and the text
+    names the highest one, because the error of a tool carries no field for it (#11655)."""
+    refused = _run(*args, "--schema", str(SCHEMA + 1))
+    before = reader.hgetall(PENDING)
+    written = _run(*args, "--schema", str(SCHEMA))
+
+    text = f"The brain refused the proposal: refused:schema (max_schema {SCHEMA})."
+    assert (refused.exit_code, text in " ".join(refused.output.split())) == (1, True)
+    assert (before, written.exit_code, len(reader.hgetall(PENDING))) == ({}, 0, 1)
+
+
+@pytest.mark.parametrize("args", _WRITES, ids=lambda args: args[0])
+@pytest.mark.parametrize("private", [True, False])
+def test_a_private_source_reaches_the_gate_of_the_store(
+    reader: FakeValkey, args: tuple[str, ...], private: bool
+) -> None:
+    """The pod cannot read the visibility of a repository, so the client says it. The record is
+    then private for good: `gate_private` keeps an entry out of each public output (#11655)."""
+    result = _run(*args, *(("--private-source",) if private else ()))
+
+    assert result.exit_code == 0, result.output
+    assert _only_pending(reader)["gate_private"] is private
 
 
 @pytest.mark.parametrize("op", ["stale", "wrong"])
@@ -970,34 +1078,35 @@ def test_brain_feedback_writes_one_pending_proposal_with_the_op(
     assert (record["op"], record["identifier"], record["author"]) == (op, FEEDBACK_ID, "ws-1")
 
 
-def test_brain_feedback_confirm_of_an_own_entry_is_pending(reader: FakeValkey) -> None:
-    """A workstation client confirms an entry that its own client wrote."""
+@pytest.mark.parametrize("op", ["confirm", "tombstone"])
+def test_brain_feedback_on_an_own_entry_is_pending(reader: FakeValkey, op: str) -> None:
+    """A workstation client confirms and deletes an entry that its own client wrote."""
     reader.hset(ENTRIES, FEEDBACK_ID, json.dumps({"provenance": {"client": "ws-1"}}))
 
     result = CliRunner().invoke(
-        app, ["brain", "feedback", FEEDBACK_ID, "--op", "confirm", "--json", "--repo", REPO]
+        app, ["brain", "feedback", FEEDBACK_ID, "--op", op, "--json", "--repo", REPO]
     )
 
-    assert (result.exit_code, _only_pending(reader)["op"]) == (0, "confirm")
+    assert (result.exit_code, _only_pending(reader)["op"]) == (0, op)
 
 
-def test_brain_feedback_confirm_of_another_client_is_refused_with_the_rule(
-    reader: FakeValkey,
+@pytest.mark.parametrize("op", ["confirm", "tombstone"])
+def test_brain_feedback_on_an_entry_of_another_client_is_refused_with_the_rule(
+    reader: FakeValkey, op: str
 ) -> None:
-    """A `confirm` of an entry that another client wrote exits 1 with the rule and writes no
-    proposal."""
+    """A `confirm` or a `tombstone` of an entry that another client wrote exits 1 with the rule and
+    writes no proposal."""
     reader.hset(ENTRIES, FEEDBACK_ID, json.dumps({"provenance": {"client": "ws-2"}}))
 
-    result = CliRunner().invoke(
-        app, ["brain", "feedback", FEEDBACK_ID, "--op", "confirm", "--repo", REPO]
-    )
+    result = CliRunner().invoke(app, ["brain", "feedback", FEEDBACK_ID, "--op", op, "--repo", REPO])
 
     assert (result.exit_code, reader.hgetall(PENDING)) == (1, {})
     assert "rights" in result.output
 
 
-def test_brain_feedback_refuses_an_op_outside_the_three_with_code_2(reader: FakeValkey) -> None:
-    """An op other than `stale`, `wrong` and `confirm` is a usage error, and nothing is written."""
+def test_brain_feedback_refuses_an_op_outside_its_four_with_code_2(reader: FakeValkey) -> None:
+    """An op other than `stale`, `wrong`, `confirm` and `tombstone` is a usage error, and nothing
+    is written."""
     result = CliRunner().invoke(
         app, ["brain", "feedback", FEEDBACK_ID, "--op", "delete", "--repo", REPO]
     )

@@ -65,10 +65,12 @@ devops roadmap refine [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--source` | `path` | `.` | Path to the repository checkout (defaults to current directory). |
 | `--item` | `integer` | - | Specific issue number to refine instead of selecting by priority. Refine refines it when it is open and New or Ready, even when nothing changed since its last round, whoever opened it, and however many comments refine wrote on it. It does not refine an item whose title type the branch types do not list. |
-| `--job-item` | `integer` | - | Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths. |
+| `--job-item` | `integer` | - | Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths. A cluster pod runs the unit in 5 containers, one for each phase. |
 | `--limit` | `integer` | `7` | Maximum number of items to refine in this run (default 7). |
 | `--dry-run` | `boolean` | - | Make no request and change no git ref: print what refine would plan and run, with placeholders. |
 | `--confirm` | `boolean` | - | Refine the items and write the proposed designs to GitHub. Without it, refine prints its plan only. |
+| `--phase` | `choice (prepare|agent|read|judge|publish)` | - | Run one phase of the --job-item unit on the run folder of --work, in this order: prepare, agent, read, judge and publish. agent and judge ask the model, and refuse to start when the environment holds the GitHub App key or a GitHub token. Only publish writes the result. It needs --confirm. |
+| `--work` | `path` | - | The run folder of a phase: state/, work/, out/ and verdict/. |
 
 ---
 
@@ -99,7 +101,7 @@ devops roadmap alternatives [OPTIONS]
 
 ## `devops roadmap resolve`
 
-**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and --item, the run covers each repository of service.repos, and the limit and the spend cap count all of them.**
+**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58 from a live run of the model of the task refine, and selects up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and --item, the run covers each repository of service.repos, and the limit and the spend cap count all of them.**
 
 ```bash
 devops roadmap resolve [OPTIONS]
@@ -188,7 +190,7 @@ devops roadmap stage [OPTIONS]
 
 ## `devops roadmap run`
 
-**Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after the alternatives check of a P0 or a P1 item; retitle runs in the sweep step; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default), on a first run, and when the Priority of a new P0 or P1 item is 10 minutes old, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, the highest priority first and with no recheck, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\<row\>.backlog_threshold or more items in its queue is due every roadmap.\<row\>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints the due list and runs nothing.**
+**Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after the alternatives check of a P0 or a P1 item; retitle runs in the sweep step; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default), on a first run, and when the Priority of a new P0 or P1 item is 10 minutes old, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, the highest priority first and with no recheck, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\<row\>.backlog_threshold or more items in its queue is due every roadmap.\<row\>.backlog_interval_minutes, and so is the alternatives check while that many items with no check are open. Without --confirm, or with --dry-run, prints the due list and runs nothing.**
 
 ```bash
 devops roadmap run [OPTIONS]
@@ -218,7 +220,7 @@ devops roadmap sweep [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--repo` | `string` | `` | Repository owner/name, or empty for all. |
 | `--event` | `string` | `` | Webhook event whose rows are due in this pass, as event.action, such as issues.labeled. The pass runs these rows first and waits for the lock of another sweep. Default: none. *(Env: `ROADMAP_SWEEP_EVENT`)* |
-| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+| `--skip-if-paused` | `boolean` | - | Create no Job and no Workflow while the maintenance pause `roadmap:pause` is in force. The rows still run, so they read the end of the units that run (#11130). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 | `--dry-run` | `boolean` | - | Print planned sweep repositories without running. |
 
 ---
@@ -271,7 +273,7 @@ devops roadmap implement [OPTIONS]
 
 ## `devops roadmap explain`
 
-**Say, for one issue, whether the refine job, the stage job and the implement job take it. For each job the answer is yes, or no with the reason of the first rule that fails: the issue is closed or is no item, the filter, the rules of the job (the Status, the owner, the stop on record, the plan and the branch), the setting roadmap.stage.planned_limit, which is a rule of the stage job only, and the limit of a run. For refine the reason is the wait of the item, such as a question for a person. For a stopped item it prints the state of the stop from the job record: the class, the attempts of the stopped step and the action left. The reasons are the texts of the 'Left out' list of stage --plan and implement --plan. The command reads GitHub and git, calls no model and writes nothing. It uses the filter and the limit that the Service uses for each job. A group over the step budget shows only when an earlier run recorded it.**
+**Say, for one issue, whether the refine job, the stage job and the implement job take it. For each job the answer is yes, or no with the reason of the first rule that fails: the issue is closed or is no item, the filter, the rules of the job (the Status, the owner, the stop on record, the plan and the branch), the setting roadmap.stage.planned_limit, which is a rule of the stage job only, and the limit of a run. For refine the reason is the wait of the item, such as a question for a person. For a stopped item it prints the state of the stop from the job record: the class, the attempts of the stopped step and the action left. While the implement lane of the repository is held, it prints the start time and the cause of the hold, which it reads from the store of roadmap.state.url. The reasons are the texts of the 'Left out' list of stage --plan and implement --plan. The command reads GitHub and git, calls no model and writes nothing. It uses the filter and the limit that the Service uses for each job. A group over the step budget shows only when an earlier run recorded it.**
 
 ```bash
 devops roadmap explain [OPTIONS] <item>
@@ -415,7 +417,7 @@ devops roadmap renovate-artifacts [OPTIONS]
 
 ## `devops roadmap pause`
 
-**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, and a manual run keeps its behavior (#8979).**
+**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, and a manual run keeps its behavior (#8979). The scheduled sweep runs its rows and creates no Job and no Workflow (#11130).**
 
 ```bash
 devops roadmap pause [OPTIONS]
@@ -796,7 +798,7 @@ devops roadmap eval grades [OPTIONS]
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
 | `--prometheus-url` | `string` | - | Prometheus base URL for recorded 28-day baseline limits and efficiency signals. Without it, the prometheus.url setting. |
 | `--by-model` | `boolean` | - | Also report one row for each workflow, served model, and route, with input-token percentiles and tier recommendations. |
-| `--by` | `choice (effort)` | - | Split workflow rows by item attribute (`effort`). |
+| `--by` | `choice (effort|branch_runs)` | - | Split workflow rows by the item attribute `effort`, or the row of refine by the setting `branch_runs`. |
 | `--since-version` | `string` | - | Compare attempts after the first result line of version V with the 7 days before its merge, and print one aggregate grade from V onward. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -822,7 +824,7 @@ devops roadmap eval funnel [OPTIONS]
 
 ### `devops roadmap eval resolve`
 
-**Run the resolve gold set in plan mode, write gold_score.json in the data directory, and fit threshold cuts for resolve.question_class when requested.**
+**Ask the model of the task refine the questions of the resolve gold set, and write the score to gold_score.json in the data directory. Each case runs at its base commit. The run stops at its spend cap of 1.00 USD. It can fit the threshold cuts of resolve.question_class too.**
 
 ```bash
 devops roadmap eval resolve [OPTIONS]
@@ -833,7 +835,7 @@ devops roadmap eval resolve [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--source` | `path` | - | Checkout root holding tests/fixtures/roadmap_eval/resolve/gold_answers.json. |
-| `--replay` | `boolean` | - | Replay recorded replies from gold_answers.json with no model call. |
+| `--replay` | `boolean` | - | Replay recorded replies from gold_answers.json with no model call. The gold-set gate refuses the score of a replay. |
 | `--write-cuts` | `boolean` | - | Fit and write question_class_cuts.json from the gold set. |
 | `--dry-run` | `boolean` | - | Make no request and write no file: report gold-set counts only. |
 
@@ -1337,7 +1339,7 @@ devops roadmap step premise [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--confirm` | `boolean` | - | Apply premise verdict marks and repair fixable items. |
+| `--confirm` | `boolean` | - | Record the premise verdict of each item. |
 | `--dry-run` | `boolean` | - | Make no write and print planned premise verdicts. |
 
 ### `devops roadmap step ready`

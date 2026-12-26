@@ -28,6 +28,7 @@ from tests.support.hung_children import (
     records_stop_signals,
     watching,
 )
+from tests.support.main_thread_signals import signals_to_main_thread
 from tests.support.paths import REPO_ROOT
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
@@ -503,15 +504,11 @@ def test_a_ctrl_c_lets_a_git_child_with_the_token_remove_its_lock(
     started = tmp_path / "started"
     repo = _repo_with_a_slow_hook(tmp_path, started)
 
-    def press_ctrl_c() -> None:
-        if wait_until(started.exists):
-            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
-
-    presser = threading.Thread(target=press_ctrl_c, daemon=True)
-    presser.start()
-    with pytest.raises(KeyboardInterrupt) as interrupted:
+    with (
+        signals_to_main_thread((started.exists, signal.SIGINT)),
+        pytest.raises(KeyboardInterrupt) as interrupted,
+    ):
         run_subprocess(["git", "-C", str(repo), "commit", "-a", "-q", "-m", "x"], timeout=60)
-    presser.join(THREAD_HANDOFF_BOUND_SECONDS)
 
     assert (interrupted.type, started.exists(), (repo / ".git" / "index.lock").exists()) == (
         KeyboardInterrupt,
@@ -585,16 +582,11 @@ def test_a_ctrl_c_sends_sigint_to_the_group_first_and_then_stops_each_descendant
     log = tmp_path / "signals.log"
     with watching(tmp_path / "pids", escapes=True) as watch:
         git = _escaped_git(tmp_path, watch, records_stop_signals(log, ESCAPED_GRANDCHILD))
-
-        def press_ctrl_c() -> None:
-            if wait_until(watch.started):
-                signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
-
-        presser = threading.Thread(target=press_ctrl_c, daemon=True)
-        presser.start()
-        with pytest.raises(KeyboardInterrupt) as interrupted:
+        with (
+            signals_to_main_thread((watch.started, signal.SIGINT)),
+            pytest.raises(KeyboardInterrupt) as interrupted,
+        ):
             run_subprocess([str(git), "fetch", "origin"], timeout=60)
-        presser.join(THREAD_HANDOFF_BOUND_SECONDS)
 
         assert (interrupted.type, wait_until(watch.stopped)) == (KeyboardInterrupt, True)
         records = _records(log)
@@ -603,18 +595,6 @@ def test_a_ctrl_c_sends_sigint_to_the_group_first_and_then_stops_each_descendant
 
 LATE_START_SECONDS = 0.5
 """How long the start of a child returns late, so a Ctrl+C lands in the start (#8955)."""
-
-
-def _press_ctrl_c_when_started(watch: HungChildWatch) -> threading.Thread:
-    """Press Ctrl+C in the main thread once the hung child has written its pids."""
-
-    def press() -> None:
-        if wait_until(watch.started):
-            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
-
-    presser = threading.Thread(target=press, daemon=True)
-    presser.start()
-    return presser
 
 
 def _late_exec(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -660,10 +640,11 @@ def test_a_ctrl_c_while_the_child_starts_still_stops_the_child_tree(
     with watching(tmp_path / "pids", escapes=True) as watch:
         git = _escaped_git(tmp_path, watch, records_stop_signals(log, ESCAPED_GRANDCHILD))
         late(monkeypatch)
-        presser = _press_ctrl_c_when_started(watch)
-        with pytest.raises(KeyboardInterrupt) as interrupted:
+        with (
+            signals_to_main_thread((watch.started, signal.SIGINT)),
+            pytest.raises(KeyboardInterrupt) as interrupted,
+        ):
             run_subprocess([str(git), "fetch", "origin"], timeout=60)
-        presser.join(THREAD_HANDOFF_BOUND_SECONDS)
 
         assert (interrupted.type, wait_until(watch.stopped)) == (KeyboardInterrupt, True)
         records = _records(log)
@@ -682,10 +663,11 @@ def test_the_sigint_handler_is_the_same_after_a_normal_run_and_after_a_ctrl_c(
         run_subprocess(["sleep", "0"], timeout=STARTED_RUN_TIMEOUT_SECONDS)
         after_a_run = signal.getsignal(signal.SIGINT)
         git = fake_program(tmp_path / "bin" / "git", watch.pid_file)
-        presser = _press_ctrl_c_when_started(watch)
-        with pytest.raises(KeyboardInterrupt) as interrupted:
+        with (
+            signals_to_main_thread((watch.started, signal.SIGINT)),
+            pytest.raises(KeyboardInterrupt) as interrupted,
+        ):
             run_subprocess([str(git), "fetch", "origin"], timeout=60)
-        presser.join(THREAD_HANDOFF_BOUND_SECONDS)
         after_a_ctrl_c = signal.getsignal(signal.SIGINT)
 
     assert (interrupted.type, after_a_run, after_a_ctrl_c) == (KeyboardInterrupt, before, before)
@@ -769,9 +751,8 @@ def test_a_child_with_an_interrupt_grace_gets_one_interrupt_and_the_time_to_save
     with watching(tmp_path / "pids") as watch:
         if stop == "limit":
             _popen_once_started(monkeypatch, watch)
-        elif stop == "ctrl-c":
-            _press_ctrl_c_when_started(watch)
-        with pytest.raises(expected) as stopped:
+        presses = [(watch.started, signal.SIGINT)] if stop == "ctrl-c" else []
+        with signals_to_main_thread(*presses), pytest.raises(expected) as stopped:
             run_subprocess(
                 hung_with_grandchild(watch.pid_file, _saves_after_an_interrupt(log)),
                 timeout=STARTED_RUN_TIMEOUT_SECONDS if stop == "limit" else 60,
@@ -827,17 +808,16 @@ def test_a_second_ctrl_c_ends_the_interrupt_grace(
         signal.raise_signal(signal.SIGINT)
         return walk(child)
 
-    def press_after_the_first() -> None:
-        if wait_until(lambda: _records(log) == ["int"]):
-            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
-
     with watching(tmp_path / "pids", escapes=True) as watch:
-        _press_ctrl_c_when_started(watch)
+        presses: list[tuple[Callable[[], bool], signal.Signals]] = [(watch.started, signal.SIGINT)]
         if second == "before-the-interrupt":
             monkeypatch.setattr(process, "_descendants", press_and_walk)
         else:
-            threading.Thread(target=press_after_the_first, daemon=True).start()
-        with pytest.raises(KeyboardInterrupt) as interrupted:
+            presses.append((lambda: _records(log) == ["int"], signal.SIGINT))
+        with (
+            signals_to_main_thread(*presses),
+            pytest.raises(KeyboardInterrupt) as interrupted,
+        ):
             run_subprocess(
                 hung_with_grandchild(watch.pid_file, records_stop_signals(log, ESCAPED_GRANDCHILD)),
                 timeout=60,
@@ -944,16 +924,18 @@ def test_a_stop_on_the_thread_that_waits_for_the_child_does_not_block_its_output
     more than a pipe holds after its interrupt must still get to the end of its work."""
     log = tmp_path / "signals.log"
 
-    def stop_when_started() -> None:
-        if wait_until(watch.started):
-            signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGUSR1)
-
     previous = signal.signal(signal.SIGUSR1, lambda *_: stop_children(signal.SIGTERM))
     try:
-        with watching(tmp_path / "pids") as watch:
-            threading.Thread(target=stop_when_started, daemon=True).start()
+        with (
+            watching(tmp_path / "pids") as watch,
+            signals_to_main_thread((watch.started, signal.SIGUSR1)),
+        ):
+            # The runner writes the input after it records the child, so a child that wrote its pids
+            # is one that the stop finds.
+            script = f"read go; {_saves_after_an_interrupt(log)}"
             ended = run_subprocess(
-                hung_with_grandchild(watch.pid_file, _saves_after_an_interrupt(log)),
+                hung_with_grandchild(watch.pid_file, script),
+                input="go\n",
                 timeout=60,
                 interrupt_grace=THREAD_HANDOFF_BOUND_SECONDS,
             )
@@ -1494,19 +1476,51 @@ def test_a_signal_stop_keeps_the_output_when_a_lost_grandchild_holds_the_pipe(
     tmp_path: Path,
 ) -> None:
     """The stop does not find a grandchild whose parent ended, so it holds the pipe open. The
-    runner waits a fixed time and keeps what the child wrote (#10355)."""
+    runner waits a fixed time and keeps what the child wrote (#10355). The child sends the signal
+    after it reads a line, so the runner has started its wait (#11658)."""
     pid_file = tmp_path / "grandchild.pid"
     script = (
-        f"(sleep 30 & echo $! > '{pid_file}'); echo written; sleep 0.2; "
+        f"read go; (sleep 30 & echo $! > '{pid_file}'); echo written; sleep 0.2; "
         "kill -USR1 $PPID; exec sleep 30"
     )
     previous = signal.signal(signal.SIGUSR1, _raise_signal_stop)
     try:
         with pytest.raises(_SignalStop) as stopped:
-            run_subprocess(["sh", "-c", script], timeout=60)
+            run_subprocess(["sh", "-c", script], input="go\n", timeout=60)
     finally:
         signal.signal(signal.SIGUSR1, previous)
         if pid_file.exists():
             os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
 
     assert stopped_child_stdout(stopped.value) == b"written\n"
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sh", "sleep")
+def test_the_watch_accepts_a_child_that_ends_just_before_its_signal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A watched child that is reaped before the SIGKILL of the watch is a stopped child (#11612).
+    The watch then still kills the grandchild that runs, and closes each pidfd."""
+    pidfds: list[int] = []
+    send = signal.pidfd_send_signal
+
+    def after_the_end_of_the_child(pidfd: int, sig: int) -> None:
+        pidfds.append(pidfd)
+        if child.returncode is None:
+            child.kill()
+            child.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        send(pidfd, sig)
+
+    monkeypatch.setattr(signal, "pidfd_send_signal", after_the_end_of_the_child)
+    with watching(tmp_path / "pids") as observer:
+        with watching(tmp_path / "pids") as watch:
+            child = subprocess.Popen(hung_with_grandchild(watch.pid_file), start_new_session=True)
+            assert wait_until(observer.started)
+            assert watch.started()
+
+        assert wait_until(observer.stopped)
+        assert len(pidfds) == 2
+        for pidfd in pidfds:
+            with pytest.raises(OSError, match="Bad file descriptor"):
+                os.fstat(pidfd)

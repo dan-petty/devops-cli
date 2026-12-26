@@ -25,6 +25,7 @@ from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stop_clear import ClearLimits, ClearRule, StopsCleared, clear_stops
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
+    FixConflictRecordKey,
     ImplementRecordKey,
     IssueComment,
     Item,
@@ -212,6 +213,109 @@ def test_a_retry_of_a_person_starts_the_ended_fix_units_of_the_item_again(
         unit.attempt - unit.counted_from,
         unit.failure,
     ) == (key, result, failure, 3, used, klass)
+
+
+def test_a_retry_clears_the_cancel_try_and_a_continuation_keeps_it(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """`implement: retry` gives the item its one cancel try again, while a continuation of the
+    Service keeps the mark (#11599)."""
+    number = _blocked(store, stopped="job", implement_failure="provider")
+    store.set_marks(_item(store, number), {ImplementRecordKey.CANCEL_TRY: "7:abc"})
+    _ask_retry(store, number)
+
+    _clear(store)
+
+    assert _item(store, number).job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+
+    other = InMemoryRoadmapStore(repo=STAGE_REPO)
+    kept = _blocked(other, stopped="job", implement_failure="provider")
+    other.set_marks(_item(other, kept), {ImplementRecordKey.CANCEL_TRY: "7:abc"})
+
+    _clear(other)
+
+    assert _item(other, kept).job_record.get(ImplementRecordKey.CANCEL_TRY) == "7:abc"
+
+
+def test_a_retry_of_a_person_starts_an_ended_unit_that_ended_for_its_memory(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The unit ended with the outcome `none` and the class `oom`, so it gets no next attempt on
+    its own. `implement: retry` clears the stop and starts it again (#11524)."""
+    number = _blocked(store, stopped="job", implement_failure="oom")
+    spent = {"attempt": 2, "outcome": "none", "failure": "oom", "retry_at": 0}
+    store.set_marks(
+        _item(store, number),
+        {FixChecksRecordKey.UNITS: json.dumps({"7:a:lint": spent})},
+    )
+    _ask_retry(store, number)
+
+    _clear(store)
+
+    record = _record(store, number)
+    [unit] = unit_records(record["fix_checks.units"]).values()
+    assert (unit.attempt, unit.outcome, unit.failure, unit.counted_from, unit.goes_on(2)) == (
+        2,
+        "none",
+        None,
+        2,
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "spent",
+    [
+        {"attempt": 2, "outcome": "failed", "failure": "provider"},
+        {"attempt": 2, "outcome": "none", "failure": "oom", "retry_at": 0},
+    ],
+    ids=["failed", "oom"],
+)
+def test_a_retry_of_a_person_starts_ended_fix_conflict_units_again(
+    store: InMemoryRoadmapStore, spent: dict[str, Any]
+) -> None:
+    """`implement: retry` restarts an ended fix-conflict unit that did not resolve, as it restarts
+    a fix-checks unit: the unit counts its attempts from the last one and clears its class
+    (#11584)."""
+    number = _blocked(store, stopped="job", implement_failure="conflict")
+    store.set_marks(
+        _item(store, number),
+        {FixConflictRecordKey.UNITS: json.dumps({"7:main:a": spent})},
+    )
+    _ask_retry(store, number)
+
+    _clear(store)
+
+    record = _record(store, number)
+    [unit] = unit_records(record["fix_conflict.units"]).values()
+    assert (unit.attempt, unit.outcome, unit.failure, unit.counted_from, unit.goes_on(2)) == (
+        2,
+        spent["outcome"],
+        None,
+        2,
+        True,
+    )
+
+
+@pytest.mark.parametrize("outcome", ["resolved", "no_conflict"])
+def test_a_retry_keeps_a_resolved_fix_conflict_unit(
+    store: InMemoryRoadmapStore, outcome: str
+) -> None:
+    """`implement: retry` keeps a fix-conflict unit that resolved or found no conflict (#11584)."""
+    number = _blocked(store, stopped="job", implement_failure="conflict")
+    kept = {"attempt": 2, "outcome": outcome}
+    store.set_marks(
+        _item(store, number),
+        {FixConflictRecordKey.UNITS: json.dumps({"7:main:a": kept})},
+    )
+    _ask_retry(store, number)
+
+    _clear(store)
+
+    record = _record(store, number)
+    assert unit_records(record["fix_conflict.units"]) == {
+        "7:main:a": UnitRecord(attempt=2, outcome=outcome)
+    }
 
 
 def test_a_retry_keeps_the_mark_of_a_pushed_repair(store: InMemoryRoadmapStore) -> None:

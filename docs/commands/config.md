@@ -192,22 +192,6 @@ devops config auth-headless <key> <token>
 
 ---
 
-## `devops config audit-stream`
-
-**Stream stored audit records to SIEM destination URL.**
-
-```bash
-devops config audit-stream <destination>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `<destination>` | `string` | Yes | Destination Syslog or HTTP URL. |
-
----
-
 ## `devops config audit-keys`
 
 **Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak.**

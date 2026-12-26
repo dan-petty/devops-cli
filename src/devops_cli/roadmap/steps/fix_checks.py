@@ -7,7 +7,9 @@ Enforces safety bounds:
 - Skip when the head commit moved, also when the lease of the push finds that it moved (#5027).
 - Skip a head and check whose last round ended failed, stopped or wait (#5983). A round that did not
   judge the work, such as one that the model gateway ended, records no end (`is_lost`, #11284), so
-  the next attempt of the watch row runs on the same head and check.
+  the next attempt of the watch row runs on the same head and check. A Job with no result line and
+  a failure class whose action is not `retry`, such as `oom` with `raise_limit`, ends its unit and
+  gets no next attempt (#11524).
 - Soft cap of `roadmap.fix_checks.soft_cap_rounds` rounds, 3 by default, extendable when the error
   count decreases (#9492).
 - Hard cap of 5 rounds.
@@ -65,11 +67,17 @@ from devops_cli.github.check_verdict import (
     read_check_runs,
 )
 from devops_cli.github.client import PullStatus
+from devops_cli.github.review_records import open_defect_lenses
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.fence import code_fence
-from devops_cli.roadmap.fix_checks_row import class_of, unit_records, units_text
+from devops_cli.roadmap.fix_checks_row import (
+    class_of,
+    conflict_resolved,
+    unit_records,
+    units_text,
+)
 from devops_cli.roadmap.implement.implement_pull import (
     Answer,
     DraftKind,
@@ -101,6 +109,7 @@ from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
+    FixConflictRecordKey,
     ImplementRecordKey,
     ImplementResult,
     Item,
@@ -121,7 +130,8 @@ class FixChecksReport:
     """The outcome of the fix-checks step for a pull request. `failure` is the class of a round
     that failed or waits, when the step knows it: the class of the agent run, or `ci_infra` for a
     wait. The result line gives it in the key `class`, and the watch row writes it on the
-    `roadmap job result:` line of the Job (#8188)."""
+    `roadmap job result:` line of the Job (#8188). `held_by_record` says that an open `defects`
+    review record kept the draft, so the round is no judgement of the head (#11455)."""
 
     repo: str
     pull: int
@@ -132,6 +142,7 @@ class FixChecksReport:
     reason: str = ""
     tokens: int | None = None
     failure: FailureClass | None = None
+    held_by_record: bool = False
 
     def to_json(self) -> str:
         data: dict[str, Any] = {
@@ -361,11 +372,15 @@ def last_failure(record: JobRecord, pull: int, head: str, check: str) -> Failure
     return unit.failure if unit is not None else None
 
 
-def restart_marks(record: JobRecord) -> dict[FixChecksRecordKey, str | None]:
+def restart_marks(
+    record: JobRecord,
+) -> dict[FixChecksRecordKey | FixConflictRecordKey, str | None]:
     """What `implement: retry` writes so that the same head gets a new fix round (#11284): it removes
-    the end of the last round, and each unit that gave no repair counts its attempts from its last
-    one (`UnitRecord.restarted`). The mark of a pushed round stays, because the ready path reads it."""
-    marks: dict[FixChecksRecordKey, str | None] = {}
+    the end of the last round, each fix-checks unit that gave no repair counts its attempts from its
+    last one (`UnitRecord.restarted`), and each fix-conflict unit that did not resolve does the same
+    (#11584). The mark of a pushed repair stays, because the ready path reads it, and a resolved
+    fix-conflict unit stays."""
+    marks: dict[FixChecksRecordKey | FixConflictRecordKey, str | None] = {}
     if record.get(FixChecksRecordKey.RESULT) in _ENDED:
         ended = (FixChecksRecordKey.KEY, FixChecksRecordKey.RESULT, FixChecksRecordKey.FAILURE)
         marks |= dict.fromkeys(ended)
@@ -374,6 +389,13 @@ def restart_marks(record: JobRecord) -> dict[FixChecksRecordKey, str | None]:
             {
                 key: unit if unit.outcome in _PUSHED else unit.restarted()
                 for key, unit in units.items()
+            }
+        )
+    if conflict_units := unit_records(record.get(FixConflictRecordKey.UNITS)):
+        marks[FixConflictRecordKey.UNITS] = units_text(
+            {
+                key: unit if conflict_resolved(unit.outcome) else unit.restarted()
+                for key, unit in conflict_units.items()
             }
         )
     return marks
@@ -599,7 +621,9 @@ def _ready_after_repair(
     )
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
-        return facts.report(FixChecksResult.SKIPPED, f"Draft is not ready: {readiness.reason}")
+        report = facts.report(FixChecksResult.SKIPPED, f"Draft is not ready: {readiness.reason}")
+        lenses = open_defect_lenses(draft.review_records, facts.status.head_sha)
+        return replace(report, held_by_record=bool(lenses))
     if not confirm:
         return facts.report(FixChecksResult.PLANNED, "Plan: mark the draft ready")
     mark_ready(facts.repo, facts.pull, expected_head=facts.status.head_sha, draft=draft)

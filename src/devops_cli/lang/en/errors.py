@@ -161,25 +161,6 @@ class ConfigErrorMessages:
         "The setting service.repos names the repository {key} twice, as '{first}' and "
         "'{second}'. GitHub names ignore case. Give each repository once."
     )
-    service_lane_name_invalid: str = (
-        "The setting service.lanes holds the name '{value}'. Give each lane and each row as a "
-        "lowercase name of letters, digits and underscores that starts with a letter."
-    )
-    service_lane_empty: str = (
-        "The setting service.lanes gives the lane '{lane}' no row. Name at least one row."
-    )
-    service_lane_row_repeated: str = (
-        "The setting service.lanes names the row '{row}' in the lanes '{first}' and '{second}'. "
-        "Give each row in one lane."
-    )
-    service_lane_row_unknown: str = (
-        "The setting service.lanes names the row '{row}' in the lane '{lane}'. The due table has "
-        "no such row. The rows are: {rows}."
-    )
-    service_lane_name_of_row: str = (
-        "The setting service.lanes names the lane '{lane}', which is the name of a row that the "
-        "lane does not hold. Give the lane another name, or put the row '{lane}' into it."
-    )
     infra_repo_invalid: str = (
         "The setting infra.repos holds the repo '{value}'. That is not a GitHub repository as "
         "owner/name."
@@ -441,6 +422,33 @@ class DevcontainerErrorMessages:
         "name for {path} is not known. Use a shorter path."
     )
     state_path_twice: str = "Two files of the archive go to {path}. No file changed."
+    state_map_missing_new: str = (
+        "The new path {path} of --map is no folder on this workstation. No file changed."
+    )
+    state_workspace_missing: str = (
+        "The archive holds files of a workspace folder. Give the folder for them with --workspace: "
+        "it must exist, and it cannot be the home folder or in a git repository. No file changed."
+    )
+    backup_no_repository: str = (
+        "No repository for the backup. Run `devops config set devcontainer.backup_repository "
+        "<restic repository>`."
+    )
+    backup_no_credential: str = (
+        "No value for {keys}. Run `devops config set <key>` for each one. If the keyring is "
+        "locked, run `devops devcontainer unlock-keyring` first."
+    )
+    backup_repository_missing: str = (
+        "The setting devcontainer.backup_repository names no restic repository. To make a new one "
+        "there, run `devops devcontainer backup-state --init`."
+    )
+    backup_failed: str = "restic failed with exit code {code}: {reason}."
+    backup_no_answer: str = "The backup store gave no answer in {seconds:.0f} seconds."
+    backup_loses: str = (
+        "The newest snapshot holds {paths}, and a new one would not. If you lost these files, run "
+        "`devops devcontainer restore-state` first."
+    )
+    backup_unfinished: str = "The backup did not end."
+    backup_runs: str = "A backup of this workspace already runs."
 
 
 @dataclass(frozen=True)
@@ -559,6 +567,10 @@ class PrometheusErrorMessages:
     )
     expr_too_long: str = "PromQL expression exceeds maximum length of {max_len} characters."
     invalid_promql: str = "Invalid PromQL expression: {errors}"
+    invalid_duration: str = (
+        "Invalid Prometheus duration '{value}'. Use whole numbers with the units y, w, d, h, m, s "
+        "and ms in this order, such as 1h30m, or a number of seconds."
+    )
     unexpected_content_type: str = "Unexpected Content-Type '{content_type}' from Prometheus API."
     query_failed: str = "Query failed: {error}"
     invalid_time_option: str = (

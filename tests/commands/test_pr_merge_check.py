@@ -485,6 +485,45 @@ def test_merge_check_fails_review_lenses_for_two_clean_records_of_one_lens(
     assert "lenses: devsecops=2" in result.output.splitlines()
 
 
+def test_merge_check_does_not_count_a_record_of_an_account_with_no_write_access(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """A record in a comment of an outside account gives no lens and no defect (#11455)."""
+    outside = [
+        {**_record(2, Persona.DEVSECOPS), "author_association": "NONE"},
+        {**_record(3, Persona.PM, ReviewVerdict.DEFECTS), "author_association": "CONTRIBUTOR"},
+    ]
+    github.comments(_record(1, Persona.QA), *outside)
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 1, result.output
+    assert "FAIL review_lenses:" in result.output
+    assert "PASS readiness:" in result.output
+    assert "lenses: qa=1" in result.output.splitlines()
+
+
+def test_a_later_clean_record_of_another_lens_still_clears_the_merge_gate(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """The hold of a draft reads each lens apart. The merge gate keeps its own rule: the latest
+    record of the head decides (#9907, #11455)."""
+    github.comments(
+        _record(1, Persona.DEVSECOPS, ReviewVerdict.DEFECTS),
+        {**_record(2, Persona.QA), "created_at": "2026-12-14T01:00:00Z"},
+        {**_record(3, Persona.AUDITOR), "created_at": "2026-12-14T02:00:00Z"},
+    )
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 0, result.output
+    assert "PASS readiness:" in result.output
+
+
 def test_merge_check_does_not_count_a_clean_record_of_an_older_commit(
     cli: Callable[..., Any],
     github: _GitHub,

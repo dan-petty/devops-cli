@@ -1,0 +1,118 @@
+{
+ "backup without a repository": {
+  "argv": [
+   "restic",
+   "backup",
+   "--quiet",
+   "--host",
+   "agent-state",
+   "--stdin-filename",
+   "agent-state.tar.gz",
+   "--stdin-from-command",
+   "--",
+   "{python}",
+   "-P",
+   "-m",
+   "devops_cli.entry",
+   "devcontainer",
+   "export-state",
+   "-",
+   "--workspace",
+   "{workspace}"
+  ],
+  "returncode": 10,
+  "stderr": "Fatal: repository does not exist: unable to open config file: stat {repository}/config: no such file or directory\nIs there a repository at the following location?\n{repository}\n"
+ },
+ "dump without a repository": {
+  "argv": [
+   "restic",
+   "dump",
+   "--host",
+   "agent-state",
+   "latest",
+   "/agent-state.tar.gz"
+  ],
+  "returncode": 10,
+  "stderr": "Fatal: repository does not exist: unable to open config file: stat {repository}/config: no such file or directory\nIs there a repository at the following location?\n{repository}\n"
+ },
+ "init": {
+  "argv": [
+   "restic",
+   "init"
+  ],
+  "returncode": 0,
+  "stderr": ""
+ },
+ "backup": {
+  "argv": [
+   "restic",
+   "backup",
+   "--quiet",
+   "--host",
+   "agent-state",
+   "--stdin-filename",
+   "agent-state.tar.gz",
+   "--stdin-from-command",
+   "--",
+   "{python}",
+   "-P",
+   "-m",
+   "devops_cli.entry",
+   "devcontainer",
+   "export-state",
+   "-",
+   "--workspace",
+   "{workspace}"
+  ],
+  "returncode": 0,
+  "stderr": ""
+ },
+ "dump": {
+  "argv": [
+   "restic",
+   "dump",
+   "--host",
+   "agent-state",
+   "latest",
+   "/agent-state.tar.gz"
+  ],
+  "returncode": 0,
+  "stderr": ""
+ },
+ "backup with a wrong password": {
+  "argv": [
+   "restic",
+   "backup",
+   "--quiet",
+   "--host",
+   "agent-state",
+   "--stdin-filename",
+   "agent-state.tar.gz",
+   "--stdin-from-command",
+   "--",
+   "{python}",
+   "-P",
+   "-m",
+   "devops_cli.entry",
+   "devcontainer",
+   "export-state",
+   "-",
+   "--workspace",
+   "{workspace}"
+  ],
+  "returncode": 12,
+  "stderr": "Fatal: wrong password or no key found\n"
+ },
+ "dump with a wrong password": {
+  "argv": [
+   "restic",
+   "dump",
+   "--host",
+   "agent-state",
+   "latest",
+   "/agent-state.tar.gz"
+  ],
+  "returncode": 12,
+  "stderr": "Fatal: wrong password or no key found\n"
+ }
+}

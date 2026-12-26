@@ -55,18 +55,3 @@ def test_resolve_audit_log_dest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     symlink_audit.symlink_to(real_audit)
     with pytest.raises(SecurityError, match="must not be a symlink"):
         _resolve_audit_log_dest(symlink_audit)
-
-
-def test_stream_audit_records(tmp_path: Path) -> None:
-    """Verify stream_audit_records counts."""
-    from devops_cli.core.audit import stream_audit_records
-
-    # Missing file returns 0
-    assert stream_audit_records("http://example.com/siem", tmp_path / "nonexistent.jsonl") == 0
-
-    log_file = tmp_path / "audit.jsonl"
-    record_audit_event("devops repos list", log_file=log_file)
-    record_audit_event("devops repos sync", log_file=log_file)
-
-    count = stream_audit_records("http://example.com/siem", log_file)
-    assert count == 2

@@ -102,7 +102,7 @@ Each persona chats with its role, the chat task and its own prompt (`src/devops_
 
 ## Onboard a repository
 
-`devops repos onboard <owner>/<name> --confirm` onboards a GitHub repository in one run. It applies the settings baseline of the template repository, opens one pull request with the files of the template, and connects the Service. `--plan`, the default, reads only, and a second run on an onboarded repository writes nothing. The output ends with the steps that only a person can do. The [onboarding page](docs/repos/onboard.md) gives the rows and these steps.
+`devops repos onboard <owner>/<name> --confirm` onboards a GitHub repository in one run, after an OpenTofu root created it with its settings. It turns on the settings that the provider cannot hold, opens one pull request with the files of the template, and connects the Service. `--plan`, the default, reads only, and a second run on an onboarded repository writes nothing. The output ends with the steps that only a person can do. The [onboarding page](docs/repos/onboard.md) gives the rows and these steps.
 
 ## Documentation
 

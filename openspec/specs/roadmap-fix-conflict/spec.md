@@ -161,3 +161,47 @@ The step `fix-conflict` SHALL admit open same-repo PRs targeting the default bra
 #### Scenario: Caps enforce round limits
 - **WHEN** a pull request reaches 4 rounds or exceeds the soft cap without reducing conflicted files
 - **THEN** the step halts further attempts
+
+### Requirement: A fix-conflict unit follows the lost rule of a fix round
+The fix-conflict row SHALL use the lost rule of `roadmap-fix-checks` for the next attempt of a unit. An outcome `none` with no failure class or with a class whose action in `ACTION_BY_CLASS` is `retry` SHALL get the next attempt after the wait and within `roadmap.implement.continuations_per_item`. An outcome `none` with a class whose action is another action, such as `oom` with `raise_limit`, SHALL end the unit.
+
+#### Scenario: A fix-conflict unit that ended for its memory gets no next attempt
+- **WHEN** the Job of a fix-conflict unit ended with no result line and the end of its pod gives the class `oom`
+- **THEN** the watch row records the outcome `none` and the class `oom`, and it creates no other Job for that unit after the wait
+
+#### Scenario: A fix-conflict unit with a retry-class failure gets its next attempt
+- **WHEN** the Job of a fix-conflict unit ended with no result line and the end of its pod gives the class `ci_infra`
+- **THEN** the watch row creates attempt 2 after the wait
+
+### Requirement: A stop for a conflict names the class of the last fix-conflict round
+When the last attempt of the fix-conflict unit of the head had a failure class, the stop of a delivery draft for the conflict SHALL have that class and its action left in `ACTION_BY_CLASS`, and its comment SHALL name the two. With no such class the stop SHALL have the class `conflict`.
+
+#### Scenario: A fix-conflict unit that ended for its memory stops the item
+- **WHEN** the fix-conflict unit of a delivery draft ended with the outcome `none` and the class `oom`
+- **THEN** the item gets one stop with the class `oom`, and its stop comment names `oom` and `raise_limit`
+
+### Requirement: A retry restarts an ended fix-conflict unit
+When a comment `implement: retry` clears a stop, the clear SHALL restart the count of attempts of each fix-conflict unit of the item that ended without resolving, with the same rule as an ended fix-checks unit. The clear SHALL keep a fix-conflict unit whose outcome resolved. The next watch row round SHALL create the next attempt as a new Job.
+
+#### Scenario: A retry starts one new fix-conflict Job
+- **WHEN** a delivery draft head conflicts with its base, has one failed required check, its fix-conflict unit ended without resolving, and `implement: retry` cleared the stop
+- **THEN** the next watch row round creates one new fix-conflict Job for that head, the following round creates no second Job, and the item is not stopped again
+
+#### Scenario: A second end of the restarted unit stops the item again
+- **WHEN** the restarted fix-conflict unit ends a second time with the failure class `oom` in a watch-row test
+- **THEN** the next watch row round sets the item to `Blocked` with the class `oom` and one new stop comment
+
+#### Scenario: A resolved fix-conflict unit stays resolved
+- **WHEN** the fix-conflict unit of the head and base holds the outcome `resolved` or `no_conflict`, and `implement: retry` clears the stop
+- **THEN** the clear keeps that unit and the next watch row round creates no fix-conflict Job for it
+
+### Requirement: Conflict end uses the unit record
+The watch row SHALL decide whether a fix-conflict unit ended from `fix_conflict.units` for `<pull>:<base>:<head>`. It SHALL NOT compare `fix_conflict.key` with `<base branch>:<head>` and SHALL NOT decide the end from `fix_conflict.result`.
+
+#### Scenario: A non-resolved unit record ends the conflict
+- **WHEN** `fix_conflict.key` holds `<base commit>:<head>`, `fix_conflict.result` is `failed`, and the unit record for `<pull>:<base branch>:<head>` holds the outcome `failed`
+- **THEN** `conflict_unit_ended` returns true
+
+#### Scenario: A resolved unit record is not ended by the key
+- **WHEN** `fix_conflict.key` holds `<base branch>:<head>` or `<base commit>:<head>`, `fix_conflict.result` is `failed`, and the unit record for `<pull>:<base branch>:<head>` holds the outcome `resolved`
+- **THEN** `conflict_unit_ended` returns false

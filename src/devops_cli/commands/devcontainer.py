@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
+import sys
 import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -19,8 +19,6 @@ from devops_cli.ai.instruction_generator import scaffold_agent_instructions
 from devops_cli.config import os_keyring
 from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
-    CONST_CLAUDE_MCP_JSON_NAME,
-    CONST_CLAUDE_SETTINGS_PATH,
     CONST_DEVCONTAINER_DIR_NAME,
     CONST_DEVCONTAINER_IMAGE_PREFIX,
     CONST_DEVCONTAINER_JSON_NAME,
@@ -32,9 +30,7 @@ from devops_cli.config.constants import (
     CONST_K8S_MINIKUBE_CONTEXT,
     CONST_KEYRING_BACKUP_COUNT,
     CONST_KEYRING_PACKAGES,
-    CONST_KILO_CONFIG_NAME,
     CONST_MCP_JSON_NAME,
-    CONST_PYPROJECT_FILENAME,
     CONST_ROOT_DIR,
     CONST_SYSTEM_TEMP_DIRS,
     CONST_VSCODE_DIR_NAME,
@@ -45,30 +41,42 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer, repo_label
 from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess, spawn_detached
+from devops_cli.core.repo import main_worktree_root
 from devops_cli.core.serialization import strip_json_comments
 from devops_cli.core.templating import render_json_template
-from devops_cli.devcontainer import agent_state
+from devops_cli.devcontainer import agent_state, agent_state_backup
+from devops_cli.devcontainer.agent_files import (
+    link_workspace_skills,
+    safe_project_name,
+    takes_agent_files,
+    write_agent_files,
+)
 from devops_cli.devcontainer.devcontainer_plans import (
     _gh_hosts_file,
     _gh_plaintext_token_hosts,
 )
+from devops_cli.devcontainer.doctor import DoctorRow, local_rows, needs_fix, workstation_rows
+from devops_cli.devcontainer.own_clones import install_clone_hooks, install_git_hooks
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
-from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import AgentStateError, DevOpsCLIError
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
+    TableColumn,
+    get_stderr_console,
     print_error,
     print_info,
     print_success,
     print_table,
     print_warning,
     write_json_file,
+    write_stderr,
     write_stdout,
     write_text_file,
 )
-from devops_cli.output.serialization import emit_serialized
+from devops_cli.output.serialization import emit_serialized, serialize
 from devops_cli.telemetry.tracer import trace_span
 
 logger = logging.getLogger(__name__)
@@ -125,6 +133,10 @@ def init(
             help=HELP.devcontainer.overwrite,
         ),
     ] = False,
+    agent_files: Annotated[
+        bool,
+        typer.Option("--agent-files", help=HELP.devcontainer.agent_files),
+    ] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -133,6 +145,18 @@ def init(
     """Scaffold .devcontainer/ using the published DevOps CLI devcontainer image."""
     dc_dir = repo_path / CONST_DEVCONTAINER_DIR_NAME
     dc_file = dc_dir / CONST_DEVCONTAINER_JSON_NAME
+
+    if agent_files:
+        if dry_run or is_dry_run():
+            print_info(
+                MESSAGES.devcontainer.agent_files_dry_run.format(path=repo_path.resolve()),
+                prefix=False,
+            )
+            return
+        _create_agent_files(
+            repo_path, safe_project_name(project_name or repo_path.resolve().name), force=force
+        )
+        return
 
     if dc_file.exists() and not force:
         print_warning(MESSAGES.devcontainer.already_exists.format(path=dc_file), prefix=False)
@@ -144,9 +168,7 @@ def init(
         )
         return
 
-    raw_name = project_name or repo_path.resolve().name
-    # Strip characters unsafe in container names / shell contexts
-    name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name)
+    name = safe_project_name(project_name or repo_path.resolve().name)
     dc_dir.mkdir(parents=True, exist_ok=True)
 
     if image:
@@ -169,50 +191,18 @@ def init(
     write_text_file(dc_file, rendered.strip() + "\n")
     print_success(MESSAGES.devcontainer.created_file.format(path=dc_file))
 
-    vscode_dir = repo_path / CONST_VSCODE_DIR_NAME
-    mcp_file = vscode_dir / CONST_MCP_JSON_NAME
-    if not mcp_file.exists() or force:
-        write_text_file(
-            mcp_file,
-            render_json_template("mcp.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=mcp_file))
+    _create_agent_files(repo_path, name, force=force)
 
-    # The Claude Code extension reads its own project-scoped file, and it is not a copy of
-    # the VS Code one: `${workspaceFolder}` is a VS Code substitution Claude Code does not
-    # expand, so sharing the file would put a literal `${workspaceFolder}` on the server's
-    # PATH. Claude Code already runs a stdio server with the project root as its working
-    # directory, so the Claude template needs neither that variable nor `cwd`.
-    claude_mcp_file = repo_path / CONST_CLAUDE_MCP_JSON_NAME
-    if not claude_mcp_file.exists() or force:
-        write_text_file(
-            claude_mcp_file,
-            render_json_template("claude_mcp.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=claude_mcp_file))
 
-    claude_settings_file = repo_path / CONST_CLAUDE_SETTINGS_PATH
-    if not claude_settings_file.exists() or force:
-        write_text_file(
-            claude_settings_file,
-            render_json_template("claude_settings.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=claude_settings_file))
-
-    # Kilo Code reads `AGENTS.md` itself, but its MCP servers come from `kilo.jsonc`, which
-    # names the command as one array and the variables as `environment`.
-    kilo_config_file = repo_path / CONST_KILO_CONFIG_NAME
-    if not kilo_config_file.exists() or force:
-        write_text_file(
-            kilo_config_file,
-            render_json_template("kilo_mcp.json.j2", project_name=name),
-        )
-        print_success(MESSAGES.devcontainer.created_file.format(path=kilo_config_file))
-
-    # Scaffold AI agent instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, .github/copilot-instructions.md)
-    agent_files = scaffold_agent_instructions(repo_path, force=force, template=True)
-    for af in agent_files:
-        print_success(MESSAGES.devcontainer.created_file.format(path=af))
+def _create_agent_files(repo_path: Path, project_name: str, *, force: bool) -> None:
+    """Write the missing agent files, instructions and skill links, or with `force` each file."""
+    created = [path for _, path in write_agent_files(repo_path, project_name, force=force)]
+    created += link_workspace_skills(repo_path)
+    created += scaffold_agent_instructions(repo_path, force=force, template=True)
+    for path in created:
+        print_success(MESSAGES.devcontainer.created_file.format(path=path))
+    if not created:
+        print_info(MESSAGES.devcontainer.agent_files_exist.format(path=repo_path), prefix=False)
 
 
 # =============================================================================
@@ -619,40 +609,19 @@ def _setup_volume_mount_permissions(workspace_dir: Path, *, dry_run: bool = Fals
     return actions
 
 
-def _scaffold_client_mcp_file(
-    workspace_dir: Path, target: Path, template: str, *, dry_run: bool
-) -> bool:
-    """Write a missing project-scoped MCP file of one client; True when it is, or would be, written."""
-    if target.exists() or not (workspace_dir / CONST_PYPROJECT_FILENAME).exists():
-        return False
-    if not dry_run:
-        name = re.sub(r"[^a-zA-Z0-9._-]+", "_", workspace_dir.name)
-        write_text_file(target, render_json_template(template, project_name=name))
-    return True
-
-
 def _sync_mcp_configuration(workspace_dir: Path, *, dry_run: bool = False) -> list[str]:
     """Scaffold and synchronize MCP configuration across IDE and agent paths."""
     actions: list[str] = []
     vscode_mcp = workspace_dir / CONST_VSCODE_DIR_NAME / CONST_MCP_JSON_NAME
-    if not vscode_mcp.exists() and (workspace_dir / CONST_PYPROJECT_FILENAME).exists():
-        if not dry_run:
-            raw_name = workspace_dir.name
-            name = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_name)
-            write_text_file(
-                vscode_mcp,
-                render_json_template("mcp.json.j2", project_name=name),
-            )
-        actions.append(f"Scaffolded MCP configuration at {vscode_mcp}")
-
-    for client, filename, template in (
-        ("Claude", CONST_CLAUDE_MCP_JSON_NAME, "claude_mcp.json.j2"),
-        ("Claude settings", CONST_CLAUDE_SETTINGS_PATH, "claude_settings.json.j2"),
-        ("Kilo Code", CONST_KILO_CONFIG_NAME, "kilo_mcp.json.j2"),
-    ):
-        client_file = workspace_dir / filename
-        if _scaffold_client_mcp_file(workspace_dir, client_file, template, dry_run=dry_run):
-            actions.append(f"Scaffolded {client} MCP configuration at {client_file}")
+    if takes_agent_files(workspace_dir):
+        actions.extend(
+            MESSAGES.devcontainer.scaffolded_agent_file.format(label=label, path=path)
+            for label, path in write_agent_files(workspace_dir, dry_run=dry_run)
+        )
+    if skills := link_workspace_skills(workspace_dir, dry_run=dry_run):
+        actions.append(
+            MESSAGES.devcontainer.linked_skills.format(count=len(skills), path=skills[0].parent)
+        )
 
     if vscode_mcp.exists():
         for mcp_dest in (
@@ -1102,28 +1071,13 @@ def _run_post_start_lifecycle(workspace_dir: Path, *, dry_run: bool = False) -> 
         )
         actions.append(action_msg)
 
-    # 6. Pre-commit Git hook installation
+    # 6. Pre-commit Git hook installation in the workspace folder and in its own clones
     if (workspace_dir / ".pre-commit-config.yaml").exists() and (workspace_dir / ".git").exists():
-        if not dry_run:
-            res = run_subprocess(
-                ["uv", "run", "pre-commit", "install"],
-                cwd=workspace_dir,
-                check=False,
-                quiet=True,
-            )
-            if res.returncode != 0 and shutil.which("pre-commit"):
-                res = run_subprocess(
-                    ["pre-commit", "install"],
-                    cwd=workspace_dir,
-                    check=False,
-                    quiet=True,
-                )
-            if res.returncode == 0:
-                actions.append("Installed pre-commit Git hooks (uv run pre-commit install)")
-            else:
-                actions.append("Warning: Failed to install pre-commit Git hooks")
-        else:
+        if dry_run or install_git_hooks(workspace_dir):
             actions.append("Installed pre-commit Git hooks (uv run pre-commit install)")
+        else:
+            actions.append("Warning: Failed to install pre-commit Git hooks")
+    actions.extend(install_clone_hooks(workspace_dir, dry_run=dry_run))
 
     # 6b. Private gitleaks-domain hook config (.data/gitleaks/domain.toml) (#10002)
     from devops_cli.security.gitleaks import sync_gitleaks_domain_config
@@ -1134,6 +1088,12 @@ def _run_post_start_lifecycle(workspace_dir: Path, *, dry_run: bool = False) -> 
     # and any gh token that fell back to plain text while the keyring was unavailable
     actions.extend(_start_session_bus(dry_run=dry_run))
     actions.extend(_gh_plaintext_token_warnings())
+
+    # 7b. One backup a day of the agent state, in the background (#11581)
+    if not dry_run:
+        actions.extend(
+            agent_state_backup.daily_backup(workspace_dir, keyring_locked=_login_keyring_locked)
+        )
 
     # 8. Align kubectl with the configured context -- last, because the minikube supervisor
     # above runs `minikube start`, and that rewrites current-context to "minikube". Aligning
@@ -1230,6 +1190,12 @@ def _login_keyring_file() -> Path:
     return Path(data_home) / "keyrings" / "login.keyring"
 
 
+def _login_keyring_locked() -> bool:
+    """Whether the login keyring exists and is locked. The check of a missing one asks
+    gnome-keyring to prompt."""
+    return _login_keyring_file().exists() and os_keyring.default_collection_locked() is True
+
+
 def _keyring_backup_dir() -> Path:
     """Return the folder of the keyring copies. gnome-keyring loads no subfolder."""
     return _login_keyring_file().parent / "backups"
@@ -1299,6 +1265,8 @@ def unlock_keyring(
 
     if not _unlock_keyring():
         raise typer.Exit(1)
+    for action in agent_state_backup.start_due_backup(main_worktree_root()):
+        print_info(action, prefix=False)
 
 
 def _keyring_unlock_pending(socket_path: Path) -> Path:
@@ -1489,6 +1457,65 @@ def post_start(
     # No keyring prompt here: the VS Code lifecycle terminal sends each key twice, so the
     # password is always wrong (#4240). The first interactive terminal asks (post-create hook).
     print_success(MESSAGES.devcontainer.post_start_ready, prefix=False)
+    if needs_fix(local_rows(ws)):
+        print_warning(MESSAGES.devcontainer.doctor_hint, prefix=False)
+
+
+# =============================================================================
+# Command: devops devcontainer doctor
+# =============================================================================
+
+
+def _print_workstation_rows(rows: list[DoctorRow], workspace_dir: Path) -> None:
+    """Print the rows as a table, and the fixes below it.
+
+    A table cuts or wraps a long command, so each fix has a line of its own to copy.
+    """
+    text = MESSAGES.devcontainer
+    print_table(
+        title=text.doctor_title,
+        columns=[
+            TableColumn(header=text.doctor_col_check, style="accent"),
+            TableColumn(header=text.doctor_col_state),
+            TableColumn(header=text.doctor_col_evidence, overflow="fold"),
+        ],
+        rows=[[row.name, row.state.value, row.evidence] for row in rows],
+    )
+    if fixes := dict.fromkeys(row.fix for row in rows if row.fix):
+        print_info(text.doctor_fixes.format(workspace=workspace_dir), prefix=False)
+        write_stdout("".join(f"{fix}\n" for fix in fixes))
+
+
+@app.command("doctor", help=HELP.devcontainer.doctor)
+@dry_run_class("request-plan")
+@trace_span("devcontainer.doctor")
+def doctor(
+    workspace: Annotated[
+        Path, typer.Option("--workspace", "-w", help=HELP.options.workspace_dir)
+    ] = DEFAULT_CURRENT_PATH,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Report what this workstation still needs, and change nothing."""
+    if dry_run or is_dry_run():
+        from devops_cli.devcontainer.devcontainer_plans import plan_doctor
+
+        plans = plan_doctor()
+        if json_output:
+            emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in plans]}, "json")
+            return
+        render_request_plan("devops devcontainer doctor", plans)
+        return
+
+    rows = workstation_rows(workspace)
+    if json_output:
+        emit_serialized({"rows": [row._asdict() for row in rows]}, "json")
+    else:
+        _print_workstation_rows(rows, workspace.resolve())
+    if needs_fix(rows):
+        raise typer.Exit(1)
 
 
 # =============================================================================
@@ -1593,11 +1620,38 @@ def bootstrap_k8s_cmd(
             )
 
 
+# =============================================================================
+# Commands: devops devcontainer export-state, import-state, backup-state, restore-state
+# =============================================================================
+
+_STREAM = "-"  # The archive argument that names stdin or stdout.
+
+
+def _print_plan(command: str, plans: list[PlannedRequest], json_output: bool) -> None:
+    if json_output:
+        emit_serialized({"dry_run": True, "requests": [plan.__dict__ for plan in plans]}, "json")
+        return
+    render_request_plan(command, plans)
+
+
+def _print_left_out(export: agent_state.StateExport, console: Any = None) -> None:
+    for item in export.left_out:
+        message = MESSAGES.devcontainer.state_left_out.format(path=item.path, reason=item.reason)
+        print_warning(message, console=console)
+
+
+def _left_out_rows(export: agent_state.StateExport) -> list[dict[str, str]]:
+    return [{"path": item.path, "reason": item.reason} for item in export.left_out]
+
+
 @app.command("export-state", help=HELP.devcontainer.export_state)
 @dry_run_class("no-external-request")
 @trace_span("devcontainer.export-state")
 def export_state(
     archive: Annotated[Path, typer.Argument(help=HELP.devcontainer.export_archive)],
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.export_workspace)
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
     json_output: Annotated[
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
@@ -1605,31 +1659,31 @@ def export_state(
 ) -> None:
     """Write the settings and memory notes of the agents to an archive, and no credential."""
     dry_run = dry_run or is_dry_run()
-    if archive.exists():
+    streams = str(archive) == _STREAM
+    if not streams and archive.exists():
         raise AgentStateError(ERRORS.devcontainer.state_archive_exists.format(path=archive))
-    export = agent_state.collect_state()
-    if not export.files:
-        raise AgentStateError(ERRORS.devcontainer.state_nothing_to_export)
-    if not dry_run:
+    export = agent_state.collect_state(workspace)
+    if streams and not dry_run:
+        sys.stdout.buffer.write(agent_state.pack_archive(export.files))
+        sys.stdout.buffer.flush()
+    elif not dry_run:
         agent_state.write_archive(archive, export.files)
 
     rebuild = agent_state.rows_of(agent_state.StateKind.REBUILD)
     credentials = agent_state.rows_of(agent_state.StateKind.CREDENTIAL)
     if json_output:
-        emit_serialized(
-            {
-                "archive": str(archive),
-                "dry_run": dry_run,
-                "files": [str(file.name) for file in export.files],
-                "left_out": [
-                    {"path": item.path, "reason": item.reason} for item in export.left_out
-                ],
-                "rebuild": [{"path": row.path, "reason": row.reason} for row in rebuild],
-                "credentials": [{"path": row.path, "reason": row.reason} for row in credentials],
-            },
-            "json",
-        )
+        payload = {
+            "archive": str(archive),
+            "dry_run": dry_run,
+            "files": [str(file.name) for file in export.files],
+            "left_out": _left_out_rows(export),
+            "rebuild": [{"path": row.path, "reason": row.reason} for row in rebuild],
+            "credentials": [{"path": row.path, "reason": row.reason} for row in credentials],
+        }
+        write = write_stderr if streams else write_stdout
+        write(serialize(payload, "json") + "\n")
         return
+    console = get_stderr_console() if streams else None
     print_table(
         title=MESSAGES.devcontainer.state_table_title,
         columns=[
@@ -1638,17 +1692,67 @@ def export_state(
             MESSAGES.devcontainer.state_col_next,
         ],
         rows=[(row.path, row.kind.value, row.reason) for row in (*rebuild, *credentials)],
+        console=console,
     )
-    for item in export.left_out:
-        print_warning(
-            MESSAGES.devcontainer.state_left_out.format(path=item.path, reason=item.reason)
-        )
+    _print_left_out(export, console)
     done = (
         MESSAGES.devcontainer.export_state_dry_run
         if dry_run
         else MESSAGES.devcontainer.export_state_done
     )
-    print_success(done.format(count=len(export.files), path=archive))
+    print_success(done.format(count=len(export.files), path=archive), console=console)
+
+
+def _import_files(
+    files: tuple[agent_state.StateFile, ...],
+    source: str,
+    *,
+    checkout_map: list[str] | None,
+    workspace: Path | None,
+    dry_run: bool,
+    json_output: bool,
+    console: Any = None,
+) -> None:
+    """Write `files` of `source` for the new checkout paths, and report each one."""
+    moves = [agent_state.CheckoutMove.parse(text) for text in checkout_map or []]
+    steps = agent_state.plan_import(files, moves, workspace)
+    backup = None if dry_run else agent_state.apply_import(steps)
+
+    if json_output:
+        emit_serialized(
+            {
+                "archive": source,
+                "dry_run": dry_run,
+                "backup": str(backup) if backup else None,
+                "files": [
+                    {"path": str(step.file.name), "status": step.status.value} for step in steps
+                ],
+            },
+            "json",
+        )
+        return
+    text = MESSAGES.devcontainer
+    status = agent_state.ImportStatus
+    kept_texts = {status.KEPT_NEWER: text.state_kept_newer, status.KEPT: text.state_kept}
+    for step in steps:
+        if step.status in kept_texts:
+            print_warning(kept_texts[step.status].format(path=step.target), console=console)
+    if backup:
+        print_info(text.state_backup.format(path=backup), console=console)
+    for folder in agent_state.target_memory_folders(steps):
+        print_info(text.import_state_memory_folder.format(path=folder), console=console)
+    counts = Counter(step.status for step in steps)
+    done = text.import_state_dry_run if dry_run else text.import_state_done
+    print_success(
+        done.format(
+            path=source,
+            added=counts[status.ADDED],
+            replaced=counts[status.REPLACED],
+            unchanged=counts[status.UNCHANGED],
+            kept=counts[status.KEPT_NEWER] + counts[status.KEPT],
+        ),
+        console=console,
+    )
 
 
 @app.command("import-state", help=HELP.devcontainer.import_state)
@@ -1660,47 +1764,91 @@ def import_state(
         list[str] | None,
         typer.Option("--map", metavar="OLD=NEW", help=HELP.devcontainer.import_map),
     ] = None,
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.import_workspace)
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
     json_output: Annotated[
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,
 ) -> None:
     """Restore the settings and memory notes of an archive, for the new checkout paths."""
-    dry_run = dry_run or is_dry_run()
-    moves = [agent_state.CheckoutMove.parse(text) for text in checkout_map or []]
-    steps = agent_state.plan_import(agent_state.read_archive(archive), moves)
-    backup = None if dry_run else agent_state.apply_import(steps)
+    streams = str(archive) == _STREAM
+    _import_files(
+        agent_state.read_archive(archive, sys.stdin.buffer.read() if streams else None),
+        str(archive),
+        checkout_map=checkout_map,
+        workspace=workspace,
+        dry_run=dry_run or is_dry_run(),
+        json_output=json_output,
+        console=get_stderr_console() if streams else None,
+    )
 
-    if json_output:
-        emit_serialized(
-            {
-                "archive": str(archive),
-                "dry_run": dry_run,
-                "backup": str(backup) if backup else None,
-                "files": [
-                    {"path": str(step.file.name), "status": step.status.value} for step in steps
-                ],
-            },
-            "json",
-        )
+
+@app.command("backup-state", help=HELP.devcontainer.backup_state)
+@dry_run_class("request-plan")
+@trace_span("devcontainer.backup-state")
+def backup_state(
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.backup_workspace)
+    ] = None,
+    init: Annotated[bool, typer.Option("--init", help=HELP.devcontainer.backup_init)] = False,
+    daily: Annotated[bool, typer.Option("--daily", help=HELP.devcontainer.backup_daily)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Back up the settings and memory notes of the agents to a restic repository."""
+    folder = (workspace or main_worktree_root()).resolve()
+    if dry_run or is_dry_run():
+        from devops_cli.devcontainer.devcontainer_plans import plan_backup_state
+
+        _print_plan("devops devcontainer backup-state", plan_backup_state(folder), json_output)
         return
-    for step in steps:
-        if step.status is agent_state.ImportStatus.KEPT_NEWER:
-            print_warning(MESSAGES.devcontainer.state_kept_newer.format(path=step.target))
-    if backup:
-        print_info(MESSAGES.devcontainer.state_backup.format(path=backup))
-    counts = Counter(step.status for step in steps)
-    done = (
-        MESSAGES.devcontainer.import_state_dry_run
-        if dry_run
-        else MESSAGES.devcontainer.import_state_done
+    export = agent_state_backup.back_up(folder, init=init, daily=daily)
+    if json_output:
+        files = [str(file.name) for file in export.files] if export else []
+        left_out = _left_out_rows(export) if export else []
+        emit_serialized({"files": files, "left_out": left_out}, "json")
+    elif export is None:
+        print_info(MESSAGES.devcontainer.backup_not_due)
+    else:
+        _print_left_out(export)
+        print_success(MESSAGES.devcontainer.backup_done.format(count=len(export.files)))
+
+
+@app.command("restore-state", help=HELP.devcontainer.restore_state)
+@dry_run_class("request-plan")
+@trace_span("devcontainer.restore-state")
+def restore_state(
+    checkout_map: Annotated[
+        list[str] | None,
+        typer.Option("--map", metavar="OLD=NEW", help=HELP.devcontainer.import_map),
+    ] = None,
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.backup_workspace)
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Restore the settings and memory notes of the agents from the newest snapshot."""
+    folder = (workspace or main_worktree_root()).resolve()
+    if dry_run or is_dry_run():
+        from devops_cli.devcontainer.devcontainer_plans import plan_restore_state
+
+        _print_plan("devops devcontainer restore-state", plan_restore_state(), json_output)
+        return
+    name = agent_state_backup.ARCHIVE_NAME
+    files = agent_state.read_archive(name, agent_state_backup.latest_archive())
+    _import_files(
+        files,
+        name,
+        checkout_map=checkout_map,
+        workspace=folder,
+        dry_run=False,
+        json_output=json_output,
     )
-    print_success(
-        done.format(
-            path=archive,
-            added=counts[agent_state.ImportStatus.ADDED],
-            replaced=counts[agent_state.ImportStatus.REPLACED],
-            unchanged=counts[agent_state.ImportStatus.UNCHANGED],
-            kept=counts[agent_state.ImportStatus.KEPT_NEWER],
-        )
-    )
+    agent_state_backup.record_success(folder, files)

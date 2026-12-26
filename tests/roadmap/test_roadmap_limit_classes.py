@@ -115,6 +115,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "was 20; the window ends the run first",
     ),
+    "CONST_ROADMAP_REFINE_RUN_SECONDS": (
+        "kept",
+        "half of the 3,600 s of the refine Workflow, so a late proposal run leaves time for the judge (#11390)",
+    ),
     "CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS": (
         "guard",
         "the requests of one review of a refine proposal; a review reads a few files",
@@ -179,6 +183,22 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "window",
         "the share of the window that a compaction leaves (#10678)",
     ),
+    "CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES": (
+        "kept",
+        "the size of an incident body: the error lines of each failed job (#11588)",
+    ),
+    "CONST_ROADMAP_INCIDENT_FAILED_LOGS": (
+        "kept",
+        "the logs that an incident reads below the deadline of its Job (#11588)",
+    ),
+    "CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS": (
+        "kept",
+        "the size of an incident body: one error line of a log (#11588)",
+    ),
+    "CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS": (
+        "kept",
+        "5 log reads stay below the deadline of the Job (#11588)",
+    ),
     "CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES": ("kept", "the memory of one tool answer"),
     "CONST_ROADMAP_PHASE_PATCH_MAX_BYTES": (
         "guard",
@@ -187,6 +207,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_PHASE_JSON_MAX_BYTES": (
         "guard",
         "the most bytes of each JSON output of the agent phase that publish reads as data (#6601)",
+    ),
+    "CONST_ROADMAP_REFINE_STATE_MAX_BYTES": (
+        "kept",
+        "the memory of a refine phase that reads a file of a phase with the App key (#10265)",
     ),
     "CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES": (
         "guard",
@@ -383,6 +407,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the implement Jobs of one item in a row that leave it out and stop nothing; the next one stops the item, so a lasting disagreement makes no Job without end (#8001)",
     ),
+    "CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS": (
+        "kept",
+        "the implement Jobs of a repository in a row that fail at their start before the Service holds the lane; the next stops would have the same cause (#11389)",
+    ),
+    "CONST_ROADMAP_IMPLEMENT_START_FAILURE_HOLD_SECONDS": (
+        "kept",
+        "the time after the last start failure when one test Job may run on the same runner image, so a held lane makes at most one Job an hour (#11389)",
+    ),
     "CONST_ROADMAP_STAGE_FREE_EVICTIONS": (
         "kept",
         "the evicted stage Jobs on one body that cost no failure wait; a later eviction counts toward the split of the item (#4559)",
@@ -397,7 +429,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_BRANCH_RUNS": (
         "setting",
-        "default parallel branch runs per item for roadmap jobs (#5533, AW-J5)",
+        "default runs of one item at the same time (#5533, AW-J5); already a setting",
     ),
     "DEFAULT_ROADMAP_STAGE_LIMIT": ("setting", "items of one stage round; already a setting"),
     "DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT": (
@@ -500,6 +532,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the age at which held issue forms are read again",
     ),
+    "CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS": (
+        "other",
+        "the age of the shared clone at which the labels file is read from GitHub again (#11680)",
+    ),
     "DEFAULT_ROADMAP_ALTERNATIVES_LIMIT": ("kept", "items of one round"),
     "DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT": (
         "setting",
@@ -509,6 +545,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS": (
         "other",
         "the wait before a failed check is tried again",
+    ),
+    "CONST_ROADMAP_ALTERNATIVES_EARLY_TRIES": (
+        "other",
+        "the tries soon after a failure of the infrastructure; each later try waits the setting",
     ),
     "DEFAULT_ROADMAP_ALTERNATIVES_INTERVAL_MINUTES": ("other", "a schedule"),
     # ── Implement ─────────────────────────────────────────────────────────────────────────
@@ -587,6 +627,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS": (
         "other",
         "the wait of a request after which the log names the full window; it cuts no request",
+    ),
+    "CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS": (
+        "kept",
+        "the deadline of the Workflow `roadmap-task` sets it: 5 minutes less than 3600 seconds",
     ),
     "CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES": ("kept", "lines of the Job log in a comment"),
     "DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS": (
@@ -795,7 +839,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the calls of one Jev comparison; protects the spend of an on-demand run",
     ),
     "DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES": ("other", "a schedule"),
-    "DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES": ("other", "a schedule"),
@@ -1031,6 +1074,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the stalled items that one split run takes over all its repositories, so that the parts "
         "that one run files stay few enough for a person to read",
     ),
+    "CONST_ROADMAP_RESOLVE_GOLD_RUN_CAP_USD": (
+        "kept",
+        "the USD of one gold run of `devops roadmap eval resolve`: 68 cases cost 0.27 to 0.37 USD",
+    ),
     "CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD": (
         "kept",
         "a hard USD ceiling of one split run over all its repositories (ADR 0048)",
@@ -1125,6 +1172,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "hard cap `roadmap.brain.job_per_run`: most brain proposals of one job run (#9691)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN": (
+        "setting",
+        "hard cap `roadmap.brain.job_wrong_per_run`: most `wrong` flags of one job run (#11727)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX": (
         "setting",
         "hard cap `roadmap.brain.pending_ws_max`: most pending workstation proposals in the hash of one scope (#9691)",
@@ -1192,6 +1243,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS": (
         "setting",
         "`roadmap.brain.server_budget_seconds`: most seconds that one brain read takes (#9692)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS": (
+        "kept",
+        "most seconds that a workstation waits for the brain endpoint; protects a person (#9694)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS": (
+        "kept",
+        "seconds with no request after an outage of the brain endpoint; protects a person (#9694)",
     ),
     "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
         "kept",

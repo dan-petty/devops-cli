@@ -81,12 +81,14 @@ class DispatcherFake:
         *,
         exit_code: int = 0,
         command: Sequence[str] = (),
+        holds: str = "",
     ) -> None:
-        """Script an answer for each command whose arguments after `devops` start with `command`.
+        """Script an answer for each command whose arguments after `devops` start with `command`,
+        and hold the word `holds` when it is given.
 
         No `command` matches every command. The latest matching answer wins.
         """
-        self._script(command, DispatchAnswer(exit_code=exit_code, output=output))
+        self._script(command, DispatchAnswer(exit_code=exit_code, output=output), holds)
 
     def time_out(self, command: Sequence[str] = ()) -> None:
         """Script a command that outlasts its timeout: exit code 124 and the real timeout text."""
@@ -96,9 +98,14 @@ class DispatcherFake:
         """Script a command whose dispatch raises `error`."""
         self._script(command, DispatchAnswer(error=error))
 
-    def _script(self, command: Sequence[str], answer: DispatchAnswer) -> None:
+    def _script(self, command: Sequence[str], answer: DispatchAnswer, holds: str = "") -> None:
         prefix = tuple(command)
-        self._answers.append((lambda call: call.sub_args[: len(prefix)] == prefix, answer))
+
+        def matches(call: DispatchCall) -> bool:
+            words = call.sub_args
+            return words[: len(prefix)] == prefix and (not holds or holds in words)
+
+        self._answers.append((matches, answer))
 
     def dispatch(
         self,

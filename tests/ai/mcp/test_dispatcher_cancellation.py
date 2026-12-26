@@ -17,7 +17,7 @@ from devops_cli.config.defaults import (
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
-_ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
+_ENTRY_ARGV = [sys.executable, "-P", "-W", "ignore", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
 
 
 async def test_stopped_call_cancels_child_and_frees_slot(process_fake: ProcessFake) -> None:

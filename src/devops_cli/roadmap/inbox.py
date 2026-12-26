@@ -60,6 +60,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.exceptions.git import GitHubFileNotFoundError, GitHubNotAnIssueError
 from devops_cli.git.branch_form import issue_of_branch
+from devops_cli.git.operations import read_file_at_revision
 from devops_cli.github.labels import diff_labels
 from devops_cli.github.metrics import StalledItem
 from devops_cli.github.repo_ref import RepoRef
@@ -555,20 +556,34 @@ def _label_names(names: Sequence[str]) -> str:
     return MESSAGES.roadmap.inbox_subjects["more_labels"].format(names=shown, more=more)
 
 
-def _label_lines(store: RoadmapStore, repo: str, now: datetime) -> list[InboxLine]:
+def _label_lines(
+    store: RoadmapStore,
+    repo: str,
+    now: datetime,
+    *,
+    clone: Path | None = None,
+    counted_only: bool = False,
+) -> list[InboxLine]:
     """One line for the labels of `.github/labels.yml` that the repository lacks or holds with
     another color or description. Its age is the time since the file last changed, which is a
-    lower bound on how long the repository has been behind; the commit is read only then."""
+    lower bound on how long the repository has been behind; the commit is read only then, and not
+    for a count. The file comes from the default branch of `clone` when that holds it, else from
+    GitHub (#11680)."""
     texts = MESSAGES.roadmap
     existing = [label.model_dump() for label in store.repository_labels()]
-    to_create, to_update, _ = diff_labels(declared_specs(store, ref=None), existing)
+    held = (
+        read_file_at_revision(clone, "refs/remotes/origin/HEAD", CONST_ROADMAP_LABELS_PATH)
+        if clone is not None
+        else None
+    )
+    to_create, to_update, _ = diff_labels(declared_specs(store, ref=None, text=held), existing)
     names = [spec.name for spec in (*to_create, *to_update)]
     if not names:
         return []
     subject = texts.inbox_subjects["labels"].format(
         count=len(names), path=CONST_ROADMAP_LABELS_PATH, names=_label_names(names)
     )
-    age = _age(now, store.path_changed_at(CONST_ROADMAP_LABELS_PATH))
+    age = None if counted_only else _age(now, store.path_changed_at(CONST_ROADMAP_LABELS_PATH))
     clear = texts.inbox_clears["labels"].format(repo=repo)
     return [InboxLine(InboxKind.LABELS, None, age, subject, clear)]
 
@@ -762,6 +777,8 @@ def read_inbox(
     wait_days: int,
     cluster_lines: Sequence[InboxLine] = (),
     archive_dir: Path | None = None,
+    clone: Path | None = None,
+    counted_only: bool = False,
 ) -> Inbox:
     """What waits for a person in `repo` at `now`. It reads the open items, the open pull
     requests, the labels and the labels file, the folders under `openspec/changes/` of the
@@ -771,12 +788,18 @@ def read_inbox(
     open item. A read that fails raises its error, and the labels file of a repository that has
     none fails the read. `cluster_lines` are lines that the caller read from the cluster, such as
     the digest lines of #4832: this function reads GitHub only, so it takes them as they are and
-    orders them with the others."""
+    orders them with the others.
+
+    With `counted_only` the inbox holds only the lines of `COUNTED_KINDS`, and the call sends no
+    read that only another kind needs: the check runs of the drafts, the change folders and the
+    newest commit of the labels file. With `clone`, an updated clone of `repo`, the labels file
+    comes from its default branch (#11680)."""
     items = store.open_items()
     pulls = store.open_pulls()
     named = _named_pulls(items)
+    failing = frozenset[int]() if counted_only else _failing_drafts(store, pulls, named)
     lines = [
-        *_pull_lines(pulls, named, _failing_drafts(store, pulls, named), repo, now, draft_days),
+        *_pull_lines(pulls, named, failing, repo, now, draft_days),
         *_blocked_lines(items, repo, now),
         *_refine_lines(items, repo, now),
         *_split_lines(items, now),
@@ -787,12 +810,14 @@ def read_inbox(
         *_duplicate_flag_lines(items, repo, now),
         *_owner_lines(items, repo, now),
         *_claim_lines(items, pulls, repo, now),
-        *_label_lines(store, repo, now),
+        *_label_lines(store, repo, now, clone=clone, counted_only=counted_only),
         *_queue_lines(items, repo, planned_limit),
-        *_stale_change_lines(store, items, repo),
+        *([] if counted_only else _stale_change_lines(store, items, repo)),
         *cluster_lines,
         *_agent_lines(store, items, repo, now, archive_dir=archive_dir),
     ]
+    if counted_only:
+        lines = [line for line in lines if line.kind in COUNTED_KINDS]
     ordered = sorted((_marked(line, wait_days) for line in lines), key=_order)
     return Inbox(
         jobs=tuple(line for line in ordered if line.kind not in _PEOPLE_KINDS),

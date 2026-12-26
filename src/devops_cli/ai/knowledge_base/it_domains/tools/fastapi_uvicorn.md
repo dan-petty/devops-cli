@@ -94,7 +94,7 @@ curl -s http://localhost:8000/openapi.json > openapi.json
 
 ## 6. General Standards & Reference Guidelines
 
-- **Version Alignment**: FastAPI `>=0.110.0`, Uvicorn `>=0.30.0`, Pydantic `>=2.10.0`.
+- **Version Alignment**: `pyproject.toml` pins FastAPI, Uvicorn and Pydantic, and this manual does not repeat the versions.
 - **Custom Headers**: Standard headers `X-Process-Time` (latency in seconds) and `X-DevOps-Version` (installed CLI semver).
 
 ---

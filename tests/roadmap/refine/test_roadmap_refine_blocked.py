@@ -392,3 +392,30 @@ def test_a_complete_proposal_whose_body_names_an_open_blocker_of_another_reposit
         waiting_calls,
         [r.item.number for r in resumed.refined_items],
     ) == ([(number, "blocked", (f"{INFRA}#7",))], 0, [number])
+
+
+@pytest.mark.parametrize("same_title", [False, True], ids=["no-local-issue", "local-issue"])
+def test_a_title_beside_a_reference_of_another_repository_adds_no_wait(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    infra_store: InMemoryRoadmapStore,
+    same_title: bool,
+) -> None:
+    """The body names `dan-petty/infra#7` with a title beside it. The round has no job failure, and
+    the item waits for `dan-petty/infra#7` only, also when an open issue of this repository has
+    that title (#11554)."""
+    store.seed_visibility(is_private=True)
+    if same_title:
+        seed_item(store, "In Progress", "P1-High", title=_DEPENDENCY_TITLE)
+    body = f'### Dependencies\n\n- {INFRA}#7 "{_DEPENDENCY_TITLE}".\n'
+    number = seed_item(store, "New", "P1-High", body=body)
+    model_fake.answer(READY)
+
+    plan = refine_round(store, git_repo)
+
+    record = require_item(store, number).job_record
+    assert (
+        [(r.item.number, r.next_step, r.blocked_by) for r in plan.refined_items],
+        record.get(RefineRecordKey.FAILED_CHECK),
+    ) == ([(number, "blocked", (f"{INFRA}#7",))], None)

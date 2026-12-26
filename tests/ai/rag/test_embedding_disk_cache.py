@@ -219,27 +219,42 @@ def test_vectors_of_a_new_length_remove_the_rows_of_the_old_length(
     )
 
 
-def test_a_vector_of_the_model_that_a_direct_openai_request_names_is_a_miss_at_the_gateway(
-    tmp_path: Path, web: WebFake
+@pytest.mark.parametrize("switch", [{"provider": "gateway"}, {"gateway_enabled": True}])
+def test_a_vector_of_a_direct_openai_request_is_a_miss_at_the_gateway(
+    tmp_path: Path, web: WebFake, switch: dict[str, Any]
 ) -> None:
-    """A direct OpenAI request sends `text-embedding-3-small` for `qwen3-embedding:0.6b`; the
-    gateway gets the configured name, so the vector of the one is no hit for the other."""
+    """A direct request and the gateway can answer one model name with different models, so the
+    provider in the key makes the direct vector a miss at the gateway, by each setting that
+    sends the request there."""
     sent = serve(web, _distinct_reply)
     path = tmp_path / "embeddings.db"
     direct = AIConfig(
         provider="openai", api_base_url="http://example.com:1234/v1", allow_private_network=True
     )
     direct.tasks.embedding.model = "qwen3-embedding:0.6b"
-    gateway = gateway_config()
-    gateway.tasks.embedding.model = "qwen3-embedding:0.6b"
+    gateway = direct.model_copy(update={"gateway_url": gateway_config().gateway_url, **switch})
     _run(path, ["same text"], direct)
 
     _run(path, ["same text"], gateway)
 
     assert [json.loads(request.content)["model"] for request in sent] == [
-        "text-embedding-3-small",
+        "qwen3-embedding:0.6b",
         "qwen3-embedding:0.6b",
     ]
+
+
+@pytest.mark.parametrize("provider", ["gateway", "litellm"])
+def test_a_gateway_provider_reads_the_rows_under_its_own_name(
+    tmp_path: Path, web: WebFake, provider: str
+) -> None:
+    """An earlier release wrote each row under the name of the provider, so an update of
+    devops-cli sends no text again."""
+    sent = serve(web, _distinct_reply)
+    config = gateway_config().model_copy(update={"provider": provider})
+    path = tmp_path / "embeddings.db"
+    EmbeddingDiskCache(path).put_many(f"{provider}/bge-m3:latest", [("a text", [0.25, 0.5])])
+
+    assert (_run(path, ["a text"], config), sent) == ([[0.25, 0.5]], [])
 
 
 def test_a_cache_file_that_is_not_a_database_leaves_each_text_to_the_model(

@@ -726,9 +726,10 @@ def _calculate_secondary_delay(
 
 
 class RequestGate(Protocol):
-    """Gate called before every paced GitHub request; `content` is True for mutations (#4563)."""
+    """Gate called before every paced GitHub request; `content` is True for mutations (#4563), and
+    `resource` is the rate-limit resource that GitHub counts the request in (#11446)."""
 
-    def __call__(self, *, content: bool = False) -> None: ...
+    def __call__(self, *, content: bool = False, resource: str = "core") -> None: ...
 
 
 _request_gate: RequestGate | None = None
@@ -768,7 +769,8 @@ def _consume_pre_admitted(*, content: bool) -> bool:
 
 @contextmanager
 def pre_admitted_requests(*, reads: int = 0, mutations: int = 0) -> Generator[None]:
-    """Admit `reads` and `mutations` against `_request_gate` before entering a locked section.
+    """Admit `reads` and `mutations` of the REST API against `_request_gate` before entering a
+    locked section.
 
     Calls `_request_gate` before yielding so a full request window waits without holding any
     distributed lock, and credits the current thread so `GitHubRateLimiter.acquire` does not
@@ -1131,10 +1133,12 @@ class GitHubRateLimiter:
         Synchronizes global tracking across processes and serializes requests. The caller counts
         each request it lets go with `count_request` (#3497).
         """
-        gate = _request_gate
-        if gate is not None and not _consume_pre_admitted(content=is_mutation):
-            gate(content=is_mutation)
         target = resource or subcommand
+        gate = _request_gate
+        if gate is not None and not (
+            target == "core" and _consume_pre_admitted(content=is_mutation)
+        ):
+            gate(content=is_mutation, resource=target)
         with self._lock:
             self._requests_paced[target] = self._requests_paced.get(target, 0) + 1
             with self._hold_ledger_lock("acquire"):

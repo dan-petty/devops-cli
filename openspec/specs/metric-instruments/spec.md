@@ -85,15 +85,19 @@ The resource of a process sets the Prometheus labels `job` and `instance`, and a
 - **THEN** it finds the three names with the kinds gauge, gauge and histogram, and the units `1`, `s` and `1`
 - **AND** no name of a gauge ends in `_total`
 
-### Requirement: The devops-cli dashboard shows the alternatives check
-The devops-cli dashboard SHALL have the row "Alternatives Check" with the panels "Alternatives Unchecked Items", "Alternatives Oldest Check Age" and "Alternatives Searches per Check". Each query SHALL read its instrument through the function of its kind: a gauge through `last_over_time`, the histogram through `increase`.
+### Requirement: The telemetry dashboard shows the alternatives check
+The row "Alternatives check" of `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL show the unchecked items, the oldest check age, the mean searches per check and the count of checks. A gauge SHALL give, for each `repo`, the value of the pod that sent the last sample in the time range, because each sweep pod that ended leaves its own series in the range. The histogram SHALL be read through `increase`.
 
 #### Scenario: The queries of the three panels
-- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs
-- **THEN** the queries are `sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"}[1d]))`, `max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"}[1d]))`, and `histogram_avg(sum by (verdict) (increase(devops_cli_roadmap_alternatives_searches{job=~"$job"}[1d])))` with `histogram_count` of the same selector
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` checks the row
+- **THEN** the lint reports no error, the gauge panels are "Unchecked: unchecked items by repository" and "Age: oldest check age by repository", and the histogram panels read `histogram_avg` and `histogram_count` of `sum by (verdict) (increase(devops_cli_roadmap_alternatives_searches{job=~"$job"}[$__range]))`
+
+#### Scenario: Three sweep pods send the gauges in the range
+- **WHEN** promtool evaluates the two gauge panels over 6 h, after three pods in turn sent 9, 6 and 4 unchecked items of one repository, and the first and the third sent the ages 9000 s and 300 s
+- **THEN** the panels give 4 items and 300 s for that repository
 
 ### Requirement: The row seconds histogram is declared and documented
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`, and `lane` in a round of the Service. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 54 series: 18 rows x 3 results, because each row is in one lane only, and the buckets add no series.
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 76 series: 19 rows x 4 results, and the buckets add no series.
 
 #### Scenario: The registry and the document list the histogram
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
@@ -101,14 +105,14 @@ The devops-cli dashboard SHALL have the row "Alternatives Check" with the panels
 
 #### Scenario: The series of one repository are bounded
 - **WHEN** a test counts the rows of the due table and the results of a job
-- **THEN** it finds 18 rows and 3 results
+- **THEN** it finds 19 rows and 4 results
 
 ### Requirement: Each row that ran adds its seconds
-A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`, and `lane` when the round has a lane. The `result` SHALL be `success`, `error`, `stopped` or `held`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
+A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`. The `result` SHALL be `success`, `error`, `stopped` or `held`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
 
 #### Scenario: Two rows run
-- **WHEN** a round of the lane `status` runs the rows `metrics` and `implement`, and the first takes 2.5 seconds and the second 7 seconds
-- **THEN** the collector receives one sample of 2.5 seconds with `row` `metrics` and `result` `success`, and one of 7 seconds with `row` `implement` and `result` `success`, each with the attribute `repo` and the attribute `lane` `status`
+- **WHEN** a round runs the rows `metrics` and `implement`, and the first takes 2.5 seconds and the second 7 seconds
+- **THEN** the collector receives one sample of 2.5 seconds with `row` `metrics` and `result` `success`, and one of 7 seconds with `row` `implement` and `result` `success`, each with the attribute `repo`
 
 #### Scenario: A row is not due or is suspended
 - **WHEN** a round has a row that no trigger makes due, and a row that failed its limit of rounds on the same input
@@ -121,10 +125,6 @@ A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds`
 #### Scenario: A row raises
 - **WHEN** a row takes 4 seconds and then raises an error
 - **THEN** the collector receives a sample of 4 seconds with `result` `error`, and with `result` `stopped` when the error is the stop of the Service
-
-#### Scenario: A run with no lane
-- **WHEN** a run with no lane, such as one of the command line, runs a row
-- **THEN** the collector receives the sample of that row with no attribute `lane`
 
 ### Requirement: The step seconds histogram is declared and documented
 `INSTRUMENTS` SHALL hold the histogram `devops_cli_roadmap_step_seconds` (unit `s`, attributes `repo`, `row`, `step`, `result`). `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 4 series to the histogram for the stage row (2 steps, 2 results). The buckets SHALL add none.
@@ -258,11 +258,23 @@ The instruments module SHALL declare `devops_cli_roadmap_inbox_items` as a gauge
 - **THEN** The list holds `devops_cli_roadmap_inbox_items` with kind Gauge, unit `1` and a description naming `repo` and `kind`, and `uv run devops docs check` reports no error
 
 ### Requirement: The metrics row and inbox command send the count of each counted kind
-`emit_inbox_counts` SHALL send one value of `devops_cli_roadmap_inbox_items` for each kind of `COUNTED_KINDS`, with the repository as the label `repo` and the kind as `kind`. The metrics row and `inbox_cmd` SHALL call it.
+`emit_inbox_counts` SHALL send one value of `devops_cli_roadmap_inbox_items` for each kind of `COUNTED_KINDS`, with the repository as the label `repo` and the kind as `kind`. The metrics row and `inbox_cmd` SHALL call it. The metrics row SHALL send no read that only an uncounted kind needs. It SHALL read `.github/labels.yml` from the clone of the rows when a fetch ended in it in the last 15 minutes, else from GitHub.
 
 #### Scenario: Fake repository with known counts
 - **WHEN** A fake repository returns two `blocked` lines and one `refine` line, and no line of the other counted kinds
 - **THEN** The emitted points show 2 for `blocked`, 1 for `refine` and 0 for each other counted kind, with the repository name in `repo`
+
+#### Scenario: A round with an updated clone
+- **WHEN** a fetch ended in the clone 5 minutes before the round, and its default branch holds `.github/labels.yml`
+- **THEN** the round sends no contents request, and the count of `labels` comes from the file of the clone
+
+#### Scenario: A round with a clone that is not up to date
+- **WHEN** the last fetch of the clone ended 16 minutes before the round, or failed, or the clone does not hold the file
+- **THEN** the round reads `.github/labels.yml` from GitHub, and sends no request for `openspec/changes`
+
+#### Scenario: The repository has no clone
+- **WHEN** the folder of the clone does not exist
+- **THEN** the round of that repository fails with the message that names the folder, as before, and sends no count
 
 ### Requirement: The inbox gauge holds one series for each counted kind of each repository
 `devops_cli_roadmap_inbox_items` MUST hold one series for each counted kind of each repository. The counted kinds SHALL be `blocked`, `refine`, `split`, `alternatives`, `failed`, `stage_retry`, `claim`, and `labels`. Seven repositories SHALL give at most 56 series.
@@ -477,13 +489,6 @@ The description of `devops_cli_roadmap_stalled_items` SHALL say that an item wit
 - **WHEN** a pod gets SIGTERM while it sweeps its second repository
 - **THEN** the collector holds the success time of the first repository
 
-### Requirement: A run that the maintenance pause stops sends the time of the stop
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_run_last_paused_timestamp_seconds` as a gauge with the unit `s` and no attribute. A scheduled roadmap run that the maintenance pause stops SHALL send it with the Unix time of the stop.
-
-#### Scenario: A pause stops the sweep
-- **WHEN** `devops roadmap sweep --skip-if-paused` runs while the maintenance pause is in force
-- **THEN** the collector receives one point of the pause gauge and no point of the success gauge
-
 ### Requirement: The row pod counters are declared instruments
 
 `INSTRUMENTS` SHALL declare the counters `devops_cli_service_jobs_total`, `devops_cli_service_stage_jobs_total`, `devops_cli_service_fix_checks_jobs_total` and `devops_cli_service_implement_jobs_total`, `_failures_total`, `_repair_rounds_total` and `_tokens_total` with unit `1`. The writer of each SHALL send it over OTLP and SHALL NOT write it to `GLOBAL_METRICS`.
@@ -562,7 +567,7 @@ A row pod SHALL send the reset of a gauge that an earlier pod set, with no memor
 
 ### Requirement: A row pod module writes only a declared series
 
-A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_cli/github/` writes a series to `GLOBAL_METRICS` that `SERVICE_SERIES_NAMES` does not hold. `SERVICE_SERIES_NAMES` SHALL hold 8 names, and the code of the Service process SHALL have a write of each one.
+A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_cli/github/` writes a series to `GLOBAL_METRICS` that `SERVICE_SERIES_NAMES` does not hold. `SERVICE_SERIES_NAMES` SHALL hold 6 names, and the code of the Service process SHALL have a write of each one.
 
 #### Scenario: A row pod module writes an undeclared series
 
@@ -572,9 +577,16 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: The series that a row pod and the Service write
 
 - **WHEN** the guard reads the writes of `shared_state.py` and `job_launcher.py`
-- **THEN** it finds `devops_cli_service_budget_holds_total`, `devops_cli_service_budget_limit_requests`, `devops_cli_service_budget_spent_requests` and `devops_cli_service_job_create_refused`, and it gives no message for them
+- **THEN** it finds `devops_cli_service_budget_limit_requests`, `devops_cli_service_budget_spent_requests` and `devops_cli_service_job_create_refused`, and it gives no message for them
 
 #### Scenario: The names of the Service
 
 - **WHEN** a test reads `SERVICE_SERIES_NAMES`
-- **THEN** it holds none of the 11 row pod series, and the guard finds a write of each of its 8 names in the code of the Service process
+- **THEN** it holds none of the 11 row pod series, and the guard finds a write of each of its 6 names in the code of the Service process
+
+### Requirement: A scheduled run that the pause stops sends the time of the stop
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_run_last_paused_timestamp_seconds` as a gauge with the unit `s` and no attribute. A scheduled roadmap run that the maintenance pause stops SHALL send it with the Unix time of the stop. The sweep does not stop, so it SHALL NOT send it.
+
+#### Scenario: A pause stops a scheduled run
+- **WHEN** `devops roadmap split --skip-if-paused` runs while the maintenance pause is in force
+- **THEN** the collector receives one point of the pause gauge

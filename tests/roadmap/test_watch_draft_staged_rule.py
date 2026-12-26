@@ -164,6 +164,7 @@ def _route_ready_plan(
         merge_base="c" * 40,
     )
     route_file(api, REPO, "openspec/changes/1-test/tasks.md", head, "## 1. Task\n- [ ] 1.1 Do it\n")
+    api.route("GET", f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100", github_json([]))
 
 
 def _route_open_ready_pr(

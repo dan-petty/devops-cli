@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from devops_cli.config.constants import (
     CONST_ROADMAP_WEBHOOK_EVENTS,
     CONST_SERVICE_EVENT_OTHER,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_OUTCOME_ACCEPTED,
@@ -31,26 +30,22 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 REPOS = ["example/app", "example/tools"]
 
 
-def _manager(repos: list[str], lanes: dict[str, list[str]] | None = None) -> ServiceManager:
-    """A Service manager with two lanes of dummy jobs, which starts no thread, and the setting
-    `service.lanes` at `lanes`. The registry of the process starts empty, so a series that another
-    test counted is not read here."""
+def _manager(repos: list[str]) -> ServiceManager:
+    """A Service manager that starts no thread. The registry of the process starts empty, so a
+    series that another test counted is not read here."""
     GLOBAL_METRICS.reset()
-    config = ServiceConfig(
-        repos=repos, github_app=GitHubAppConfig(slug="test-bot"), lanes=lanes or {}
-    )
+    config = ServiceConfig(repos=repos, github_app=GitHubAppConfig(slug="test-bot"))
     now = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
     return ServiceManager(
         config=config,
         webhook_secret="",
-        jobs={"status": lambda _batch: None, "model": lambda _batch: None},
         clock=lambda: now,
         sleep_func=lambda _seconds: _noop(),
     )
 
 
 async def _noop() -> None:
-    """A sleep that returns at once: the manager's tick loop never runs in these tests."""
+    """A sleep that returns at once: no periodic task runs in these tests."""
 
 
 def _series(name: str) -> dict[frozenset[tuple[str, str]], float]:
@@ -94,11 +89,10 @@ def test_no_service_series_carries_an_item_branch_or_worktree_label() -> None:
 
 
 def test_the_service_starts_no_counter_of_a_row_pod() -> None:
-    """The Service primes the trigger counter and the budget hold counter, and no counter that a
-    row pod counts (#11126)."""
+    """The Service primes the trigger counter, and no counter that a row pod counts (#11126)."""
     _manager(REPOS)
 
-    assert _service_counters() == {CONST_SERVICE_METRIC_TRIGGERS, CONST_SERVICE_METRIC_BUDGET_HOLDS}
+    assert _service_counters() == {CONST_SERVICE_METRIC_TRIGGERS}
 
 
 def test_repo_label_holds_only_service_repos() -> None:
@@ -144,11 +138,3 @@ def test_trigger_counter_exists_at_zero_for_each_repository_and_source() -> None
     }
 
     assert {key: series.get(key) for key in expected} == dict.fromkeys(expected, 0.0)
-
-
-def test_budget_hold_counter_exists_at_zero() -> None:
-    """The hold counter has no label, and it has no series until its first count without a
-    prime, so its first hold does not show in `increase()`."""
-    _manager(REPOS)
-
-    assert _series(CONST_SERVICE_METRIC_BUDGET_HOLDS) == {frozenset(): 0.0}

@@ -61,14 +61,8 @@ class OptionHelp:
     workspace_dir: str = "Workspace root directory path."
     watch: str = "Continuously watch target paths for changes and review only the changed files."
     debounce_ms: str = "Debounce window in milliseconds for filesystem watcher."
-    chaos_mode: str = (
-        "Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all)."
-    )
-    chaos_latency_ms: str = "Synthetic network latency to inject in milliseconds."
-    chaos_error_rate: str = "Probability of fault injection between 0.0 and 1.0."
     fallback_provider: str = "Fallback AI provider to route execution to upon fault."
     fallback_model: str = "Fallback AI model to route execution to upon fault."
-    prompt: str = "Prompt text or workload payload to evaluate."
     quiesce_reason: str = "Reason recorded with the constellation quiesce flag."
     concurrency: str = "Maximum number of concurrent review workers."
     parallel: str = "Execute multi-file review stages concurrently."
@@ -142,14 +136,10 @@ class AICommandHelp:
     cost_task: str = "Task name (e.g. review, scan)."
     est_tokens: str = "Estimated tokens."
     route: str = "Evaluate task complexity and determine the optimal LLM provider and model route."
-    verify_spec: str = "Verify codebase implementation against architecture contract."
-    spec_path: str = "Path to markdown architecture specification contract."
     target_dir: str = "Target source directory to verify or analyze."
     repomap: str = "Generate structural symbol and reference map for codebase."
     max_files: str = "Maximum source files to include."
     include_tests: str = "Include test modules in symbol map."
-    diagram: str = "Generate Mermaid architecture topology or STRIDE threat model diagram."
-    diagram_type: str = "Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model."
     eval_review: str = "Producer whose recorded verdicts to count."
     include_deterministic: str = (
         "Also count records a deterministic check labelled; they are a machine's labels, not a "
@@ -164,7 +154,6 @@ class AICommandHelp:
     test_function: str = "Specific function to generate a test scaffold for."
     target_file: str = "Target source file to generate unit test scaffolds for."
     harness: str = "Manage agent harness slots, sub-agent local offloading, and tiered synthesis."
-    chaos_model: str = "Model dependency chaos engineering suite simulating provider faults and validating local failovers."
     quiesce: str = "Set the constellation quiesce flag with a reason; it stops nothing."
     failover: str = (
         "Record a fallback route in the constellation flag; `devops ai gateway failover` "
@@ -543,7 +532,8 @@ class K8sCommandHelp:
     )
     catalog_check: str = (
         "Compare the generated Markdown catalog against CATALOG.md without writing it, and exit "
-        "1 when missing or out of date."
+        "1 when it is missing or out of date, or when an Application of a service does not have "
+        "the labels roadmap.devops-cli/owner and roadmap.devops-cli/repo."
     )
     catalog_format: str = "Output format for `devops k8s catalog`: markdown or json."
     rbac_namespace: str = (
@@ -794,8 +784,8 @@ class ReposCommandHelp:
         "Print elapsed time for the run, each clone, and its fetch, pull, and push steps."
     )
     onboard: str = (
-        "Onboard one repository from the baseline of the template repository: settings, release "
-        "environment, labels, template pull request, ruleset and Service. Details: "
+        "Onboard one repository that an OpenTofu root created: security settings, release key, "
+        "labels, template pull request, ruleset quality and Service. Details: "
         "docs/repos/onboard.md."
     )
     onboard_repo: str = "The repository as owner/name."
@@ -809,8 +799,6 @@ class ReposCommandHelp:
     onboard_confirm: str = (
         "Write each difference, open the template pull request and connect the Service."
     )
-    onboard_create: str = "Create the repository when it does not exist. Needs --visibility."
-    onboard_visibility: str = "The visibility of a repository that --create makes."
     onboard_scope: str = (
         "A Conventional Commit scope of the repository, for its scope/* label. Give it once for "
         "each scope. An answer: it applies before .copier-answers.yml exists."
@@ -837,7 +825,7 @@ class ReposCommandHelp:
         "Path to the Kubernetes environment directory whose rendered overrides list Service "
         "repositories."
     )
-    onboard_only: str = "Run only these rows, as numbers separated by commas, such as 2,3,8."
+    onboard_only: str = "Run only these rows, as numbers separated by commas, such as 3,4,8."
     onboard_exit_zero: str = (
         "Exit 0 also when a row is off the baseline or not readable. Takes --all only: the drift "
         "gauge holds the result."
@@ -1147,6 +1135,11 @@ class DevcontainerCommandHelp:
         "Execute DevContainer post-create setup tasks (history, shell completions, config prep)."
     )
     post_start: str = "Execute DevContainer post-start lifecycle tasks."
+    doctor: str = (
+        "Report what this workstation still needs: the environments and git hooks of the own "
+        "clones, the paths in the settings, credentials, sign-ins and Claude Code plugins. The "
+        "command only reads. It exits 1 when a row fails."
+    )
     unlock_keyring: str = (
         "Create or unlock the gnome-keyring login keyring that gh, git and devops store secrets in."
     )
@@ -1157,6 +1150,10 @@ class DevcontainerCommandHelp:
     image: str = "Base container image (defaults to published devops-cli image)."
     volume_name: str = "Custom volume name for /home/vscode (defaults to `<project_name>-home`)."
     overwrite: str = "Overwrite existing devcontainer.json and configurations."
+    agent_files: str = (
+        "Write only the files of the coding agents (MCP servers, Claude Code settings, "
+        "instructions and skill links) that are missing, and leave devcontainer.json unchanged."
+    )
     workspace_dir: str = "Path to workspace directory containing .devcontainer."
     config_file: str = "Direct path to devcontainer.json."
     validate_dry_run: str = "Simulate DevContainer manifest validation."
@@ -1167,16 +1164,42 @@ class DevcontainerCommandHelp:
     stack: str = f"Kubernetes stack to deploy: {' | '.join(CONST_K8S_VALID_STACKS)}."
     export_state: str = (
         "Write the settings and memory notes of the agents to an archive for a new workstation. "
-        "The archive holds no credential."
+        "The archive holds no credential. No option includes a file that it left out, because such "
+        "an option goes around the check for secrets. Read the file and copy it by hand."
     )
-    export_archive: str = "The tar.gz file to write. It must not exist."
+    export_archive: str = (
+        "The tar.gz file to write. It must not exist. `-` writes the archive to stdout and the "
+        "messages to stderr."
+    )
+    export_workspace: str = (
+        "Add the settings and agent files of this workspace folder. A folder in a git repository "
+        "adds nothing."
+    )
     import_state: str = (
         "Restore the settings and memory notes of the agents from an archive of export-state."
     )
-    import_archive: str = "The archive that export-state wrote."
+    import_archive: str = (
+        "The archive that export-state wrote. `-` reads it from stdin and writes the messages to "
+        "stderr."
+    )
+    import_workspace: str = (
+        "The workspace folder that gets the workspace files of the archive. An existing "
+        "config.yaml stays."
+    )
     import_map: str = (
         "The path of a checkout on the old workstation and on this one. The memory folder of the "
         "project gets the name for the new path (repeatable)."
+    )
+    backup_state: str = (
+        "Back up the settings and memory notes of the agents to the restic repository of "
+        "`devcontainer.backup_repository`. The snapshot is encrypted and holds no credential."
+    )
+    backup_workspace: str = "The workspace folder (default: the workspace of the current folder)."
+    backup_init: str = "Make the restic repository first."
+    backup_daily: str = "Do nothing when the last backup is less than one day old."
+    restore_state: str = (
+        "Restore the settings and memory notes of the agents from the newest snapshot of "
+        "backup-state."
     )
 
 
@@ -1281,8 +1304,7 @@ class ServeCommandHelp:
     log_level: str = "Logging level (debug, info, warning, error)."
     docs: str = "Enable or disable Swagger UI (/docs) and ReDoc (/redoc)."
     service: str = (
-        "Run continuous background service with GitHub webhook verification and "
-        "one lane for each roadmap job and repository."
+        "Run the stateless GitHub webhook router with its metrics and the read-only roadmap API."
     )
 
 
@@ -1315,6 +1337,7 @@ class DocsCommandHelp:
         "Build and serve the staged site on localhost:8000. Run the command again after a change "
         "to a page."
     )
+    site_dry_run: str = "Print the plan of the build and its requests. Build nothing."
     site_root: str = "Repository root that holds zensical.toml (default: the current directory)."
     site_project_review_url: str = (
         "Optional URL of the repository project review index added as a Project review nav link."
@@ -1733,13 +1756,18 @@ class RoadmapCommandHelp:
         "Make no request: list the cases and the intake call that a run makes for each."
     )
     eval_resolve: str = (
-        "Run the resolve gold set in plan mode, write gold_score.json in the data directory, "
-        "and fit threshold cuts for resolve.question_class when requested."
+        "Ask the model of the task refine the questions of the resolve gold set, and write the "
+        "score to gold_score.json in the data directory. Each case runs at its base commit. The "
+        "run stops at its spend cap of 1.00 USD. It can fit the threshold cuts of "
+        "resolve.question_class too."
     )
     eval_resolve_source: str = (
         "Checkout root holding tests/fixtures/roadmap_eval/resolve/gold_answers.json."
     )
-    eval_resolve_replay: str = "Replay recorded replies from gold_answers.json with no model call."
+    eval_resolve_replay: str = (
+        "Replay recorded replies from gold_answers.json with no model call. The gold-set gate "
+        "refuses the score of a replay."
+    )
     eval_resolve_write_cuts: str = "Fit and write question_class_cuts.json from the gold set."
     eval_resolve_dry_run: str = "Make no request and write no file: report gold-set counts only."
     eval_alternatives: str = (
@@ -2010,7 +2038,7 @@ class RoadmapCommandHelp:
     step_task: str = "Work one due type/task item: in the mode on, run the read-only agent and publish its reply (#10747)."
     step_task_item: str = "The number of the item; the due item when omitted."
     step_premise: str = "Judge premise of due status/new triage items via GitHub API (#5508)."
-    step_premise_confirm: str = "Apply premise verdict marks and repair fixable items."
+    step_premise_confirm: str = "Record the premise verdict of each item."
     step_premise_dry_run: str = "Make no write and print planned premise verdicts."
     step_intake: str = "Run batch or scoped roadmap triage intake in one pod (#4567)."
     step_intake_item: str = "Issue number to triage as a scoped intake run."
@@ -2060,7 +2088,10 @@ class RoadmapCommandHelp:
         "Also report one row for each workflow, served model, and route, with input-token "
         "percentiles and tier recommendations."
     )
-    eval_grades_by: str = "Split workflow rows by item attribute (`effort`)."
+    eval_grades_by: str = (
+        "Split workflow rows by the item attribute `effort`, or the row of refine by the setting "
+        "`branch_runs`."
+    )
     eval_grades_since_version: str = (
         "Compare attempts after the first result line of version V with the 7 days before its "
         "merge, and print one aggregate grade from V onward."
@@ -2097,7 +2128,8 @@ class RoadmapCommandHelp:
         "highest priority first and with no recheck, and "
         "roadmap.alternatives.limit items after. A row whose last round counted "
         "roadmap.<row>.backlog_threshold or more items in its queue is due every "
-        "roadmap.<row>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints "
+        "roadmap.<row>.backlog_interval_minutes, and so is the alternatives check while that many "
+        "items with no check are open. Without --confirm, or with --dry-run, prints "
         "the due list and runs nothing."
     )
     run_confirm: str = "Execute the due roadmap jobs. Without it, run prints the due list only."
@@ -2131,8 +2163,16 @@ class RoadmapCommandHelp:
         "Issue number for a cluster refine pod. Refines the item only when the rules of a round "
         "still take it, and writes what the selection owes it when they make it wait. It "
         "excludes --item. Without --source, makes a blobless clone of the repository in the "
-        "data folder to read the file tree and the commit times of the cited paths."
+        "data folder to read the file tree and the commit times of the cited paths. A cluster pod "
+        "runs the unit in 5 containers, one for each phase."
     )
+    refine_phase: str = (
+        "Run one phase of the --job-item unit on the run folder of --work, in this order: prepare, "
+        "agent, read, judge and publish. agent and judge ask the model, and refuse to start when "
+        "the environment holds the GitHub App key or a GitHub token. Only publish writes the "
+        "result. It needs --confirm."
+    )
+    refine_work: str = "The run folder of a phase: state/, work/, out/ and verdict/."
     refine_limit: str = "Maximum number of items to refine in this run (default 7)."
     refine_source: str = "Path to the repository checkout (defaults to current directory)."
     refine_confirm: str = "Refine the items and write the proposed designs to GitHub. Without it, refine prints its plan only."
@@ -2218,9 +2258,10 @@ class RoadmapCommandHelp:
         "any write. One agent run for each item reads the checkout at its HEAD with the read-only "
         "tools of refine. A run stops before a model call that would take its spend above "
         "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged "
-        "gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is "
-        "absent. Without --repo, --source and --item, the run covers each repository of "
-        "service.repos, and the limit and the spend cap count all of them."
+        "gold-set score of 52 of 58 from a live run of the model of the task refine, and selects "
+        "up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and "
+        "--item, the run covers each repository of service.repos, and the limit and the spend cap "
+        "count all of them."
     )
     resolve_repo: str = (
         "Repository as owner/name (default: each repository of service.repos; with --source, the "
@@ -2420,6 +2461,8 @@ class RoadmapCommandHelp:
         "a run. For refine the reason is the wait of the item, such as a question for a person. "
         "For a stopped item it prints the state of the stop from the job record: the class, the "
         "attempts of the stopped step and the action left. "
+        "While the implement lane of the repository is held, it prints the start time and the "
+        "cause of the hold, which it reads from the store of roadmap.state.url. "
         "The reasons are the texts of the 'Left out' list of stage --plan and implement "
         "--plan. The command reads "
         "GitHub and git, calls no model and writes nothing. It uses the filter and the limit "
@@ -2535,7 +2578,8 @@ class RoadmapCommandHelp:
     pause: str = (
         "Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A "
         "scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, "
-        "and a manual run keeps its behavior (#8979)."
+        "and a manual run keeps its behavior (#8979). The scheduled sweep runs its rows and creates "
+        "no Job and no Workflow (#11130)."
     )
     pause_until: str = "UTC ISO-8601 end time for the maintenance pause, e.g. 2026-11-27T18:00:00Z."
     pause_dry_run: str = "Print the Valkey pause write plan without contacting Valkey."
@@ -2548,6 +2592,11 @@ class RoadmapCommandHelp:
         "Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and "
         "exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; "
         "a manual run leaves it out. A store that gives no reply exits 75."
+    )
+    sweep_skip_if_paused: str = (
+        "Create no Job and no Workflow while the maintenance pause `roadmap:pause` is in force. The "
+        "rows still run, so they read the end of the units that run (#11130). A scheduled run passes "
+        "it; a manual run leaves it out. A store that gives no reply exits 75."
     )
     halt: str = (
         "Show the halt of an installation in `valkey-roadmap`, which a refusal of the identity "
@@ -2956,7 +3005,6 @@ class ConfigCommandHelp:
     json_env: str = "Print environment variables as JSON."
     secret_key: str = "Dotted secret key, e.g. grafana.token."
     secret_token: str = "Secret token string."
-    destination: str = "Destination Syslog or HTTP URL."
 
 
 @dataclass(frozen=True)
@@ -3369,18 +3417,26 @@ class StoreCommandHelp:
 
 @dataclass(frozen=True)
 class BrainCommandHelp:
-    app: str = "Search, show, list, digest, add and update the project brain."
+    app: str = "Search, show, list, digest, add, update and export the project brain."
     search: str = "Search the project brain and print the ranked entries with their sources."
     show: str = "Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID."
     list: str = "List the durable brain entries that the caller may read, one page at a time."
     digest: str = (
         "Print the start digest of one harness: the entries of the client from other harnesses."
     )
+    private_scope: str = (
+        "Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one "
+        "is marked private. It needs the brain endpoint (`roadmap.brain.url`)."
+    )
     list_scope: str = "Read one scope only: a repository (owner/name) or `owner`."
     list_client: str = "Read the entries of one client only. `self` names the client of the caller and adds its deny records."
     list_cursor: str = "The `next_cursor` of the page before."
     list_limit: str = "The most rows of one page."
     list_fields: str = "The fields of each row, separated by commas."
+    list_own_ids: str = (
+        "Read the ids of each entry and each pending proposal of your client in one answer, with no "
+        "title and no text. The other options that choose rows and fields do not apply."
+    )
     digest_harness: str = (
         "The harness that the digest is for. It holds the entries that other harnesses wrote."
     )
@@ -3388,18 +3444,48 @@ class BrainCommandHelp:
     add: str = "Add a pending proposal to the project brain, as the client ws-1."
     update: str = "Write a pending proposal that updates a brain entry, as the client ws-1."
     feedback: str = (
-        "Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. "
+        "Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you "
+        "deleted, as the client ws-1. "
         "The mark is a pending proposal."
     )
     feedback_op: str = (
-        "The mark: stale, wrong or confirm. Confirm works for an entry of the same client."
+        "The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of "
+        "the same client. Tombstone says that you deleted the note, so its entry leaves the brain."
+    )
+    status: str = (
+        "Show if this workstation can use the brain endpoint: its URL, whether it answers, its "
+        "contract and its highest record schema. With no URL, print the command that sets it."
+    )
+    export: str = (
+        "Print each durable brain entry that the caller may read, as one JSON line with the field "
+        "names of the store. A session of a public repository gets the public entries only."
     )
     gate: str = "Check text against the brain privacy gate without making any network request."
     gate_stdin: str = "Read the text to check from standard input."
     gate_origin: str = "Origin class of the entry: workstation, job, or curator."
     gate_private_source: str = "Mark the source repository as private."
+    schema: str = (
+        "The schema of the record. A client that is newer than the server sets it to the "
+        "`max_schema` of the server. Leave it out."
+    )
+    private_source: str = (
+        "Mark the text as one of a private repository, so the entry never becomes public. A "
+        "workstation with `roadmap.brain.url` sets it for each repository that is not public."
+    )
+    origin_key: str = (
+        "The stable name of a note. A later text with the same name, harness and repository updates "
+        "the same entry, also with another title."
+    )
+    owner_scope: str = "Write the entry for all repositories of the owner. It arrives as private."
+    harness: str = "The agent harness that wrote the note."
+    adapter: str = "The adapter that sends the note. The note then arrives as private."
+    valid_from: str = "The ISO 8601 time since which the text is true."
+    review_by: str = "The ISO 8601 time of the next review."
+    security: str = "Give the note the security class: it stays private. A later text of the note cannot clear it."
     search_text: str = "The text to search the project brain for."
-    entry_id: str = "The id of the entry: 16 hex characters."
+    entry_id: str = (
+        "The id of the entry: 16 hex characters, with or without the prefix that a search prints."
+    )
     title: str = "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note."
     body: str = "The text of the proposal."
     kind: str = "The kind of the entry: insight, lesson, decision, reference or environment."

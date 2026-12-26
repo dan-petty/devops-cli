@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from devops_cli.config.commands import BIN_RESTIC
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.k8s.context import configured_context
 
@@ -68,8 +69,57 @@ def plan_post_create(workspace: Path | str = ".") -> list[PlannedRequest]:
     return requests
 
 
+def _plan_local_checks() -> list[PlannedRequest]:
+    """Plan the checks of a workstation that a container start also makes."""
+    from devops_cli.devcontainer.doctor import PLUGIN_LIST, PLUGIN_OPTIONS, UV_CHECK
+
+    return [
+        PlannedRequest(
+            method="uv",
+            target="sync --check",
+            argv=UV_CHECK,
+            condition="the clone has a Python project",
+            repeat="for each own clone",
+        ),
+        PlannedRequest(
+            method="claude",
+            target="plugin list",
+            argv=PLUGIN_LIST,
+            condition="the project settings turn on a plugin",
+        ),
+        PlannedRequest(
+            method="claude",
+            target="plugin configure",
+            argv=(*PLUGIN_OPTIONS, "<plugin>", "--json"),
+            condition="the plugin is installed",
+            repeat="for each plugin that the project settings turn on",
+        ),
+    ]
+
+
+def plan_doctor() -> list[PlannedRequest]:
+    """Plan the programs that the checks of a workstation ask."""
+    from devops_cli.devcontainer.doctor import CLUSTER_STATUS, GH_STATUS, cluster_to_check
+
+    return [
+        *_plan_local_checks(),
+        PlannedRequest(
+            method="gh",
+            target="auth status",
+            argv=("gh", *GH_STATUS),
+            condition="the keyring is not locked",
+        ),
+        PlannedRequest(
+            method="kubectl",
+            target="auth can-i",
+            argv=("kubectl", "--context", cluster_to_check() or "<context>", *CLUSTER_STATUS),
+            condition="k8s.context names a cluster that is not minikube",
+        ),
+    ]
+
+
 def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
-    """Plan git configuration and kubectl context alignment."""
+    """Plan git configuration, the git hooks, kubectl context alignment and the workstation checks."""
     desired = configured_context()
     target_ctx = desired or "<context>"
     return [
@@ -84,6 +134,19 @@ def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
             argv=("git", "config", "--global", "init.defaultBranch", "main"),
         ),
         PlannedRequest(
+            method="uv",
+            target="run pre-commit install",
+            argv=("uv", "run", "pre-commit", "install"),
+            condition="the folder has a .pre-commit-config.yaml, and a clone lacks a hook",
+            repeat="for the workspace folder and each own clone",
+        ),
+        PlannedRequest(
+            method="devops",
+            target="devcontainer backup-state --daily",
+            argv=("devops", "devcontainer", "backup-state", "--daily"),
+            condition="the last backup of the agent state is older than one day",
+        ),
+        PlannedRequest(
             method="kubectl",
             target="config get-contexts -o name",
             argv=("kubectl", "config", "get-contexts", "-o", "name"),
@@ -93,6 +156,51 @@ def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
             target=f"config use-context {target_ctx}",
             argv=("kubectl", "config", "use-context", target_ctx),
             condition="context in kubeconfig",
+        ),
+        *_plan_local_checks(),
+    ]
+
+
+_RESTIC_ENVIRONMENT = (
+    ("RESTIC_REPOSITORY", "<devcontainer.backup_repository>"),
+    ("RESTIC_PASSWORD", "<password>"),
+    ("AWS_ACCESS_KEY_ID", "<S3 access key ID>"),
+    ("AWS_SECRET_ACCESS_KEY", "<S3 secret access key>"),
+)
+
+
+def plan_backup_state(workspace: Path) -> list[PlannedRequest]:
+    """Plan the snapshot of the agent state."""
+    from devops_cli.devcontainer.agent_state_backup import INIT_ARGUMENTS, backup_arguments
+
+    return [
+        PlannedRequest(
+            method=BIN_RESTIC,
+            target="init",
+            argv=(BIN_RESTIC, *INIT_ARGUMENTS),
+            env=_RESTIC_ENVIRONMENT,
+            condition="--init is given",
+        ),
+        PlannedRequest(
+            method=BIN_RESTIC,
+            target="backup",
+            argv=(BIN_RESTIC, *backup_arguments(workspace)),
+            env=_RESTIC_ENVIRONMENT,
+            condition="without --daily, or the last backup is older than one day",
+        ),
+    ]
+
+
+def plan_restore_state() -> list[PlannedRequest]:
+    """Plan the read of the newest snapshot."""
+    from devops_cli.devcontainer.agent_state_backup import DUMP_ARGUMENTS
+
+    return [
+        PlannedRequest(
+            method=BIN_RESTIC,
+            target="dump",
+            argv=(BIN_RESTIC, *DUMP_ARGUMENTS),
+            env=_RESTIC_ENVIRONMENT,
         ),
     ]
 

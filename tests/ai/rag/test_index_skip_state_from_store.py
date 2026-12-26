@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.qdrant import QdrantClientError
 
@@ -78,8 +79,9 @@ def test_each_point_holds_the_hash_and_the_chunk_count_of_its_file(
     )
 
     points = qdrant.collections["test_rag"]
-    assert [(p["payload"]["file_hash"], p["payload"]["file_chunks"]) for p in points] == [
-        (hashlib.sha256(text.encode("utf-8")).hexdigest(), 2)
+    keys = ("file_hash", "file_chunks", "chunker_version")
+    assert [tuple(p["payload"][key] for key in keys) for p in points] == [
+        (hashlib.sha256(text.encode("utf-8")).hexdigest(), 2, SemanticChunker.version)
     ] * 2
 
 
@@ -251,7 +253,7 @@ def test_a_second_run_embeds_no_chunk_of_a_file_whose_functions_share_a_line(
     assert (_embedded_since(embedder, embedded), _upserts_since(qdrant, requests)) == ([], [])
 
 
-def test_the_stored_state_is_read_in_pages_of_10000_points_with_three_payload_keys(
+def test_the_stored_state_is_read_in_pages_of_10000_points_with_four_payload_keys(
     tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:
     """The state of the largest repository holds about 150,000 points: a page of 1,000 took 150
@@ -268,5 +270,5 @@ def test_the_stored_state_is_read_in_pages_of_10000_points_with_three_payload_ke
 
     reads = [call[2] for call in qdrant.calls[start:] if call[0] == "scroll_payloads"]
     assert [(read["page_size"], read["keys"]) for read in reads] == [
-        (10_000, ["file_path", "file_hash", "file_chunks"])
+        (10_000, ["file_path", "file_hash", "file_chunks", "chunker_version"])
     ]

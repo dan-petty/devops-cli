@@ -21,6 +21,7 @@ on:
       - "src/devops_cli/docs/site.py"
       - "src/devops_cli/docs/vue_pages.py"
       - "src/devops_cli/roadmap/project_review/assets/ui/**"
+      - "web/docs-site/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -33,7 +34,7 @@ concurrency:
 jobs:
   pages:
     name: Pages
-    uses: dan-petty/github-workflows/.github/workflows/pages.yml@ee4f75fe658851b0fcb5be343174b6f4f4bbbf4d # v0.22.16
+    uses: dan-petty/github-workflows/.github/workflows/pages.yml@df6c74b53be8b120d88e0fca8e98492cafb630cc # v0.27.1
     permissions:
       contents: read
       pages: write

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatchcase
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
 from devops_cli.roadmap import brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_store import (
@@ -121,6 +123,41 @@ def _accept(reader: FakeValkey, key: str, *, links: list[dict[str, Any]] | None 
     return str(pending["identifier"])
 
 
+def _sweep_selectors() -> tuple[str, ...]:
+    """The `~` and `%R~` key patterns of the `sweep` line of the ACL template."""
+    line = next(
+        line
+        for line in ROADMAP_STATE_VALKEY_ACL_TEMPLATE.splitlines()
+        if line.startswith("user sweep ")
+    )
+    selectors: list[str] = []
+    for token in line.split():
+        if token.startswith("%R~"):
+            selectors.append(token[3:])
+        elif token.startswith("~"):
+            selectors.append(token[1:])
+    return tuple(selectors)
+
+
+def _recording_client(
+    monkeypatch: pytest.MonkeyPatch, server: FakeServer, commands: list[tuple[str, ...]]
+) -> ValkeyClient:
+    """A client whose commands, pipelines and `limits` windows are recorded in `commands`."""
+
+    def record(command: Any) -> None:
+        commands.append(tuple(str(part) for part in command))
+
+    real = ValkeyClient.pipeline
+
+    def spy(self: ValkeyClient, batch: Any) -> list[Any]:
+        for command in batch:
+            record(command)
+        return real(self, batch)
+
+    monkeypatch.setattr(ValkeyClient, "pipeline", spy)
+    return valkey_client_on(server, after_command=record, transactions=[])
+
+
 # ── the caller and the id ─────────────────────────────────────────────────────────────────
 
 
@@ -206,6 +243,67 @@ def test_a_stale_retired_and_superseded_rev_answers_known_with_its_state(
     assert answers == ["known:stale", "known:retired", "known:superseded"]
 
 
+def test_a_job_wrong_flag_for_an_accepted_entry_is_pending(
+    valkey_server: FakeServer, reader: FakeValkey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job reads no entries hash: its `wrong` flag of an accepted entry is a new pending proposal,
+    in the job pending hash, and no command names the entries hash."""
+    commands: list[tuple[str, ...]] = []
+    client = _recording_client(monkeypatch, valkey_server, commands)
+    install_roadmap_state_tier(ValkeyCacheTier(client))
+    try:
+        propose(WORKSTATION_CALLER, _request(), now=NOW)
+        identifier = _accept(reader, PENDING_WS)
+        commands.clear()
+        result = propose(
+            JOB,
+            _job_request(op="wrong", kind="", identifier=identifier, body=BODY),
+            now=NOW,
+        )
+    finally:
+        install_roadmap_state_tier(None)
+        client.close()
+
+    assert result.answer == "pending"
+    assert _only(reader, PENDING_JOB)["identifier"] == identifier
+    assert not any(
+        part.startswith("roadmap:v1:brain-entries") for command in commands for part in command
+    )
+
+
+def test_a_job_proposal_reads_only_the_keys_of_the_sweep_user(
+    valkey_server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each key that a job proposal names matches a selector of `sweep`, for its own scope and for
+    a repository that `service.repos` does not list, and no key is an entries hash."""
+    commands: list[tuple[str, ...]] = []
+    client = _recording_client(monkeypatch, valkey_server, commands)
+    install_roadmap_state_tier(ValkeyCacheTier(client))
+    outside = Caller(GateOrigin.JOB, "engine-1", scope=OUTSIDE, run="run-out")
+    try:
+        results = [
+            propose(JOB, _job_request(kind="lesson"), now=NOW),
+            propose(
+                JOB,
+                _job_request(op="wrong", kind="", identifier="wrong-1", body="Wrong flag."),
+                now=NOW,
+            ),
+            propose(outside, _job_request(kind="lesson", scope=OUTSIDE), now=NOW),
+        ]
+    finally:
+        install_roadmap_state_tier(None)
+        client.close()
+
+    keys = {part for command in commands for part in command if part.startswith("roadmap:")}
+    selectors = _sweep_selectors()
+    outside_sweep = sorted(
+        key for key in keys if not any(fnmatchcase(key, pattern) for pattern in selectors)
+    )
+    assert [result.status for result in results] == ["pending", "pending", "pending"]
+    assert outside_sweep == []
+    assert not any(key.startswith("roadmap:v1:brain-entries") for key in keys)
+
+
 # ── rights ────────────────────────────────────────────────────────────────────────────────
 
 
@@ -251,7 +349,11 @@ def test_each_origin_class_writes_the_rows_of_its_rights(
     hash_key: str,
 ) -> None:
     """The workstation and the curator write their ops, kinds and scopes into their own pending
-    hash."""
+    hash. The tombstone names an entry of its own client."""
+    reader.hset(
+        ENTRIES, "e" * 16, json.dumps({"provenance": {"client": WORKSTATION_CALLER.client}})
+    )
+
     result = propose(caller, _request(**changes), now=NOW)
 
     assert result.status == "pending"
@@ -321,7 +423,7 @@ def test_a_workstation_confirms_only_its_own_entries(store: Any, reader: FakeVal
 @pytest.mark.parametrize(
     "changes",
     [
-        pytest.param({"schema": 2}, id="newer-schema"),
+        pytest.param({"schema": brain_store.SCHEMA + 1}, id="newer-schema"),
         pytest.param({"kind": "rumour"}, id="unknown-kind"),
         pytest.param({"body": "x" * 16_385}, id="body-over-16k"),
         pytest.param({"title": ""}, id="no-title"),
@@ -556,6 +658,48 @@ def test_the_job_windows_hold_one_proposal_a_run_and_ten_a_day(
     assert (first.status, second.status, second.rule) == ("pending", "refused_cap", "rate")
 
 
+def _wrong_flag(number: int) -> ProposalRequest:
+    """One job `wrong` flag of the repository, with its own identifier."""
+    return _job_request(
+        op="wrong", kind="", identifier=f"wrong-{number}", body=f"Wrong flag {number}."
+    )
+
+
+def test_the_wrong_flags_of_a_job_run_have_their_own_cap_of_five(store: Any) -> None:
+    """One job run sends one lesson and 5 `wrong` flags, and a sixth flag is refused with `rate`."""
+    results = [
+        propose(JOB, _job_request(kind="lesson"), now=NOW),
+        *(propose(JOB, _wrong_flag(number), now=NOW) for number in range(1, 6)),
+    ]
+    sixth = propose(JOB, _wrong_flag(6), now=NOW)
+
+    assert [result.status for result in results] == ["pending"] * 6
+    assert (sixth.status, sixth.rule) == ("refused_cap", "rate")
+
+
+def test_the_wrong_flags_of_a_job_run_do_not_consume_the_lesson_cap(store: Any) -> None:
+    """Five `wrong` flags of one run leave its lesson proposal free to take its own window."""
+    results = [
+        *(propose(JOB, _wrong_flag(number), now=NOW) for number in range(1, 6)),
+        propose(JOB, _job_request(kind="lesson"), now=NOW),
+    ]
+
+    assert [result.status for result in results] == ["pending"] * 6
+
+
+def test_a_lower_cap_of_the_wrong_flags_refuses_the_next_flag(
+    store: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the wrong cap at 2, the third flag is refused and the lesson of that run still fits."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_JOB_WRONG_PER_RUN", "2")
+    results = [propose(JOB, _wrong_flag(number), now=NOW) for number in range(1, 4)]
+    lesson = propose(JOB, _job_request(kind="lesson"), now=NOW)
+
+    assert [result.status for result in results[:2]] == ["pending", "pending"]
+    assert (results[2].status, results[2].rule) == ("refused_cap", "rate")
+    assert lesson.status == "pending"
+
+
 def test_the_total_cap_refuses_a_proposal_that_takes_the_brain_over_its_bytes(
     store: Any,
     reader: FakeValkey,
@@ -723,6 +867,31 @@ def test_a_store_that_the_settings_do_not_name_raises_an_error() -> None:
 # ── job variants ──────────────────────────────────────────────────────────────────────────
 
 
+def test_a_job_wrong_flag_is_no_variant_of_a_pending_lesson(store: Any, reader: FakeValkey) -> None:
+    """A flag and a lesson of one identifier are two pending records, in both orders."""
+    for number, ops in enumerate((("add", "wrong"), ("wrong", "add"))):
+        for turn, op in enumerate(ops):
+            result = propose(
+                Caller(GateOrigin.JOB, "engine-1", scope=REPO, run=f"run-{number}-{turn}"),
+                _job_request(
+                    op=op,
+                    kind="lesson" if op == "add" else "",
+                    identifier=f"entry-{number}",
+                    body=f"The text of {op}.",
+                ),
+                now=NOW,
+            )
+            assert result.answer == "pending", (ops, op)
+
+    records = [json.loads(raw) for raw in reader.hvals(PENDING_JOB)]
+    assert sorted((r["identifier"], r["op"], len(r["variants"])) for r in records) == [
+        ("entry-0", "add", 1),
+        ("entry-0", "wrong", 1),
+        ("entry-1", "add", 1),
+        ("entry-1", "wrong", 1),
+    ]
+
+
 def test_a_topic_holds_at_most_three_variants(store: Any, reader: FakeValkey) -> None:
     """Four runs send four bodies for one topic. The pending hash keeps one field, the record
     keeps three variants, and the fourth run joins an existing variant."""
@@ -879,12 +1048,13 @@ def test_an_entry_over_its_count_cap_is_refused_and_its_proposal_stays(
     assert (reader.hlen(ENTRIES), reader.hlen(PENDING_WS)) == (1, 1)
 
 
-@pytest.mark.parametrize("op", ["retire", "supersede", "merge", "tombstone", "confirm"])
-def test_the_writer_applies_only_the_ops_add_and_update(
+@pytest.mark.parametrize("op", ["retire", "supersede", "merge", "tombstone"])
+def test_the_writer_raises_for_an_op_that_it_does_not_apply(
     store: Any, reader: FakeValkey, op: str
 ) -> None:
-    """Each other op waits for the review of #9640: the writer raises for it, and a retire,
-    supersede or merge of a decision entry never reaches a write."""
+    """The writer applies `add`, `update` and the verdicts of the curator (#11728). It raises for
+    a merge and for a tombstone of the curator, and a retire, supersede or merge of a decision entry never reaches
+    a write."""
     propose(WORKSTATION_CALLER, _request(kind="decision"), now=NOW)
     identifier = _accept(reader, PENDING_WS)
     pending = {"id": "p" * 16, "identifier": identifier, "op": op, "scope": REPO}
@@ -1023,7 +1193,8 @@ def test_the_lifecycle_expiry_retires_a_stale_entry_and_deletes_a_retired_one(
     _seed(
         reader, "decision", kind="decision", state="stale", invalid_at=(NOW - 90 * day).isoformat()
     )
-    _seed(reader, "newer", schema=2, state="stale", invalid_at=(NOW - 90 * day).isoformat())
+    newer = brain_store.SCHEMA + 1
+    _seed(reader, "newer", schema=newer, state="stale", invalid_at=(NOW - 90 * day).isoformat())
     reader.hset(ENTRIES, "_canary", json.dumps({"schema": 1}))
 
     result = brain_store.expire_entries(store, REPO, NOW, max_changes=10)

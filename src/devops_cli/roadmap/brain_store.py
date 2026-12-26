@@ -1,5 +1,5 @@
 """The durable entries of the project brain in `valkey-roadmap`: the one proposal function and the
-one writer function (#9691, ADR 0072 items 1 to 3 and 5).
+one writer function (#9691, #11728, ADR 0072 items 1 to 3 and 5).
 
 | Key | Holds | Lifetime |
 | :--- | :--- | :--- |
@@ -22,6 +22,12 @@ and the pending hash, sets the entry field with no TTL, keeps each field of the 
 does not name, deletes the pending field and, when the scope changed, the field in the old hash, in
 one `MULTI`. A restore gives the record of its snapshot, and the entry is that record as it is. After
 the batch of a scope it adds 1 to the counter of the scope in `brain-rev`.
+
+**A verdict** (`VERDICT_OPS`) is a proposal of the curator that judged an entry and changes no text of
+it. It names the rev that it judged. The writer reads the entry inside its `WATCH` and applies the
+verdict only when the entry holds that rev and a state that the op can change. So a verdict on an
+older text changes nothing, and one verdict applies once. `publish` also checks the stored entry for
+private data, because a model made the verdict.
 """
 
 from __future__ import annotations
@@ -31,9 +37,10 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Any, Final
 from urllib.parse import urljoin, urlsplit
 
@@ -43,6 +50,7 @@ from limits.strategies import MovingWindowRateLimiter
 
 from devops_cli.config.settings import RoadmapBrainConfig, load_settings
 from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef, service_key
 from devops_cli.http.egress import EgressLevel
@@ -53,7 +61,11 @@ from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
 
-SCHEMA: Final[int] = 1
+# The highest record schema that this release reads. A record with a `Note` has schema 2 (#11734),
+# and each other record keeps schema 1, so a server of either schema takes it.
+SCHEMA: Final[int] = 2
+_NOTE_SCHEMA: Final[int] = 2
+PLAIN_SCHEMA: Final[int] = 1
 OWNER_SCOPE: Final[str] = "owner"
 WORKSTATION_CLIENT: Final[str] = "ws-1"
 
@@ -63,8 +75,54 @@ CONTENT_OPS: Final[frozenset[str]] = frozenset({"add", "update"})
 DECISION_PROTECTED_OPS: Final[frozenset[str]] = frozenset({"retire", "supersede", "merge"})
 _WORKSTATION_OPS: Final = frozenset({"add", "update", "tombstone", "stale", "wrong", "confirm"})
 _JOB_OPS: Final = frozenset({"add", "wrong"})
-_CURATOR_OPS: Final = frozenset(
-    {"add", "update", "retire", "supersede", "merge", "publish", "approve", "confirm", "restore"}
+# What each verdict of the brain review sets (#11728): the review state and the visibility, the
+# state of an entry that ends, or the label that both entries of a pair hold.
+_APPROVALS: Final[Mapping[str, tuple[str, str]]] = {
+    "approve": ("approved", "private"),
+    "publish": ("approved", "public"),
+    "refuse": ("refused", "private"),
+}
+_END_STATES: Final[Mapping[str, str]] = {
+    "stale": "stale",
+    "retire": "retired",
+    "supersede": "superseded",
+}
+_PAIR_LABELS: Final[Mapping[str, str]] = {
+    "distinct": "distinct_from",
+    "conflict": "conflict_with",
+}
+VERDICT_OPS: Final[frozenset[str]] = frozenset(
+    {*_APPROVALS, *_END_STATES, *_PAIR_LABELS, "confirm", "restore"}
+)
+# The states that a verdict of the lifecycle can change.
+_FROM_STATES: Final[Mapping[str, tuple[str, ...]]] = {
+    "stale": ("active",),
+    "retire": ("active", "stale"),
+    "supersede": ("active", "stale"),
+    "confirm": ("active", "stale"),
+    "restore": ("stale", "retired", "superseded"),
+}
+# The op of a client that deleted its note, and the mark that the retired entry gets.
+TOMBSTONE: Final[str] = "tombstone"
+# The fields that only an entry that ended holds.
+_END_FIELDS: Final = ("invalid_at", "superseded_by", "ended_by")
+_CURATOR_OPS: Final = CONTENT_OPS | VERDICT_OPS | {"merge"}
+# The days from a confirm to the next review, by kind. A decision entry is never due.
+_REVIEW_DAYS: Final[Mapping[str, int]] = {
+    "insight": 60,
+    "environment": 60,
+    "reference": 90,
+    "lesson": 90,
+}
+_MAX_LABELS: Final[int] = 20
+# A repository that a text names: a `gh:` link, an address of GitHub, or a reference of GitHub to
+# an item or a commit (`owner/name#12`, `owner/name@0123abc`). `owner/name` alone is no match,
+# because a path has the same form. GitHub limits an owner to 39 and a name to 100 characters.
+_REPOSITORY: Final[str] = r"[\w.-]{1,39}/[\w.-]{1,100}"
+_REPOSITORY_RE: Final = re.compile(
+    rf"(?:\bgh:|\bgithub(?:usercontent)?\.com[/:])({_REPOSITORY})"
+    rf"|({_REPOSITORY})(?:#\d|@[0-9a-f]{{7,40}}\b)",
+    re.IGNORECASE,
 )
 _JOB_KINDS: Final = frozenset({"insight", "lesson"})
 _TOPIC_RE: Final = re.compile(r"(?:check|test|tool|path|items):\S[^\n]*")
@@ -89,7 +147,10 @@ _STALE_DAYS: Final[int] = 60
 _RETIRED_DAYS: Final[int] = 30
 _LINK_HOPS: Final[int] = 3
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
-_MARKS: Final = ("injection", "action", "security")
+_SECURITY: Final = "security"
+_MARKS: Final = ("injection", "action", _SECURITY)
+# The fields of a note that an entry holds beside its provenance.
+_NOTE_FIELDS: Final = ("valid_from", "review_by", _SECURITY)
 
 
 @dataclass(frozen=True)
@@ -111,11 +172,44 @@ WORKSTATION_CALLER: Final = Caller(GateOrigin.WORKSTATION, WORKSTATION_CLIENT, h
 CURATOR_CALLER: Final = Caller(GateOrigin.CURATOR, "curator")
 
 
+class Harness(StrEnum):
+    """The agent harnesses whose memory notes the brain takes."""
+
+    CLAUDE_CODE = "claude-code"
+    KILO = "kilo"
+
+
+class Adapter(StrEnum):
+    """The adapters that send a note. A record that no adapter sent names `devops-cli`."""
+
+    MEMORY = "memory"
+
+
+@dataclass(frozen=True)
+class Note:
+    """The fields of an `add` that names more than a text (#11734): the repository that the note
+    comes from, the harness that wrote it, the adapter that sent it, its validity dates and the
+    security class. An adapter is always a private source, because it reads a private folder."""
+
+    repository: str
+    harness: Harness | None = None
+    adapter: Adapter | None = None
+    valid_from: datetime | None = None
+    review_by: datetime | None = None
+    security: bool = False
+
+
 @dataclass(frozen=True)
 class ProposalRequest:
     """One proposal that a caller sends. `identifier` names the entry of an op on an entry that
-    exists (`update`, `tombstone`, the feedback ops and each curator op but `add`). `origin_key`
-    gives the identifier of a new workstation note, and `topic` the one of a job topic."""
+    exists (`update`, `tombstone`, the feedback ops and each curator op but `add`), also in the form
+    `entry:<id>` that a search prints. `origin_key`
+    gives the identifier of a new workstation note, and `topic` the one of a job topic. A verdict
+    names in `target_rev` the rev that it judged, and a verdict on a pair names the second entry in
+    `other` and its rev in `other_rev`. `private_source` says that the text comes from a repository
+    that is not public: the pod of the brain endpoint cannot look that up (#11655). `note` holds the
+    fields of record schema 2. A request with a note is an `add` to the repository of the note or to
+    the owner scope."""
 
     op: str
     kind: str
@@ -126,10 +220,49 @@ class ProposalRequest:
     origin_key: str = ""
     topic: str = ""
     sources: tuple[str, ...] = ()
-    schema: int = SCHEMA
+    schema: int = PLAIN_SCHEMA
+    target_rev: str = ""
+    other: str = ""
+    other_rev: str = ""
+
+    private_source: bool = False
+    note: Note | None = None
+
+    def __post_init__(self) -> None:
+        if self.note is None:
+            return
+        scopes = (OWNER_SCOPE, self.note.repository.casefold())
+        if self.op != "add" or self.scope.casefold() not in scopes:
+            raise ValidationError(
+                "A note is an add to its repository or to the owner scope.", field="note"
+            )
+
+    @property
+    def record_schema(self) -> int:
+        """The lowest schema that holds each field of the request."""
+        return PLAIN_SCHEMA if self.note is None else _NOTE_SCHEMA
+
+    @property
+    def is_private_source(self) -> bool:
+        """Whether the text comes from a private place: the caller says so, or the entry goes to the
+        owner scope, or an adapter read a note."""
+        noted = self.note is not None and self.note.adapter is not None
+        return self.private_source or noted or self.scope.casefold() == OWNER_SCOPE
+
+    @property
+    def judged(self) -> dict[str, str]:
+        """What a verdict names: the rev that it judged and the second entry of a pair. Only the
+        names that the request gives."""
+        names = {
+            "target_rev": self.target_rev,
+            "other": self.other,
+            "other_rev": self.other_rev,
+        }
+        return {name: value for name, value in names.items() if value}
 
     def value(self) -> dict[str, Any]:
         """The request as the JSON of a command holds it."""
+        note = {} if self.note is None else {"note": _note_value(self.note)}
         return {
             "op": self.op,
             "kind": self.kind,
@@ -138,7 +271,23 @@ class ProposalRequest:
             "body": self.body,
             "identifier": self.identifier,
             "sources": list(self.sources),
+            "schema": max(self.schema, self.record_schema),
+            "private_source": self.is_private_source,
+            **note,
         }
+
+
+def _note_value(note: Note) -> dict[str, Any]:
+    """The fields that `note` names, as JSON values."""
+    dates = {"valid_from": note.valid_from, "review_by": note.review_by}
+    named = {
+        "repository": note.repository.casefold(),
+        "harness": note.harness,
+        "adapter": note.adapter,
+        **{name: _now_text(date) for name, date in dates.items() if date is not None},
+        "security": note.security,
+    }
+    return {name: value for name, value in named.items() if value}
 
 
 @dataclass(frozen=True)
@@ -182,10 +331,12 @@ class ProposeResult:
 class WriteOutcome:
     """What `write_entries` did with one proposal: `written`, `skipped` (the pending field was
     gone, so another writer took it), `missing` (an `update` of an entry that the store does not
-    hold) or `refused_cap` (the entry does not fit its hash)."""
+    hold), `refused_cap` (the entry does not fit its hash) or `refused` (the verdict or the tombstone
+    does not fit its entry, for the reason in `rule`)."""
 
     id: str
     status: str
+    rule: str = ""
 
 
 @dataclass(frozen=True)
@@ -292,6 +443,12 @@ def entries_of(scope: str, *, client: Any = None) -> dict[str, dict[str, Any]]:
             continue
         found[name] = record
     return found
+
+
+def entry_of(scope: str, identifier: str, *, client: ValkeyClient) -> dict[str, Any] | None:
+    """The durable entry `identifier` of `scope`, or None when the store holds none. A store that
+    does not answer raises `BrainStoreError`."""
+    return _json(_send(client, "HGET", entries_key(scope), identifier))
 
 
 def entries_at_cap(scope: str, grown: int = 0) -> bool:
@@ -410,37 +567,51 @@ def _check_rights(draft: _Draft) -> ProposeResult | None:
     if (request.kind and request.kind not in right.kinds) or request.op not in right.ops:
         return _refuse("rights", draft)
     allowed = (caller.scope.casefold(),) if draft.origin is GateOrigin.JOB else known_scopes()
-    if request.scope.casefold() not in allowed:
+    named = request.scope if request.note is None else request.note.repository
+    if not {request.scope.casefold(), named.casefold()} <= set(allowed):
         return _refuse("rights", draft)
     return None
 
 
 def _identify(draft: _Draft) -> None:
-    """The identifier, the rev and the proposal id of the request."""
-    request, caller = draft.request, draft.caller
+    """The identifier, the rev and the proposal id of the request. Two repositories and two
+    harnesses can hold a note of one name, so the identifier of a note names both. The rev of a note
+    also covers its title, its kind and its class: a change of one of them is a new text. The names
+    of a verdict are part of its id, so a verdict on a new text is a new proposal."""
+    request, caller, note = draft.request, draft.caller, draft.request.note
     scope = request.scope.casefold()
     if request.identifier:
-        draft.identifier = request.identifier
+        draft.identifier = request.identifier.removeprefix("entry:")
     elif draft.origin is GateOrigin.JOB:
         draft.identifier = h16("jobs", scope, request.kind, request.topic)
     elif draft.origin is GateOrigin.CURATOR:
         draft.identifier = h16("curator", scope, request.origin_key or request.title)
+    elif note is not None:
+        source = (note.harness or caller.harness, note.repository.casefold())
+        draft.identifier = h16(caller.client, *source, request.origin_key or request.title)
     else:
         draft.identifier = h16(caller.client, caller.harness, request.origin_key or request.title)
-    draft.rev = rev_of(request.body, request.op)
-    draft.pid = h16(scope, draft.identifier, draft.rev)
+    text = request.body
+    if note is not None:
+        text = "\x00".join([request.title, request.kind, str(note.security), text])
+    draft.rev = rev_of("" if request.op == TOMBSTONE else text, request.op)
+    named = [f"{name}={value}" for name, value in request.judged.items()]
+    draft.pid = h16(scope, draft.identifier, draft.rev, *named)
 
 
 def _check_gate(draft: _Draft) -> ProposeResult | None:
     """The gate of #9687 over each text of the request. A refusal gives its rule; a mark goes to
-    the record, and a private finding makes the entry private."""
+    the record, and a private finding makes the entry private. The security class of a note marks it
+    as a word of that class does."""
     request = draft.request
     text = "\n".join([request.title, request.body, request.topic, *request.sources])
-    result = gate_text(text, origin=draft.origin)
+    private = draft.origin is GateOrigin.WORKSTATION and request.is_private_source
+    result = gate_text(text, origin=draft.origin, private_source=private or request.private_source)
     if result.refused is not None:
         return _refuse(result.refused, draft)
-    draft.marks = [mark for mark in _MARKS if getattr(result, mark)]
-    draft.gate_private = bool(result.private_rules)
+    named = {_SECURITY} if request.note is not None and request.note.security else set()
+    draft.marks = [mark for mark in _MARKS if getattr(result, mark) or mark in named]
+    draft.gate_private = bool(result.private_rules or named)
     return None
 
 
@@ -460,20 +631,31 @@ def _check_deny(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
 
 def _known(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     """The rev in a state that the store holds: pending in any pending hash, or the rev of an entry
-    of the scope. It answers `known:<state>` and charges no cap."""
+    of the scope. A job reads only its own pending hash. It answers `known:<state>` and charges no
+    cap. The text of a deleted note is not known, before and after the accept step, so its client
+    can write the same note again."""
     scope = draft.scope.casefold()
+    if draft.origin is GateOrigin.JOB:
+        key = pending_key(GateOrigin.JOB, scope)
+        if _send(client, "HEXISTS", key, draft.pid):
+            return ProposeResult("known", id=draft.pid, state="pending", scope=scope)
+        return None
     keys = [pending_key(origin, scope) for origin in GateOrigin]
-    replies = _batch(
+    tombstone = h16(scope, draft.identifier, rev_of("", TOMBSTONE))
+    *held, deleted, raw = _batch(
         client,
         [
             *(("HEXISTS", key, draft.pid) for key in keys),
+            ("HEXISTS", pending_key(GateOrigin.WORKSTATION, scope), tombstone),
             ("HGET", entries_key(scope), draft.identifier),
         ],
     )
-    if any(replies[: len(keys)]):
+    if any(held):
         return ProposeResult("known", id=draft.pid, state="pending", scope=scope)
-    entry = _json(replies[-1])
-    if draft.request.op in CONTENT_OPS and entry is not None and entry.get("rev") == draft.rev:
+    entry = _json(raw)
+    if deleted or entry is None or entry.get("ended_by") == TOMBSTONE:
+        return None
+    if draft.request.op in CONTENT_OPS and entry.get("rev") == draft.rev:
         state = str(entry.get("state", "active"))
         return ProposeResult(
             "known", id=draft.pid, state=_STATE_NAMES.get(state, state), scope=scope
@@ -482,11 +664,12 @@ def _known(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
 
 
 def _check_decision_ops(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
-    """A curator op that retires, supersedes or merges a decision entry is refused."""
+    """A curator op that retires, supersedes or merges a decision entry is refused, and so is one
+    that names the kind `decision`."""
     if draft.request.op not in DECISION_PROTECTED_OPS:
         return None
     entry = _json(_send(client, "HGET", entries_key(draft.scope.casefold()), draft.identifier))
-    if entry is not None and entry.get("kind") == "decision":
+    if "decision" in (draft.request.kind, (entry or {}).get("kind")):
         return _refuse("decision", draft)
     return None
 
@@ -496,16 +679,53 @@ def _check_confirm(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     if draft.origin is not GateOrigin.WORKSTATION or draft.request.op != "confirm":
         return None
     entry = _json(_send(client, "HGET", entries_key(draft.scope.casefold()), draft.identifier))
-    provenance = (entry or {}).get("provenance")
-    if not isinstance(provenance, dict) or provenance.get("client") != draft.caller.client:
+    if client_of(entry) != draft.caller.client:
         return _refuse("rights", draft)
+    return None
+
+
+def client_of(record: Mapping[str, Any] | None) -> str | None:
+    """The client that wrote an entry or a pending proposal; None when the record names none."""
+    provenance = (record or {}).get("provenance")
+    return provenance.get("client") if isinstance(provenance, dict) else None
+
+
+def _take_back(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """What a tombstone does before the accept step: it deletes each pending text that the client
+    sent for the note, so no later run writes it. None means that an entry of the client still
+    stands, and the accept step must end it.
+
+    The read of the entry comes after the delete. The accept step writes an entry and deletes its
+    pending field in one transaction, so a text that this delete did not find is in the entry."""
+    if draft.request.op != TOMBSTONE:
+        return None
+    scope, name = draft.scope.casefold(), draft.identifier
+    key = pending_key(draft.origin, scope)
+    own = [
+        pid
+        for pid, raw in hash_fields(key, client=client).items()
+        if (record := _json(raw)) is not None
+        and record.get("identifier") == name
+        and record.get("op") in CONTENT_OPS
+        and client_of(record) == draft.caller.client
+    ]
+    if own:
+        _send(client, "HDEL", key, *own)
+    entry = entry_of(scope, name, client=client)
+    if client_of(entry) != draft.caller.client:
+        if own:
+            return ProposeResult("known", id=draft.pid, state="withdrawn", scope=scope)
+        return _refuse("rights", draft)
+    if (entry or {}).get("ended_by") == TOMBSTONE:
+        return ProposeResult("known", id=draft.pid, state="retired", scope=scope)
     return None
 
 
 def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     """A job record with a known topic adds its run to the variant of the same rev, or adds a
     variant (at most 3 for each topic); it makes no new proposal. A fourth body joins the variant
-    with the most runs."""
+    with the most runs. Only a record of the same op is the topic: a `wrong` flag is no variant of
+    a lesson, and a lesson is no variant of a flag (#11727)."""
     key = pending_key(GateOrigin.JOB, draft.scope.casefold())
     found: tuple[str, dict[str, Any]] | None = None
     cursor = 0
@@ -513,7 +733,11 @@ def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
         cursor, fields = client.hscan(key, cursor, _SCAN_COUNT)
         for name, raw in fields.items():
             record = _json(raw)
-            if record is not None and record.get("identifier") == draft.identifier:
+            if (
+                record is not None
+                and record.get("identifier") == draft.identifier
+                and record.get("op") == draft.request.op
+            ):
                 found = (name, record)
                 break
         if cursor == 0:
@@ -546,13 +770,21 @@ def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     return ProposeResult("known", id=name, state="pending", scope=draft.scope.casefold())
 
 
-def _measure(client: ValkeyClient, scopes: Sequence[str]) -> dict[str, int]:
+def _measure(
+    client: ValkeyClient, scopes: Sequence[str], origin: GateOrigin | None = None
+) -> dict[str, int]:
     """The bytes of each brain hash of the scopes, in one pipeline of `MEMORY USAGE <key> SAMPLES 0`
-    (a missing key gives 0)."""
+    (a missing key gives 0). With origin `job`, only the hashes that the user `sweep` reads."""
     keys: list[str] = []
     for scope in scopes:
+        if origin is GateOrigin.JOB:
+            keys.append(pending_key(GateOrigin.JOB, scope))
+            keys.append(deny_key(scope))
+            if scope != OWNER_SCOPE:
+                keys.append(RepoRef(scope).valkey_key("brain-jobdigest"))
+            continue
         keys.append(entries_key(scope))
-        keys.extend(pending_key(origin, scope) for origin in GateOrigin)
+        keys.extend(pending_key(pending, scope) for pending in GateOrigin)
         keys.append(deny_key(scope))
         if scope != OWNER_SCOPE:
             keys.append(RepoRef(scope).valkey_key("brain-jobdigest"))
@@ -570,7 +802,8 @@ type _Window = tuple[RateLimitItemPerDay, tuple[str, ...]]
 
 def _windows(client: ValkeyClient, draft: _Draft) -> tuple[MovingWindowRateLimiter, list[_Window]]:
     """The moving windows of the caller (`limits` over the pool of the client): a workstation
-    client has one window a day, and a job has one for its repository and one for its run."""
+    client has one window a day, and a job has one for its repository and one for its run. A job
+    `wrong` flag has its own run window."""
     config, caller = draft.config, draft.caller
     storage = RedisStorage(
         "valkey://",
@@ -580,11 +813,19 @@ def _windows(client: ValkeyClient, draft: _Draft) -> tuple[MovingWindowRateLimit
     windows: list[_Window]
     if draft.origin is GateOrigin.WORKSTATION:
         windows = [(RateLimitItemPerDay(config.ws_per_day), (caller.client,))]
-    else:
+    elif draft.origin is GateOrigin.JOB:
+        wrong = draft.request.op == "wrong"
+        run_window = (
+            (config.job_wrong_per_run, ("wrong", "run", caller.run))
+            if wrong
+            else (config.job_per_run, ("run", caller.run))
+        )
         windows = [
             (RateLimitItemPerDay(config.job_per_day), (caller.scope.casefold(),)),
-            (RateLimitItemPerDay(config.job_per_run), ("run", caller.run)),
+            (RateLimitItemPerDay(run_window[0]), run_window[1]),
         ]
+    else:
+        windows = []
     return MovingWindowRateLimiter(storage), windows
 
 
@@ -652,8 +893,9 @@ def _check_caps(client: ValkeyClient, draft: _Draft, size: int) -> ProposeResult
     key = pending_key(draft.origin, scope)
     if int(_send(client, "HLEN", key) or 0) >= getattr(config, count_cap):
         return ProposeResult("refused_cap", id=draft.pid, rule="pending_count", scope=scope)
-    usage = _measure(client, known_scopes())
-    kind_keys = [pending_key(draft.origin, s) for s in known_scopes()]
+    measured = tuple(dict.fromkeys([scope, *known_scopes()]))
+    usage = _measure(client, measured, draft.origin)
+    kind_keys = [pending_key(draft.origin, s) for s in measured]
     if scope_cap and usage.get(key, 0) + size > getattr(config, scope_cap):
         return ProposeResult("refused_cap", id=draft.pid, rule="pending_scope_bytes", scope=scope)
     if sum(usage.get(k, 0) for k in kind_keys) + size > getattr(config, kind_cap):
@@ -688,8 +930,9 @@ def check_store(client: ValkeyClient) -> ProposeResult | None:
 def _record(draft: _Draft) -> dict[str, Any]:
     """The pending record of the request."""
     request, caller = draft.request, draft.caller
+    note = {} if request.note is None else _note_value(request.note)
     record: dict[str, Any] = {
-        "schema": SCHEMA,
+        "schema": request.record_schema,
         "id": draft.pid,
         "identifier": draft.identifier,
         "rev": draft.rev,
@@ -704,12 +947,15 @@ def _record(draft: _Draft) -> dict[str, Any]:
         "origin_class": draft.origin.value,
         "provenance": {
             "client": caller.client,
-            "harness": caller.harness,
+            "harness": note.get("harness", caller.harness),
             "session": h16(caller.session) if caller.session else "",
-            "adapter": "devops-cli",
+            "adapter": note.get("adapter", "devops-cli"),
+            **{name: note[name] for name in ("repository",) if name in note},
         },
+        **{name: note[name] for name in _NOTE_FIELDS if name in note},
         "gate_private": draft.gate_private,
         "marks": draft.marks,
+        **request.judged,
     }
     if draft.origin is GateOrigin.JOB:
         record["topic"] = request.topic
@@ -758,10 +1004,10 @@ def propose(
         if refusal is not None:
             _log(draft, refusal.status, refusal.rule)
             return refusal
-    answer = _job_topic(client, draft) if draft.origin is GateOrigin.JOB else None
+    answer = (_job_topic if draft.origin is GateOrigin.JOB else _take_back)(client, draft)
     answer = answer or _known(client, draft)
     if answer is not None:
-        _log(draft, "known", answer.state)
+        _log(draft, answer.status, answer.state or answer.rule)
         return answer
     payload = json.dumps(_record(draft), sort_keys=True)
     size = len(payload.encode("utf-8"))
@@ -800,15 +1046,19 @@ def propose(
 def record_deny(scope: str, identifier: str, reason: str, rev: str = "") -> None:
     """Deny `identifier` in `scope`. `wrong` and `purged` have no TTL and refuse each rev,
     `capacity` has a field TTL of 90 days and refuses `rev`, `tombstone` has one of 30 days and
-    refuses nothing. Only the accept step calls it."""
+    refuses nothing. Only the accept step calls it. The writer records the one of a tombstone in
+    the transaction of the entry."""
     if reason not in _DENY_REASONS:
         raise BrainStoreError(f"The brain store knows no deny reason {reason}")
-    client = store_client()
-    key, payload = deny_key(scope.casefold()), json.dumps({"reason": reason, "rev": rev})
+    _send(store_client(), *_deny_command(scope.casefold(), identifier, reason, rev))
+
+
+def _deny_command(scope: str, identifier: str, reason: str, rev: str) -> tuple[Any, ...]:
+    """The command that writes one deny, with the field TTL of its reason."""
+    key, payload = deny_key(scope), json.dumps({"reason": reason, "rev": rev})
     if reason in _DENY_TTL:
-        _send(client, "HSETEX", key, "EX", _DENY_TTL[reason], "FIELDS", 1, identifier, payload)
-    else:
-        _send(client, "HSET", key, identifier, payload)
+        return ("HSETEX", key, "EX", _DENY_TTL[reason], "FIELDS", 1, identifier, payload)
+    return ("HSET", key, identifier, payload)
 
 
 # ── links ─────────────────────────────────────────────────────────────────────────────────
@@ -873,10 +1123,11 @@ def _entry(
     pending: Mapping[str, Any], old: Mapping[str, Any] | None, moment: datetime
 ) -> dict[str, Any]:
     """The record of an entry: the old record, then the fields that this release names. A field
-    that the writer does not name stays, so a newer release keeps its optional fields."""
+    that the writer does not name stays, so a newer release keeps its optional fields. The new text
+    makes the entry active, so the fields of its end go."""
     now = _now_text(moment)
     known = {
-        "schema": SCHEMA,
+        "schema": max(pending["schema"], (old or {}).get("schema", PLAIN_SCHEMA)),
         "identifier": pending["identifier"],
         "rev": pending["rev"],
         "kind": pending["kind"] or (old or {}).get("kind", ""),
@@ -892,15 +1143,24 @@ def _entry(
         "marks": list(pending.get("marks", [])),
         "state": "active",
         "updated_at": now,
+        **{name: pending[name] for name in _NOTE_FIELDS if name in pending},
     }
     if "variants" in pending:
         known["variants"] = list(pending["variants"])
         known["topic"] = pending.get("topic", "")
-    entry: dict[str, Any] = dict(old or {})
-    entry.update(known)
+    entry: dict[str, Any] = _without(old or {}, *_END_FIELDS) | known
     entry.setdefault("created_at", pending.get("created_at", now))
     entry.setdefault("valid_from", now)
+    if entry.get(_SECURITY):
+        # A caller sets the security class and never clears it, so a later text keeps it (#11734).
+        entry["marks"] = [mark for mark in _MARKS if mark == _SECURITY or mark in entry["marks"]]
+        entry["gate_private"] = True
     return entry
+
+
+def _without(record: Mapping[str, Any], *names: str) -> dict[str, Any]:
+    """`record` with no field of `names`."""
+    return {name: value for name, value in record.items() if name not in names}
 
 
 def _entry_caps(config: RoadmapBrainConfig, scope: str) -> tuple[int, int]:
@@ -981,16 +1241,249 @@ def _write_one(
         status[0] = "written"
         return commands
 
+    _transact(client, keys, decide, lambda: status[0] == "written")
+    return WriteOutcome(pid, status[0])
+
+
+def _transact(
+    client: ValkeyClient,
+    keys: Sequence[str],
+    decide: Callable[[Callable[..., Any]], list[tuple[Any, ...]]],
+    has_write: Callable[[], bool],
+) -> None:
+    """Run `decide` in a `WATCH`/`MULTI` until its commands are written or it gives none
+    (`has_write` is false). A write that other writers beat 3 times raises `BrainStoreError`."""
     for _ in range(_WRITE_TRIES):
         try:
             written = client.watch_and_run(keys, decide)
         except ValkeyError as exc:
             raise BrainStoreError(f"The brain store failed MULTI: {type(exc).__name__}") from exc
-        if written:
-            return WriteOutcome(pid, "written")
-        if status[0] != "written":
-            return WriteOutcome(pid, status[0])
+        if written or not has_write():
+            return
     raise BrainStoreError("The brain store lost the write to another writer 3 times")
+
+
+# ── the verdicts of the review and the tombstone of a client ─────────────────────────────
+
+
+class _Misfit(Exception):
+    """A verdict or a tombstone that does not fit its entry. It holds the rule and never leaves the
+    writer."""
+
+    def __init__(self, rule: str) -> None:
+        super().__init__(rule)
+        self.rule = rule
+
+
+def _texts(value: Any) -> list[str]:
+    """Each text in a JSON value."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [text for held in value.values() for text in _texts(held)]
+    return [text for held in value for text in _texts(held)] if isinstance(value, list) else []
+
+
+def entry_repositories(entry: Mapping[str, Any]) -> frozenset[str]:
+    """The casefolded repositories that a stored entry names: its scope, the repository of its note,
+    and each `gh:` link, address of GitHub and reference to an item or a commit in its text. The
+    owner scope is no repository."""
+    found = _REPOSITORY_RE.finditer("\n".join(_texts(entry)))
+    names = (match[1] or match[2] for match in found)
+    named = {name.rstrip(".").removesuffix(".git").casefold() for name in names}
+    if noted := (entry.get("provenance") or {}).get("repository"):
+        named.add(str(noted).casefold())
+    return frozenset({str(entry.get("scope", "")).casefold(), *named} - {OWNER_SCOPE})
+
+
+def _check_public(entry: Mapping[str, Any], public: Collection[str]) -> None:
+    """The stored entry can become public: no private finding and no mark at its proposal, a clean
+    gate on each text that it holds now, and each repository that it names in `public`. The gate
+    reads the text of a job and of a curator as job text, which also finds a public address."""
+    if entry.get("gate_private") is not False:
+        raise _Misfit("private")
+    if entry.get("marks") != []:
+        raise _Misfit("mark")
+    own = entry.get("origin_class") == GateOrigin.WORKSTATION.value
+    result = gate_text(
+        "\n".join(_texts(entry)), origin=GateOrigin.WORKSTATION if own else GateOrigin.JOB
+    )
+    found = result.refused or result.private_rules or any(getattr(result, m) for m in _MARKS)
+    if found or not result.public_allowed:
+        raise _Misfit("gate")
+    if not entry_repositories(entry) <= frozenset(public):
+        raise _Misfit("scope")
+
+
+def _held_entry(
+    read: Callable[..., Any], scope: str, name: str, missing: str = "missing"
+) -> dict[str, Any]:
+    """The entry `name` of `scope`. An entry that is not there, or that has a schema that this
+    release does not read, gives the rule `missing`."""
+    entry = _json(read("HGET", entries_key(scope), name)) if name else None
+    schema = (entry or {}).get("schema")
+    if entry is None or not isinstance(schema, int) or schema > SCHEMA:
+        raise _Misfit(missing)
+    return entry
+
+
+def _judged_entry(
+    read: Callable[..., Any], scope: str, name: str, rev: str, missing: str, changed: str
+) -> dict[str, Any]:
+    """The entry `name` of `scope` while it holds the text of `rev`. An entry that `_held_entry`
+    does not give has the rule `missing`, and another text gives `changed`."""
+    entry = _held_entry(read, scope, name, missing)
+    if not rev or entry.get("rev") != rev:
+        raise _Misfit(changed)
+    return entry
+
+
+def _ended_or_active(
+    entry: Mapping[str, Any], op: str, other: str, now: datetime
+) -> dict[str, Any]:
+    """`entry` after a verdict of the lifecycle. An end keeps each other field, so a restore gives
+    back the entry from before it."""
+    if entry.get("state", "active") not in _FROM_STATES[op]:
+        raise _Misfit("state")
+    fields: dict[str, Any] = {"updated_at": _now_text(now)}
+    if op in _END_STATES:
+        fields |= {"state": _END_STATES[op], "invalid_at": _now_text(now)}
+        return dict(entry) | fields | ({"superseded_by": other} if op == "supersede" else {})
+    fields["state"] = "active"
+    if op == "restore":
+        return _without(entry, *_END_FIELDS) | fields
+    fields["last_confirmed_at"] = _now_text(now)
+    days = _REVIEW_DAYS.get(str(entry.get("kind")))
+    if days is not None:
+        fields["review_by"] = _now_text(now + timedelta(days=days))
+    return _without(entry, *_END_FIELDS, "review_by") | fields
+
+
+def _labelled_pair(pair: Mapping[str, Mapping[str, Any]], label: str) -> dict[str, dict[str, Any]]:
+    """Both entries of `pair` with the id of the other one in `label`, and out of the other label.
+    The verdict does not fit when both hold it, or when a list has no room."""
+    first, second = pair
+    if all(
+        other in pair[name].get(label, ()) for name, other in ((first, second), (second, first))
+    ):
+        raise _Misfit("labelled")
+    labelled: dict[str, dict[str, Any]] = {}
+    for name, other in ((first, second), (second, first)):
+        entry = dict(pair[name])
+        for held in _PAIR_LABELS.values():
+            ids = [ident for ident in entry.get(held, ()) if ident != other]
+            if held == label:
+                ids.append(other)
+            if len(ids) > _MAX_LABELS:
+                raise _Misfit("labels")
+            if ids or held in entry:
+                entry[held] = ids
+        labelled[name] = entry
+    return labelled
+
+
+def _judge(
+    read: Callable[..., Any],
+    pending: Mapping[str, Any],
+    moment: datetime,
+    public: Collection[str],
+) -> dict[str, dict[str, Any]]:
+    """The records that the verdict `pending` changes, by identifier, from the entries that the
+    store holds now. A verdict that does not fit raises `_Misfit`."""
+    scope, name, op = pending["scope"], pending["identifier"], pending["op"]
+    other = str(pending.get("other", ""))
+    entry = _judged_entry(read, scope, name, pending.get("target_rev", ""), "missing", "changed")
+    if op in DECISION_PROTECTED_OPS and entry.get("kind") == "decision":
+        raise _Misfit("decision")
+    if op in _APPROVALS:
+        if entry.get("state", "active") != "active":
+            raise _Misfit("state")
+        if entry.get("review_state") != "pending_review":
+            raise _Misfit("reviewed")
+        if op == "publish":
+            _check_public(entry, public)
+        review_state, visibility = _APPROVALS[op]
+        return {name: entry | {"review_state": review_state, "visibility": visibility}}
+    if op in _PAIR_LABELS or op == "supersede":
+        if other == name:
+            raise _Misfit("other")
+        second = _judged_entry(read, scope, other, pending.get("other_rev", ""), "other", "other")
+        if op in _PAIR_LABELS:
+            return _labelled_pair({name: entry, other: second}, _PAIR_LABELS[op])
+        if second.get("state", "active") != "active":
+            raise _Misfit("other")
+    return {name: _ended_or_active(entry, op, other, moment)}
+
+
+def _deleted(
+    read: Callable[..., Any], pending: Mapping[str, Any], moment: datetime
+) -> dict[str, dict[str, Any]]:
+    """The entry of a deleted note: retired and private, in each state that it had. The hygiene
+    step takes it out of the store later, and a curator can restore it before that. Only the client
+    that wrote the entry ends it."""
+    name, now = pending["identifier"], _now_text(moment)
+    entry = _held_entry(read, pending["scope"], name)
+    if client_of(entry) != client_of(pending):
+        raise _Misfit("rights")
+    if entry.get("ended_by") == TOMBSTONE:
+        raise _Misfit("state")
+    ended = {"state": "retired", "visibility": "private", "ended_by": TOMBSTONE}
+    return {name: entry | ended | {"invalid_at": now, "updated_at": now}}
+
+
+def _tombstone_deny(read: Callable[..., Any], scope: str, name: str) -> list[tuple[Any, ...]]:
+    """The command that writes the deny of a tombstone, or none when the hash holds a deny that
+    refuses each rev."""
+    held = _json(read("HGET", deny_key(scope), name)) or {}
+    if held.get("reason") in ("wrong", "purged"):
+        return []
+    return [_deny_command(scope, name, TOMBSTONE, "")]
+
+
+def _write_verdict(
+    client: ValkeyClient, pending: Mapping[str, Any], moment: datetime, public: Collection[str]
+) -> WriteOutcome:
+    """One verdict or one tombstone in one `WATCH`/`MULTI`: the fields of the entries that it
+    changes, the delete of its pending field and the deny of a tombstone. One that does not fit its
+    entry writes nothing."""
+    scope, pid, is_tombstone = pending["scope"], pending["id"], pending["op"] == TOMBSTONE
+    hash_key = entries_key(scope)
+    wait_key = pending_key(GateOrigin(pending["origin_class"]), scope)
+    keys = [hash_key, wait_key, *([deny_key(scope)] if is_tombstone else [])]
+    outcome = [WriteOutcome(pid, "skipped")]
+
+    def decide(read: Callable[..., Any]) -> list[tuple[Any, ...]]:
+        outcome[0] = WriteOutcome(pid, "skipped")
+        if not read("HEXISTS", wait_key, pid):
+            return []
+        try:
+            if is_tombstone:
+                records = _deleted(read, pending, moment)
+                denies = _tombstone_deny(read, scope, pending["identifier"])
+            else:
+                records, denies = _judge(read, pending, moment, public), []
+        except _Misfit as misfit:
+            outcome[0] = WriteOutcome(pid, "refused", misfit.rule)
+            return []
+        outcome[0] = WriteOutcome(pid, "written")
+        fields = [(name, json.dumps(entry, sort_keys=True)) for name, entry in records.items()]
+        written = ("HSET", hash_key, *(part for f in fields for part in f))
+        return [written, ("HDEL", wait_key, pid), *denies]
+
+    _transact(client, keys, decide, lambda: outcome[0].status == "written")
+    return outcome[0]
+
+
+def _check_writable(pending: Mapping[str, Any]) -> None:
+    """The writer takes `add`, `update`, a verdict of the curator and a tombstone of a workstation.
+    A verdict that ends a decision entry raises, and so does any other op."""
+    op, origin = pending["op"], pending["origin_class"]
+    verdict = op in VERDICT_OPS and origin == GateOrigin.CURATOR.value
+    tombstone = op == TOMBSTONE and origin == GateOrigin.WORKSTATION.value
+    if op not in CONTENT_OPS and not (verdict or tombstone):
+        raise BrainStoreError(f"The brain writer does not apply the op {op}")
+    if op in DECISION_PROTECTED_OPS and pending.get("kind") == "decision":
+        raise BrainStoreError(f"The brain writer does not apply the op {op} to a decision entry")
 
 
 def write_entries(
@@ -998,13 +1491,18 @@ def write_entries(
     *,
     now: datetime | None = None,
     snapshot: Mapping[str, Mapping[str, Any]] | None = None,
+    public_repositories: Collection[str] = (),
 ) -> tuple[WriteOutcome, ...]:
     """Write each pending proposal as an entry, and give the outcome of each.
 
     This is the one writer of durable entries. Only the accept step and the restore call it. A
-    proposal whose pending field is gone is skipped. An op other than `add` and `update` raises, and
-    so does a change of the lifecycle of a decision entry. After the batch of a scope, one `HINCRBY
-    brain-rev <scope> 1` tells the readers that the scope changed.
+    proposal whose pending field is gone is skipped. An op other than `add`, `update`, a verdict of
+    the curator and a tombstone of a workstation raises. After the batch of a scope, one
+    `HINCRBY brain-rev <scope> 1` tells the readers that the scope changed.
+
+    `public_repositories` holds the casefolded repositories that the caller knows as public. A
+    `publish` of an entry that names another repository is refused, so a caller that names none
+    makes no entry public.
 
     `snapshot` holds the records of a restore by identifier. The entry is then the record of the
     snapshot as it is, with its state and its dates, and no field of the old record stays (#11537).
@@ -1015,12 +1513,12 @@ def write_entries(
     outcomes: list[WriteOutcome] = []
     changed: dict[str, None] = {}
     for pending in proposals:
-        if pending["op"] not in CONTENT_OPS and pending["op"] not in DECISION_PROTECTED_OPS:
-            raise BrainStoreError(f"The brain writer does not apply the op {pending['op']}")
-        if pending["op"] in DECISION_PROTECTED_OPS:
-            raise BrainStoreError("The brain writer does not apply this op in this release")
-        restored = None if snapshot is None else snapshot[pending["identifier"]]
-        outcome = _write_one(client, config, pending, moment, restored)
+        _check_writable(pending)
+        if pending["op"] not in CONTENT_OPS:
+            outcome = _write_verdict(client, pending, moment, public_repositories)
+        else:
+            restored = None if snapshot is None else snapshot[pending["identifier"]]
+            outcome = _write_one(client, config, pending, moment, restored)
         outcomes.append(outcome)
         if outcome.status == "written":
             changed[pending["scope"]] = None
@@ -1117,7 +1615,7 @@ def _expire_one(client: ValkeyClient, key: str, name: str, now: datetime) -> str
 def write_canary(client: ValkeyClient, now: datetime) -> None:
     """Write the field `_canary` of the hash of the owner scope, with the schema and the time. A
     restore test reads it. The expiry and each reader leave a field that starts `_` alone."""
-    payload = json.dumps({"schema": SCHEMA, "at": _now_text(now)})
+    payload = json.dumps({"schema": PLAIN_SCHEMA, "at": _now_text(now)})
     _send(client, "HSET", entries_key(OWNER_SCOPE), "_canary", payload)
 
 
@@ -1127,11 +1625,16 @@ __all__ = [
     "DECISION_PROTECTED_OPS",
     "KINDS",
     "OWNER_SCOPE",
+    "PLAIN_SCHEMA",
     "SCHEMA",
+    "VERDICT_OPS",
     "WORKSTATION_CALLER",
     "WORKSTATION_CLIENT",
+    "Adapter",
     "Caller",
     "ExpireResult",
+    "Harness",
+    "Note",
     "ProposalRequest",
     "ProposeResult",
     "WriteOutcome",
@@ -1141,6 +1644,8 @@ __all__ = [
     "entries_at_cap",
     "entries_key",
     "entries_of",
+    "entry_of",
+    "entry_repositories",
     "expire_entries",
     "h16",
     "known_scopes",

@@ -19,6 +19,8 @@ job that the process runner refuses (`SecurityError`) gives `refused_tool`, whic
 reads from the text. A pull request title or body that breaks a form rule two times gives
 `refused_reply` (#3599). The refine round passes `form_check` for a proposal that fails a form
 check (#6327), which no rule below makes: the round reads the failed parts of its proposal.
+The watch row passes `verdict_mismatch` for a draft whose verdict label is not the label of the
+recorded verdict of its reviews (#11646).
 The rules are the fallback for a stop whose cause has no class of its own.
 
 **Order of the rules.** The first rule that matches wins, and the order goes from the cause that is
@@ -121,6 +123,8 @@ class FailureClass(StrEnum):
     INFRA_PLAN = "infra_plan"
     NETWORK = "network"
     UNSCHEDULABLE = "unschedulable"
+    JOB_START_FAILED = "job_start_failed"
+    VERDICT_MISMATCH = "verdict_mismatch"
 
 
 class StepName(StrEnum):
@@ -147,7 +151,6 @@ class StepName(StrEnum):
     CHANGES = "changes"
     NEWEST_ISSUE = "newest_issue"
     COMMENT_STAMPS = "comment_stamps"
-    IDLE_CHECK = "idle_check"
     LISTING = "listing"
 
 
@@ -194,6 +197,8 @@ ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
         FailureClass.INFRA_PLAN: FailureAction.WAIT,
         FailureClass.NETWORK: FailureAction.RETRY,
         FailureClass.UNSCHEDULABLE: FailureAction.RETRY,
+        FailureClass.JOB_START_FAILED: FailureAction.RETRY,
+        FailureClass.VERDICT_MISMATCH: FailureAction.WAIT,
     }
 )
 
@@ -330,7 +335,10 @@ class FailureEvidence(NamedTuple):
     For the pod of a runner Job that ended, it also reads the reason of the terminated container
     (such as `OOMKilled` or `Error`), and the reason and the message of the pod (such as `Evicted`
     and the message of the kubelet, #5960). A command of a step has no container and no pod.
-    Each field is empty or None when the failure has none. The last message of the agent is no
+    `result` and `tokens` are what a reported Job left in the record of its item: the result, empty
+    when it recorded none, and the tokens that it added. They are None when the caller reports no
+    Job (#11389).
+    Each other field is empty or None when the failure has none. The last message of the agent is no
     evidence: it is a claim that no check verified (#3476)."""
 
     text: str = ""
@@ -341,6 +349,8 @@ class FailureEvidence(NamedTuple):
     container_reason: str = ""
     pod_reason: str = ""
     pod_message: str = ""
+    result: str | None = None
+    tokens: int | None = None
 
 
 # The signals of the kernel and of the Job controller: SIGKILL of a pod that went over its memory
@@ -442,6 +452,11 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
     _rule(FailureClass.REFUSED_TOOL, r"exceeded max retries|refused by (the )?policy"),
 )
 
+# The line of an error of the CLI with its code, as `main.py` writes it for an exception of no
+# `DevOpsCLIError` class that escaped a command. A `DevOpsCLIError` writes its message with no code,
+# so it does not match. The code is in capitals, so the pattern ignores no case.
+_CLI_ERROR_LINE: Final[re.Pattern[str]] = re.compile(r"^✗ [A-Z][A-Z0-9_]*: ", re.MULTILINE)
+
 # Rules for the checks of the item. The log of a check names its tool.
 _CHECK_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
     _rule(
@@ -511,9 +526,21 @@ def _by_signal(evidence: FailureEvidence) -> FailureClass | None:
     return _EXIT_STATUS.get(evidence.exit_status)
 
 
+def _start_failed(evidence: FailureEvidence) -> FailureClass | None:
+    """The class of a Job that ended with an error line of the CLI and recorded no result and no
+    token, or None. No check of the item ran in such a Job, so the names of the check tools in its
+    log give no class (#11389)."""
+    recorded_nothing = evidence.result == "" and evidence.tokens == 0
+    if recorded_nothing and _CLI_ERROR_LINE.search(evidence.text):
+        return FailureClass.JOB_START_FAILED
+    return None
+
+
 def classify_failure(evidence: FailureEvidence) -> FailureClass:
     """The class of the failure that `evidence` shows. Pure: the same evidence gives the same
-    class, and nothing is read or written. A failure that matches no rule is `ci_infra`."""
+    class, and nothing is read or written. The end of the pod goes first, then a refusal, then the
+    causes outside the code of the item, then a Job that failed at its start, then the checks. A
+    failure that matches no rule is `ci_infra`."""
     by_pod = _evicted(evidence) or _by_signal(evidence)
     if by_pod is not None:
         return by_pod
@@ -521,6 +548,7 @@ def classify_failure(evidence: FailureEvidence) -> FailureClass:
         return FailureClass.REFUSED_TOOL
     found = (
         _first(_CAUSE_RULES, evidence.text)
+        or _start_failed(evidence)
         or _first(_CHECK_RULES, evidence.text)
         or _first(_CHECK_RULES, evidence.log)
     )

@@ -49,7 +49,7 @@ The Knowledge Base is divided into two primary structural divisions:
 | **TLDExtract** | Domain Parsing | Public Suffix List domain parsing for network references extracted from code. | [tldextract.md](devops_cli/libraries/tldextract.md) |
 | **Packaging** | Version Specifiers | PyPA core specifications: PEP 440 versions and specifier matching. | [packaging.md](devops_cli/libraries/packaging.md) |
 | **PyYAML & Jinja2** | Manifests & Templates | YAML parsing and Jinja2 templating for DevContainers and K8s manifests. | [pyyaml_jinja2.md](devops_cli/libraries/pyyaml_jinja2.md) |
-| **Ruff, Mypy & Pytest** | Quality Suite | 100x fast linter, strict static typing, and parallel test runner ($\ge 90\%$ cov). | [ruff_mypy_pytest.md](devops_cli/libraries/ruff_mypy_pytest.md) |
+| **Ruff, Mypy & Pytest** | Quality Suite | 100x fast linter, strict static typing, and parallel test runner. | [ruff_mypy_pytest.md](devops_cli/libraries/ruff_mypy_pytest.md) |
 | **Bandit & Actionlint** | Security Analysis | Python AST security analysis (CWE) and GitHub Actions workflow linting. | [bandit_actionlint.md](devops_cli/libraries/bandit_actionlint.md) |
 
 ### CLI Operational Task References (`devops_cli/tasks/`)

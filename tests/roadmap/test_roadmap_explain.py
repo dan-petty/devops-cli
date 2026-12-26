@@ -29,10 +29,13 @@ from devops_cli.roadmap.explain import (
     explain_item,
     render_explanation,
 )
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.implement.consecutive_failures import get_consecutive_failures
 from devops_cli.roadmap.implement.implement import parse_implement_filters
 from devops_cli.roadmap.stage.stage import parse_filters
 from devops_cli.roadmap.stage.stage_rejected import RejectedPlan
 from devops_cli.roadmap.stores.store import (
+    AlternativesRecordKey,
     GitHubState,
     ImplementRecordKey,
     ItemField,
@@ -511,6 +514,30 @@ def test_the_staged_item_is_taken_by_the_implement_job(job_world: JobWorld) -> N
     assert explained.implement == JobVerdict(True)
 
 
+def test_explain_names_the_hold_of_the_implement_lane(job_world: JobWorld) -> None:
+    """The line gives the cause and the start time; the verdict of the item does not change
+    (#11389)."""
+    number = seed_staged(job_world.store)
+    free = _explain(job_world, number)
+    for hour in (2, 2, 2, 3):
+        get_consecutive_failures().failed(
+            STAGE_REPO,
+            FailureClass.JOB_START_FAILED.value,
+            at=datetime(2026, 12, 14, hour, 0, tzinfo=UTC),
+        )
+
+    held = _explain(job_world, number)
+
+    line = (
+        "Implement lane of the repository: held since 2026-12-14T02:00:00Z, cause job_start_failed."
+    )
+    assert held.implement == free.implement
+    assert [line in render_explanation(report).splitlines() for report in (free, held)] == [
+        False,
+        True,
+    ]
+
+
 def test_explain_calls_no_model_and_writes_nothing(
     job_world: JobWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -706,6 +733,66 @@ def test_explain_item_prints_phase_and_phase_age(job_world: JobWorld) -> None:
 
     rendered = render_explanation(explained)
     assert "Phase: ready. Phase age: " in rendered
+
+
+@pytest.mark.parametrize(
+    ("marks", "claim", "after", "line"),
+    [
+        (
+            {
+                AlternativesRecordKey.FAILED_ERROR: "AIClientError",
+                AlternativesRecordKey.FAILED_CLASS: "provider",
+            },
+            (),
+            timedelta(minutes=30),
+            "Alternatives check: the last check failed (provider). The next try comes after "
+            "2026-12-14 13:00 UTC.",
+        ),
+        (
+            {AlternativesRecordKey.FAILED_ERROR: "RefusedReply"},
+            (),
+            timedelta(days=4),
+            "Alternatives check: the last check failed (RefusedReply). The next try comes after "
+            "2026-12-19 12:00 UTC.",
+        ),
+        (
+            {AlternativesRecordKey.FAILED_ERROR: "RefusedReply"},
+            ("owner/agent",),
+            timedelta(days=4),
+            None,
+        ),
+    ],
+    ids=["infrastructure", "refused", "claimed"],
+)
+def test_explain_gives_the_time_of_the_next_alternatives_check(
+    job_world: JobWorld,
+    config: Callable[..., Path],
+    marks: dict[AlternativesRecordKey, str],
+    claim: tuple[str, ...],
+    after: timedelta,
+    line: str | None,
+) -> None:
+    """An item in the delay of a failed check: no round takes it before that time (#11686)."""
+    config(roadmap={"alternatives": {"retry_days": 5}})
+    failed = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    number = _seed(job_world, status="New", labels=(*LOW, *claim))
+    item = job_world.store.item(number)
+    assert item is not None
+    job_world.store.set_marks(item, {AlternativesRecordKey.FAILED_AT: failed.isoformat(), **marks})
+
+    with time_machine.travel(failed + after, tick=False):
+        explained = _explain(job_world, number)
+    shown = [
+        entry
+        for entry in render_explanation(explained).splitlines()
+        if entry.startswith("Alternatives check:")
+    ]
+
+    assert shown == ([line] if line else [])
+    assert "alternatives" not in explained.due_jobs
+
+    with time_machine.travel(failed + timedelta(days=5), tick=False):
+        assert _explain(job_world, number).alternatives_retry == ""
 
 
 @pytest.mark.parametrize(("draft", "expected"), [(True, "in-review"), (False, "ready-for-review")])

@@ -85,11 +85,15 @@ A log record and a span of a brain tool call SHALL name the tool, the client and
 - **THEN** They name the tool, the client and the outcome, and none holds `canary-body`.
 
 ### Requirement: Each answer carries the contract and the highest record schema
-Each JSON answer of the brain role SHALL hold an integer `contract` and an integer `max_schema`. The server SHALL accept the current and the previous contract and SHALL refuse an older contract with an upgrade message.
+Each JSON answer of the brain role SHALL hold an integer `contract` and an integer `max_schema`. The server SHALL accept the current and the previous contract and SHALL refuse an older contract with an upgrade message. A brain tool SHALL declare no output schema, because its answer is the JSON of its command.
 
 #### Scenario: Previous contract
 - **WHEN** A test calls a tool with the current contract, with the previous contract, and with a contract two below the current one.
 - **THEN** The first two calls answer with `contract` and `max_schema`, and the third gives the upgrade message.
+
+#### Scenario: An MCP client that checks the answer
+- **WHEN** a FastMCP client calls `brain_search` of the brain role server
+- **THEN** the client gives the structured answer with `records` and `contract` and raises no error
 
 ### Requirement: The Secret of brain-mcp holds exactly 4 keys
 The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 4 keys: `roadmap.brain.token`, `roadmap.state.password`, `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`) and `ai.api_key` (an embedding-only gateway key). The rows of Secret `devops/mcp-server` SHALL NOT change. The push MAY skip the gateway key when no agent made it, and the search then answers with outcome `degraded`. No ESO copy of the Secret SHALL go to another namespace.
@@ -143,3 +147,75 @@ The `tasks.md` of the change SHALL hold the push of Secret `devops/brain-mcp` as
 #### Scenario: The gate holds the step
 - **WHEN** A test runs `read_pre_merge` on the change folder.
 - **THEN** It reports one unfinished step for the push.
+
+### Requirement: A write tool takes the schema and the private mark of a record
+`brain_add`, `brain_update` and `brain_feedback` SHALL take `schema` and `private_source`. A schema above the highest that the server reads SHALL get `refused:schema` with `max_schema` in the text, because an error of a tool carries no field. With `private_source`, the gate SHALL get the text as one of a private source, and the pending record SHALL hold `gate_private` true.
+
+#### Scenario: Highest schema of the server
+- **WHEN** a test runs each write command with the highest schema of the release and with the one above it
+- **THEN** the first proposal is written, and the second exits 1 with `refused:schema` and that highest schema as `max_schema`, and writes nothing
+
+#### Scenario: Private source
+- **WHEN** a test runs each write command with and without `--private-source`
+- **THEN** only the first pending record has `gate_private` true
+
+### Requirement: The brain role gives the whole answer of a command
+The output bound of the brain role SHALL be 1,310,720 characters, which is above a search with 10 records of the largest entry. The endpoint SHALL set it for its own tool calls only. No argument, header or setting SHALL change it.
+
+#### Scenario: The longest answer of each read
+- **WHEN** a test gives the endpoint a search with 10 records of the largest entry, one such entry, a page of 200 rows and a digest of 8,000 characters
+- **THEN** the client command gives each answer as the command of the server printed it
+
+### Requirement: The brain endpoint reads each repository of service.repos and no other
+The brain endpoint SHALL give the durable entries, the pending proposals, the digest and the brain index of each repository of `service.repos`, also of a private one, by the rule of `allowed_visibility`. A call for another repository SHALL give an empty answer, and a private scope outside the list and the owner scope SHALL open nothing. The docs tier SHALL give documents of a public repository only.
+
+#### Scenario: Private repository of the service
+- **WHEN** `service.repos` names a private repository and a workstation session of it calls `search`, `show`, `list` and `digest`
+- **THEN** the answers hold the entries of the repository and of the owner scope, and no document of the repository
+
+#### Scenario: Repository outside the service
+- **WHEN** a call names a repository that `service.repos` does not hold, with any visibility
+- **THEN** the answer holds no entry and no index hit
+
+### Requirement: The store login makes a process the brain endpoint
+A process SHALL count as the brain endpoint only when it logs in to `valkey-roadmap` as the ACL user `brainmcp`. Each entry that the role opens SHALL come from the store over that login. No argument, header or path of a call SHALL set the role. A refused login and a store that does not answer SHALL give no entry and no index hit.
+
+#### Scenario: The name without the login
+- **WHEN** a process names the user `brainmcp` and the store refuses the login or does not answer
+- **THEN** a search gives no entry and no index hit of a private repository
+
+#### Scenario: A caller of a job role names the user
+- **WHEN** a call to the endpoint of a job role sends the user, the role or a private scope as an argument or a header
+- **THEN** the server refuses the argument or ignores the header, and the answer holds no private entry
+
+### Requirement: Only the brain role publishes the private scope
+The tools `brain_search` and `brain_show` of the brain role SHALL publish the option `private_scope`. A job role SHALL NOT publish it and SHALL refuse a call that gives it. A process that is not the endpoint SHALL refuse the option.
+
+#### Scenario: Job role
+- **WHEN** a test lists the tools of the planning role and calls `brain_search` with `private_scope`
+- **THEN** the schema holds no such option, and the call is refused before the command runs
+
+### Requirement: An index entry of the endpoint names its scope and its visibility
+The brain endpoint SHALL put the scope and the visibility of the repository on each record of the brain index. An unknown visibility SHALL count as private.
+
+#### Scenario: Unknown visibility
+- **WHEN** the RAG index does not know the visibility of a repository of `service.repos`
+- **THEN** each index record of it says private, and its durable entries are the public ones only
+
+### Requirement: The tool brain_add takes the fields of a note
+`brain_add` SHALL take `origin_key`, `owner_scope`, `harness`, `adapter`, `valid_from`, `review_by` and `security`. `harness` SHALL be `claude-code` or `kilo`, and `adapter` SHALL be `memory`. A date that is no ISO 8601 value SHALL exit with code 2 before a request. No argument SHALL name a client.
+
+#### Scenario: A text in the place of a date
+- **WHEN** a test runs `brain add` with `--valid-from Alpha`
+- **THEN** it exits 2, and the endpoint gets no request
+
+### Requirement: A line on stderr is no part of a brain answer
+The answer of a tool of the brain role SHALL be the stdout alone when its command exits 0. When that command also wrote to stderr, the server SHALL log one warning with the command path and the count of the lines, and SHALL log no text of them. The answer of a command that fails SHALL hold both streams.
+
+#### Scenario: A library warns
+- **WHEN** the process fake answers `devops brain list` with a JSON page on stdout, 2 lines on stderr and exit code 0
+- **THEN** the answer holds the fields of the page and no key `output`, one record names `devops brain list` and the count 2, and no record holds a text of stderr
+
+#### Scenario: The command fails
+- **WHEN** the process fake answers `devops brain show` with exit code 1 and an error on stderr
+- **THEN** the answer is an error that holds that text

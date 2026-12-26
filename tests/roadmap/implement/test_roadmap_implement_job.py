@@ -57,7 +57,10 @@ def test_a_planned_item_gets_one_commit_and_a_draft_that_closes_it(
         str(PULL),
     )
     (edit,) = planned_world.sent("PATCH", f"pulls/{PULL}")
-    assert "Closes #1" in edit["body"]
+    assert edit["body"].startswith(
+        "- The job keeps every comment.\n\n"
+        "The job drops the last comment of a thread (#1).\nIt must keep it.\n\nCloses #1\n"
+    )
     assert planned_world.pull.ready_calls == []
 
 

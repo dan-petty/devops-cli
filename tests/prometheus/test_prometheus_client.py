@@ -236,14 +236,24 @@ def test_a_malformed_expression_is_refused_with_the_error_found() -> None:
         ("2h", 7200.0),
         ("1d", 86400.0),
         ("365d", 31_536_000.0),
+        ("1h30m", 5400.0),
+        ("500ms", 0.5),
+        ("1w", 604_800.0),
         ("90", 90.0),
-        ("", 0.0),
-        ("invalid", 0.0),
     ],
 )
 def test_a_relative_duration_is_read_as_seconds(text: str, seconds: float) -> None:
-    """A unit letter scales the number; a plain number is seconds; nothing readable is 0."""
+    """The Prometheus duration grammar is read; a plain number is seconds."""
     assert parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["1M", "2H", "1.5h", "1m1h", "1h1h", "", "soon"])
+def test_an_invalid_duration_raises_and_names_the_input(text: str) -> None:
+    """A duration text that the grammar refuses raises and names the text."""
+    from devops_cli.exceptions.validation import ValidationError
+
+    with pytest.raises(ValidationError, match=f"'{text}'"):
+        parse_duration(text)
 
 
 def test_a_duration_over_a_year_is_refused() -> None:

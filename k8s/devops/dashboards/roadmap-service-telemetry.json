@@ -410,7 +410,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Spent requests and current limit of the GitHub API budget for the Service.",
+      "description": "The requests in the shared GitHub request window of the installation, which the pods of all roadmap jobs fill, and its hourly limit (service.github_requests_per_hour). The Service reads the window each minute (#11670).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -523,7 +523,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of GitHub API budget holds per hour when the Service quota is exhausted.",
+      "description": "Seconds that the GitHub requests of the roadmap jobs waited for the shared request window, for each hour of the time range (#11670). The value stays near 0 while the window has room. RoadmapServiceGitHubRequestsHigh fires above 900 s in one hour. Metric: devops_cli_service_budget_wait_seconds. A pod that sends its histogram one time only adds nothing here, so the panel can show less than the alert reads.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -533,9 +533,9 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "axisLabel": "Budget holds (holds/h)"
+            "axisLabel": "Waits in one hour (s)"
           },
-          "unit": "/h",
+          "unit": "s",
           "min": 0,
           "noValue": "No data in the selected range."
         },
@@ -554,7 +554,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Saturation: budget holds per hour",
+      "title": "Saturation: waits for the GitHub request window",
       "type": "timeseries",
       "targets": [
         {
@@ -562,8 +562,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_service_budget_holds_total{job=~\"$job\"}[$__rate_interval])) * 3600",
-          "legendFormat": "budget holds",
+          "expr": "sum(histogram_sum(rate(devops_cli_service_budget_wait_seconds{job=~\"$job\"}[$__rate_interval]))) * 3600",
+          "legendFormat": "waits",
           "refId": "A"
         }
       ]
@@ -1142,57 +1142,6 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of unkept state records in the Service, defaulting to 0 when none exist.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "unit": "short",
-          "noValue": "No data in the selected range."
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 41
-      },
-      "id": 53,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "title": "State: unkept state records in the range",
-      "type": "stat",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max by (record) (last_over_time(devops_cli_service_state_unkept{job=~\"$job\"}[5m])) or vector(0)",
-          "instant": true,
-          "legendFormat": "{{record}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
       "description": "Retry-after delay in seconds for failed jobs grouped by repository, row, and class. Each value comes from the pod that reported last in the hour before it (#11126).",
       "fieldConfig": {
         "defaults": {
@@ -1207,8 +1156,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 0,
         "y": 41
       },
       "id": 54,
@@ -1346,8 +1295,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
+        "w": 12,
+        "x": 12,
         "y": 41
       },
       "id": 60,
@@ -2053,6 +2002,59 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "The time since the hold of the implement lane of a repository began, by repository and failure class (#11389). A round sends the start time only while the lane is held, so the value stays for 1 hour after the last round of the hold.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "s",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 73
+      },
+      "id": 919,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - max by (repo, class) (last_over_time(devops_cli_service_implement_hold_start_timestamp_seconds{job=~\"$job\",repo=~\"$repo\"}[1h]))",
+          "instant": true,
+          "legendFormat": "{{repo}} {{class}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Implement: time since the start of the lane hold by repository",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "description": "Running roadmap row pods (Service Jobs and Argo Workflows) grouped by component and repository, showing repo='all' when a workflow pod carries no repository labels.",
       "fieldConfig": {
         "defaults": {
@@ -2288,7 +2290,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of items pending alternatives analysis by repository across the range.",
+      "description": "Count of items pending alternatives analysis by repository. Each value comes from the pod that reported last in the time range (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2317,7 +2319,7 @@
           "values": false
         }
       },
-      "title": "Unchecked: unchecked items by repository in the range",
+      "title": "Unchecked: unchecked items by repository",
       "type": "bargauge",
       "targets": [
         {
@@ -2325,7 +2327,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"}[$__range]))",
+          "expr": "max by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"}[$__range]) and (max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"})[$__range:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"})[$__range:1m]))))",
           "instant": true,
           "legendFormat": "{{repo}}",
           "refId": "A"
@@ -2337,7 +2339,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Age in seconds of the oldest pending alternatives check for each repository.",
+      "description": "Age in seconds of the oldest pending alternatives check for each repository. Each value comes from the pod that reported last in the time range (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2366,7 +2368,7 @@
           "values": false
         }
       },
-      "title": "Age: oldest check age by repository in the range",
+      "title": "Age: oldest check age by repository",
       "type": "bargauge",
       "targets": [
         {
@@ -2374,7 +2376,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"}[$__range]))",
+          "expr": "max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"}[$__range]) and (max_over_time(timestamp(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"})[$__range:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"})[$__range:1m]))))",
           "instant": true,
           "legendFormat": "{{repo}}",
           "refId": "A"
@@ -2551,7 +2553,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "((sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | success=\"true\" [7d])) or on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) * 0)) / sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d]))) and on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) >= 30)",
+          "expr": "((sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | success=\"true\" [7d])) or on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) * 0)) / sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d]))) and on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) >= 30)",
           "legendFormat": "{{roadmap_job}}",
           "refId": "A",
           "queryType": "instant"
@@ -2630,7 +2632,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d]))",
+          "expr": "sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d]))",
           "legendFormat": "{{roadmap_job}}",
           "refId": "A",
           "queryType": "instant"
@@ -2697,7 +2699,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | infra=\"true\" [7d])) / sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d]))) or on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) * 0)",
+          "expr": "(sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | infra=\"true\" [7d])) / sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d]))) or on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) * 0)",
           "legendFormat": "{{roadmap_job}}",
           "refId": "A",
           "queryType": "instant"
@@ -2765,7 +2767,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "((sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | success=\"true\" [7d])) or on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) * 0)) / sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])))",
+          "expr": "((sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | success=\"true\" [7d])) or on (roadmap_job) (sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])) * 0)) / sum by (roadmap_job) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` [7d])))",
           "legendFormat": "{{roadmap_job}}",
           "refId": "A",
           "queryType": "range"
@@ -3582,7 +3584,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (failed_1) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | roadmap_job=\"refine\" | success=\"false\" | infra=\"false\" |= \" failed_1=\" | regexp ` failed_1=(?P<failed_1>\\S+) ` [7d]))",
+          "expr": "sum by (failed_1) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|judge|publish|main\"} |= \"roadmap job result:\" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^roadmap job result: \" | regexp `^roadmap job result: job=(?P<roadmap_job>\\S+) repo=\\S+ item=\\S+ result=(?P<result>\\S+) success=(?P<success>\\S+) class=(?P<failure_class>\\S+) infra=(?P<infra>\\S+)` | roadmap_job=\"refine\" | success=\"false\" | infra=\"false\" |= \" failed_1=\" | regexp ` failed_1=(?P<failed_1>\\S+) ` [7d]))",
           "legendFormat": "{{failed_1}}",
           "refId": "A",
           "queryType": "instant"

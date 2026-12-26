@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -22,7 +21,6 @@ from devops_cli.config.os_keyring import (
     keyring_write,
     store_keyring_secret,
 )
-from devops_cli.core.audit import record_audit_event
 from devops_cli.main import app as main_app
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessFake
@@ -95,7 +93,6 @@ def test_github_token_is_not_a_config_option() -> None:
         [
             "github.default_org",
             "github.leaf_repositories",
-            "github.release_app_client_id",
             "github.release_app_private_key",
             "github.template_repository",
         ],
@@ -107,7 +104,6 @@ def test_github_token_is_not_a_config_option() -> None:
             ("DEVOPS_CLI_GITEA_GITHUB_BRANCHES", False),
             ("DEVOPS_CLI_GITHUB_DEFAULT_ORG", False),
             ("DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES", False),
-            ("DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID", False),
             ("DEVOPS_CLI_GITHUB_RELEASE_APP_PRIVATE_KEY", True),
             ("DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY", False),
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_ID", False),
@@ -297,7 +293,7 @@ def test_dotted_set_rejects_top_level_section_overwrite() -> None:
 
 
 def test_config_commands_comprehensive(process_fake: ProcessFake) -> None:
-    """Verify config show, get, set, output, env, auth-headless, audit-stream subcommands."""
+    """Verify config show, get, set, output, env and auth-headless subcommands."""
     res_show = runner.invoke(main_app, ["config", "show"])
     assert res_show.exit_code == 0
 
@@ -318,16 +314,6 @@ def test_config_commands_comprehensive(process_fake: ProcessFake) -> None:
 
     res_headless_bad = runner.invoke(app, ["auth-headless", "invalid_key", "val"])
     assert res_headless_bad.exit_code == 1
-
-    res_before = runner.invoke(app, ["audit-stream", "https://example.com/ingest"])
-    already = re.search(r"Streamed (\d+) audit", res_before.output)
-    assert already is not None
-    recorded = int(already.group(1))
-    for _ in range(5):
-        record_audit_event("config show")
-    res_stream = runner.invoke(app, ["audit-stream", "https://example.com/ingest"])
-    assert res_stream.exit_code == 0
-    assert f"Streamed {recorded + 5} audit record(s)" in res_stream.output
 
 
 @pytest.mark.parametrize(

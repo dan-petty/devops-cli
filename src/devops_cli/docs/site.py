@@ -5,7 +5,8 @@ each relative link that works on github.com also works on the site. Zensical run
 so the stage changes each relative link to a repository file outside the site into a link to that
 file on GitHub at the commit of the build. The stage also writes the build data (version, commit,
 commit date and build time) into the staged config, where the footer template reads it. A site
-that names the phosphor stylesheet in `extra_css` gets it from the design package.
+that names the phosphor stylesheet in `extra_css` gets it from the design package. A repository
+that pins browser libraries in `web/docs-site/` serves Mermaid from its own site (#11763).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from urllib.parse import quote, unquote, urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
+from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE, CONST_NPM_LOCKFILE
 from devops_cli.core.binaries import require_binary
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
@@ -48,6 +49,15 @@ _DOCS_DIR: Final = "docs"
 # copy: the stage writes the stylesheet of the design package when `extra_css` names this path.
 _PHOSPHOR_CSS: Final = f"docs/assets/css/{PHOSPHOR_CSS_FILE}"
 _EXTRA_CSS: Final = "extra_css"
+# The npm manifest and lockfile of the libraries that the pages load. They are not the pins of the
+# root, because `npm ci` of the root runs in each checkout, and Mermaid installs 208 MB (#11763).
+_LIBRARY_PINS: Final = "web/docs-site"
+_NPM_MANIFESTS: Final = ("package.json", CONST_NPM_LOCKFILE)
+_STAGED_LIBRARIES: Final = "libraries"
+_MERMAID_PACKAGE_FILE: Final = "node_modules/mermaid/dist/mermaid.min.js"
+# Each page with a diagram loads this file: `overrides/main.html` does so on the Zensical site, and
+# `vue_pages.py` on the published site.
+_MERMAID_JS: Final = "docs/assets/js/mermaid.min.js"
 # The root documents that the site publishes besides `docs/`.
 SITE_ROOT_DOCUMENTS: Final = (
     "README.md",
@@ -77,6 +87,7 @@ _DESTINATION_QUERY: Final = (
 )
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _ZENSICAL: Final = "zensical"
+_NPM: Final = "npm"
 _ZENSICAL_INSTALL_HINT: Final = "Run 'uv sync --group docs'."
 # A build of about 110 pages takes about 10 s; the bound leaves the CI step time to report.
 _BUILD_TIMEOUT_SECONDS: Final = 180.0
@@ -241,6 +252,7 @@ def stage_site(
             shutil.rmtree(folder)
     _copy_pages(repo_root, pages_dir, documents)
     _write_phosphor_css(config, pages_dir)
+    _write_mermaid(repo_root, stage_dir / _STAGED_LIBRARIES, pages_dir)
     _add_project_review_nav(pages_dir / _NAV_FILE, project_review_url)
     published = _published_paths(pages_dir)
     links = _GitHubLinks(str(config["repo_url"]).rstrip("/"), build.commit, repo_root, published)
@@ -368,6 +380,43 @@ def _write_phosphor_css(config: dict[str, Any], pages_dir: Path) -> None:
     target = pages_dir / _PHOSPHOR_CSS
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(export_text(PHOSPHOR_CSS_FILE), encoding="utf-8")
+
+
+def library_install(repo_root: Path) -> list[str] | None:
+    """The command that gets the libraries of the pages from the npm registry, or None when the
+    repository has no lockfile in `web/docs-site/`."""
+    if not (repo_root / _LIBRARY_PINS / CONST_NPM_LOCKFILE).is_file():
+        return None
+    return [_NPM, "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+
+
+def _write_mermaid(repo_root: Path, install_dir: Path, pages_dir: Path) -> None:
+    """Install the npm packages that `web/docs-site/` locks, and copy the browser build of Mermaid
+    into the pages. `npm ci` compares each package with its sha512 in the lockfile. A repository
+    that pins no library gets no file.
+
+    Raises:
+        SubprocessError: npm could not install a package, or its hash is not that of the lockfile.
+    """
+    cmd = library_install(repo_root)
+    if cmd is None:
+        return
+    if install_dir.exists():
+        shutil.rmtree(install_dir)
+    install_dir.mkdir(parents=True)
+    for name in _NPM_MANIFESTS:
+        shutil.copy2(repo_root / _LIBRARY_PINS / name, install_dir / name)
+    require_binary(_NPM)
+    result = run_subprocess(cmd, cwd=install_dir, timeout=_BUILD_TIMEOUT_SECONDS)
+    if result.returncode != 0:
+        raise SubprocessError(
+            MESSAGES.docs.site_libraries_failed.format(output=result.stderr.strip()),
+            command=cmd,
+            exit_code=result.returncode,
+        )
+    target = pages_dir / _MERMAID_JS
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(install_dir / _MERMAID_PACKAGE_FILE, target)
 
 
 def _published_paths(pages_dir: Path) -> frozenset[str]:

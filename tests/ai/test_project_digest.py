@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -18,7 +19,12 @@ from devops_cli.ai.project_digest import (
     build_project_digest,
     command_facts,
     decision_facts,
+    digest_key,
+    digest_of,
     head_commit,
+    keep_digest,
+    kept_digest,
+    kept_digest_folder,
     pin_facts,
     settings_sections,
 )
@@ -29,6 +35,7 @@ from devops_cli.docs.adr_records import read_record_texts
 from devops_cli.docs.generator import DocGenerator, iter_settings_fields
 from devops_cli.roadmap.adr import adr_of
 from tests.support.fakes.git import GitFake
+from tests.support.fakes.process import ProcessAnswer
 from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
 from tests.support.paths import REPO_ROOT
 
@@ -230,3 +237,41 @@ def test_the_project_digest_tool_and_the_index_section_name_the_same_sections(
     assert "## Project digest" in kb_index
     for section_name in tool_sections:
         assert f"`{section_name}`" in kb_index
+
+
+def test_the_key_of_a_kept_digest_follows_each_change_of_a_file(
+    git_fake: GitFake, tmp_path: Path
+) -> None:
+    """git names the changed files, and the size and the time of each tell the next edit (#11660)."""
+    edited = tmp_path / "a name.py"
+    edited.write_text("one", encoding="utf-8")
+    os.utime(edited, ns=(1, 1))
+
+    def key(status: str = "?? a name.py\0 D gone.py\0", commit: str = GIT_REPO_COMMIT) -> str:
+        git_fake.answer(lambda call: "status" in call.argv, ProcessAnswer(stdout=status))
+        return str(digest_key(tmp_path, commit))
+
+    keys = [key(), key(), key(""), key(commit="b" * 40)]
+    keys.append(str(digest_key(tmp_path / "other", GIT_REPO_COMMIT)))
+    os.utime(edited, ns=(2, 2))
+    keys.append(key())
+    edited.write_text("three", encoding="utf-8")
+    os.utime(edited, ns=(2, 2))
+    keys.append(key())
+    edited.unlink()
+    keys.append(key())
+
+    assert (keys[0] == keys[1], len(set(keys[1:]))) == (True, 7)
+
+
+def test_the_folder_of_the_kept_digests_holds_the_newest_ones() -> None:
+    """Each commit adds a file, so the oldest go. Only the user reads a file (#11660)."""
+    digest = digest_of({}, GIT_REPO_COMMIT)
+    for number in range(40):
+        keep_digest(f"{number:02}", digest)
+        os.utime(kept_digest_folder() / f"{number:02}.json", (number, number))
+    keep_digest("last", digest)
+
+    kept = {path.stem: path.stat().st_mode & 0o777 for path in kept_digest_folder().iterdir()}
+    assert ("00" in kept, len(kept), kept["last"]) == (False, 32, 0o600)
+    assert kept_digest("last") == digest

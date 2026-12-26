@@ -581,7 +581,12 @@ def format_k8s_schema_table(findings: list[Any], target_name: str) -> TablePaylo
 
 
 def format_k8s_policy_table(report: Any) -> TablePayload:
-    """Build a structured TablePayload for admission policy violation reports."""
+    """Build a structured TablePayload for admission policy violation reports.
+
+    The policy name, rule name, resource and message of each rule result are escaped, so a text
+    with brackets renders as the policy engine wrote it (#11462). The Status cell keeps its role
+    markup.
+    """
 
     columns: list[TableColumn | str | tuple[str, str | int]] = [
         TableColumn(header="Policy"),
@@ -595,13 +600,14 @@ def format_k8s_policy_table(report: Any) -> TablePayload:
     for rule in rule_results:
         st = getattr(rule, "status", "")
         st_style = "status.ok" if st in ("pass", "success") else "status.error"
+        resource = f"{getattr(rule, 'resource_kind', '')}/{getattr(rule, 'resource_name', '')}"
         rows.append(
             [
-                getattr(rule, "policy_name", ""),
-                getattr(rule, "rule_name", ""),
-                f"{getattr(rule, 'resource_kind', '')}/{getattr(rule, 'resource_name', '')}",
+                escape_text(str(getattr(rule, "policy_name", ""))),
+                escape_text(str(getattr(rule, "rule_name", ""))),
+                escape_text(resource),
                 f"[{st_style}]{st}[/{st_style}]",
-                getattr(rule, "message", ""),
+                escape_text(str(getattr(rule, "message", ""))),
             ]
         )
     engine_str = str(getattr(report, "engine", "kyverno")).upper()

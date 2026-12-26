@@ -74,18 +74,28 @@ class PromQLValidation:
 
 
 def _strip_strings(expression: str) -> tuple[str, str | None]:
-    """Blank out string literals so their contents cannot affect structural checks.
+    """Blank out string literals and `#` comments so they cannot affect structural checks.
 
     Returns the masked expression and an error when a literal is left unterminated. Label
     matchers routinely contain brackets and braces — `{path=~"/a[0-9]+"}` — which would
-    otherwise be miscounted as structural delimiters.
+    otherwise be miscounted as structural delimiters. A `#` outside a string starts a comment
+    that runs to the end of its line; a `#` inside a string stays part of the string.
     """
     masked: list[str] = []
     quote: str | None = None
     escaped = False
+    in_comment = False
 
     for char in expression:
+        if in_comment:
+            in_comment = char != "\n"
+            masked.append("\n" if char == "\n" else " ")
+            continue
         if quote is None:
+            if char == "#":
+                in_comment = True
+                masked.append(" ")
+                continue
             if char in CONST_PROMQL_QUOTE_CHARS:
                 quote = char
                 masked.append(" ")
@@ -143,7 +153,7 @@ def _check_brackets(masked: str) -> list[str]:
     return errors
 
 
-def _check_durations(expression: str, masked: str) -> list[str]:
+def _check_durations(masked: str) -> list[str]:
     """Verify that range selector contents are valid duration literals.
 
     Only selectors whose content looks like a duration attempt are checked. A subquery
@@ -152,7 +162,7 @@ def _check_durations(expression: str, masked: str) -> list[str]:
     """
     errors: list[str] = []
     for match in _RANGE_SELECTOR_REGEX.finditer(masked):
-        raw = expression[match.start(1) : match.end(1)].strip()
+        raw = masked[match.start(1) : match.end(1)].strip()
         if not raw:
             errors.append("Empty range selector '[]'")
             continue
@@ -185,7 +195,7 @@ def validate_promql(expression: str) -> PromQLValidation:
     # Duration checks depend on balanced brackets; running them on a malformed
     # expression would report confusing positions derived from the wrong selector.
     if not errors:
-        errors.extend(_check_durations(expression, masked))
+        errors.extend(_check_durations(masked))
 
     result.errors = errors
     result.valid = not errors

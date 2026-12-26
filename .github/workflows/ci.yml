@@ -28,6 +28,10 @@ env:
   # UV_PYTHON=3.15, which a runner's own 3.15 would otherwise satisfy (#1494). Never also set
   # UV_PYTHON_PREFERENCE; uv refuses to run with both.
   UV_MANAGED_PYTHON: "1"
+  # A git fetch with no data for 30 s fails, and `actions/checkout` tries it again. Without these
+  # limits it hangs until GitHub cancels the job (#11615).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
 
 # Each job limit is about two times the longest run of the job, and 5 minutes at least, so a hung
 # job gives its runner back soon. The step that runs the gate or the tests has a shorter limit than
@@ -147,7 +151,7 @@ jobs:
     name: OpenSpec
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.14.6@sha256:8f2b9b77a59e6c3c9e4a6c79f4a269653688e8797036d4348d66618e92d61705
+      image: ghcr.io/dan-petty/devtools:1.19.3@sha256:be8daf3b0e9b36a30dc58b85e10ecba0b2ee4a80b361e93cf6d127089c637571
     timeout-minutes: 6
     permissions:
       contents: read
@@ -199,7 +203,7 @@ jobs:
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     permissions:
       contents: read
 
@@ -232,7 +236,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
-    uses: dan-petty/github-workflows/.github/workflows/lint.yml@ee4f75fe658851b0fcb5be343174b6f4f4bbbf4d # v0.22.16
+    uses: dan-petty/github-workflows/.github/workflows/lint.yml@b4dc91f79a310f8454642c2d35d02f4057302530 # v0.28.0
 
   # The test row runs in six shards on six runners (#3050, #7550). On one runner the suite took 355 s
   # to 528 s for the same tests, depending on the speed of the runner that GitHub gave: more than
@@ -434,7 +438,6 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags origin "$BASE_REF"
           uv run coverage xml -q
           status=0
           uv run diff-cover .data/coverage.xml --compare-branch="origin/${BASE_REF}" --config-file pyproject.toml --format "markdown:${GITHUB_STEP_SUMMARY}" || status=$?

@@ -35,7 +35,7 @@ from devops_cli.roadmap.stage.stage_job_phases import (
     prepare_stage_job,
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
-from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
+from devops_cli.roadmap.stores.store import ItemField, PremiseRecordKey, RefineRecordKey
 from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import RunnerSession, github_json
 from tests.support.fakes.github_repository import GitHubFake
@@ -267,9 +267,12 @@ def test_a_job_time_limit_of_a_repository_with_no_ci_workflow_stages_the_item(
     assert (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists()
 
 
+@pytest.mark.parametrize("triage", [None, "pass"], ids=["no-triage", "triage-passed"])
 def test_a_false_premise_of_the_body_returns_the_item_in_prepare(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, folders: RunFolders
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, folders: RunFolders, triage: str | None
 ) -> None:
+    """The triage reads no class field, so its `pass` does not end the probe of the body
+    (#11696)."""
     stage_repo.track(
         {
             "src/devops_cli/model.py": (
@@ -278,6 +281,10 @@ def test_a_false_premise_of_the_body_returns_the_item_in_prepare(
         }
     )
     number = seed_stageable(store, body="The issue says `PullStatus.labels` is absent.")
+    if triage is not None:
+        item = store.item(number)
+        assert item is not None
+        store.set_marks(item, {PremiseRecordKey.VERDICT: triage})
 
     run = _prepare(store, stage_repo, folders, number)
 

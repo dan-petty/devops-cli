@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from devops_cli import __version__
+from devops_cli.roadmap.job_result import AttemptContext
 from tests.support.roadmap_job_result import result_lines
 
 if TYPE_CHECKING:
@@ -154,6 +155,30 @@ def test_attempt_context_tallies_model_calls_tokens_cost_and_gh_requests() -> No
         assert ctx.gh_requests == 2
 
 
+def test_a_paused_tally_goes_on_in_a_process_with_another_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The phases of the refine unit are processes, each with a monotonic clock of its own. The
+    seconds and the counts of the last phase hold those of the earlier phases (#10265)."""
+    from devops_cli.roadmap import job_result
+
+    clock = 5000.0
+    monkeypatch.setattr(job_result.time, "perf_counter", lambda: clock)
+    with job_result.attempt_context() as first:
+        clock += 40
+        job_result.record_attempt_ai(150, 0.0025)
+        given = first.paused()
+
+    clock = 7.0
+    with job_result.attempt_context(given) as second:
+        clock += 2
+        job_result.record_attempt_ai(50, 0.0)
+        job_result.record_attempt_gh()
+
+    assert (second.seconds, second.model_calls, second.tokens) == (42, 2, 200)
+    assert (second.cost_usd_micros, second.gh_requests) == (2500, 1)
+
+
 def test_log_job_result_in_attempt_context_emits_first_pass_and_efficiency_fields(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -271,3 +296,45 @@ def test_model_call_in_job_pod_adds_to_counters_with_row_label(
         rows = [labels.get("row") for _, _, labels in emitted_records]
         assert len(rows) > 0
         assert all(row == job_row for row in rows)
+
+
+def test_the_tally_of_an_attempt_joins_the_tallies_of_runs_at_the_same_time() -> None:
+    """The counts add up, `seconds` counts the longest run, and the result shares nothing with a
+    run that still works (#11390)."""
+    base = AttemptContext(start_time=-10.0, gh_requests=3)
+    first = AttemptContext(start_time=-40.0)
+    first.record_model(100, 0.25, model="a", route="r/a", input_tokens=60)
+    first.record_tool("read", error_class="timeout")
+    second = AttemptContext(start_time=-90.0)
+    second.record_trial("trial-1", model="b", current_band="low")
+    for tokens in (200, 300):
+        second.record_model(tokens, 0.5, model="b", route="r/b", input_tokens=tokens)
+    second.record_tool("read", error_class="timeout")
+    second.record_tool("read", error_class="denied")
+
+    joined = base.joined(first, second)
+
+    second.record_model(999, 9.0, model="c", input_tokens=999)
+    second.record_tool("grep", error_class="timeout")
+    assert joined.start_time == -100.0
+    counts = joined.shifted(100.0).counts()
+    assert {key: counts[key] for key in counts if key != "seconds"} == {
+        "model_calls": 3,
+        "tokens": 600,
+        "cost_usd_micros": 1_250_000,
+        "gh_requests": 3,
+        "tool_calls": 3,
+        "tool_errors": 3,
+        "models": 2,
+        "input_tokens_p50": 200,
+        "input_tokens_max": 300,
+    }
+    assert joined.names() == {
+        "tool_error_top": "read",
+        "tool_error_class": "timeout",
+        "model": "b",
+        "route": "r/b",
+        "trial": "trial-1",
+        "current_band": "low",
+    }
+    assert base.joined() == base

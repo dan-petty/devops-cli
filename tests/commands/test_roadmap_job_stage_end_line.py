@@ -25,6 +25,7 @@ def test_end_line_names_installation_window(capsys: pytest.CaptureFixture[str]) 
     out = capsys.readouterr()
     text = out.out + out.err
     assert (
-        "The installation sent 3558 GitHub requests in the last hour, of a budget of 4000." in text
+        "The installation sent 3558 GitHub REST requests in the last hour, of a budget of 4000."
+        in text
     )
     assert "The pod sent" not in text

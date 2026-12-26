@@ -219,71 +219,6 @@
       "type": "object"
     }
   },
-  "ai_chaos_model": {
-    "description": "Model dependency chaos engineering suite simulating provider faults and validating local failovers.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "error_rate": {
-          "default": 1.0,
-          "description": "Probability of fault injection between 0.0 and 1.0.",
-          "type": "number"
-        },
-        "fallback_model": {
-          "default": "qwen3.8:27b",
-          "description": "Fallback AI model to route execution to upon fault.",
-          "type": "string"
-        },
-        "fallback_provider": {
-          "default": "ollama",
-          "description": "Fallback AI provider to route execution to upon fault.",
-          "type": "string"
-        },
-        "latency_ms": {
-          "default": 500,
-          "description": "Synthetic network latency to inject in milliseconds.",
-          "type": "integer"
-        },
-        "mode": {
-          "default": "all",
-          "description": "Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all).",
-          "type": "string"
-        },
-        "output_format": {
-          "default": "table",
-          "description": "Output format type (json, table, yaml, yml).",
-          "enum": [
-            "json",
-            "table",
-            "yaml",
-            "yml"
-          ],
-          "type": "string"
-        },
-        "primary_model": {
-          "default": "gpt-4o",
-          "description": "AI model identifier.",
-          "type": "string"
-        },
-        "primary_provider": {
-          "default": "openai",
-          "description": "AI or cloud provider.",
-          "type": "string"
-        },
-        "prompt": {
-          "default": "def test_health(): return True",
-          "description": "Prompt text or workload payload to evaluate.",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    }
-  },
   "ai_constellation": {
     "description": "Show the constellation flag: state, reason and recorded fallback route.",
     "input_schema": {
@@ -378,48 +313,6 @@
           ],
           "default": null,
           "description": "Filter usage until ISO date or datetime (default: all lifetime)."
-        }
-      },
-      "type": "object"
-    }
-  },
-  "ai_diagram": {
-    "description": "Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "diagram_type": {
-          "default": "arch",
-          "description": "Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model.",
-          "type": "string"
-        },
-        "json_output": {
-          "default": false,
-          "description": "Output findings or metrics as JSON.",
-          "type": "boolean"
-        },
-        "output_format": {
-          "default": "table",
-          "description": "Output format type (json, table, yaml, yml).",
-          "enum": [
-            "json",
-            "table",
-            "yaml",
-            "yml"
-          ],
-          "type": "string"
-        },
-        "target_dir": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target source directory to verify or analyze."
         }
       },
       "type": "object"
@@ -1244,6 +1137,19 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "adapter": {
+          "anyOf": [
+            {
+              "const": "memory",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The adapter that sends the note. The note then arrives as private."
+        },
         "body": {
           "description": "The text of the proposal.",
           "type": "string"
@@ -1252,6 +1158,22 @@
           "default": false,
           "description": "Print the request that the command would send, and send nothing.",
           "type": "boolean"
+        },
+        "harness": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude-code",
+                "kilo"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agent harness that wrote the note."
         },
         "json_output": {
           "default": false,
@@ -1262,6 +1184,21 @@
           "default": "insight",
           "description": "The kind of the entry: insight, lesson, decision, reference or environment.",
           "type": "string"
+        },
+        "origin_key": {
+          "default": "",
+          "description": "The stable name of a note. A later text with the same name, harness and repository updates the same entry, also with another title.",
+          "type": "string"
+        },
+        "owner_scope": {
+          "default": false,
+          "description": "Write the entry for all repositories of the owner. It arrives as private.",
+          "type": "boolean"
+        },
+        "private_source": {
+          "default": false,
+          "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
+          "type": "boolean"
         },
         "repo": {
           "anyOf": [
@@ -1274,6 +1211,22 @@
           ],
           "default": null,
           "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "review_by": {
+          "default": "",
+          "description": "The ISO 8601 time of the next review.",
+          "type": "string"
+        },
+        "schema": {
+          "default": 1,
+          "description": "The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "security": {
+          "default": false,
+          "description": "Give the note the security class: it stays private. A later text of the note cannot clear it.",
+          "type": "boolean"
         },
         "source": {
           "anyOf": [
@@ -1292,6 +1245,11 @@
         },
         "title": {
           "description": "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note.",
+          "type": "string"
+        },
+        "valid_from": {
+          "default": "",
+          "description": "The ISO 8601 time since which the text is true.",
           "type": "string"
         }
       },
@@ -1348,7 +1306,7 @@
     }
   },
   "brain_feedback": {
-    "description": "Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.",
+    "description": "Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -1358,7 +1316,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters, with or without the prefix that a search prints.",
           "type": "string"
         },
         "json_output": {
@@ -1367,13 +1325,19 @@
           "type": "boolean"
         },
         "op": {
-          "description": "The mark: stale, wrong or confirm. Confirm works for an entry of the same client.",
+          "description": "The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain.",
           "enum": [
             "stale",
             "wrong",
-            "confirm"
+            "confirm",
+            "tombstone"
           ],
           "type": "string"
+        },
+        "private_source": {
+          "default": false,
+          "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
+          "type": "boolean"
         },
         "repo": {
           "anyOf": [
@@ -1386,6 +1350,12 @@
           ],
           "default": null,
           "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "schema": {
+          "default": 1,
+          "description": "The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out.",
+          "minimum": 1,
+          "type": "integer"
         }
       },
       "required": [
@@ -1432,6 +1402,11 @@
           "minimum": 1,
           "type": "integer"
         },
+        "own_ids": {
+          "default": false,
+          "description": "Read the ids of each entry and each pending proposal of your client in one answer, with no title and no text. The other options that choose rows and fields do not apply.",
+          "type": "boolean"
+        },
         "repo": {
           "anyOf": [
             {
@@ -1468,6 +1443,11 @@
           "description": "Print the result as JSON.",
           "type": "boolean"
         },
+        "private_scope": {
+          "default": "",
+          "description": "Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`).",
+          "type": "string"
+        },
         "repo": {
           "anyOf": [
             {
@@ -1502,13 +1482,18 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters, with or without the prefix that a search prints.",
           "type": "string"
         },
         "json_output": {
           "default": false,
           "description": "Print the result as JSON.",
           "type": "boolean"
+        },
+        "private_scope": {
+          "default": "",
+          "description": "Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`).",
+          "type": "string"
         },
         "repo": {
           "anyOf": [
@@ -1544,12 +1529,17 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters, with or without the prefix that a search prints.",
           "type": "string"
         },
         "json_output": {
           "default": false,
           "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "private_source": {
+          "default": false,
+          "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
           "type": "boolean"
         },
         "repo": {
@@ -1563,6 +1553,12 @@
           ],
           "default": null,
           "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "schema": {
+          "default": 1,
+          "description": "The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out.",
+          "minimum": 1,
+          "type": "integer"
         },
         "source": {
           "anyOf": [
@@ -6124,7 +6120,7 @@
             }
           ],
           "default": null,
-          "description": "Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths."
+          "description": "Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths. A cluster pod runs the unit in 5 containers, one for each phase."
         },
         "limit": {
           "default": 7,
@@ -6153,7 +6149,7 @@
     }
   },
   "roadmap_run": {
-    "description": "Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after the alternatives check of a P0 or a P1 item; retitle runs in the sweep step; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default), on a first run, and when the Priority of a new P0 or P1 item is 10 minutes old, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, the highest priority first and with no recheck, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\\<row\\>.backlog_threshold or more items in its queue is due every roadmap.\\<row\\>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints the due list and runs nothing.",
+    "description": "Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, and after the alternatives check of a P0 or a P1 item; retitle runs in the sweep step; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default), on a first run, and when the Priority of a new P0 or P1 item is 10 minutes old, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, the highest priority first and with no recheck, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\\<row\\>.backlog_threshold or more items in its queue is due every roadmap.\\<row\\>.backlog_interval_minutes, and so is the alternatives check while that many items with no check are open. Without --confirm, or with --dry-run, prints the due list and runs nothing.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

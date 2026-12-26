@@ -7,7 +7,8 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Protocol
+from contextvars import ContextVar
+from typing import Final, Protocol
 
 from devops_cli.config.constants import (
     CONST_DEVOPS_CLI_ENTRY_MODULE,
@@ -26,6 +27,12 @@ from devops_cli.exceptions import ValidationError
 from devops_cli.lang import ERRORS
 
 logger = logging.getLogger(__name__)
+
+# True for a call whose caller parses the answer, as the client of the brain endpoint does. A command
+# that succeeds then answers with its stdout alone (#11799).
+stdout_is_the_answer: Final[ContextVar[bool]] = ContextVar(
+    "mcp_stdout_is_the_answer", default=False
+)
 
 
 # Nothing derived from a dispatched command reaches a log record here. This dispatcher
@@ -83,6 +90,21 @@ def _combine_output_parts(*parts: str) -> str:
     return "\n".join(combined).strip()
 
 
+def _output_of(sub_args: list[str], result: subprocess.CompletedProcess[str]) -> str:
+    """The text that the call returns: both streams, or stdout alone for a caller that parses the
+    answer of a command that succeeded. The log then holds the count of the other lines, and none
+    of their text."""
+    stdout, stderr = result.stdout or "", result.stderr or ""
+    if stderr and result.returncode == 0 and stdout_is_the_answer.get():
+        logger.warning(
+            "Dispatch of %s wrote %d lines to stderr",
+            resolve_command_path(sub_args)[0],
+            len(stderr.splitlines()),
+        )
+        return _combine_output_parts(stdout)
+    return _combine_output_parts(stdout, stderr)
+
+
 def _check_cancelled() -> None:
     """Poll the MCP SDK / AnyIO cancellation signal; outside an AnyIO worker thread, do nothing."""
     from anyio.from_thread import check_cancelled
@@ -94,8 +116,9 @@ def _check_cancelled() -> None:
 
 
 def _child_argv(sub_args: list[str]) -> list[str]:
-    """The argv that runs one `devops` command line in a child process of this interpreter."""
-    return [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE, *sub_args]
+    """The argv that runs one `devops` command line in a child process of this interpreter. A Python
+    warning of a library is for a developer, so it is no part of the answer of a tool (#11799)."""
+    return [sys.executable, "-P", "-W", "ignore", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE, *sub_args]
 
 
 class McpDispatcher(Protocol):
@@ -193,7 +216,7 @@ class SubprocessDispatcher:
                 return 1, f"Could not start {path}: {type(exc).__name__}: {exc}"
 
             logger.debug("Dispatch finished in %.2fms", (time.perf_counter() - start_t) * 1000)
-            out = _combine_output_parts(result.stdout or "", result.stderr or "")
+            out = _output_of(sub_args, result)
             fallback = "Success" if result.returncode == 0 else "no output captured"
             return result.returncode, out or fallback
         finally:

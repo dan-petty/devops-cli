@@ -432,8 +432,10 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             _log_failed_command(
                 command_name, failure.exit_code, error_type(exc), unhandled=failure.unhandled
             )
-            print_error(failure.message, safe=True)
+            # The error line comes last, because the report of an implement Job reads only the
+            # last lines of its log (#11389).
             _print_unexpected_traceback(failure.unhandled)
+            print_error(failure.message, safe=True)
             raise typer.Exit(failure.exit_code) from exc
         else:
             # The command already reported its failure and the span and metrics above hold its

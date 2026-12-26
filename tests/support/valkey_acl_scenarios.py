@@ -16,9 +16,11 @@ clock, so the request bytes do not change between runs.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import valkey
@@ -52,8 +54,12 @@ ACL_PASSWORDS = {
 }
 # 2026-12-11T00:00:00Z: the clock of each write of the sentinel.
 FIXED_CLOCK = 1_796_947_200.0
-# A key of a request window of a probe installation, as `limits` names it.
-WINDOW_KEY = "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+# The keys of two request windows of a probe installation, as `limits` names them. Each rate-limit
+# resource of GitHub has its own window (#11446).
+WINDOW_KEYS = (
+    "roadmap:v1:limits:LIMITER/check-probe/core/1/1/hour",
+    "roadmap:v1:limits:LIMITER/check-probe/graphql/1/1/hour",
+)
 DELIVERY_KEY = "roadmap:v1:delivery:acl-probe"
 # The maintenance pause of the Service, and the end time of the pause of the scenario (#8979).
 PAUSE_KEY = "roadmap:pause"
@@ -143,12 +149,14 @@ def router_is_refused_keys_and_config_get(client: valkey.Valkey) -> tuple[Any, .
 
 
 def router_runs_the_window_commands(client: valkey.Valkey) -> tuple[Any, ...]:
-    """router runs TIME, SCRIPT LOAD and EVALSHA on a window key, and deletes the exact key."""
+    """router runs TIME, SCRIPT LOAD and EVALSHA on each window key, and deletes the exact key."""
     seconds_and_micros = client.execute_command("TIME")
-    pushed = client.lpush(WINDOW_KEY, "1")
     sha = client.script_load(SCRIPT)
-    length = client.evalsha(sha, 1, WINDOW_KEY)
-    return len(seconds_and_micros), pushed, len(sha), length, client.delete(WINDOW_KEY)
+    windows = [
+        (client.lpush(key, "1"), client.evalsha(sha, 1, key), client.delete(key))
+        for key in WINDOW_KEYS
+    ]
+    return len(seconds_and_micros), len(sha), *windows
 
 
 def sweep_reads_the_sentinel(client: valkey.Valkey) -> tuple[Any, ...]:
@@ -501,6 +509,81 @@ class AclScenario:
     run: Callable[[valkey.Valkey], tuple[Any, ...]]
 
 
+@contextmanager
+def _fixed_limits_clock() -> Iterator[None]:
+    """Freeze the clock that `limits` gives its moving-window scripts, so a record replays."""
+    from limits.storage import redis as limits_redis
+
+    real = limits_redis.time
+    limits_redis.time = SimpleNamespace(time=lambda: FIXED_CLOCK)
+    try:
+        yield
+    finally:
+        limits_redis.time = real
+
+
+def sweep_sends_a_job_proposal(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`sweep` sends one job lesson, 5 `wrong` flags of one run and a sixth that its own window
+    refuses, and measures the job digest hash (#11727)."""
+    from devops_cli.roadmap.brain_store import Caller, ProposalRequest, propose
+    from devops_cli.valkey.cache import ValkeyCacheTier, install_roadmap_state_tier
+
+    scope = MEASURE_SCOPE
+    deny = deny_key(scope)
+    digest = RepoRef(scope).valkey_key("brain-jobdigest")
+    pending = pending_key(GateOrigin.JOB, scope)
+    windows = (
+        "roadmap:v1:brain-limits:job:LIMITER/example/app/10/1/day",
+        "roadmap:v1:brain-limits:job:LIMITER/run/run-1/1/1/day",
+        "roadmap:v1:brain-limits:job:LIMITER/wrong/run/run-1/5/1/day",
+    )
+    _auth(client, "brain")
+    client.hset(deny, "f", "v")
+    client.hset(digest, "f", "v")
+    _auth(client, "sweep")
+    install_roadmap_state_tier(ValkeyCacheTier(_product(client)))
+    caller = Caller(GateOrigin.JOB, "engine-1", scope=scope, run="run-1")
+    now = datetime.fromtimestamp(FIXED_CLOCK, UTC)
+    try:
+        with _fixed_limits_clock():
+            lesson = propose(
+                caller,
+                ProposalRequest(
+                    op="add",
+                    kind="lesson",
+                    scope=scope,
+                    title="ACL job lesson",
+                    body="The tests of example/app run in one job.",
+                    topic="check:tests",
+                ),
+                now=now,
+            )
+            flags = [
+                propose(
+                    caller,
+                    ProposalRequest(
+                        op="wrong",
+                        kind="",
+                        scope=scope,
+                        body=f"Wrong flag {number}.",
+                        identifier=f"wrong-{number}",
+                        topic="check:wrong",
+                    ),
+                    now=now,
+                )
+                for number in range(1, 7)
+            ]
+    finally:
+        install_roadmap_state_tier(None)
+    size = client.execute_command("MEMORY", "USAGE", digest, "SAMPLES", "0")
+    _auth(client, "brain")
+    client.delete(deny, digest)
+    _auth(client, "sweep")
+    client.delete(pending, *windows)
+    answers = [lesson.answer, *(flag.answer for flag in flags)]
+    return (*answers, isinstance(size, int) and size > 0)
+
+
 ACL_SCENARIOS: tuple[AclScenario, ...] = (
     AclScenario("router_writes_the_sentinel", "router", router_writes_the_sentinel),
     AclScenario(
@@ -548,4 +631,5 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     AclScenario("sweep_acquires_the_sweep_lock", "sweep", sweep_acquires_the_sweep_lock),
     AclScenario("sweep_writes_roadmap_state_keys", "sweep", sweep_writes_roadmap_state_keys),
     AclScenario("sweep_writes_absent_waiting_key", "sweep", sweep_writes_absent_waiting_key),
+    AclScenario("sweep_sends_a_job_proposal", "sweep", sweep_sends_a_job_proposal),
 )

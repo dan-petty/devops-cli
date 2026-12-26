@@ -26,12 +26,12 @@ from devops_cli.config.constants import (
     CONST_METRIC_LABEL_MAX_LENGTH,
     CONST_METRIC_LABEL_OTHER,
     CONST_METRIC_LABEL_UNSAFE_RE,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
+    CONST_SERVICE_METRIC_IMPLEMENT_HOLD_START,
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
@@ -41,7 +41,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOBS,
     CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
     CONST_SERVICE_METRIC_STAGE_JOBS,
-    CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
@@ -328,12 +327,10 @@ GITHUB_REQUESTS_TOTAL = Instrument(
     "core, graphql or search. The method is the HTTP method; a GraphQL request is a POST, and a gh "
     "command other than gh api is a POST when it writes and a GET when it reads. The status is the "
     "HTTP status of the answer, such as 200 or 304. It is none for a gh command or for an attempt "
-    "that got no answer. The repo is the repository of the roadmap Service worker that sent the "
-    "request, one of service.repos, and "
-    "the row is the job row that sent it, such as metrics, intake, refine or alternatives, or the "
-    "loop of the Service: poll or webhook for the own reads of a round, and idle_check for the "
-    "read of the open work after a round (#6012). Each is other outside a worker, and a request "
-    "of a worker always names a row. A gh command and a request of the GitHub session both count. "
+    "that got no answer. The repo is the repository whose work sent the request, and the row is "
+    "the job row that sent it, such as intake, refine or implement, or sweep for the own requests "
+    "of a sweep (#6012, #11663). Each is other when the process that sends the request enters no "
+    "scope that names it. A gh command and a request of the GitHub session both count. "
     "A gh command counts once, also when gh reads many pages for it; devops gh api --paginate "
     "reads a REST GET through the GitHub session, so each page counts. "
     "The counter holds every attempt. The request budget of the Service leaves out the attempts "
@@ -378,7 +375,7 @@ SERVICE_BUDGET_WAIT_SECONDS = Instrument(
     InstrumentKind.HISTOGRAM,
     "s",
     "Seconds that RequestWindows.admit took to admit a GitHub request, including state writes, "
-    "by row (#9216)",
+    "by repo and row (#9216)",
 )
 GITHUB_RATE_LIMIT_LIMIT = Instrument(
     "devops_cli_github_rate_limit_limit",
@@ -685,7 +682,8 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "selects is parked and is not stalled. The implement row selects only an item of the effort "
     "set of the settings, so a Planned item of another effort or of no effort is parked. An item "
     "that waits behind the stage limit, the Planned limit or the implement limit is not stalled. "
-    "An item with an open dependency is not stalled",
+    "An item with an open dependency is not stalled. An item that waits for a recorded date is not "
+    "stalled before that date",
 )
 ROADMAP_PARKED_ITEMS = Instrument(
     "devops_cli_roadmap_parked_items",
@@ -765,10 +763,9 @@ ROADMAP_ROW_SECONDS = Instrument(
     InstrumentKind.HISTOGRAM,
     "s",
     "Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: "
-    "success, error, stopped or held, and by lane in a round of the Service. A row that is not due, "
-    "that the failure ledger suspends, or that a clone failure keeps from running adds no "
-    "sample. One repository adds at most 72 series: 18 rows and 4 results, because the default "
-    "lane of a row has the name of the row",
+    "success, error, stopped or held. A row that is not due, that the failure ledger "
+    "suspends, or that a clone failure keeps from running adds no sample. One "
+    "repository adds at most 76 series: 19 rows and 4 results",
 )
 ROADMAP_P0_INFLOW_TOTAL = Instrument(
     "devops_cli_roadmap_p0_inflow_total",
@@ -815,7 +812,8 @@ ROADMAP_ROW_INTERVAL_SECONDS = Instrument(
     "s",
     "Seconds from the start of a round of a roadmap row to the start of its next round, by repo "
     "and row: the backlog interval while the queue holds the backlog threshold or more items, else "
-    "the interval of the settings of the row (#5470, #9204). It is sent with "
+    "the interval of the settings of the row (#5470, #9204). An unchecked item that comes after a "
+    "round of alternatives makes its next round earlier than this value (#11697). It is sent with "
     "devops_cli_roadmap_row_queue_items. One repository adds at most 6 series",
 )
 ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP = Instrument(
@@ -844,17 +842,18 @@ ROADMAP_STEP_SECONDS = Instrument(
     "devops_cli_roadmap_step_seconds",
     InstrumentKind.HISTOGRAM,
     "s",
-    "Seconds that one step of a roadmap job or lane round took, one sample for each call of the "
-    "step, by repo, row, step and result: ok or error, plus optional lane in Service rounds "
-    "(#9199). The labels are those of devops_cli_roadmap_row_seconds with a step. The stage row "
-    "sends select and apply. The implement row sends publish with the same labels (#4067): the "
-    "push of the branch and the draft. A stop pushes nothing and adds no sample. The intake row "
-    "sends read, parse, embed, neighbour, model and write (#7595). Service lane rounds send "
-    "changes, newest_issue, comment_stamps, idle_check and listing under row round (or the active "
-    "row name for listing inside a row) with lane. One repository adds at most 4 series for the "
-    "stage row (2 steps and 2 results), 2 series for the implement row (1 step and 2 results), "
-    "12 series for the intake row (6 steps and 2 results), and up to 200 series for lane round "
-    "steps (19 lanes, 5 steps and 2 results): up to 218 series. The histogram buckets add none",
+    "Seconds that one step of a roadmap job or round took, one sample for each call of the "
+    "step, by repo, row, step and result: ok or error. The labels are those of "
+    "devops_cli_roadmap_row_seconds with a step. The stage row sends select and apply. The "
+    "implement row sends publish with the same labels (#4067): the push of the branch and the "
+    "draft. A stop pushes nothing and adds no sample. The intake row sends read, parse, embed, "
+    "neighbour, model and write (#7595). A round sends changes, newest_issue, comment_stamps and "
+    "listing under row round, or the active row name for listing inside a row (#9199). One "
+    "repository adds at most 4 series for the stage row (2 steps and 2 results), 2 series for the "
+    "implement row (1 step and 2 results), "
+    "12 series for the intake row (6 steps and 2 results), 8 series for the row round (4 steps and "
+    "2 results) and 38 series for listing in the 19 rows: up to 64 series. The histogram buckets "
+    "add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",
@@ -887,8 +886,9 @@ BRAIN_READS_TOTAL = Instrument(
     "devops_cli_brain_reads_total",
     InstrumentKind.COUNTER,
     "1",
-    "Reads of the project brain (#4668), by store (snapshot, fact, issue, or brain_index for the "
-    "index of the alternatives results, #4676) and result: memory, "
+    "Reads of the project brain (#4668), by store (snapshot, fact, issue, traffic for the traffic "
+    "reads that the pods of the metrics row share, #11664, or brain_index for the index of the "
+    "alternatives results, #4676) and result: memory, "
     "local or shared for the tier that gave the value (local is the snapshot file of the "
     "process), source when no tier held it, fallback when the shared tier failed or its breaker "
     "was open, or when a brain-sync did not complete because the store of the index did not "
@@ -996,7 +996,8 @@ BRAIN_PROPOSALS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Decisions of pending project brain proposals (#9640), by outcome: accepted, "
-    "refused_no_source, refused_gate or refused_cap in mode on, and planned_accept, "
+    "refused_no_source, refused_gate, refused_cap or refused_verdict (a verdict that does not "
+    "fit its entry, #11728) in mode on, and planned_accept, "
     "planned_refuse or planned_refused_cap in mode plan. A brain command sends a zero sample of "
     "each outcome when it starts, so the rule BrainCapRefusals reads a series before the first "
     "refusal at the cap (#10779)",
@@ -1062,6 +1063,14 @@ BRAIN_MCP_REQUEST_DURATION_SECONDS = Instrument(
     InstrumentKind.HISTOGRAM,
     "s",
     "Duration of a tool call of the brain endpoint (#9693), by tool",
+)
+BRAIN_CLIENT_CALLS_TOTAL = Instrument(
+    "devops_cli_brain_client_calls_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Calls of a workstation to the brain endpoint (#9694), by outcome: ok, refused (the token, a "
+    "redirect or the egress check), store_unavailable (the endpoint answers and its store does "
+    "not), unavailable or error. A call that the open breaker does not send is not counted",
 )
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
@@ -1229,6 +1238,15 @@ REPOS_DRIFT_ROWS = Instrument(
     "values of each repository, zero included, and counts no row that informs only",
 )
 
+TF_DRIFT_CHANGES = Instrument(
+    "devops_cli_tf_drift_changes",
+    InstrumentKind.GAUGE,
+    "1",
+    "Changes that the last drift check of an OpenTofu root counts, by repo and stack (the path of "
+    "the root in its repository): the drifted resources and the changed outputs. `devops tf drift` "
+    "sets it for a root that `tf.stacks` names, zero included, and sets nothing when the check fails",
+)
+
 INFRA_DRIFT_HOSTS = Instrument(
     "devops_cli_infra_drift_hosts",
     InstrumentKind.GAUGE,
@@ -1334,6 +1352,13 @@ SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "Implement Jobs of a repository that failed in a row with one class, by repo and class",
+)
+SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP = Instrument(
+    CONST_SERVICE_METRIC_IMPLEMENT_HOLD_START,
+    InstrumentKind.GAUGE,
+    "s",
+    "Unix timestamp of the start of the hold of the implement lane of a repository (#11389), by "
+    "repo and class. A round sends it only while the lane is held",
 )
 SERVICE_WEBHOOK_DELIVERY_FAILURES = Instrument(
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
@@ -1459,6 +1484,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_TASK_MODE,
     BRAIN_MCP_REQUESTS_TOTAL,
     BRAIN_MCP_REQUEST_DURATION_SECONDS,
+    BRAIN_CLIENT_CALLS_TOTAL,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,
@@ -1484,6 +1510,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     UPSTREAM_COMPONENT_STATUS,
     RESEARCH_OPEN_FINDINGS,
     REPOS_DRIFT_ROWS,
+    TF_DRIFT_CHANGES,
     INFRA_DRIFT_HOSTS,
     INFRA_RUNS_TOTAL,
     STORE_PENDING_UPLOADS,
@@ -1501,6 +1528,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     SERVICE_JOB_SUSPENDED,
     SERVICE_JOB_RETRY_AFTER_SECONDS,
     SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
+    SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP,
     SERVICE_WEBHOOK_DELIVERY_FAILURES,
 )
 
@@ -1630,6 +1658,7 @@ __all__ = [
     "AI_STRUCTURED_ATTEMPTS_TOTAL",
     "AI_TOKENS_TOTAL",
     "BRAIN_CACHE_TOTAL",
+    "BRAIN_CLIENT_CALLS_TOTAL",
     "BRAIN_CONFLICTS_OPEN",
     "BRAIN_ENTRIES",
     "BRAIN_ENTRIES_CHANGED_TOTAL",
@@ -1754,6 +1783,7 @@ __all__ = [
     "SERVICE_FIX_CHECKS_JOBS_TOTAL",
     "SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES",
     "SERVICE_IMPLEMENT_FAILURES_TOTAL",
+    "SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP",
     "SERVICE_IMPLEMENT_JOBS_TOTAL",
     "SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL",
     "SERVICE_IMPLEMENT_TOKENS_TOTAL",
@@ -1767,6 +1797,7 @@ __all__ = [
     "SUBCOMMAND_DURATION",
     "SUBPROCESS_DURATION",
     "TELEMETRY_TESTS_TOTAL",
+    "TF_DRIFT_CHANGES",
     "THREAT_INTEL_LOOKUPS_TOTAL",
     "UPSTREAM_COMPONENT_STATUS",
     "UPSTREAM_SERVICE_STATUS",
@@ -1792,12 +1823,10 @@ __all__ = [
 
 SERVICE_SERIES_NAMES: Final[frozenset[str]] = frozenset(
     {
-        CONST_SERVICE_METRIC_BUDGET_HOLDS,
         CONST_SERVICE_METRIC_BUDGET_LIMIT,
         CONST_SERVICE_METRIC_BUDGET_SPENT,
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
         CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
-        CONST_SERVICE_METRIC_STATE_UNKEPT,
         CONST_SERVICE_METRIC_TRIGGERS,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     }

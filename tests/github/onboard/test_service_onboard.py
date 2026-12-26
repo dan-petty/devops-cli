@@ -132,7 +132,6 @@ def test_managed_repos_run_once_per_configured_repository(
         },
         github={
             "template_repository": "example-org/templates",
-            "release_app_client_id": "Iv23example",
         },
     )
 
@@ -306,7 +305,6 @@ def test_complete_repository_sends_zero_writes(onboard_github: OnboardHarness, c
         },
         github={
             "template_repository": "example-org/templates",
-            "release_app_client_id": "Iv23example",
         },
     )
     onboard_github.api.sent.clear()
@@ -476,7 +474,6 @@ def test_onboarding_issue_redacts_secrets_and_lists_person_steps(
         },
         github={
             "template_repository": "example-org/templates",
-            "release_app_client_id": "Iv23example",
         },
     )
     onboard_github.state.app_hook_config = {
@@ -592,7 +589,6 @@ def test_due_table_runs_onboard_row_for_managed_repo(
         },
         github={
             "template_repository": "example-org/templates",
-            "release_app_client_id": "Iv23example",
         },
     )
     onboard_row = next(row for row in NO_MODEL_ROWS if row.name == "onboard")
@@ -640,7 +636,6 @@ def test_a_leaf_repository_gets_labels_and_no_template_pull_request(
         service={"repos": [REPO], "github_app": APP_SETTINGS},
         github={
             "template_repository": TEMPLATE,
-            "release_app_client_id": "Iv23example",
             "leaf_repositories": [REPO],
         },
     )

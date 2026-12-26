@@ -29,6 +29,7 @@ devops devcontainer init [OPTIONS] <repo_path>
 | `--minikube` / `--no-minikube` | `boolean` | `True` | Forward the ports of the services of the Minikube stack. |
 | `--home-volume` | `string` | - | Custom volume name for /home/vscode (defaults to `<project_name>-home`). |
 | `--force`, `-f` | `boolean` | - | Overwrite existing devcontainer.json and configurations. |
+| `--agent-files` | `boolean` | - | Write only the files of the coding agents (MCP servers, Claude Code settings, instructions and skill links) that are missing, and leave devcontainer.json unchanged. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -142,6 +143,24 @@ devops devcontainer post-start [OPTIONS]
 
 ---
 
+## `devops devcontainer doctor`
+
+**Report what this workstation still needs: the environments and git hooks of the own clones, the paths in the settings, credentials, sign-ins and Claude Code plugins. The command only reads. It exits 1 when a row fails.**
+
+```bash
+devops devcontainer doctor [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--workspace`, `-w` | `path` | `.` | Workspace root directory path. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
 ## `devops devcontainer run-lifecycle`
 
 **Run specified DevContainer lifecycle hook tasks natively in Python.**
@@ -184,7 +203,7 @@ devops devcontainer bootstrap-k8s [OPTIONS]
 
 ## `devops devcontainer export-state`
 
-**Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential.**
+**Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential. No option includes a file that it left out, because such an option goes around the check for secrets. Read the file and copy it by hand.**
 
 ```bash
 devops devcontainer export-state [OPTIONS] <archive>
@@ -194,12 +213,13 @@ devops devcontainer export-state [OPTIONS] <archive>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<archive>` | `path` | Yes | The tar.gz file to write. It must not exist. |
+| `<archive>` | `path` | Yes | The tar.gz file to write. It must not exist. `-` writes the archive to stdout and the messages to stderr. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `--workspace`, `-w` | `path` | - | Add the settings and agent files of this workspace folder. A folder in a git repository adds nothing. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -217,13 +237,53 @@ devops devcontainer import-state [OPTIONS] <archive>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<archive>` | `path` | Yes | The archive that export-state wrote. |
+| `<archive>` | `path` | Yes | The archive that export-state wrote. `-` reads it from stdin and writes the messages to stderr. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--map` | `string` | - | The path of a checkout on the old workstation and on this one. The memory folder of the project gets the name for the new path (repeatable). |
+| `--workspace`, `-w` | `path` | - | The workspace folder that gets the workspace files of the archive. An existing config.yaml stays. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
+## `devops devcontainer backup-state`
+
+**Back up the settings and memory notes of the agents to the restic repository of `devcontainer.backup_repository`. The snapshot is encrypted and holds no credential.**
+
+```bash
+devops devcontainer backup-state [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--workspace`, `-w` | `path` | - | The workspace folder (default: the workspace of the current folder). |
+| `--init` | `boolean` | - | Make the restic repository first. |
+| `--daily` | `boolean` | - | Do nothing when the last backup is less than one day old. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
+## `devops devcontainer restore-state`
+
+**Restore the settings and memory notes of the agents from the newest snapshot of backup-state.**
+
+```bash
+devops devcontainer restore-state [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--map` | `string` | - | The path of a checkout on the old workstation and on this one. The memory folder of the project gets the name for the new path (repeatable). |
+| `--workspace`, `-w` | `path` | - | The workspace folder (default: the workspace of the current folder). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 

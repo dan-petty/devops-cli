@@ -34,6 +34,7 @@ from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement import implement_phases as phases
 from devops_cli.roadmap.implement.implement import ImplementTarget
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
+from devops_cli.roadmap.phases import agent as agent_phase
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, ImplementStep
@@ -212,6 +213,28 @@ def test_publish_masks_each_text_of_the_outcome(job_world: JobWorld, tmp_path: P
     assert "The token is" in written
     assert "There is no file" in written
     assert SECRET not in written
+
+
+def test_a_crash_after_a_model_call_records_the_spend(
+    job_world: JobWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected error after a model call still records the spend of that call (#11674)."""
+    folders = RunFolders(tmp_path / "run")
+    _prepare(job_world, folders)
+
+    def crash(_checkout: Path) -> str:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(agent_phase, "_uncommitted", crash)
+    _agent(folders, ModelScript(say("Done.")))
+
+    assert _publish(job_world, folders) is ImplementResult.STOPPED
+    record = _record(job_world)
+    spend = json.loads(record["implement.spend"])
+    assert (record["implement.result"], record["implement.failure"]) == ("stopped", "ci_infra")
+    assert record["implement.stop_error"] == "RuntimeError"
+    assert spend["input_tokens"] > 0
+    assert spend["output_tokens"] > 0
 
 
 def test_publish_refuses_an_unknown_key_of_the_outcome_and_shows_no_secret_of_it(

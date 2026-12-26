@@ -190,11 +190,12 @@ class HungChildWatch:
         return pidfd is None or _has_exited(pidfd)
 
     def kill_survivors(self) -> None:
-        """SIGKILL, through its pidfd, each watched process still running, and close the pidfds."""
+        """SIGKILL, through its pidfd, each watched process still running, and close the pidfds. A
+        process that was reaped, also just before its signal, is not running (#11612)."""
         for pidfd in self._pidfds:
-            if pidfd is not None and not _has_exited(pidfd):
-                signal.pidfd_send_signal(pidfd, signal.SIGKILL)
             if pidfd is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
                 os.close(pidfd)
         self._pidfds = [None for _ in self._pidfds]
 

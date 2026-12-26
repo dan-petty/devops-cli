@@ -291,6 +291,8 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
     ("argo", "cd", "applications", "list"): {"denied": frozenset({"interval"})},
     ("argo", "cd", "applications", "get"): {"denied": frozenset({"interval"})},
     ("review", "path"): {"denied": frozenset({"debounce_ms"})},
+    # The phases of a refine unit run in its cluster pod, on the run folder of that pod (#10265).
+    ("roadmap", "refine"): {"denied": frozenset({"phase", "work"})},
     ("valkey", "flush"): {
         "allowed": frozenset({"all_databases", "dry_run"}),
         "required": frozenset(),

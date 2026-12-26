@@ -3,8 +3,9 @@
 A proposal waits in the pending hash that `propose` wrote. The accept step decides each pending
 `add` and `update` proposal of a scope: a proposal with no source, or with a text that the gate
 of #9687 refuses, is refused and its pending field is deleted; any other is written as a durable
-entry, with no TTL, in the same transaction that deletes its pending field. Each other op waits for
-the review of #9640. The store is the in-memory Valkey, which a second client reads.
+entry, with no TTL, in the same transaction that deletes its pending field. A verdict of the curator
+has its own tests in `tests/roadmap/test_brain_verdicts.py` (#11728), and each other op waits. The
+store is the in-memory Valkey, which a second client reads.
 """
 
 from __future__ import annotations
@@ -187,13 +188,14 @@ def test_a_proposal_over_the_entry_cap_is_refused_and_its_rev_is_denied_for_capa
     assert _propose(origin_key="note-2", title="Second", body="A new body.").status == "pending"
 
 
-def test_an_op_other_than_add_and_update_waits_for_the_review(reader: FakeValkey) -> None:
-    """A tombstone and a curator `approve` stay in their pending hashes, and no decision names
-    them."""
-    _propose(op="tombstone", kind="", identifier="e" * 16, body="")
+def test_an_op_that_is_no_content_and_no_verdict_waits(reader: FakeValkey) -> None:
+    """A `wrong` of a workstation and a curator `merge` stay in their pending hashes, and no
+    decision names them. `tests/roadmap/test_brain_verdicts.py` holds the verdicts, and
+    `tests/roadmap/test_brain_tombstones.py` the tombstone."""
+    _propose(op="wrong", kind="", identifier="e" * 16, body="")
     propose(
         CURATOR_CALLER,
-        ProposalRequest(op="approve", kind="", scope=REPO, identifier="e" * 16),
+        ProposalRequest(op="merge", kind="", scope=REPO, identifier="e" * 16),
         now=NOW,
     )
 
@@ -208,7 +210,7 @@ def test_a_record_of_a_newer_schema_stays_for_a_newer_release(reader: FakeValkey
     """The accept step does not decide, delete or write a record whose schema it does not read."""
     sent = _propose()
     record = json.loads(reader.hget(PENDING, sent.id) or "{}")
-    reader.hset(PENDING, sent.id, json.dumps(record | {"schema": 2}))
+    reader.hset(PENDING, sent.id, json.dumps(record | {"schema": brain_store.SCHEMA + 1}))
 
     assert accept_proposals(REPO, NOW) == ()
     assert reader.hlen(PENDING) == 1

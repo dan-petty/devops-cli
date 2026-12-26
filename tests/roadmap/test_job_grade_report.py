@@ -40,7 +40,13 @@ from devops_cli.roadmap.job_grade_report import (
     plan_grade_queries,
     render_grade_report,
 )
-from devops_cli.roadmap.job_result import LINE_PREFIX, WATCH_STOP, RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import (
+    LINE_PREFIX,
+    WATCH_STOP,
+    RoadmapJob,
+    attempt_context,
+    log_job_result,
+)
 from devops_cli.roadmap.pr_verdict import BotPull, PullKind, PullState, Verdict
 from devops_cli.server.json_logs import JsonLogFormatter
 from tests.support.fakes.clock import ClockFake
@@ -340,6 +346,8 @@ def test_a_trend_window_that_is_the_report_window_is_queried_once() -> None:
         "seconds_sum@24h",
         "drafted@24h",
         "watch_stops@24h",
+        "staged@24h",
+        "stage_watch_stops@24h",
         "tool_calls@24h",
         "tool_errors@24h",
         "failed_checks@24h",
@@ -711,6 +719,55 @@ def test_a_stop_of_the_watch_row_and_the_drafted_line_of_its_pull_request_count_
     ) == (4, 1, 1, 0, 1, 5)
 
 
+def test_a_stage_watch_stop_takes_the_staged_line_of_its_plan_out_of_the_stage_row(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The watch row logs a `stopped` line of `stage` for a plan whose review fix rounds are used
+    up, and the stage Job logged `staged` for the same plan (#11558). One plan is one attempt: the
+    stop takes the `staged` line out of the attempts, successes and first passes."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        log_job_result(
+            RoadmapJob.STAGE,
+            GRADES_REPO,
+            7,
+            "staged",
+            counts={"plan": 30, "plan_calls": 1, "tokens": 1000, "seconds": 60},
+        )
+        log_job_result(
+            RoadmapJob.STAGE,
+            GRADES_REPO,
+            7,
+            "stopped",
+            failure=FailureClass.NO_CHANGE_IN_FIX,
+            counts={"pull": 30},
+            names=WATCH_STOP,
+        )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+    queries = plan_grade_queries(GradeWindow.D7)
+    answers = query_loki_metrics([query.expr for query in queries], LOKI_URL)
+
+    report = build_grade_report(
+        GradeWindow.D7,
+        None,
+        LOKI_URL,
+        {query.key: answer for query, answer in zip(queries, answers, strict=True)},
+    )
+
+    row = _row(report, "stage", GRADES_REPO)
+    assert (
+        row.measure.attempts,
+        row.measure.successes,
+        row.measure.first_pass,
+        row.all_attempts,
+    ) == (1, 0, 0, 1)
+    assert "no_change_in_fix" in [entry.failure_class for entry in row.top_classes]
+
+
 def test_with_no_bot_the_implement_row_counts_the_lines_as_written(
     web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -873,6 +930,14 @@ def test_each_planned_query_keeps_only_its_used_labels() -> None:
     stops_expr = by_key[f"{GradeQueryKind.WATCH_STOPS}@{GradeWindow.D7}"]
     assert '| roadmap_job="implement" | result="stopped" |= " row=watch "' in stops_expr
     assert "| keep repo, item, pull [7d]" in stops_expr
+
+    staged_expr = by_key[f"{GradeQueryKind.STAGED}@{GradeWindow.D7}"]
+    assert '| roadmap_job="stage" | result="staged" | infra="false"' in staged_expr
+    assert "| keep repo, item, plan, first_pass [7d]" in staged_expr
+
+    stage_stops_expr = by_key[f"{GradeQueryKind.STAGE_WATCH_STOPS}@{GradeWindow.D7}"]
+    assert '| roadmap_job="stage" | result="stopped" |= " row=watch "' in stage_stops_expr
+    assert "| keep repo, item, pull [7d]" in stage_stops_expr
 
     fp_expr = by_key[f"{GradeQueryKind.FIRST_PASSES}@{GradeWindow.D7}"]
     assert '| success="true" | infra="false"' in fp_expr
@@ -1356,6 +1421,64 @@ def test_by_effort_splits_attempts_including_lines_without_effort_and_keeps_work
     rendered = render_grade_report(report)
     assert "effort" in rendered.casefold()
     assert "low" in rendered
+
+
+def test_by_branch_runs_gives_the_grade_and_the_cost_of_each_value(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refine line without the field counts as one run, and another job gets no row (#11390)."""
+    loki = LokiFake()
+
+    def attempt(item: int, result: str, *, runs: int, cost: int) -> None:
+        with caplog.at_level(logging.INFO), attempt_context() as tally:
+            tally.record_model(100, cost / 1_000_000)
+            counts = {"branch_runs": runs, "tries": 1}
+            failure = FailureClass.PROVIDER if result == "error" else None
+            log_job_result(
+                RoadmapJob.REFINE, "example/app", item, result, failure=failure, counts=counts
+            )
+
+    for item in range(1, 5):
+        attempt(item, "failed" if item == 4 else "ready", runs=2, cost=300_000)
+    for item in range(5, 7):
+        attempt(item, "ready" if item == 5 else "error", runs=1, cost=100_000)
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    for job, result in (("refine", "ready"), ("stage", "staged")):
+        loki.push(
+            SERVICE_STREAM,
+            f"roadmap job result: job={job} repo=example/app item=#9 result={result} success=true "
+            "class=none infra=false first_pass=true cost_usd_micros=50000 pipeline=1 unit=- "
+            "version=0.279.8",
+        )
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL, by_branch_runs=True)
+
+    refine_row = _row(report, "refine", "example/app")
+    assert _row(report, "stage", "example/app").branch_runs == []
+    assert refine_row.measure.attempts == 6
+    seen = [
+        (
+            entry.branch_runs,
+            entry.measure.attempts,
+            entry.measure.successes,
+            entry.measure.ratio,
+            entry.infra_attempts,
+            entry.cost_usd,
+            entry.cost_per_success,
+        )
+        for entry in refine_row.branch_runs
+    ]
+    assert seen == [(1, 2, 2, 1.0, 1, 0.25, 0.125), (2, 4, 3, 0.75, 0, 1.2, pytest.approx(0.4))]
+    for entry in refine_row.branch_runs:
+        assert entry.measure.lower is not None
+        assert entry.measure.upper is not None
+        assert entry.measure.lower <= (entry.measure.ratio or 0) <= entry.measure.upper
+    rendered = render_grade_report(report)
+    assert "Grades for each value of branch_runs in the 7d window:" in rendered
+    assert re.search(r"refine\s+example/app\s+2\s+4\s+3\s+0\.75.*\$1\.2000\s+\$0\.4000", rendered)
 
 
 def test_per_engine_rows_report_grade_ratio_builds_first_passes_and_efficiency(

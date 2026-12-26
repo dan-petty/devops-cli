@@ -286,9 +286,9 @@ def test_request_budget_and_github_metrics_count_three_attempts_under_redeliver_
     )
     admitted = 0
 
-    def counting_admit(*, content: bool = False) -> None:
+    def counting_admit(*, content: bool = False, resource: str = "core") -> None:
         nonlocal admitted
-        windows.admit(content=content)
+        windows.admit(content=content, resource=resource)
         admitted += 1
 
     set_request_gate(counting_admit)

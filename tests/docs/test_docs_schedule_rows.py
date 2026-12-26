@@ -100,7 +100,7 @@ def test_service_interval_ignored(tmp_path: Path) -> None:
     """A Built row driven by a Service interval rather than a clock time or cron expression is ignored."""
     _write_workflow_doc(
         tmp_path,
-        "| `metrics` | Schedule from `roadmap.metrics.interval_minutes` (13 minutes by default) | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes` | Built |",
+        "| `stage` | Schedule from `roadmap.stage.interval_minutes` (37 minutes by default) | `stage` | `checked` | `stage` | `roadmap.stage.interval_minutes` | Built |",
     )
 
     assert check_schedule_rows(tmp_path) == []

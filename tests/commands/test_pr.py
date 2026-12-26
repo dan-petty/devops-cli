@@ -613,6 +613,31 @@ def test_pr_ready_names_every_merge_blocker_and_keeps_the_draft(
     assert output.count("Cannot mark PR #335 as ready for review:") == 2, output
 
 
+def test_pr_ready_keeps_a_draft_that_one_lens_holds(
+    cli: Callable[..., Any], draft: _GitHub
+) -> None:
+    """A later `clean` record of another lens clears the merge gate but not the hold of the lens
+    that recorded `defects`, so the draft stays a draft and the output names that lens (#11455)."""
+    times = {"created_at": "2026-12-14T10:00:00Z", "updated_at": "2026-12-14T10:00:00Z"}
+    later = {"created_at": "2026-12-14T12:00:00Z", "updated_at": "2026-12-14T12:00:00Z"}
+    held = _review_comment(1, head=_HEAD, verdict="defects", lens="challenger", **times)
+    other = _review_comment(2, head=_HEAD, verdict="clean", lens="qa", **later)
+    draft.comments(held, other)
+
+    exit_code, output = _ready(cli)
+
+    reads = [url for url in draft.api.requested if "/issues/335/comments" in url]
+    assert (exit_code, _readied(draft), len(reads)) == (1, False, 1), output
+    assert "`defects` review record for lens challenger" in output
+
+    draft.comments(
+        held, other, _review_comment(3, head=_HEAD, verdict="clean", lens="challenger", **later)
+    )
+    exit_code, output = _ready(cli)
+
+    assert (exit_code, _readied(draft)) == (0, True), output
+
+
 def test_pr_ready_says_that_a_repository_with_no_ci_has_nothing_to_wait_for(
     cli: Callable[..., Any], draft: _GitHub
 ) -> None:
@@ -1760,6 +1785,7 @@ def _review_comment(
         "id": comment_id,
         "body": body,
         "user": {"login": author},
+        "author_association": "COLLABORATOR",
         "created_at": created_at,
         "updated_at": updated_at,
     }

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -21,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.request_scope import request_scope
 from devops_cli.github.session import get_github_session
@@ -113,45 +113,17 @@ def _sign(body: bytes, secret: str) -> str:
 
 
 @dataclass
-class _ServiceConfig:
-    lanes: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {
-            "model": ("stage", "implement", "refine"),
-            "pull": ("open", "watch"),
-        }
-    )
-
-
-@dataclass
 class _Service:
     bot_login: str | None = "service-bot[bot]"
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (WEBHOOK_REPO,)
     configured_repos: frozenset[RepoRef] = frozenset({RepoRef(WEBHOOK_REPO)})
-    config: _ServiceConfig = field(default_factory=_ServiceConfig)
-    jobs: tuple[str, ...] = ("model", "pull")
+    config: ServiceConfig = field(default_factory=ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
-    triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
     pr_cache_at_wake: dict[int, CachedPullRequest | None] = field(default_factory=dict)
 
     def is_draining(self) -> bool:
         return False
-
-    def enqueue_trigger(
-        self,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        del source, lane
-        if subject is not None:
-            self.pr_cache_at_wake[subject] = cached_pull_request(repo, subject, private=False)
-        self.triggers.append((repo, event, action, subject))
-        return True
 
 
 def _post_pr_webhook(

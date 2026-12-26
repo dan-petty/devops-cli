@@ -125,6 +125,9 @@ class PullWorld:
             f"/repos/{REPO}/issues/{number}/comments",
             github_json({"id": 1}, status=201),
         )
+        self.api.route(
+            "GET", f"/repos/{REPO}/issues/{number}/comments?per_page=100", github_json([])
+        )
         self.gh.answer(lambda call: call.argv[1:3] == ("run", "view"), ProcessAnswer(stdout=log))
 
     def comments(self) -> list[str]:

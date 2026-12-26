@@ -2260,85 +2260,6 @@
           ],
           "title": "Brain audit logs",
           "type": "logs"
-        },
-        {
-          "datasource": {
-            "type": "yesoreyeram-infinity-datasource",
-            "uid": "infinity"
-          },
-          "description": "Public-only project insights from GET /api/v1/roadmap/repos/{owner}/{name}/insights (no body text). Host and token are configured in the infinity datasource (#6599).",
-          "fieldConfig": {
-            "defaults": {
-              "noValue": "No public insights available."
-            },
-            "overrides": []
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 24,
-            "x": 0,
-            "y": 82
-          },
-          "id": 119,
-          "options": {
-            "showHeader": true
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "yesoreyeram-infinity-datasource",
-                "uid": "infinity"
-              },
-              "refId": "A",
-              "type": "json",
-              "source": "url",
-              "format": "table",
-              "url": "/api/v1/roadmap/repos/${insight_repo}/insights?limit=20",
-              "url_options": {
-                "method": "GET"
-              },
-              "root_selector": "insights",
-              "columns": [
-                {
-                  "selector": "id",
-                  "text": "id",
-                  "type": "string"
-                },
-                {
-                  "selector": "title",
-                  "text": "title",
-                  "type": "string"
-                },
-                {
-                  "selector": "kind",
-                  "text": "kind",
-                  "type": "string"
-                },
-                {
-                  "selector": "score",
-                  "text": "score",
-                  "type": "number"
-                },
-                {
-                  "selector": "state",
-                  "text": "state",
-                  "type": "string"
-                },
-                {
-                  "selector": "member_count",
-                  "text": "member_count",
-                  "type": "number"
-                },
-                {
-                  "selector": "issue_link",
-                  "text": "issue_link",
-                  "type": "string"
-                }
-              ]
-            }
-          ],
-          "title": "Project insights",
-          "type": "table"
         }
       ],
       "title": "Project brain",
@@ -2440,30 +2361,6 @@
         "regex": "",
         "skipUrlSync": false,
         "type": "datasource"
-      },
-      {
-        "current": {},
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_roadmap_row_seconds\"}, repo)",
-        "hide": 0,
-        "includeAll": false,
-        "label": "Insight repository",
-        "multi": false,
-        "name": "insight_repo",
-        "options": [],
-        "query": {
-          "qryType": 1,
-          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_roadmap_row_seconds\"}, repo)",
-          "refId": "PrometheusVariableQueryEditor-VariableQuery-InsightRepo"
-        },
-        "refresh": 2,
-        "regex": "",
-        "skipUrlSync": false,
-        "sort": 1,
-        "type": "query"
       }
     ]
   },

@@ -81,6 +81,65 @@ def test_parse_falco_alert_json() -> None:
     assert "privilege_escalation" in alert.tags
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param('{"level":"info","msg":"config loaded"}', id="no-rule-no-priority"),
+        pytest.param('{"rule":"Terminal shell in container","output":"x"}', id="no-priority"),
+        pytest.param('{"priority":"Warning","output":"x"}', id="no-rule"),
+    ],
+)
+def test_parse_falco_alert_json_without_a_field_is_no_alert(line: str) -> None:
+    assert parse_falco_alert(line) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param('{"rule":{"a":1},"priority":"Warning","output":"x"}', id="rule-object"),
+        pytest.param('{"rule":null,"priority":"Warning","output":"x"}', id="rule-null"),
+        pytest.param('{"rule":"x","priority":4,"output":"x"}', id="priority-number"),
+    ],
+)
+def test_parse_falco_alert_json_with_a_value_of_another_type_is_no_alert(line: str) -> None:
+    assert parse_falco_alert(line) is None
+
+
+def test_parse_falco_alert_json_with_only_the_required_fields() -> None:
+    """Falco writes no `output` with the setting `json_include_output_property: false`."""
+    alert = parse_falco_alert('{"rule":"Terminal shell in container","priority":"Critical"}')
+
+    assert alert == FalcoAlert(
+        time="",
+        rule="Terminal shell in container",
+        priority="Critical",
+        source="syscall",
+        output="",
+        output_fields={},
+        tags=[],
+    )
+
+
+def test_a_non_alert_json_line_is_counted_as_unread(process_fake: ProcessFake) -> None:
+    alert_line = json.dumps(
+        {
+            "time": "2026-09-16T04:00:00Z",
+            "rule": "Read sensitive file untrusted",
+            "priority": "Warning",
+            "source": "syscall",
+            "output": "read /etc/shadow",
+            "output_fields": {"proc.name": "cat"},
+            "tags": ["filesystem"],
+        }
+    )
+    stdout = f"{alert_line}\n{json.dumps({'level': 'info', 'msg': 'config loaded'})}\n"
+    process_fake.answer(lambda _call: True, ProcessAnswer(returncode=0, stdout=stdout))
+
+    result = stream_security_events(SecurityStreamRequest(namespace="falco"))
+
+    assert (len(result.alerts), result.unparsed_lines) == (1, 1)
+
+
 def test_parse_falco_alert_text() -> None:
     raw_text = "04:00:00.123456: Warning Sensitive file /etc/shadow opened (user=root proc=cat)"
     alert = parse_falco_alert(raw_text)
@@ -376,6 +435,31 @@ def test_security_stream_cli_names_no_unparsed_line_when_each_line_is_an_alert(
 
     assert "Shell in container" in result.output
     assert "Unparsed log lines" not in result.output
+
+
+def test_security_stream_cli_shows_the_count_of_a_non_alert_json_line(
+    process_fake: ProcessFake, cli: Callable[..., Any]
+) -> None:
+    alert_line = json.dumps(
+        {
+            "rule": "Read sensitive file untrusted",
+            "priority": "Warning",
+            "output": "read /etc/shadow",
+        }
+    )
+    non_alert_line = json.dumps({"level": "info", "msg": "config loaded"})
+    process_fake.answer(
+        lambda _call: True,
+        ProcessAnswer(returncode=0, stdout=f"{alert_line}\n{non_alert_line}\n"),
+    )
+
+    table = cli("k8s", "security-stream")
+    as_json = cli("k8s", "security-stream", "--json")
+
+    assert (table.exit_code, as_json.exit_code) == (0, 0)
+    assert "Read sensitive file untrusted" in table.output
+    assert "Unparsed log lines left out: 1" in table.output
+    assert json.loads(as_json.output)["unparsed_lines"] == 1
 
 
 def test_security_stream_request_validation() -> None:

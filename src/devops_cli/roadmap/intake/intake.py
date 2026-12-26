@@ -265,7 +265,7 @@ class NewCandidate:
     source: str | None = None
     evidence: tuple[Evidence, ...] = ()
     filed_by: Filer = Filer.AGENT
-    apart: Collection[int] = ()
+    apart: frozenset[int] = frozenset()
 
     def filed_body(self) -> str:
         """The body the issue is filed with: the candidate's, then a `Source:` line under a

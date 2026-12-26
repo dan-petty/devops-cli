@@ -518,6 +518,8 @@ def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
     }
     # The sweep pod sends this gauge as a declared instrument (#11120).
     declared.add("devops_cli_service_webhook_unresolved_deliveries")
+    # Each pod that sends a GitHub request sends this histogram as a declared instrument (#11670).
+    declared.add("devops_cli_service_budget_wait_seconds")
     queried = {
         name
         for panel in _cli_dashboard_row("Roadmap Service")
@@ -542,9 +544,7 @@ def test_the_repository_variables_read_a_series_of_each_sweep() -> None:
         if counter.search(json.dumps(variable)) and variable["definition"].endswith(", repo)")
     }
 
-    assert {("roadmap-pipeline.json", "repo"), ("roadmap-pipeline.json", "insight_repo")} <= set(
-        queries
-    )
+    assert {("roadmap-pipeline.json", "repo")} <= set(queries)
     assert [
         variable
         for variable, texts in queries.items()
@@ -664,6 +664,32 @@ def test_pipeline_dashboard_bare_gauge_selector_fails_and_names_panel_and_query(
     assert errors == [
         f"Time in a phase: snapshot gauge must use last_over_time over at least 1h in query {bare_expr!r}"
     ]
+
+
+@pytest.mark.parametrize(
+    ("window", "expected_errors"),
+    [
+        ("1h30m", 0),
+        ("53w", 0),
+        ("1.5h", 1),
+        ("90m", 0),
+        ("30m", 1),
+    ],
+)
+def test_the_window_of_a_snapshot_gauge_is_a_duration_of_one_hour_or_more(
+    window: str, expected_errors: int
+) -> None:
+    """The gauge window follows the Prometheus duration grammar and the one-hour bound."""
+    panels = _valid_pipeline_panels()
+    expr = (
+        "max by (repo, phase) (last_over_time("
+        f'devops_cli_roadmap_item_age_seconds{{job=~"$job",repo=~"$repo"}}[{window}]))'
+    )
+    panels[1] = _panel("Time in a phase", GridPos(h=8, w=12, x=12, y=0), expr=expr, panel_id=2)
+    errors = validate_roadmap_pipeline_dashboard(
+        Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
+    )
+    assert len(errors) == expected_errors
 
 
 # ─────────────────────────────────────────────────────────────────────────────

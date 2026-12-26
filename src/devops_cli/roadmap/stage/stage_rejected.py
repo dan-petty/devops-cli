@@ -36,6 +36,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import body_hashes
@@ -46,6 +47,7 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueComment,
     Item,
+    RecordedPlan,
     RoadmapStore,
     StageRecordKey,
     recorded_plan,
@@ -224,6 +226,17 @@ def staged_plans(
     return found
 
 
+def closed_plan_status(repo: str, plan: RecordedPlan) -> PullStatus | None:
+    """The status of the plan pull request of `plan` when it is the recorded pull request of the
+    recorded branch and it closed with no merge, else None."""
+    status = get_github_session().client.get_pull_status(repo, plan.pull)
+    if not plan.is_pull(plan.pull, status.head_ref):
+        return None
+    if status.state != "closed" or status.merged:
+        return None
+    return status
+
+
 def closed_plans(
     store: RoadmapStore,
     repo: str,
@@ -240,11 +253,9 @@ def closed_plans(
     service = load_settings().service.github_app.bot_login
     for item, pull in staged:
         try:
-            status = get_github_session().client.get_pull_status(repo, pull)
             plan = recorded_plan(item)
-            if plan is None or not plan.is_pull(pull, status.head_ref):
-                continue
-            if status.state != "closed" or status.merged:
+            status = closed_plan_status(repo, plan) if plan is not None else None
+            if status is None:
                 continue
             reason = reason_comment(store.comments_on(pull), service_login=service)
         except stop:

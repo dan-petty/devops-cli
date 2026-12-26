@@ -225,11 +225,15 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-Each rule of the roadmap Service on model requests, GitHub writes, throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
+The rule on throttles SHALL select `job=~"roadmap-service|roadmap-stage"`. The rules on web searches, `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. The rules on model requests, GitHub writes and GitHub waits SHALL read `roadmap-.+`. `RoadmapStageGitHubRequestsHigh` SHALL compare the `core` requests of a stage `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of the Service and 300 of a stage Job in an hour, with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
 - **THEN** neither request alert fires
+
+#### Scenario: A Web-search rule reads each roadmap Job
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** each rule on `devops_cli_web_searches_total` uses `job=~"roadmap-service|roadmap-.+"`, and no rule on `devops_cli_web_searches_total` uses `job=~"roadmap-service|roadmap-stage"` or `job="roadmap-service"`
 
 #### Scenario: A stage Job near the shared budget
 - **WHEN** `promtool test rules` evaluates 960 GitHub requests of a stage Job in an hour with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
@@ -237,6 +241,10 @@ Each rule of the roadmap Service on model requests, GitHub writes, throttles or 
 
 #### Scenario: Stage requests below 90% of the Service limit stay quiet
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of a stage Job in an hour with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
+- **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
+
+#### Scenario: The GraphQL requests of a stage Job do not count
+- **WHEN** `promtool test rules` evaluates 300 `core` and 240 GraphQL requests of a stage Job in an hour with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
 - **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
 
 #### Scenario: Two concurrent stage Jobs below the shared budget
@@ -417,11 +425,11 @@ The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflo
 - **THEN** the `agent` container sets both `requests.cpu` and `limits.cpu` to `2`
 
 ### Requirement: The end line of a stage Job names the installation window
-The end line of a stage Job SHALL say that the request count is the requests of the whole installation in the last hour, of the hourly budget. It SHALL NOT say that the pod sent them.
+The end line of a stage Job SHALL say that the request count is the REST requests of the whole installation in the last hour, of the hourly budget. It SHALL NOT say that the pod sent them.
 
 #### Scenario: A Job ends with a busy window
 - **WHEN** a stage Job ends and the hourly window of the installation holds 3558 requests of a budget of 4000
-- **THEN** the end line reads `The installation sent 3558 GitHub requests in the last hour, of a budget of 4000.` and holds no word `pod` for the count
+- **THEN** the end line reads `The installation sent 3558 GitHub REST requests in the last hour, of a budget of 4000.` and holds no word `pod` for the count
 
 ### Requirement: The stage agent asks for 12Gi of memory
 The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflowtemplate-stage.yaml`) SHALL set a 12Gi memory request and a 12Gi memory limit, keeping the limit equal to the request. The size is the highest peak since the bound of the test workers, 7.85 GiB, plus 50 %, rounded up to a whole GiB.

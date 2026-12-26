@@ -4,10 +4,10 @@ Each scenario of `tests/support/valkey_acl_scenarios.py` runs through a real val
 `RecordedValkey`, which replays the replies of a `valkey-server` that loaded the aclfile of
 `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords. The record keeps the SHA-256 of the
 template, so a change of an ACL line fails here until somebody records again. These replies are
-the premise that router writes and reads the sentinel, which the start gate of the Service reads
-(ADR 0068), and that sweep reads it as a stage or runner Job does at `require_sentinel`. They also
-prove the refusals that `devops k8s valkey-roadmap-check` reads in its acl row, with no password of
-the store in git or on a command line.
+the premise that router writes and reads the sentinel, and that sweep reads it as a stage or runner
+Job does at `require_sentinel`. They also prove the refusals that
+`devops k8s valkey-roadmap-check` reads in its acl row, with no password of the store in git or on
+a command line.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from tests.support.valkey_replay import ACL_RECORD, RecordedValkey
 EXPECTED: dict[str, tuple[Any, ...]] = {
     "router_writes_the_sentinel": (True, None, 1, -1, 1),
     "router_is_refused_keys_and_config_get": ("NoPermissionError", "NoPermissionError"),
-    "router_runs_the_window_commands": (2, 1, 40, 1, 1),
+    "router_runs_the_window_commands": (2, 40, (1, 1, 1), (1, 1, 1)),
     "sweep_reads_the_sentinel": (1, "2026-12-11T00:00:00+00:00", 1),
     "sweep_is_refused_the_writes": (
         "NoPermissionError",
@@ -125,6 +125,16 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         7,
     ),
     "sweep_writes_absent_waiting_key": (True, '{"repo":"acme/old"}', 1, 6),
+    "sweep_sends_a_job_proposal": (
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "refused_cap:rate",
+        True,
+    ),
 }
 
 
@@ -319,6 +329,17 @@ def test_sweep_writes_roadmap_state_keys() -> None:
     `runs` (#11133)."""
     assert _replay(_scenario("sweep_writes_roadmap_state_keys")) == (
         EXPECTED["sweep_writes_roadmap_state_keys"],
+        [],
+        0,
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_sweep_sends_a_job_proposal_and_wrong_flags() -> None:
+    """`sweep` sends a job lesson, 5 `wrong` flags of one run and a sixth refused flag, and
+    measures the job digest hash, with no `NOPERM` (#11727)."""
+    assert _replay(_scenario("sweep_sends_a_job_proposal")) == (
+        EXPECTED["sweep_sends_a_job_proposal"],
         [],
         0,
     )

@@ -31,10 +31,11 @@ import logging
 import re
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from statistics import median
 from types import MappingProxyType
@@ -62,14 +63,15 @@ LINE_PREFIX: Final = "roadmap job result:"
 #   the rows that run in its process: `retitle`, and the results of the ended implement, fix-checks
 #   and fix-conflict Jobs (#11250).
 # - `prepare` and `publish` are phases of a phased Job (#6814), such as docs-audit (#8889) and
-#   infra-apply (#9286).
+#   infra-apply (#9286). `judge` is the review phase of the refine unit, which writes the
+#   `refine_judge` lines (#10265). It runs no shell and no test.
 # - `service` is the Service, and `stage` is the stage Job with one container (#4559).
 # The containers `agent` and `runner`, and the other pods that run a coding agent, stay out: their
 # logs hold the output of tests, which can hold copies of result lines. So the `failed` line of
 # docs-audit from `agent`, when a check tool fails, does not count. A stream that OpenTelemetry
 # exports has no label `namespace`, so no line counts twice (#5556).
 RESULT_LINE_SELECTOR: Final = (
-    '{namespace="devops", container=~"service|stage|prepare|publish|main"}'
+    '{namespace="devops", container=~"service|stage|prepare|judge|publish|main"}'
 )
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
 # line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
@@ -88,13 +90,17 @@ PIPELINE_VERSION: Final[int] = 1
 # The loggers of the lines of an attempt: one line for each review round and gate return, the
 # progress line of each review (`round_log`), the result line (this module), the line of each
 # verified link of the reference step (#10261), and the decision and outcome records of a decision
-# point, which hold no text of an item (ADR 0044).
+# point, which hold no text of an item (ADR 0044). The agent runner logs the traceback of a crash
+# that its report ends, so no other code writes it to the log of the pod (#11674). The decisions of
+# the project brain hold ids and reasons only (#11736).
 _LINE_LOGGERS: Final[tuple[str, ...]] = (
     "devops_cli.roadmap.attempt_evaluation",
     "devops_cli.roadmap.round_log",
     __name__,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER,
     "devops_cli.roadmap.decision_point",
+    "devops_cli.roadmap.phases.agent",
+    "devops_cli.roadmap.brain",
 )
 _JOB_LINES_ACTIVE: ContextVar[bool] = ContextVar("job_lines_active", default=False)
 
@@ -316,9 +322,10 @@ INFRA_CLASSES: Final[frozenset[FailureClass]] = frozenset(
     }
 )
 
-# The name on the `stopped` line of `implement` that the watch row writes when it stops the item of
-# a delivery draft (#8183). The Job of the draft wrote `drafted` before, so the job grade report
-# reads the name and counts the two lines as one delivery (`roadmap/job_grade_report.py`).
+# The name on the `stopped` line that the watch row writes when it stops the item of a delivery
+# draft (`implement`, #8183) or of a plan draft (`stage`, #11558). The Job of the draft wrote
+# `drafted` or `staged` before, so the job grade report reads the name and counts the two lines as
+# one delivery or one plan (`roadmap/job_grade_report.py`).
 WATCH_STOP: Final[Mapping[str, str]] = MappingProxyType({"row": "watch"})
 # Jobs whose result lines record `effort=` right after `first_pass=` (#6008).
 EFFORT_JOBS: Final[frozenset[RoadmapJob]] = frozenset({RoadmapJob.STAGE, RoadmapJob.IMPLEMENT})
@@ -384,6 +391,48 @@ class AttemptContext:
     @property
     def seconds(self) -> int:
         return max(round(time.perf_counter() - self.start_time), 0)
+
+    def shifted(self, now: float) -> AttemptContext:
+        """This tally on the clock that shows `now` when the clock of its `start_time` shows 0. A
+        phase of a unit gives its tally to the next one with a start before 0 (`paused`)."""
+        return replace(self, start_time=self.start_time + now)
+
+    def paused(self) -> AttemptContext:
+        """This tally for the next phase of the unit, which has another clock (#10265)."""
+        return self.shifted(-time.perf_counter())
+
+    def joined(self, *runs: AttemptContext) -> AttemptContext:
+        """This `paused` tally with those of `runs`, which worked at the same time after it: the
+        counts add up, and `seconds` counts the longest run (#11390). It copies each container in
+        one step, so a run that still works changes nothing of the result and does not break it."""
+        parts = (self, *runs)
+        errors: Counter[str] = Counter()
+        requests: Counter[str] = Counter()
+        classes: dict[str, Counter[str]] = {}
+        for part in parts:
+            errors.update(dict(part.tool_error_counts))
+            requests.update(dict(part.model_request_counts))
+            for tool, by_class in dict(part.tool_class_counts).items():
+                classes.setdefault(tool, Counter()).update(dict(by_class))
+        trial = next((part for part in parts if part.trial), self)
+        return AttemptContext(
+            start_time=self.start_time + min((run.start_time for run in runs), default=0.0),
+            model_calls=sum(part.model_calls for part in parts),
+            tokens=sum(part.tokens for part in parts),
+            cost_usd_micros=sum(part.cost_usd_micros for part in parts),
+            gh_requests=sum(part.gh_requests for part in parts),
+            tool_calls=sum(part.tool_calls for part in parts),
+            tool_errors=sum(part.tool_errors for part in parts),
+            tool_error_counts=dict(errors),
+            tool_class_counts={tool: dict(counts) for tool, counts in classes.items()},
+            model_request_counts=dict(requests),
+            model_routes={k: v for part in parts for k, v in dict(part.model_routes).items()},
+            input_token_samples=[n for part in parts for n in list(part.input_token_samples)],
+            trial=trial.trial,
+            fallback_model=trial.fallback_model,
+            current_band=trial.current_band,
+            candidate_band=trial.candidate_band,
+        )
 
     def record_model(
         self,
@@ -527,9 +576,11 @@ _ATTEMPT_CONTEXT: ContextVar[AttemptContext | None] = ContextVar(
 
 
 @contextmanager
-def attempt_context() -> Iterator[AttemptContext]:
-    """Open an attempt context that tallies model calls, tokens, cost, and GitHub requests."""
-    ctx = AttemptContext(start_time=time.perf_counter())
+def attempt_context(earlier: AttemptContext | None = None) -> Iterator[AttemptContext]:
+    """Open an attempt context that tallies model calls, tokens, cost, and GitHub requests. With
+    `earlier`, the `paused` tally of an earlier phase of the unit, it adds to that tally."""
+    now = time.perf_counter()
+    ctx = AttemptContext(start_time=now) if earlier is None else earlier.shifted(now)
     token = _ATTEMPT_CONTEXT.set(ctx)
     try:
         yield ctx
@@ -752,10 +803,11 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
     JobResultContract(
         job=RoadmapJob.STAGE,
         source="Each item tried by a stage Job or round; check-in writer or recovered failed end.",
-        results="`staged`, `needs_split`, `failed`, `degenerate`",
+        results="`staged`, `needs_split`, `failed`, `degenerate`, `stopped`",
         counts_and_names=(
             "`attempt` (when checked out), `plan_calls`, `model_calls`, `tokens`, `seconds`, "
-            "`plan` (pull number on `staged`). "
+            "`plan` (pull number on `staged`), and `pull` with `row=watch` on a `stopped` line "
+            "that the watch row writes for a plan draft (#11558). "
             "`model_calls` is the count of the model requests of the agent run, and an attempt "
             "with no such count leaves it out (#8205). A request that fails before any output is "
             "not counted, as the spend ledger does not count it. The agent run of the three-container Job "
@@ -785,7 +837,12 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.REFINE,
         source="Each item processed by a refine round (first key refusal logs `error` and stops).",
         results="Next step of the item or `error`",
-        counts_and_names="`attempt` (when checked out), `tries`; `failed_<n>` for failed form/gate checks on job failure",
+        counts_and_names=(
+            "`attempt` (when checked out), `tries`; `failed_<n>` for failed form/gate checks on job "
+            "failure; `branch_runs` (proposal runs of the item, #11390), and above 1 also "
+            "`usable_runs` (proposals that passed the checks) and `late_runs` (runs that reached "
+            "their time limit: the line lacks the tokens of their open model call)"
+        ),
     ),
     JobResultContract(
         job=RoadmapJob.REFINE_JUDGE,

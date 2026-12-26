@@ -100,8 +100,8 @@ def inspect_project_metadata(repo_path: Path) -> dict[str, str]:
 
 ## 6. General Standards & Engineering Guidelines
 
-- **Runtime Version**: Python `>=3.14`.
-- **Linter Rule Standard**: 100 character line length (`E501`).
+- **Runtime Version**: `requires-python` in `pyproject.toml` sets the lowest Python version.
+- **Linter Rule Standard**: `[tool.ruff]` in `pyproject.toml` sets the line length and the rules.
 - **Configuration Root**: Centrally declared in [`pyproject.toml`](../../../../../../pyproject.toml).
 
 ---

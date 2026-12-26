@@ -13,9 +13,11 @@ of the OTLP/JSON request it encodes, so one plain-value view reads both.
 
 The `otlp` fixture installs the fake as the process's exporter with export on, so code under test
 exports to it. Each read first waits for the exports the tracer queued, through the tracer's
-public `flush()`, so no test sleeps. `received` reads with no flush, for an export that the process
-makes by itself while it runs. `tests/telemetry/test_otlp_exporter_contract.py` holds the
-fake to `HttpOtlpExporter` over a loopback OTLP/HTTP receiver.
+public `flush()`, so no test sleeps. That flush has `THREAD_HANDOFF_BOUND_SECONDS`, not the short
+deadline of the product, and a read whose flush did not end by then fails (#11545). `received`
+reads with no flush, for an export that the process makes by itself while it runs.
+`tests/telemetry/test_otlp_exporter_contract.py` holds the fake to `HttpOtlpExporter` over a
+loopback OTLP/HTTP receiver.
 
 Every support module is a plugin of each run, and the fail-to-pass replay runs new tests on the
 base tree, so the names of `devops_cli.telemetry.exporter` are imported in the functions that use
@@ -32,6 +34,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 if TYPE_CHECKING:
     from devops_cli.telemetry.exporter import OtlpSignal, ProbeResult
@@ -231,7 +235,7 @@ class FakeCollector:
         self._failure: str | None = None
         self._probe: ProbeResult = ProbeResult(True, "HTTP 200 OK")
         self._lock = threading.Lock()
-        self._flush: Callable[[], None] = lambda: None
+        self._flush: Callable[[], bool] = lambda: True
 
     # The OtlpExporter protocol.
 
@@ -282,16 +286,26 @@ class FakeCollector:
         from devops_cli.telemetry.tracer import OTelTelemetryClient
 
         client = OTelTelemetryClient(endpoint=self.endpoint, enabled=True, exporter=self, **options)
-        self.flush_before_reads(client.flush)
+        self.flush_before_reads(lambda: client.flush(THREAD_HANDOFF_BOUND_SECONDS))
         return client
 
-    def flush_before_reads(self, flush: Callable[[], None]) -> None:
-        """Call `flush` before each read, so a read sees every export queued before it."""
+    def flush_before_reads(self, flush: Callable[[], bool]) -> None:
+        """Call `flush` before each read, so a read sees every export queued before it. `flush`
+        returns whether every export ended by its deadline."""
         self._flush = flush
+
+    def _drain(self) -> None:
+        """Wait for the exports queued so far. A read after a flush that did not end sees only a
+        part of them, and the test then fails with no word of the flush (#11545)."""
+        if not self._flush():
+            raise TimeoutError(
+                "The flush before this read did not end by its deadline, so exports can still be "
+                "queued. The flush of a closed client gives the same answer."
+            )
 
     def payloads(self, signal: OtlpSignal) -> list[dict[str, Any]]:
         """The export requests of one signal, once the exports queued so far are done."""
-        self._flush()
+        self._drain()
         return self.received(signal)
 
     def received(self, signal: OtlpSignal) -> list[dict[str, Any]]:
@@ -352,7 +366,7 @@ class FakeCollector:
 
     def clear(self) -> None:
         """Wait for the exports queued so far, and forget every export received."""
-        self._flush()
+        self._drain()
         with self._lock:
             self.exports.clear()
 
@@ -373,7 +387,7 @@ def otlp(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeCollector]:
     monkeypatch.delenv(CONST_TRACEPARENT_ENV_VAR, raising=False)
     monkeypatch.delenv(CONST_TRACESTATE_ENV_VAR, raising=False)
     fake = FakeCollector()
-    fake.flush_before_reads(lambda: get_tracer().flush())
+    fake.flush_before_reads(lambda: get_tracer().flush(THREAD_HANDOFF_BOUND_SECONDS))
     install_exporter(fake)
     yield fake
     remove_exporter()

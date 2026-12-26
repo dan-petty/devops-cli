@@ -80,11 +80,11 @@ def get_minimum_tier_b(role_or_virtual_model: str | ModelCapabilityTier) -> int:
     return TIER_MINIMUM_PARAMS_B.get(tier, 0)
 
 
-def evaluate_model_capability(model: str, provider: str = "") -> int | None:
+def evaluate_model_capability(model: str, provider: str = "") -> float | None:
     """Estimate model capability tier in equivalent billions of parameters.
 
-    Returns parameter count for open/local models (e.g. 7, 14, 32, 70),
-    or a designated frontier equivalent (70) for recognized cloud frontier models.
+    Returns the parameter count in billions for open/local models (e.g. 7.0, 14.0, 32.0, 70.0),
+    or a designated frontier equivalent (70.0) for recognized cloud frontier models.
     """
     clean_model = _normalize_model_name(model)
     clean_provider = provider.strip().lower()
@@ -154,7 +154,7 @@ def validate_failover_capability(
             {"role": role_or_virtual_model, "model": fallback_model, "decision": "rejection"},
         )
         raise CapabilityDegradationError(
-            f"Failover to '{fallback_model}' ({candidate_b}B) breaches minimum capability tier "
+            f"Failover to '{fallback_model}' ({candidate_b:g}B) breaches minimum capability tier "
             f"for '{role_or_virtual_model}' ({required_b}B). Pass --force to override capability gating.",
             role=role_or_virtual_model,
             required_tier_b=required_b,

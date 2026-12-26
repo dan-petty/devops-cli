@@ -600,6 +600,8 @@ def render_resolve_plan(result: ResolveResult) -> str:
     lines: list[str] = []
     for entry in result.items:
         lines.append(f"#{entry.number} {entry.title}")
+        if entry.answers is not None and entry.answers.stopped:
+            lines.append(MESSAGES.roadmap.resolve_item_stopped)
         if entry.answers is None or entry.answers.stopped:
             lines.extend(
                 f"  - [{q.question_class.value}] ({q.source}): {q.text}" for q in entry.questions

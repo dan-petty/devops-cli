@@ -2,7 +2,8 @@
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#8050). Each alert fires on a sample series
 # and stays quiet on a normal one. The series of a workstation (job="devops-cli", from `devops ai
 # fetch-page`), of a page that answers with an error status and of another Deployment are in the
-# quiet cases, and the rules must not count them.
+# quiet cases, and the rules must not count them. Each roadmap Job that fetches a page sends the
+# counter with its own job, such as roadmap-alternatives, roadmap-refine or roadmap-task (#11416).
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts
@@ -20,9 +21,9 @@ tests:
     interval: 1m
     input_series:
       # In the hour before 90m: 60 fetches ok and 120 with no page. Two thirds fail.
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-alternatives", result="ok"}'
         values: '0+1x90'
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-alternatives", result="error"}'
         values: '0+2x90'
     alert_rule_test:
       - eval_time: 90m
@@ -31,16 +32,16 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "66.67% of the page fetches of the roadmap Service got no page in the last hour"
-              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
+              summary: "66.67% of the page fetches of the roadmap Jobs got no page in the last hour"
+              description: "At least 5 page fetches of the roadmap Jobs got no page in the last hour, and more than half of their fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings in Loki with {service_name=~\"roadmap-.+\"} | log_logger=\"devops_cli.ai.page_text\", and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
 
   - name: Failures that start in the hour count from their first value
     interval: 1m
     input_series:
       # New series: the first flush at 60m holds 8 failed fetches and 2 that succeeded.
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-refine", result="error"}'
         values: '_x60 8x30'
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-refine", result="ok"}'
         values: '_x60 2x30'
     alert_rule_test:
       - eval_time: 80m
@@ -49,8 +50,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "80% of the page fetches of the roadmap Service got no page in the last hour"
-              description: "At least 5 page fetches of the roadmap Service got no page in the last hour, and more than half of its fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings with kubectl -n devops logs deployment/roadmap-service, and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
+              summary: "80% of the page fetches of the roadmap Jobs got no page in the last hour"
+              description: "At least 5 page fetches of the roadmap Jobs got no page in the last hour, and more than half of their fetches. The browser server gave no browser, or the pages did not load. A page that answers with an HTTP error status does not count. Read the warnings in Loki with {service_name=~\"roadmap-.+\"} | log_logger=\"devops_cli.ai.page_text\", and the server with kubectl -n research logs deployment/browser. Then run devops k8s browser-check (docs/CLUSTER.md, Browser server)."
       # The hour after the last sample holds no new fetch, so the alert ends.
       - eval_time: 155m
         alertname: PageTextFetchesFailing
@@ -59,7 +60,7 @@ tests:
   - name: Fewer than 5 failures stay quiet, also when all of the fetches failed
     interval: 1m
     input_series:
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-task", result="error"}'
         values: '_x70 3x20'
     alert_rule_test:
       - eval_time: 85m
@@ -69,9 +70,9 @@ tests:
   - name: A few failures among many fetches stay quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-alternatives", result="ok"}'
         values: '0+10x90'
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="error"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-refine", result="error"}'
         values: '0+1x90'
     alert_rule_test:
       - eval_time: 90m
@@ -81,9 +82,9 @@ tests:
   - name: Pages that answer with an error status stay quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="404"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-refine", result="404"}'
         values: '0+10x90'
-      - series: 'devops_cli_page_text_fetches_total{job="roadmap-service", result="ok"}'
+      - series: 'devops_cli_page_text_fetches_total{job="roadmap-refine", result="ok"}'
         values: '0+1x90'
     alert_rule_test:
       - eval_time: 90m

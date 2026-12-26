@@ -7,21 +7,23 @@ A change of the field `purged_at` reloads each scope at once. The cache holds te
 to the byte budget of the entries (`roadmap.brain.entries_bytes_max`).
 
 A read filters by `allowed_visibility`, then by `state` and `review_state`, ranks with BM25
-(`devops_cli.ai.lexical.bm25_scores`) and gives each hit in the hit form: the tier, `entry:<id>`,
-title, snippet, links, kind, the decision mark, visibility, validity, state, `review_state`,
-origin class and marks. A decision entry is a claim and never a rule. The body of a hit is one JSON
-string inside a fenced data block that names the origin, so no body can close the block, and the
-snippet is escaped the same way.
+(`devops_cli.ai.lexical.bm25_scores`) and gives each hit in the hit form: the tier, the scope,
+`entry:<id>`, title, snippet, links, kind, the decision mark, visibility, validity, state,
+`review_state`, origin class and marks. A decision entry is a claim and never a rule. The body of a
+hit is one JSON string inside a fenced data block that names the origin, so no body can close the
+block, and the snippet is escaped the same way.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from itertools import accumulate
 from typing import Any, Final
 
 from devops_cli.ai.lexical import bm25_scores, tokenize
@@ -33,6 +35,7 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_store import (
+    CONTENT_OPS,
     OWNER_SCOPE,
     deny_key,
     entries_of,
@@ -74,6 +77,7 @@ LIST_FIELDS: Final[tuple[str, ...]] = (
     "client",
     "harness",
     "updated_at",
+    "record",
 )
 LIST_DEFAULT_FIELDS: Final[tuple[str, ...]] = (
     "identifier",
@@ -86,6 +90,23 @@ LIST_DEFAULT_FIELDS: Final[tuple[str, ...]] = (
     "visibility",
 )
 LIST_MAX_LIMIT: Final[int] = 200
+# The most characters of the rows of one page, as JSON. The field `record` gives the whole entry, and
+# 200 of the largest entries do not fit in one answer of the brain endpoint
+# (`CONST_MCP_MAX_BRAIN_OUTPUT_CHARS`). The rest of that answer is for the deny records (#11657).
+LIST_MAX_CHARS: Final[int] = 1_000_000
+# The fields of a row of `own_ids`. `repository` is empty for an entry that is no note.
+ID_FIELDS: Final[tuple[str, ...]] = (
+    "identifier",
+    "scope",
+    "rev",
+    "state",
+    "adapter",
+    "repository",
+)
+# What a hit says of the origin of a note.
+_NOTE_NAMES: Final = ("repository", "harness", "adapter")
+_ENTRY_ID: Final = re.compile(r"[0-9a-f]{16}")
+_PENDING: Final = "pending"
 SELF: Final = "self"
 # The share of words that two entries hold in common before the collapse treats them as one hit.
 DUPLICATE_JACCARD: Final[float] = 0.8
@@ -193,7 +214,7 @@ def search_entries(
             continue
         for entry in loaded[scope.casefold()].values():
             if _readable(entry) and rule.admits(entry):
-                candidates.append(hit_of(entry, TIER_ENTRIES))
+                candidates.append(hit_of(entry, TIER_ENTRIES, scope))
         candidates.extend(_pending(connection, reader, scope))
     haystacks = [_haystack(hit) for hit in candidates]
     order = [match.index for match in bm25_scores(text, haystacks)]
@@ -299,14 +320,15 @@ def _group_by_file(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return kept
 
 
-def hit_of(record: Mapping[str, Any], tier: str) -> dict[str, Any]:
-    """The hit form of an entry or of a pending proposal."""
+def hit_of(record: Mapping[str, Any], tier: str, scope: str) -> dict[str, Any]:
+    """The hit form of an entry or of a pending proposal of `scope`."""
     pending = tier == TIER_PENDING
     body = str(record.get("body", ""))
     origin = str(record.get("origin_class", ""))
     identifier = record.get("id") if pending else record.get("identifier")
     return {
         "tier": tier,
+        "scope": scope,
         "id": f"{'proposal' if pending else 'entry'}:{identifier}",
         "title": str(record.get("title", "")),
         "snippet": json.dumps(body[:_SNIPPET_CHARS]),
@@ -315,14 +337,25 @@ def hit_of(record: Mapping[str, Any], tier: str) -> dict[str, Any]:
         "decision": _decision(record),
         "visibility": str(record.get("visibility") or "private"),
         "validity": {
-            name: record.get(name) or "" for name in ("valid_from", "valid_until", "invalid_at")
+            **{
+                name: record.get(name) or "" for name in ("valid_from", "valid_until", "invalid_at")
+            },
+            **({"review_by": record["review_by"]} if record.get("review_by") else {}),
         },
-        "state": "pending" if pending else str(record.get("state", "")),
+        "state": _PENDING if pending else str(record.get("state", "")),
         "review_state": str(record.get("review_state") or ("pending_review" if pending else "")),
         "origin_class": origin,
         "marks": list(record.get("marks") or ()),
         "body": f"```data origin={origin}\n{json.dumps(body)}\n```",
+        **_note(record.get("provenance") or {}),
     }
+
+
+def _note(provenance: Mapping[str, Any]) -> dict[str, Any]:
+    """Where a note comes from (#11734); nothing for a record that names no repository."""
+    if not provenance.get("repository"):
+        return {}
+    return {"note": {name: provenance.get(name, "") for name in _NOTE_NAMES}}
 
 
 def _decision(record: Mapping[str, Any]) -> str:
@@ -366,7 +399,7 @@ def _pending(client: Any, reader: Reader, scope: str) -> list[dict[str, Any]]:
     if reader.repo_public and not _named(reader, scope):
         return []
     records = _pending_records(client, scope, reader.client)
-    return [hit_of(record, TIER_PENDING) for record in records.values()]
+    return [hit_of(record, TIER_PENDING, scope) for record in records.values()]
 
 
 def _named(reader: Reader, scope: str) -> bool:
@@ -410,13 +443,13 @@ def read_entry(
                 and entry.get("review_state") != _UNREADABLE_REVIEW
                 and rule.admits(entry)
             ):
-                return hit_of(entry, TIER_ENTRIES)
+                return hit_of(entry, TIER_ENTRIES, scope)
             continue
         if reader.repo_public and not _named(reader, scope):
             continue
         record = _pending_records(connection, scope, reader.client).get(name)
         if record is not None:
-            return hit_of(record, TIER_PENDING)
+            return hit_of(record, TIER_PENDING, scope)
     return None
 
 
@@ -434,7 +467,9 @@ def list_entries(
     """A page of the durable entries that `reader` may read, sorted by scope and identifier.
 
     `scope` narrows the page to one scope and `client_name` to the entries of one client (`self` is
-    the client of the reader). The cursor is the key of the last row of the page before. With
+    the client of the reader). The cursor is the key of the last row of the page before. A page can
+    hold fewer rows than `limit` and still name a next cursor: it ends before its rows pass
+    `LIST_MAX_CHARS`. The field `record` is the whole entry as the store holds it. With
     `client_name` of `self`, the page also holds the deny records of the readable scopes, so a push
     knows which of its notes the brain refuses. A store that does not answer raises
     `BrainStoreError`."""
@@ -454,6 +489,9 @@ def list_entries(
     rows.sort(key=lambda item: item[0])
     rows = [item for item in rows if item[0] > cursor] if cursor else rows
     page = rows[: max(1, min(limit, LIST_MAX_LIMIT))]
+    # Each row counts with the comma and the space after it. The first row always comes.
+    sizes = accumulate(len(json.dumps(row)) + 2 for _, row in page)
+    page = page[: max(1, sum(size <= LIST_MAX_CHARS for size in sizes))]
     value: dict[str, Any] = {
         "entries": [row for _, row in page],
         "next_cursor": page[-1][0] if len(rows) > len(page) else None,
@@ -463,37 +501,81 @@ def list_entries(
     return value
 
 
+def own_ids(
+    reader: Reader, *, client: Any = None, cache: EntriesCache | None = None
+) -> dict[str, Any]:
+    """The ids of each entry and each pending proposal of the client of `reader`, in the scopes of its
+    repository, in one answer, with the deny records (#11735).
+
+    A push of memory notes compares them with the notes of the workstation. A row holds no title, no
+    body and no link, so a session of a public repository gets the ids of its private entries too. An
+    identifier that is not of the form of an entry id is a text of a caller, so it has no row. A
+    store that does not answer raises `BrainStoreError`."""
+    connection = client or store_client()
+    scopes = _scopes(reader)
+    loaded = (cache or _CACHE).read(connection, scopes)
+    rows: list[dict[str, str]] = []
+    for scope in scopes:
+        for entry in loaded[scope].values():
+            if (entry.get("provenance") or {}).get("client") == reader.client:
+                rows.append(_id_row(entry, scope, str(entry.get("state", ""))))
+        for record in _pending_records(connection, scope, reader.client).values():
+            rows.append(_id_row(record, scope, _PENDING))
+    rows.sort(key=lambda row: tuple(row.values()))
+    found = {"ids": rows, "deny": _denies(connection, scopes, reader)}
+    return {
+        name: [row for row in listed if _ENTRY_ID.fullmatch(row["identifier"])]
+        for name, listed in found.items()
+    }
+
+
+def _id_row(record: Mapping[str, Any], scope: str, state: str) -> dict[str, str]:
+    provenance = record.get("provenance") or {}
+    values = {
+        "identifier": record.get("identifier"),
+        "scope": scope,
+        "rev": record.get("rev"),
+        "state": state,
+        "adapter": provenance.get("adapter"),
+        "repository": provenance.get("repository"),
+    }
+    return {name: str(values[name] or "") for name in ID_FIELDS}
+
+
 def digest_lines(
     reader: Reader, max_chars: int, *, client: Any = None, cache: EntriesCache | None = None
 ) -> list[str]:
     """The lines of the start digest of `reader.harness`: the entries of the client, durable or
     pending, whose provenance names another harness, by kind priority and then recency, cut
-    between two lines at `max_chars`. A line holds the id, the kind, the title and the start of
-    the body, each as a JSON string, so no body can start a new line. A store that does not answer
-    raises `BrainStoreError`."""
+    between two lines at `max_chars`. The digest holds a pending proposal only when its op is
+    `add` or `update`, and a pending feedback proposal gives no line. A line holds the id, the
+    kind, the title and the start of the body, each as a JSON string, so no body can start a new
+    line. A store that does not answer raises `BrainStoreError`."""
     if not 0 < max_chars <= DIGEST_MAX_CHARS:
         raise ValidationError(f"max_chars is at most {DIGEST_MAX_CHARS}", field="max_chars")
     digest = replace(reader, purpose=Purpose.START_DIGEST)
     connection = client or store_client()
     scopes = _scopes(digest)
     loaded = (cache or _CACHE).read(connection, scopes)
-    found: list[tuple[str, dict[str, Any], str]] = []
+    found: list[tuple[dict[str, Any], str]] = []
     for scope in scopes:
         rule = allowed_visibility(digest, scope)
         if rule is None:
             continue
         for entry in loaded[scope.casefold()].values():
             if _readable(entry) and rule.admits(entry):
-                found.append((TIER_ENTRIES, entry, str(entry.get("updated_at", ""))))
+                hit = hit_of(entry, TIER_ENTRIES, scope)
+                found.append((hit, str(entry.get("updated_at", ""))))
         for record in _pending_records(connection, scope, digest.client).values():
-            if rule.admits(record):
-                found.append((TIER_PENDING, record, str(record.get("created_at", ""))))
-    found.sort(key=lambda item: item[2], reverse=True)
-    found.sort(key=lambda item: _kind_rank(item[1]))
+            if record.get("op") in CONTENT_OPS and rule.admits(record):
+                hit = hit_of(record, TIER_PENDING, scope)
+                found.append((hit, str(record.get("created_at", ""))))
+    found.sort(key=lambda item: item[1], reverse=True)
+    found.sort(key=lambda item: _kind_rank(item[0]))
     lines: list[str] = []
     size = 0
-    for tier, record, _ in found:
-        line = _digest_line(hit_of(record, tier))
+    for hit, _ in found:
+        line = _digest_line(hit)
         size += len(line) + (1 if lines else 0)
         if size > max_chars:
             break
@@ -520,8 +602,8 @@ def _digest_line(hit: Mapping[str, Any]) -> str:
     )
 
 
-def _kind_rank(record: Mapping[str, Any]) -> int:
-    kind = record.get("kind")
+def _kind_rank(hit: Mapping[str, Any]) -> int:
+    kind = hit["kind"]
     return DIGEST_KIND_ORDER.index(kind) if kind in DIGEST_KIND_ORDER else len(DIGEST_KIND_ORDER)
 
 
@@ -532,6 +614,7 @@ def _row(entry: Mapping[str, Any], scope: str, fields: Sequence[str]) -> dict[st
         "scope": scope,
         "client": provenance.get("client", ""),
         "harness": provenance.get("harness", ""),
+        "record": dict(entry),
     }
     return {name: known[name] for name in fields}
 

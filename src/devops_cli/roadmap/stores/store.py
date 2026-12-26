@@ -274,7 +274,9 @@ class AlternativesRecordKey(StrEnum):
     ran, the hash of the body it read outside its own block and the refine section, its verdict,
     and the URL of the tool it found, if any. It also records the canonical id of the tool and the
     hash of the ADRs that the model read (#4661). When the last check failed, the record holds the
-    time of the failure and the class of its error (#2949) until a check is written. `REFS` holds
+    time of the failure and the class of its error (#2949) until a check is written. It holds the
+    failure class too, a `FailureClass` value, and, for a failure of the infrastructure, how many of
+    them came in a row on the text with the hash in `INFRA_FAILURES_BODY` (#11686). `REFS` holds
     the links that the reference step wrote in mode `on`, with a space between them (#4672).
     `BRAIN_USED` holds the ids of the brain entries that the digest of the check used, at most 10,
     with a space between them (#4682)."""
@@ -290,6 +292,9 @@ class AlternativesRecordKey(StrEnum):
     FAILED_AT = "alternatives.failed_at"
     FAILED_ERROR = "alternatives.failed_error"
     FAILED_REASON = "alternatives.failed_reason"
+    FAILED_CLASS = "alternatives.failed_class"
+    INFRA_FAILURES = "alternatives.infra_failures"
+    INFRA_FAILURES_BODY = "alternatives.infra_failures_body"
     REFS = "alternatives.refs"
     BRAIN_USED = "alternatives.brain_used"
     JOB = "alternatives.job"
@@ -331,7 +336,10 @@ class StageRecordKey(StrEnum):
     implement round reads the effort that a planned bug item lacks from it (#11289). The
     stage row of the Service checks in
     for a Job that ended with no check-in (#4559), and records each eviction that it frees in
-    `stage.evictions`, the hash of the body and the count as JSON."""
+    `stage.evictions`, the hash of the body and the count as JSON. `stage.kept_tip` is the commit
+    at which the row `cleanup` kept the branch of a closed plan, because the commit is not the
+    head of the pull request: the row reads the pull request again only for another commit
+    (#11716)."""
 
     BRANCH = "stage.branch"
     PR = "stage.pr"
@@ -357,6 +365,7 @@ class StageRecordKey(StrEnum):
     ATTEMPTS = "stage.attempts"
     EVICTIONS = "stage.evictions"
     SIZE = "stage.size"
+    KEPT_TIP = "stage.kept_tip"
 
 
 # The keys of the check-out and the check-in of a stage Job (#5483).
@@ -509,7 +518,9 @@ class ImplementRecordKey(StrEnum):
     `devops roadmap explain` and `devops roadmap inbox`; a retry and each clear rule of the
     Service remove it with the stop. `implement.stop_step` holds the key of the step of the stop
     (`ImplementStep`) and `implement.stop_error` the class name of its error, which the Service
-    writes on the result line of the Job (#9275); they go with the stop."""
+    writes on the result line of the Job (#9275); they go with the stop.
+    `implement.cancel_try` holds the value `<pull>:<head sha>` of the cancelled check or the failed
+    check of class `ci_infra` that got the one new try of the item (#11599, #11652)."""
 
     SHA = "implement.sha"
     BRANCH = "implement.branch"
@@ -520,6 +531,7 @@ class ImplementRecordKey(StrEnum):
     FAILURE = "implement.failure"
     LEFT_ACTION = "implement.left_action"
     CHECK = "implement.check"
+    CANCEL_TRY = "implement.cancel_try"
     PLAN_SUMMARY = "implement.plan_summary"
     CHECKED_SHA = "implement.checked_sha"
     PUBLISHED_SHA = "implement.published_sha"
@@ -591,7 +603,7 @@ class OwnerQuestionRecordKey(StrEnum):
 
 class FixConflictRecordKey(StrEnum):
     """What the step `fix-conflict` records in an Item's job record (#5019, #5028):
-    `fix_conflict.key` is `<base>:<head>`,
+    `fix_conflict.key` is `<base commit>:<head>`,
     `fix_conflict.rounds` counts the rounds on that pull request,
     `fix_conflict.files` holds the conflicted files,
     `fix_conflict.result` its result,
@@ -663,9 +675,9 @@ class PremiseRecordKey(StrEnum):
 
     VERDICT = "premise.verdict"
     RULE = "premise.rule"
+    REASON = "premise.reason"
     AT = "premise.at"
     BODY_HASH = "premise.body_hash"
-    REPAIRED = "premise.repaired"
     CAUSE = "premise.cause"
 
 

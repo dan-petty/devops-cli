@@ -14,7 +14,6 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.config import (
     audit_keys_cmd,
-    audit_stream,
     auth_headless,
     get_value,
     init,
@@ -71,7 +70,7 @@ from devops_cli.main import app
 runner = CliRunner()
 
 COMMANDS_TO_CLASSIFY = [
-    # Config (init is request-plan; show, get, set, unset, output/env/env-vars, auth-headless, audit-stream, audit-keys)
+    # Config (init is request-plan; show, get, set, unset, output/env/env-vars, auth-headless, audit-keys)
     (init, "request-plan"),
     (set_value, "no-external-request"),
     (show, "no-external-request"),
@@ -79,7 +78,6 @@ COMMANDS_TO_CLASSIFY = [
     (unset_value, "no-external-request"),
     (output_env_vars, "no-external-request"),
     (auth_headless, "no-external-request"),
-    (audit_stream, "no-external-request"),
     (audit_keys_cmd, "no-external-request"),
     # Docs (2)
     (docs_check_cmd, "no-external-request"),

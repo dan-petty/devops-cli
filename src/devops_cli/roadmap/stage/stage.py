@@ -61,7 +61,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from functools import cache, cached_property, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, Protocol
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.attempt_evaluation import RunFacts
@@ -792,14 +792,14 @@ class Blocked:
 
 @dataclass(frozen=True)
 class FalsePremise:
-    """An item whose premise is false: its body says that a class field is absent while the
-    staging commit defines it (#3406), or with `from_plan` its plan finds the premise false
-    (#10318). The job returns it to New with `evidence` in its comment, records the next step,
-    and writes no plan for it."""
+    """An item whose premise is false. `finder` names what found it: the probe of the `body`, which
+    says that a class field is absent while the staging commit defines it (#3406), the `plan` of
+    the item (#10318), or the `triage`, which recorded its reason (#11696). The job returns the
+    item to New with `evidence` in its comment, records the next step, and writes no plan for it."""
 
     target: StageTarget
     evidence: tuple[str, ...]
-    from_plan: bool = False
+    finder: Literal["body", "plan", "triage"] = "body"
 
 
 @dataclass(frozen=True)
@@ -902,13 +902,16 @@ class Removal:
     closes its draft pull request and deletes it, or, when `gone`, only clears the record. With
     `orphan`, the item is open and holds the intent mark of the job and no pull request (#4051):
     the writer finds the draft by its branch. `tip` is the commit that the read judged: the delete
-    leases it, so a commit that someone pushed since keeps the branch (#5026)."""
+    leases it, so a commit that someone pushed since keeps the branch (#5026). With
+    `keep_record`, the item is open and at work: the writer deletes the branch only, and a later
+    round can still judge the closed plan when the item goes back to Ready (#11716)."""
 
     item: Item
     branch: str
     pull: int | None
     gone: bool = False
     orphan: bool = False
+    keep_record: bool = False
     tip: str = ""
 
     @property
@@ -1453,7 +1456,7 @@ def read_stage_round(
         kept=(*kept, *orphans_kept, *rejections.kept),
         planned=planned,
         unmatched=unmatched,
-        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        failed=tuple(write_failure(f.item, f.error) for f in rejections.failures),
         rejections=rejections.found,
         missing=missing,
         queue=selection.queue,
@@ -1495,7 +1498,7 @@ def read_cleanup_round(
         removals=(*removals, *(o for o in orphans if o not in live)),
         kept=(*kept, *orphans_kept, *rejections.kept),
         planned=planned,
-        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        failed=tuple(write_failure(f.item, f.error) for f in rejections.failures),
         rejections=rejections.found,
     )
     return CleanupRead(plan, live)
@@ -1653,7 +1656,7 @@ def _stage_one(
     return pull.number
 
 
-def _write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
+def write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
     """The failure of a write: the error's class and its message, credentials masked."""
     return StageFailure(
         item.number,
@@ -1673,7 +1676,8 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
     that is gone needs only the record cleared. The draft is the pull request that the writer
     found with the branch as its head (`StageWriter._remove`, #7347). Under #5499 and #6668, an
     App-only branch of an open Ready orphan is kept with its `stage.pending` mark so the stage
-    pipeline can resume on it."""
+    pipeline can resume on it. The branch of a removal with `keep_record` goes, and the record
+    stays (#11716)."""
     kept_orphan = (
         not removal.gone and removal.orphan and removal.item.status == CONST_ROADMAP_STATUS_READY
     )
@@ -1682,6 +1686,8 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
             get_github_session().client.close_pull(repo, removal.pull)
         if not kept_orphan:
             _delete_rejected_branch(source, removal.branch, removal.tip)
+    if removal.keep_record:
+        return
     cleared = (
         tuple(key for key in STAGE_REMOVAL_KEYS if key is not StageRecordKey.PENDING)
         if kept_orphan
@@ -1781,9 +1787,9 @@ def write_each(
             raise
         except GitHubNotAnIssueError as gone:
             if gone.number != item.number:
-                failed.append(_write_failure(item, gone))
+                failed.append(write_failure(item, gone))
         except DevOpsCLIError as exc:
-            failed.append(_write_failure(item, exc))
+            failed.append(write_failure(item, exc))
         else:
             done.append(item.number)
 
@@ -1822,9 +1828,11 @@ def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "
     next step (#3406, #3416, #10318)."""
     texts = MESSAGES.roadmap
     item = premise.target.item
-    template = (
-        texts.stage_returned_plan_premise if premise.from_plan else texts.stage_returned_premise
-    )
+    template = {
+        "body": texts.stage_returned_premise,
+        "plan": texts.stage_returned_plan_premise,
+        "triage": texts.stage_returned_triage_premise,
+    }[premise.finder]
     comment_text = template.format(evidence=" ".join(premise.evidence))
     next_step = NextStep.EDIT.value
     comment = f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\n\n{comment_text}"
@@ -2190,12 +2198,15 @@ class StageWriter:
 
 
 class StageResult(StrEnum):
-    """How a run handled an item, as `devops_cli_roadmap_stage_total` labels it."""
+    """How a run handled an item, as `devops_cli_roadmap_stage_total` labels it. The watch row
+    logs `stopped` when it stops the item of a plan draft whose review fix rounds are used up
+    (#11558)."""
 
     STAGED = "staged"
     FAILED = "failed"
     DEGENERATE = "degenerate"
     SKIPPED = "skipped"
+    STOPPED = "stopped"
 
 
 def stage_results(plan: StagePlan, applied: StageApplied) -> dict[int, StageResult]:
@@ -2506,11 +2517,11 @@ def render_stage_plan(plan: StagePlan) -> str:
         for b in plan.blocked
     ]
     returned += [
-        (
-            texts.stage_returned_plan_premise_line
-            if p.from_plan
-            else texts.stage_returned_premise_line
-        ).format(number=p.target.item.number, title=p.target.item.title)
+        {
+            "body": texts.stage_returned_premise_line,
+            "plan": texts.stage_returned_plan_premise_line,
+            "triage": texts.stage_returned_triage_premise_line,
+        }[p.finder].format(number=p.target.item.number, title=p.target.item.title)
         for p in plan.premise
     ]
     closed = [
@@ -2598,4 +2609,5 @@ __all__ = [
     "unmatched_items",
     "walk_named",
     "write_each",
+    "write_failure",
 ]

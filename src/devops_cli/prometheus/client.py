@@ -34,9 +34,26 @@ from devops_cli.prometheus.promql import validate_promql
 MAX_PROMQL_LENGTH = 4096
 MAX_DURATION_SECONDS = 31_536_000.0  # 365 days
 
-_DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-_UNIX_TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(r"^\d+(?:\.\d+)?$")
-_RELATIVE_DURATION_RE: Final[re.Pattern[str]] = re.compile(r"^\d+[smhd]$", re.IGNORECASE)
+_DURATION_UNITS: Final[dict[str, float]] = {
+    "y": 31_536_000,
+    "w": 604_800,
+    "d": 86_400,
+    "h": 3_600,
+    "m": 60,
+    "s": 1,
+    "ms": 0.001,
+}
+_DURATION_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:(?P<y>[0-9]+)y)?"
+    r"(?:(?P<w>[0-9]+)w)?"
+    r"(?:(?P<d>[0-9]+)d)?"
+    r"(?:(?P<h>[0-9]+)h)?"
+    r"(?:(?P<m>[0-9]+)m)?"
+    r"(?:(?P<s>[0-9]+)s)?"
+    r"(?:(?P<ms>[0-9]+)ms)?"
+)
+_UNIX_TIMESTAMP_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+_RELATIVE_DURATION_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9]+[smhd]$")
 
 
 class PrometheusContentTypeError(ValueError):
@@ -68,21 +85,23 @@ def expression_problem(expr: str) -> str | None:
 
 
 def parse_duration(text: str) -> float:
-    """Parse a relative duration such as `30m`, `1h` or `7d` to seconds.
+    """Parse a Prometheus duration such as `30m`, `1h30m` or `500ms` to seconds.
 
-    A plain number is seconds. An empty or unreadable text is 0. A duration over 365 days raises
-    `DurationTooLongError`.
+    The units `y`, `w`, `d`, `h`, `m`, `s` and `ms` come in this order and each at most one
+    time. A plain number is seconds. An unreadable text raises `ValidationError` that names it.
+    A duration over 365 days raises `DurationTooLongError`.
     """
-    if not text:
-        return 0.0
-    unit = text[-1].lower()
-    if unit in _DURATION_UNITS and text[:-1].isdigit():
-        seconds = float(int(text[:-1]) * _DURATION_UNITS[unit])
+    seconds: float
+    if text and (match := _DURATION_RE.fullmatch(text)):
+        seconds = sum(
+            int(number) * _DURATION_UNITS[unit]
+            for unit, number in match.groupdict().items()
+            if number is not None
+        )
+    elif _UNIX_TIMESTAMP_RE.fullmatch(text):
+        seconds = float(text)
     else:
-        try:
-            seconds = float(text)
-        except ValueError:
-            return 0.0
+        raise ValidationError(ERRORS.prometheus.invalid_duration.format(value=text))
     if seconds > MAX_DURATION_SECONDS:
         raise DurationTooLongError("Duration exceeds maximum allowed value (365 days).")
     return seconds

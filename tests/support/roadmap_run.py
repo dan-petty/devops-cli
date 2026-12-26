@@ -98,6 +98,25 @@ def seeded_store(roadmap_store: InMemoryRoadmapStore) -> InMemoryRoadmapStore:
     return roadmap_store
 
 
+class StoreSpy:
+    """Proxy tracking invocations on a roadmap store."""
+
+    def __init__(self, inner: InMemoryRoadmapStore) -> None:
+        self.inner = inner
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self.inner, name)
+        if callable(attr):
+
+            def wrapper(*args: Any, **kwargs: Any) -> Any:
+                self.calls.append(name)
+                return attr(*args, **kwargs)
+
+            return wrapper
+        return attr
+
+
 class SimulatedGit:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp_path = tmp_path
@@ -576,7 +595,7 @@ DEFAULT_JOB_NAMES = (
 )
 
 
-POLL = TriggerBatch(repo=REPO, counts={POLL_KEY: 1}, first_at=NOW, last_at=NOW)
+POLL = TriggerBatch(repo=REPO, counts={POLL_KEY: 1})
 
 
 def service_github(events: list[dict[str, Any]]) -> GitHubFake:

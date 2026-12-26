@@ -147,12 +147,14 @@ def test_build_trivy_scan_cmd_config_skips_third_party_and_fixture_dirs() -> Non
 def test_the_kyverno_command_builder_asks_for_a_policy_report() -> None:
     """Kyverno CLI writes the JSON policy report only with `--policy-report` and
     `--output-format json`. `--output` names a file or folder for the generated resources
-    (#11303)."""
+    (#11303). `-v 0` makes Kyverno write its parser text to stderr (#11462)."""
     cmd = build_kyverno_validate_cmd("k8s/app.yaml", "policies/policy.yaml")
 
     assert cmd == [
         BIN_KYVERNO,
         "apply",
+        "-v",
+        "0",
         "policies/policy.yaml",
         "--resource",
         "k8s/app.yaml",

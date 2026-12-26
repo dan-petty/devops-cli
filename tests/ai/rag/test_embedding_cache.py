@@ -9,6 +9,7 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine
+from devops_cli.config.settings import AIConfig
 from devops_cli.telemetry.instruments import EMBEDDING_CACHE_LOOKUPS_TOTAL
 from devops_cli.valkey.client import ValkeyClient
 from tests.support.embedding_replies import (
@@ -281,8 +282,8 @@ def test_a_text_that_only_valkey_holds_counts_as_a_valkey_hit(
 def test_a_direct_openai_key_is_no_hit_for_the_gateway(
     valkey_client: ValkeyClient, web: WebFake
 ) -> None:
-    """A direct OpenAI request sends `text-embedding-3-small`, and the gateway sends the
-    configured name, so the direct vector is no hit for the gateway (#4569)."""
+    """A direct request and the gateway can answer one model name with different models, so the
+    provider in the key keeps the direct vector apart from the gateway (#4569)."""
     from devops_cli.config.settings import AIConfig
 
     sent = serve(web, gateway_reply)
@@ -299,6 +300,50 @@ def test_a_direct_openai_key_is_no_hit_for_the_gateway(
     )
 
     assert [json.loads(request.content)["model"] for request in sent] == [
-        "text-embedding-3-small",
+        "qwen3-embedding:0.6b",
         "qwen3-embedding:0.6b",
     ]
+
+
+def _key_config(**changes: Any) -> AIConfig:
+    """The settings of one engine. The model takes a prompt, and the answering service is Ollama."""
+    config = ollama_config()
+    config.tasks.embedding.model = changes.pop("model", "nomic-embed-text")
+    return config.model_copy(update=changes)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"model": "nomic-embed-text:v2"}, id="another-model"),
+        pytest.param({"provider": "gateway"}, id="another-provider"),
+        pytest.param({"gateway_enabled": True}, id="the-gateway-switch"),
+        pytest.param({"num_ctx": 512}, id="a-context-that-cuts-a-text"),
+    ],
+)
+def test_a_vector_key_changes_with_each_input_of_the_vector(changes: dict[str, Any]) -> None:
+    """The gateway and a direct request can answer one name with different models, and a direct
+    Ollama request cuts a text at the context length."""
+    engine = EmbeddingsEngine(_key_config(), valkey_client=None)
+    other = EmbeddingsEngine(_key_config(**changes), valkey_client=None)
+
+    assert engine.vector_key("a chunk") != other.vector_key("a chunk")
+
+
+def test_a_vector_key_is_of_the_text_that_the_request_sends() -> None:
+    """The prompt of the model is part of the text, and a text that holds it gets no second one."""
+    engine = EmbeddingsEngine(_key_config(), valkey_client=None)
+    again = EmbeddingsEngine(_key_config(), valkey_client=None)
+
+    assert engine.vector_key("a chunk") == again.vector_key("search_document: a chunk")
+    assert engine.vector_key("a chunk") != engine.vector_key("another chunk")
+
+
+def test_the_context_length_is_no_part_of_a_gateway_vector_key() -> None:
+    """A request to the gateway sends no context length, so a changed setting changes no vector."""
+    engine = EmbeddingsEngine(gateway_config(), valkey_client=None)
+    other = EmbeddingsEngine(
+        gateway_config().model_copy(update={"num_ctx": 512}), valkey_client=None
+    )
+
+    assert engine.vector_key("a chunk") == other.vector_key("a chunk")

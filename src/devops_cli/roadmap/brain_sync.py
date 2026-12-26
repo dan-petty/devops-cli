@@ -376,13 +376,12 @@ def sync_brain_index(
 
 def _brain_sync_tier() -> ValkeyCacheTier | None:
     """Return the `valkey-roadmap` tier authenticated as ACL user `brain` when
-    `DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD` is present, so a sweep pod running as `sweep`
-    never writes brain keys under the `sweep` user (#4574)."""
-    import os
-
+    `roadmap.state.brain_password` is set, so a sweep pod running as `sweep` never writes brain
+    keys under the `sweep` user (#4574)."""
+    from devops_cli.config.settings import get_roadmap_state_brain_password, load_settings
     from devops_cli.valkey.cache import ValkeyCacheTier, roadmap_state_client_as
 
-    brain_password = os.environ.get("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "").strip()
+    brain_password = get_roadmap_state_brain_password(load_settings())
     if brain_password:
         client = roadmap_state_client_as("brain", brain_password)
         if client is not None:

@@ -34,12 +34,13 @@ flowchart TD
     K --> M[Git Push Defaults & SSH Commit Signing]
     K --> N[MCP Server Config Sync]
     K --> O[Minikube Auto-start & Health Check]
+    K --> P[Git Hooks of Own Clones & Workstation Checks]
 ```
 
 - **Lifecycle Phases**:
   1. `init`: Generates `.devcontainer/devcontainer.json`, `.vscode/mcp.json`, and agent instruction files.
   2. `post-create`: Pure Python setup of volume mount permissions (`/tmp` 1777, `.venv`/`.data`/caches user ownership), persistent bash history (zsh gets completion and the `dot` alias only), environment paths, config directories, and agent instructions.
-  3. `post-start`: Pure Python verification of volume mount permissions, Git defaults, SSH key commit signing, MCP server JSON synchronization, and conditional Minikube auto-start (governed by `k8s.context` setting and `DEVOPS_MINIKUBE_AUTOSTART`).
+  3. `post-start`: Pure Python verification of volume mount permissions, Git defaults, SSH key commit signing, the git hooks of the workspace folder and of its own clones, MCP server JSON synchronization, and conditional Minikube auto-start (governed by `k8s.context` setting and `DEVOPS_MINIKUBE_AUTOSTART`). It names `devops devcontainer doctor` when the workstation still needs something.
 
 ---
 
@@ -50,6 +51,9 @@ flowchart TD
 # Initialize a new DevContainer with AGENTS.md and MCP configuration
 devops devcontainer init
 
+# Add only the missing agent files to a folder that has a devcontainer.json
+devops devcontainer init --agent-files
+
 # Execute post-create lifecycle tasks (history, path setup, agent files)
 devops devcontainer post-create --workspace .
 
@@ -58,6 +62,9 @@ devops devcontainer post-start --workspace .
 
 # Dry-run simulate lifecycle execution without modifying files
 devops devcontainer post-start --dry-run
+
+# Report what this workstation still needs, with the command that fixes each gap
+devops devcontainer doctor --json
 ```
 
 ---
@@ -67,8 +74,9 @@ devops devcontainer post-start --dry-run
 1. **Persistent History**: Mount host `.bash_history` and `.zsh_history` volumes to preserve developer command histories across container rebuilds.
 2. **Pure Python Lifecycle**: Keep lifecycle scripts in pure Python (`_run_post_create_lifecycle`, `_run_post_start_lifecycle`) rather than brittle inline shell scripts.
 3. **Idempotent Hooks**: Ensure all post-create and post-start hooks can execute repeatedly without generating duplicate configuration entries.
-4. **Synchronize MCP Servers**: Automatically sync `.vscode/mcp.json` to `.gemini/config/mcp_config.json` during post-start to ensure AI agents have access to CLI tools.
-5. **Cluster Context Control**: Configure `k8s.context` (`minikube`, `docker-desktop`, `kind-<name>`, or cloud cluster) to ensure embedded Minikube only starts when targeting the local container cluster, saving host CPU and memory when using external clusters.
+4. **Synchronize MCP Servers**: Automatically sync `.vscode/mcp.json` to `.gemini/config/mcp_config.json` during post-start to ensure AI agents have access to CLI tools. A folder that holds clones under `repos/` and has no `pyproject.toml` gets `.mcp.json` and `.claude/settings.json` instead. A folder that holds clones and is no git checkout also gets links to the devops-cli skills.
+5. **Agent State Backup**: Set `devcontainer.backup_repository` to a restic repository and run `devops devcontainer backup-state --init` one time. Then post-start makes one encrypted snapshot a day of the agent settings, the memory notes and the workspace files, and `devops devcontainer restore-state` brings the newest one back.
+6. **Cluster Context Control**: Configure `k8s.context` (`minikube`, `docker-desktop`, `kind-<name>`, or cloud cluster) to ensure embedded Minikube only starts when targeting the local container cluster, saving host CPU and memory when using external clusters.
 
 ---
 

@@ -114,7 +114,8 @@ def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
     cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
 ) -> None:
     """kubeconform gets each YAML file that does not parse, so a valid manifest beside it no
-    longer hides the fault. A Helm template holds `{{` and `}}` and stays out (#11303)."""
+    longer hides the fault. A Helm template of a chart holds `{{` and `}}` and stays out
+    (#11303)."""
     ok = tmp_path / "ok.yaml"
     ok.write_text(
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
@@ -123,6 +124,7 @@ def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
     broken.write_text("bad: [unclosed\n", encoding="utf-8")
     helm = tmp_path / "chart" / "templates" / "deploy.yaml"
     helm.parent.mkdir(parents=True)
+    (tmp_path / "chart" / "Chart.yaml").write_text("name: web\n", encoding="utf-8")
     helm.write_text(
         "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n",
         encoding="utf-8",
@@ -143,6 +145,36 @@ def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
         "deploy.yaml" in result.output,
         sorted(scanner_fake.runs[0].argv[6:]),
     ) == (1, True, False, sorted([str(ok), str(broken)]))
+
+
+def test_a_broken_manifest_with_template_brackets_outside_templates_fails(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """A manifest outside a `templates` directory that holds `{{` and does not parse goes to
+    kubeconform, so `devops k8s validate` reports it and exits 1 (#11462)."""
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    alert = tmp_path / "alerts" / "alert.yaml"
+    alert.parent.mkdir(parents=True)
+    alert.write_text("name: {{ x }}\nbroken: [unclosed\n", encoding="utf-8")
+    scanner_fake.script(
+        "kubeconform",
+        ToolAnswer(
+            exit_code=1,
+            stdout=json.dumps({"resources": [_unparseable_resource(alert)]}),
+        ),
+    )
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        str(alert) in scanner_fake.runs[0].argv,
+        "alert.yaml" in result.output,
+        _VALID in result.output,
+    ) == (1, True, True, False)
 
 
 def test_a_target_with_only_an_unparseable_yaml_file_starts_kubeconform_and_fails(
@@ -320,6 +352,84 @@ def test_a_target_with_only_kustomization_files_is_not_applicable_and_fails(
         "No Kubernetes manifest in the target" in " ".join(result.output.split()),
         scanner_fake.runs,
     ) == (1, False, True, [])
+
+
+_CHART = "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+
+
+def test_a_helm_chart_yaml_beside_a_valid_manifest_is_no_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """Helm needs `apiVersion` and no `kind` in `Chart.yaml`, so kubeconform gets no such file and
+    the command exits 0 (#11582)."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir(parents=True)
+    chart.write_text(_CHART, encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        "Chart.yaml" in result.output,
+        str(ok) in scanner_fake.runs[0].argv,
+        [item for item in scanner_fake.runs[0].argv if item.endswith("Chart.yaml")],
+    ) == (0, False, True, [])
+
+
+def test_a_target_with_only_a_helm_chart_yaml_is_not_applicable_and_fails(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """No manifest is left for kubeconform, so the command says why it did not run and exits 1."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir(parents=True)
+    chart.write_text(_CHART, encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        _VALID in result.output,
+        "No Kubernetes manifest in the target" in " ".join(result.output.split()),
+        scanner_fake.runs,
+    ) == (1, False, True, [])
+
+
+def test_a_document_with_api_version_and_no_kind_in_another_file_is_a_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """The report is that of kubeconform 0.8.0 for `other.yaml` with `apiVersion: v1` and no
+    `kind`. The file stays in the command and its finding exits 1 (#11582)."""
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    other = tmp_path / "other.yaml"
+    other.write_text("apiVersion: v1\nname: web\n", encoding="utf-8")
+    resource = {
+        "filename": str(other),
+        "kind": "",
+        "name": "",
+        "version": "v1",
+        "status": "statusError",
+        "msg": "error while parsing: missing 'kind' key",
+    }
+    scanner_fake.script(
+        "kubeconform", ToolAnswer(exit_code=1, stdout=json.dumps({"resources": [resource]}))
+    )
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        sorted(scanner_fake.runs[0].argv[6:]),
+        "other.yaml" in result.output,
+    ) == (1, sorted([str(other), str(ok)]), True)
 
 
 def test_a_kind_that_no_schema_location_knows_stays_a_finding(

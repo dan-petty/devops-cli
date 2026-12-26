@@ -1,18 +1,18 @@
 # roadmap-failure-taxonomy Specification
 
 ## Purpose
-The failure taxonomy of the implement job: the 12 classes of a failure, the pure classifier that maps the evidence of a stop to one class, and the one table that gives each class its default action. The stop comment, the job record and the metrics of the roadmap use the class.
+The failure taxonomy of the implement job: the classes of a failure, the pure classifier that maps the evidence of a stop to one class, and the one table that gives each class its default action. The stop comment, the job record and the metrics of the roadmap use the class.
 
 ## Requirements
 
 ### Requirement: The failure classes
 
-The failure taxonomy SHALL have these 26 classes: `provider`, `parser`, `test`, `lint`, `types`, `plan_defect`, `premise_false`, `oom`, `timeout`, `refused_tool`, `refused_reply`, `conflict`, `ci_infra`, `no_change_in_fix`, `tests_lost`, `head_moved`, `output_cap`, `read_only_path`, `limit_reached`, `outside_plan`, `git_config`, `plan_unreadable`, `form_check`, `spend_limit`, `infra_plan_publish` and `infra_plan`.
+The failure taxonomy SHALL have these 30 classes: `provider`, `parser`, `test`, `lint`, `types`, `plan_defect`, `premise_false`, `oom`, `timeout`, `refused_tool`, `refused_reply`, `conflict`, `ci_infra`, `no_change_in_fix`, `tests_lost`, `head_moved`, `output_cap`, `read_only_path`, `limit_reached`, `outside_plan`, `git_config`, `plan_unreadable`, `form_check`, `spend_limit`, `infra_plan_publish`, `infra_plan`, `network`, `unschedulable`, `job_start_failed` and `verdict_mismatch`.
 
 #### Scenario: The class list
 
 - **WHEN** a test reads the classes of the taxonomy
-- **THEN** it finds these 26 and no other
+- **THEN** it finds these 30 and no other
 
 #### Scenario: The class of a form check
 
@@ -73,12 +73,13 @@ The table test of the classifier SHALL use the stop texts of the issues #2175, #
 
 ### Requirement: One default action for each class
 
-`ACTION_BY_CLASS` SHALL give each class exactly one default action: `provider`, `timeout`, `ci_infra`, `head_moved` and `form_check` `retry`; `test`, `lint`, `types` and `conflict` `repair`; `plan_defect` `amend`; `premise_false` `return`; `oom`, `output_cap` and `limit_reached` `raise_limit`; `parser`, `refused_tool`, `refused_reply`, `no_change_in_fix`, `read_only_path`, `tests_lost`, `outside_plan`, `git_config`, `plan_unreadable`, `spend_limit`, `infra_plan_publish` and `infra_plan` `wait`.
+`ACTION_BY_CLASS` SHALL give each class exactly one default action: `provider`, `timeout`, `ci_infra`, `head_moved`, `form_check`, `network`, `unschedulable` and `job_start_failed` `retry`; `test`, `lint`, `types` and `conflict` `repair`; `plan_defect` `amend`; `premise_false` `return`; `oom`, `output_cap` and `limit_reached` `raise_limit`; each other class `wait`.
 
 #### Scenario: The table
 
 - **WHEN** a test reads the table
-- **THEN** its keys are the 26 classes and each value is the action above
+- **THEN** its keys are the 30 classes and each value is the action above
+- **THEN** `verdict_mismatch` has the action `wait`
 
 #### Scenario: A new runner image and a lost test
 

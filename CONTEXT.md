@@ -29,7 +29,7 @@ The Conventional Commit title of a pull request into `main`. The squash commit t
 _Avoid_: changelog fragment, news fragment, changelog snippet
 
 **Durable entry**:
-A brain entry that has no time to live. A workstation or a Job proposes it as a pending field, the accept step of `brain-daily` copies it into `roadmap:v1:brain-entries:<scope>`, and the hygiene step retires it only when it is stale or a person withdrew it. A durable entry that states a decision is a claim, not a rule (ADR 0072).
+A brain entry that has no time to live. A workstation or a Job proposes it as a pending field, the accept step of `brain-daily` copies it into `roadmap:v1:brain-entries:<scope>`, and the hygiene step retires it only when it is stale. A client that deleted its note sends the op `tombstone`, and the accept step retires its entry and makes it private. A review verdict (approve, publish, refuse, stale, retire, supersede, confirm, restore, distinct or conflict) names the rev that it judged and changes no text. A durable entry that states a decision is a claim, not a rule (ADR 0072).
 
 **Priority**:
 An item's rank: P0 (critical), P1 (high), P2 (medium) or P3 (low).
@@ -154,7 +154,7 @@ The measured performance of one roadmap workflow, from the result line of each a
 _Avoid_: band, score, SLO
 
 **Implementing**:
-Taking a Staged or Planned item to a draft pull request with the final title and body: one agent run on the OpenSpec change of the item, in a checkout of its issue branch, and then the hooks of the repository on its commits. The agent reads the documents of the repository, runs the setup commands that they name, ticks the tasks, archives the change and commits its work. The job pushes the commits and writes the body that closes the issue, and then ends. In mode `on` of `roadmap.fix_checks.mode`, the watch row marks the draft ready when its checks pass, and a fix-checks Job repairs a failed check of the class test, lint or types. In each other case the row stops the item: another failed check, a cancelled check, a conflict, a fix-checks Job that ended with no repair, or another mode (#6559). A run that makes no commit, or whose hooks still fail after the repair rounds, pushes nothing. A stopped item is Blocked and waits for the comment `implement: retry`. For a stop whose class a retry can fix, it waits for a continuation or a new runner image, within the limits of the Service. A person merges.
+Taking a Staged or Planned item to a draft pull request with the final title and body: one agent run on the OpenSpec change of the item, in a checkout of its issue branch, and then the hooks of the repository on its commits. The agent reads the documents of the repository, runs the setup commands that they name, ticks the tasks, archives the change and commits its work. The job pushes the commits and writes the body that closes the issue, and then ends. In mode `on` of `roadmap.fix_checks.mode`, the watch row marks the draft ready when its checks pass, and a fix-checks Job repairs a failed check of the class test, lint or types. In each other case the row stops the item: another failed check, a check that fails or is cancelled again after its one new try, a conflict, a fix-checks Job that ended with no repair, or another mode (#6559). A run that makes no commit, or whose hooks still fail after the repair rounds, pushes nothing. A stopped item is Blocked and waits for the comment `implement: retry`. For a stop whose class a retry can fix, it waits for a continuation or a new runner image, within the limits of the Service. A person merges.
 _Avoid_: building, executing
 
 **Runner**:
@@ -182,11 +182,11 @@ A unit of work whose pod runs one roadmap step alone for one pull request: `fix-
 _Avoid_: fix job, step pod
 
 **Branch run**:
-One of the runs of one roadmap job for one item. A job has one branch run by default, on the base branch `<type>/<issue>-<slug>`, with no judge. With more than one, the runs work at the same time, each on its branch `<type>/<issue>-<slug>-<n>`, with no pull request. A judge then writes one result to the base branch and its one pull request ([the agentic jobs guideline](docs/guidelines/agentic-jobs.md#the-job-model); #5533 builds the runs and the judge).
+One of the runs of one roadmap job for one item. A job has one branch run by default, with no comparison. Only refine can have more (`roadmap.refine.branch_runs`): the proposal runs of one unit draft at the same time and write nothing, code checks each proposal, and one model call takes one proposal ([the refine job](docs/roadmap/refine.md#the-proposal-runs-of-one-item)). The unit then writes one result.
 _Avoid_: candidate (a candidate is an issue that intake has not placed), variant
 
 **Brain endpoint**:
-The Deployment `brain-mcp` that serves the project brain to the agents of the workstations over streamable HTTP (`devops mcp serve --role brain`, #9693, ADR 0071). It serves 7 tools at `/brain/mcp` with its own token, `roadmap.brain.token`. Its writes are pending proposals of the origin class workstation, so only the accept step of `brain-daily` changes a durable entry.
+The Deployment `brain-mcp` that serves the project brain to the agents of the workstations over streamable HTTP (`devops mcp serve --role brain`, #9693, ADR 0071). It serves 7 tools at `/brain/mcp` with its own token, `roadmap.brain.token`. Its writes are pending proposals of the origin class workstation, so only the accept step of `brain-daily` changes a durable entry. It gives the entries of each repository of `service.repos`, private ones too (#11659). A workstation uses it when `roadmap.brain.url` is set. The repository of its working folder and the private scope that a read names decide which private entries show (#9694). That repository also decides whether a write is marked private (#11655).
 _Avoid_: brain server, brain API
 
 **Project brain**:
@@ -200,11 +200,11 @@ The pointer from a brain entry to the document text that supports it (ADR 0025):
 _Avoid_: reference, link, source (the source is the document that the citation names)
 
 **Service**:
-The long-running devops-cli deployment that runs the roadmap jobs when they are due, as found by webhook or by polling.
+The long-running devops-cli deployment that takes the GitHub webhooks and creates the sweeps and the units of work (ADR 0049).
 _Avoid_: runner, bot, daemon, worker
 
 **Lane**:
-One worker of the Service with its trigger queue, its clone and its listing snapshot, for each repository. It runs one round at a time. Each row of the due table has a lane of its own, named after the row, unless the setting `service.lanes` puts rows into a shared lane. Lanes do not wait for each other. [docs/CLUSTER.md](docs/CLUSTER.md#roadmap-service), Roadmap service step 17, tells how.
+One key of ConfigMap `roadmap-limits`, the limit of the Workflows of one roadmap job that run at the same time (ADR 0049). Argo queues the next Workflow of a full lane before it makes a pod, and lanes do not wait for each other ([docs/CLUSTER.md](docs/CLUSTER.md#runner-jobs), Runner Jobs).
 _Avoid_: queue, track, worker
 
 ## Retrieval

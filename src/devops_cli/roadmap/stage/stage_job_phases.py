@@ -300,7 +300,8 @@ def guard_recorded_premise(target: StageTarget) -> FalsePremise | None:
         return None
     if verdict == "reject":
         rule = record.get(PremiseRecordKey.RULE) or "premise_reject"
-        return FalsePremise(target, (f"Recorded triage premise rejection ({rule}).",))
+        reason = record.get(PremiseRecordKey.REASON) or f"rule `{rule}`."
+        return FalsePremise(target, (reason,), finder="triage")
     return None
 
 
@@ -326,9 +327,8 @@ def _decide(
         return decided
     try:
         comments = held_comments(store.comments_on(target.item.number))
-        skip_body_premise = target.item.job_record.get(PremiseRecordKey.VERDICT) == "pass"
         probe = probe_premise(clone, plan.sha, target.item.body)
-        if not skip_body_premise and probe.false_premises:
+        if probe.false_premises:
             return FalsePremise(target, probe.false_premises)
         creates = open_plan_creates(store, clone, planned, operation=_GIT_OPERATION)
     except AICredentialsError:
@@ -1217,7 +1217,7 @@ class _Publish:
                 return self.refuse(failure, source)
             result: StagedChange | FalsePremise = change
             if evidence := false_premise(change.files):
-                result = FalsePremise(self.target, evidence, from_plan=True)
+                result = FalsePremise(self.target, evidence, finder="plan")
             writer = self.writer(source)
             writer.settle(self.target, result)
             return self.finish(result, writer)

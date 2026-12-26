@@ -764,8 +764,11 @@ class RepoMessages:
         "Drift check of {repo}: {state} ({drift} rows off the baseline, {not_readable} rows not "
         "readable)"
     )
-    onboard_only_invalid: str = "--only takes row numbers from 0 to {last}, such as 2,3,8: {value}"
-    onboard_create_visibility: str = "--create needs --visibility public or --visibility private."
+    onboard_only_invalid: str = "--only takes row numbers from 0 to {last}, such as 3,4,8: {value}"
+    onboard_only_opentofu: str = (
+        "The onboard command has no row {value}: the OpenTofu root tf/github/<owner> or "
+        "tf/github/<owner>-private of dan-petty/homelab holds these settings (ADR 0041)."
+    )
 
 
 @dataclass(frozen=True)
@@ -1101,16 +1104,6 @@ class K8sMessages:
     )
     job_created: str = "Created Job {name}. Follow it with: kubectl -n devops logs -f job/{name}"
     job_exists: str = "Job devops/{name} exists already. No second Job was created."
-    # The Kubernetes Lease that one process holds at a time (#6058).
-    lease_taken: str = "{identity} holds the Lease {namespace}/{name} now."
-    lease_held_by_other: str = (
-        "The Lease {namespace}/{name} has the holder {holder}, so {identity} waits for it."
-    )
-    lease_given_back: str = "{identity} gave back the Lease {namespace}/{name}."
-    lease_call_failed: str = (
-        "The {call} of the Lease {namespace}/{name} by {identity} failed, and the next try comes "
-        "in {seconds} s: {kind}: {error}"
-    )
     job_dry_run_heading: str = (
         "Dry run: no request was made. run-job would make these Kubernetes API calls, in order:"
     )
@@ -1488,6 +1481,9 @@ class DocsMessages:
     site_unpublished_invalid: str = (
         "The key docs.unpublished of the project file {file} names {names}. The docs site can "
         "leave out only these root documents: {allowed}."
+    )
+    site_libraries_failed: str = (
+        "npm could not install the libraries of the docs site (`web/docs-site/`):\n{output}"
     )
     site_build_failed: str = (
         "Zensical stopped with exit code {code}. Its output above names each problem."
@@ -2539,6 +2535,37 @@ class ArgoMessages:
 
 
 @dataclass(frozen=True)
+class WorkstationMessages:
+    """The evidence of the rows of `devops devcontainer doctor`."""
+
+    environment_ok: str = "Each own clone has its packages."
+    venv_outdated: str = "{repo}: the Python environment is missing or not in sync."
+    no_node_modules: str = "{repo}: node_modules is missing."
+    hooks_ok: str = "Each own clone has its hooks."
+    hooks_missing: str = "{repo}: no {types} hook."
+    hooks_unreadable: str = "{repo}: .pre-commit-config.yaml or its hook folder cannot be read."
+    paths_ok: str = "Each absolute path in the settings exists."
+    path_missing: str = "{key}: {path} does not exist."
+    credentials_ok: str = "With a value: {keys}."
+    credentials_not_needed: str = "No configured service needs a credential."
+    no_credential: str = "{keys} has no value, and {setting} is set."
+    no_optional_credential: str = (
+        "{keys} has no value, and {setting} is set. The service can refuse a request."
+    )
+    credentials_locked: str = "The keyring is locked, so no credential was read."
+    sign_ins_ok: str = "GitHub and the configured cluster answer."
+    github_signed_out: str = "GitHub: no sign-in answers."
+    github_locked: str = "GitHub: the keyring is locked, so the sign-in was not checked."
+    cluster_signed_out: str = "Cluster {context}: no sign-in answers that can read pods."
+    plugins_ok: str = "Each plugin that the project settings turn on is ready."
+    plugin_settings_unreadable: str = ".claude/settings.json does not parse."
+    claude_no_answer: str = "Claude Code gives no list of its plugins."
+    plugin_missing: str = "{plugin} is not installed, or does not load."
+    plugin_option_unset: str = "{plugin}: the required option {options} has no value."
+    plugin_options_unknown: str = "{plugin}: Claude Code does not name its options."
+
+
+@dataclass(frozen=True)
 class DevcontainerMessages:
     already_exists: str = "devcontainer.json already exists: {path}"
     bootstrap_k8s_deploy_hint: str = (
@@ -2546,6 +2573,10 @@ class DevcontainerMessages:
         "--context {context}. It reads the environment tree of --k8s-dir or infra.repos."
     )
     created_file: str = "Created: {path}"
+    agent_files_exist: str = "Each agent file of {path} exists already."
+    agent_files_dry_run: str = "Would write the missing agent files in {path}"
+    scaffolded_agent_file: str = "Scaffolded the {label} at {path}"
+    linked_skills: str = "Linked {count} devops-cli skills in {path}"
     no_manifest_found: str = "No devcontainer.json found: {path}"
     manifest_valid: str = "✓ DevContainer manifest is valid: {path}"
     manifest_validation_failed: str = "✗ DevContainer manifest validation failed for {path}:"
@@ -2557,6 +2588,21 @@ class DevcontainerMessages:
     post_create_ready: str = "✓ DevContainer post-create setup ready."
     post_start_start: str = "Running DevContainer post-start lifecycle for {workspace}..."
     post_start_ready: str = "✓ DevContainer post-start lifecycle complete."
+    clone_hooks_installed: str = "Installed the git hooks of {repo} ({types})"
+    clone_hooks_failed: str = "Warning: Failed to install the git hooks of {repo}"
+    clone_hooks_skipped: str = (
+        "Skipped the git hooks of {repos}: neither github.default_org nor "
+        "pr.merge.agent_repositories names the origin"
+    )
+    doctor_title: str = "Workstation"
+    doctor_hint: str = "This workstation still needs something. Run: devops devcontainer doctor"
+    doctor_col_check: str = "Check"
+    doctor_col_state: str = "State"
+    doctor_col_evidence: str = "Evidence"
+    doctor_fixes: str = (
+        "Commands that fix the rows, from {workspace}. A line that starts with / is a command of "
+        "Claude Code:"
+    )
     bootstrap_k8s_start: str = "Starting background Kubernetes bootstrap for {workspace}..."
     bootstrap_k8s_ready: str = "✓ Background Kubernetes bootstrap complete."
     updated_image: str = "Updated image → python:{version}"
@@ -2584,6 +2630,10 @@ class DevcontainerMessages:
     state_reason_secret: str = "Line {line} holds a secret ({label})."
     state_left_out: str = "Left out {path}: {reason} Move it yourself."
     state_kept_newer: str = "Kept {path}: it is newer than the file of the archive."
+    state_kept: str = (
+        "Kept {path}: an import does not replace this file. To get the file of the archive, move "
+        "yours away and run the command again."
+    )
     state_backup: str = "The replaced files are in {path}."
     export_state_done: str = (
         "Wrote {count} files to {path}. The notes are private: delete the archive after the import."
@@ -2592,9 +2642,29 @@ class DevcontainerMessages:
     import_state_done: str = (
         "Restored {path}: {added} added, {replaced} replaced, {unchanged} unchanged, {kept} kept."
     )
+    import_state_memory_folder: str = "The memory notes go to {path}."
     import_state_dry_run: str = (
         "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
         "{kept} kept."
+    )
+    restic_install_hint: str = (
+        "Install restic (https://restic.readthedocs.io/en/stable/020_installation.html), or use a "
+        "devtools image that has it ({image})."
+    )
+    backup_done: str = "Backed up {count} files."
+    backup_not_due: str = "The last backup is less than one day old. Made no backup."
+    backup_started: str = "Started a backup of the agent state in the background"
+    backup_waits: str = (
+        "The backup of the agent state starts after `devops devcontainer unlock-keyring`"
+    )
+    backup_never: str = (
+        "Warning: The agent state has no backup from this home folder. On a new workstation or "
+        "with a new home folder, run `devops devcontainer restore-state`, else `devops "
+        "devcontainer backup-state`. After that, a container start makes one backup a day"
+    )
+    backup_fault: str = (
+        "Warning: The last backup of the agent state failed. {fault} To make a backup now, run "
+        "`devops devcontainer backup-state`"
     )
 
 
@@ -2702,8 +2772,7 @@ class ServeMessages:
     # Logged once for each new time a failed Service round names (#1400).
     rounds_paused: str = (
         "No repository starts a Service round before {until}, the time the failed round for "
-        "{repo} named; the triggers that arrive until then run as one round per lane of each "
-        "repository."
+        "{repo} named."
     )
     # Logged when the time a failed round names can't be read: no round waits, and the worker
     # carries on (#1400).
@@ -2719,32 +2788,6 @@ class ServeMessages:
         "Service stops every job for every repository and sends no GitHub request, also after a "
         "restart, until a person removes its halt record and restarts it."
     )
-    # Logged once, at the error level, when the Service starts and finds its halt record (#2474).
-    identity_refused_kept: str = (
-        "The Service stays halted: {record} records that GitHub refused the identity "
-        "{identity}, so no round starts. When the cause is fixed, remove the file and restart "
-        "the Service."
-    )
-    # Logged at the error level when the Service cannot write what a restart must keep (#2474).
-    state_unkept: str = (
-        "Could not write {record}, so a restart of the Service does not keep what it holds: "
-        "{kind}: {error}"
-    )
-    # Raised when the Service starts and cannot read what it kept before it stopped (#2474).
-    state_unreadable: str = (
-        "The Service cannot read {record}, which it keeps across a restart: {reason}. Repair or "
-        "remove the file, then start the Service again."
-    )
-    # Logged once each time the hourly GitHub request budget holds the rounds (#2161).
-    budget_spent: str = (
-        "The Service sent {spent} GitHub requests in the last hour, and its budget is {limit}: "
-        "no round starts until the window has room."
-    )
-    # Raised when a request needs a place in the full window and the Service is stopping (#2547).
-    budget_closed: str = (
-        "The Service sent {spent} GitHub requests in the last hour, and its budget is {limit}: "
-        "the request does not wait for the window, because the Service is stopping."
-    )
     # Logged once, when a roadmap job reaches its limit of failed rounds (#2161).
     job_suspended: str = (
         "The roadmap job {job} of {repo} failed {rounds} rounds in a row (causes: {causes}). "
@@ -2752,21 +2795,18 @@ class ServeMessages:
         "{retry_at}. New input runs it at once. New input is a change of an issue that the job "
         "reads, or a comment of a person."
     )
-    # Logged once, at the info level, when the stop of the Service ends a round (#3493).
-    round_stopped: str = (
-        "The Service is stopping, so the round for {repo} ended before it was done."
-    )
     # Raised at a row or an item that does not start because the Service is stopping (#4485).
     stop_before_work: str = "The Service is stopping, so {work} does not start."
-    # Raised when the drain wait is over and the budget refuses each request (#4485).
-    budget_cut: str = (
-        "The Service is stopping and its drain wait is over, so the request does not go to GitHub."
-    )
     # Raised when a request would wait for a full shared request window and the process stops
     # (#4563).
     shared_windows_closed: str = (
         "The process is stopping, so the request does not wait for the shared request windows "
         "of installation {installation}."
+    )
+    # Raised when a shared request window stays full past the time that the step can wait (#11593).
+    window_stays_full: str = (
+        "The GitHub request window {window} of installation {installation} is still full, and the "
+        "requests waited {waited:.0f} s. The time for this run is over. A later run takes the item."
     )
     # The one log line of a GitHub request that waits long for a shared request window (#11266).
     window_wait: str = (
@@ -2793,67 +2833,25 @@ class ServeMessages:
         "valkey-roadmap holds no {key}: the store lost its data, or nobody set it up. Each "
         "coordination key fails closed until the sentinel is written again."
     )
-    # Logged once, at the info level, when the drain wait ends with rounds in flight (#4485).
-    drain_cut: str = (
-        "The drain wait of {seconds} s is over and {active} round(s) are still in flight: the "
-        "budget refuses each GitHub request now, so each round ends at its next request."
-    )
     # Logged once, at the info level, after the drain, before the wait for the last scrape (#4876).
     scrape_wait: str = (
         "The drain is over. The Service waits {seconds} s before it exits, so that a scrape of "
         "port {port} reads its last counts."
-    )
-    # Logged once, at the info level, when the Service runs its rows with no Lease (#6058).
-    rows_without_lease: str = (
-        "No {env} names this pod, so the Service runs its rows with no Lease, as the one process."
-    )
-    # Logged at the error level when the holder of the Lease of the rows cannot renew it (#6058).
-    rows_lease_lost: str = (
-        "No renewal of the Lease {lease} worked for {seconds} s, so another pod can take it. The "
-        "rows stop now, and /healthz reports unhealthy until the container starts again."
-    )
-    # Logged at the warning level for each new reason that the start gate holds the pod (#9468).
-    start_gate_waits: str = (
-        "The start gate of the Service waits: the pod reports ready after it reads "
-        "roadmap:v1:sentinel or takes the Lease {lease}, so a surge release keeps the old pod. "
-        "{error}"
-    )
-    # Logged at the error level when a read of the start gate raises an error that is not a refusal
-    # of the store (#9468).
-    start_gate_failed: str = (
-        "The start gate of the Service stopped with an error, so the pod stays unready, and "
-        "/healthz reports unhealthy until the container starts again."
-    )
-    # Logged at the info level when the sentinel opens the start gate of the pod (#9468, #9561).
-    start_gate_opened_by_sentinel: str = (
-        "The start gate of the Service opened, and the pod reports ready: the pod read "
-        "roadmap:v1:sentinel, and EXISTS gave 1 for the key."
-    )
-    # Logged at the info level when the Lease of the rows opens the start gate of the pod (#9468,
-    # #9561).
-    start_gate_opened_by_lease: str = (
-        "The start gate of the Service opened, and the pod reports ready: the pod holds the Lease "
-        "{lease}, and it did not read the sentinel."
     )
     # Logged at the error level when the probe of the Job creates cannot send its requests (#9493).
     job_probe_failed: str = (
         "The probe of the Job creates could not send its requests: {kind}: {error}. "
         "It runs again in {seconds} s."
     )
-    # Logged at the error level when the pod holds the Lease and cannot read its row state (#9602).
-    rows_read_failed: str = (
-        "The Service holds the Lease {lease} but could not read the state of its rows: "
-        "{kind}: {error}. It reads the state again in {seconds} s."
+    # Logged at the error level when Qdrant does not delete the expired research pages (#11227).
+    research_expiry_failed: str = (
+        "The Service could not delete the expired pages of the research index: {kind}: {error}. "
+        "It tries again in {seconds} s."
     )
-    # Logged at the error level when the pod holds the Lease and cannot start its rows (#6058).
-    rows_start_failed: str = (
-        "The Service holds the Lease {lease} but could not start its rows, and /healthz reports "
-        "unhealthy: {kind}: {error}"
-    )
-    # Logged at the warning level when a round is still in flight after the cut wait (#6058).
-    rows_lease_kept: str = (
-        "A round is still in flight after the drain, so the Service does not give back the Lease "
-        "{lease}: it ends {seconds} s after its last renewal."
+    # Logged at the error level when the store does not give the shared request window (#11670).
+    budget_read_failed: str = (
+        "The Service could not read the shared GitHub request window: {kind}: {error}. "
+        "It reads the window again in {seconds} s."
     )
 
 
@@ -3103,6 +3101,9 @@ class RoadmapMessages:
     explain_title_untitled: str = "# {repo} #{number}"
     explain_phase_line: str = "Phase: {phase}. Phase age: {age}."
     explain_due_jobs_line: str = "Due jobs: {jobs}"
+    explain_alternatives_retry: str = (
+        "Alternatives check: the last check failed ({cause}). The next try comes after {until} UTC."
+    )
     explain_job_refine: str = "Refine"
     explain_job_stage: str = "Stage"
     explain_job_implement: str = "Implement"
@@ -3113,6 +3114,9 @@ class RoadmapMessages:
     explain_effort_applies: str = "applies"
     explain_effort_not_applies: str = "does not apply"
     explain_effort_explicit: str = "The filter names effort, so the effort set does not apply."
+    explain_implement_hold: str = (
+        "Implement lane of the repository: held since {since}, cause {failure_class}."
+    )
     # The state of a stop in the report (#3648): the step, the class, the attempts and the action
     # that is left.
     explain_stop_step: str = "Stop: step {step}."
@@ -3229,9 +3233,9 @@ class RoadmapMessages:
         "would take it above its cap of {limit:.2f} USD."
     )
     resolve_gold_bar: str = (
-        "a live run needs {min_matches} of {answers} gold answers that match in class and source, "
-        "{p_steps} of {p_steps} person steps as criteria and 0 of {owner_questions} owner "
-        "questions with an answer"
+        "a live run needs {min_matches} of {answers} gold answers that match in class, file and "
+        "content, {p_steps} of {p_steps} person steps as criteria, and a frame with no answer for "
+        "each of the {owner_questions} owner questions"
     )
     resolve_gold_gate: str = (
         "No gold-set score is stored, so {matched} of {answers} gold answers match: {bar}. Run "
@@ -3239,8 +3243,28 @@ class RoadmapMessages:
     )
     resolve_gold_gate_score: str = (
         "The gold-set score holds the live run: {matched} of {answers} answers match, "
-        "{p_step_matched} of {p_steps} person steps are criteria and {owner_answered} of "
-        "{owner_questions} owner questions got an answer, but {bar}. Run with --plan."
+        "{p_step_matched} of {p_steps} person steps are criteria, {owner_answered} of "
+        "{owner_questions} owner questions got an answer and {owner_failed} got no result, but "
+        "{bar}. Run with --plan."
+    )
+    resolve_gold_gate_replay: str = (
+        "The gold-set score holds the live run: its mode is replay, so no model gave its answers. "
+        "Run with --plan."
+    )
+    resolve_gold_gate_unmarked: str = (
+        "The gold-set score holds the live run: it records no {field}. Run with --plan."
+    )
+    resolve_gold_gate_model: str = (
+        "The gold-set score holds the live run: it is a score of the model {model}, but the task "
+        "refine uses {configured}. Run with --plan."
+    )
+    resolve_gold_made: str = (
+        "Mode {mode}, model {model}, version {version}, time {time}, spend {spend:.4f} of "
+        "{cap:.2f} USD, {run} of {total} cases with a result."
+    )
+    resolve_gold_miss: str = "Miss: {case}"
+    resolve_gold_dry_run: str = (
+        "A run with no --replay asks the model for {asked} cases and spends at most {cap:.2f} USD."
     )
     resolve_gold_invalid: str = (
         "The gold-set score {path} is not valid ({error}), so it holds the live run. Run with "
@@ -3248,6 +3272,7 @@ class RoadmapMessages:
     )
     resolve_useful_share: str = "Useful share of the measured answers: {share:.2f}"
     resolve_stopped: str = "The run stopped before its last item: {reason}."
+    resolve_item_stopped: str = "  The answer run of this item stopped with no reply."
     # The split row of stalled items (#4819): summary, skipped reasons, milestone comment, and stop bounds.
     split_summary_heading: str = "Split summary for #{number}: {action}"
     split_parent_comment: str = (
@@ -3425,6 +3450,11 @@ class RoadmapMessages:
     refine_investigation_stopped: str = (
         "Refine's investigation of #{number} in {repo} stopped with no proposal ({reason})."
     )
+    # A unit with more than one proposal run (#11390).
+    refine_run_unused: str = (
+        "Proposal run {run} of #{number} in {repo} is not used, for it gave no proposal: {error}."
+    )
+    refine_choice_refused: str = "The comparison of the proposals took none of the proposal runs."
     # The review of a proposal that spent its budget gives no verdict, so it approves no item (#9194).
     refine_judge_stopped: str = (
         "The review of #{number} in {repo} stopped with no verdict ({reason}). The item stays New."
@@ -3602,6 +3632,10 @@ class RoadmapMessages:
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
     alternatives_item_and_job_item: str = "Use --item or --job-item, not both."
     refine_item_and_job_item: str = "Use --item or --job-item, not both."
+    refine_phase_and_work: str = "Use --phase and --work together."
+    refine_phase_needs_job_item: str = "--phase needs --job-item and --confirm."
+    refine_phase_key_refused: str = "The provider refused the model key of the unit ({error})."
+    refine_phase_done: str = "Refine phase {phase} of #{item}: {result}."
     alternatives_failed: str = (
         "the check failed for each of the {count} item(s) it tried, and no check was written: "
         "{items}"
@@ -3798,6 +3832,7 @@ class RoadmapMessages:
         "belongs to the task, else remove it from the checkout. The output is data:\n\n{output}"
     )
     agent_no_commit: str = "The agent made no commit."
+    agent_crashed: str = "An unexpected error ended the agent run after a model call."
     agent_hooks_failed: str = (
         "The check `{check}` still fails after {rounds} repair round(s) of the agent."
     )
@@ -3946,6 +3981,10 @@ class RoadmapMessages:
         "Implement Job {name} left #{number} of {repo} out, so the round counts no attempt. Jobs "
         "in a row that left the item out: {count}."
     )
+    implement_held: str = (
+        "The implement lane of {repo} is held since {since} (cause {failure_class}), so the round "
+        "creates no Job."
+    )
     implement_round_effort: str = "The round selected an item in effort pass {effort}."
     implement_round_fallback: str = "The round uses the fallback pass."
     implement_boundary_group: str = "the start of group {group}"
@@ -3973,6 +4012,7 @@ class RoadmapMessages:
         }
     )
     draft_unticked_tasks: str = "{count} task(s) of tasks.md are not ticked."
+    draft_review_defects: str = "Head {head} has a `defects` review record for lens {lenses}."
     draft_change_not_archived: str = "The change is not archived."
     draft_change_missing: str = "The change is missing."
     draft_files_truncated: str = (
@@ -4009,6 +4049,9 @@ class RoadmapMessages:
         "The check `{check}` of the draft pull request #{pull} failed or was cancelled, and no "
         "fix-checks Job repairs it."
     )
+    watch_stop_one_try: str = (
+        " The row started one new try of the checks on a new head before this stop."
+    )
     watch_stop_conflict: str = (
         "The draft pull request #{pull} has a merge conflict with the base branch `{base}`."
     )
@@ -4017,13 +4060,19 @@ class RoadmapMessages:
         "round is left, the last fix changed nothing, or a review asks to discard or to update the "
         "work. The reviews on the pull request hold the findings."
     )
+    watch_stop_label: str = (
+        "The draft pull request #{pull} holds the verdict label {held}, but the recorded verdict of "
+        "the reviews of its head is `{verdict}`. The two do not agree, so no job works on the draft. "
+        "To accept the reviews, set `{label}` as the only verdict label. To keep the label, correct "
+        "the work and push it: a new head gets new reviews."
+    )
     watch_stop_unfixed: str = (
         "The draft pull request #{pull} did not pass its reviews, and no fix round is left. The "
         "reviews on the pull request hold the findings."
     )
     watch_stop_last_round: str = (
         " The last fix round ended with the failure class `{failure_class}` and pushed no change. "
-        "The result lines `roadmap job result:` of the job `fix_checks` hold the cause."
+        "The result lines `roadmap job result:` of the job `{job}` hold the cause."
     )
     watch_stop_no_review: str = (
         "The draft pull request #{pull} has no review: {tries} review Jobs of its head gave no "
@@ -4068,6 +4117,12 @@ class RoadmapMessages:
         "retry can fix the class of the stop, the Service starts a new Job in the next round. The "
         "limit is `roadmap.implement.continuations_per_item`, and the comment of that round says "
         "so. If no continuation is left, fix the cause. Then comment `implement: retry`."
+    )
+    implement_job_report_start_failed: str = (
+        "\n\nFailure class: `{failure_class}`.\n\nThe Job failed at its start and recorded no "
+        "result and no token. It counts no attempt of this item, and the Service takes the item "
+        "again with no `implement: retry` (continuation {used} of {limit}). After {stops} such Jobs "
+        "in a row, the Service holds the implement lane of the repository."
     )
     implement_job_report_stalled: str = (
         "\n\nThe Job made no progress for {seconds} seconds, so the Service ended it by its "
@@ -4115,8 +4170,8 @@ class RoadmapMessages:
         "`on` of `roadmap.fix_checks.mode`, the watch row marks it ready when its checks pass, "
         "and a fix-checks Job repairs a failed check whose name gives the class test, lint or "
         "types. In each other case the watch row stops the item: another failed check, a "
-        "cancelled check, a conflict, a fix-checks Job that ended with no repair, or another "
-        "mode.\n\n"
+        "check that fails or is cancelled again after its one new try, a conflict, a fix-checks "
+        "Job that ended with no repair, or another mode.\n\n"
         "Spend: {requests} model requests, {input_tokens} input tokens, {cache_read_tokens} of "
         "them read from the cache, {output_tokens} output tokens."
     )
@@ -4158,6 +4213,23 @@ class RoadmapMessages:
         "branch from origin."
     )
     implement_stop_body_refused: str = "The body of the pull request is refused: {problems}"
+    implement_body_section_empty: str = (
+        "The proposal section `{section}` is absent or empty. The body of the pull request uses "
+        "the title of the issue."
+    )
+    implement_body_section_closing_keyword: str = (
+        "The proposal section `{section}` holds the closing keyword `{keyword}`. The body of the "
+        "pull request uses the title of the issue."
+    )
+    implement_body_section_refused: str = (
+        "The body form refuses the proposal sections: {problems}. The body of the pull request "
+        "uses the title of the issue."
+    )
+    implement_body_sections_too_long: str = (
+        "No whole list point or sentence at the start of the proposal sections `What Changes` and "
+        "`Why` fits the limit of {limit} characters. The body of the pull request uses the title "
+        "of the issue."
+    )
     implement_stop_labels_refused: str = (
         "The file `{path}` of the new tree is not a valid label list: {error}"
     )
@@ -4248,6 +4320,12 @@ class RoadmapMessages:
         "item to New and opens no plan pull request. A body edit brings it back to refinement."
     )
     stage_returned_plan_premise_line: str = "- #{number} {title}: the plan finds the premise false."
+    # The return of an item that the triage refused before a plan (#5508, #11696).
+    stage_returned_triage_premise: str = (
+        "The triage refused this item: {evidence} The stage job returns this item to New and plans "
+        "no change. A body edit brings it back to refinement."
+    )
+    stage_returned_triage_premise_line: str = "- #{number} {title}: the triage refused the item."
     # The return of an item whose plans failed on the same body for a plan defect (#4491).
     stage_returned_plan_defects: str = (
         "The stage job could not plan this item {count} times on the same body, and the limit "
@@ -4594,7 +4672,7 @@ class RoadmapMessages:
     )
     stage_job_ended: str = (
         "The stage Job of item #{number} ended: {result}, exit code {code}. The "
-        "installation sent {requests} GitHub requests in the last hour, of a budget of {limit}."
+        "installation sent {requests} GitHub REST requests in the last hour, of a budget of {limit}."
     )
     # The stage row of the Service submits the stage Jobs (#4559).
     stage_left_stage_job: str = "Stage Job {job} works on the item."
@@ -4834,8 +4912,15 @@ class RoadmapMessages:
         "The roadmap maintenance pause is in force until {until}. This scheduled run does no work "
         "and exits 0."
     )
+    # A scheduled sweep does not stop for the pause (#7454, #11130).
+    sweep_paused: str = (
+        "The roadmap maintenance pause is in force until {until}. This sweep runs its rows, and it "
+        "creates no Job and no Workflow."
+    )
     # Follows the line above in a sweep that has the event of a webhook (#11132).
-    scheduled_run_paused_event: str = " The rows of the event {event} run at their interval."
+    sweep_paused_event: str = (
+        " After the pause, the rows of the event {event} run at their interval."
+    )
     docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
     infra_plan_phase_needs_work: str = "A phase of infra-plan runs only with --work <folder>."
     infra_apply_phase_needs_work: str = "A phase of infra-apply runs only with --work <folder>."
@@ -5732,6 +5817,9 @@ class RoadmapMessages:
     grades_efforts_title: str = "Per-effort grades in the {window} window:"
     grades_engines_title: str = "Per-engine grades in the {window} window:"
     grades_column_effort: str = "Effort"
+    grades_branch_runs_title: str = "Grades for each value of branch_runs in the {window} window:"
+    grades_column_branch_runs: str = "Branch runs"
+    grades_column_cost: str = "Cost"
     grades_column_engine: str = "Engine"
     grades_column_plans_build: str = "Plans build"
     grades_column_tokens_success: str = "Tok/OK"
@@ -5944,6 +6032,22 @@ class RoadmapMessages:
     run_part_failed: str = "The {part} failed, and the run goes on: {error}"
     run_part_ended_run: str = "The {part} ended the run early: {error}"
     run_parts_failed: str = "Failed in this run: {parts}"
+    # The halt, the pause and the lost lock of a sweep or a metrics run (#11130).
+    run_identity_refused: str = (
+        "GitHub refused the identity {identity} ({kind}: {error}) in the run for {repo}. No sweep "
+        "and no metrics run sends a GitHub request for the installation {installation} until its "
+        "halt is removed. When the cause is fixed, run: devops roadmap halt --installation "
+        "{installation} --clear --confirm"
+    )
+    run_halted: str = (
+        "The run sends no GitHub request for {repo}, because {key} records that GitHub refused the "
+        "identity. When the cause is fixed, run: devops roadmap halt --installation "
+        "{installation} --clear --confirm"
+    )
+    sweep_lock_lost: str = (
+        "The sweep of {repo} no longer owns the lock {key}, so it ends before the row {row}. The "
+        "next sweep does the rest."
+    )
     sweep_event_lock_held: str = (
         "The sweep of {repo} for the event {event} waited {seconds} s for the lock of another "
         "sweep, and does nothing. The rows of the event run when their interval makes them due."
@@ -5963,18 +6067,18 @@ class RoadmapMessages:
         "the next poll then takes every job as never run."
     )
     run_queues_unreadable: str = (
-        "The queue record {path} can't be read ({reason}), so no job of this lane runs. Repair "
+        "The queue record {path} can't be read ({reason}), so no job of this round runs. Repair "
         "it, or remove it: the next round then takes each queue as unknown, and each row runs at "
         "its interval until its round counts its queue again."
     )
     run_row_queue: str = (
-        "The row {row} of {repo} has {queue} items in its queue: its next round is due "
-        "{minutes} minutes after the start of this round."
+        "The row {row} of {repo} has {queue} items in its queue. This queue gives the row an "
+        "interval of {minutes} minutes from the start of this round."
     )
     run_row_queue_backlog: str = (
         "The row {row} of {repo} has {queue} items in its queue, at or above its backlog "
-        "threshold of {threshold}: its next round is due {minutes} minutes after the start of "
-        "this round."
+        "threshold of {threshold}. This queue gives the row an interval of {minutes} minutes from "
+        "the start of this round."
     )
     intake_issue_or_title: str = (
         "Pass --issue for existing issues, or --title and --body-file for a new candidate, "
@@ -6453,6 +6557,7 @@ class LanguageCatalog:
     tools: ToolMessages = field(default_factory=ToolMessages)
     argo: ArgoMessages = field(default_factory=ArgoMessages)
     devcontainer: DevcontainerMessages = field(default_factory=DevcontainerMessages)
+    workstation: WorkstationMessages = field(default_factory=WorkstationMessages)
     docker: DockerMessages = field(default_factory=DockerMessages)
     grafana: GrafanaMessages = field(default_factory=GrafanaMessages)
     mcp: MCPMessages = field(default_factory=MCPMessages)

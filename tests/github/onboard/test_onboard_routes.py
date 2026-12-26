@@ -1,5 +1,5 @@
 """The routes of `devops repos onboard`: each write has one route, and no route writes a setting
-of another owner (#6773, ADR 0035)."""
+of another owner (#6773, ADR 0041)."""
 
 from __future__ import annotations
 
@@ -19,12 +19,25 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from tests.support.github_repository import REPO, OnboardHarness
 
-# The writes of the other owners: the organization and transfer checks of OpenTofu, the App
-# installations, the labels and comments that the Service writes on items, a direct write of a file
-# or of the default branch, which only the template pull request makes, and a repository secret,
-# which any branch can read (D2).
+# The writes of the other owners, as `<method> <path form>`: the settings of the OpenTofu roots
+# (ADR 0041), the App installations, the labels and comments that the Service writes on items, a
+# direct write of a file or of the default branch, which only the template pull request makes, and a
+# repository secret, which any branch can read (D2). Of an environment, the command writes only the
+# release key and its fingerprint, which the module of the roots leaves out (#7497).
 _OTHER_OWNERS = {
-    "OpenTofu": (r"^/orgs/(?!\{org\}/repos$)", r"/transfer$"),
+    "OpenTofu": (
+        r"^POST /(user|orgs/[^/]+)/repos$",
+        r" /orgs/",
+        r"/transfer$",
+        r"^(PATCH|DELETE) /repos/\{repo\}$",
+        r"/vulnerability-alerts$",
+        r"/actions/permissions",
+        r"^(PUT|PATCH|DELETE) .*/rulesets",
+        r"/environments/[^/]+$",
+        r"/deployment-branch-policies",
+        r"/variables/(?!RELEASE_APP_KEY_FINGERPRINT$)",
+        r"/environments/(?!release/)",
+    ),
     "App installations": (r"/installations?(/|$)",),
     "the Service": (r"/issues", r"/labels/", r"/comments"),
     "the template": (r"/contents/", r"/git/refs/heads/main$"),
@@ -34,11 +47,11 @@ _OTHER_OWNERS = {
 
 @pytest.mark.parametrize("route", ROUTES, ids=lambda route: route.key)
 def test_no_route_writes_a_setting_of_another_owner(route: object) -> None:
-    path = getattr(route, "path")
+    write = f"{getattr(route, 'method')} {getattr(route, 'path')}"
     taken = [
         owner
         for owner, patterns in _OTHER_OWNERS.items()
-        if any(re.search(pattern, path) for pattern in patterns)
+        if any(re.search(pattern, write) for pattern in patterns)
     ]
 
     assert taken == []
@@ -123,37 +136,15 @@ def test_the_dry_run_lists_the_reads_of_the_environment_protection(tmp_path: Pat
 
     reads, _ = planned_requests(options, "example-org/templates")
 
-    environment = f"GET /repos/{REPO}/environments/{{environment}}"
+    environment = f"GET /repos/{REPO}/environments/release"
     targets = [request.target for request in reads]
     assert environment in targets
     assert f"{environment}/deployment-branch-policies" in targets
 
 
-def test_the_dry_run_lists_the_reads_of_the_workflows_of_the_baseline_checks(
-    tmp_path: Path,
-) -> None:
-    """Row 10 reads each rendered workflow that reports a baseline check on the default branch,
-    and the history of each one that the branch lacks (#10416)."""
-    options = OnboardOptions(
-        repo=RepoRef(REPO), confirm=False, workdir=tmp_path, only=frozenset({10})
-    )
-
-    reads, _ = planned_requests(options, "example-org/templates")
-
-    targets = [request.target for request in reads]
-    assert (
-        f"GET /repos/{REPO}/contents/<each workflow that reports a baseline check>"
-        "?ref=<default branch>" in targets
-    )
-    assert (
-        f"GET /repos/{REPO}/commits?sha=<default branch>&path=<each missing one of them>&per_page=1"
-        in targets
-    )
-
-
-@pytest.mark.parametrize("row", [9, 10, 11])
+@pytest.mark.parametrize("row", [9, 11])
 def test_the_dry_run_lists_the_read_of_each_leaf_repository(tmp_path: Path, row: int) -> None:
-    """Rows 9 to 11 read the present name of each repository of `github.leaf_repositories` to
+    """Rows 9 and 11 read the present name of each repository of `github.leaf_repositories` to
     match a renamed one (#10498)."""
     options = OnboardOptions(
         repo=RepoRef(REPO), confirm=False, workdir=tmp_path, only=frozenset({row})

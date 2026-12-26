@@ -19,8 +19,12 @@ tree of `REMOVAL_LINKS` hard links into its private folder and then writes to a 
 the interpreter reads the FIFO, waits a random time below `REMOVAL_SIGTERM_SECONDS` and sends
 SIGTERM. The test does not choose the point of the main thread that the signal interrupts. Most
 signals come while the runner removes the tree, and some while the call ends before the removal.
-The handler is `SigtermExport` (`export`) or the handler of `sigterm_raises` (`kill`). The programs
-use only the public interface of devops-cli.
+The handler is `SigtermExport` (`export`) or the handler of `sigterm_raises` (`kill`).
+
+`START_PROGRAM` sends itself the SIGTERM while its main thread starts the child, once the child
+wrote its pids: after the exec and before the start returns (`exec`), or before the runner records
+the child (`record`). So this child reads no line of its standard input. The handler is one of the
+two above. The other programs use only the public interface of devops-cli.
 """
 
 from __future__ import annotations
@@ -129,6 +133,58 @@ except AttemptKilled as killed:
 """argv: the watchdog seconds, `export` or `kill`, the tree, the FIFO and the seconds from the
 move of the tree to the SIGTERM, then the argv of the child."""
 
+START_PROGRAM: Final[str] = """
+import contextlib
+import faulthandler
+import os
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+from devops_cli.core import process
+from devops_cli.roadmap.attempt_kill import AttemptKilled, sigterm_raises
+from devops_cli.telemetry.sigterm_export import install_sigterm_export
+
+hang, handler, point, *child = sys.argv[1:]
+pids = Path(child[-1])
+start, record = subprocess.Popen._execute_child, process._record_child
+
+
+def send_sigterm():
+    while not (pids.exists() and pids.read_text().endswith("\\n")):
+        threading.Event().wait(0.01)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+def late_exec(*args, **kwargs):
+    start(*args, **kwargs)
+    send_sigterm()
+
+
+def late_record(started):
+    send_sigterm()
+    record(started)
+
+
+if handler == "export":
+    install_sigterm_export()
+if point == "exec":
+    subprocess.Popen._execute_child = late_exec
+else:
+    process._record_child = late_record
+faulthandler.dump_traceback_later(float(hang), exit=True)
+try:
+    with sigterm_raises() if handler == "kill" else contextlib.nullcontext():
+        process.run_subprocess(child, timeout=700)
+except AttemptKilled as killed:
+    sys.exit(killed.exit_status)
+"""
+"""argv: the watchdog seconds, `export` or `kill`, `exec` or `record`, then the argv of the child,
+which ends with its pid file. The child has no private folder: the removal of such a folder stops
+each process that uses it, so it would hide a child that the handler does not find."""
+
 
 @dataclass(frozen=True)
 class StopOutcome:
@@ -190,14 +246,19 @@ class FreshInterpreter:
 
 
 @contextlib.contextmanager
-def fresh_interpreter(tmp_path: Path, program: str, *args: str) -> Iterator[FreshInterpreter]:
+def fresh_interpreter(
+    tmp_path: Path, program: str, *args: str, reads_line: bool = True
+) -> Iterator[FreshInterpreter]:
     """Start `program` in a fresh interpreter with the watchdog seconds, `args` and the argv of the
-    hung child. The interpreter and the child are killed on the way out."""
+    hung child, which first reads a line of its standard input (`reads_line`). The interpreter and
+    the child are killed on the way out."""
     log = tmp_path / "signals.log"
     where = tmp_path / "tmpdir.txt"
-    script = f'read -r _; printf "%s\\n" "$TMPDIR" > "{where}"; ' + records_stop_signals(
+    script = f'printf "%s\\n" "$TMPDIR" > "{where}"; ' + records_stop_signals(
         log, ESCAPED_GRANDCHILD
     )
+    if reads_line:
+        script = f"read -r _; {script}"
     with watching(tmp_path / "pids", escapes=True) as watch:
         argv = [
             sys.executable,

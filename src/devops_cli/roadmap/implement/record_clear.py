@@ -35,6 +35,7 @@ RUN_CLEAR_KEYS: Final[tuple[ImplementRecordKey, ...]] = (
     ImplementRecordKey.FAILURE,
     ImplementRecordKey.LEFT_ACTION,
     ImplementRecordKey.CHECK,
+    ImplementRecordKey.CANCEL_TRY,
     ImplementRecordKey.REPAIR_ROUNDS,
 )
 

@@ -83,7 +83,7 @@ The checkout and indexer cache SHALL sit under `repos/<owner>/<name>` in `data.r
 - **THEN** each path is under `data.rag_dir/repos/owner/name`, no `state.json` exists there, and a traversal path is refused
 
 ### Requirement: Atomic state write
-The pass SHALL record `head` and `branch` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
+The pass SHALL record `head`, `branch` and `chunker_version` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
 
 #### Scenario: Failed run records no state
 - **WHEN** the indexer raises an error after embedding part of a repository
@@ -91,14 +91,14 @@ The pass SHALL record `head` and `branch` in the metadata of the collection, as 
 
 #### Scenario: A pass records the head in the store
 - **WHEN** `ingest_repository` indexes `owner/name` at head `abc123` with a new empty data folder
-- **THEN** the metadata of the collection holds the key `owner/name` with `head` `abc123`, the keys of the other projects stay, and no `repos/owner/name/state.json` exists
+- **THEN** the metadata of the collection holds the key `owner/name` with `head` `abc123` and the version of the chunker, the keys of the other projects stay, and no `repos/owner/name/state.json` exists
 
 #### Scenario: A refill that fails
 - **WHEN** the points of a repository are gone, and the pass that indexes them again fails after one file
 - **THEN** no `head` is recorded, and the next pass indexes the other files
 
 #### Scenario: A head that comes back after a failed pass
-- **WHEN** a pass for a new head deletes the points of a changed file and fails, the remote branch goes back to the head before it, and the next pass runs in a new empty data folder
+- **WHEN** a pass for a new head stores the new points of a changed file and fails at the delete of the old ones, the remote branch goes back to the head before it, and the next pass runs in a new empty data folder
 - **THEN** the next pass indexes the changed file again
 
 ### Requirement: Qdrant URL required
@@ -127,7 +127,7 @@ Each repository's run SHALL be one `trace_span` and MUST count `devops_cli_rag_i
 - **THEN** Two spans exist and `devops_cli_rag_ingest_runs_total` has `repo` and `result` labels with `success` and `error`
 
 ### Requirement: Head check with ls-remote
-The pass SHALL read the default branch and head with `git ls-remote --symref <remote> HEAD`, and MUST skip cloning and indexing when the stored head equals the remote head and `points_intact` is true. `points_intact` SHALL be false when a `head` is recorded, the data folder holds no count of the project and the store holds no point of it.
+The pass SHALL read the default branch and head with `git ls-remote --symref <remote> HEAD`, and MUST skip cloning and indexing when the stored head equals the remote head, the stored `chunker_version` is not older than the version of the chunker and `points_intact` is true. A stored state with no `chunker_version` SHALL count as version 0. `points_intact` SHALL be false when a `head` is recorded, the data folder holds no count of the project and the store holds no point of it.
 
 #### Scenario: Second run at the same head
 - **WHEN** a second pass runs in a new empty data folder at the head recorded in the vector store and `points_intact` returns true
@@ -140,6 +140,14 @@ The pass SHALL read the default branch and head with `git ls-remote --symref <re
 #### Scenario: Points that are gone in a new data folder
 - **WHEN** a pass runs in a new empty data folder at the recorded head, and the store holds no point of the repository
 - **THEN** the pass indexes the repository again
+
+#### Scenario: The same head after a new chunker version
+- **WHEN** the version of the chunker goes up, or the stored state holds no version, and two passes run at the recorded head
+- **THEN** the first pass embeds each file once, and the second returns `IngestResult.skipped` as `True`
+
+#### Scenario: The same head in an earlier release
+- **WHEN** a pass of a release with an earlier chunker version runs at the head that a later version recorded
+- **THEN** the pass returns `IngestResult.skipped` as `True`
 
 ### Requirement: Shallow single-branch checkout
 The pass SHALL keep a shallow, single-branch checkout at `repos/<owner>/<name>/tree` and MUST use `git clone --depth 1 --single-branch --no-tags` on the first run and `git fetch --depth 1 origin <branch>` then `git checkout --detach FETCH_HEAD` later.
@@ -174,11 +182,11 @@ The ingest WorkflowTemplate MUST hold the global `rag-ingest` mutex in the list 
 - **THEN** WorkflowTemplate `rag-ingest` holds `synchronization.mutexes: [{name: rag-ingest}]` and no `synchronization.mutex`, and CronWorkflow `rag-ingest` holds `concurrencyPolicy: Forbid`
 
 ### Requirement: One embedding request at a time
-The ingest template MUST set `ai.gateway_concurrency.embedding` to 1.
+The settings that the ingest pod loads from its variables and its mounted configuration MUST hold `ai.gateway_concurrency.embedding` at 1.
 
 #### Scenario: Embedding concurrency of the template
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops` and `kubectl -n devops get workflowtemplate rag-ingest -o yaml` runs
-- **THEN** the template configures `ai.gateway_concurrency.embedding` at 1
+- **WHEN** `uv run pytest -n 0 tests/k8s/test_manifest_variables.py -k one_embedding_request` loads the settings from the plain variables of WorkflowTemplate `rag-ingest` and the ConfigMaps that it mounts
+- **THEN** `ai.gateway_concurrency` is `{"embedding": 1}`
 
 ### Requirement: Lag alert
 The stack MUST ship a `RagIngestBehind` alert on the ingest freshness metric.
@@ -367,3 +375,39 @@ The CronWorkflow `rag-ingest` MUST hold the cron expression `*/3 * * * *` in the
 #### Scenario: A Workflow of the CronWorkflow succeeds
 - **WHEN** a person runs `kubectl -n devops get workflow -l workflows.argoproj.io/cron-workflow=rag-ingest -o jsonpath='{.items[*].status.phase}'` after Argo CD syncs Application `devops` and one Workflow of `cronwf/rag-ingest` ends
 - **THEN** the command prints `Succeeded`
+
+### Requirement: The engine of the scheduled ingest waits on the embedding rate limit
+`devops ai rag ingest` SHALL resolve its embedding engine with `wait_for_rate_limit`, in the pass over `service.repos` and in the pass of one repository. `devops ai rag index` SHALL keep the default of no wait.
+
+#### Scenario: The engines of ingest and index
+- **WHEN** a test builds the embedding engine that the ingest pass resolves and the embedding engine that `devops ai rag index` resolves from the same settings
+- **THEN** the engine of the ingest pass has `wait_for_rate_limit` true and the engine of `devops ai rag index` has `wait_for_rate_limit` false
+
+#### Scenario: A pass of one repository
+- **WHEN** a test calls the ingestion of one repository with no indexer of its own
+- **THEN** the engine that the call resolves has `wait_for_rate_limit` true
+
+#### Scenario: A person indexes a folder at the limit
+- **WHEN** a test runs `devops ai rag index` for a folder of one file, and the fake gateway answers HTTP 429 with `Retry-After: 60` to the two embedding POSTs of the batch
+- **THEN** the command exits 75 after two POSTs, and `ClockFake` records no wait of 60 s
+
+### Requirement: An ingest waits the gateway limit and embeds in the same pass
+When the gateway answers an embedding batch POST of the ingest with HTTP 429, the engine SHALL wait the `Retry-After` delay, or one 60 s window when the reply gives none, and send the batch again in the same pass, within a 300 s reply budget and at most five requests. These limits SHALL apply to each of the two attempts of a batch. When the limit ends within them, the pass SHALL end with exit 0 and embed each file. When it lasts longer, the pass SHALL exit 75.
+
+#### Scenario: Two 429 answers in a row
+- **WHEN** a test runs `devops ai rag ingest` for a repository of three one-chunk files, and the fake gateway answers HTTP 200 to the dimension probe POST (`input: ["probe"]`), HTTP 429 with `Retry-After: 60` to the first two embedding POSTs of the batch and HTTP 200 to the third
+- **THEN** the command exits 0, the three embedding POSTs of the batch each hold the same three texts, `ClockFake` records two waits of 60 s, and the index holds one point for each of the three files
+
+### Requirement: A down gateway stops the ingest after three failed batches in a row
+The wait of the ingest SHALL change only the retried status 429, the 60 s wait for a reply with no `Retry-After`, the 300 s reply budget and the attempts of the transport, which are five: a batch whose gateway answers HTTP 503 SHALL fail each attempt after one POST. The run SHALL stop when three batches in a row fail each attempt with a transient error, and the pass SHALL exit 75.
+
+#### Scenario: The gateway answers 503 after the first batch
+- **WHEN** a test runs `devops ai rag ingest` for a repository of 160 one-chunk files with `ai.gateway_concurrency.embedding` at 1, and the fake gateway answers HTTP 200 to the dimension probe POST and to the one embedding POST of the first batch, and HTTP 503 to each later embedding POST of a batch
+- **THEN** the command exits 75, the pass sends 7 embedding POSTs of batches, and the index holds the points of the 32 files of the first batch only
+
+### Requirement: The comments and the alert row state the ingest wait
+The comment on the batch attempts in `src/devops_cli/ai/rag/indexer.py`, the comment on the wait setting in `src/devops_cli/ai/rag/embeddings.py` and the `RagIngestBehind` row of `k8s/README.md` SHALL state that the scheduled ingest waits on the embedding request limit, and that manual `devops ai rag index` keeps the default of no wait.
+
+#### Scenario: The validators of the comments and the row
+- **WHEN** `uv run pre-commit run ruff-check --all-files` and `uv run pre-commit run rumdl-check --all-files` run after the change
+- **THEN** both commands exit 0, and the two comments and the row each name the wait of the scheduled ingest and the default of no wait for manual `devops ai rag index`

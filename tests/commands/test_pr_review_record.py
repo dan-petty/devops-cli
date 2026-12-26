@@ -46,6 +46,7 @@ def _make_record_comment(
         "body": body,
         "html_url": f"https://github.com/{_REPO}/pull/42#issuecomment-{cid}",
         "user": {"login": author},
+        "author_association": "OWNER",
         "created_at": "2026-12-14T00:00:00Z",
     }
 

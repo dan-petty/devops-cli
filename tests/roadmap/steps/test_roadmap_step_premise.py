@@ -12,6 +12,8 @@ from typer.testing import CliRunner
 
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
+    CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_PREMISE_CAP,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
@@ -147,8 +149,8 @@ def test_refine_write_preserves_outside_hash_and_keeps_verdict() -> None:
             "Fix issue.\n\n### Dependencies\n\n- #{self_num}\n",
             {},
             {},
-            "reject",
-            "self_dependency",
+            "pass",
+            "none",
         ),
         (
             "closed_not_planned_dependency",
@@ -163,16 +165,57 @@ def test_refine_write_preserves_outside_hash_and_keeps_verdict() -> None:
             "Fix issue.\n\n### Dependencies\n\n- #88\n",
             {},
             {88: ("closed", "completed")},
-            "reject",
-            "closed_dependency_completed",
+            "pass",
+            "none",
         ),
         (
-            "field_present",
-            "Bug: `PullStatus.labels` is absent and lacks the labels attribute.",
-            {"src/devops_cli/model.py": "class PullStatus:\n    labels: tuple[str, ...] = ()\n"},
+            "not_planned_dependency_under_a_heading_of_level_2",
+            "Fix issue.\n\n## Dependencies\n\n- #99\n",
             {},
+            {99: ("closed", "not_planned")},
             "reject",
-            "field_present",
+            "closed_dependency_not_planned",
+        ),
+        (
+            "not_planned_dependency_that_only_the_block_of_refine_names",
+            f"Fix issue.\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n## Dependencies\n\n- #99\n"
+            f"{CONST_ROADMAP_REFINE_END_MARKER}\n",
+            {},
+            {99: ("closed", "not_planned")},
+            "pass",
+            "none",
+        ),
+        (
+            "number_that_is_no_issue",
+            "Fix issue.\n\n### Dependencies\n\n- #9999\n",
+            {},
+            {},
+            "pass",
+            "none",
+        ),
+        (
+            "not_planned_issue_that_is_only_related",
+            "Fix issue.\n\n### Dependencies\n\n- Related: #99\n",
+            {},
+            {99: ("closed", "not_planned")},
+            "pass",
+            "none",
+        ),
+        (
+            "absence_phrase_beside_a_method_that_exists",
+            "`RoundPause.before_round` in `src/devops_cli/service.py` has no caller.",
+            {"src/devops_cli/service.py": "class RoundPause:\n    def before_round(self): ...\n"},
+            {},
+            "pass",
+            "none",
+        ),
+        (
+            "closed_completed_dependency_before_a_not_planned_one",
+            "Fix issue.\n\n### Dependencies\n\n- #88\n- #99\n",
+            {},
+            {88: ("closed", "completed"), 99: ("closed", "not_planned")},
+            "reject",
+            "closed_dependency_not_planned",
         ),
         (
             "valid_item",
@@ -280,20 +323,98 @@ def test_reject_writes_marks_no_close_and_plan_mode_skips_cause() -> None:
     assert "close_item" not in store.writes
 
 
-def test_one_repair_clears_fixable_reject_and_prevents_premise_reject() -> None:
-    """Fixable self-dependency repairs in 1 round -> verdict pass and no `premise_reject`."""
+def test_a_completed_dependency_changes_neither_the_verdict_nor_the_text() -> None:
+    """The step refused an item with a completed dependency, and removed the number from the body.
+    The removal deleted lines of the job blocks below the section (#11708)."""
     store = InMemoryRoadmapStore()
-    num = _seed_triage_item(store, body="placeholder")
-    store.write_issue_body(num, f"Fix bug.\n\n### Dependencies\n\n- #{num}\n")
+    done = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="completed")
+    block = (
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\n"
+        f"Reason: #{done} already gives the reader, so use it.\n\n  - An indented line.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+    )
+    body = f"Fix bug.\n\n### Dependencies\n\n- #{done}\n\n{block}\n"
+    num = _seed_triage_item(store, body=body)
 
-    run_premise(store, repo=REPO, mode="on", now=NOW)
+    (line,) = run_premise(store, repo=REPO, mode="on", now=NOW).lines
 
     item = store.item(num)
     assert item is not None
-    assert item.job_record.get(PremiseRecordKey.VERDICT) == "pass"
-    assert item.job_record.get(PremiseRecordKey.REPAIRED) == "true"
-    assert PremiseRecordKey.CAUSE not in item.job_record
+    assert (line.verdict, line.rule) == ("pass", "none")
+    assert body.strip() in item.body
     assert has_person_cause(item) is False
+
+
+def test_the_return_of_a_refused_item_names_what_is_false() -> None:
+    """The comment of the stage job named the rule only, so nobody saw which text to change
+    (#11696)."""
+    from devops_cli.roadmap.stage.stage import StageTarget, _return_premise
+    from devops_cli.roadmap.stage.stage_job_phases import guard_recorded_premise
+
+    store = InMemoryRoadmapStore()
+    dropped = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="not_planned")
+    num = _seed_triage_item(store, body=f"Fix bug.\n\n### Dependencies\n\n- #{dropped}\n")
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+    item = store.item(num)
+    assert item is not None
+
+    premise = guard_recorded_premise(StageTarget(item, "fix", "test-slug"))
+    assert premise is not None
+    _return_premise(store, premise, repo=REPO)
+
+    (comment,) = store.comments_on(num)
+    assert f"Dependency #{dropped} closed as not planned." in comment.body
+    assert "class field" not in comment.body
+
+
+def test_the_return_of_an_item_refused_before_the_reason_was_recorded_names_its_rule() -> None:
+    """A record of an earlier version holds no reason. The comment and the line of the report then
+    name the rule and the triage (#11696)."""
+    from devops_cli.roadmap.stage.stage import (
+        StagePlan,
+        StageTarget,
+        _return_premise,
+        render_stage_plan,
+    )
+    from devops_cli.roadmap.stage.stage_job_phases import guard_recorded_premise
+
+    store = InMemoryRoadmapStore()
+    marks = {PremiseRecordKey.VERDICT: "reject", PremiseRecordKey.RULE: "field_present"}
+    num = _seed_triage_item(store, title="fix: old refusal", marks=marks)
+    item = store.item(num)
+    assert item is not None
+
+    premise = guard_recorded_premise(StageTarget(item, "fix", "test-slug"))
+    assert premise is not None
+    _return_premise(store, premise, repo=REPO)
+    report = render_stage_plan(StagePlan(repo=REPO, sha="", premise=[premise]))
+
+    (comment,) = store.comments_on(num)
+    assert "The triage refused this item: rule `field_present`." in comment.body
+    assert f"- #{num} fix: old refusal: the triage refused the item." in report
+
+
+def test_a_pass_after_a_refusal_removes_the_recorded_reason() -> None:
+    """A person corrects a refused item, and the next judgment passes it: no old reason stays for
+    a comment (#11696)."""
+    store = InMemoryRoadmapStore()
+    dropped = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="not_planned")
+    num = _seed_triage_item(store, body=f"Fix bug.\n\n### Dependencies\n\n- #{dropped}\n")
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+    refused = store.item(num)
+    store.write_issue_body(num, "Fix bug.\n\n### Dependencies\n\nNone\n")
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+    passed = store.item(num)
+
+    assert refused is not None
+    assert passed is not None
+    assert [
+        (
+            item.job_record.get(PremiseRecordKey.VERDICT),
+            item.job_record.get(PremiseRecordKey.REASON),
+        )
+        for item in (refused, passed)
+    ] == [("reject", f"Dependency #{dropped} closed as not planned."), ("pass", None)]
 
 
 @pytest.mark.parametrize("change", ["edited", "closed"])
@@ -301,11 +422,11 @@ def test_a_pass_reads_each_due_item_again_before_its_verdict(
     change: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The listing of a store with a snapshot is as old as the start of the pass, and the model
-    calls of intake run after it. A verdict or a repair from that record would write the old text
-    over the edit of a person, or write to an issue that closed (#11348)."""
+    calls of intake run after it. A verdict from that record would judge the old text, or write to
+    an issue that closed (#11348)."""
     store = InMemoryRoadmapStore()
-    num = _seed_triage_item(store, body="placeholder")
-    store.write_issue_body(num, f"Old text.\n\n### Dependencies\n\n- #{num}\n")
+    dropped = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="not_planned")
+    num = _seed_triage_item(store, body=f"Old text.\n\n### Dependencies\n\n- #{dropped}\n")
     listed = store.open_items()
     monkeypatch.setattr(store, "open_items", lambda: listed)
     read, fresh_reads = store.item, []
@@ -316,7 +437,7 @@ def test_a_pass_reads_each_due_item_again_before_its_verdict(
 
     monkeypatch.setattr(store, "item", _item)
     if change == "edited":
-        store.write_issue_body(num, f"New text.\n\n### Dependencies\n\n- #{num}\n")
+        store.write_issue_body(num, "New text.\n")
     else:
         store.close_by_hand(num, CloseReason.COMPLETED)
     before = store.issue(num)
@@ -328,14 +449,14 @@ def test_a_pass_reads_each_due_item_again_before_its_verdict(
     assert after is not None
     if change == "edited":
         assert ("New text." in after.body, "Old text." in after.body) == (True, False)
-        assert [line.repaired for line in summary.lines] == [True]
+        assert [line.verdict for line in summary.lines] == ["pass"]
     else:
         assert (summary.lines, after) == ((), before)
     assert (num, True) in fresh_reads
 
 
-def test_unfixed_reject_in_on_mode_writes_premise_reject_without_closing() -> None:
-    """When 1 repair cannot fix a reject in `on` mode, `premise_reject` is set with no close."""
+def test_reject_in_on_mode_writes_premise_reject_without_closing() -> None:
+    """A reject in `on` mode sets `premise_reject` with no close."""
     store = InMemoryRoadmapStore()
     num = _seed_triage_item(store, body="   ")
 
@@ -408,8 +529,6 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
     from devops_cli.roadmap.steps.premise import (
         PremiseLineResult,
         PremiseRunSummary,
-        _class_has_field,
-        _remove_dependency_numbers,
     )
     from devops_cli.roadmap.stores.store import install_roadmap_store, reset_roadmap_store
 
@@ -451,7 +570,6 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
                 number=42,
                 verdict="reject",
                 rule="empty_body",
-                repaired=True,
                 cause="premise_reject",
                 shadow_band="review",
                 reason="Body is empty.",
@@ -472,17 +590,6 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
     claimed = _seed_triage_item(store, body="Fix bug.")
     store.add_label(claimed, "owner/human")
     assert is_premise_due(store.item(claimed)) is False  # type: ignore[arg-type]
-
-    partial_dep = "Fix bug.\n\n### Dependencies\n\n- #99 and still blocked by #100\n"
-    cleaned = _remove_dependency_numbers(partial_dep, {99})
-    assert "#100" in cleaned
-    assert "#99" not in cleaned
-    only_dep = "Fix bug.\n\n### Dependencies\n\n- #99\n"
-    assert "None" in _remove_dependency_numbers(only_dep, {99})
-
-    assert _class_has_field("def broken(:\n", "C", "x") is False
-    assert _class_has_field("class C:\n    y = 1\n    def m(self): pass\n", "C", "y") is True
-    assert _class_has_field("class C:\n    def m(self): pass\n", "C", "m") is True
 
     # 5. stage_job_phases guard hash mismatch and _decide returning FalsePremise:
     body = "Fix bug in `src/devops_cli/ok.py`."

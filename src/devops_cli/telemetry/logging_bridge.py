@@ -24,6 +24,7 @@ from devops_cli.telemetry.usage_errors import USAGE_ERROR_LOGGER
 
 if TYPE_CHECKING:
     from opentelemetry._logs import LogRecord
+    from opentelemetry.context import Context
 
 _LOG_RECURSION_GUARD = threading.local()
 
@@ -157,10 +158,24 @@ def _parse_hex_id(raw: Any) -> int:
     return int(raw, 16)
 
 
+def _context_with_span(trace_id: int, span_id: int) -> Context | None:
+    """Return the current OTel context with a span of the two ids, or None when both are 0.
+
+    `LogRecord` reads its trace id, span id and trace flags from this context. The arguments of the
+    same names are deprecated, and opentelemetry-api 1.46 has removed them (#11811).
+    """
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, set_span_in_context
+
+    if not trace_id and not span_id:
+        return None
+    flags = TraceFlags(TraceFlags.SAMPLED if trace_id else TraceFlags.DEFAULT)
+    span_context = SpanContext(trace_id, span_id, is_remote=False, trace_flags=flags)
+    return set_span_in_context(NonRecordingSpan(span_context))
+
+
 def _build_log_entry(record: logging.LogRecord) -> LogRecord:
     """Construct an OpenTelemetry SDK `LogRecord` from a standard logging LogRecord."""
     from opentelemetry._logs import LogRecord, SeverityNumber
-    from opentelemetry.trace import TraceFlags
 
     now_nano = time.time_ns()
     created_nano = int(record.created * 1e9)
@@ -171,15 +186,11 @@ def _build_log_entry(record: logging.LogRecord) -> LogRecord:
     ctx = get_current_span_context() or {}
     trace_id_hex = getattr(record, "trace_id", None) or ctx.get("trace_id") or ""
     span_id_hex = getattr(record, "span_id", None) or ctx.get("span_id") or ""
-    parsed_trace_id = _parse_hex_id(trace_id_hex)
-    parsed_span_id = _parse_hex_id(span_id_hex)
 
     return LogRecord(
         timestamp=created_nano,
         observed_timestamp=now_nano,
-        trace_id=parsed_trace_id or None,
-        span_id=parsed_span_id or None,
-        trace_flags=TraceFlags(TraceFlags.SAMPLED) if parsed_trace_id else TraceFlags(0),
+        context=_context_with_span(_parse_hex_id(trace_id_hex), _parse_hex_id(span_id_hex)),
         severity_text=sev_txt,
         severity_number=SeverityNumber(sev_num),
         body=body_text,

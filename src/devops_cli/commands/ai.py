@@ -19,12 +19,11 @@ from devops_cli.ai.instruction_generator import (
 )
 from devops_cli.ai.jev_ask_models import JevAskKind
 from devops_cli.ai.personas import Persona
-from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
+from devops_cli.ai.pydantic_ai_bridge import close_model_http_client, managed_thread_event_loop
 from devops_cli.ai.run_store import Mechanism, record_run
 from devops_cli.commands.ai_agent_audit import run_agent_audit_cmd
 from devops_cli.commands.ai_ast import app as ast_app
 from devops_cli.commands.ai_cache import app as cache_app
-from devops_cli.commands.ai_chaos import run_chaos_model_cmd
 from devops_cli.commands.ai_controller import (
     run_constellation_cmd,
     run_failover_cmd,
@@ -1024,6 +1023,16 @@ def _handle_stream_tool_result(
     _print_chat_tool(t_name, t_args, res_content)
 
 
+def _run_chat_turn(agent: Any, effective_prompt: str, message_history: list[Any]) -> Any:
+    """The result of one agent run that prints nothing. Its event loop ends with the turn, so the
+    HTTP client of the model closes first."""
+    with managed_thread_event_loop():
+        try:
+            return agent.run_sync(effective_prompt, message_history=message_history)
+        finally:
+            close_model_http_client(agent.model)
+
+
 def stream_interactive_chat_turn(
     agent: Any,
     effective_prompt: str,
@@ -1049,9 +1058,11 @@ def stream_interactive_chat_turn(
     active_tool_calls: dict[str, tuple[str, dict[str, Any]]] = {}
 
     async def _stream() -> None:
-        async with agent.run_stream_events(
-            effective_prompt, message_history=message_history
-        ) as stream:
+        # The event loop ends with this turn, so the agent closes its HTTP client at the end.
+        async with (
+            agent,
+            agent.run_stream_events(effective_prompt, message_history=message_history) as stream,
+        ):
             async for event in stream:
                 if isinstance(event, PartDeltaEvent):
                     _handle_stream_part_delta(event, processor)
@@ -1071,8 +1082,7 @@ def stream_interactive_chat_turn(
     reply = processor.clean_content
     if not reply.strip() and processor.thinking_content:
         # Model put all output in thinking tags; retrieve summary
-        with managed_thread_event_loop():
-            agent_res = agent.run_sync(effective_prompt, message_history=message_history)
+        agent_res = _run_chat_turn(agent, effective_prompt, message_history)
         reply = strip_think_blocks(str(agent_res.output))
         if reply.strip():
             render_chat_response(reply.strip())
@@ -1101,11 +1111,7 @@ def _run_interactive_chat_turn(
     if stream:
         stream_interactive_chat_turn(agent, effective_prompt, message_history, thinking)
         return
-    with managed_thread_event_loop():
-        agent_res = agent.run_sync(
-            effective_prompt,
-            message_history=message_history,
-        )
+    agent_res = _run_chat_turn(agent, effective_prompt, message_history)
     for msg in agent_res.new_messages():
         if hasattr(msg, "parts"):
             for part in msg.parts:
@@ -1479,67 +1485,6 @@ def token_count(
         border_style="accent",
     )
     return report
-
-
-# =============================================================================
-# Command: devops ai spec
-# =============================================================================
-
-
-@dry_run_class("no-external-request")
-@app.command("spec")
-def spec_verify_cmd(
-    spec_path: Annotated[
-        Path | None,
-        typer.Argument(help=HELP.ai.spec_path),
-    ] = None,
-    target_dir: Annotated[
-        Path | None,
-        typer.Option("--target", "-t", help=HELP.ai.target_dir),
-    ] = None,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-) -> None:
-    """Verify codebase against executable markdown architecture specification contracts."""
-    from devops_cli.ai.spec import verify_architecture_spec
-
-    report = verify_architecture_spec(
-        spec_path=spec_path,
-        target_dir=target_dir,
-    )
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(report.model_dump(), resolved)
-        if report.failed_rules > 0:
-            raise typer.Exit(1)
-        return
-
-    if report.failed_rules == 0:
-        print_success(
-            f"Architecture specification verified: {report.passed_rules} invariants satisfied."
-        )
-        return
-
-    rows = []
-    for r in report.rule_results:
-        st_style = "green" if r.passed else "bold red"
-        st_text = "PASS" if r.passed else "FAIL"
-        rows.append([r.name, r.target_path, f"[{st_style}]{st_text}[/{st_style}]", r.details])
-
-    print_table(
-        title=f"Architecture Spec Invariants: {report.spec_name}",
-        columns=["Rule", "Location", "Status", "Details"],
-        rows=rows,
-        border_style="status.error",
-    )
-    raise typer.Exit(1)
 
 
 # =============================================================================
@@ -1922,48 +1867,6 @@ def ask_jev_cmd(
 
 
 # =============================================================================
-# Command: devops ai diagram
-# =============================================================================
-
-
-@dry_run_class("no-external-request")
-@app.command("diagram")
-def diagram_cmd(
-    diagram_type: Annotated[
-        str,
-        typer.Argument(help=HELP.ai.diagram_type),
-    ] = "arch",
-    target_dir: Annotated[
-        Path | None,
-        typer.Option("--target", "-t", "--dir", "-d", help=HELP.ai.target_dir),
-    ] = None,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-) -> None:
-    """Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams."""
-    from devops_cli.ai.diagram import generate_architecture_diagram, generate_threat_diagram
-
-    if diagram_type.lower() == "threat":
-        diag = generate_threat_diagram(target_dir)
-    else:
-        diag = generate_architecture_diagram(target_dir)
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(diag.to_dict(), resolved)
-        return
-
-    print_info(f"[bold]{diag.title}[/bold] (Mermaid Diagram):\n", prefix=False)
-    write_stdout(f"```mermaid\n{diag.mermaid_code}\n```\n")
-
-
-# =============================================================================
 # Command: devops ai prompt-eval
 # =============================================================================
 
@@ -2218,12 +2121,6 @@ def test_gen_cmd(
     print_success(f"Generated {res.test_count} unit test scaffold(s) for {res.target_file}:")
     write_stdout(f"```python\n{res.test_code}\n```\n")
 
-
-# =============================================================================
-# Command: devops ai chaos-model
-# =============================================================================
-
-app.command("chaos-model", help=HELP.ai.chaos_model)(run_chaos_model_cmd)
 
 # =============================================================================
 # Command: devops ai constellation, quiesce, failover, resume

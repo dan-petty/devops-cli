@@ -78,6 +78,20 @@ This scaffolds:
 3. `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md`: The rules for every agent task, and a table that routes each task to its document.
 4. `.mcp.json`: the same MCP server for Claude Code.
 5. `kilo.jsonc`: the same MCP server for Kilo Code. Kilo Code reads `AGENTS.md` itself, so it needs no pointer stub.
+6. `.claude/settings.json`: the plugins, the permissions and the variables of Claude Code.
+
+`init` refuses a folder that has a `.devcontainer/devcontainer.json`. To add only the missing files of the coding agents (items 2 to 6) and leave the manifest unchanged, run `devops devcontainer init --agent-files`.
+
+### A workspace that holds clones
+
+A repos workspace is a folder that has no `pyproject.toml` and holds clones under `repos.base_dir` (`repos/`). It is no Python project, so `uv run` cannot start a server there. `devops devcontainer post-start` and `init --agent-files` give it these files, and leave each file that exists unchanged:
+
+- `.claude/settings.json`: the same settings as in a project.
+- `.mcp.json`: the server `devops-cli`, which starts the `devops` on `PATH`. The published image installs it.
+
+Each folder that holds clones, also one with a `pyproject.toml`, gets `.claude/skills/<skill>`: a relative link to each skill of devops-cli that applies to more than one repository. The links need a clone of `dan-petty/devops-cli`, or of a fork in `github.default_org`, at `repos/<owner>/<name>`. After the clone moves, the next start repairs them. A git checkout gets no link, because git does not track the clone: the links would show as new files, and be broken in each other checkout.
+
+A start writes none of these files in a folder with no `pyproject.toml` and no `repos/`.
 
 ---
 
@@ -278,10 +292,53 @@ USER vscode
   for pid in $(pgrep -u "$(id -u)" -f '[-]-type=fileWatcher'); do echo "$pid $(cat /proc/$pid/fdinfo/* 2>/dev/null | grep -c '^inotify')"; done
   ```
 
+### Back up the agent state
+`devops devcontainer backup-state` makes an encrypted snapshot of the agent state in a [restic](https://restic.readthedocs.io/) repository, for example in an S3 bucket. The snapshot holds the settings and memory notes that `export-state` writes ([next section](#move-to-a-new-workstation)), and no credential.
+
+It also holds files of the workspace folder, if the folder is in no git repository: `config.yaml`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.vscode/`, `.devcontainer/`, and the settings, skills, agents, commands, hooks and rules in `.claude/`.
+
+Do these steps one time:
+
+1. Run `restic version`. If the container does not have restic, [install it](https://restic.readthedocs.io/en/stable/020_installation.html).
+2. Make a password for the repository. Keep a copy of the password, the S3 key and the address of the repository offline, for example on paper. The keyring of a lost workstation cannot give them, and nobody can read a snapshot without the password.
+3. Store them. Each command without a value asks for it and does not show it:
+   ```bash
+   devops config set devcontainer.backup_repository s3:https://s3.example.com/agent-state
+   devops config set devcontainer.backup_password
+   devops config set devcontainer.backup_access_key_id
+   devops config set devcontainer.backup_secret_access_key
+   ```
+   Use one repository for each workspace folder, because a restore reads the newest snapshot of the repository.
+4. Make the repository and the first snapshot. The command names each file that it left out:
+   ```bash
+   devops devcontainer backup-state --init
+   ```
+
+After the first snapshot, a container start makes a new one in the background when the last one is older than one day.
+
+To restore on a new workstation, use the offline copies:
+
+1. Clone the repositories, start the dev container and run `devops devcontainer unlock-keyring`.
+2. Store the password and the S3 key with the last three commands of step 3 above. Do not make a backup before the restore.
+3. Restore the newest snapshot. Give the address of the repository in the environment, because a restore keeps an existing `config.yaml`. Give one `--map` for each checkout that has a new path:
+   ```bash
+   DEVOPS_CLI_DEVCONTAINER_BACKUP_REPOSITORY=s3:https://s3.example.com/agent-state \
+     devops devcontainer restore-state --map /workspaces/devops-cli=/workspaces/dev/repos/devops-cli
+   ```
+4. If `devops config get devcontainer.backup_repository` prints no address, store it with the first command of step 3 above.
+5. Do the manual steps of the [next section](#move-to-a-new-workstation), because a snapshot never holds a credential.
+
+- **A failed backup**: the next container start gives one warning with the reason, and tries again.
+- **A locked keyring**: a backup cannot read its password, so it starts after `devops devcontainer unlock-keyring`.
+- **A new workstation or a new home folder**: a container start makes no backup before the first `backup-state` or `restore-state`, because a snapshot of an empty home folder would be the newest one. If the workspace folder stayed, the restore replaces the files in it that changed after the snapshot, and it prints the folder with their copies.
+- **Lost files**: the daily backup stops when it would hold no file of a kind that the newest snapshot holds, for example after the loss of the workspace folder. The next container start names the kind. Run `restore-state` to get the files back, or `backup-state` to go on without them. After the loss of the workspace folder, run `restore-state` before you make a new `config.yaml`: the rule finds a missing file, and not a new one in its place.
+- **Old snapshots**: `backup-state` deletes no snapshot. Remove old ones where the bucket is, for example with the prune job of a K8up `Schedule`.
+- **A file with a possible secret**: it stays out of the snapshot. To see the names, run `devops devcontainer export-state - --workspace . --dry-run`.
+
 ### Move to a new workstation
 Agents keep their settings and memory notes in the home folder, not in the repository. Claude Code and Kilo name the memory folder of a project from the path of its checkout. If the checkout has another path on the new workstation, a copied folder keeps the old name and no session reads it. `devops devcontainer export-state` and `import-state` move the notes and give each folder its new name.
 
-1. On the old workstation, write the archive. The command lists what the archive does not hold, and it names each file that it left out:
+1. On the old workstation, write the archive. The command lists what the archive does not hold, and it names each file that it left out. No option includes such a file, because that option would go around the check for secrets. Read the file and copy it by hand if it holds no secret:
    ```bash
    devops devcontainer export-state ~/agent-state.tar.gz
    ```
@@ -296,12 +353,32 @@ Agents keep their settings and memory notes in the home folder, not in the repos
    - Move your SSH keys to the `~/.ssh` folder of the host, or make new ones.
    - Get the credentials of each cluster (section 8).
    - Sign in to the providers of Kilo. In each project with Kilo notes, run `/memory on`, which writes the new path in the manifest of the folder.
-5. Delete the archive on both workstations.
+5. Run `devops devcontainer doctor`, and run each command that it prints below the table (next section).
+6. Delete the archive on both workstations.
 
+- **A new checkout path**: each `--map` new path must be an existing folder on the workstation. If it is not, `import-state` exits 1 and writes no file. The output of an import and of a `--dry-run` names each memory folder that gets files.
+- **A workspace folder with no git repository**: give `--workspace <folder>` to both commands, and the archive also holds the files that a backup holds. An import keeps an existing `config.yaml` and names it. To get the archived one, move yours away and run the import again.
+- **A pipe**: `export-state -` writes the archive to stdout, and `import-state -` reads it from stdin.
 - **An existing file**: `import-state` copies a file to the folder that it prints before it replaces the file. It replaces `settings.json` even if the file on the new workstation is newer. It keeps a memory note that is newer, and names it.
 - **A kept `MEMORY.md`**: Claude Code reads this index at the start of a session. If the import kept a newer index, add a line for each restored note.
 - **A preview**: both commands have `--dry-run`, which writes no file, and `--json`.
 - **A full copy**: the archive is not a backup. To copy a home volume with its credentials and caches, use `podman volume export` as above, then `podman volume import` on the new workstation.
+
+### Find what a workstation still needs
+`devops devcontainer doctor` prints one row for each missing thing, and below the table the commands that fix them. It only reads. It exits 1 when a row has the state `fail`, and `--json` gives the same rows.
+
+| Check | A row fails when |
+| :--- | :--- |
+| Environment | `uv sync --all-groups --all-extras --check` does not pass, or `node_modules` is missing in a clone with a `package.json` |
+| Git hooks | a type of `default_install_hook_types` has no hook |
+| Settings paths | an absolute path in the settings does not exist. The folders of `data` do not count, because the CLI makes them |
+| Credentials | a service in the settings has no credential. A service that can answer without one gives `warn`. A row shows only the key |
+| Sign-ins | `gh auth status` fails, or the cluster of `k8s.context` does not answer. minikube needs no sign-in |
+| Plugins | a plugin that `.claude/settings.json` turns on does not load, or one of its required options has no value |
+
+- **Which clones**: the workspace folder, each clone under `repos.base_dir` and each path of `gitea.extra_checkouts`. A clone counts only when its origin is in `github.default_org` or `pr.merge.agent_repositories`, because a fix can run the code of the repository.
+- **At a container start**: `devops devcontainer post-start` installs the missing git hooks of the same clones under `repos.base_dir`, and names the clones of other owners that it skips. Then it makes the checks that need no keyring and no sign-in: Environment, Git hooks, Settings paths and Plugins. If a row fails, it prints one line that names `devops devcontainer doctor`.
+- **A locked keyring**: Credentials and the GitHub sign-in give `warn`, because the command cannot read them. Run `devops devcontainer unlock-keyring` and then the command again.
 
 ---
 
@@ -362,6 +439,8 @@ To connect external IDE tools (Cursor, Claude Desktop, Antigravity IDE, VS Code)
   }
 }
 ```
+
+The Antigravity IDE reads a copy with the paths of the clone, which each container start writes: `~/.gemini/config/mcp_config.json`, `~/.gemini/antigravity-ide/mcp_config.json` and, when the clone has the folder `.agents/`, `mcp_config.json` in it. Keep the last copy out of git, as `.gitignore` of devops-cli does, because its paths are correct only in one clone.
 
 ---
 

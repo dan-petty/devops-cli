@@ -20,7 +20,7 @@ A round of the `watch` row with no delivered pull request number SHALL query all
 - **THEN** it issues one GraphQL request to retrieve open pull request details and check runs
 
 ### Requirement: Watch maintains a ledger with failed head backoff
-The watch row SHALL keep a ledger recording the pull request number, head SHA, verdict, and next read time. It SHALL NOT re-read checks for a failed head within 30 minutes unless the head commit or base branch moves.
+The watch row SHALL keep a ledger recording the pull request number, head SHA, verdict, and next read time. It SHALL NOT re-read checks for a failed head within 30 minutes unless the head commit or base branch moves. A due pull request that got no Job because an exception ended the fix-checks round, or because GitHub did not give its head, SHALL have no new next read time. One that the round holds on purpose SHALL keep it.
 
 #### Scenario: Failed head is not re-read within 30 minutes
 - **WHEN** a pull request head has failed checks and 10 minutes have elapsed
@@ -29,6 +29,22 @@ The watch row SHALL keep a ledger recording the pull request number, head SHA, v
 #### Scenario: Head change clears the backoff
 - **WHEN** a new commit is pushed to a previously failed pull request
 - **THEN** the row reads the new head immediately
+
+#### Scenario: The cluster refuses the start of a fix Job
+- **WHEN** a round has two pull requests with a due `fix_checks` step, and the Kubernetes API refuses the create of the first or of the second Job
+- **THEN** the round goes on with an empty result of the fix-checks round, the ledger holds no `next_read_at` for each pull request with no Job, a pull request whose Job started keeps its `next_read_at`, and a round 5 minutes later starts each missing Job and no second Job
+
+#### Scenario: A stop signal in the fix-checks round
+- **WHEN** `AttemptKilled` is raised at the first start, between two starts, or after the API made the second Job
+- **THEN** `AttemptKilled` propagates, the ledger holds no `next_read_at` for each pull request whose start did not end, and the next round leaves one Job for each pull request
+
+#### Scenario: GitHub does not give the head before the start
+- **WHEN** the read of the current head of a due pull request fails before the start of its fix Job
+- **THEN** the round starts the Jobs of the other due pull requests, the ledger holds no `next_read_at` for that pull request, and a round 5 minutes later starts its Job
+
+#### Scenario: The pull request is closed or its head moved
+- **WHEN** the read before the start gives a closed pull request or another head
+- **THEN** the round starts no Job and the entry keeps its `next_read_at`
 
 ### Requirement: The due_steps pure function routes pull request states
 `due_steps(state)` SHALL return the due actions of a pull request and `()` when held by a live unit. Unclaimed ready bot PRs with failed required checks or conflicts SHALL return `draft` while `draft_cycles < 3` and `stop` at cycle 3 (`#5505`). For `CONFLICT`, stopped items, forks, and untrusted authors SHALL return `()`; other trusted same-repo PRs SHALL route to `fix_conflict` (or `stop` for unowned delivery drafts), with no conflict comment.
@@ -141,15 +157,15 @@ The watch row SHALL give no `fix_checks` to the pull request that the record of 
 - **THEN** the row hands no unit to the fix round, and the item stays Blocked
 
 ### Requirement: The watch row stops the item of a delivery draft that no actor takes
-A delivery draft is the draft of `implement.pr` that the ready path takes, with no owner label. Its failed check has a repair owner only in mode `on`, for a class in FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. For each other failed or cancelled check, the latest run of each name, and for a conflict, the `stop` due step SHALL stop the item once: one stop comment, Status Blocked, `implement.stopped`, the class and `implement.result` stopped.
+A delivery draft is a draft of `implement.pr` that the ready path takes with no owner label. A failed check has a repair owner only in mode `on` for a class in FIX_CHECK_CLASSES until its unit ends with no repair. For each other failed check, a cancelled or failed infrastructure check that spent its one try, the latest run of each name and a conflict, the `stop` due step SHALL stop the item once: one stop comment, Status Blocked, `implement.stopped`, the class and `implement.result` stopped.
 
 #### Scenario: A failed check that no unit repairs
-- **WHEN** the `Semantic PR title` check of a drafted delivery draft fails, and the row runs three rounds
-- **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names `Semantic PR title`
+- **WHEN** the `Semantic PR title` check of a drafted delivery draft fails on a head that is not the head of the `implement.cancel_try` mark of the item, and the row runs three rounds
+- **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names `Semantic PR title` and the one new try
 
 #### Scenario: A cancelled check
-- **WHEN** the `Tests & Coverage` check of a drafted delivery draft is cancelled
-- **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names the check
+- **WHEN** the `Tests & Coverage` check of a drafted delivery draft is cancelled on a head that is not the head of the `implement.cancel_try` mark of the item
+- **THEN** the item is Blocked with the class `ci_infra`, and it holds one stop comment that names the check and the one new try
 
 #### Scenario: A conflict
 - **WHEN** a drafted delivery draft has passing checks and a conflict with its base
@@ -168,7 +184,7 @@ A delivery draft is the draft of `implement.pr` that the ready path takes, with 
 - **THEN** the row starts a fix Job with `--confirm`, and the item stays In Review
 
 #### Scenario: A Staged item delivers on its plan pull request
-- **WHEN** the drafted delivery draft is also the plan pull request of its item, and it has a cancelled check or a conflict
+- **WHEN** the drafted delivery draft is also the plan pull request of its item, and it has a cancelled or failed infrastructure check that spent the one try or a conflict
 - **THEN** the item is Blocked, as for another delivery draft
 
 #### Scenario: A claimed item
@@ -596,7 +612,7 @@ The watch row SHALL read the branch authors with the function that the guard of 
 - **THEN** the watch row and the guard give the same answer on whether each branch has a commit by a person
 
 ### Requirement: A stop after a fix round names the class of the last round
-When the last round of the fix-checks unit of the head had a failure class, the stop of a delivery draft for a failed check or for the reviews SHALL have that class, and its comment SHALL say that the last fix round ended with that class and pushed no change. A lost round SHALL give no stop while an attempt of its unit is left.
+When the last round of the fix-checks unit of the head had a failure class, the stop of a delivery draft for a failed check or for the reviews SHALL have that class, and its comment SHALL say that the last fix round ended with that class and pushed no change. The comment SHALL also name the action left of that class in `ACTION_BY_CLASS`, such as `raise_limit` for `oom`. A lost round SHALL give no stop while an attempt of its unit is left.
 
 #### Scenario: The model gateway ended each round
 - **WHEN** each fix round of a head whose reviews ask for a fix, or whose `Tests & Coverage` check failed, ends `failed` with the class `provider`
@@ -611,11 +627,15 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **THEN** the item gets one stop with the class `no_change_in_fix`
 
 #### Scenario: A cancelled check after a fix round
-- **WHEN** a fix round of the head ended `failed` with a failure class, and a newer run of the check is cancelled
+- **WHEN** a fix round of the head ended `failed` with a failure class, a newer run of the check is cancelled, and the item spent its cancel try
 - **THEN** the item gets one stop with the class `ci_infra`
 
+#### Scenario: A unit that ended for its memory stops the item
+- **WHEN** the fix-checks unit of a failed check of a delivery draft ended with the outcome `none` and the class `oom`, and the watch row stops the item
+- **THEN** the item is Blocked with the class `oom`, and its stop comment names `oom` and `raise_limit`
+
 ### Requirement: A retry gives a draft with a failed check back to the watch row
-When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
+With no stop and no runner Job on the item, its draft of `implement.pr` with no owner label SHALL be a delivery draft while a check failed or was cancelled, but not when `implement.result` is `yielded`. `implement: retry` gives it back to the row. The implement Job leaves out such a draft, so the row SHALL stop it when no unit repairs the check, after the one try of a cancelled or failed `ci_infra` check. A conflict SHALL start the fix-conflict unit that the retry restarted.
 
 #### Scenario: The unit ends again after a retry
 - **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
@@ -634,7 +654,7 @@ When no stop and no runner Job holds an item, its draft of `implement.pr` with n
 - **THEN** the row creates no fix Job and does not stop the item, and the one comment on the pull request says why no fix round runs
 
 #### Scenario: A Job runs or waits after a retry
-- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs, waits or has no report
+- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits on a model place, or an implement Job of the item runs, waits or has no report
 - **THEN** the row does not stop the item
 
 #### Scenario: A retry before the report of the last Job
@@ -642,9 +662,206 @@ When no stop and no runner Job holds an item, its draft of `implement.pr` with n
 - **THEN** the item gets no stop while that Job runs, and it is Blocked again after the row reported that Job
 
 #### Scenario: A check that no unit takes after a retry
-- **WHEN** `implement: retry` cleared the stop, and a check of the head is cancelled or has a class that no unit repairs
-- **THEN** the item is Blocked again with the class `ci_infra`
+- **WHEN** `implement: retry` cleared the stop, and a check of the head is cancelled, is a failed check of class `ci_infra`, or is a failed check of a class that a fix-checks Job repairs with no unit that owns it
+- **THEN** a cancelled check or a failed check of class `ci_infra` gets one new try first and the item stops with the class `ci_infra` when that check fails or is cancelled again on that new head, while a failed check of a class that a fix-checks Job repairs stops the item in that round with the class of the check
 
 #### Scenario: A green draft with a conflict after a retry
 - **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
 - **THEN** the row does not stop the item, and the implement Job takes that draft when its branch holds only commits of the App
+
+#### Scenario: A conflict and a failed check after a retry
+- **WHEN** `implement: retry` cleared the stop, the head of a delivery draft has a conflict and one failed required check, and its fix-conflict unit ended without resolving
+- **THEN** two watch row rounds create one new fix-conflict Job for that head and do not stop the item again
+
+### Requirement: A defects record holds the ready step
+The watch row SHALL NOT return `DueStep.READY` for a green draft whose current head has an open `defects` review record.
+
+#### Scenario: Green draft with a defects record
+- **WHEN** a test on the GitHub API fake reads a `defects` review record for the head of a green bot draft with the label `verdict/mergeable` and calls `due_steps` on its state
+- **THEN** `due_steps` returns no `DueStep.READY` for the pull request
+
+#### Scenario: Green draft with no review record
+- **WHEN** a test on the GitHub API fake reads no review record for the head of a green bot draft with the label `verdict/mergeable` and calls `due_steps`
+- **THEN** `due_steps` returns `DueStep.READY`
+
+### Requirement: A clean record lets the row judge the head again
+The watch row SHALL read the review records of a green draft only. When a record holds the head, the row SHALL log each open lens, SHALL post no comment and SHALL NOT count the head as judged. After a later `clean` record of each open lens, the row SHALL judge the same head again.
+
+#### Scenario: A record that appears between the read and the ready mark
+- **WHEN** the first read of the round returns no record, and the read before the ready mark returns a `defects` record for the head
+- **THEN** the row leaves the pull request a draft and posts no comment, and the round after a `clean` record of that lens marks the same head ready
+
+#### Scenario: A record that only the ready path of a delivery reads
+- **WHEN** the ready path of the step `fix-checks` reads a `defects` record that the row did not read, and the read of the next round fails
+- **THEN** the round after a `clean` record of that lens marks the same head ready
+
+#### Scenario: A ready pull request
+- **WHEN** a green pull request of the Service is not a draft
+- **THEN** the row sends no read of its comments
+
+### Requirement: A watch-row stop logs the result line of the recorded role
+When the watch row stops an item for an unowned draft, it SHALL write one `stopped` result line with `row=watch` and the pull request in `pull` for `stage` when the item records the pull request as its plan and not as `implement.pr`, and for `implement` with `step=pull_request` and `error=none` otherwise. It SHALL write no result line of the other job.
+
+#### Scenario: A plan draft whose review fix rounds are used up
+- **WHEN** the watch row stops an open plan draft whose reviews end with `ReviewNext.STOP` or `ReviewNext.GIVE_UP` after its review fix rounds are used up, and the item does not record the pull request as `implement.pr`
+- **THEN** the round writes one `job=stage` `result=stopped` line with `row=watch`, `pull` set to the plan pull request and the failure class, and no `job=implement` result line for the item
+
+#### Scenario: A delivery draft on the plan branch
+- **WHEN** the watch row stops a delivery draft whose item records its pull request as `implement.pr`, including when the item also records that pull request as its plan
+- **THEN** the round writes one `job=implement` `result=stopped` line with the failure class, `pull`, `row=watch`, `step=pull_request` and `error=none`, and no `job=stage` result line
+
+### Requirement: A stopped watch round records no step that it did not make
+When `AttemptKilled` stops the row `watch` during a step of a pull request, the row SHALL restore
+the ledger entry of that pull request to the value it had before the round updated it, or remove
+the entry when there was none, and SHALL propagate `AttemptKilled`. The ledger SHALL keep no step
+mark or failed-head backoff from the interrupted round, so the next round makes the step.
+
+#### Scenario: SIGTERM during the change to a draft
+- **WHEN** a test runs `watch_round` with a fake GitHub, a ready bot pull request has a failed
+  check, and `AttemptKilled` is raised in `mark_draft` for that pull request
+- **THEN** `AttemptKilled` propagates, the ledger holds the entry from before the round, and the
+  next round calls `mark_draft` again and changes the pull request to a draft
+
+#### Scenario: SIGTERM during the pre-merge hold comment
+- **WHEN** a test runs `watch_round` with a fake GitHub, an open delivery pull request has an
+  unfinished step before the merge, and `AttemptKilled` is raised when the row writes the hold
+  comment
+- **THEN** `AttemptKilled` propagates, the ledger holds the entry from before the round, and the
+  next round reads the gate and writes the hold comment
+
+### Requirement: A DevOpsCLIError of a watch step rolls back the ledger entry
+When a step of a pull request raises `DevOpsCLIError`, the row `watch` SHALL restore the ledger
+entry of that pull request to the value it had before the round updated it, or remove the entry
+when there was none, and SHALL propagate the error.
+
+#### Scenario: A due step raises DevOpsCLIError
+- **WHEN** a test runs `watch_round` with a fake GitHub and `DevOpsCLIError` is raised in
+  `_apply_due_steps` for that pull request
+- **THEN** `DevOpsCLIError` propagates and the ledger holds the entry from before the round
+
+### Requirement: A stopped watch poll restores the ledger entries of due fix checks
+When a poll of the row `watch` ends with an exception, the row SHALL restore the ledger entry of
+each pull request in the due fix-checks list to the value it had before the round, or remove the
+entry when there was none, before it writes the ledger, and SHALL propagate the exception. The
+ledger SHALL keep no failed-head backoff or step mark from the stopped poll for those pull
+requests.
+
+#### Scenario: Stop signal while the row evaluates a second pull request
+- **WHEN** pull request A has a failed check and a due `fix_checks` step, the round records a
+  `failed` entry with `next_read_at` for A before the poll stops while the row evaluates pull
+  request B, and the ledger held a previous entry for A
+- **THEN** the written ledger holds A's entry from before the round, with no new `next_read_at`
+  and no `failed` verdict from the stopped round
+
+#### Scenario: Previous step marks and next_read_at survive a stopped poll
+- **WHEN** pull request A has a prior `WatchLedgerEntry` with `ready_head` and `next_read_at` set,
+  and the interrupted poll records a new `failed` entry for A before the exception
+- **THEN** the written ledger keeps the prior `ready_head` and `next_read_at` values for A
+
+### Requirement: The next watch round starts the fix-check Job of a restored pull request
+After a stopped poll restores the ledger entry of a pull request with a due `fix_checks` step, the
+next watch round SHALL evaluate that pull request without the failed-head backoff of the stopped
+poll and SHALL start its `fix_checks` Job.
+
+#### Scenario: Next round evaluates the pull request with no backoff entry
+- **WHEN** the next round evaluates pull request A with the same failed check, a due `fix_checks`
+  step, and no `next_read_at` backoff in the ledger
+- **THEN** the round passes a `FixDue` entry for A to the fix-checks round and starts A's
+  `fix_checks` unit
+
+### Requirement: An uninterrupted watch poll keeps its ledger entries
+When a watch poll completes without an exception, the row SHALL write the recorded verdict and
+failed-head backoff of each evaluated pull request, with a 30-minute `next_read_at` for a failed
+check and no `next_read_at` for a passed check.
+
+#### Scenario: Poll completes with no stop signal
+- **WHEN** the watch round evaluates pull requests with passed and failed checks and finishes
+  without an exception
+- **THEN** the written ledger holds `verdict: failed` with `next_read_at` 30 minutes ahead for the
+  failed pull request and `verdict: ready` with no `next_read_at` for the passed pull request
+
+### Requirement: A delivery draft gets one try for a cancelled check or a failed infrastructure check
+The watch row SHALL give a delivery draft one new try before the stop when a check is cancelled or a failed check has class `ci_infra`. It SHALL push one empty commit on the head branch and write `implement.cancel_try` as `<pull>:<head sha>`, with no comment, Status or result line. A check that fails or is cancelled again on a later head SHALL stop the item with class `ci_infra` and a comment that names the try. A failed push SHALL stop it with no mark and no try in the comment.
+
+#### Scenario: One cancelled check on a head with no try
+- **WHEN** a watch round reads a drafted delivery draft whose checks hold one check in the `CANCEL` bucket and no check in the `FAIL` bucket, and the record of the item holds no `implement.cancel_try`
+- **THEN** the round sends one commit on the head branch of the pull request with the head as its parent and one update of the branch ref, writes `implement.cancel_try` as `<pull>:<head sha>`, posts no comment, writes no result line and leaves the Status In Review
+
+#### Scenario: First failed infrastructure check on a head with no try
+- **WHEN** a watch round reads a drafted delivery draft whose checks hold one failed check of class `ci_infra`, no failed check of a class in `FIX_CHECK_CLASSES`, each other check passed, and the record of the item holds no `implement.cancel_try`
+- **THEN** the round sends one commit on the head branch of the pull request with the head as its parent and one update of the branch ref, writes `implement.cancel_try` as `<pull>:<head sha>`, posts no comment, writes no result line and leaves the Status In Review
+
+#### Scenario: The check is cancelled again on a later head
+- **WHEN** a watch round reads a drafted delivery draft on a head that is not the head in its `implement.cancel_try` mark, and a check is in the `CANCEL` bucket
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names the one new try, and sends no commit and no update of the branch ref
+
+#### Scenario: The failed infrastructure check fails again on a later head
+- **WHEN** a watch round reads a drafted delivery draft on a head that is not the head in its `implement.cancel_try` mark, and a check of class `ci_infra` is in the `FAIL` bucket with no failed check of a class in `FIX_CHECK_CLASSES`
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names the one new try, and sends no commit and no update of the branch ref
+
+#### Scenario: A cancelled check after the try of a failed infrastructure check
+- **WHEN** the record of the item holds `implement.cancel_try` for an earlier head, and a watch round reads a later head whose checks hold a cancelled check and no failed check
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names the one new try, and sends no commit, no update of the branch ref and no second mark
+
+#### Scenario: A failed infrastructure check after the try of a cancelled check
+- **WHEN** the record of the item holds `implement.cancel_try` for an earlier head, and a watch round reads a later head whose checks hold a failed check of class `ci_infra` and no failed check of a class in `FIX_CHECK_CLASSES`
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names the one new try, and sends no commit, no update of the branch ref and no second mark
+
+#### Scenario: GitHub does not take the push
+- **WHEN** a first cancelled check or a first failed check of class `ci_infra` of a delivery draft gets its try, and GitHub refuses the commit or the update of the branch ref
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names no try, and writes no `implement.cancel_try`
+
+#### Scenario: A failed check beside a cancelled check
+- **WHEN** a watch round reads a drafted delivery draft whose checks hold one failed check of a class in `FIX_CHECK_CLASSES` and one cancelled check
+- **THEN** the round follows the failed-check path of the item: it starts a fix-checks unit when the mode is `on` and the unit has not ended, else it stops the item with the class of the failed check, and it writes no commit and no `implement.cancel_try`
+
+#### Scenario: A repeated round on the same head
+- **WHEN** a second watch round reads the same head and the same cancelled check or the same failed check of class `ci_infra` after the first round wrote `implement.cancel_try` for that head
+- **THEN** the round sends no commit, no update of the branch ref, no second `implement.cancel_try` write, no comment and no stop
+
+### Requirement: The one new try adds nothing to a branch with a commit by a person
+When the head branch holds a commit by a person, by the rule of the fix units, the watch row SHALL push no commit for the one new try and SHALL write no `implement.cancel_try`. The item SHALL stop in that round with the class `ci_infra`, and the comment SHALL name no try.
+
+#### Scenario: A failed infrastructure check on a branch with a commit by a person
+- **WHEN** a watch round reads a drafted delivery draft with a cancelled check or a failed check of class `ci_infra`, the record of the item holds no `implement.cancel_try`, and the head branch holds a commit by a person
+- **THEN** the round sends no commit and no update of the branch ref, writes no `implement.cancel_try`, and sets the Status Blocked with the class `ci_infra` and one stop comment
+
+### Requirement: A failed check of a fix-checks class keeps its path
+The watch row SHALL keep the fix-checks path for a failed check whose class is in `FIX_CHECK_CLASSES`, also when a failed check of class `ci_infra` is on the same head. It SHALL record no try and start no new head. When no fix-checks unit owns the failed check, the row SHALL stop the item with the class of that check.
+
+#### Scenario: Tests and Coverage fails beside an infrastructure check
+- **WHEN** a drafted delivery draft in mode `on` has a failed `Tests & Coverage` check and a failed check of class `ci_infra` on the same head
+- **THEN** the row starts a fix-checks unit for `Tests & Coverage`, stops no item, records no `implement.cancel_try`, and sends no commit and no update of the branch ref
+
+#### Scenario: An infrastructure failure precedes the fix-check failure in the rollup
+- **WHEN** the rollup lists a failed check of class `ci_infra` before a failed `Tests & Coverage` check on a drafted delivery draft in mode `on`
+- **THEN** the row starts a fix-checks unit for `Tests & Coverage`, stops no item, records no `implement.cancel_try`, and sends no commit and no update of the branch ref
+
+### Requirement: A join gate does not prevent the try
+The watch row SHALL ignore a failed join-gate check when another failed check is on the same head when it finds the cause of a failed check of class `ci_infra`. The join-gate table SHALL hold the fixed names of gates that only join other checks, with `CI gate` as its one entry. A failed join gate that is the only failed check SHALL keep its check path.
+
+#### Scenario: CI gate fails beside an infrastructure check
+- **WHEN** a drafted delivery draft has a failed `CI gate` check and a failed `K8s / Validate` check of class `ci_infra` on the same head, and the record of the item holds no `implement.cancel_try`
+- **THEN** the row starts one try for `K8s / Validate` with one commit on the head branch and one update of the branch ref, writes `implement.cancel_try` for the head, posts no comment, starts no fix-checks unit and stops no item
+
+#### Scenario: CI gate is the only failed check
+- **WHEN** a drafted delivery draft has one failed `CI gate` check, no other failed or cancelled check, and the record of the item holds no `implement.cancel_try`
+- **THEN** the row starts one try for `CI gate` with one commit on the head branch and one update of the branch ref, writes `implement.cancel_try` for the head, posts no comment and stops no item
+
+### Requirement: The try adds no token permission
+The try SHALL make its new head with the GitHub permissions that the Service token holds today. It SHALL use the existing push path for `contents: write` and SHALL send no request that needs `actions: write` or another new permission.
+
+#### Scenario: The try sends no request for a new permission
+- **WHEN** a test runs the try of a failed infrastructure check against the fake GitHub client
+- **THEN** the round sends only the read of the head commit, the create of the new commit and the update of the branch ref, sends no Actions re-run request, and records the new head through the existing push path
+
+### Requirement: A label that is not the recorded verdict has its own stop
+When the verdict labels of a green draft are not the label of the recorded verdict of its head, the stop SHALL have the class `verdict_mismatch`. Its comment SHALL name the labels, the recorded verdict and the label that accepts the reviews. This SHALL NOT apply to a draft that holds `verdict/fix-implementation` and whose recorded verdict is needs fix.
+
+#### Scenario: A person set another label than the reviews
+- **WHEN** a green delivery draft holds `verdict/fix-implementation`, and the record of its head says mergeable
+- **THEN** the item is Blocked with one stop comment that names `verdict/fix-implementation`, `mergeable` and `verdict/mergeable`, and the class is `verdict_mismatch`, not `no_change_in_fix`
+
+#### Scenario: No fix round is left
+- **WHEN** a green delivery draft holds `verdict/fix-implementation`, alone or with a second verdict label, the record of its head says needs fix, and no fix round is left
+- **THEN** the stop has the class of its last fix round, or `no_change_in_fix`, and not `verdict_mismatch`

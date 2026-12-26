@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Final
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import httpx2
+
+    from devops_cli.http.egress import EgressLevel
 
 logger = logging.getLogger(__name__)
 
@@ -163,50 +171,71 @@ def create_pydantic_ai_provider(
     import inspect
 
     sig = inspect.signature(provider_cls.__init__)
-    if "http_client" in sig.parameters and "http_client" not in init_kwargs:
-        from devops_cli.http.egress import EgressLevel
-        from devops_cli.http.entry import async_http_client
+    if "http_client" not in sig.parameters or "http_client" in init_kwargs:
+        return provider_cls(**init_kwargs)
 
-        level = EgressLevel.PRIVATE if allow_private_network else EgressLevel.LOOPBACK
-        if gateway_caller:
-            from devops_cli.ai.client.network import (
-                capture_gateway_served,
-                name_gateway_caller,
-            )
-            from devops_cli.telemetry.library_spans import instrument_gateway_client
+    from devops_cli.http.egress import EgressLevel
 
-            # The router of the gateway retries a chat call, and the capabilities of
-            # `ai/models/gateway.py` send it again only before it reaches the gateway, before its
-            # first event or after an HTTP 429, so the client of a chat group has no retry
-            # transport (#5965). A System One call goes through a pass-through
-            # route that the gateway does not retry, so its transport keeps the retries.
-            retries = 3 if prov_name in _SYSTEM_ONE_NAMES else None
-            gateway_client = async_http_client(
-                level,
-                event_hooks={
-                    "request": [name_gateway_caller],
-                    "response": [capture_gateway_served],
-                },
-                retries=retries,
-            )
-            instrument_gateway_client(gateway_client)
-            init_kwargs["http_client"] = gateway_client
-        elif prov_name in _SYSTEM_ONE_NAMES:
-            client = async_http_client(level, retries=3)
-            client._transport = jev_retry_transport(client._transport)
-            init_kwargs["http_client"] = client
-        else:
-            from devops_cli.ai.retries import validate_retryable_status
+    build_client = partial(
+        _provider_http_client,
+        prov_name,
+        EgressLevel.PRIVATE if allow_private_network else EgressLevel.LOOPBACK,
+        gateway_caller=gateway_caller,
+    )
+    return provider_of_own_client(partial(provider_cls, **init_kwargs), build_client)
 
-            init_kwargs["http_client"] = async_http_client(
-                level, retries=3, validate_response=validate_retryable_status
-            )
 
-    return provider_cls(**init_kwargs)
+def provider_of_own_client(
+    build_provider: Callable[..., Any], build_client: Callable[[], httpx2.AsyncClient]
+) -> Any:
+    """The provider that `build_provider` makes with the `http_client` of `build_client`, marked as
+    the owner of that client.
+
+    A connection belongs to the event loop that opened it, so a client fails on a second loop.
+    Pydantic AI gives a run on a new loop a new client, but only for a client that the provider
+    made itself (`Provider._refresh_http_client`). It has no public way to name the function that
+    makes the client, so this sets the two attributes that its own providers set (#11635)."""
+    client = build_client()
+    provider = build_provider(http_client=client)
+    provider._own_http_client = client
+    provider._http_client_factory = build_client
+    return provider
+
+
+def _provider_http_client(
+    prov_name: str, level: EgressLevel, *, gateway_caller: bool
+) -> httpx2.AsyncClient:
+    """A new client of the HTTP entry point for the provider `prov_name` at `level`."""
+    from devops_cli.http.entry import async_http_client
+
+    if gateway_caller:
+        from devops_cli.ai.client.network import capture_gateway_served, name_gateway_caller
+        from devops_cli.telemetry.library_spans import instrument_gateway_client
+
+        # The router of the gateway retries a chat call, and the capabilities of
+        # `ai/models/gateway.py` send it again only before it reaches the gateway, before its
+        # first event or after an HTTP 429, so the client of a chat group has no retry
+        # transport (#5965). A System One call goes through a pass-through
+        # route that the gateway does not retry, so its transport keeps the retries.
+        client = async_http_client(
+            level,
+            event_hooks={"request": [name_gateway_caller], "response": [capture_gateway_served]},
+            retries=3 if prov_name in _SYSTEM_ONE_NAMES else None,
+        )
+        instrument_gateway_client(client)
+        return client
+    if prov_name in _SYSTEM_ONE_NAMES:
+        client = async_http_client(level, retries=3)
+        client._transport = jev_retry_transport(client._transport)
+        return client
+    from devops_cli.ai.retries import validate_retryable_status
+
+    return async_http_client(level, retries=3, validate_response=validate_retryable_status)
 
 
 __all__ = [
     "create_pydantic_ai_provider",
     "is_pydantic_ai_provider",
     "jev_retry_transport",
+    "provider_of_own_client",
 ]

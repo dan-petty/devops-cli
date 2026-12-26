@@ -72,6 +72,7 @@ from devops_cli.roadmap.alternatives import (
     alternatives_request,
     ask_conflict_asked,
     body_hash_of,
+    failure_marks,
     job_comments_fit,
     package_systems_of,
     select_items,
@@ -79,6 +80,7 @@ from devops_cli.roadmap.alternatives import (
     validate_reply,
 )
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
+from devops_cli.roadmap.alternatives_retry import cleared_class_marks
 from devops_cli.roadmap.ask_tools import research_ask
 from devops_cli.roadmap.brain_digest import digest_index, read_digest
 from devops_cli.roadmap.checkout import CheckoutJob, check_out, write_check_in_end
@@ -872,6 +874,7 @@ def _proposals_for_check(check: Check) -> list[WriteProposal]:
         AlternativesRecordKey.ADR_HASH: check.adr_hash,
         AlternativesRecordKey.FAILED_AT: None,
         AlternativesRecordKey.FAILED_ERROR: None,
+        **cleared_class_marks(check.item),
     }
     if AlternativesRecordKey.FAILED_REASON in check.item.job_record:
         marks[AlternativesRecordKey.FAILED_REASON] = None
@@ -930,13 +933,7 @@ def _proposals_for_failure(failure: CheckFailure) -> list[WriteProposal]:
         WriteProposal(
             kind=AlternativesWriteKind.RECORD_FAILURE.value,
             item=failure.item.number,
-            payload={
-                "marks": {
-                    AlternativesRecordKey.FAILED_AT: failure.failed_at.isoformat(),
-                    AlternativesRecordKey.FAILED_ERROR: failure.error_class,
-                    AlternativesRecordKey.FAILED_REASON: failure.reason_code,
-                }
-            },
+            payload={"marks": failure_marks(failure)},
         )
     ]
 

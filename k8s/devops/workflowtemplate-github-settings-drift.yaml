@@ -142,7 +142,10 @@ spec:
             stack="/tmp/repo/{{inputs.parameters.path}}"
             timeout 900 devops tf init "$stack"
             drift_rc=0
-            timeout 900 devops tf drift "$stack" || drift_rc=$?
+            # One instance for each root, not for each pod: the value of this run replaces the one
+            # of the last run, so a run with no drift ends the alert GitHubSettingsDrift.
+            OTEL_RESOURCE_ATTRIBUTES="service.instance.id={{inputs.parameters.path}}" \
+              timeout 900 devops tf drift "$stack" || drift_rc=$?
             plan_rc=0
             timeout 900 devops tf plan "$stack" -detailed-exitcode -lock=false || plan_rc=$?
             if [ "$drift_rc" -ne 0 ] && [ "$drift_rc" -ne 2 ]; then

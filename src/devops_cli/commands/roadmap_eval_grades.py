@@ -33,6 +33,7 @@ def _print_plan(
     *,
     by_model: bool = False,
     by_effort: bool = False,
+    by_branch_runs: bool = False,
     prometheus_url: str | None = None,
 ) -> None:
     from devops_cli.config.settings import load_settings
@@ -43,7 +44,9 @@ def _print_plan(
     )
     from devops_cli.roadmap.pr_verdict import plan_verdict_request
 
-    queries = plan_grade_queries(window, repo, by_model=by_model, by_effort=by_effort)
+    queries = plan_grade_queries(
+        window, repo, by_model=by_model, by_effort=by_effort, by_branch_runs=by_branch_runs
+    )
     endpoint = f"{url.strip().rstrip('/')}/loki/api/v1/query"
     render_request_plan(
         MESSAGES.roadmap.grades_dry_run.format(count=len(queries), url=url),
@@ -115,7 +118,7 @@ def grades_cmd(
     fmt = resolve_format(output_format, json_output=json_output)
     ref = RepoRef(repo) if repo is not None else None
     url = resolve_loki_url(loki_url)
-    by_effort = by is GradeBy.EFFORT
+    by_effort, by_branch_runs = by is GradeBy.EFFORT, by is GradeBy.BRANCH_RUNS
     if dry_run or is_dry_run():
         _print_plan(
             window,
@@ -123,6 +126,7 @@ def grades_cmd(
             url,
             by_model=by_model,
             by_effort=by_effort,
+            by_branch_runs=by_branch_runs,
             prometheus_url=prometheus_url,
         )
         return
@@ -144,7 +148,13 @@ def grades_cmd(
         emit_serialized(version_report.model_dump(mode="json"), fmt)
         return
     report = grade_report(
-        window, ref, url, by_model=by_model, by_effort=by_effort, prometheus_url=prometheus_url
+        window,
+        ref,
+        url,
+        by_model=by_model,
+        by_effort=by_effort,
+        by_branch_runs=by_branch_runs,
+        prometheus_url=prometheus_url,
     )
     if fmt == CONST_OUTPUT_FORMAT_TABLE:
         write_stdout(render_grade_report(report))

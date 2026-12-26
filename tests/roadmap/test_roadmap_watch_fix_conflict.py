@@ -10,7 +10,10 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_ROADMAP_WATCH_LEDGER_FILENAME
+from devops_cli.config.constants import (
+    CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS,
+    CONST_ROADMAP_WATCH_LEDGER_FILENAME,
+)
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
@@ -23,17 +26,20 @@ from devops_cli.k8s.cluster_job import (
     template_container,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.fix_checks_row import (
+    OUTCOME_NONE,
     FixConflictDue,
     fix_conflict_unit,
     run_fix_conflict_round,
+    unit_records,
 )
 from devops_cli.roadmap.job_launcher import launch
 from devops_cli.roadmap.steps.fix_conflict import FixConflictReport, FixConflictResult
 from devops_cli.roadmap.stores.store import FixConflictRecordKey, ItemField
 from devops_cli.roadmap.watch_row import watch_round
 from tests.support.fakes.github import GitHubApiFake, github_json
-from tests.support.fakes.kubernetes import FakeCluster, pod
+from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
 from tests.support.fakes.process import ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
@@ -485,3 +491,110 @@ def test_non_roadmap_ended_conflict_unit_persists_in_watch_ledger(
     _route_open(github_api, [node])
     third = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW + timedelta(days=2))
     assert third.fix_conflict.created == ()
+
+
+def _stored_due(store: InMemoryRoadmapStore, issue: int) -> FixConflictDue:
+    """The fix-conflict unit of the item, with the unit record that the watch row reads from it."""
+    item = store.item(issue)
+    assert item is not None
+    return FixConflictDue(
+        pull=21,
+        base="main",
+        head=HEAD,
+        item=issue,
+        units=item.job_record.get(FixConflictRecordKey.UNITS),
+    )
+
+
+def _end_for_memory(cluster: FakeCluster, job: dict[str, Any], name: str) -> None:
+    """The Job ended, and its pod ended OOMKilled with no result line."""
+    job["status"] = {
+        "conditions": [
+            {"type": "Complete", "status": "True", "lastTransitionTime": NOW.isoformat()}
+        ]
+    }
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+
+def test_a_fix_conflict_unit_that_ended_for_its_memory_gets_no_next_attempt(
+    store: InMemoryRoadmapStore, cluster: FakeCluster, config: Callable[..., Path]
+) -> None:
+    """A fix-conflict unit follows the lost rule of a fix round: the outcome `none` with the class
+    `oom` ends its unit and creates no attempt 2 (#11524)."""
+    config(roadmap={"fix_conflict": {"mode": "on"}})
+    issue = store.seed_issue("Memory", fields={ItemField.PRIORITY: "P1-High"})
+    (name,) = run_fix_conflict_round(REPO, [_stored_due(store, issue)], now=NOW).created
+    (job,) = cluster.custom_objects.objects[("batch", "v1", "jobs")]
+    _end_for_memory(cluster, job, name)
+
+    ended = run_fix_conflict_round(
+        REPO, [_stored_due(store, issue)], now=NOW + timedelta(seconds=40), store=store
+    )
+    later = run_fix_conflict_round(
+        REPO, [_stored_due(store, issue)], now=NOW + timedelta(days=1), store=store
+    )
+    item = store.item(issue)
+    assert item is not None
+    [unit] = unit_records(item.job_record.get(FixConflictRecordKey.UNITS)).values()
+
+    assert (
+        ended.reported,
+        later.created,
+        len(cluster.custom_objects.objects[("batch", "v1", "jobs")]),
+    ) == (
+        {name: OUTCOME_NONE},
+        (),
+        1,
+    )
+    assert (unit.outcome, unit.failure, unit.goes_on(2)) == (
+        OUTCOME_NONE,
+        FailureClass.OOM,
+        False,
+    )
+
+
+def test_a_fix_conflict_unit_with_a_retry_class_failure_gets_its_next_attempt(
+    store: InMemoryRoadmapStore, cluster: FakeCluster, config: Callable[..., Path]
+) -> None:
+    """A fix-conflict unit with no result line and the class `ci_infra` is lost and gets attempt 2
+    after the wait (#11524)."""
+    config(roadmap={"fix_conflict": {"mode": "on"}})
+    issue = store.seed_issue("No result", fields={ItemField.PRIORITY: "P1-High"})
+    (name,) = run_fix_conflict_round(REPO, [_stored_due(store, issue)], now=NOW).created
+    (job,) = cluster.custom_objects.objects[("batch", "v1", "jobs")]
+    job["status"] = {
+        "conditions": [
+            {"type": "Complete", "status": "True", "lastTransitionTime": NOW.isoformat()}
+        ]
+    }
+    cluster.core.answers["list_namespaced_pod"] = []
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    ended = run_fix_conflict_round(
+        REPO, [_stored_due(store, issue)], now=NOW + timedelta(seconds=40), store=store
+    )
+    early = run_fix_conflict_round(
+        REPO,
+        [_stored_due(store, issue)],
+        now=NOW + timedelta(seconds=CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS - 1),
+        store=store,
+    )
+    later = run_fix_conflict_round(
+        REPO,
+        [_stored_due(store, issue)],
+        now=NOW + timedelta(seconds=CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS),
+        store=store,
+    )
+    item = store.item(issue)
+    assert item is not None
+    [unit] = unit_records(item.job_record.get(FixConflictRecordKey.UNITS)).values()
+
+    assert (ended.reported, unit.failure, early.created, len(later.created)) == (
+        {name: OUTCOME_NONE},
+        FailureClass.CI_INFRA,
+        (),
+        1,
+    )

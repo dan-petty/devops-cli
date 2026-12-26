@@ -440,10 +440,8 @@ def test_config_output_env_vars() -> None:
     assert "DEVOPS_" in res_json.output
 
 
-def test_config_auth_headless_and_audit_stream(
-    isolate_data_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify devops config auth-headless and audit-stream subcommands."""
+def test_config_auth_headless() -> None:
+    """Verify the devops config auth-headless subcommand."""
     # Auth headless valid key
     res_auth = runner.invoke(config_app, ["auth-headless", "grafana.token", "FAKE-token"])
     assert res_auth.exit_code == 0
@@ -452,14 +450,6 @@ def test_config_auth_headless_and_audit_stream(
     # Auth headless invalid key
     res_auth_inv = runner.invoke(config_app, ["auth-headless", "invalid_key", "token"])
     assert res_auth_inv.exit_code == 1
-
-    # Audit stream
-    audit_file = isolate_data_dir / "audit.log"
-    audit_file.write_text("r1\nr2\nr3\nr4\nr5\n", encoding="utf-8")
-    monkeypatch.setenv("DEVOPS_CLI_AUDIT_LOG_DEST", str(audit_file))
-    res_stream = runner.invoke(config_app, ["audit-stream", "https://example.com/logs"])
-    assert res_stream.exit_code == 0
-    assert "Streamed 5 audit record(s)" in res_stream.output
 
 
 def test_config_extended_commands(process_fake: ProcessFake) -> None:

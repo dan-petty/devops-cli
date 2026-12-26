@@ -9,6 +9,7 @@ import mimetypes
 import uuid
 import warnings
 from pathlib import Path
+from typing import ClassVar
 
 from devops_cli.ai.analyze.scanner import detect_language
 from devops_cli.ai.ast.engine import TreeSitterEngine
@@ -231,6 +232,18 @@ def _symbol_names(symbols: list[PolyglotSymbol], orders: list[int]) -> list[str]
     return names
 
 
+_CLOSING_BRACKET_CHARS = frozenset(")]};,")
+
+
+def _span_has_indexable_lines(span_lines: list[str]) -> bool:
+    """Return true when a line holds a character other than a blank or a closing bracket."""
+    return any(
+        char not in _CLOSING_BRACKET_CHARS and not char.isspace()
+        for line in span_lines
+        for char in line
+    )
+
+
 def _uncovered_line_spans(total_lines: int, covered_lines: set[int]) -> list[tuple[int, int]]:
     """Return contiguous 1-indexed `(start, end)` line spans not in `covered_lines`."""
     spans: list[tuple[int, int]] = []
@@ -249,6 +262,12 @@ def _uncovered_line_spans(total_lines: int, covered_lines: set[int]) -> list[tup
 
 class SemanticChunker:
     """Chunks source code and documentation files into semantic search units."""
+
+    # The version of the chunks that `chunk_file` makes. The index stores it with each file, and a
+    # run embeds an unchanged file again when an earlier version made its points (#11649). Add 1
+    # when a change gives the same file other chunks: `tests/ai/rag/test_chunker_version.py` fails
+    # until you do. It only goes up, because a run keeps the points of a later version.
+    version: ClassVar[int] = 3
 
     def __init__(
         self,
@@ -564,7 +583,46 @@ class SemanticChunker:
                         symbols=[CONST_CHUNK_MODULE_PREAMBLE_SYMBOL],
                     )
                     chunks.insert(0, preamble_chunk)
+                    covered_lines.update(range(1, preamble_end + 1))
 
+        chunks.extend(
+            self._chunk_uncovered_spans(
+                lines,
+                covered_lines,
+                file_path,
+                language=language,
+                category=category,
+                project_name=project_name,
+            )
+        )
+        chunks.sort(key=lambda c: (c.start_line, c.end_line))
+        return chunks
+
+    def _chunk_uncovered_spans(
+        self,
+        lines: list[str],
+        covered_lines: set[int],
+        file_path: str,
+        language: str,
+        category: str,
+        project_name: str,
+    ) -> list[CodeChunk]:
+        """Make a line-window chunk for each span that no symbol or preamble chunk covers."""
+        chunks: list[CodeChunk] = []
+        for span_start, span_end in _uncovered_line_spans(len(lines), covered_lines):
+            span_lines = lines[span_start - 1 : span_end]
+            if not _span_has_indexable_lines(span_lines):
+                continue
+            chunks.extend(
+                self._chunk_line_window(
+                    "\n".join(span_lines),
+                    file_path,
+                    language=language,
+                    category=category,
+                    project_name=project_name,
+                    start_line=span_start,
+                )
+            )
         return chunks
 
     def _chunk_yaml(
@@ -618,8 +676,11 @@ class SemanticChunker:
         language: str = "markdown",
         project_name: str = "default",
     ) -> list[CodeChunk]:
-        """Hierarchical technical documentation parser with breadcrumbs and title tracking."""
-        chunks: list[CodeChunk] = []
+        """Hierarchical technical documentation parser with breadcrumbs and title tracking.
+
+        The text before the first heading of a Markdown file belongs to no section, so it gets
+        line-window chunks (#11692).
+        """
         lines = content.splitlines()
         if not lines:
             return []
@@ -644,6 +705,20 @@ class SemanticChunker:
             )
 
         section_indices = [s[0] for s in section_starts] + [len(lines)]
+        before = "\n".join(lines[: section_indices[0]])
+        chunks: list[CodeChunk] = []
+        if any(char.isalnum() for char in before):
+            chunks = self._chunk_line_window(
+                before,
+                file_path,
+                language=language,
+                category="docs",
+                project_name=project_name,
+            )
+        else:
+            # CommonMark reads short front matter as a rule and a heading. A chunk that holds only
+            # the opening `---` says nothing, so that line goes into the chunk of the heading.
+            section_indices[0] = next(n for n, line in enumerate(lines) if line.strip())
         breadcrumb_stack: list[tuple[int, str]] = []
 
         for i in range(len(section_starts)):
@@ -719,7 +794,10 @@ class SemanticChunker:
         )
 
     def _split_large_chunk(self, chunk: CodeChunk) -> list[CodeChunk]:
-        """Split a CodeChunk that exceeds the maximum token limit into sub-chunks."""
+        """Split a CodeChunk that exceeds the maximum token limit into sub-chunks.
+
+        A piece keeps each field of the chunk but its id, lines and text (#11700).
+        """
         if count_chunk_tokens(chunk.content, model=self.embedding_model) <= self.max_tokens:
             return [chunk]
         lines = chunk.content.splitlines()
@@ -732,21 +810,16 @@ class SemanticChunker:
             part = seen_ranges.get((s, e), 0)
             seen_ranges[(s, e)] = part + 1
             pieces.append(
-                CodeChunk(
-                    id=self._generate_id(
-                        chunk.file_path, s, e, project_name=chunk.project_name, part=part
-                    ),
-                    file_path=chunk.file_path,
-                    start_line=s,
-                    end_line=e,
-                    content=cnt,
-                    language=chunk.language,
-                    doc_type=chunk.doc_type,
-                    category=chunk.category,
-                    project_name=chunk.project_name,
-                    symbol_names=chunk.symbol_names,
-                    metadata=chunk.metadata,
-                    content_hash=self._hash_content(cnt),
+                chunk.model_copy(
+                    update={
+                        "id": self._generate_id(
+                            chunk.file_path, s, e, project_name=chunk.project_name, part=part
+                        ),
+                        "start_line": s,
+                        "end_line": e,
+                        "content": cnt,
+                        "content_hash": self._hash_content(cnt),
+                    }
                 )
             )
         return pieces

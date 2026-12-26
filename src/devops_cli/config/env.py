@@ -135,6 +135,12 @@ CREDENTIALS: tuple[Credential, ...] = (
         "devops/valkey-roadmap-auth (stored in OS keyring)",
     ),
     Credential(
+        "roadmap.state.brain_password",
+        "Password of the ACL user brain of the roadmap state Valkey, with which "
+        "`devops roadmap sweep` writes the brain keys; its Job gets it from Secret "
+        "devops/valkey-roadmap-auth (stored in OS keyring)",
+    ),
+    Credential(
         "roadmap.state.metrics_password",
         "Password of the ACL user metrics of the roadmap state Valkey, which only "
         "`devops k8s valkey-roadmap-check` reads; its Job gets it from Secret "
@@ -254,6 +260,18 @@ CREDENTIALS: tuple[Credential, ...] = (
     Credential(
         "store.secret_access_key",
         "Content store S3 secret access key (stored in OS keyring)",
+    ),
+    Credential(
+        "devcontainer.backup_password",
+        "Password of the restic repository of the agent state (stored in OS keyring)",
+    ),
+    Credential(
+        "devcontainer.backup_access_key_id",
+        "S3 access key ID for the restic repository of the agent state (stored in OS keyring)",
+    ),
+    Credential(
+        "devcontainer.backup_secret_access_key",
+        "S3 secret access key for the restic repository of the agent state (stored in OS keyring)",
     ),
 )
 

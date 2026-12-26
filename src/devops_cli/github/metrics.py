@@ -19,7 +19,7 @@ import re
 import subprocess
 import threading
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -29,12 +29,14 @@ if TYPE_CHECKING:
     from devops_cli.dry_run.requests import PlannedRequest
 
 from cachetools import TTLCache
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
     CONST_GITHUB_TRAFFIC_CACHE_SIZE,
     CONST_ROADMAP_TYPE_LABEL_PREFIX,
+    CONST_VALKEY_ROADMAP_PREFIX,
+    BrainStore,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES,
@@ -88,6 +90,7 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     field_label,
 )
+from devops_cli.roadmap.stores.visibility import SWEEP_USER, configured_valkey_user
 from devops_cli.telemetry.instruments import (
     PROJECT_COMMITS,
     PROJECT_ITEM_LABELS,
@@ -110,6 +113,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_STALLED_ITEMS,
     emit,
 )
+from devops_cli.valkey.tiered import TieredMapping
 
 METRICS_ROW_GITHUB_REQUEST_BUDGET: Final[int] = 4
 """The GitHub requests that one metrics-row round may send for one page of each listing, so a
@@ -1277,13 +1281,30 @@ _traffic_reads: TTLCache[str, TrafficSummaryMetric] = TTLCache(
     ttl=DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES * 60,
     timer=lambda: clock.monotonic(),
 )
-"""The last complete read of the repository and its traffic, by the name of the repository. A
+"""The last complete read of the repository and its traffic, by the key of the repository. A
 round inside the hold sends these values again, and sends no GitHub request for them (#4118)."""
+_shared_traffic_reads: TieredMapping[TrafficSummaryMetric] = TieredMapping(
+    f"{CONST_VALKEY_ROADMAP_PREFIX}:traffic",
+    TypeAdapter(TrafficSummaryMetric),
+    ttl=DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES * 60,
+    store=BrainStore.TRAFFIC,
+    entries=CONST_GITHUB_TRAFFIC_CACHE_SIZE,
+)
+"""The same reads in the cache Valkey `valkey-devops`, which the pods of the metrics row share:
+each round of the row runs in a new pod (#11664)."""
 _traffic_reads_lock = threading.Lock()
 
 
+def _held_traffic() -> MutableMapping[str, TrafficSummaryMetric]:
+    """The mapping that holds the traffic reads of this process. Only the ACL user of the roadmap
+    rows can write the data of a private repository to the shared cache (ADR 0071 item 8), so the
+    process of another user or of none holds its reads in its memory."""
+    return _shared_traffic_reads if configured_valkey_user() == SWEEP_USER else _traffic_reads
+
+
 def reset_traffic_reads() -> None:
-    """Forget the held reads of the traffic, as a new process holds none (#4118)."""
+    """Forget the reads of the traffic that the memory of the process holds, as a new process
+    holds none (#4118). `reset_tiered_mappings` does this for the shared reads."""
     with _traffic_reads_lock:
         _traffic_reads.clear()
 
@@ -1297,17 +1318,19 @@ def get_repository_traffic_metrics(repo: str) -> TrafficSummaryMetric:
     `traffic_collected` false, and only the stars, forks and open issues.
 
     The process reads the repository and its traffic at most 1 time an hour, and a call inside
-    that hour gives the values of the last read (#4118). A read that failed in part is not held,
-    so the next call asks again.
+    that hour gives the values of the last read (#4118). The pods of the roadmap rows share that
+    read (#11664); while the shared cache does not answer, each pod reads GitHub. A read that
+    failed in part is not held, so the next call asks again.
     """
+    key = RepoRef(repo).key
     with _traffic_reads_lock:
-        held = _traffic_reads.get(repo)
+        held = _held_traffic().get(key)
     if held is not None:
         return held
     summary, complete = _read_repository_traffic(repo)
     if complete:
         with _traffic_reads_lock:
-            _traffic_reads[repo] = summary
+            _held_traffic()[key] = summary
     return summary
 
 

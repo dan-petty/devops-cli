@@ -319,7 +319,7 @@ Each panel with a query target in the seven dashboards SHALL set a non-empty `no
 #### Scenario: The counter panels of the seven dashboards
 
 - **WHEN** `grep -c '"noValue"' k8s/devops/dashboards/*.json` runs
-- **THEN** the counts are `ai-spend.json` 19, `devops-ai-rag.json` 12, `devops-cli.json` 16, `project-brain.json` 20, `project-metrics.json` 18, `roadmap-pipeline.json` 22 and `roadmap-service-telemetry.json` 54, one for each panel with a query target
+- **THEN** the counts are `ai-spend.json` 19, `devops-ai-rag.json` 12, `devops-cli.json` 17, `project-brain.json` 21, `project-metrics.json` 18, `roadmap-pipeline.json` 25 and `roadmap-service-telemetry.json` 50, one for each panel with a query target
 
 ### Requirement: The seven dashboards pass every empty-case rule
 
@@ -328,7 +328,7 @@ The seven dashboards under `k8s/devops/dashboards/` SHALL pass `devops grafana d
 #### Scenario: Lint the product dashboards
 
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` runs
-- **THEN** the command exits 0 and prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).`
+- **THEN** the command exits 0 and prints `Linted 7 dashboard(s), 196 panel(s): 0 error(s), 0 warning(s).`
 
 ### Requirement: A panel with a target and no text is reported
 

@@ -10,13 +10,10 @@ from typing import Any
 import pytest
 
 from devops_cli.github.onboard.baseline import render_baseline
-from devops_cli.github.session import get_github_session
-from tests.support.fakes.github import GitHubApiFake, route_file
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 
 def test_the_baseline_holds_each_file_that_copier_renders(
-    github_api: GitHubApiFake,
     process_fake: ProcessFake,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -24,7 +21,6 @@ def test_the_baseline_holds_each_file_that_copier_renders(
     holds an answer: the rule that a held file stays is the rule of row 9 (#8334)."""
     rendered_files = {
         ".copier-answers.yml": "_commit: v1.0.0\nfolder: notes\n",
-        "github/repository.yaml": "{}\n",
         "version.txt": "0.0.0\n",
         "notes/own.md": "# notes\n",
         "README.md": "# readme\n",
@@ -50,15 +46,8 @@ def test_the_baseline_holds_each_file_that_copier_renders(
         lambda call: Path(call.argv[0]).name == "copier",
         ProcessAnswer(side_effect=_fake_copier),
     )
-    route_file(
-        github_api,
-        "example-org/templates",
-        "templates/github-repository.schema.json",
-        "v1.0.0",
-        "{}",
-    )
 
-    baseline = render_baseline(get_github_session(), "example-org/templates", "app", "v1.0.0", {})
+    baseline = render_baseline("example-org/templates", "app", "v1.0.0", {})
 
     assert {
         path: baseline.files[path] for path in ("version.txt", "notes/own.md", "README.md")

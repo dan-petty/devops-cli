@@ -16,6 +16,9 @@ alternatives job take the item only with it.
 
 The review is a model, so text in the item can mislead it: it is no security control. The login of
 the author is (`trust`).
+
+A unit with more than one usable proposal takes one of them first, by one model call with no tool
+(`choose_proposal`, #11390). The review then judges that one.
 """
 
 from __future__ import annotations
@@ -23,11 +26,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from pydantic import Field
 from pydantic_ai import UsageLimits
 from pydantic_ai.models import Model
 
@@ -35,8 +39,11 @@ from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
     OutputTokenLimitError,
+    ReplyRejectedError,
     StructuredOutputValidationError,
 )
+from devops_cli.ai.client.structured import StructuredReply
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
@@ -48,6 +55,7 @@ from devops_cli.roadmap.agent_run import RunTrace, StopReason
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
 from devops_cli.roadmap.failure import StepName, failure_class_of
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
+from devops_cli.roadmap.pull_form import ReplyText
 from devops_cli.roadmap.refine.refine_investigation import (
     InvestigationStopped,
     InvestigationTools,
@@ -57,6 +65,7 @@ from devops_cli.roadmap.refine.refine_investigation import (
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType
 from devops_cli.roadmap.stage.stage_pull_files import (
     PullReads,
+    PullRequestFiles,
     named_pull_requests,
     pull_request_files,
 )
@@ -72,8 +81,14 @@ from devops_cli.roadmap.stage.stage_verify import (
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict, RefineRecordKey
 
 if TYPE_CHECKING:
+    from devops_cli.ai.client import LLMClient
     from devops_cli.roadmap.git_blob import BlobReader
-    from devops_cli.roadmap.refine.refine import CannotBuild, RefinementProposal
+    from devops_cli.roadmap.refine.refine import (
+        CannotBuild,
+        RefinementProposal,
+        RoundDecision,
+        RoundInput,
+    )
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
 
@@ -258,6 +273,127 @@ def _execute_review(
     return raw_findings, given
 
 
+def _is_approved(item: Item, *, unchanged: bool, cannot_build: CannotBuild | None) -> bool:
+    """Whether the job record of `item` holds an approval that still stands, so no review runs."""
+    return (
+        cannot_build is None
+        and unchanged
+        and item.job_record.get(RefineRecordKey.JUDGE) == JudgeVerdict.APPROVED.value
+    )
+
+
+def _judge_body(
+    body: str,
+    alert: CodeScanningAlert | None,
+    replies: Sequence[IssueComment],
+    adr_index: str | None,
+) -> str:
+    """The issue text that the review reads: `body` outside refine's section, then the alert, the
+    trusted replies and the index of the ADRs in force."""
+    judge_body = extract_section_and_outside(body)[0]
+    if alert is not None and alert.rule_description and alert.rule_description not in judge_body:
+        judge_body = (
+            f"{judge_body}\n\n### Code-scanning alert {alert.number}\n\n"
+            f"- Rule: {alert.rule_id}\n"
+            f"- Description: {alert.rule_description}\n"
+            f"- Severity: {alert.severity}\n"
+            f"- Path: {alert.path}\n"
+        )
+    judge_body += "".join(
+        f"\n\n### Trusted reply\n\n{reply.body}" for reply in replies if reply.body
+    )
+    return f"{judge_body}\n\n{adr_index}" if adr_index else judge_body
+
+
+def _plan_data(
+    proposal: RefinementProposal | None, cannot_build: CannotBuild | None
+) -> dict[str, Any]:
+    """The plan that the review reads: the proposal, or the verdict that the item cannot be
+    built."""
+    if cannot_build is not None:
+        return {
+            "cannot_build": True,
+            "reason": cannot_build.reason,
+            "evidence": cannot_build.evidence,
+            **({"agent_command": cannot_build.agent_command} if cannot_build.agent_command else {}),
+        }
+    return {} if proposal is None else proposal.model_dump(mode="json")
+
+
+def judge_pull_files(
+    item: Item,
+    body: str,
+    proposal: RefinementProposal | None,
+    source: Path,
+    *,
+    unchanged: bool,
+    repo: str,
+    sha: str,
+    pull_reads: Callable[[], PullReads],
+    cannot_build: CannotBuild | None = None,
+    alert: CodeScanningAlert | None = None,
+    replies: Sequence[IssueComment] = (),
+    files: BlobReader | None = None,
+) -> dict[int, PullRequestFiles]:
+    """The files of each pull request that the input of the review names (#3447). This is the one
+    read of GitHub that the review needs, so it runs before `judge`, which has the model key and
+    sends no request to GitHub (#10265)."""
+    if _is_approved(item, unchanged=unchanged, cannot_build=cannot_build):
+        return {}
+    from devops_cli.roadmap.refine.refine import _collect_adr_index
+
+    judge_body = _judge_body(body, alert, replies, _collect_adr_index(source, sha, files=files))
+    plan = json.dumps(_plan_data(proposal, cannot_build), sort_keys=True)
+    numbers = named_pull_requests((judge_body, plan))
+    if not numbers:
+        return {}
+    return pull_request_files(source, repo, numbers, pull_reads, operation="roadmap.refine.judge")
+
+
+class ProposalChoice(StructuredReply):
+    """The reply of the comparison of proposals: the reason, which the model gives first so that it
+    decides after it, and the number of the proposal run (#11390)."""
+
+    reason: ReplyText
+    run: int = Field(ge=1)
+
+
+def choose_proposal(
+    client: LLMClient | Any, round_: RoundInput, decisions: Mapping[int, RoundDecision]
+) -> int:
+    """The proposal run of `decisions` that answers the item best, by one model call (#11390). The
+    model reads the issue as the review reads it, and each proposal as the checks of code left it,
+    with what holds it back. A failure is of the step `judge`, so it says nothing about the item."""
+    request = {
+        "number": round_.item.number,
+        "title": round_.item.title,
+        "body": _judge_body(round_.body, round_.alert, round_.comments, None),
+        "proposals": [
+            {
+                "run": run,
+                "proposal": _plan_data(
+                    None if decision.cannot_build else decision.proposal, decision.cannot_build
+                ),
+                "open_questions": decision.open_questions,
+                "blocked_by": list(decision.blockers),
+            }
+            for run, decision in decisions.items()
+        ],
+    }
+    try:
+        choice = client.chat_structured(
+            load_task_prompt("roadmap_refine_compare.md"),
+            json.dumps(request, ensure_ascii=False, indent=1),
+            ProposalChoice,
+        )
+        if choice.run not in decisions:
+            raise ReplyRejectedError(MESSAGES.roadmap.refine_choice_refused)
+    except AIClientError as exc:
+        exc.step = StepName.JUDGE.value
+        raise
+    return int(choice.run)
+
+
 def judge(
     client_of: Callable[[], StageClient | Any],
     item: Item,
@@ -272,57 +408,19 @@ def judge(
     cannot_build: CannotBuild | None = None,
     alert: CodeScanningAlert | None = None,
     replies: Sequence[IssueComment] = (),
-    pull_reads: Callable[[], PullReads] | None = None,
+    pulls: Mapping[int, PullRequestFiles] | None = None,
     files: BlobReader | None = None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
-    """The verdict on `proposal` or `cannot_build` for `item`, and open findings (#3502, #8934)."""
-    if (
-        cannot_build is None
-        and unchanged
-        and item.job_record.get(RefineRecordKey.JUDGE) == JudgeVerdict.APPROVED.value
-    ):
+    """The verdict on `proposal` or `cannot_build` for `item`, and open findings (#3502, #8934).
+    `pulls` holds the files of the pull requests that the input names (`judge_pull_files`)."""
+    if _is_approved(item, unchanged=unchanged, cannot_build=cannot_build):
         return JudgeVerdict.APPROVED, ()
-    outside_body = extract_section_and_outside(body)[0]
-    if alert is not None and alert.rule_description and alert.rule_description not in outside_body:
-        alert_summary = (
-            f"\n\n### Code-scanning alert {alert.number}\n\n"
-            f"- Rule: {alert.rule_id}\n"
-            f"- Description: {alert.rule_description}\n"
-            f"- Severity: {alert.severity}\n"
-            f"- Path: {alert.path}\n"
-        )
-        judge_body = f"{outside_body}{alert_summary}"
-    else:
-        judge_body = outside_body
-
-    reply_sections = "".join(
-        f"\n\n### Trusted reply\n\n{reply.body}" for reply in replies if reply.body
-    )
-    judge_body = f"{judge_body}{reply_sections}"
     if adr_index is None:
         from devops_cli.roadmap.refine.refine import _collect_adr_index
 
         adr_index = _collect_adr_index(source, sha or "HEAD", files=files)
-    if adr_index:
-        judge_body = f"{judge_body}\n\n{adr_index}"
-
-    if cannot_build is not None:
-        plan_data: dict[str, Any] = {
-            "cannot_build": True,
-            "reason": cannot_build.reason,
-            "evidence": cannot_build.evidence,
-            **({"agent_command": cannot_build.agent_command} if cannot_build.agent_command else {}),
-        }
-    elif proposal is not None:
-        plan_data = proposal.model_dump(mode="json")
-    else:
-        plan_data = {}
-    numbers = named_pull_requests((judge_body, json.dumps(plan_data, sort_keys=True)))
-    pulls = (
-        pull_request_files(source, repo, numbers, pull_reads, operation="roadmap.refine.judge")
-        if numbers and pull_reads is not None
-        else {}
-    )
+    judge_body = _judge_body(body, alert, replies, adr_index)
+    plan_data = _plan_data(proposal, cannot_build)
 
     given = VerificationInput.of(
         number=item.number,
@@ -330,7 +428,7 @@ def judge(
         body=judge_body,
         plan=plan_data,
         source=source,
-        pull_requests=pulls,
+        pull_requests=dict(pulls or {}),
     )
     cited_names = _cited_proposal_names(proposal)
     cited_map = cited_files(source, {"groups": [{"reads": cited_names}]}) if cited_names else {}

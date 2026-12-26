@@ -45,7 +45,7 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "A fix-checks Job of example/app ended with no result line in the last hour"
-              description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
+              description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item only when the failure class is absent or has the action retry; a class such as oom ends the unit. After an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
 
   - name: A later sweep pod that sends a consecutive failure gauge of 0 ends the alert
     interval: 1m

@@ -16,6 +16,7 @@ from devops_cli.k8s.catalog import (
     PRODUCT_SLO_DISPLAY_PATH,
     SLO_SPEC_FOLDER,
     build_catalog,
+    check_repository_labels,
     collect_catalog_charts,
     has_slo_specs,
     render_catalog_markdown,
@@ -92,6 +93,8 @@ def k8s_catalog(
             to_stderr=True,
         )
 
+    if check:
+        check_repository_labels(catalog)
     if fmt == _FORMAT_JSON:
         emit_serialized(catalog.to_dict(), _FORMAT_JSON)
         return

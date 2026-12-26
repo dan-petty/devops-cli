@@ -303,3 +303,5 @@ def test_unexpected_exception_at_cli_boundary_in_cluster_prints_traceback(
     assert "UNEXPECTED_ERROR" in res.output
     assert "Traceback (most recent call last):" in res.output
     assert "RuntimeError: cluster job exploded" in res.output
+    # The report of a Job reads the last 40 lines of its log, and a traceback is longer (#11389).
+    assert res.output.rstrip().splitlines()[-1] == "✗ UNEXPECTED_ERROR: cluster job exploded"

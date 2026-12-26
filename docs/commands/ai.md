@@ -182,30 +182,6 @@ devops ai token-count [OPTIONS] <target>
 
 ---
 
-## `devops ai spec`
-
-**Verify codebase against executable markdown architecture specification contracts.**
-
-```bash
-devops ai spec [OPTIONS] <spec_path>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `<spec_path>` | `path` | No | Path to markdown architecture specification contract. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `--target`, `-t` | `path` | - | Target source directory to verify or analyze. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json` | `boolean` | - | Output findings or metrics as JSON. |
-
----
-
 ## `devops ai repomap`
 
 **Generate compact whole-repository AST symbol and relationship map.**
@@ -334,30 +310,6 @@ devops ai ask-jev [OPTIONS] <kind> <question>
 
 ---
 
-## `devops ai diagram`
-
-**Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams.**
-
-```bash
-devops ai diagram [OPTIONS] <diagram_type>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `<diagram_type>` | `string` | No | Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `--target`, `-t`, `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json` | `boolean` | - | Output findings or metrics as JSON. |
-
----
-
 ## `devops ai prompt-eval`
 
 **Count the review verdicts the feedback dataset records for one producer's findings.**
@@ -426,31 +378,6 @@ devops ai test-gen [OPTIONS] <target_file>
 | `--function`, `-f` | `string` | - | Specific function to generate a test scaffold for. |
 | `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
-
----
-
-## `devops ai chaos-model`
-
-**Model dependency chaos engineering suite simulating provider faults and validating local failovers.**
-
-```bash
-devops ai chaos-model [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `--mode`, `-m` | `string` | `all` | Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all). |
-| `--latency-ms` | `integer` | `500` | Synthetic network latency to inject in milliseconds. |
-| `--error-rate` | `float` | `1.0` | Probability of fault injection between 0.0 and 1.0. |
-| `--primary-provider` | `string` | `openai` | AI or cloud provider. |
-| `--primary-model` | `string` | `gpt-4o` | AI model identifier. |
-| `--fallback-provider` | `string` | `ollama` | Fallback AI provider to route execution to upon fault. |
-| `--fallback-model` | `string` | `qwen3.8:27b` | Fallback AI model to route execution to upon fault. |
-| `--prompt` | `string` | `def test_health(): return True` | Prompt text or workload payload to evaluate. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
 

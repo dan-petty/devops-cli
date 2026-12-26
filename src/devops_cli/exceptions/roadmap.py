@@ -73,6 +73,18 @@ class SharedStateUnavailableError(RoadmapRunError):
     exit_code = CONST_EXIT_TEMPFAIL
 
 
+class RequestWindowFullError(RoadmapRunError):
+    """Raised when a shared GitHub request window stays full for longer than the process can wait
+    (#11593).
+
+    A full window is a state of the Service and no fault of the item, so the step writes no stop,
+    and its exit status 75 (`EX_TEMPFAIL`) lets a later run take the item again.
+    """
+
+    error_code = "REQUEST_WINDOW_FULL"
+    exit_code = CONST_EXIT_TEMPFAIL
+
+
 class BrainStoreError(DevOpsCLIError):
     """Raised when the project brain in `valkey-roadmap` cannot take or give a write (#9691).
 
@@ -82,6 +94,55 @@ class BrainStoreError(DevOpsCLIError):
     """
 
     error_code = "BRAIN_STORE_ERROR"
+
+
+class BrainEndpointError(DevOpsCLIError):
+    """Raised when a call to the brain endpoint gives no answer that the caller can use (#9694).
+
+    `outcome` is the label of the call in `devops_cli_brain_client_calls_total`. The message names
+    the cause and the setting that repairs it, and never the token, the URL or an argument of the
+    call.
+    """
+
+    error_code = "BRAIN_ENDPOINT_ERROR"
+    outcome = "error"
+
+
+class BrainEndpointRefusedError(BrainEndpointError):
+    """Raised when the endpoint, or the proxy before it, refuses the client: a missing or wrong
+    token, a redirect to a login page, or an address that the egress check refuses. A person
+    repairs it, so the client does not try again and does not hide it behind a local answer."""
+
+    error_code = "BRAIN_ENDPOINT_REFUSED"
+    outcome = "refused"
+
+
+class BrainEndpointRecordError(BrainEndpointError):
+    """Raised when the endpoint refuses a request for the form of its record: it is too large
+    (`refused:http_413`), or the server does not read it (`refused:schema`). `rule` names the
+    cause, and `max_schema` is the highest schema of the server when the answer tells it."""
+
+    error_code = "BRAIN_ENDPOINT_RECORD_REFUSED"
+
+    def __init__(self, message: str, *, rule: str, max_schema: int | None = None) -> None:
+        super().__init__(message)
+        self.rule = rule
+        self.max_schema = max_schema
+
+
+class BrainEndpointStoreError(BrainEndpointError):
+    """Raised when the endpoint answers that its store does not."""
+
+    error_code = "BRAIN_ENDPOINT_STORE_UNAVAILABLE"
+    outcome = "store_unavailable"
+
+
+class BrainEndpointUnavailableError(BrainEndpointError):
+    """Raised when the endpoint does not answer: a timeout, a 5xx, a failed connection, an answer
+    that is not one of the endpoint, or an open breaker after one of them."""
+
+    error_code = "BRAIN_ENDPOINT_UNAVAILABLE"
+    outcome = "unavailable"
 
 
 def ended_by_stop(exc: BaseException) -> bool:

@@ -96,16 +96,17 @@ spec:
         object.spec.template.metadata.labels["app.kubernetes.io/component"] ==
         "roadmap-infra-apply"
   validations:
-    # A roadmap-* WorkflowTemplate agent container holds no GitHub credential: it uses no envFrom
-    # and no valueFrom except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key)
-    # (#5506, ADR 0061). Checks `agent` in initContainers and in the containers of a
-    # `containerSet` (#10284), and step templates named `agent`.
+    # A model phase of a roadmap-* WorkflowTemplate, the container `agent` or `judge` (#10265),
+    # holds no GitHub credential: it uses no envFrom and no valueFrom except DEVOPS_CLI_AI_API_KEY
+    # from Secret devops-jobs-llm-key (key api-key) (#5506, ADR 0061). Checks both names in
+    # initContainers and in the containers of a `containerSet` (#10284), and step templates with
+    # these names.
     - expression: >-
         object.kind != "WorkflowTemplate" ||
         !has(object.spec.templates) ||
         object.spec.templates.all(t,
         (!has(t.initContainers) || t.initContainers.all(c,
-        c.name != "agent" || (
+        !(c.name in ["agent", "judge"]) || (
         !has(c.envFrom) &&
         (!has(c.env) || c.env.all(e,
         !has(e.valueFrom) || (
@@ -115,7 +116,8 @@ spec:
         e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key" &&
         e.valueFrom.secretKeyRef.key == "api-key")))))) &&
         (!has(t.container) ||
-        (t.name != "agent" && (!has(t.container.name) || t.container.name != "agent")) || (
+        (!(t.name in ["agent", "judge"]) &&
+        (!has(t.container.name) || !(t.container.name in ["agent", "judge"]))) || (
         !has(t.container.envFrom) &&
         (!has(t.container.env) || t.container.env.all(e,
         !has(e.valueFrom) || (
@@ -126,7 +128,7 @@ spec:
         e.valueFrom.secretKeyRef.key == "api-key"))))) &&
         (!has(t.containerSet) || !has(t.containerSet.containers) ||
         t.containerSet.containers.all(c,
-        c.name != "agent" || (
+        !(c.name in ["agent", "judge"]) || (
         !has(c.envFrom) &&
         (!has(c.env) || c.env.all(e,
         !has(e.valueFrom) || (
@@ -135,7 +137,7 @@ spec:
         e.name == "DEVOPS_CLI_AI_API_KEY" &&
         e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key" &&
         e.valueFrom.secretKeyRef.key == "api-key")))))))
-      message: A roadmap-* WorkflowTemplate agent container must not use envFrom and must not read any Secret key except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key).
+      message: A roadmap-* WorkflowTemplate container agent or judge must not use envFrom and must not read any Secret key except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key).
       reason: Forbidden
     # The model key of WorkflowTemplates `roadmap-implement` and `roadmap-stage` sits in the
     # sidecar `gateway-proxy`, which is an init container with `restartPolicy: Always`, so no

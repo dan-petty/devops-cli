@@ -4,7 +4,8 @@
 # the server's old kubernetes-pods job) are in each normal case, and the rules must not count them.
 #
 # The cases of RoadmapServiceAlternativesNotSearching run for days, so they are in
-# roadmap_service_activity_hourly_tests.yaml, which promtool evaluates once each hour.
+# roadmap_service_activity_hourly_tests.yaml, which promtool evaluates once each hour. One case of
+# that alert is here, because it needs an evaluation between two steps of 5 minutes.
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts
@@ -38,8 +39,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service sent 660 GitHub writes in the last hour"
-              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap jobs sent 660 GitHub writes in the last hour"
+              description: "The roadmap jobs sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
 
   - name: 360 writes in an hour stay quiet
     interval: 1m
@@ -74,8 +75,40 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service sent 720 GitHub writes in the last hour"
-              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap jobs sent 720 GitHub writes in the last hour"
+              description: "The roadmap jobs sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+
+  - name: 700 REST writes in an hour from two pods of the sweep fire
+    interval: 1m
+    input_series:
+      # A row runs in its own pod, which sends its counters as job="roadmap-<row>" and ends
+      # (#11679): 300 writes of the first pod and 400 of the second one. The 600 writes of a pod
+      # that ended in the hour before do not count again.
+      - series: 'devops_cli_github_requests_total{job="roadmap-sweep", instance="sweep-1", resource="core", method="POST", repo="example/app", row="sweep"}'
+        values: '_x40 100+20x10'
+      - series: 'devops_cli_github_requests_total{job="roadmap-sweep", instance="sweep-2", resource="core", method="PATCH", repo="example/app", row="sweep"}'
+        values: '_x60 200+20x10'
+      - series: 'devops_cli_github_requests_total{job="roadmap-sweep", instance="sweep-0", resource="core", method="POST", repo="example/app", row="sweep"}'
+        values: '0+60x10'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceGitHubWritesHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap jobs sent 700 GitHub writes in the last hour"
+              description: "The roadmap jobs sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+
+  - name: 1200 writes in an hour of a workstation stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_github_requests_total{job="devops-cli", resource="core", method="POST", repo="example/app", row="other"}'
+        values: '0+20x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceGitHubWritesHigh
+        exp_alerts: []
 
   - name: A write stream that starts in the hour counts its first flush
     interval: 5m
@@ -91,8 +124,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service sent 660 GitHub writes in the last hour"
-              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap jobs sent 660 GitHub writes in the last hour"
+              description: "The roadmap jobs sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
 
   - name: Requests of a series with no method label do not count as writes
     interval: 1m
@@ -318,3 +351,26 @@ tests:
             exp_annotations:
               summary: "The provider duckduckgo refused web searches of the roadmap Service with HTTP 429 in the last hour"
               description: "The provider duckduckgo refused a web search of the roadmap Service with HTTP 429: 402 when the account has no credits, 429 at its rate limit. The search goes on to the next provider (docs/CLUSTER.md, Roadmap service)."
+
+  # The subquery of the rule has a step of 5 minutes, at 90m and 95m, and the sample of the newest
+  # pod is at 91m. The rule must read it at 91m and not at the next step (#11416).
+  - name: The sample of the newest sweep pod ends the alert at once, also between two steps of the subquery
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '9x80'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x91 0'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "The alternatives check of example/app ran no web search in 3 days, and 9 open items have no check"
+              description: "The roadmap Service made no web search for 3 days, while example/app has open items with no alternatives check. A search of refine counts too. The check can be off, suspended or failing (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 91m
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts: []

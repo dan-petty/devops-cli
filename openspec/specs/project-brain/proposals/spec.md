@@ -42,32 +42,52 @@ An entry of the kind `decision` SHALL be a claim with links. No gate, digest or 
 - **THEN** the entry record has the kind `decision` and `review_state` `pending_review`, and no field of the record marks it as a rule
 
 ### Requirement: No brain run retires, supersedes or merges a decision entry
-`propose` SHALL refuse a curator op `retire`, `supersede` or `merge` on a decision entry with the rule `decision`, `write_entries` SHALL raise an error for such a change, and the lifecycle expiry and `_merge_insights_by_jaccard` SHALL skip each decision entry.
+`propose` SHALL refuse a curator op `retire`, `supersede` or `merge` that names the kind `decision` or a decision entry with the rule `decision`. `write_entries` SHALL raise an error for such an op of the kind `decision` and SHALL refuse one whose stored entry is a decision, with the rule `decision` and no write. The lifecycle expiry and `_merge_insights_by_jaccard` SHALL skip each decision entry.
 
 #### Scenario: Hygiene sees a decision entry
 - **WHEN** a test sends the curator op `retire` for a decision entry, runs the lifecycle expiry over a stale decision entry and runs `_merge_insights_by_jaccard` over two decision entries with equal links
 - **THEN** the proposal gets the refusal `decision`, the decision entry stays as it is, and the merge reports no decision entry
 
+#### Scenario: The entry became a decision after the verdict
+- **WHEN** a test sends the curator op `retire` for an insight, makes the stored entry a decision with the same rev, and runs the accept step
+- **THEN** the verdict is refused with the rule `decision`, and the entry stays as it is
+
 ### Requirement: The proposal id is a hash of the scope, the identifier and the rev
-The proposal id SHALL be the first 16 hex characters of the hash of the scope, the identifier and the rev. The id SHALL not depend on the time, the title or the name of a person, and two sends of the same text with the same scope and identifier SHALL give one id and one pending field.
+The proposal id SHALL be the first 16 hex characters of the hash of the scope, the identifier, the rev and the names that a verdict gives (`target_rev`, `other`, `other_rev`). The id SHALL NOT depend on the time or the name of a person. It SHALL NOT depend on the title, except for a note. Two sends of the same text with the same scope and identifier SHALL give one id and one pending field.
 
 #### Scenario: Two identical sends
 - **WHEN** a test sends the same text twice with the same scope and identifier
 - **THEN** both calls give one proposal id, the first gives `pending` and the second gives `known:pending`, and the store holds one pending field
 
+#### Scenario: One verdict on two texts
+- **WHEN** a test sends the curator op `approve` for one entry two times with one `target_rev`, and once with another
+- **THEN** the first two sends give one id, and the third gives another id
+
 ### Requirement: A known rev in any state answers known and counts against no cap
-A proposal whose scope, identifier and rev are held as a pending proposal, an active, stale, retired or superseded entry SHALL get the answer `known:<state>` and SHALL charge no rate, count or byte cap.
+A workstation or curator proposal whose scope, identifier and rev are held as a pending proposal, an active, stale, retired or superseded entry SHALL get the answer `known:<state>` and SHALL charge no rate, count or byte cap. A job proposal SHALL get `known:pending` from `roadmap:v1:brain-pending-job*` only and SHALL read no key of `roadmap:v1:brain-entries*`. The rev of an entry that a tombstone ended, or that a pending tombstone names, SHALL NOT be known.
 
 #### Scenario: Known rev after accept
 - **WHEN** a test sends a proposal, accepts it, and sends the same text again with the windows of `limits` and the counts of the hashes recorded before and after
 - **THEN** the second call gives `known:accepted`, and the windows and the counts are as before
 
+#### Scenario: A job wrong flag of an accepted entry
+- **WHEN** a test accepts a workstation entry and sends a job proposal of the op `wrong` with the identifier of that entry and its body, in a run whose windows are free, and records every command of the client
+- **THEN** the answer is `pending`, the pending job hash holds the flag, and no command of the call names a key under `roadmap:v1:brain-entries`
+
+#### Scenario: The same note after its tombstone
+- **WHEN** a client sends the tombstone of its entry and then the same text again, before the accept step and after it
+- **THEN** each call gives `pending`, and the accept step writes an active entry that is private and waits for its review
+
 ### Requirement: A job proposal names a topic key and adds its run to a variant of the topic
-A job proposal SHALL name a topic key from the closed set `check:<id>`, `test:<node id>`, `tool:<purl>`, `path:<repository path>` or `items:<sorted item numbers>`. A job proposal for a topic that a pending proposal holds SHALL add its run uid to the variant with the same rev, or SHALL add a new variant, and a topic SHALL hold at most 3 variants.
+A job proposal SHALL name a topic key from the closed set `check:<id>`, `test:<node id>`, `tool:<purl>`, `path:<repository path>` or `items:<sorted item numbers>`. A job proposal for a topic that a pending proposal of the same op holds SHALL add its run uid to the variant with the same rev, or SHALL add a new variant, and a topic SHALL hold at most 3 variants.
 
 #### Scenario: Fourth variant
 - **WHEN** a test sends 4 job proposals with 4 different bodies for one topic from 4 runs
 - **THEN** the pending record holds 3 variants, the fourth run joins an existing variant, and the pending hash holds one field for the topic
+
+#### Scenario: A wrong flag of a pending lesson
+- **WHEN** a test sends a job lesson and then a job `wrong` flag with the same identifier and another text, and sends the same two proposals of another identifier in the other order
+- **THEN** each of the 4 answers is `pending`, and the pending job hash holds 4 records with one variant each
 
 ### Requirement: Each origin class writes only its kinds, scopes and ops, into its own pending hash and limits prefix
 Each origin class SHALL write only the kinds, scopes and ops of its row of the rights table, into its own pending hash and under its own limits prefix. A request outside its row SHALL get the refusal `rights`, and the origin class of a record SHALL come from the caller.
@@ -78,7 +98,7 @@ Each origin class SHALL write only the kinds, scopes and ops of its row of the r
 
 #### Scenario: The rows of the table
 - **WHEN** a test reads the rights table of `brain_store`
-- **THEN** a workstation row holds the ops `add`, `update`, `tombstone`, `stale`, `wrong` and `confirm` for the scopes of `service.repos` and the owner scope, `confirm` only on its own entries, and the prefix `brain-limits:ws`; a job row holds the ops `add` and `wrong` for the kinds `insight` and `lesson` in the repository of its run, and the prefix `brain-limits:job`; and a curator row holds each op, with the hash `brain-pending-curator`
+- **THEN** a workstation row holds the ops `add`, `update`, `tombstone`, `stale`, `wrong` and `confirm` for the scopes of `service.repos` and the owner scope, `confirm` and `tombstone` only on its own entries, and the prefix `brain-limits:ws`; a job row holds the ops `add` and `wrong` for the kinds `insight` and `lesson` in the repository of its run, and the prefix `brain-limits:job`; and a curator row holds each op, with the hash `brain-pending-curator`
 
 ### Requirement: A failed proposal write is an error to the writer
 A proposal write that the store does not take SHALL raise `BrainStoreError`, and no path of `propose` or of the writer function SHALL return `None` or a success for it.
@@ -93,3 +113,83 @@ A `url:` link of a job entry SHALL get `checked: false` and no request. A `url:`
 #### Scenario: Link checks
 - **WHEN** a test checks a job link and a workstation link on a fake HTTP edge, and a link whose host answers with a redirect to another host
 - **THEN** the job link has `checked: false` and no request, the workstation link gets one `HEAD` to the allowed host and `checked: true`, and the redirect is refused with `checked: false`
+
+### Requirement: A job proposal reads only the keys that the user sweep holds
+A proposal with origin `job` SHALL send a command only on a key that a `~` or `%R~` selector of the `sweep` line of `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` matches: `roadmap:v1:brain-pending-job*`, `roadmap:v1:brain-deny*`, `roadmap:v1:brain-jobdigest*` and `roadmap:v1:brain-limits:job:*`. It SHALL read no key of `roadmap:v1:brain-entries*` and no pending hash of another origin class, and the template SHALL keep `sweep` without a selector on those keys.
+
+#### Scenario: Job proposal key reads
+- **WHEN** a test runs `propose` with origin `job` for one lesson, one `wrong` flag and one proposal of a repository that `service.repos` does not list, on the in-memory Valkey of `tests/support/fakes/valkey.py`, and records each command that the client, its pipelines and its windows of `limits` send
+- **THEN** each argument of each command that starts with `roadmap:` matches a `~` or `%R~` selector of the `sweep` line of `ROADMAP_STATE_VALKEY_ACL_TEMPLATE`, and no argument starts with `roadmap:v1:brain-entries`
+
+### Requirement: The wrong flags of a job run have their own cap of 5
+`roadmap.brain.job_wrong_per_run` SHALL be a hard setting `roadmap.brain.*` with the default 5 and the ceiling 5. A `wrong` flag of origin `job` SHALL charge a moving window of its own run under `roadmap:v1:brain-limits:job:` with that cap, apart from the `roadmap.brain.job_per_run` window of the lesson of the run, and it SHALL charge the repository day window `roadmap.brain.job_per_day`. The lesson of the run SHALL charge the `roadmap.brain.job_per_run` window and the repository day window.
+
+#### Scenario: Five wrong flags and one lesson
+- **WHEN** a test submits 1 job lesson proposal and 5 job `wrong` flags in one run of one repository under the default settings
+- **THEN** the 6 results are `pending`, and a 6th `wrong` flag of that run gives `refused_cap` with the rule `rate`
+
+#### Scenario: Wrong flags before the lesson
+- **WHEN** a test submits 5 job `wrong` flags and then 1 job lesson proposal in one run of one repository under the default settings
+- **THEN** each of the 6 results is `pending`
+
+#### Scenario: A cap lower than 5
+- **WHEN** a test sets `DEVOPS_CLI_ROADMAP_BRAIN_JOB_WRONG_PER_RUN` to 2 and submits 3 job `wrong` flags in one run
+- **THEN** the third flag gives `refused_cap` with the rule `rate`, and a lesson proposal of that run is still `pending`
+
+### Requirement: A tombstone takes back the pending texts of the note at once
+When a workstation sends `tombstone`, `propose` SHALL delete each pending `add` and `update` proposal of that client for the identifier, in each mode. With no entry left to end, it SHALL answer `known:withdrawn`. For an entry of the client it SHALL write one pending tombstone. It SHALL refuse with the rule `rights` when the client has no entry and no pending proposal of that identifier.
+
+#### Scenario: A note that still waits
+- **WHEN** a client sends a note, sends its tombstone, and the accept step runs
+- **THEN** the tombstone answers `known:withdrawn`, the pending hash is empty after it, and the store holds no entry
+
+#### Scenario: The note of another client
+- **WHEN** a second client sends the tombstone of an entry, or of a pending note, of the first one
+- **THEN** each answer is the refusal `rights`, and the entry and the pending note stay as they were
+
+### Requirement: The accept step ends the entry of a deleted note before any other proposal
+In mode `on` the accept step SHALL decide each tombstone of a scope before its other proposals. The writer SHALL set the state `retired`, the visibility `private`, `invalid_at` and `ended_by` `tombstone`, for each kind and state, and SHALL record the deny `tombstone` in the same transaction. It SHALL refuse a tombstone of a client that did not write the entry. A curator proposal that waits for that entry SHALL be refused.
+
+#### Scenario: A public entry
+- **WHEN** a test sends the tombstone of a public entry and runs the accept step
+- **THEN** search, show, list and the start digest of its client in a public repository hold no text of it, and the rules for a job digest and for public output refuse it
+
+#### Scenario: A full scope
+- **WHEN** the scope is at its entry cap, an older note waits, and a tombstone follows
+- **THEN** the accept step applies the tombstone first and refuses the note after it
+
+#### Scenario: A verdict that waits
+- **WHEN** a curator `publish`, `restore` or `update` waits for the entry
+- **THEN** the accept step ends the entry and refuses the curator proposal
+
+### Requirement: Mode plan names the tombstones that it would apply
+In mode `plan` the proposals step SHALL write one `brain_plan` log line with the ids and the verdict of each pending tombstone, and SHALL change no entry and no deny. The line SHALL reach the stderr of the command and SHALL hold no text of the entry.
+
+#### Scenario: A plan run
+- **WHEN** a test runs `devops roadmap brain daily --all-scopes` in mode `plan` with one pending tombstone
+- **THEN** the stderr holds one `brain_plan` line with the identifier, and the entry is as before
+
+### Requirement: A note keeps its entry under its name, harness and repository
+The identifier of a note SHALL be the hash of the client, the harness, the repository of the note and its origin key. The rev of a note SHALL cover its title, its kind, its security class and its body. A repository that `service.repos` does not hold SHALL get the refusal `rights`.
+
+#### Scenario: A new title
+- **WHEN** a test sends two notes with one origin key, one body and two titles, and accepts them
+- **THEN** the store holds one entry with the later title
+
+#### Scenario: One name in two places
+- **WHEN** a test sends one origin key from two harnesses, and from two repositories to the owner scope
+- **THEN** each pair gives two entries
+
+### Requirement: A write to the owner scope and a note of an adapter arrive as private
+The store SHALL set `gate_private` for each workstation proposal to the owner scope and for each note that names an adapter, also when the caller does not send `private_source`. Each other write SHALL keep its rule.
+
+#### Scenario: Public session and public text
+- **WHEN** a session of a public repository sends one public text to the owner scope, as a memory note, and with no option of a note
+- **THEN** the first two pending records hold `gate_private` true, and the third holds false
+
+### Requirement: A caller sets the security class and never clears it
+A note with the security class SHALL get the mark `security` and `gate_private` true, as a text with a word of that class does. The entry SHALL keep the class, the mark and `gate_private` when a later proposal does not name the class.
+
+#### Scenario: A later text with no class
+- **WHEN** a test accepts a note with the class and then accepts a new body for it, as a note with no class and as `brain update`
+- **THEN** the entry holds the new body, the mark `security` and `gate_private` true

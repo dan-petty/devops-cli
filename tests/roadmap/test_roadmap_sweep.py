@@ -27,8 +27,6 @@ from devops_cli.roadmap.sweep import (
     SWEEP_LOCK_KIND,
     SWEEP_ROWS,
     acquire_sweep_lock,
-    repo_tick_due,
-    round_interval_minutes,
     run_metrics_sweep,
     run_sweep_for_repo,
     should_skip_near_cap,
@@ -58,23 +56,6 @@ def test_sweep_lock_key_uses_repo_ref() -> None:
     assert SWEEP_LOCK_KIND == "lock:sweep"
     assert sweep_lock_key("Dan-Petty/DevOps-CLI") == "roadmap:v1:lock:sweep:dan-petty/devops-cli"
     assert sweep_lock_key(RepoRef("Example/App")) == "roadmap:v1:lock:sweep:example/app"
-
-
-def test_round_interval_minutes_rounds_up_to_five_minute_tick() -> None:
-    """Intervals round up to the next 5-minute tick, minimum 5."""
-    assert round_interval_minutes(0) == 5
-    assert round_interval_minutes(5) == 5
-    assert round_interval_minutes(11) == 15
-    assert round_interval_minutes(15) == 15
-    assert round_interval_minutes(61) == 65
-
-
-def test_repo_tick_due_offsets_by_index_mod_five() -> None:
-    """Repository index 3 with interval 15 is due at minute 18, not minute 15."""
-    assert repo_tick_due(18, 15, repo_index=3) is True
-    assert repo_tick_due(15, 15, repo_index=3) is False
-    assert repo_tick_due(3, 15, repo_index=3) is True
-    assert repo_tick_due(33, 15, repo_index=3) is True
 
 
 def test_sweep_rows_cover_no_model_rows_except_metrics_and_status_pages() -> None:
@@ -146,15 +127,15 @@ def test_acquire_sweep_lock_returns_guard_and_releases_on_exit() -> None:
     client = MagicMock()
     client.lock.return_value = lock
 
-    with acquire_sweep_lock("example/app", client=client, renew_interval=60.0) as acquired:
-        assert acquired is True
+    with acquire_sweep_lock("example/app", client=client, renew_interval=60.0) as held:
+        assert held is not None
         lock.acquire.assert_called_once_with(blocking=False)
 
     lock.release.assert_called_once()
 
 
-def test_run_sweep_runs_orphan_rule_before_stage_and_skips_near_cap() -> None:
-    """The sweep calls the orphan check before stage work and skips non-urgent rows near cap."""
+def test_run_sweep_skips_rows_near_cap() -> None:
+    """The sweep skips non-urgent rows near the cap."""
     lock = MagicMock()
     lock.acquire.return_value = True
     client = MagicMock()
@@ -165,15 +146,12 @@ def test_run_sweep_runs_orphan_rule_before_stage_and_skips_near_cap() -> None:
         "example/app",
         client=client,
         remaining_ratio=lambda: 0.05,
-        orphan_check=lambda: order.append("orphan"),
         step_runner=lambda name: order.append(name),
     )
 
     assert result.skipped_locked is False
-    assert "orphan" in order
     assert "implement" in order
     assert "recover" in order
-    assert order.index("orphan") < order.index("stage") if "stage" in order else True
     assert "metrics" not in result.ran
     assert "onboard" in result.skipped_budget
 
@@ -307,8 +285,8 @@ def test_the_metrics_run_counts_each_repository(otlp: FakeCollector) -> None:
     ) == (1.0, 1.0, ("example/second",), True)
 
 
-def test_run_sweep_runs_steps_in_pipeline_order_and_rereads_after_each() -> None:
-    """When two deterministic steps are due, the sweep runs them in order and rereads after each."""
+def test_run_sweep_runs_steps_in_pipeline_order() -> None:
+    """When two deterministic steps are due, the sweep runs them in order."""
     lock = MagicMock()
     lock.acquire.return_value = True
     client = MagicMock()
@@ -319,11 +297,10 @@ def test_run_sweep_runs_steps_in_pipeline_order_and_rereads_after_each() -> None
         "example/app",
         client=client,
         due_names=("implement", "watch"),
-        step_runner=lambda name: events.append(f"run:{name}"),
-        reread_item=lambda name: events.append(f"reread:{name}"),
+        step_runner=events.append,
     )
 
-    assert events == ["run:implement", "reread:implement", "run:watch", "reread:watch"]
+    assert events == ["implement", "watch"]
 
 
 def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -335,7 +312,6 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     from devops_cli.commands.roadmap import app as roadmap_app
     from devops_cli.roadmap import run as run_mod
     from devops_cli.roadmap import shared_state, sweep
-    from devops_cli.roadmap.stage import stage_pending
     from devops_cli.roadmap.stores import store as store_mod
 
     runner = CliRunner()
@@ -359,9 +335,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(
         shared_state, "install_shared_windows", lambda _r, optional=True: fake_windows
     )
-    fake_store = SimpleNamespace(open_items=lambda: [SimpleNamespace(number=1)])
-    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r, listing=None: fake_store)
-    monkeypatch.setattr(stage_pending, "orphan_mark", lambda _item, _now: None)
+    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r, listing=None: object())
     ran_steps: list[tuple[str, str]] = []
     monkeypatch.setattr(
         run_mod,
@@ -373,14 +347,12 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
         repo: str,
         *,
         remaining_ratio: Any = None,
-        orphan_check: Any = None,
         step_runner: Any = None,
         due_names: tuple[str, ...] = (),
         event: str = "unset",
     ) -> Any:
         assert (due_names, event) == (tuple(row.name for row in sweep.SWEEP_ROWS), "")
         assert remaining_ratio() == pytest.approx(0.8)
-        orphan_check()
         step_runner(sweep.SWEEP_ROWS[0].name)
         return sweep.SweepResult(repo=repo, ran=("watch",))
 

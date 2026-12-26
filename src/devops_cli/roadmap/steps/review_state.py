@@ -8,13 +8,13 @@ the ready mark, a stop, or nothing.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Final, NamedTuple, Self
 
 from devops_cli.config.settings import load_settings
-from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, Verdict
+from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, VERDICT_LABELS, Verdict
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
@@ -27,6 +27,10 @@ from devops_cli.roadmap.stores.store import (
 REVIEW_FIX_CHECK: Final[str] = "roadmap review"
 MERGEABLE_LABEL: Final[str] = "verdict/mergeable"
 NEEDS_FIX_LABEL: Final[str] = "verdict/fix-implementation"
+# The label of each recorded verdict. A verdict has the same label for both kinds of pull request.
+_LABEL_OF_VERDICT: Final[Mapping[str, str]] = {
+    verdict.value: name for labels in VERDICT_LABELS.values() for name, verdict in labels.items()
+}
 # The review Jobs of one head that may end with no verdict before the item stops.
 MAX_REVIEW_TRIES: Final[int] = 3
 # The time after which a review Job with no verdict has ended: its `activeDeadlineSeconds`.
@@ -124,6 +128,33 @@ def review_needs_fix(record: JobRecord, labels: Sequence[str], pull: int, head: 
     )
 
 
+class LabelMismatch(NamedTuple):
+    """The verdict labels `held` by a pull request, the recorded `verdict` of the reviews of its
+    head, and the `label` of that verdict."""
+
+    held: tuple[str, ...]
+    verdict: str
+    label: str
+
+
+def label_mismatch(
+    record: JobRecord, labels: Sequence[str], pull: int, head: str
+) -> LabelMismatch | None:
+    """The verdict labels of `pull` and the recorded verdict of `head`, when they do not agree: a
+    person or an agent set another label (#11646). None for a head with no recorded verdict. None
+    also for a head whose reviews ask for a fix and whose label still says so (`review_needs_fix`),
+    with or without a second verdict label: the fix units take that draft, so the labels stop
+    nothing."""
+    verdict = record.get(ReviewRecordKey.VERDICT) or ""
+    label = _LABEL_OF_VERDICT.get(verdict)
+    held = tuple(sorted(name for name in set(labels) if name in VERDICT_LABEL_NAMES))
+    if not head or label is None or review_head(record, pull) != head or held in ((), (label,)):
+        return None
+    if review_needs_fix(record, labels, pull, head):
+        return None
+    return LabelMismatch(held, verdict, label)
+
+
 def stopped_head(record: JobRecord, pull: int, head: str) -> bool:
     """Whether the watch row stopped the item for the reviews of this head."""
     return bool(head) and record.get(ReviewRecordKey.STOPPED) == f"{pull}:{head}"
@@ -194,8 +225,10 @@ __all__ = [
     "NEEDS_FIX_LABEL",
     "REVIEW_FIX_CHECK",
     "REVIEW_JOB_DEADLINE_SECONDS",
+    "LabelMismatch",
     "ReviewNext",
     "ReviewTries",
+    "label_mismatch",
     "review_head",
     "review_needs_fix",
     "review_next",

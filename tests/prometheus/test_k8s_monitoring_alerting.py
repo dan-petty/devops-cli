@@ -75,6 +75,8 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_USEFUL_TOTAL,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
+    SERVICE_BUDGET_WAIT_SECONDS,
+    TF_DRIFT_CHANGES,
     VALKEY_CACHE_ERRORS_TOTAL,
     WEB_SEARCHES_TOTAL,
 )
@@ -92,7 +94,6 @@ ROADMAP_SERVICE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_service_te
 DEVOPS_CLI_METRIC_SERIES_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "devops_cli_metric_series_over_budget.yaml"
 )
-ROADMAP_START_GATE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_start_gate_tests.yaml"
 ROADMAP_SWEEP_STALLED_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_sweep_stalled_tests.yaml"
 )
@@ -185,7 +186,6 @@ ROADMAP_JOB_GRADES_GROUP = "roadmap-job-grades"
 ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, DEVOPS_CLI_METRIC_SERIES_RULE_TESTS),
-    (ROADMAP_SERVICE_GROUP, ROADMAP_START_GATE_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_MODEL_REQUESTS_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_SWEEP_STALLED_RULE_TESTS),
     (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_RECORDING_RULE_TESTS),
@@ -329,10 +329,9 @@ SERVED_SERIES = frozenset(
         "agentgateway_requests_total",
         # The brain-mcp Deployment (#9693).
         "devops_cli_brain_hash_total_bytes",
-        # Reconcile sweep dead-man gauge (#4574), the time that the maintenance pause last stopped a
-        # scheduled run, and the trigger counter that names each configured repository (#11120).
+        # Reconcile sweep dead-man gauge (#4574), and the trigger counter that names each configured
+        # repository (#11120).
         "devops_cli_roadmap_sweep_last_success_timestamp_seconds",
-        "devops_cli_roadmap_run_last_paused_timestamp_seconds",
         "devops_cli_service_triggers_total",
         "devops_cli_brain_proposal_oldest_age_seconds",
         "devops_cli_brain_task_mode",
@@ -429,6 +428,7 @@ SERVED_SERIES = frozenset(
         # is a native histogram under the instrument's own name.
         CONST_SERVICE_METRIC_BUDGET_LIMIT,
         CONST_SERVICE_METRIC_BUDGET_SPENT,
+        SERVICE_BUDGET_WAIT_SECONDS.name,
         CONST_SERVICE_METRIC_JOBS,
         # The fix-checks Jobs that the watch row starts and reports (#5027).
         CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
@@ -440,7 +440,6 @@ SERVED_SERIES = frozenset(
         # The suspended rows and the seconds before each runs again (#4065).
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-        "devops_cli_service_state_unkept",
         # The Job creates that the API refused, which the gauge of the job launcher sets (#9201).
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
@@ -489,6 +488,8 @@ SERVED_SERIES = frozenset(
             if hasattr(_instruments, "REPOS_DRIFT_ROWS")
             else []
         ),
+        # The differences of the nightly check of each OpenTofu root (#11630).
+        TF_DRIFT_CHANGES.name,
         # The items that the alternatives check has not checked, sent by its row (#2950).
         ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS.name,
         # The calls of the stage planner's tools, and its plan runs (#3240).

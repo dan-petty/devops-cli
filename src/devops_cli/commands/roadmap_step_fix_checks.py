@@ -124,9 +124,10 @@ def _run(
 
         set_root_span_attribute("service.row", "fix_checks")
     target = _repository(repo)
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.telemetry.repo_context import repo_scope
 
-    with repo_scope(target):
+    with request_scope(repo=target, row="fix_checks"), repo_scope(target):
         return _run_in_scope(target, pull, head, check, confirm, phase, work)
 
 

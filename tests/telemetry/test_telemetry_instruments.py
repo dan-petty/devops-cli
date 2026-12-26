@@ -27,7 +27,6 @@ from devops_cli.ai.review_schema import Finding, ReviewResult
 from devops_cli.ai.spend.ledger import SpendLedger, track_request_spend
 from devops_cli.ai.spend.pricing import get_pricing_registry
 from devops_cli.config.constants import (
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
@@ -80,7 +79,6 @@ REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
 # counter starts at zero for the identity of the App (#9153). Its panel reads the value, as its
 # alert does, so the test takes it as a gauge.
 SERVICE_SERIES: dict[str, InstrumentKind] = {
-    CONST_SERVICE_METRIC_BUDGET_HOLDS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_BUDGET_LIMIT: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_BUDGET_SPENT: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: InstrumentKind.GAUGE,
@@ -94,7 +92,6 @@ SERVICE_SERIES: dict[str, InstrumentKind] = {
     CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_STAGE_JOBS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS: InstrumentKind.COUNTER,
-    "devops_cli_service_state_unkept": InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_TRIGGERS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: InstrumentKind.GAUGE,
@@ -473,7 +470,7 @@ def test_flushes_from_two_threads_send_their_deltas_in_the_order_they_collected_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The collector's `delta_to_cumulative` drops a delta that is not later than the last delta it
-    added to the series. The Service's lane workers flush at the same time, so a flush collects
+    added to the series. Two threads can flush at the same time, so a flush collects
     only when the export of the flush before it is done (#1629)."""
     from devops_cli.telemetry.exporter import OtlpSignal
     from tests.support.fakes.otlp import decode_export
@@ -1052,6 +1049,7 @@ def test_the_stalled_items_description_names_the_parked_item() -> None:
     assert "parked" in ROADMAP_STALLED_ITEMS.description
     assert "effort" in ROADMAP_STALLED_ITEMS.description  # #10047
     assert "open dependency" in ROADMAP_STALLED_ITEMS.description  # #10259
+    assert "recorded date" in ROADMAP_STALLED_ITEMS.description  # #11685
 
     document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
     row = (

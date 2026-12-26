@@ -360,15 +360,13 @@ def _target_rule_issues(
 
 def _github_time_from_seconds(raw: str | None) -> float:
     """Parse Grafana relative `timeFrom` into seconds, returning 0 on missing or invalid input."""
+    from devops_cli.exceptions.validation import ValidationError
     from devops_cli.prometheus.client import DurationTooLongError, parse_duration
 
-    text = (raw or "").strip()
-    if not text:
-        return 0.0
-    if text[-1].lower() == "w" and text[:-1].isdigit():
-        return float(int(text[:-1]) * 7 * 86400)
     try:
-        return parse_duration(text)
+        return parse_duration((raw or "").strip())
+    except ValidationError:
+        return 0.0
     except DurationTooLongError:
         return _MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS + 1.0
 
