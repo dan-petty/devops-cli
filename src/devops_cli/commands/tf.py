@@ -171,7 +171,7 @@ def _run_tofu(
     A child that writes the state gets one interrupt at a stop, and time to save the state
     (`tf_interrupt_grace`). Its captured output is then shown: it says which resources are done."""
     from devops_cli.core.process import stopped_child_stderr, stopped_child_stdout
-    from devops_cli.core.sigint_hold import SigintHold
+    from devops_cli.core.signal_hold import SignalHold
     from devops_cli.tf.access import tf_interrupt_grace
     from devops_cli.tf.analysis import tofu_failure
 
@@ -179,7 +179,7 @@ def _run_tofu(
     grace = tf_interrupt_grace(cmd[1:])
     # The terminal sends Ctrl+C to `tofu` too. The hold keeps the runner from stopping the child as
     # well: OpenTofu takes a second signal as the order to give up, and loses a resource in flight.
-    hold = SigintHold.start() if on_terminal else SigintHold()
+    hold = SignalHold.start() if on_terminal else SignalHold()
     try:
         result = run_subprocess(
             list(cmd),
