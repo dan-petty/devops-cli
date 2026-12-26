@@ -148,7 +148,7 @@ dev = [
     # sizes of the runner Jobs (#9813).
     "cel-python==0.5.0",
     # Type information for the gRPC health check of `devops sandbox probe` (#11382).
-    "types-grpcio==1.86.1.20261217",
+    "types-grpcio==1.86.1.20261226",
     "types-grpcio-health-checking==1.86.0.20261217",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
