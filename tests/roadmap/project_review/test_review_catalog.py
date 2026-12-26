@@ -830,7 +830,7 @@ def _workflow_container(metric: str, pod: str, container: str, values: str) -> d
 
 # The containers of an implement Workflow pod (docs/CLUSTER.md), and the containers that the
 # implement Jobs had before #3105.
-WORKFLOW_CONTAINERS = ("main", "wait", "gateway-proxy")
+WORKFLOW_CONTAINERS = ("main", "wait", "supervisor", "gateway-proxy")
 OLD_RUNNER_CONTAINERS = ("agent", "runner")
 # Each runner pod fact, the metric of its query, and the series of a Workflow pod of the
 # repository and of a larger Workflow pod of another repository.
@@ -864,8 +864,9 @@ def test_the_runner_pod_facts_read_the_workflow_containers_of_the_repository(
     expected: float,
     container: str,
 ) -> None:
-    """The runner pod facts read the containers `main`, `wait` and `gateway-proxy` of the
-    implement Workflow pods of the repository (#10906), and no pod of another repository."""
+    """The runner pod facts read the containers `main`, `wait`, `supervisor` and `gateway-proxy`
+    of the implement Workflow pods of the repository (#10906), and no pod of another
+    repository."""
     workflow = "devops-cli-implement-project-1-aaaaaa"
     other_workflow = "devops-cli-implement-other-2-bbbbbb"
     pod = f"{workflow}-agent"

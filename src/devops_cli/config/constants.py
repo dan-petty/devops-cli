@@ -3454,6 +3454,15 @@ CONST_GH_COMMAND_VALUE_FLAGS: Final[tuple[tuple[str, ...], ...]] = (
 # `graphql` endpoint takes its document and operation name from the `query` and `operationName`
 # fields or body keys.
 CONST_GH_API_SUBCOMMAND: Final[str] = "api"
+# Each rate-limit resource that `detect_resource` names. GitHub has one limit for each of them.
+CONST_GITHUB_RATE_LIMIT_RESOURCES: Final[tuple[str, ...]] = (
+    "core",
+    "graphql",
+    "search",
+    "code_search",
+    "dependency_sbom",
+    "code_scanning_autofix",
+)
 CONST_GH_API_GRAPHQL_ENDPOINT: Final[str] = "graphql"
 CONST_GH_API_DEFAULT_METHOD: Final[str] = "GET"
 CONST_GH_API_PARAMS_METHOD: Final[str] = "POST"

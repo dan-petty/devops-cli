@@ -4668,7 +4668,7 @@ class RoadmapMessages:
     )
     stage_job_ended: str = (
         "The stage Job of item #{number} ended: {result}, exit code {code}. The "
-        "installation sent {requests} GitHub requests in the last hour, of a budget of {limit}."
+        "installation sent {requests} GitHub REST requests in the last hour, of a budget of {limit}."
     )
     # The stage row of the Service submits the stage Jobs (#4559).
     stage_left_stage_job: str = "Stage Job {job} works on the item."

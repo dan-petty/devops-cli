@@ -28,7 +28,7 @@ from tests.support.valkey_replay import ACL_RECORD, RecordedValkey
 EXPECTED: dict[str, tuple[Any, ...]] = {
     "router_writes_the_sentinel": (True, None, 1, -1, 1),
     "router_is_refused_keys_and_config_get": ("NoPermissionError", "NoPermissionError"),
-    "router_runs_the_window_commands": (2, 1, 40, 1, 1),
+    "router_runs_the_window_commands": (2, 40, (1, 1, 1), (1, 1, 1)),
     "sweep_reads_the_sentinel": (1, "2026-12-11T00:00:00+00:00", 1),
     "sweep_is_refused_the_writes": (
         "NoPermissionError",

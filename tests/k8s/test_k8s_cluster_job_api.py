@@ -758,6 +758,59 @@ def test_a_workflow_pod_with_only_the_sidecar_started_has_no_log_and_no_end(
     assert ClusterJobs().pod_end("wf-1", workflow=True) == PodEnd()
 
 
+def _argo_pod(layout: str, main: Any, argo: Any) -> Any:
+    """The pod of a Workflow unit with the init container `prepare` and the container `main`, in
+    one of the two layouts of Argo. The Argo container comes before `main` in the pod."""
+    legacy = layout == "init-and-wait"
+    inits, argo_container = (
+        (("init", "prepare"), "wait") if legacy else (("prepare",), "supervisor")
+    )
+    return pod(
+        "wf-1-1",
+        namespace="devops",
+        init_containers=inits,
+        containers=(argo_container, "main"),
+        init_statuses=[status(name, terminated(0)) for name in inits],
+        statuses=[status(argo_container, argo), status("main", main)],
+    )
+
+
+ARGO_POD_LOGS = {
+    ("devops", "wf-1-1", name): f"{name} line\n"
+    for name in ("init", "wait", "supervisor", "prepare", "main")
+}
+
+
+@pytest.mark.parametrize("layout", ["init-and-wait", "supervisor"])
+def test_the_log_of_a_workflow_pod_leaves_out_the_argo_containers(
+    kube: FakeCluster, layout: str
+) -> None:
+    kube.core.answers["list_namespaced_pod"] = [_argo_pod(layout, running(), running())]
+    kube.core.answers["read_namespaced_pod_log"] = ARGO_POD_LOGS
+
+    assert ClusterJobs().log_tail("wf-1", 10, workflow=True) == "main line\n"
+
+
+@pytest.mark.parametrize("layout", ["init-and-wait", "supervisor"])
+@pytest.mark.parametrize(
+    ("main", "argo", "end"),
+    [
+        (terminated(75, "Error"), terminated(1, "Error"), PodEnd(75, "Error")),
+        (terminated(0, "Completed"), terminated(1, "Error"), PodEnd(0, "Completed")),
+        (waiting("PodInitializing"), terminated(1, "Error"), PodEnd(0, "")),
+    ],
+    ids=["main-failed", "main-succeeded", "main-did-not-start"],
+)
+def test_the_end_of_a_workflow_pod_leaves_out_the_argo_containers(
+    kube: FakeCluster, layout: str, main: Any, argo: Any, end: PodEnd
+) -> None:
+    """A failed Argo container is not the end of the unit. Before `main` ends, the end is that of
+    the init container `prepare` of the template."""
+    kube.core.answers["list_namespaced_pod"] = [_argo_pod(layout, main, argo)]
+
+    assert ClusterJobs().pod_end("wf-1", workflow=True) == end
+
+
 # ── The calls of the command run-job (#8507) ──────────────────────────────────────────────
 
 _READ_BOUND = (5.0, 10.0)

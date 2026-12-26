@@ -42,6 +42,9 @@ env:
   DO_NOT_TRACK: "1"
   # uv runs only its own CPython builds, never the runner image's Python (#1494).
   UV_MANAGED_PYTHON: "1"
+  # A git fetch with no data for 30 s fails, and `actions/checkout` tries it again (#11615).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
   docs-site:

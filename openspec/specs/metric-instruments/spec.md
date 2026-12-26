@@ -85,12 +85,16 @@ The resource of a process sets the Prometheus labels `job` and `instance`, and a
 - **THEN** it finds the three names with the kinds gauge, gauge and histogram, and the units `1`, `s` and `1`
 - **AND** no name of a gauge ends in `_total`
 
-### Requirement: The devops-cli dashboard shows the alternatives check
-The devops-cli dashboard SHALL have the row "Alternatives Check" with the panels "Alternatives Unchecked Items", "Alternatives Oldest Check Age" and "Alternatives Searches per Check". Each query SHALL read its instrument through the function of its kind: a gauge through `last_over_time`, the histogram through `increase`.
+### Requirement: The telemetry dashboard shows the alternatives check
+The row "Alternatives check" of `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL show the unchecked items, the oldest check age, the mean searches per check and the count of checks. A gauge SHALL give, for each `repo`, the value of the pod that sent the last sample in the time range, because each sweep pod that ended leaves its own series in the range. The histogram SHALL be read through `increase`.
 
 #### Scenario: The queries of the three panels
-- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs
-- **THEN** the queries are `sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"}[1d]))`, `max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"}[1d]))`, and `histogram_avg(sum by (verdict) (increase(devops_cli_roadmap_alternatives_searches{job=~"$job"}[1d])))` with `histogram_count` of the same selector
+- **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards` checks the row
+- **THEN** the lint reports no error, the gauge panels are "Unchecked: unchecked items by repository" and "Age: oldest check age by repository", and the histogram panels read `histogram_avg` and `histogram_count` of `sum by (verdict) (increase(devops_cli_roadmap_alternatives_searches{job=~"$job"}[$__range]))`
+
+#### Scenario: Three sweep pods send the gauges in the range
+- **WHEN** promtool evaluates the two gauge panels over 6 h, after three pods in turn sent 9, 6 and 4 unchecked items of one repository, and the first and the third sent the ages 9000 s and 300 s
+- **THEN** the panels give 4 items and 300 s for that repository
 
 ### Requirement: The row seconds histogram is declared and documented
 `INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`, and `lane` in a round of the Service. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 54 series: 18 rows x 3 results, because each row is in one lane only, and the buckets add no series.

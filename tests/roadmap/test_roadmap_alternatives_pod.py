@@ -547,9 +547,9 @@ def test_job_item_counts_github_requests_in_shared_request_windows(
     admitted: list[bool] = []
     orig_admit = RequestWindows.admit
 
-    def spy_admit(self: RequestWindows, *, content: bool = False) -> None:
+    def spy_admit(self: RequestWindows, *, content: bool = False, resource: str = "core") -> None:
         admitted.append(content)
-        orig_admit(self, content=content)
+        orig_admit(self, content=content, resource=resource)
 
     monkeypatch.setattr(RequestWindows, "admit", spy_admit)
     from devops_cli.github import rate_limiter

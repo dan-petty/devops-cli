@@ -2341,7 +2341,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of items pending alternatives analysis by repository across the range.",
+      "description": "Count of items pending alternatives analysis by repository. Each value comes from the pod that reported last in the time range (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2370,7 +2370,7 @@
           "values": false
         }
       },
-      "title": "Unchecked: unchecked items by repository in the range",
+      "title": "Unchecked: unchecked items by repository",
       "type": "bargauge",
       "targets": [
         {
@@ -2378,7 +2378,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"}[$__range]))",
+          "expr": "max by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"}[$__range]) and (max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"})[$__range:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job=~\"$job\"})[$__range:1m]))))",
           "instant": true,
           "legendFormat": "{{repo}}",
           "refId": "A"
@@ -2390,7 +2390,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Age in seconds of the oldest pending alternatives check for each repository.",
+      "description": "Age in seconds of the oldest pending alternatives check for each repository. Each value comes from the pod that reported last in the time range (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2419,7 +2419,7 @@
           "values": false
         }
       },
-      "title": "Age: oldest check age by repository in the range",
+      "title": "Age: oldest check age by repository",
       "type": "bargauge",
       "targets": [
         {
@@ -2427,7 +2427,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"}[$__range]))",
+          "expr": "max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"}[$__range]) and (max_over_time(timestamp(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"})[$__range:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~\"$job\"})[$__range:1m]))))",
           "instant": true,
           "legendFormat": "{{repo}}",
           "refId": "A"
