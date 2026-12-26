@@ -155,12 +155,67 @@ tests:
               summary: "llm-gateway requests SLO error budget burn rate is over expected."
               title: "(ticket) llm-gateway requests SLO error budget burn rate is too fast."
 
-  - name: A gateway 500 and a gateway 499 per minute of 10 requests give both alerts
+  - name: 1 gateway 500 per minute of 10 requests gives both alerts
     interval: 1m
     input_series:
       - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="500"}'
         values: '0+1x90'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
+        values: '0+10x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: LlmGatewayRequests
+        exp_alerts:
+          - exp_labels:
+              sloth_id: llm-gateway-requests
+              sloth_service: llm-gateway
+              sloth_slo: requests
+              sloth_severity: page
+            exp_annotations:
+              summary: "llm-gateway requests SLO error budget burn rate is over expected."
+              title: "(page) llm-gateway requests SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: llm-gateway-requests
+              sloth_service: llm-gateway
+              sloth_slo: requests
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "llm-gateway requests SLO error budget burn rate is over expected."
+              title: "(ticket) llm-gateway requests SLO error budget burn rate is too fast."
+
+  - name: 1 gateway 499 per minute of 10 requests gives both alerts
+    interval: 1m
+    input_series:
       - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="499"}'
+        values: '0+1x90'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
+        values: '0+10x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: LlmGatewayRequests
+        exp_alerts:
+          - exp_labels:
+              sloth_id: llm-gateway-requests
+              sloth_service: llm-gateway
+              sloth_slo: requests
+              sloth_severity: page
+            exp_annotations:
+              summary: "llm-gateway requests SLO error budget burn rate is over expected."
+              title: "(page) llm-gateway requests SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: llm-gateway-requests
+              sloth_service: llm-gateway
+              sloth_slo: requests
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "llm-gateway requests SLO error budget burn rate is over expected."
+              title: "(ticket) llm-gateway requests SLO error budget burn rate is too fast."
+
+  # LiteLLM writes an error of the provider behind a pass-through route with its own class.
+  - name: 1 provider 429 per minute of 10 requests on the pass-through route gives both alerts
+    interval: 1m
+    input_series:
+      - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="429", route="/v1/systemone"}'
         values: '0+1x90'
       - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
         values: '0+10x90'

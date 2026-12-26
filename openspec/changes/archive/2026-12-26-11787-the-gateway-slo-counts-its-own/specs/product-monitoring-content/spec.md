@@ -4,8 +4,9 @@
 
 The `error_query` of the Sloth spec `k8s/devops/monitoring/slos/llm-gateway-requests.yaml` SHALL
 subtract the failed requests with `exception_class="HTTPException"` and `exception_status="429"`
-from its error count. Every other failed request SHALL stay in the count, including a 429 with a
-provider class, a 5xx and a 499.
+from its error count, but not those of the pass-through route `/v1/systemone`, where LiteLLM writes
+a provider error with the same labels. Every other failed request SHALL stay in the count, including
+a 429 with a provider class, a 5xx and a 499.
 
 #### Scenario: Only key-limit refusals fire no alert
 
@@ -18,15 +19,23 @@ provider class, a 5xx and a 499.
 #### Scenario: A provider 429 fires the alert
 
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_accepts`
-  runs the promtool case with the same number of failed requests with
+  runs the promtool case with 1 failed request per minute among 10 with
   `exception_class="Ollama.APIConnectionError"` and `exception_status="429"`
+- **THEN** the command exits 0 and the case has the page and ticket `LlmGatewayRequests` alerts
+
+#### Scenario: A provider 429 on the pass-through route fires the alert
+
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_accepts`
+  runs the promtool case with 1 failed request per minute among 10 with
+  `exception_class="HTTPException"`, `exception_status="429"` and `route="/v1/systemone"`
 - **THEN** the command exits 0 and the case has the page and ticket `LlmGatewayRequests` alerts
 
 #### Scenario: 5xx and 499 failures fire the alert
 
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -k promtool_accepts`
-  runs the promtool case with failed requests that have `exception_status` `500` or `499`
-- **THEN** the command exits 0 and the case has the `LlmGatewayRequests` alert
+  runs the promtool cases with failed requests that have `exception_status` `500` and `499`, one
+  status in each case
+- **THEN** the command exits 0 and each case has the `LlmGatewayRequests` alerts
 
 ### Requirement: Gateway SLO total count leaves out key-limit refusals
 

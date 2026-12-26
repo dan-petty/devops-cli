@@ -12,7 +12,8 @@ and a 499 are failures and must stay in the SLO.
 
 - The `error_query` in `k8s/devops/monitoring/slos/llm-gateway-requests.yaml` subtracts the failed
   requests with `exception_class="HTTPException"` and `exception_status="429"` from its error
-  count. A provider 429, a 5xx and a 499 stay in the count.
+  count. A provider 429, a 5xx and a 499 stay in the count, and so does each failed request of the
+  pass-through route `/v1/systemone`.
 - The `total_query` in the same spec subtracts the same key-limit refusal count from the total
   requests, so a refused request is no valid event and the ratio stays below 1.
 - The description of the SLO states that a request that the gateway refuses because of a key limit
@@ -20,11 +21,13 @@ and a 499 are failures and must stay in the SLO.
 - `k8s/devops/monitoring/prometheus-rules-values.yaml` is rendered again with `sloth generate`
   from the edited spec.
 - `tests/fixtures/prometheus_rules/slo_llm_gateway_requests_tests.yaml` adds promtool cases: only
-  key-limit refusals give no alert, the same number of provider 429 errors gives the page and
-  ticket alerts, 5xx and 499 errors give the alert, and key-limit refusals plus provider errors
+  key-limit refusals give no alert, 1 provider 429 error per minute gives the page and ticket
+  alerts, also on the pass-through route, 5xx and 499 errors give the alert, and key-limit refusals plus provider errors
   give a 1-hour error ratio of 0.2.
 - The SLO 3 row and the two `LlmGatewayRequests` rows of `k8s/README.md` name the key-limit
   refusals that the SLO leaves out.
+- `src/devops_cli/k8s/catalog.py` puts each query in parentheses in the SLI text of the service
+  catalog, because the two queries are now differences.
 - The change alters a manifest (the SLO spec and its rendered alert rules) whose alert behavior a
   consumer observes, so it carries a spec delta for `product-monitoring-content`.
 - The change fits one pull request.

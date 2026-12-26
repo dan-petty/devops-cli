@@ -4,6 +4,9 @@
 # `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads. A
 # background health check of the gateway is not a request (#10464).
 version: "prometheus/v1"
+# LiteLLM writes its own refusal of a request with exception_class="HTTPException". It writes the same
+# class for an error of the provider behind the pass-through route /v1/systemone, so each failed
+# request of that route stays an error event.
 service: llm-gateway
 slos:
   - name: requests
@@ -11,16 +14,17 @@ slos:
     description: >-
       A request of the LLM gateway that ends with no failure, over the 28-day window. A request that
       fails is an error event, and each request is a valid event. A request that the gateway refuses
-      with HTTP 429 because a key reached its request limit is no error event and no valid event.
+      with HTTP 429 because a key reached its request limit is no error event and no valid event. On the route
+      /v1/systemone, each failed request is an error event.
     sli:
       events:
         error_query: >-
           (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0))
           -
-          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429"}[{{.window}}])) or vector(0))
+          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[{{.window}}])) or vector(0))
         total_query: >-
           (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0))
           -
-          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429"}[{{.window}}])) or vector(0))
+          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[{{.window}}])) or vector(0))
     alerting:
       name: LlmGatewayRequests

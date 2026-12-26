@@ -60,11 +60,19 @@ becomes absent and no alert fires. A scratch render without the guards failed th
 the guarded form without error, and the guards also keep the `sloth.dev/core/sli_rules/v1` period
 record a number in a window with no refusals.
 
+### Keep the pass-through route in the error count
+
+LiteLLM 1.115.0 raises an error of the provider behind a pass-through endpoint as `HTTPException`
+with the status of the provider. A provider 429 of the route `/v1/systemone` so has the labels of a
+key-limit refusal. The refusal selectors have the matcher `route!="/v1/systemone"`, so this error
+counts. A key-limit refusal on this route counts too, because no label separates the two.
+
 ### Test the queries through the existing promtool case file
 
-`tests/fixtures/prometheus_rules/slo_llm_gateway_requests_tests.yaml` gains four cases: only
-key-limit refusals (no alert), the same number of provider 429 errors (page and ticket alerts),
-5xx and 499 errors with `exception_class="HTTPException"` (page and ticket alerts), and 5 refusals
+`tests/fixtures/prometheus_rules/slo_llm_gateway_requests_tests.yaml` gains six cases: only
+key-limit refusals (no alert), 1 provider 429 error per minute (page and ticket alerts), the same
+error on the pass-through route (page and ticket alerts), a 500 and a 499 in a case each, with
+`exception_class="HTTPException"` (page and ticket alerts), and 5 refusals
 plus 1 provider 429 per minute among 10 requests per minute (`slo:sli_error:ratio_rate1h` equals
 0.2). The last case fails if the total query leaves out the refusal count from only one side:
 without the total subtraction the ratio is 0.1, and the same ratio fails if the error subtraction
@@ -99,5 +107,5 @@ error event and not a valid event. The SLO 3 row and the two `LlmGatewayRequests
 - A window whose only requests are key-limit refusals has zero valid events and a 0/0 ratio. It
   fires no alert, as an idle window does; this change does not add a denominator guard.
 - A future LiteLLM change to the label value of its own refusal (`HTTPException` or `429`) makes
-  the two matchers miss. The promtool fixtures name both labels so the failure appears in the
-  monitoring tests.
+  the two matchers miss. The refusals then count as errors again, and the alert fires as before this
+  change. The promtool fixtures hold fixed labels, so they do not show such a change.
