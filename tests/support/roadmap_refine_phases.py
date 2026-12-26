@@ -3,13 +3,13 @@
 The refine tests run each round this way: every value that a phase gives the next one goes through
 JSON, a stage that asks a model can open no roadmap and no GitHub session, and the caps of the unit
 hold for the writes of each result. These tests run the stages, not the phases, and the capped
-store here is one that this module makes. `test_roadmap_refine_phases.py` runs the phases, and it
-proves that `read` and `publish` write through their own capped store.
+store here is one that this module makes. `test_roadmap_refine_phases.py` runs the phases with
+`RefineUnit`, and it proves that `read` and `publish` write through their own capped store.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,7 @@ from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.checkout import CheckoutJob, run_attempt
 from devops_cli.roadmap.git_blob import BlobReader
 from devops_cli.roadmap.intake.intake_replay import IntakeAnswers, IntakeSnapshot
+from devops_cli.roadmap.phases.names import RefinePhase
 from devops_cli.roadmap.refine import refine, refine_phases
 from devops_cli.roadmap.refine.refine import (
     RefinedItem,
@@ -30,6 +31,24 @@ from devops_cli.roadmap.refine.refine import (
     RoundReview,
 )
 from devops_cli.roadmap.refine.unit_writes import UnitWrites
+from tests.support.roadmap_refine import REPO
+
+
+class RefineUnit:
+    """The unit of one item: `run` runs the command of a phase on the run folder of the unit."""
+
+    def __init__(self, cli: Callable[..., Any], source: Path, folder: Path, item: int) -> None:
+        self._cli, self._source, self.folder, self.item = cli, source, folder, item
+
+    def command(self, *extra: str) -> list[str]:
+        argv = ["roadmap", "refine", "--repo", REPO, "--source", str(self._source)]
+        return [*argv, "--job-item", str(self.item), "--confirm", *extra]
+
+    def run(self, phase: RefinePhase) -> Any:
+        return self._cli(self.command("--phase", phase, "--work", str(self.folder)))
+
+    def run_all(self, phases: Sequence[RefinePhase] = tuple(RefinePhase)) -> list[int]:
+        return [self.run(phase).exit_code for phase in phases]
 
 
 def through_json[T](kind: type[T] | Any, value: T) -> T:

@@ -1680,6 +1680,16 @@ class _EvaluateSettingsMixin(BaseModel):
         raise ValueError(f"{cls._EVALUATE_SETTING} must be one of {accepted}; got {value!r}")
 
 
+def _one_branch_run(value: int) -> int:
+    """Refuse more than one run for a job whose row reads no `branch_runs` (#11390)."""
+    if value > 1:
+        raise ConfigurationError(
+            "branch_runs above 1 has no effect here, for no row of this job reads it: only "
+            "roadmap.refine.branch_runs takes a value above 1"
+        )
+    return value
+
+
 class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     _EVALUATE_SETTING: ClassVar[str] = "roadmap.stage.evaluate"
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
@@ -1698,11 +1708,10 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_STAGE_LIMIT,
         ge=1,
     )
-    branch_runs: Annotated[int, Variable()] = Field(
-        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+    branch_runs: Annotated[int, Variable(), AfterValidator(_one_branch_run)] = Field(
+        description="How many runs of the job work on one item at the same time (#5533, AW-J5). The only value is 1: no row of this job reads the setting, so the settings load refuses a value above 1 (#11390)",
         default=DEFAULT_ROADMAP_BRANCH_RUNS,
         ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     )
     planned_limit: Annotated[int, Variable()] = Field(
         description="The count of open Planned items at which the stage job plans only items with the priority P0-Critical or P1-High. The item that `--item` names also passes the limit. `devops roadmap explain` names the limit for an item that it holds, and `devops roadmap inbox` states when it holds",
@@ -1770,11 +1779,10 @@ class RoadmapImplementConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         description="Whether this process is the pod of a runner Job. Only then does `devops roadmap implement --confirm` run the agent. The shell of the agent is no security boundary: the runner is the sandbox, with a narrow token and no other credential. The Service pod and a workstation keep this false",
         default=False,
     )
-    branch_runs: Annotated[int, Variable()] = Field(
-        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+    branch_runs: Annotated[int, Variable(), AfterValidator(_one_branch_run)] = Field(
+        description="How many runs of the job work on one item at the same time (#5533, AW-J5). The only value is 1: no row of this job reads the setting, so the settings load refuses a value above 1 (#11390)",
         default=DEFAULT_ROADMAP_BRANCH_RUNS,
         ge=1,
-        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     )
     repair_rounds: Annotated[int, Variable()] = Field(
         description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round",
@@ -2703,7 +2711,7 @@ class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES
     )
     branch_runs: Annotated[int, Variable()] = Field(
-        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+        description="How many proposal runs the Workflow of one item makes at the same time, 1 to 4 (#11390, AW-J5). With a value above 1, the container `agent` makes the runs, and the container `judge` compares the proposals that pass the checks of code and takes one. The runs of a Workflow hold one slot of the lane `refine` together, so a higher value needs fewer slots in `k8s/devops/configmap-roadmap-limits.yaml`. The default 1 makes no comparison. A round in one process makes 1 run",
         default=DEFAULT_ROADMAP_BRANCH_RUNS,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,

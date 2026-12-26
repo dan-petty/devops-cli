@@ -115,6 +115,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "was 20; the window ends the run first",
     ),
+    "CONST_ROADMAP_REFINE_RUN_SECONDS": (
+        "kept",
+        "half of the 3,600 s of the refine Workflow, so a late proposal run leaves time for the judge (#11390)",
+    ),
     "CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS": (
         "guard",
         "the requests of one review of a refine proposal; a review reads a few files",
@@ -425,7 +429,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_BRANCH_RUNS": (
         "setting",
-        "default parallel branch runs per item for roadmap jobs (#5533, AW-J5)",
+        "default runs of one item at the same time (#5533, AW-J5); already a setting",
     ),
     "DEFAULT_ROADMAP_STAGE_LIMIT": ("setting", "items of one stage round; already a setting"),
     "DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT": (

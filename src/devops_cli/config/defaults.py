@@ -1035,7 +1035,7 @@ DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN: int = 20
 DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS: int = 30
 # The most items one stage run takes (#2654).
 DEFAULT_ROADMAP_STAGE_LIMIT: int = 3
-# Default parallel branch runs per item for roadmap jobs (#5533, AW-J5).
+# The runs of one item that work at the same time (#5533, AW-J5). Only refine takes more (#11390).
 DEFAULT_ROADMAP_BRANCH_RUNS: int = 1
 # The time budget of a stage Job (#5483): the p99 of a stage round of the Service was 6,547 s
 # (2026-11-13), and the budget with the margin of `CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS` ends at

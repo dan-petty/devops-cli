@@ -93,3 +93,5 @@ Chosen option: "Pods on Argo Workflows, with one pure `due_jobs` function", beca
 2026-12-10: Fact out of date: a Staged plan that names a workflow file waits for G1 whatever its effort pass (#9265).
 2026-12-22: Added `roadmap.<job>.branch_runs`, parallel `<branch>-<i>` branch runs, and the checks-first judge (#5533).
 2026-12-24: Fact out of date: section Units, the semaphore `agent` admits 1 pod and is the lane of the stage Workflows. The implement Workflows have the lane `implement`, which admits 1 pod (#11248).
+2026-12-26: Fact out of date: section Units, the pod of a refine unit keeps up to `roadmap.refine.branch_runs` model calls in flight. A pod of each other job keeps one (#11390).
+2026-12-26: Fact out of date: no job pushes a branch with a `-n` suffix. Only refine reads `branch_runs`, its proposal runs push no branch, and its container `judge` compares the proposals (#11390).

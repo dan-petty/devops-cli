@@ -3536,6 +3536,11 @@ class RoadmapMessages:
     refine_investigation_stopped: str = (
         "Refine's investigation of #{number} in {repo} stopped with no proposal ({reason})."
     )
+    # A unit with more than one proposal run (#11390).
+    refine_run_unused: str = (
+        "Proposal run {run} of #{number} in {repo} is not used, for it gave no proposal: {error}."
+    )
+    refine_choice_refused: str = "The comparison of the proposals took none of the proposal runs."
     # The review of a proposal that spent its budget gives no verdict, so it approves no item (#9194).
     refine_judge_stopped: str = (
         "The review of #{number} in {repo} stopped with no verdict ({reason}). The item stays New."
@@ -5898,6 +5903,9 @@ class RoadmapMessages:
     grades_efforts_title: str = "Per-effort grades in the {window} window:"
     grades_engines_title: str = "Per-engine grades in the {window} window:"
     grades_column_effort: str = "Effort"
+    grades_branch_runs_title: str = "Grades for each value of branch_runs in the {window} window:"
+    grades_column_branch_runs: str = "Branch runs"
+    grades_column_cost: str = "Cost"
     grades_column_engine: str = "Engine"
     grades_column_plans_build: str = "Plans build"
     grades_column_tokens_success: str = "Tok/OK"

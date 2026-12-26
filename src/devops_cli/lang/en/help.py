@@ -2087,7 +2087,10 @@ class RoadmapCommandHelp:
         "Also report one row for each workflow, served model, and route, with input-token "
         "percentiles and tier recommendations."
     )
-    eval_grades_by: str = "Split workflow rows by item attribute (`effort`)."
+    eval_grades_by: str = (
+        "Split workflow rows by the item attribute `effort`, or the row of refine by the setting "
+        "`branch_runs`."
+    )
     eval_grades_since_version: str = (
         "Compare attempts after the first result line of version V with the 7 days before its "
         "merge, and print one aggregate grade from V onward."

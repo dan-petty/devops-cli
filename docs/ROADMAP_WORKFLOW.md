@@ -450,7 +450,7 @@ A rule with no row applies as the guideline says.
 | AW-J2 | [ADR 0048](adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md#row-modes) (the modes of a row); [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md) (the modes of a decision point) |
 | AW-J3 | [CONTEXT.md](../CONTEXT.md), Roadmap step |
 | AW-J4 | [ARCHITECTURE.md](../ARCHITECTURE.md#6-sre-reliability-observability--quality-gates), section 6 (Nested Time Limits) |
-| AW-J5 | [CONTEXT.md](../CONTEXT.md), Branch run. #5533 adds `roadmap.<job>.branch_runs` (default 1, ceiling 4), parallel branch runs on `<branch>-<i>`, a checks-first judge, and cleanup after the judge. |
+| AW-J5 | [CONTEXT.md](../CONTEXT.md), Branch run. Only the refine job reads the setting: `roadmap.refine.branch_runs` (default 1, ceiling 4) is the number of [proposal runs of one item](roadmap/refine.md#the-proposal-runs-of-one-item) (#11390). `roadmap.stage.branch_runs` and `roadmap.implement.branch_runs` refuse a value above 1, because no row of these jobs reads it. |
 | AW-M1 to AW-M3 | [The success of the roadmap jobs](roadmap/job-success.md) |
 | AW-M4 | #5494: the funnel of each item cohort |
 | AW-T1 to AW-T4 | The settings `roadmap.implement.*` and `roadmap.stage.*` ([docs/CONFIGURATION.md](CONFIGURATION.md)). A trial record goes in a comment on the grade issue that `devops roadmap step grade-check` opens for the job (#5173), or on tracker #5164 when no grade issue is open. |
