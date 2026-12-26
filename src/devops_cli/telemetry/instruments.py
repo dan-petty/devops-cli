@@ -1083,6 +1083,14 @@ BRAIN_CLIENT_CALLS_TOTAL = Instrument(
     "redirect or the egress check), store_unavailable (the endpoint answers and its store does "
     "not), unavailable or error. A call that the open breaker does not send is not counted",
 )
+BRAIN_MEMORY_PUSH_TOTAL = Instrument(
+    "devops_cli_brain_memory_push_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Memory notes that a push of a workstation read (#9696), by harness and outcome: created, "
+    "updated, deleted (the note is gone, or it must not stay in the brain), known, quarantined (a "
+    "rule holds it back) or waiting (the push stopped before it)",
+)
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
     InstrumentKind.GAUGE,
@@ -1498,6 +1506,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_MCP_REQUESTS_TOTAL,
     BRAIN_MCP_REQUEST_DURATION_SECONDS,
     BRAIN_CLIENT_CALLS_TOTAL,
+    BRAIN_MEMORY_PUSH_TOTAL,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,

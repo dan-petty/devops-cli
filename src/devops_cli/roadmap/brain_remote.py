@@ -52,7 +52,7 @@ from devops_cli.exceptions.roadmap import (
     BrainEndpointUnavailableError,
 )
 from devops_cli.output import write_json_file
-from devops_cli.roadmap.brain_client import call_brain, endpoint_url, state_file
+from devops_cli.roadmap.brain_client import ask_brain, call_brain, endpoint_url, state_file
 from devops_cli.roadmap.brain_durable import ID_FIELDS
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_service import (
@@ -258,12 +258,18 @@ def list_brain_entries(
 def own_brain_ids(repo: str) -> dict[str, Any]:
     """The ids of the entries and the pending proposals of this client. A row keeps the fields of an
     id only, so it needs no visibility."""
+    return own_ids_and_schema(repo)[0]
+
+
+def own_ids_and_schema(repo: str) -> tuple[dict[str, Any], int | None]:
+    """What `own_brain_ids` gives, and the highest record schema that the endpoint reads."""
     _check_target(repo)
-    answer = call_brain("brain_list", {"repo": repo, "own_ids": True})
+    answered = ask_brain("brain_list", {"repo": repo, "own_ids": True})
+    answer = answered.value
     if not isinstance(answer.get("ids"), list):
         raise BrainEndpointError("The brain endpoint gave no list of ids.")
     rows = [{name: str(row.get(name, "")) for name in ID_FIELDS} for row in _objects(answer["ids"])]
-    return {"ids": rows, "deny": _objects(answer.get("deny"))}
+    return {"ids": rows, "deny": _objects(answer.get("deny"))}, answered.max_schema
 
 
 def brain_digest(repo: str, harness: str, max_chars: int) -> dict[str, Any]:
@@ -323,6 +329,7 @@ __all__ = [
     "brain_digest",
     "list_brain_entries",
     "own_brain_ids",
+    "own_ids_and_schema",
     "read_brain_entry",
     "search_brain",
 ]

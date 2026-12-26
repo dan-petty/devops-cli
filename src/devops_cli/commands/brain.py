@@ -20,6 +20,7 @@ scope that `--private-scope` names, marked private, and only the endpoint takes 
 `status` tells if the endpoint is set and answers (`devops_cli.roadmap.brain_status`), and `export`
 prints each readable durable entry as one JSON line with the field names of the store. No MCP tool
 runs these two: a person reads the first one, and the second one is longer than a model can read.
+`memory push` sends the memory notes of the workstation (`devops_cli.commands.brain_memory`).
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from typing import Annotated, Any, Final
 
 import typer
 
+from devops_cli.commands.brain_memory import app as memory_app
 from devops_cli.commands.roadmap_shared import RepoOption, _refuse, _target
 from devops_cli.config.constants import CONST_EXIT_NO_INPUT, CONST_EXIT_USAGE
 from devops_cli.core.cli import new_typer
@@ -696,3 +698,4 @@ app.command("feedback", help=HELP.brain.feedback)(feedback_cmd)
 app.command("status", help=HELP.brain.status)(status_cmd)
 app.command("export", help=HELP.brain.export)(export_cmd)
 app.command("gate", help=HELP.brain.gate)(gate_cmd)
+app.add_typer(memory_app, name="memory")

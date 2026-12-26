@@ -144,11 +144,11 @@ def _call(tool: str, arguments: dict[str, Any], schema: int) -> tuple[ProposeRes
 
 
 def _write(
-    tool: str, arguments: dict[str, Any], schema: int, lowest: int
+    tool: str, arguments: dict[str, Any], schema: int, lowest: int, *, keep: bool
 ) -> tuple[ProposeResult, int | None]:
     """The result of the write at `schema`, or at the highest one that an older server names, but
-    never below `lowest`, the one that holds each field. A record that the endpoint refuses for its
-    form goes to the quarantine with its own schema."""
+    never below `lowest`, the one that holds each field. With `keep`, a record that the endpoint
+    refuses for its form goes to the quarantine with its own schema."""
     spoken = schema
     while True:
         try:
@@ -157,18 +157,24 @@ def _write(
             if exc.max_schema is not None and lowest <= exc.max_schema < spoken:
                 spoken = exc.max_schema
                 continue
+            if not keep:
+                raise
             kept = _quarantine(tool, arguments, schema, exc)
             raise BrainEndpointRecordError(
                 f"{exc} {kept}", rule=exc.rule, max_schema=exc.max_schema
             ) from None
 
 
-def send_proposal(request: ProposalRequest, *, repository: str | None = None) -> ProposeResult:
+def send_proposal(
+    request: ProposalRequest, *, repository: str | None = None, keep: bool = True
+) -> ProposeResult:
     """Send `request` to the endpoint as one tool call. A refusal of the local gate gives its rule
     and sends nothing. A write that the endpoint does not take raises a `BrainEndpointError`.
 
     Each tool of the endpoint takes a repository: the one of the note, or the scope of `request`. A
-    mark of an entry of the owner scope names neither, so its caller gives `repository`."""
+    mark of an entry of the owner scope names neither, so its caller gives `repository`. With no
+    `keep`, a record that the endpoint refuses for its form leaves no copy in the quarantine: the
+    caller holds the text and sends it again."""
     named = request.scope if request.note is None else request.note.repository
     if repository is not None and named.casefold() == OWNER_SCOPE:
         named = repository
@@ -179,7 +185,7 @@ def send_proposal(request: ProposalRequest, *, repository: str | None = None) ->
     if request.is_private_source or gate.private_rules or not _from_public(request.scope):
         arguments["private_source"] = True
     lowest = request.record_schema
-    result, max_schema = _write(tool, arguments, max(request.schema, lowest), lowest)
+    result, max_schema = _write(tool, arguments, max(request.schema, lowest), lowest, keep=keep)
     if max_schema is not None:
         _send_held(max_schema)
     return result

@@ -3464,6 +3464,15 @@ class BrainCommandHelp:
         "Print each durable brain entry that the caller may read, as one JSON line with the field "
         "names of the store. A session of a public repository gets the public entries only."
     )
+    memory_app: str = "Send the memory notes of the agent harnesses to the project brain."
+    memory_push: str = (
+        "Send the local memory notes of Claude Code and Kilo that the project brain lacks, and end "
+        "the entry of each note that is gone. The notes are the ones of the main checkout, also in a "
+        "worktree. Each one arrives as private. A note that a rule holds back stays here."
+    )
+    memory_dry_run: str = (
+        "Print each note with its scope or the rule that holds it back, and send nothing."
+    )
     gate: str = "Check text against the brain privacy gate without making any network request."
     gate_stdin: str = "Read the text to check from standard input."
     gate_origin: str = "Origin class of the entry: workstation, job, or curator."

@@ -94,7 +94,8 @@ LIST_MAX_LIMIT: Final[int] = 200
 # 200 of the largest entries do not fit in one answer of the brain endpoint
 # (`CONST_MCP_MAX_BRAIN_OUTPUT_CHARS`). The rest of that answer is for the deny records (#11657).
 LIST_MAX_CHARS: Final[int] = 1_000_000
-# The fields of a row of `own_ids`. `repository` is empty for an entry that is no note.
+# The fields of a row of `own_ids`. `repository` is empty for an entry that is no note, and then
+# `harness` names no harness of a note.
 ID_FIELDS: Final[tuple[str, ...]] = (
     "identifier",
     "scope",
@@ -102,6 +103,7 @@ ID_FIELDS: Final[tuple[str, ...]] = (
     "state",
     "adapter",
     "repository",
+    "harness",
 )
 # What a hit says of the origin of a note.
 _NOTE_NAMES: Final = ("repository", "harness", "adapter")
@@ -538,6 +540,7 @@ def _id_row(record: Mapping[str, Any], scope: str, state: str) -> dict[str, str]
         "state": state,
         "adapter": provenance.get("adapter"),
         "repository": provenance.get("repository"),
+        "harness": provenance.get("harness"),
     }
     return {name: str(values[name] or "") for name in ID_FIELDS}
 

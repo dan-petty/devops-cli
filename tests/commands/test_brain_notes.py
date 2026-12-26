@@ -650,12 +650,12 @@ def test_a_public_session_gets_the_ids_of_its_private_entries_and_no_word_of_the
     result = CliRunner().invoke(app, ["brain", "list", "--own-ids", "--json"])
 
     rows = json.loads(result.stdout)["ids"]
-    origins = sorted((r["scope"], r["state"], r["adapter"], r["repository"]) for r in rows)
-    assert origins == [
-        (REPO, "active", "devops-cli", ""),
-        (REPO, "active", "memory", REPO),
-        (REPO, "pending", "memory", REPO),
-        ("owner", "active", "memory", OTHER),
+    names = ("scope", "state", "adapter", "repository", "harness")
+    assert sorted(tuple(row[name] for name in names) for row in rows) == [
+        (REPO, "active", "devops-cli", "", "devops-cli"),
+        (REPO, "active", "memory", REPO, "claude-code"),
+        (REPO, "pending", "memory", REPO, "claude-code"),
+        ("owner", "active", "memory", OTHER, "claude-code"),
     ]
     stored = brain_store.entries_of(REPO) | brain_store.entries_of("owner")
     assert {(i, e["rev"]) for i, e in stored.items()} <= {(r["identifier"], r["rev"]) for r in rows}

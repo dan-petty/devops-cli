@@ -26,6 +26,9 @@ SCHEMA_REFUSED: Final = "refused:schema"
 _SCHEMA_REFUSAL: Final = re.compile(
     rf"^The brain refused the proposal: {SCHEMA_REFUSED}(?: \(max_schema (\d+)\))?\."
 )
+_REFUSED_ANSWER: Final = re.compile(
+    r"^The brain refused the proposal: (.+?)(?: \(max_schema \d+\))?\.$"
+)
 
 
 # How the argument contract of an MCP server refuses an argument that its tool does not have
@@ -60,6 +63,12 @@ def refused_schema(text: str) -> int | None:
     return None if found is None else int(found[1] or 1)
 
 
+def refused_answer(text: str) -> str | None:
+    """The answer of `propose` that a write command printed as `text`; None for another text."""
+    found = _REFUSED_ANSWER.search(text)
+    return None if found is None else found[1]
+
+
 def unknown_argument(text: str) -> str | None:
     """The first argument that the tool of the server does not have, when `text` refuses a call for
     it; None for another text."""
@@ -73,6 +82,7 @@ __all__ = [
     "SCHEMA_REFUSED",
     "proposal_refusal_text",
     "refusal_text",
+    "refused_answer",
     "refused_schema",
     "server_contract",
     "unknown_argument",

@@ -109,7 +109,7 @@ TOMBSTONE: Final[str] = "tombstone"
 _END_FIELDS: Final = ("invalid_at", "superseded_by", "ended_by")
 _CURATOR_OPS: Final = CONTENT_OPS | VERDICT_OPS | {"merge"}
 # The days from a confirm to the next review, by kind. A decision entry is never due.
-_REVIEW_DAYS: Final[Mapping[str, int]] = {
+REVIEW_DAYS: Final[Mapping[str, int]] = {
     "insight": 60,
     "environment": 60,
     "reference": 90,
@@ -371,6 +371,23 @@ def rev_of(body: str, op: str = "add") -> str:
     return hashlib.sha256((text if op in CONTENT_OPS else f"{op}\x00{text}").encode()).hexdigest()
 
 
+def note_identifier(client: str, harness: str, repository: str, key: str) -> str:
+    """The identifier of the note `key`. Two repositories and two harnesses can hold a note of one
+    name, so the identifier names both."""
+    return h16(client, harness, repository.casefold(), key)
+
+
+def request_rev(request: ProposalRequest) -> str:
+    """The rev of the text of `request`. The rev of a note also covers its title, its kind and its
+    class: a change of one of them is a new text."""
+    if request.op == TOMBSTONE:
+        return rev_of("", TOMBSTONE)
+    text = request.body
+    if request.note is not None:
+        text = "\x00".join([request.title, request.kind, str(request.note.security), text])
+    return rev_of(text, request.op)
+
+
 def scope_key(kind: str, scope: str) -> str:
     """The key of `kind` for `scope`: the owner scope has the installation form."""
     return service_key(kind) if scope == OWNER_SCOPE else RepoRef(scope).valkey_key(kind)
@@ -586,10 +603,8 @@ def _check_rights(draft: _Draft) -> ProposeResult | None:
 
 
 def _identify(draft: _Draft) -> None:
-    """The identifier, the rev and the proposal id of the request. Two repositories and two
-    harnesses can hold a note of one name, so the identifier of a note names both. The rev of a note
-    also covers its title, its kind and its class: a change of one of them is a new text. The names
-    of a verdict are part of its id, so a verdict on a new text is a new proposal."""
+    """The identifier, the rev and the proposal id of the request. The names of a verdict are part
+    of its id, so a verdict on a new text is a new proposal."""
     request, caller, note = draft.request, draft.caller, draft.request.note
     scope = request.scope.casefold()
     if request.identifier:
@@ -599,14 +614,11 @@ def _identify(draft: _Draft) -> None:
     elif draft.origin is GateOrigin.CURATOR:
         draft.identifier = h16("curator", scope, request.origin_key or request.title)
     elif note is not None:
-        source = (note.harness or caller.harness, note.repository.casefold())
-        draft.identifier = h16(caller.client, *source, request.origin_key or request.title)
+        harness, key = note.harness or caller.harness, request.origin_key or request.title
+        draft.identifier = note_identifier(caller.client, harness, note.repository, key)
     else:
         draft.identifier = h16(caller.client, caller.harness, request.origin_key or request.title)
-    text = request.body
-    if note is not None:
-        text = "\x00".join([request.title, request.kind, str(note.security), text])
-    draft.rev = rev_of("" if request.op == TOMBSTONE else text, request.op)
+    draft.rev = request_rev(request)
     named = [f"{name}={value}" for name, value in request.judged.items()]
     draft.pid = h16(scope, draft.identifier, draft.rev, *named)
 
@@ -1410,7 +1422,7 @@ def _ended_or_active(
     if op == "restore":
         return _without(entry, *_END_FIELDS) | fields
     fields["last_confirmed_at"] = _now_text(now)
-    days = _REVIEW_DAYS.get(str(entry.get("kind")))
+    days = REVIEW_DAYS.get(str(entry.get("kind")))
     if days is not None:
         fields["review_by"] = _now_text(now + timedelta(days=days))
     return _without(entry, *_END_FIELDS, "review_by") | fields
@@ -1683,6 +1695,7 @@ __all__ = [
     "KINDS",
     "OWNER_SCOPE",
     "PLAIN_SCHEMA",
+    "REVIEW_DAYS",
     "SCHEMA",
     "VERDICT_OPS",
     "WORKSTATION_CALLER",
@@ -1707,9 +1720,11 @@ __all__ = [
     "h16",
     "known_scopes",
     "measure_hashes",
+    "note_identifier",
     "pending_key",
     "propose",
     "record_deny",
+    "request_rev",
     "rev_key",
     "rev_of",
     "scope_key",

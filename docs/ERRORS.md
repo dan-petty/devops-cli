@@ -47,6 +47,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `BrainEndpointRefusedError` | `BRAIN_ENDPOINT_REFUSED` | `1` | Roadmap | Raised when the endpoint, or the proxy before it, refuses the client: a missing or wrong token, a redirect to a login page, or an address that the egress check refuses. A person repairs it, so the client does not try again and does not hide it behind a local answer. |
 | `BrainEndpointStoreError` | `BRAIN_ENDPOINT_STORE_UNAVAILABLE` | `1` | Roadmap | Raised when the endpoint answers that its store does not. |
 | `BrainEndpointUnavailableError` | `BRAIN_ENDPOINT_UNAVAILABLE` | `1` | Roadmap | Raised when the endpoint does not answer: a timeout, a 5xx, a failed connection, an answer that is not one of the endpoint, or an open breaker after one of them. |
+| `BrainMemoryError` | `BRAIN_MEMORY_ERROR` | `1` | Roadmap | Raised when the push of the memory notes stops before it sends a record (#9696): the notes cannot be read, the local gate or gitleaks cannot run, or too many entries would end. The message names the cause and never a text of a note. |
 | `BrainStoreError` | `BRAIN_STORE_ERROR` | `1` | Roadmap | Raised when the project brain in `valkey-roadmap` cannot take or give a write (#9691). |
 | `BranchAlreadyExistsError` | `BRANCH_ALREADY_EXISTS` | `1` | Git | Raised when attempting to create a branch that already exists. |
 | `CallDeferred` | `CALL_DEFERRED` | `18` | Ai | Raised by a tool when execution is deferred to an external worker or async system. |

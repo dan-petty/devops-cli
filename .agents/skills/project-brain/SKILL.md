@@ -65,6 +65,22 @@ uv run devops brain feedback entry:<id> --op stale --json
 
 Mark a durable entry that you read with `brain feedback` (or `brain_feedback`) and one of four ops: `stale` (it is out of date), `wrong` (it states a false claim), `confirm` (you checked it and it holds) or `tombstone` (you deleted the note, so its entry must go). `confirm` and `tombstone` work for an entry of your own client. For an entry whose `scope` is `owner`, add `--owner-scope` (or `owner_scope`), because the call marks an entry of your repository without it. The call writes a pending proposal, as `add` does, and the accept step decides it. A call sends the client of the workstation, so no argument names a client.
 
+## Local memory notes
+
+`devops brain memory push` sends the memory notes of Claude Code and Kilo to the brain. It compares the notes of the main checkout with the ids that the brain holds for your client, and it sends only what the brain lacks. Run it from any worktree of the repository. Push from one checkout of a repository only: two clones have two folders of notes, and each push ends entries of the other clone. It is a command only and has no MCP tool.
+
+```bash
+uv run devops brain memory push --dry-run
+uv run devops brain memory push
+```
+
+- **The plan**: `--dry-run` sends nothing. It gives one line for each note: the harness, the name, and the scope and kind, or `held` and the rule. Read it before the first push.
+- **A deleted note**: the push ends its entry. It also ends the entry of a note that a rule now holds back for a secret, a private name or `type: user`. When more than 10 % of the entries that one harness has for the repository must end, the push sends nothing and names the entries. Check the folder of the notes first.
+- **A note that stays here**: each push writes its rule and its identifier to the quarantine, `~/.local/state/devops-cli/brain/quarantine.jsonl`, and no text. For `no_source`, add a link to the note (an issue, a pull request, an ADR or a URL). For `unparseable`, repair its front matter, its date or its file name. For `too_large`, make it shorter. For `duplicate_key`, give the second Kilo line another key. A note with a secret, a private name or `type: user` stays here for good.
+- **`fix or delete this local note`**: the brain holds the entry of this note as out of date, wrong or replaced. Correct the note or delete it.
+- **`waiting`**: the push stopped before these notes, for example at the daily cap of 300 proposals. Run it again the next day.
+- **A copy from the brain**: a note that cites `entry:<id>` is not sent. Cite the id when you copy an entry into a memory note.
+
 ## Rules for every entry
 
 - **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step refuses an unsourced proposal and records the reason on the proposal hash.
