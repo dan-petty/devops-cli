@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from devops_cli.config.settings import load_settings
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
@@ -124,6 +125,24 @@ def test_a_unit_holds_the_labels_and_the_arguments_of_the_template(
         "lock": f"{owner}.{name}",
         "item": str(number),
     }
+
+
+def test_the_row_creates_the_same_unit_for_each_number_of_proposal_runs(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    cluster: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unit makes its proposal runs itself (#11390), so one item keeps one Workflow."""
+    seed_item(store, "New", "P1-High")
+    _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_REFINE_BRANCH_RUNS", "2")
+    assert load_settings().roadmap.refine.branch_runs == 2
+    _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+
+    one, two = _creates(cluster)
+    assert one == two
 
 
 def test_the_row_creates_nothing_for_an_item_that_waits(

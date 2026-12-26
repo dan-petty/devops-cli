@@ -31,6 +31,7 @@ import logging
 import re
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -397,6 +398,39 @@ class AttemptContext:
     def paused(self) -> AttemptContext:
         """This tally for the next phase of the unit, which has another clock (#10265)."""
         return self.shifted(-time.perf_counter())
+
+    def joined(self, *runs: AttemptContext) -> AttemptContext:
+        """This `paused` tally with those of `runs`, which worked at the same time after it: the
+        counts add up, and `seconds` counts the longest run (#11390). It copies each container in
+        one step, so a run that still works changes nothing of the result and does not break it."""
+        parts = (self, *runs)
+        errors: Counter[str] = Counter()
+        requests: Counter[str] = Counter()
+        classes: dict[str, Counter[str]] = {}
+        for part in parts:
+            errors.update(dict(part.tool_error_counts))
+            requests.update(dict(part.model_request_counts))
+            for tool, by_class in dict(part.tool_class_counts).items():
+                classes.setdefault(tool, Counter()).update(dict(by_class))
+        trial = next((part for part in parts if part.trial), self)
+        return AttemptContext(
+            start_time=self.start_time + min((run.start_time for run in runs), default=0.0),
+            model_calls=sum(part.model_calls for part in parts),
+            tokens=sum(part.tokens for part in parts),
+            cost_usd_micros=sum(part.cost_usd_micros for part in parts),
+            gh_requests=sum(part.gh_requests for part in parts),
+            tool_calls=sum(part.tool_calls for part in parts),
+            tool_errors=sum(part.tool_errors for part in parts),
+            tool_error_counts=dict(errors),
+            tool_class_counts={tool: dict(counts) for tool, counts in classes.items()},
+            model_request_counts=dict(requests),
+            model_routes={k: v for part in parts for k, v in dict(part.model_routes).items()},
+            input_token_samples=[n for part in parts for n in list(part.input_token_samples)],
+            trial=trial.trial,
+            fallback_model=trial.fallback_model,
+            current_band=trial.current_band,
+            candidate_band=trial.candidate_band,
+        )
 
     def record_model(
         self,
@@ -801,7 +835,12 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.REFINE,
         source="Each item processed by a refine round (first key refusal logs `error` and stops).",
         results="Next step of the item or `error`",
-        counts_and_names="`attempt` (when checked out), `tries`; `failed_<n>` for failed form/gate checks on job failure",
+        counts_and_names=(
+            "`attempt` (when checked out), `tries`; `failed_<n>` for failed form/gate checks on job "
+            "failure; `branch_runs` (proposal runs of the item, #11390), and above 1 also "
+            "`usable_runs` (proposals that passed the checks) and `late_runs` (runs that reached "
+            "their time limit: the line lacks the tokens of their open model call)"
+        ),
     ),
     JobResultContract(
         job=RoadmapJob.REFINE_JUDGE,

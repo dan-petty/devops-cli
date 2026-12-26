@@ -182,7 +182,7 @@ A unit of work whose pod runs one roadmap step alone for one pull request: `fix-
 _Avoid_: fix job, step pod
 
 **Branch run**:
-One of the runs of one roadmap job for one item. A job has one branch run by default, on the base branch `<type>/<issue>-<slug>`, with no judge. With more than one, the runs work at the same time, each on its branch `<type>/<issue>-<slug>-<n>`, with no pull request. A judge then writes one result to the base branch and its one pull request ([the agentic jobs guideline](docs/guidelines/agentic-jobs.md#the-job-model); #5533 builds the runs and the judge).
+One of the runs of one roadmap job for one item. A job has one branch run by default, with no comparison. Only refine can have more (`roadmap.refine.branch_runs`): the proposal runs of one unit draft at the same time and write nothing, code checks each proposal, and one model call takes one proposal ([the refine job](docs/roadmap/refine.md#the-proposal-runs-of-one-item)). The unit then writes one result.
 _Avoid_: candidate (a candidate is an issue that intake has not placed), variant
 
 **Brain endpoint**:

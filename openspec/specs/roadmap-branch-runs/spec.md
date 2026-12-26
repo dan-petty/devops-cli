@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Defines the `roadmap.<job>.branch_runs` setting (default 1, bounds 1..4), parallel branch-run Workflow planning, stale check-out reclamation, checks-first judge, branch cleanup timing, full-attempt cost summing, and grade grouping.
+Define which roadmap job reads `branch_runs`, the number of runs that a job makes for one item at the same time (AW-J5).
 
 ## Requirements
 
-### Requirement: Branch-run setting and orchestration
-The roadmap settings model SHALL accept `roadmap.<job>.branch_runs` from 1 to 4 with default 1, and `src/devops_cli/roadmap/branch_runs.py` SHALL plan single-unit or parallel fan-out plus checks-first judge Workflows on `<branch>-<i>`, reclaim stale branch-run pods, preserve branch-run branches until the judge ends, sum full-attempt cost fields, and group grades by `branch_runs`.
+### Requirement: Only refine takes more than one branch run
+The settings model SHALL accept `roadmap.refine.branch_runs` from 1 to 4 with the default 1. It SHALL refuse a value above 1 for `roadmap.stage.branch_runs` and `roadmap.implement.branch_runs`, with a message that says that no row of the job reads it.
 
-#### Scenario: Two branch runs fan out and judge
-- **WHEN** `plan_branch_run_workflow` runs with `branch_runs=2`.
-- **THEN** It plans two parallel steps on `<branch>-1` and `<branch>-2` holding semaphore `agent` and a `judge` step that runs after both.
+#### Scenario: A value of 2 for each job
+- **WHEN** `tests/roadmap/test_branch_runs.py` sets the value 2 for refine, stage and implement
+- **THEN** refine takes it, and stage and implement refuse it with the reason and the name `roadmap.refine.branch_runs`
