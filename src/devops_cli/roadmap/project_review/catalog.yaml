@@ -1147,7 +1147,7 @@ facts:
     section: kubernetes
     query: >-
       quantile(0.9, max by (namespace, pod) (max_over_time(container_memory_working_set_bytes{
-      container=~"main|wait|gateway-proxy", pod=~"devops-cli-implement-.+"}[{range}]))
+      container=~"main|wait|supervisor|gateway-proxy", pod=~"devops-cli-implement-.+"}[{range}]))
       and on (namespace, pod) max by (namespace, pod) (max_over_time(kube_pod_labels{
       label_workflows_argoproj_io_workflow=~"devops-cli-implement-.+",
       label_roadmap_devops_cli_owner="{owner_label}",
@@ -1160,15 +1160,15 @@ facts:
       The p90 of the peak working set of the implement Workflow pods of the repository, by the
       Workflow pod label workflows.argoproj.io/workflow and the pod labels
       roadmap.devops-cli/owner and roadmap.devops-cli/repo (Kubernetes Q21, #10855, #10906). The
-      query reads the containers main, wait and gateway-proxy of each step pod, and no container
-      of the implement Jobs before #3105. kube-state-metrics exports the pod labels since
+      query reads the containers main, wait, supervisor and gateway-proxy of each step pod, and no
+      container of the implement Jobs before #3105. Argo runs wait or supervisor, by its layout. kube-state-metrics exports the pod labels since
       2026-12-08T22:50:00Z, so the fact is skipped for a window that starts before that time.
   - id: prometheus.runner_cpu_max
     reader: prometheus
     section: kubernetes
     query: >-
       max(max_over_time((max by (namespace, pod) (rate(container_cpu_usage_seconds_total{
-      container=~"main|wait|gateway-proxy", pod=~"devops-cli-implement-.+"}[5m]))
+      container=~"main|wait|supervisor|gateway-proxy", pod=~"devops-cli-implement-.+"}[5m]))
       and on (namespace, pod) max by (namespace, pod) (kube_pod_labels{
       label_workflows_argoproj_io_workflow=~"devops-cli-implement-.+",
       label_roadmap_devops_cli_owner="{owner_label}",

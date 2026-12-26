@@ -6,16 +6,10 @@
 # 0 and have one sample each `interval`. A range selector holds the samples after its start and
 # up to its end, so `[86400s]` at 48h reads the samples from 24h15m to 48h.
 tests:
-  - name: the alternatives check writes its coverage gauge once each 15 min
+  - name: the Service sends the suspended gauge of each row once each 15 min
     shape: snapshot_gauge
     interval: 15m
     input_series:
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", repo="example/one"}'
-        values: "9 8 8 7 5 3"
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", repo="example/two"}'
-        values: "2 2 2 2 1 1"
-      - series: 'devops_cli_roadmap_alternatives_oldest_check_age_seconds{job="roadmap-service", repo="example/one"}'
-        values: "500 400 300"
       - series: 'devops_cli_service_job_suspended{job="roadmap-service", repo="dan-petty/devops-cli", row="r1"}'
         values: "0 0 0 0 0 0 0 0 0"
       - series: 'devops_cli_service_job_suspended{job="roadmap-service", repo="dan-petty/devops-cli", row="r2"}'
@@ -29,24 +23,6 @@ tests:
       - series: 'devops_cli_service_job_suspended{job="roadmap-service", repo="dan-petty/devops-cli", row="r6"}'
         values: "1 1 1 1 1 1 1 1 1"
     promql_expr_test:
-      - panel: "Unchecked: unchecked items by repository in the range"
-        ref_id: A
-        variables: { __range: 1d, job: roadmap-service }
-        expr: 'sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"}[$__range]))'
-        eval_time: 80m
-        exp_samples:
-          - labels: '{repo="example/one"}'
-            value: 3
-          - labels: '{repo="example/two"}'
-            value: 1
-      - panel: "Age: oldest check age by repository in the range"
-        ref_id: A
-        variables: { __range: 1d, job: roadmap-service }
-        expr: 'max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"}[$__range]))'
-        eval_time: 30m
-        exp_samples:
-          - labels: '{repo="example/one"}'
-            value: 300
       - panel: "Suspension: suspended rows by repository and row"
         ref_id: A
         variables: { job: roadmap-service, repo: dan-petty/devops-cli }
@@ -65,6 +41,46 @@ tests:
             value: 0
           - labels: '{repo="dan-petty/devops-cli", row="r6"}'
             value: 1
+
+  # Each sweep pod sends the gauges one time and ends, and its series stays in the range (#11126).
+  # The pod of 30m is the newest one of `example/one`, and `example/two` had its last check at 15m.
+  - name: three sweep pods send the coverage gauges of the alternatives check (#11644)
+    shape: snapshot_gauge
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/one"}'
+        values: "9"
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-2", repo="example/one"}'
+        values: "_ 6"
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-3", repo="example/one"}'
+        values: "_ _ 4"
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/two"}'
+        values: "2"
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-2", repo="example/two"}'
+        values: "_ 0"
+      - series: 'devops_cli_roadmap_alternatives_oldest_check_age_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/one"}'
+        values: "9000"
+      - series: 'devops_cli_roadmap_alternatives_oldest_check_age_seconds{job="roadmap-sweep", instance="sweep-3", repo="example/one"}'
+        values: "_ _ 300"
+    promql_expr_test:
+      - panel: "Unchecked: unchecked items by repository"
+        ref_id: A
+        variables: { __range: 6h, job: roadmap-sweep }
+        expr: 'max by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"}[$__range]) and (max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"})[$__range:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"})[$__range:1m]))))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="example/one"}'
+            value: 4
+          - labels: '{repo="example/two"}'
+            value: 0
+      - panel: "Age: oldest check age by repository"
+        ref_id: A
+        variables: { __range: 6h, job: roadmap-sweep }
+        expr: 'max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"}[$__range]) and (max_over_time(timestamp(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"})[$__range:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"})[$__range:1m]))))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="example/one"}'
+            value: 300
 
   - name: the Service sets the gauge of the refused Job creates once for each row (#9493)
     shape: snapshot_gauge

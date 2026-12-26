@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.429.3](https://github.com/dan-petty/devops-cli/compare/v0.429.2...v0.429.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ai:** give a model a new client on each event loop ([#11648](https://github.com/dan-petty/devops-cli/issues/11648)) ([b249c59](https://github.com/dan-petty/devops-cli/commit/b249c59de5c9427db28c51213fc1800dde85e9f4)), refs [#11635](https://github.com/dan-petty/devops-cli/issues/11635)
+* **ci:** end a stalled checkout and try the fetch again ([#11617](https://github.com/dan-petty/devops-cli/issues/11617)) ([6eae0fb](https://github.com/dan-petty/devops-cli/commit/6eae0fb819e6d171170b3cb47b560b1746844eea))
+* **k8s:** limit the Argo volume and read the init-less layout ([#11682](https://github.com/dan-petty/devops-cli/issues/11682)) ([11a9180](https://github.com/dan-petty/devops-cli/commit/11a91808a6abe96b854ead068a47ad5fa625a144)), refs [#11636](https://github.com/dan-petty/devops-cli/issues/11636)
+* **monitoring:** read the alternatives gauges of the newest pod ([#11694](https://github.com/dan-petty/devops-cli/issues/11694)) ([757a77d](https://github.com/dan-petty/devops-cli/commit/757a77d282bb3b408764033ee9ebc073565daf48)), refs [#11644](https://github.com/dan-petty/devops-cli/issues/11644)
+* **rag:** correct the texts and tests of the ingest wait ([#11626](https://github.com/dan-petty/devops-cli/issues/11626)) ([1d7e818](https://github.com/dan-petty/devops-cli/commit/1d7e8182c0df9091d773d095a56f1f41c7124281))
+* **roadmap:** count each GitHub resource in its own window ([#11460](https://github.com/dan-petty/devops-cli/issues/11460)) ([9159f5a](https://github.com/dan-petty/devops-cli/commit/9159f5aa7f1af22e1ba46ce00e5f3e3de5a9842e)), refs [#11446](https://github.com/dan-petty/devops-cli/issues/11446)
+
 ## [0.429.2](https://github.com/dan-petty/devops-cli/compare/v0.429.1...v0.429.2) (2026-12-26)
 
 

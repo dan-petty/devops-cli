@@ -71,10 +71,11 @@ _SKIPPED_ATTRIBUTES: Final = ("linguist-vendored",)
 # A batch that fails with a transient error gets one more attempt after a jittered wait. The new
 # `embed_texts` call splits the texts at the batch size that the embedder lowered after a timeout.
 # The batch transport retries only network errors within a 30 s budget, and gateway status replies
-# fail after one request, so this retry stays the single backoff layer for Ollama and status errors.
-# The scheduled `rag-ingest` pass asks the engine to wait for the gateway embedding request limit,
-# as intake and refine do (#11229, #11560). Manual `devops ai rag index` keeps the default of no
-# wait.
+# fail after one request, so this retry is the one backoff layer for Ollama and status errors. The
+# exception is an engine that waits for the gateway embedding request limit, as the scheduled
+# `rag-ingest` pass, intake and refine ask (#11229, #11560): its transport sends a batch again after
+# a 429, up to five requests within 300 s in each of the two attempts here. Manual `devops ai rag
+# index` keeps the default of no wait.
 _BATCH_ATTEMPTS: Final = 2
 _BATCH_RETRY_WAIT_SECONDS: Final = 10.0
 _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0

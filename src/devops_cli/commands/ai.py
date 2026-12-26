@@ -19,7 +19,7 @@ from devops_cli.ai.instruction_generator import (
 )
 from devops_cli.ai.jev_ask_models import JevAskKind
 from devops_cli.ai.personas import Persona
-from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
+from devops_cli.ai.pydantic_ai_bridge import close_model_http_client, managed_thread_event_loop
 from devops_cli.ai.run_store import Mechanism, record_run
 from devops_cli.commands.ai_agent_audit import run_agent_audit_cmd
 from devops_cli.commands.ai_ast import app as ast_app
@@ -1023,6 +1023,16 @@ def _handle_stream_tool_result(
     _print_chat_tool(t_name, t_args, res_content)
 
 
+def _run_chat_turn(agent: Any, effective_prompt: str, message_history: list[Any]) -> Any:
+    """The result of one agent run that prints nothing. Its event loop ends with the turn, so the
+    HTTP client of the model closes first."""
+    with managed_thread_event_loop():
+        try:
+            return agent.run_sync(effective_prompt, message_history=message_history)
+        finally:
+            close_model_http_client(agent.model)
+
+
 def stream_interactive_chat_turn(
     agent: Any,
     effective_prompt: str,
@@ -1048,9 +1058,11 @@ def stream_interactive_chat_turn(
     active_tool_calls: dict[str, tuple[str, dict[str, Any]]] = {}
 
     async def _stream() -> None:
-        async with agent.run_stream_events(
-            effective_prompt, message_history=message_history
-        ) as stream:
+        # The event loop ends with this turn, so the agent closes its HTTP client at the end.
+        async with (
+            agent,
+            agent.run_stream_events(effective_prompt, message_history=message_history) as stream,
+        ):
             async for event in stream:
                 if isinstance(event, PartDeltaEvent):
                     _handle_stream_part_delta(event, processor)
@@ -1070,8 +1082,7 @@ def stream_interactive_chat_turn(
     reply = processor.clean_content
     if not reply.strip() and processor.thinking_content:
         # Model put all output in thinking tags; retrieve summary
-        with managed_thread_event_loop():
-            agent_res = agent.run_sync(effective_prompt, message_history=message_history)
+        agent_res = _run_chat_turn(agent, effective_prompt, message_history)
         reply = strip_think_blocks(str(agent_res.output))
         if reply.strip():
             render_chat_response(reply.strip())
@@ -1100,11 +1111,7 @@ def _run_interactive_chat_turn(
     if stream:
         stream_interactive_chat_turn(agent, effective_prompt, message_history, thinking)
         return
-    with managed_thread_event_loop():
-        agent_res = agent.run_sync(
-            effective_prompt,
-            message_history=message_history,
-        )
+    agent_res = _run_chat_turn(agent, effective_prompt, message_history)
     for msg in agent_res.new_messages():
         if hasattr(msg, "parts"):
             for part in msg.parts:

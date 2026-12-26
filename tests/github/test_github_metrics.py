@@ -1328,7 +1328,7 @@ def test_an_error_that_stops_the_run_leaves_the_traffic_read(
     traffic read, so the metrics job gets it and can end the run (#11128)."""
     process_fake.answer(["gh", "api"], ProcessAnswer(stdout="{}"))
 
-    def refuse(*, content: bool) -> None:
+    def refuse(*, content: bool, resource: str) -> None:
         raise error
 
     set_request_gate(refuse)

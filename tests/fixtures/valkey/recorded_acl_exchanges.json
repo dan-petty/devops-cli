@@ -146,15 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1798041048\r\n$6\r\n687501\r\n"
-   },
-   {
-    "command": [
-     "LPUSH",
-     "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour",
-     "1"
-    ],
-    "reply": ":1\r\n"
+    "reply": "*2\r\n$10\r\n1798174329\r\n$6\r\n620874\r\n"
    },
    {
     "command": [
@@ -166,17 +158,49 @@
    },
    {
     "command": [
+     "LPUSH",
+     "roadmap:v1:limits:LIMITER/check-probe/core/1/1/hour",
+     "1"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
      "EVALSHA",
      "8c65b2bc1e1aa28b7e857a77051f1ccb4b611adb",
      "1",
-     "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+     "roadmap:v1:limits:LIMITER/check-probe/core/1/1/hour"
     ],
     "reply": ":1\r\n"
    },
    {
     "command": [
      "DEL",
-     "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+     "roadmap:v1:limits:LIMITER/check-probe/core/1/1/hour"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "LPUSH",
+     "roadmap:v1:limits:LIMITER/check-probe/graphql/1/1/hour",
+     "1"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "8c65b2bc1e1aa28b7e857a77051f1ccb4b611adb",
+     "1",
+     "roadmap:v1:limits:LIMITER/check-probe/graphql/1/1/hour"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:limits:LIMITER/check-probe/graphql/1/1/hour"
     ],
     "reply": ":1\r\n"
    }
@@ -1534,7 +1558,7 @@
      "INFO",
      "server"
     ],
-    "reply": "$721\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4cc83e5d65362a5\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3071.63 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:a8cbb383788f25d61026eca2c6be42f5d8ef062f\r\ntcp_port:6379\r\nserver_time_usec:1798041049760633\r\nuptime_in_seconds:22\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2878937\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
+    "reply": "$721\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:0\r\nredis_build_id:e1fde3e9bfd988f7\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3071.63 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:14.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:d614bea800948f4a2856444065d2b390a0049058\r\ntcp_port:6379\r\nserver_time_usec:1798174331142553\r\nuptime_in_seconds:56\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3012219\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
    },
    {
     "command": [

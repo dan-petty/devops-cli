@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from devops_cli import __version__
-from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
+from devops_cli.ai.pydantic_ai_bridge import close_model_http_client, managed_thread_event_loop
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
     CONST_ROADMAP_RESOLVE_GOLD_ANSWERS,
@@ -268,14 +268,24 @@ class _GoldRun:
             return _NOT_RUN
         try:
             with managed_thread_event_loop():
-                label = self._label(self._cases[name])
+                label = self._label_with_closed_client(self._cases[name])
         except SpendCapReachedError:
             self.stopped = "spend_cap"
             return _NOT_RUN
         self.outcomes[name] = label
         return label
 
-    def _label(self, case: GoldCase) -> str:
+    def _label_with_closed_client(self, case: GoldCase) -> str:
+        """The label of `case`. The event loop of the case ends after it, so the client of its
+        model closes here."""
+        answerer = self.answerer_of(case)
+        try:
+            return self._label(case, answerer)
+        finally:
+            if isinstance(answerer, AgentAnswerer):
+                close_model_http_client(answerer.model)
+
+    def _label(self, case: GoldCase, answerer: Answerer) -> str:
         text = self.gold.items[case.item_number]
         item = Item(
             number=case.item_number,
@@ -284,7 +294,6 @@ class _GoldRun:
             body=text.body,
         )
         question = classify_question(case.question, source="key_questions")
-        answerer = self.answerer_of(case)
         result = answer_item(
             item, (question,), answerer=answerer, reader=self.readers[case.base_commit]
         )

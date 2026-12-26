@@ -96,3 +96,5 @@ The patterns ST1 to ST3, CL4 and BG1 of [the service patterns](../SERVICE_PATTER
 2026-12-12: Amended by ADR 0068, sections Rules of the shared state and Consequences.
 
 2026-12-12: Amended by ADR 0069, section Request budget and replicas.
+
+2026-12-25: Fact out of date: section Request budget and replicas. The self-cap of an hour is not one window. Each rate-limit resource of GitHub (`core`, `graphql`, `search`) has its own window with that limit, because GitHub has a limit for each (#11446).

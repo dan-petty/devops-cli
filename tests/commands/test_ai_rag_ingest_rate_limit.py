@@ -124,9 +124,10 @@ def test_a_down_gateway_ends_the_ingest_after_three_failed_batches_in_a_row(
     gh_edge: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """The first batch embeds, each later batch POST gets HTTP 503, and the run exits 75."""
+    """The first of five batches embeds, and each later POST gets HTTP 503. The run stops after the
+    fourth batch, sends nothing for the fifth and exits 75."""
     _configure(config, tmp_path, concurrency=1)
-    files = {f"f{index}.py": f"def f{index}():\n    return {index}\n" for index in range(100)}
+    files = {f"f{index}.py": f"def f{index}():\n    return {index}\n" for index in range(160)}
     _script_ingest(gh_edge, files)
     batches = _answers_gateway(web, lambda count, _texts: 200 if count == 1 else 503)
 
@@ -134,4 +135,28 @@ def test_a_down_gateway_ends_the_ingest_after_three_failed_batches_in_a_row(
 
     assert result.exit_code == 75, result.output
     assert (len(batches), qdrant.count_points(COLLECTION)) == (7, 32)
-    assert len(files) == 100
+
+
+def test_rag_index_does_not_wait_for_the_gateway_limit(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    qdrant: Any,
+    web: WebFake,
+    clock: Any,
+    gh_edge: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """A person who runs `devops ai rag index` gets the error of the limit after the two attempts of
+    the batch, and not after a wait of minutes."""
+    _configure(config, tmp_path)
+    gh_edge.answer(["git"], ProcessAnswer(stderr="fatal: not a git repository", returncode=128))
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "one.py").write_text("def one():\n    return 1\n", encoding="utf-8")
+    batches = _answers_gateway(web, lambda count, _texts: 429 if count <= 2 else 200)
+
+    result = cli("ai", "rag", "index", str(tree), "--project", "scratch")
+
+    assert result.exit_code == 75, result.output
+    assert len(batches) == 2
+    assert 60.0 not in clock.waits

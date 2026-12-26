@@ -25,6 +25,7 @@ from limits.storage import RedisStorage
 from limits.strategies import MovingWindowRateLimiter
 from pydantic import BaseModel, Field
 
+from devops_cli.config.constants import CONST_GITHUB_RATE_LIMIT_RESOURCES
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef, service_key
@@ -227,8 +228,12 @@ class ValkeyReader:
 
     def _window_specs(self) -> tuple[tuple[str, RateLimitItem, str], ...]:
         svc = self._settings.service
+        hourly = RateLimitItemPerHour(svc.github_requests_per_hour)
         return (
-            ("all_per_hour", RateLimitItemPerHour(svc.github_requests_per_hour), "all"),
+            *(
+                (f"{resource}_per_hour", hourly, resource)
+                for resource in CONST_GITHUB_RATE_LIMIT_RESOURCES
+            ),
             (
                 "content_per_minute",
                 RateLimitItemPerMinute(svc.github_content_requests_per_minute),
