@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.clock import ClockFake
     from tests.support.fakes.dns import DnsFake
     from tests.support.fakes.http import WebFake
+    from tests.support.fakes.mcp_dispatcher import DispatcherFake
     from tests.support.fakes.otlp import FakeCollector
 
 REPO = "acme/widgets"
@@ -267,6 +268,34 @@ def test_the_error_of_a_tool_reaches_the_caller(
 
     assert str(caught.value) == "The brain of acme/widgets holds no entry item:8."
     assert outcomes == ["error"]
+
+
+@pytest.mark.parametrize(
+    ("printed", "cause"),
+    [
+        ('{"records": [], "tier": "shared", "_meta": {"dropped": 3}}', "3 records are missing"),
+        ("a text that is no JSON", "it is a text and no JSON"),
+    ],
+    ids=["dropped-records", "no-json"],
+)
+def test_a_cut_answer_is_an_error_and_no_outage(
+    brain_endpoint: BrainEndpointFake,
+    mcp_dispatcher: DispatcherFake,
+    outcomes: list[str],
+    printed: str,
+    cause: str,
+) -> None:
+    """The endpoint answers, so the breaker stays closed and no local answer replaces the cut one
+    (#11720)."""
+    mcp_dispatcher.answer(printed, command=("brain", "list"))
+    brain_endpoint.answer("search", FOUND)
+
+    with pytest.raises(BrainEndpointError, match=f"is not complete: {cause}") as caught:
+        call_brain("brain_list", {"repo": REPO})
+
+    assert not isinstance(caught.value, BrainEndpointUnavailableError)
+    assert _search() == FOUND
+    assert outcomes == ["error", "ok"]
 
 
 def test_a_request_that_is_too_large_is_an_error_and_no_outage(
