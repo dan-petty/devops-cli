@@ -236,10 +236,16 @@ def test_a_commands_own_dry_run_exports_nothing() -> None:
 def test_warning_and_error_logs_export_to_v1_logs() -> None:
     """Verify WARNING and ERROR log records export to /v1/logs with trace correlation (#813)."""
     from opentelemetry._logs import LogRecord, SeverityNumber
-    from opentelemetry.trace import TraceFlags
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, set_span_in_context
 
     collector = FakeCollector()
     client = collector.client()
+    span_context = SpanContext(
+        trace_id=0x4BF92F3577B34DA6A3CE929D0E0E4736,
+        span_id=0x00F067AA0BA902B7,
+        is_remote=False,
+        trace_flags=TraceFlags(TraceFlags.SAMPLED),
+    )
 
     client.export_log_record(
         LogRecord(
@@ -249,9 +255,7 @@ def test_warning_and_error_logs_export_to_v1_logs() -> None:
             severity_text="WARN",
             body="test warning",
             attributes={},
-            trace_id=0x4BF92F3577B34DA6A3CE929D0E0E4736,
-            span_id=0x00F067AA0BA902B7,
-            trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            context=set_span_in_context(NonRecordingSpan(span_context)),
         )
     )
 
