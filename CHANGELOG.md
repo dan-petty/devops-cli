@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.437.0](https://github.com/dan-petty/devops-cli/compare/v0.436.2...v0.437.0) (2026-12-26)
+
+
+### Features
+
+* **mcp:** serve private repositories at the brain endpoint ([#11790](https://github.com/dan-petty/devops-cli/issues/11790)) ([4e8bc32](https://github.com/dan-petty/devops-cli/commit/4e8bc32b8f1846f80905fedf76c03234da89da27)), refs [#11659](https://github.com/dan-petty/devops-cli/issues/11659)
+
+
+### Bug Fixes
+
+* **docs:** serve Mermaid from the docs site itself ([#11797](https://github.com/dan-petty/devops-cli/issues/11797)) ([695a86b](https://github.com/dan-petty/devops-cli/commit/695a86bb5127aea072db7270113f558ef8e58dd2)), refs [#11763](https://github.com/dan-petty/devops-cli/issues/11763)
+
+
+### Code Refactoring
+
+* **roadmap:** remove the texts and code of the old lanes ([#11792](https://github.com/dan-petty/devops-cli/issues/11792)) ([b14d085](https://github.com/dan-petty/devops-cli/commit/b14d085b8509e86902eb967cab72a02fbcff38d9)), refs [#11135](https://github.com/dan-petty/devops-cli/issues/11135)
+
 ## [0.436.2](https://github.com/dan-petty/devops-cli/compare/v0.436.1...v0.436.2) (2026-12-26)
 
 
