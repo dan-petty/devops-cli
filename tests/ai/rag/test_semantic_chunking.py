@@ -641,3 +641,24 @@ def test_a_markdown_file_that_starts_with_a_heading_has_one_chunk_for_each_secti
     spans = _spans(tmp_path / "guide.md", "\n\n# Guide\n\nIntro.\n\n## Use\n\nRun it.\n")
 
     assert spans == [(3, 6, "# Guide\n\nIntro."), (7, 9, "## Use\n\nRun it.")]
+
+
+def test_each_piece_of_a_split_markdown_section_holds_its_section_path(tmp_path: Path) -> None:
+    """The pieces differ from the section only in their id, lines and text (#11700)."""
+    path = tmp_path / "guide.md"
+    long = "\n".join(["## Long", "", *(f"Line {n} of the long section." for n in range(60))])
+    path.write_text(f"# Guide\n\nIntro.\n\n{long}\n\n## Short\n\nRun it.\n", encoding="utf-8")
+    whole = SemanticChunker().chunk_file(path, relative_to=tmp_path)
+
+    chunks = SemanticChunker(max_tokens=100).chunk_file(path, relative_to=tmp_path)
+
+    def fields(chunk: CodeChunk) -> dict[str, object]:
+        return chunk.model_dump(exclude={"id", "start_line", "end_line", "content", "content_hash"})
+
+    guide, section, short = whole
+    assert section.section_path == ["Guide", "Long"]
+    assert (chunks[0], chunks[-1]) == (guide, short)
+    pieces = chunks[1:-1]
+    assert len(pieces) > 2
+    assert [fields(piece) for piece in pieces] == [fields(section)] * len(pieces)
+    assert "\n".join(piece.content for piece in pieces) == section.content

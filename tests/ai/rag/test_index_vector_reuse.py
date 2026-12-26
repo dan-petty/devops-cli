@@ -12,6 +12,7 @@ from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from tests.support.fakes.embeddings import FakeEmbedder
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.qdrant import FakeQdrantClient
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
@@ -62,8 +63,13 @@ def _points(qdrant: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_a_new_version_and_one_changed_chunk_embed_one_chunk(
-    tmp_path: Path, qdrant: Any, embedder: Any, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    otlp: FakeCollector,
 ) -> None:
+    """The span of each run counts the chunks that took a stored vector."""
     repo = tmp_path / "repo"
     _write(repo, "a", 1, 2, 3)
     _write(repo, "b", 4, 5)
@@ -76,6 +82,8 @@ def test_a_new_version_and_one_changed_chunk_embed_one_chunk(
 
     assert _requests_since(embedder, requests) == [["def a_1():\n    return 20"]]
     assert (second["indexed_files"], second["total_chunks"]) == (2, 5)
+    runs = [span for span in otlp.spans if span.name == "ai.rag.index_workspace"]
+    assert [span.attributes["rag.reused_vectors"] for span in runs] == ["0", "4"]
     assert {p["payload"]["chunker_version"] for p in qdrant.collections[_COLLECTION]} == {version}
 
 
@@ -96,6 +104,30 @@ def test_a_reused_vector_is_in_the_point_that_a_new_store_gets(
     _run(tmp_path / "pod-3", new_store, FakeEmbedder(), repo)
     assert _requests_since(embedder, requests) == [["LIMIT = 3"]]
     assert _points(qdrant) == _points(new_store)
+
+
+def test_a_new_version_that_changes_only_a_section_path_embeds_nothing(
+    tmp_path: Path, qdrant: Any, embedder: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The points of version 2 hold no section path for the pieces of a split section (#11700)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "guide.md").write_text(
+        "# Guide\n\n## Long\n\n" + "".join(f"Line {n} {'word ' * 90}\n" for n in range(120)),
+        encoding="utf-8",
+    )
+    _run(tmp_path / "pod-1", qdrant, embedder, repo)
+    for point in qdrant.collections[_COLLECTION]:
+        point["payload"]["section_path"] = []
+    _release_next_version(monkeypatch)
+    requests = len(embedder.calls)
+
+    _run(tmp_path / "pod-2", qdrant, embedder, repo)
+
+    assert _requests_since(embedder, requests) == []
+    paths = [point["payload"]["section_path"] for point in qdrant.collections[_COLLECTION]]
+    assert paths == [["Guide"], *[["Guide", "Long"]] * (len(paths) - 1)]
+    assert len(paths) > 2
 
 
 def _of_another_model(point: dict[str, Any]) -> None:
