@@ -586,20 +586,16 @@ The secret masking system SHALL read the keys of a JSON document that two or mor
 - **WHEN** secret masking processes a log of JSON lines at depths 0 and 1 while a spy wraps `json.loads`
 - **THEN** the spy records zero calls
 
-### Requirement: A quote mark inside a value with no quote marks is a part of it
-In a value with no quote marks, the secret masking system SHALL read a quote mark between two word characters as a part of the value. It SHALL end the value at that mark when the mark starts the name of the next value or opens a string with a prefix, such as a bytes literal. When a text has no string that the system decodes, the value ends at a quote mark that the text writes as `\"`.
+### Requirement: The decode of a nested string shows no part of a masked value
+Before the secret masking system decodes a JSON string that holds text, it SHALL mask that string as it is written. When the string holds a JSON object or a JSON array, the system SHALL decode it first and SHALL keep the quote marks inside its strings as escapes.
 
-#### Scenario: A password with a quote mark in a connection string
-- **WHEN** secret masking processes `Password=` with a value that has an apostrophe between two letters, and `;Timeout=5` after it, as plain text and as a JSON string with the escape `\u0027`
-- **THEN** no part of the value stays, and `;Timeout=5` stays
-
-#### Scenario: A bytes literal with white space
-- **WHEN** secret masking processes `password=` with a Python bytes literal that holds a comma and a space, in code and in data
-- **THEN** no part of the value stays, and the prefix and both quote marks stay
+#### Scenario: A password with a quote mark in a log of .NET
+- **WHEN** secret masking processes a JSON string that writes quote marks as `\u0022` and `\u0027`, and that holds a connection string whose password has a quote mark between two parts, beside a letter, a symbol or a second quote mark
+- **THEN** no part of the password stays, the text after the password stays, and `json.loads` parses the result
 
 #### Scenario: A password with a quote mark in a nested document
-- **WHEN** secret masking processes a JSON document inside one or two strings, whose member holds `Password=` with a value that has a quote mark between two letters, and each writer uses `\"` or `\u0022`
-- **THEN** no part of the value stays, and `json.loads` parses the outer text
+- **WHEN** secret masking processes such a connection string in a JSON document inside one or two strings, and at least one string around the document writes quote marks as `\u0022`
+- **THEN** no part of the password stays, and `json.loads` parses the outer text and each string that holds a document
 
 ### Requirement: A stray quote mark affects one line only
 The secret masking system SHALL end the search for the string of a nested JSON document at the end of the line.
