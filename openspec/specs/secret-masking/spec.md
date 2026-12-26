@@ -436,7 +436,7 @@ White space, a quote mark, a comma and a semicolon SHALL end a value with no quo
 - **THEN** the arguments `(path)` stay in the text
 
 ### Requirement: A value with no closing mark takes no text of the next one
-A log can cut the closing mark of a value. In the rules for `password`, `passwd`, `pwd`, `token`, `auth_token`, `client_secret` and `aws_secret_access_key`, a mark that ends the name or opens the value of another credential SHALL NOT close the value. In the same rules, the mask of a value in `'` SHALL NOT cross the end of the JSON string around it, at each depth of JSON.
+A log can cut the closing mark of a value. After each credential name, a mark that ends the name or opens the value of another credential SHALL NOT close the value. In the rules for `password`, `passwd`, `pwd`, `token`, `auth_token`, `client_secret` and `aws_secret_access_key`, the mask of a value in `'` SHALL NOT cross the end of the JSON string around it, at each depth of JSON.
 
 #### Scenario: The next credential after a value that a log cut
 - **WHEN** secret masking processes `password='Winter2024 cut, token='Kx83Jd52Qv'`
@@ -449,6 +449,14 @@ A log can cut the closing mark of a value. In the rules for `password`, `passwd`
 #### Scenario: A value that a log cut inside a JSON string
 - **WHEN** secret masking processes `{"q": "password='Winter2024 cut", "b": "it's here"}`
 - **THEN** the result is `{"q": "password=<masked-password> cut", "b": "it's here"}`
+
+#### Scenario: The next credential after a cut value of another name
+- **WHEN** secret masking processes `api_key='Winter2024 cut, my_secret='Kx83Jd52Qv'`
+- **THEN** the result is `api_key='<masked-api-key>my_secret='<masked-secret>'`
+
+#### Scenario: A whole value that holds a second name
+- **WHEN** secret masking processes `{"api_key": "Winter2024 my_secret=", "n": 1}`
+- **THEN** the result is `{"api_key": "<masked-api-key>", "n": 1}`
 
 ### Requirement: A bearer token is masked whole
 After the word `bearer` and a space, the secret masking system SHALL mask each character that RFC 6750 allows in a token: letters, digits, `-`, `.`, `_`, `~`, `+` and `/`, and `=` at the end. A number and `|` before the token SHALL be part of it. A text of 16 characters or more SHALL be a token when it holds a capital, a lower-case letter, and a digit, `+`, `~` or `=`. For other texts, the rule for a value after a keyword and a space SHALL decide.
@@ -512,7 +520,7 @@ A value with no quote marks after `passwords` or `pw` SHALL end before the name 
 
 #### Scenario: A value that a log cut
 - **WHEN** secret masking processes `DB_PW='Winter2024 cut, my_secret='Kx83Jd52Qv'`
-- **THEN** the result is `DB_PW='<masked-password> cut, my_secret='<masked-secret>'`
+- **THEN** the result is `DB_PW='<masked-password>my_secret='<masked-secret>'`
 
 #### Scenario: An array of names and passwords
 - **WHEN** secret masking processes `'passwords' => ['db_password' => 'S3cr3tPwX', 'api_key' => 'An0therPw']`

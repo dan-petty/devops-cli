@@ -11,7 +11,7 @@ The rules in `_SECRET_PATTERNS_DATA` and `_SECRET_PATTERNS_CODE` run first, and 
 - **A rule before all others masks the value of the second name.** After the older rule, `password=<masked-password> value` holds no name for the value. `_mask_inner_values` masks the value and nothing else, and the other rules decide on the text before it. In `password: my-secret: login failed`, the text `my-secret:` can be the password, and it stays masked.
 - **A value that holds a third name stays for the other rules.** A mask on that value would hide the name, and the credential after it would stay visible.
 - **Two names in a URL stay for the rule for a URL.** That rule reads the whole URL. A mask on a part of it would show the rest of a password that holds a quote mark or a comma.
-- **The cost is 9 % of the time.** All rules on the 22,682 tracked text files need 83.2 seconds of processor time, and 76.1 seconds before this change and #11540. The time grows with the length of the text and not faster.
+- **The cost is 9 % of the time.** All rules on the 22,748 tracked text files need 78.9 seconds of processor time, and 72.1 seconds before this change and #11540. The time grows with the length of the text and not faster.
 
 ## Rejected alternatives
 

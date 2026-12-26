@@ -445,8 +445,12 @@ _LIST_SPACE = r"(?:\s|\\(?-i:[nrt]))*+"
 # same mark ends the value. These do not end it: an escaped mark (`\"`, and `\\\"` in a document
 # inside a string), and `''` (YAML) and `'\''` (shell). The mark that ends the outer string does.
 _QUOTED_CHAR = r"""(?:\\\\\\[^\r\n]|''|'\\''|(?!(?P=open))(?:\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))"""
-# A check before such a character: the mark after it does not open the value of the next credential.
-_NO_NEXT_VALUE = _before_no_mark_of_another_credential("(?P=open)")
+# A check before such a character: the mark after it does not open the value of the next credential. A
+# mark before a comma, a closing bracket or the end of the text ends a value, as in
+# `{"api_key": "x my_secret="}`, and an escaped mark opens none.
+_NO_NEXT_VALUE = _before_no_mark_of_another_credential(
+    rf"(?!''|'\\'')(?P=open)(?!{_LIST_SPACE}(?:[,}}\]]|\Z))"
+)
 # A check before a value in quote marks: with a separator after its closing mark, the text is a name, as
 # in `'passwords' => ['db_password' => 'value']`.
 _NO_NAME_IN_MARKS = (
@@ -475,17 +479,21 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
       (?P<open>(?(key_escape)\\|\\?)(?P<mark>["']))(?!<masked-)
       (?(key_quote)|(?![,:]?\s|[,:](?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]])|[}\]]+(?:[,\s]|\Z)))
       (?:
+        # A log can cut the closing mark. Then the value ends before the name of the next credential.
+        # Fewer than 8 characters before the name are no value, as in the token `"s.<token>_pw="`.
         # The first `"` of a value in `'` can be the end of the outer JSON string. Then an apostrophe
         # further on does not end the value. The check ends at the end of the value, so it reads
         # each part of a line once. Each group is atomic, for the same reason.
         (?:(?<=")|(?!(?>(?:(?!(?P=open))(?:\\[^\r\n]|[^"'\\\r\n]))*)"""
     + _JSON_STRING_END
     + r"""))
-        (?P<quoted>(?:(?(heading)"""
+        (?P<quoted>(?:"""
     + _NO_NEXT_VALUE
-    + r""")"""
     + _QUOTED_CHAR
-    + r""")++)(?=(?P=open))
+    + r"""){8,}+|(?:"""
+    + _NO_NEXT_VALUE
+    + _QUOTED_CHAR
+    + r""")++(?=(?P=open)))(?=(?P=open)|[\w-])
         # A log can cut a document. Then the value has no closing mark, and it ends at the end of
         # the outer JSON string or of the line.
         |(?(key_quote)(?P<cut>(?>(?:(?!"[^\S\r\n]?(?:[,}\]\r\n]|\Z)|(?P=open))

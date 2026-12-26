@@ -2344,6 +2344,108 @@ def test_a_url_before_a_masked_list_keeps_the_document() -> None:
     )
 
 
+@pytest.mark.parametrize("mark", ["'", '"'])
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        (
+            "api_key={0}{1} cut, my_secret={0}{1}{0}",
+            "api_key={0}<masked-api-key>my_secret={0}<masked-secret>{0}",
+        ),
+        (
+            "my_secret={0}{1} cut, signing_key={0}{1}{0}",
+            "my_secret={0}<masked-secret>signing_key={0}<masked-api-key>{0}",
+        ),
+        (
+            "DB_PASSWORD={0}{1} cut, my_secret={0}{1}{0}",
+            "DB_PASSWORD={0}<masked-password>my_secret={0}<masked-secret>{0}",
+        ),
+        (
+            "password={0}{1} cut, my_secret={0}{1}{0}",
+            "password=<masked-password> cut, my_secret={0}<masked-secret>{0}",
+        ),
+        (
+            "passphrase={0}one {1} {1}, my_secret => {0}{1}{0}",
+            "passphrase={0}<masked-password>my_secret => {0}<masked-secret>{0}",
+        ),
+    ],
+)
+def test_the_value_after_a_cut_value_is_masked(text: str, masked: str, mark: str) -> None:
+    """The mark that opens the next value closed the cut one, so the mask hid the next name (#11673)."""
+    assert redact_text(text.format(mark, _VALUE)) == masked.format(mark)
+
+
+@pytest.mark.parametrize(("mark", "other"), [("'", '"'), ('"', "'")])
+def test_each_word_of_a_cut_value_before_a_name_in_quote_marks_is_masked(
+    mark: str, other: str
+) -> None:
+    text = f"api_key={mark}{_VALUE} {_VALUE}, {other}pw{other}: {mark}{_VALUE}{mark}"
+
+    assert _VALUE not in redact_text(text)
+
+
+@pytest.mark.parametrize("name", ["api_key", "DB_PASSWORD", "passwords", "pw"])
+def test_a_cut_value_after_a_name_in_quote_marks_shows_the_next_name(name: str) -> None:
+    text = f"\"{name}\"='{_VALUE}, db_password => '{_VALUE}'"
+
+    assert _VALUE not in redact_text(text)
+
+
+@pytest.mark.parametrize("end", ["my_secret=", "my_secret = ", "my_secret=x", "my_secret='x'"])
+@pytest.mark.parametrize("name", ["api_key", "DB_PASSWORD", "passwords"])
+@pytest.mark.parametrize(("indent", "nested"), [(None, False), (2, False), (2, True)])
+def test_a_whole_json_value_that_holds_a_second_name_gets_one_mask(
+    indent: int | None, nested: bool, name: str, end: str
+) -> None:
+    """The mark after the second name ends the value, because a comma or a bracket comes after it."""
+    value = f"{_VALUE} {end}"
+    document = json.dumps({name: value, "n": {name: value}, "m": {name: [value]}}, indent=indent)
+    mask = "<masked-api-key>" if name == "api_key" else "<masked-password>"
+    masked = redact_text(json.dumps({"log": document}) if nested else document)
+    result = json.loads(json.loads(masked)["log"] if nested else masked)
+
+    assert result == {name: mask, "n": {name: mask}, "m": {name: [mask]}}
+
+
+@pytest.mark.parametrize("escaped", ["''", "'\\''"])
+@pytest.mark.parametrize("second", ["my_secret=", "db_password: ", "pw => "])
+@pytest.mark.parametrize("name", ["api_key", "DB_PASSWORD", "passwords"])
+def test_an_escaped_mark_after_a_second_name_does_not_end_the_value(
+    name: str, second: str, escaped: str
+) -> None:
+    """YAML writes a mark in a value as two marks, and a shell as `'\\''`. Neither opens a value."""
+    text = f"{name}: 'Kx83Jd52Qv {second}{escaped}{_VALUE}{escaped} next'"
+    mask = "<masked-api-key>" if name == "api_key" else "<masked-password>"
+
+    assert redact_text(text) == f"{name}: '{mask}'"
+
+
+@pytest.mark.parametrize("prefix", ["", "s.", "hvb.", "ab:"])
+@pytest.mark.parametrize("name", ["api_key", "DB_PASSWORD", "my_secret"])
+def test_a_token_that_ends_as_a_name_is_masked_in_quote_marks(name: str, prefix: str) -> None:
+    """Base64 for a URL can end in `_pw=`. A few characters before such a name are no cut value."""
+    masked = redact_text(f'{name}="{prefix}{_VALUE}_pw=" next')
+
+    assert _VALUE not in masked
+
+
+def test_a_cut_value_of_eight_characters_is_masked() -> None:
+    masked = redact_text(f"api_key='Kx83Jd5,my_secret='{_VALUE}'")
+
+    assert masked == "api_key='<masked-api-key>my_secret='<masked-secret>'"
+
+
+def test_a_closed_value_with_escaped_marks_is_masked() -> None:
+    """Each escaped mark is one character for the pattern and two in the text."""
+    assert redact_text(r'DB_PASSWORD="ab\"c\"de" next') == 'DB_PASSWORD="<masked-password>" next'
+
+
+def test_a_whole_value_at_the_end_of_an_array_gets_one_mask() -> None:
+    masked = redact_text(f"['api_key' => '{_VALUE} my_secret=']")
+
+    assert masked == "['api_key' => '<masked-api-key>']"
+
+
 @pytest.mark.parametrize("name", ["passwords", "pw"])
 def test_a_cut_value_does_not_take_the_value_of_passwords_and_pw(name: str) -> None:
     """The mark that opens the next value closes no value, as before the other names."""
