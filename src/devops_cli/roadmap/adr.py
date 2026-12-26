@@ -373,19 +373,12 @@ def _read_adr(path: str, text: str) -> Adr | None:
         return None
 
 
-def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
-    """The ADRs of the repository on its default branch that are in force, the highest number
-    first. An ADR that is not accepted, that names a successor or that another ADR supersedes is
-    left out. A repository with no `docs/adr/` has none. Any other failed read raises. The front
+def adrs_in_force(texts: Mapping[str, str]) -> tuple[Adr, ...]:
+    """The ADRs of `texts`, by path, that are in force, the highest number first, then by path. An
+    ADR that is not accepted, that names a successor or that another ADR supersedes is left out. The front
     matter of each record is read leniently, and a record whose front matter is still not valid is
     left out with a warning that names it."""
-    try:
-        texts = store.repository_file_texts(
-            CONST_ROADMAP_ADR_DIRECTORY, wanted=lambda path: number_of(path) is not None
-        )
-    except GitHubFileNotFoundError:
-        return ()
-    found = [adr for path, text in texts.items() if (adr := _read_adr(path, text)) is not None]
+    found = [adr for path, text in sorted(texts.items()) if (adr := _read_adr(path, text))]
     superseded = {number for adr in found for number in adr.front_matter.supersedes}
     return tuple(
         sorted(
@@ -393,6 +386,18 @@ def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
             key=lambda adr: -adr.number,
         )
     )
+
+
+def read_adrs(store: RoadmapStore) -> tuple[Adr, ...]:
+    """The ADRs of the repository on its default branch that are in force (`adrs_in_force`). A
+    repository with no `docs/adr/` has none. Any other failed read raises."""
+    try:
+        texts = store.repository_file_texts(
+            CONST_ROADMAP_ADR_DIRECTORY, wanted=lambda path: number_of(path) is not None
+        )
+    except GitHubFileNotFoundError:
+        return ()
+    return adrs_in_force(texts)
 
 
 def _fit_index_lines(indexed: list[Adr], *, max_tokens: int) -> tuple[tuple[Adr, ...], list[Adr]]:
@@ -695,6 +700,7 @@ __all__ = [
     "AdrNumber",
     "AdrStatus",
     "adr_of",
+    "adrs_in_force",
     "body_tokens",
     "confirm_adr_conflict",
     "fit_to_budget",

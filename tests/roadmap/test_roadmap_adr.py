@@ -23,6 +23,7 @@ from devops_cli.roadmap.adr import (
     AdrStatus,
     _lenient_adr_of,
     adr_of,
+    adrs_in_force,
     fit_to_budget,
     names,
     read_adrs,
@@ -191,6 +192,14 @@ def test_the_adrs_of_a_repository_come_newest_first_and_leave_out_a_file_that_is
         (8, "Second"),
         (7, "First"),
     ]
+
+
+def test_adrs_with_one_number_come_by_path_in_any_order_of_the_texts() -> None:
+    """The hash of the ADRs in force reads this order, and `explain` gives the texts of a set
+    (#11798)."""
+    texts = {f"{ADR_DIRECTORY}/0007-{name}.md": f"# {name}\n" for name in ("b", "a", "c")}
+
+    assert [adr.title for adr in adrs_in_force(texts)] == ["a", "b", "c"]
 
 
 def test_all_adrs_come_from_one_read(

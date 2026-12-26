@@ -22,6 +22,8 @@ from devops_cli.config.constants import (
 from devops_cli.git import worktree_add
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap import planned
+from devops_cli.roadmap.adr import read_adrs
+from devops_cli.roadmap.alternatives import adr_hash_of
 from devops_cli.roadmap.body_hash import body_hashes, hash_text
 from devops_cli.roadmap.explain import (
     Explanation,
@@ -793,6 +795,52 @@ def test_explain_gives_the_time_of_the_next_alternatives_check(
 
     with time_machine.travel(failed + timedelta(days=5), tick=False):
         assert _explain(job_world, number).alternatives_retry == ""
+
+
+@pytest.mark.parametrize(
+    ("days", "options", "is_due"),
+    [
+        pytest.param(1, "Redis", False, id="current"),
+        pytest.param(8, "Redis", True, id="old"),
+        pytest.param(1, "Memcached", True, id="other-adrs"),
+    ],
+)
+def test_explain_names_an_alternatives_check_that_is_due(
+    job_world: JobWorld, config: Callable[..., Path], days: int, options: str, is_due: bool
+) -> None:
+    """The check read the ADR of the store. `explain` reads the ADRs of the default branch from the
+    clone, so it sends no request for them (#11798). A file in a folder below, and a commit that
+    `origin` does not have, change nothing."""
+    config(roadmap={"alternatives": {"recheck_days": 7}})
+    path = "docs/adr/0001-queue-state.md"
+    text = (
+        "---\nstatus: accepted\ndate: 2026-10-23\ndecision-makers: [owner]\nissue: 7\n---\n"
+        "# Keep queue state in Valkey\n\n## Considered Options\n\n- {options}, rejected\n"
+    )
+    job_world.store.seed_file(path, text.format(options="Redis"))
+    archived = "docs/adr/archive/0002-queue-state.md"
+    job_world.repo.track(
+        {path: text.format(options=options), archived: text.format(options="Kafka")}
+    )
+    (job_world.repo.clone / path).write_text(text.format(options="NATS"), encoding="utf-8")
+    job_world.repo.git("commit", "-q", "-a", "-m", "local only")
+    checked = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    number = _seed(job_world, status="New", title="feat(roadmap): name each label")
+    item = job_world.store.item(number)
+    assert item is not None
+    marks = {
+        AlternativesRecordKey.CHECKED_AT: checked.isoformat(),
+        AlternativesRecordKey.BODY_HASH: body_hashes(item.body)[0],
+        AlternativesRecordKey.ADR_HASH: adr_hash_of(read_adrs(job_world.store)),
+    }
+    job_world.store.set_marks(item, marks)
+    reads = list(job_world.store.listed)
+
+    with time_machine.travel(checked + timedelta(days=days), tick=False):
+        explained = _explain(job_world, number)
+
+    assert ("alternatives" in explained.due_jobs) is is_due
+    assert "docs/adr" not in job_world.store.listed[len(reads) :]
 
 
 @pytest.mark.parametrize(("draft", "expected"), [(True, "in-review"), (False, "ready-for-review")])

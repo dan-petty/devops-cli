@@ -23,8 +23,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
-from devops_cli.config.defaults import DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS
+from devops_cli.config.defaults import (
+    DEFAULT_ROADMAP_ALTERNATIVES_RECHECK_DAYS,
+    DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
+)
 from devops_cli.github.client import PullStatus
+from devops_cli.roadmap.alternatives_due import check_is_due
 from devops_cli.roadmap.alternatives_retry import retry_at
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
@@ -86,7 +90,9 @@ class DueSubject:
     """Pure input bundle for `due_jobs`: item, PR facts, running units, watch states, and check time.
     `plan_names_workflow` says that the plan of the item names a workflow file, which implement
     writes only after a person merges the plan (#9265). `alternatives_retry_days` is the setting
-    `roadmap.alternatives.retry_days` (#11686)."""
+    `roadmap.alternatives.retry_days` (#11686), and `alternatives_recheck_days` is
+    `roadmap.alternatives.recheck_days`. `alternatives_adr_hash` is the hash of the ADRs now, or
+    None when the caller read none (#11798)."""
 
     item: Item
     pulls: Mapping[int, PullStatus] = field(default_factory=dict)
@@ -97,6 +103,8 @@ class DueSubject:
     outside_hash: str | None = None
     now: datetime | None = None
     alternatives_retry_days: int = DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS
+    alternatives_recheck_days: int = DEFAULT_ROADMAP_ALTERNATIVES_RECHECK_DAYS
+    alternatives_adr_hash: str | None = None
 
 
 def _is_skipped(subject: DueSubject) -> bool:
@@ -144,11 +152,16 @@ def _date_wait_active(item: Item, outside: str, at: datetime) -> bool:
     return until is not None and at < until
 
 
-def _alternatives_due(subject: DueSubject, outside: str, at: datetime) -> bool:
-    """Whether the alternatives check has no check of the present text of the item, and no delay
-    after a failed check holds the item (#11686)."""
+def _alternatives_due(subject: DueSubject, at: datetime) -> bool:
+    """Whether the check of the item is due (`check_is_due`), and no delay after a failed check
+    holds the item (#11686)."""
     item = subject.item
-    if item.job_record.get(AlternativesRecordKey.BODY_HASH) == outside:
+    if not check_is_due(
+        item,
+        recheck_days=subject.alternatives_recheck_days,
+        now=at,
+        adr_hash=subject.alternatives_adr_hash,
+    ):
         return False
     until = retry_at(item, subject.alternatives_retry_days)
     return until is None or at >= until
@@ -167,7 +180,7 @@ def _new_or_judged_jobs(
         due.add(Job.PREMISE)
     if _needs_retitle(item.title) and not _retitle_skipped(item):
         due.add(Job.RETITLE)
-    if _alternatives_due(subject, outside, at):
+    if _alternatives_due(subject, at):
         due.add(Job.ALTERNATIVES)
     if (
         record.get(RefineRecordKey.NEXT_STEP) != "ready"
@@ -202,7 +215,7 @@ def _ready_jobs(subject: DueSubject, outside: str, at: datetime) -> set[Job]:
     due: set[Job] = set()
     if _needs_retitle(item.title) and not _retitle_skipped(item):
         due.add(Job.RETITLE)
-    if _alternatives_due(subject, outside, at):
+    if _alternatives_due(subject, at):
         due.add(Job.ALTERNATIVES)
     if not item.job_record.get(StageRecordKey.READY):
         due.add(Job.STAGE)

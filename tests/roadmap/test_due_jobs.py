@@ -253,6 +253,7 @@ def test_refine_write_leaves_alternatives_and_refine_non_due() -> None:
             status="Ready",
             body=body_after_refine,
             job_record={
+                AlternativesRecordKey.CHECKED_AT: datetime.now(UTC).isoformat(),
                 AlternativesRecordKey.BODY_HASH: outside_hash,
                 AlternativesRecordKey.VERDICT: "none",
                 RefineRecordKey.BODY_HASH: outside_hash,

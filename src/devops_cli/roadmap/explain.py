@@ -8,7 +8,8 @@ also after the limit. Refine has no limit to probe: its reason is the wait of th
 is the text that the "Left out" list of the plan prints. The order is the order of the code: the
 issue is an open item, then the filter, then the rules of the job, then the limit of a run.
 
-The command calls no model and writes nothing to git or to GitHub. It reads what the plans read.
+The command calls no model and writes nothing to git or to GitHub. It reads what the plans read, and
+the ADRs of the clone for an item whose alternatives check read them (#11798).
 The report gives the state of a stop of the item too: the step, the class and the action that is
 left (#3648).
 The stage job finds a task group over the budget only after the model plans the item, so the
@@ -24,10 +25,10 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, NamedTuple
 
-from devops_cli.config.constants import CONST_OPENSPEC_CONFIG_PATH
+from devops_cli.config.constants import CONST_OPENSPEC_CONFIG_PATH, CONST_ROADMAP_ADR_DIRECTORY
 from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_LIMIT
 from devops_cli.config.settings import load_settings
 from devops_cli.git.worktree_add import read_remote_heads, tracked_heads
@@ -35,7 +36,9 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.output.formatters.scalars import format_duration
-from devops_cli.roadmap.alternatives import next_try
+from devops_cli.roadmap.adr import adrs_in_force, number_of
+from devops_cli.roadmap.alternatives import adr_hash_of, next_try
+from devops_cli.roadmap.alternatives_due import checked_at, skip_class_of
 from devops_cli.roadmap.dependencies import TrackerEntry, TrackerWork, tracker_work
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
 from devops_cli.roadmap.failure import FailureClass
@@ -53,7 +56,7 @@ from devops_cli.roadmap.implement.implement import (
 from devops_cli.roadmap.pause import format_utc_iso
 from devops_cli.roadmap.phase import phase as derive_phase
 from devops_cli.roadmap.phase import phase_age as derive_phase_age
-from devops_cli.roadmap.plan_read import tree_files
+from devops_cli.roadmap.plan_read import files_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.refine.refine import refine_due_reason, refine_left_out
 from devops_cli.roadmap.stage.stage import LeftOut, StageFilter, read_stage_selection
@@ -367,9 +370,16 @@ def explain_item(
     item_phase = derive_phase(item, pulls=pulls).value
     item_phase_age = derive_phase_age(item, pulls=pulls)
     moment = datetime.now(UTC)
-    retry_days = load_settings().roadmap.alternatives.retry_days
+    alternatives = load_settings().roadmap.alternatives
     subject = DueSubject(
-        item=item, pulls=pulls or {}, now=moment, alternatives_retry_days=retry_days
+        item=item,
+        pulls=pulls or {},
+        now=moment,
+        alternatives_retry_days=alternatives.retry_days,
+        alternatives_recheck_days=alternatives.recheck_days,
+        alternatives_adr_hash=_adr_hash(
+            item, checkout, f"origin/{reads.planned.default}", tracked_paths
+        ),
     )
     item_due = tuple(sorted(job.value for job in due_jobs(subject)))
     work = tracker_work(item, store.open_items()) if item.is_tracker else TrackerWork()
@@ -397,7 +407,7 @@ def explain_item(
         phase=item_phase,
         phase_age=item_phase_age,
         due_jobs=item_due,
-        alternatives_retry=_alternatives_retry_line(item, retry_days, moment),
+        alternatives_retry=_alternatives_retry_line(item, alternatives.retry_days, moment),
         stop=stop_state_of(item),
         is_tracker=item.is_tracker,
         tracker_sub_issues=work.sub_issues,
@@ -405,6 +415,22 @@ def explain_item(
         onboarding_issue=onboarding_issue,
         implement_hold=get_consecutive_failures().hold(repo),
     )
+
+
+def _adr_hash(item: Item, checkout: Path, rev: str, paths: Collection[str]) -> str | None:
+    """The hash of the ADRs in force at commit `rev` of `checkout`, whose files are `paths`, or None
+    for an item with no check and for a skip class, whose check reads no ADR. The round reads the
+    same texts from GitHub, and the clone needs no request (#11798)."""
+    if checked_at(item) is None or skip_class_of(item) is not None:
+        return None
+    wanted = [
+        path
+        for path in paths
+        if number_of(path) is not None
+        and PurePosixPath(path).parent == PurePosixPath(CONST_ROADMAP_ADR_DIRECTORY)
+    ]
+    texts = files_at(checkout, rev, wanted, operation=_GIT_OPERATION)
+    return adr_hash_of(adrs_in_force(texts))
 
 
 def _alternatives_retry_line(item: Item, retry_days: int, now: datetime) -> str:

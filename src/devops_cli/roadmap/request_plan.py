@@ -1367,8 +1367,9 @@ def explain_requests(
     It reads what the plan of the implement job reads, which covers the clone, the issues, the
     branches and the change folders, whether the default branch holds `openspec/config.yaml`
     (#4629), the open issue that a stage item depends on, and the tracked files of the default
-    branch, which keep the files that a wait names (#6444). The command reads the heads of
-    `origin` and the plans once and gives them to both jobs, so the list holds each read once.
+    branch, which keep the files that a wait names (#6444). For an item whose alternatives check
+    read the ADRs, it reads them from the clone (#11798). The command reads the heads of `origin`
+    and the plans once and gives them to both jobs, so the list holds each read once.
     For the phase of a drafted delivery it reads the pull request of `implement.pr` (#6559)."""
     reads, _ = implement_requests(repo, item=item)
     store = StoreRequests(repo)
@@ -1377,12 +1378,25 @@ def explain_requests(
     refine = [*store.comments_on(f"#{item}"), *_wait_reads(store)]
     clone = "<model-clone>"
     tree = _default_tree_read(clone)
+    adrs = PlannedRequest(
+        "git",
+        texts.plan_targets["file_texts"].format(path=CONST_ROADMAP_ADR_DIRECTORY),
+        argv=(
+            "git",
+            "-C",
+            clone,
+            "show",
+            f"origin/main:{CONST_ROADMAP_ADR_DIRECTORY}/{_p('adr')}",
+        ),
+        condition=texts.plan_conditions["adrs_checked"],
+        repeat=texts.plan_repeat["adr"],
+    )
     delivery = planned_session_read(
         f"/repos/{repo}/pulls/{_p('pull')}",
         texts.plan_targets["delivery_pull"],
         condition=texts.plan_conditions["drafted_delivery"],
     )
-    return (*reads, delivery, _openspec_config_read(clone), *blockers, tree, *refine), ()
+    return (*reads, delivery, _openspec_config_read(clone), *blockers, tree, adrs, *refine), ()
 
 
 def inbox_requests(
