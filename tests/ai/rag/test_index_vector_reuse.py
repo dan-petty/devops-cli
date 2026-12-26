@@ -106,6 +106,30 @@ def test_a_reused_vector_is_in_the_point_that_a_new_store_gets(
     assert _points(qdrant) == _points(new_store)
 
 
+def test_a_new_version_that_changes_only_a_section_path_embeds_nothing(
+    tmp_path: Path, qdrant: Any, embedder: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The points of version 2 hold no section path for the pieces of a split section (#11700)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "guide.md").write_text(
+        "# Guide\n\n## Long\n\n" + "".join(f"Line {n} {'word ' * 90}\n" for n in range(120)),
+        encoding="utf-8",
+    )
+    _run(tmp_path / "pod-1", qdrant, embedder, repo)
+    for point in qdrant.collections[_COLLECTION]:
+        point["payload"]["section_path"] = []
+    _release_next_version(monkeypatch)
+    requests = len(embedder.calls)
+
+    _run(tmp_path / "pod-2", qdrant, embedder, repo)
+
+    assert _requests_since(embedder, requests) == []
+    paths = [point["payload"]["section_path"] for point in qdrant.collections[_COLLECTION]]
+    assert paths == [["Guide"], *[["Guide", "Long"]] * (len(paths) - 1)]
+    assert len(paths) > 2
+
+
 def _of_another_model(point: dict[str, Any]) -> None:
     other = FakeEmbedder()
     other.model = "another-model"

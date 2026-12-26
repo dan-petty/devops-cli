@@ -267,7 +267,7 @@ class SemanticChunker:
     # run embeds an unchanged file again when an earlier version made its points (#11649). Add 1
     # when a change gives the same file other chunks: `tests/ai/rag/test_chunker_version.py` fails
     # until you do. It only goes up, because a run keeps the points of a later version.
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 3
 
     def __init__(
         self,
@@ -794,7 +794,10 @@ class SemanticChunker:
         )
 
     def _split_large_chunk(self, chunk: CodeChunk) -> list[CodeChunk]:
-        """Split a CodeChunk that exceeds the maximum token limit into sub-chunks."""
+        """Split a CodeChunk that exceeds the maximum token limit into sub-chunks.
+
+        A piece keeps each field of the chunk but its id, lines and text (#11700).
+        """
         if count_chunk_tokens(chunk.content, model=self.embedding_model) <= self.max_tokens:
             return [chunk]
         lines = chunk.content.splitlines()
@@ -807,21 +810,16 @@ class SemanticChunker:
             part = seen_ranges.get((s, e), 0)
             seen_ranges[(s, e)] = part + 1
             pieces.append(
-                CodeChunk(
-                    id=self._generate_id(
-                        chunk.file_path, s, e, project_name=chunk.project_name, part=part
-                    ),
-                    file_path=chunk.file_path,
-                    start_line=s,
-                    end_line=e,
-                    content=cnt,
-                    language=chunk.language,
-                    doc_type=chunk.doc_type,
-                    category=chunk.category,
-                    project_name=chunk.project_name,
-                    symbol_names=chunk.symbol_names,
-                    metadata=chunk.metadata,
-                    content_hash=self._hash_content(cnt),
+                chunk.model_copy(
+                    update={
+                        "id": self._generate_id(
+                            chunk.file_path, s, e, project_name=chunk.project_name, part=part
+                        ),
+                        "start_line": s,
+                        "end_line": e,
+                        "content": cnt,
+                        "content_hash": self._hash_content(cnt),
+                    }
                 )
             )
         return pieces
