@@ -35,7 +35,7 @@ None.
 
 - `_traffic_reads` in `src/devops_cli/github/metrics.py` is a `TTLCache` of the module, and `cronworkflow-roadmap-metrics.yaml` starts a pod every 15 minutes. The new test of two rounds fails on `origin/main`: the second round sends the 5 reads again.
 - The ACL user `sweep` of `valkey-devops`, which the metrics pod sends, holds `~valkey:roadmap:*` with `+@all -@dangerous` (`DEVOPS_CACHE_VALKEY_ACL_TEMPLATE`), so the pod can write the key.
-- The third criterion of the issue does not hold with this change alone. In 3 hours to 2026-12-25 23:00 UTC, each repository had about 34 requests an hour with the status `none`. About 22 were traffic reads and 12 were 3 other reads of each round: `.github/labels.yml`, `openspec/changes` and the visibility of the repository. With the hold, 4 or 5 of the traffic reads stay in an hour, so the sum is 16 or 17, and the limit is 15.
+- The third criterion of the issue does not hold with this change alone. In 3 hours to 2026-12-25 23:00 UTC, each repository had about 34 requests an hour with the status `none`. About 22 were traffic reads and 12 were 3 other reads of each round: `.github/labels.yml`, `openspec/changes` and the visibility of the repository. With the hold, 4 or 5 of the traffic reads stay in an hour, so the sum is 16 or 17, and the limit is 15. The change for #11680, in the same pull request, takes away the first two of the other reads, so the sum is about 9.
 
 ## Existing Tool Considered
 

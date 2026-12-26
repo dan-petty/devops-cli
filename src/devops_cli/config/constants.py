@@ -1938,6 +1938,9 @@ CONST_GH_WEBHOOK_EVENT_HEADER: Final[str] = "X-GitHub-Event"
 CONST_GH_WEBHOOK_DELIVERY_HEADER: Final[str] = "X-GitHub-Delivery"
 CONST_SERVICE_MAX_BODY_BYTES: Final[int] = 25 * 1024 * 1024
 CONST_SERVICE_DELIVERY_LRU_CAPACITY: Final[int] = 10_000
+# The metrics row reads the labels file from the clone that the rows share only when a fetch ended
+# in that clone at most this many seconds ago: the interval of its CronWorkflow (#11680).
+CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS: Final[int] = 900
 # The most repositories whose traffic read the memory of a process holds (#4118).
 CONST_GITHUB_TRAFFIC_CACHE_SIZE: Final[int] = 256
 # The most repositories whose issue forms the retitle step holds, and the seconds that it holds

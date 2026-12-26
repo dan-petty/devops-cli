@@ -169,8 +169,9 @@ def _repository(marks: Mapping[Any, str | None]) -> GitHubFake:
     return github
 
 
-def _inbox(github: GitHubFake) -> Inbox:
-    """The inbox of the repository `github` fakes, read as `devops roadmap inbox` reads it."""
+def _inbox(github: GitHubFake, **options: Any) -> Inbox:
+    """The inbox of the repository `github` fakes, read as `devops roadmap inbox` reads it, or
+    with the `options` of the metrics row."""
     return read_inbox(
         fake_store(github),
         repo=STORE_REPO,
@@ -178,6 +179,7 @@ def _inbox(github: GitHubFake) -> Inbox:
         planned_limit=20,
         draft_days=7,
         wait_days=7,
+        **options,
     )
 
 
@@ -236,3 +238,35 @@ def test_the_read_of_the_change_folders_adds_one_request_and_calls_no_model(
     ]
     assert not [path for path in without if "contents/openspec/changes" in path]
     assert (model_fake.calls, model_fake.factory_calls) == ([], [])
+
+
+# ── The reads of a count (#11680) ────────────────────────────────────────────
+
+
+def test_a_count_holds_the_counted_kinds_only_and_sends_no_read_for_another_kind() -> None:
+    """The gauge does not count the drafts of the jobs, the pull requests of people and the change
+    folders. So the read of the metrics row asks for no check run and no change folder, and it reads
+    no commit of a labels file that differs."""
+    github = _repository(STOP | {ImplementRecordKey.PR: "2"})
+    github.files["openspec/changes"] = [
+        {"name": "9-gone", "path": "openspec/changes/9-gone", "type": "dir"}
+    ]
+    github.seed_pull(2, head_ref="feat/1-work", draft=True, head_sha="a" * 40)
+    github.seed_check_run("a" * 40, "Tests", conclusion="failure")
+    github.seed_pull(3, head_ref="docs/readme")
+    github.files[CONST_ROADMAP_LABELS_PATH] = LABELS.replace("DCDCD6", "FFFFFF")
+    every = _inbox(github)
+    paths = [_path(args) for args in github.calls]
+
+    counted = _inbox(github, counted_only=True)
+
+    kinds = {line.kind for line in (*every.jobs, *every.people)}
+    assert {InboxKind.DRAFT, InboxKind.PERSON, InboxKind.STALE_CHANGE} <= kinds
+    left_out = [path for path in paths if path not in map(_path, github.calls[len(paths) :])]
+    assert (
+        {line.kind for line in (*counted.jobs, *counted.people)},
+        sorted(path.split("?")[0].removeprefix(f"repos/{STORE_REPO}/") for path in left_out),
+    ) == (
+        {InboxKind.BLOCKED, InboxKind.LABELS},
+        ["commits", f"commits/{'a' * 40}/check-runs", "contents/openspec/changes"],
+    )
