@@ -1066,8 +1066,10 @@ def mask_private_hosts(text: str) -> str:
 
 # The most nested strings that the pass for nested JSON decodes and masks.
 _NESTED_JSON_MAX_DEPTH: Final = 8
-# Three backslashes in a row before a quote mark mark a JSON document two strings deep or deeper.
-_NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'\\{3,}"')
+# A quote mark with 3, 7, 11 or more backslashes before it stays escaped after one string decode,
+# so it can be the quote mark of a JSON document two strings deep or deeper. A run of 5, 9 or
+# more backslashes holds an even number of backslashes after one decode and ends a string instead.
+_NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'(?<!\\)(?:\\\\\\\\)*\\\\\\"')
 # One JSON string literal, from its opening quote mark to its closing one. A backslash takes the
 # character after it, so an escaped quote mark ends no literal.
 _JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(r'"(?:\\.|[^"\\])*"')
@@ -1110,7 +1112,12 @@ def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
     parts: list[str] = []
     last = 0
     for match in _JSON_STRING_LITERAL_RE.finditer(text):
-        decoded = _decode_json_string(match.group(0))
+        literal = match.group(0)
+        # A string that holds no quote mark at the next depth holds no deeper JSON document, so it
+        # needs no decode. This keeps a log with no such escape from a JSON parse for each string.
+        if not _NESTED_JSON_TRIGGER_RE.search(literal):
+            continue
+        decoded = _decode_json_string(literal)
         if decoded is None:
             continue
         masked = _mask_decoded_json_string(decoded, is_code, depth)

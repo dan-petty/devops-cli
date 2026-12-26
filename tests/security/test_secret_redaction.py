@@ -1391,6 +1391,28 @@ def test_nested_json_a_log_with_no_deep_escape_parses_no_json(
     assert calls == []
 
 
+def test_nested_json_a_backslash_before_a_quote_parses_no_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A log of depth 0 and depth 1 lines whose value ends in a backslash calls no `json.loads`."""
+    calls: list[str] = []
+    real_loads = json.loads
+
+    def spy(text: str) -> object:
+        calls.append(text)
+        return real_loads(text)
+
+    lines = [
+        json.dumps({"path": "C:\\"}),
+        json.dumps({"body": json.dumps({"path": "C:\\"})}),
+    ]
+    log = "\n".join(line for _ in range(500) for line in lines)
+    monkeypatch.setattr(json, "loads", spy)
+
+    assert redact_text(log) == log
+    assert calls == []
+
+
 @pytest.mark.parametrize(
     "text",
     [
