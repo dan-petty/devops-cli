@@ -1,8 +1,9 @@
 """The repository of the work that a log record belongs to (#4576).
 
 The Service sets a repository scope around each unit of its work, and `RepoContextFilter` puts the
-casefolded `owner/name` of that repository on each record that the JSON handler gets, so one
-Grafana variable filters the logs, the metrics and the traces for one repository with one value.
+casefolded `owner/name` of that repository on each record that the JSON handler or the
+OpenTelemetry handler gets, so one Grafana variable filters the logs, the metrics and the traces
+for one repository with one value.
 """
 
 from __future__ import annotations

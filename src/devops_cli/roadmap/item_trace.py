@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_JOB_RESULT_ERROR,
     CONST_SERVICE_JOB_RESULT_SUCCESS,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.work_span import work_span
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ def item_span(
         return contextlib.nullcontext()
     return work_span(
         f"service.item {lane}",
-        {"service.repo": repo, "service.row": lane, "service.item": number},
+        {**RepoRef(repo).span_attributes, "service.row": lane, "service.item": number},
     )
 
 

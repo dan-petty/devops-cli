@@ -1733,11 +1733,16 @@ def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: s
     """
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.sweep import halt_on_refusal, halted, keep_going
+    from devops_cli.telemetry.repo_context import repo_scope
 
     failed: list[str] = []
     with job_lines_to_stderr():
         for target in targets:
-            with keep_going(failed, "sweep", target), halt_on_refusal(target):
+            with (
+                repo_scope(target),
+                keep_going(failed, "sweep", target),
+                halt_on_refusal(target),
+            ):
                 if halted(target):
                     continue
                 result = _sweep_repository(target, listing, event)

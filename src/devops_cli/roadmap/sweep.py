@@ -74,6 +74,7 @@ from devops_cli.roadmap.run import (
 )
 from devops_cli.roadmap.shared_state import _fails_closed, shared_state_of
 from devops_cli.telemetry.instruments import ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP, emit
+from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.valkey.client import ValkeyClient, ValkeyLock
 
 logger = logging.getLogger(__name__)
@@ -718,7 +719,7 @@ def run_metrics_sweep(
                 statuses[source] = fetch()
     collected: list[str] = []
     for repo in repos:
-        with keep_going(failed, "metrics", repo), halt_on_refusal(repo):
+        with repo_scope(repo), keep_going(failed, "metrics", repo), halt_on_refusal(repo):
             if emit_status is not None:
                 for source, status in statuses.items():
                     emit_status(status, source, repo)

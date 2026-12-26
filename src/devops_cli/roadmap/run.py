@@ -126,7 +126,7 @@ from devops_cli.exceptions import (
 )
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.git.network import is_network_failure, run_git_network
-from devops_cli.github.repo_ref import is_repository_name
+from devops_cli.github.repo_ref import RepoRef, is_repository_name
 from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import MESSAGES
 
@@ -1810,7 +1810,7 @@ def _format_error_line(exc: BaseException) -> str:
 def _round_step(repo: str, step: StepName) -> Iterator[None]:
     """Open a child span `service.step <step>` and emit `devops_cli_roadmap_step_seconds` under
     row `round` for a step that runs outside the rows of a round (#9199)."""
-    attrs: dict[str, Any] = {"service.repo": repo, "service.step": step.value}
+    attrs: dict[str, Any] = {**RepoRef(repo).span_attributes, "service.step": step.value}
     with (
         observe_step(repo, ROUND_ROW, step),
         trace_span(f"service.step {step.value}", attrs),
@@ -1823,10 +1823,7 @@ def _row_span(repo: str, row_name: str) -> Iterator[None]:
     """Run one due row in a `service.row <name>` span, the root of a trace of its own that links
     to the span of its round (#5415, #9266). A stop of the Service ends the span with no error
     status (#9282)."""
-    attrs: dict[str, Any] = {
-        "service.repo": repo,
-        "service.row": row_name,
-    }
+    attrs: dict[str, Any] = {**RepoRef(repo).span_attributes, "service.row": row_name}
     with work_span(f"service.row {row_name}", attrs) as span:
         yield
         span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
