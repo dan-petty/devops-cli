@@ -1,9 +1,14 @@
-"""The contract between the brain endpoint and its clients (#9693, #9694, decision 6 of #9643).
+"""The contract between the brain endpoint and its clients (#9693, #9694, #11655, decision 6 of
+#9643).
 
 The endpoint (`devops_cli.ai.mcp.brain_endpoint`) and the client (`devops_cli.roadmap.brain_client`)
 are two releases of this package, so each names the contract that it speaks. The endpoint accepts
 its own contract and the one before it. It refuses another one with `refusal_text`, and
 `server_contract` reads that text on the client.
+
+An answer names the highest record schema of the server in `max_schema`. A tool that fails gives a
+text and no field, so the refusal of a proposal names it in the text: `proposal_refusal_text`
+writes that text, and `refused_schema` reads it.
 """
 
 from __future__ import annotations
@@ -15,6 +20,11 @@ from typing import Final
 BRAIN_CONTRACT: Final = 1
 CONTRACT_HEADER: Final = "X-Brain-Contract"
 _REFUSAL: Final = re.compile(r"the server speaks contract (-?\d+) and -?\d+\.")
+# The answer of `propose` for a record that the server does not read (`ProposeResult.answer`).
+SCHEMA_REFUSED: Final = "refused:schema"
+_SCHEMA_REFUSAL: Final = re.compile(
+    rf"^The brain refused the proposal: {SCHEMA_REFUSED}(?: \(max_schema (\d+)\))?\."
+)
 
 
 def refusal_text(contract: int) -> str:
@@ -28,4 +38,26 @@ def server_contract(text: str) -> int | None:
     return None if found is None else int(found[1])
 
 
-__all__ = ["BRAIN_CONTRACT", "CONTRACT_HEADER", "refusal_text", "server_contract"]
+def proposal_refusal_text(answer: str, max_schema: int) -> str:
+    """What a write command prints for a proposal that got the refusal `answer`. The refusal of a
+    schema names `max_schema`, the highest one that the server reads."""
+    highest = f" (max_schema {max_schema})" if answer == SCHEMA_REFUSED else ""
+    return f"The brain refused the proposal: {answer}{highest}."
+
+
+def refused_schema(text: str) -> int | None:
+    """The highest schema of the server that refused the schema of a record with `text`; None for
+    another text. A server that names none is older than #11655, and it reads schema 1."""
+    found = _SCHEMA_REFUSAL.search(text)
+    return None if found is None else int(found[1] or 1)
+
+
+__all__ = [
+    "BRAIN_CONTRACT",
+    "CONTRACT_HEADER",
+    "SCHEMA_REFUSED",
+    "proposal_refusal_text",
+    "refusal_text",
+    "refused_schema",
+    "server_contract",
+]

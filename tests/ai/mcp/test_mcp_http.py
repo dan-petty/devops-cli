@@ -526,6 +526,40 @@ def test_an_mcp_client_accepts_the_answer_of_each_brain_tool(mcp_dispatcher: Any
     assert (answer["records"], answer["contract"], declared) == ([], 1, [])
 
 
+def test_only_the_brain_role_answers_with_more_than_4000_characters(
+    client: TestClient, brain_client: TestClient, mcp_dispatcher: Any
+) -> None:
+    """The brain role gives a client the whole answer. After that call, each job role, also for a
+    call with the contract header of the brain, and the stdio server still give at most 4,000
+    characters, because a model reads their answer (#11720)."""
+    import asyncio
+
+    from devops_cli.ai.mcp.roles import JOB_ROLES
+    from tests.support.mcp_client import call_tool
+
+    records = [{"id": f"item:{number}", "text": "x" * 80} for number in range(100)]
+    printed = json.dumps({"records": records, "tier": "shared"})
+    mcp_dispatcher.answer(printed, command=("brain", "search"))
+    arguments = {"text": "budget", "repo": "acme/widgets"}
+
+    whole = _tool_answer(_call_brain(brain_client, "brain_search", arguments))
+    bounded = [asyncio.run(call_tool("brain_search", arguments))[1]]
+    for role in JOB_ROLES:
+        headers = {
+            **_HEADERS,
+            "Authorization": f"Bearer {_TOKEN}",
+            "Mcp-Session-Id": _open_session(client, role),
+            "X-Brain-Contract": "1",
+        }
+        body = _rpc("tools/call", {"name": "brain_search", "arguments": arguments})
+        answer = client.post(f"/{role}/mcp", headers=headers, json=body)
+        bounded.append(_sse_json(answer)["result"]["content"][0]["text"])
+
+    assert whole["records"] == records
+    assert [len(text) <= 4000 for text in bounded] == [True] * (1 + len(JOB_ROLES))
+    assert all(json.loads(text)["_meta"]["dropped"] > 0 for text in bounded)
+
+
 @pytest.mark.usefixtures("mcp_dispatcher")
 def test_the_previous_contract_passes_and_an_older_one_gets_the_upgrade_message(
     brain_client: TestClient, mcp_dispatcher: Any

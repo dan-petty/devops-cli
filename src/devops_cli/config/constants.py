@@ -599,6 +599,12 @@ CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
 CONST_ARGV_EXTENDING_METHODS: Final[frozenset[str]] = frozenset({"append", "extend"})
 # Bound on the length of command output returned to an MCP client.
 CONST_MCP_MAX_COMMAND_OUTPUT_CHARS: Final[int] = 4000
+# The same bound for the brain endpoint, whose client is a program that needs the whole answer
+# (#11720). It is above the largest answer, which is a search with 10 records of the largest entry.
+# The body of an entry has at most 16,384 bytes (`DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES`). It is a
+# JSON string in a JSON string, so one byte takes at most 7 characters, and the 8th is for the
+# title, the snippet and the links. That is 1,310,720 characters.
+CONST_MCP_MAX_BRAIN_OUTPUT_CHARS: Final[int] = 10 * 8 * 16_384
 # Terminal width passed to MCP child commands so Rich tables keep whole column heads (#9766).
 CONST_MCP_CHILD_COLUMNS: Final[int] = 160
 # Marker of an MCP tool call in the environment of the child process that runs one command
