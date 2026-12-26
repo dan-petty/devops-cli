@@ -76,7 +76,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: dan-petty/github-workflows/.github/workflows/python-dist.yml@efab8fbf64704d3e7805edfcf1cb554e75af37ae # v0.27.2
+    uses: dan-petty/github-workflows/.github/workflows/python-dist.yml@b4dc91f79a310f8454642c2d35d02f4057302530 # v0.28.0
     with:
       ref: ${{ inputs.sha }}
       tag: ${{ inputs.tag-name }}
