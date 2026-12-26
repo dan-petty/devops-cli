@@ -55,6 +55,8 @@ from devops_cli.devcontainer.devcontainer_plans import (
     _gh_hosts_file,
     _gh_plaintext_token_hosts,
 )
+from devops_cli.devcontainer.doctor import DoctorRow, local_rows, needs_fix, workstation_rows
+from devops_cli.devcontainer.own_clones import install_clone_hooks, install_git_hooks
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -62,6 +64,7 @@ from devops_cli.exceptions import AgentStateError, DevOpsCLIError
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
+    TableColumn,
     get_stderr_console,
     print_error,
     print_info,
@@ -1068,28 +1071,13 @@ def _run_post_start_lifecycle(workspace_dir: Path, *, dry_run: bool = False) -> 
         )
         actions.append(action_msg)
 
-    # 6. Pre-commit Git hook installation
+    # 6. Pre-commit Git hook installation in the workspace folder and in its own clones
     if (workspace_dir / ".pre-commit-config.yaml").exists() and (workspace_dir / ".git").exists():
-        if not dry_run:
-            res = run_subprocess(
-                ["uv", "run", "pre-commit", "install"],
-                cwd=workspace_dir,
-                check=False,
-                quiet=True,
-            )
-            if res.returncode != 0 and shutil.which("pre-commit"):
-                res = run_subprocess(
-                    ["pre-commit", "install"],
-                    cwd=workspace_dir,
-                    check=False,
-                    quiet=True,
-                )
-            if res.returncode == 0:
-                actions.append("Installed pre-commit Git hooks (uv run pre-commit install)")
-            else:
-                actions.append("Warning: Failed to install pre-commit Git hooks")
-        else:
+        if dry_run or install_git_hooks(workspace_dir):
             actions.append("Installed pre-commit Git hooks (uv run pre-commit install)")
+        else:
+            actions.append("Warning: Failed to install pre-commit Git hooks")
+    actions.extend(install_clone_hooks(workspace_dir, dry_run=dry_run))
 
     # 6b. Private gitleaks-domain hook config (.data/gitleaks/domain.toml) (#10002)
     from devops_cli.security.gitleaks import sync_gitleaks_domain_config
@@ -1469,6 +1457,65 @@ def post_start(
     # No keyring prompt here: the VS Code lifecycle terminal sends each key twice, so the
     # password is always wrong (#4240). The first interactive terminal asks (post-create hook).
     print_success(MESSAGES.devcontainer.post_start_ready, prefix=False)
+    if needs_fix(local_rows(ws)):
+        print_warning(MESSAGES.devcontainer.doctor_hint, prefix=False)
+
+
+# =============================================================================
+# Command: devops devcontainer doctor
+# =============================================================================
+
+
+def _print_workstation_rows(rows: list[DoctorRow], workspace_dir: Path) -> None:
+    """Print the rows as a table, and the fixes below it.
+
+    A table cuts or wraps a long command, so each fix has a line of its own to copy.
+    """
+    text = MESSAGES.devcontainer
+    print_table(
+        title=text.doctor_title,
+        columns=[
+            TableColumn(header=text.doctor_col_check, style="accent"),
+            TableColumn(header=text.doctor_col_state),
+            TableColumn(header=text.doctor_col_evidence, overflow="fold"),
+        ],
+        rows=[[row.name, row.state.value, row.evidence] for row in rows],
+    )
+    if fixes := dict.fromkeys(row.fix for row in rows if row.fix):
+        print_info(text.doctor_fixes.format(workspace=workspace_dir), prefix=False)
+        write_stdout("".join(f"{fix}\n" for fix in fixes))
+
+
+@app.command("doctor", help=HELP.devcontainer.doctor)
+@dry_run_class("request-plan")
+@trace_span("devcontainer.doctor")
+def doctor(
+    workspace: Annotated[
+        Path, typer.Option("--workspace", "-w", help=HELP.options.workspace_dir)
+    ] = DEFAULT_CURRENT_PATH,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Report what this workstation still needs, and change nothing."""
+    if dry_run or is_dry_run():
+        from devops_cli.devcontainer.devcontainer_plans import plan_doctor
+
+        plans = plan_doctor()
+        if json_output:
+            emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in plans]}, "json")
+            return
+        render_request_plan("devops devcontainer doctor", plans)
+        return
+
+    rows = workstation_rows(workspace)
+    if json_output:
+        emit_serialized({"rows": [row._asdict() for row in rows]}, "json")
+    else:
+        _print_workstation_rows(rows, workspace.resolve())
+    if needs_fix(rows):
+        raise typer.Exit(1)
 
 
 # =============================================================================

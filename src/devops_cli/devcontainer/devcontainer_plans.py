@@ -69,8 +69,57 @@ def plan_post_create(workspace: Path | str = ".") -> list[PlannedRequest]:
     return requests
 
 
+def _plan_local_checks() -> list[PlannedRequest]:
+    """Plan the checks of a workstation that a container start also makes."""
+    from devops_cli.devcontainer.doctor import PLUGIN_LIST, PLUGIN_OPTIONS, UV_CHECK
+
+    return [
+        PlannedRequest(
+            method="uv",
+            target="sync --check",
+            argv=UV_CHECK,
+            condition="the clone has a Python project",
+            repeat="for each own clone",
+        ),
+        PlannedRequest(
+            method="claude",
+            target="plugin list",
+            argv=PLUGIN_LIST,
+            condition="the project settings turn on a plugin",
+        ),
+        PlannedRequest(
+            method="claude",
+            target="plugin configure",
+            argv=(*PLUGIN_OPTIONS, "<plugin>", "--json"),
+            condition="the plugin is installed",
+            repeat="for each plugin that the project settings turn on",
+        ),
+    ]
+
+
+def plan_doctor() -> list[PlannedRequest]:
+    """Plan the programs that the checks of a workstation ask."""
+    from devops_cli.devcontainer.doctor import CLUSTER_STATUS, GH_STATUS, cluster_to_check
+
+    return [
+        *_plan_local_checks(),
+        PlannedRequest(
+            method="gh",
+            target="auth status",
+            argv=("gh", *GH_STATUS),
+            condition="the keyring is not locked",
+        ),
+        PlannedRequest(
+            method="kubectl",
+            target="auth can-i",
+            argv=("kubectl", "--context", cluster_to_check() or "<context>", *CLUSTER_STATUS),
+            condition="k8s.context names a cluster that is not minikube",
+        ),
+    ]
+
+
 def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
-    """Plan git configuration and kubectl context alignment."""
+    """Plan git configuration, the git hooks, kubectl context alignment and the workstation checks."""
     desired = configured_context()
     target_ctx = desired or "<context>"
     return [
@@ -83,6 +132,13 @@ def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
             method="git",
             target="config --global init.defaultBranch main",
             argv=("git", "config", "--global", "init.defaultBranch", "main"),
+        ),
+        PlannedRequest(
+            method="uv",
+            target="run pre-commit install",
+            argv=("uv", "run", "pre-commit", "install"),
+            condition="the folder has a .pre-commit-config.yaml, and a clone lacks a hook",
+            repeat="for the workspace folder and each own clone",
         ),
         PlannedRequest(
             method="devops",
@@ -101,6 +157,7 @@ def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
             argv=("kubectl", "config", "use-context", target_ctx),
             condition="context in kubeconfig",
         ),
+        *_plan_local_checks(),
     ]
 
 

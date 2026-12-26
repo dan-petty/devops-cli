@@ -944,6 +944,12 @@ CONST_DEVCONTAINER_JSON_NAME = "devcontainer.json"
 CONST_DEVCONTAINER_JSON_PATH = Path(CONST_DEVCONTAINER_DIR_NAME) / CONST_DEVCONTAINER_JSON_NAME
 CONST_DEVCONTAINER_IMAGE_PREFIX = "mcr.microsoft.com/devcontainers/python:"
 CONST_DEVCONTAINER_PUBLISHED_IMAGE = "ghcr.io/dan-petty/devops-cli/devcontainer:latest"
+# The limit of one program that `devops devcontainer doctor` asks. Of the programs, `uv sync --check`
+# takes the longest: it reads the index when a clone has no current lock file.
+CONST_WORKSTATION_CHECK_TIMEOUT_SECONDS: Final[float] = 60.0
+# The folder and the name of the file in which Claude Code keeps its state.
+CONST_CLAUDE_CONFIG_DIR_ENV: Final[str] = "CLAUDE_CONFIG_DIR"
+CONST_CLAUDE_STATE_NAME: Final[str] = ".claude.json"
 CONST_CANONICAL_OCI_SOURCE: Final[str] = "https://github.com/dan-petty/devops-cli"
 # The public image of the development tools (dan-petty/devtools). Renovate keeps the version
 # of weaver and of the other binary tools in its mise files, so an install hint names the image

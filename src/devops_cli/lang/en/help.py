@@ -1135,6 +1135,11 @@ class DevcontainerCommandHelp:
         "Execute DevContainer post-create setup tasks (history, shell completions, config prep)."
     )
     post_start: str = "Execute DevContainer post-start lifecycle tasks."
+    doctor: str = (
+        "Report what this workstation still needs: the environments and git hooks of the own "
+        "clones, the paths in the settings, credentials, sign-ins and Claude Code plugins. The "
+        "command only reads. It exits 1 when a row fails."
+    )
     unlock_keyring: str = (
         "Create or unlock the gnome-keyring login keyring that gh, git and devops store secrets in."
     )
