@@ -6,7 +6,7 @@ Defines when the roadmap Service stops, holds or skips its GitHub work, so a ref
 ## Requirements
 
 ### Requirement: A refused identity stops the Service
-When a round fails because GitHub refused the Service's identity, the Service SHALL start no round for any repository or lane, also after a restart, until a person removes its halt record and restarts it, SHALL send no later job of the failed round, and SHALL report the refusal once with one error log line that names the identity.
+When a round fails because GitHub refused the Service's identity, the Service SHALL start no round for any repository of the installation, also in a new pod, until its halt is removed with `devops roadmap halt --clear --confirm`, SHALL send no later job of the failed round, and SHALL report the refusal once with one error log line that names the identity. A round is the work of one repository in a run of `devops roadmap sweep` or `devops roadmap metrics`.
 
 #### Scenario: A suspended account
 - **WHEN** a job fails with `gh: Sorry. Your account was suspended. (HTTP 403)` and triggers keep arriving for every repository

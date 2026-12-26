@@ -4993,8 +4993,15 @@ class RoadmapMessages:
         "The roadmap maintenance pause is in force until {until}. This scheduled run does no work "
         "and exits 0."
     )
+    # A scheduled sweep does not stop for the pause (#7454, #11130).
+    sweep_paused: str = (
+        "The roadmap maintenance pause is in force until {until}. This sweep runs its rows, and it "
+        "creates no Job and no Workflow."
+    )
     # Follows the line above in a sweep that has the event of a webhook (#11132).
-    scheduled_run_paused_event: str = " The rows of the event {event} run at their interval."
+    sweep_paused_event: str = (
+        " After the pause, the rows of the event {event} run at their interval."
+    )
     docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
     infra_plan_phase_needs_work: str = "A phase of infra-plan runs only with --work <folder>."
     infra_apply_phase_needs_work: str = "A phase of infra-apply runs only with --work <folder>."
@@ -6103,6 +6110,22 @@ class RoadmapMessages:
     run_part_failed: str = "The {part} failed, and the run goes on: {error}"
     run_part_ended_run: str = "The {part} ended the run early: {error}"
     run_parts_failed: str = "Failed in this run: {parts}"
+    # The halt, the pause and the lost lock of a sweep or a metrics run (#11130).
+    run_identity_refused: str = (
+        "GitHub refused the identity {identity} ({kind}: {error}) in the run for {repo}. No sweep "
+        "and no metrics run sends a GitHub request for the installation {installation} until its "
+        "halt is removed. When the cause is fixed, run: devops roadmap halt --installation "
+        "{installation} --clear --confirm"
+    )
+    run_halted: str = (
+        "The run sends no GitHub request for {repo}, because {key} records that GitHub refused the "
+        "identity. When the cause is fixed, run: devops roadmap halt --installation "
+        "{installation} --clear --confirm"
+    )
+    sweep_lock_lost: str = (
+        "The sweep of {repo} no longer owns the lock {key}, so it ends before the row {row}. The "
+        "next sweep does the rest."
+    )
     sweep_event_lock_held: str = (
         "The sweep of {repo} for the event {event} waited {seconds} s for the lock of another "
         "sweep, and does nothing. The rows of the event run when their interval makes them due."

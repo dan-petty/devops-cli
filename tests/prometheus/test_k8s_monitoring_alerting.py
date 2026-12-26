@@ -329,10 +329,9 @@ SERVED_SERIES = frozenset(
         "agentgateway_requests_total",
         # The brain-mcp Deployment (#9693).
         "devops_cli_brain_hash_total_bytes",
-        # Reconcile sweep dead-man gauge (#4574), the time that the maintenance pause last stopped a
-        # scheduled run, and the trigger counter that names each configured repository (#11120).
+        # Reconcile sweep dead-man gauge (#4574), and the trigger counter that names each configured
+        # repository (#11120).
         "devops_cli_roadmap_sweep_last_success_timestamp_seconds",
-        "devops_cli_roadmap_run_last_paused_timestamp_seconds",
         "devops_cli_service_triggers_total",
         "devops_cli_brain_proposal_oldest_age_seconds",
         "devops_cli_brain_task_mode",

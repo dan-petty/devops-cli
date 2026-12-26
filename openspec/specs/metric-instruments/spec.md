@@ -481,13 +481,6 @@ The description of `devops_cli_roadmap_stalled_items` SHALL say that an item wit
 - **WHEN** a pod gets SIGTERM while it sweeps its second repository
 - **THEN** the collector holds the success time of the first repository
 
-### Requirement: A run that the maintenance pause stops sends the time of the stop
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_run_last_paused_timestamp_seconds` as a gauge with the unit `s` and no attribute. A scheduled roadmap run that the maintenance pause stops SHALL send it with the Unix time of the stop.
-
-#### Scenario: A pause stops the sweep
-- **WHEN** `devops roadmap sweep --skip-if-paused` runs while the maintenance pause is in force
-- **THEN** the collector receives one point of the pause gauge and no point of the success gauge
-
 ### Requirement: The row pod counters are declared instruments
 
 `INSTRUMENTS` SHALL declare the counters `devops_cli_service_jobs_total`, `devops_cli_service_stage_jobs_total`, `devops_cli_service_fix_checks_jobs_total` and `devops_cli_service_implement_jobs_total`, `_failures_total`, `_repair_rounds_total` and `_tokens_total` with unit `1`. The writer of each SHALL send it over OTLP and SHALL NOT write it to `GLOBAL_METRICS`.
@@ -582,3 +575,10 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 
 - **WHEN** a test reads `SERVICE_SERIES_NAMES`
 - **THEN** it holds none of the 11 row pod series, and the guard finds a write of each of its 8 names in the code of the Service process
+
+### Requirement: A scheduled run that the pause stops sends the time of the stop
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_run_last_paused_timestamp_seconds` as a gauge with the unit `s` and no attribute. A scheduled roadmap run that the maintenance pause stops SHALL send it with the Unix time of the stop. The sweep does not stop, so it SHALL NOT send it.
+
+#### Scenario: A pause stops a scheduled run
+- **WHEN** `devops roadmap split --skip-if-paused` runs while the maintenance pause is in force
+- **THEN** the collector receives one point of the pause gauge

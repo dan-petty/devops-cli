@@ -1668,13 +1668,16 @@ def sweep_cmd(
             "--event", envvar=CONST_ROADMAP_SWEEP_EVENT_VARIABLE, help=HELP.roadmap.sweep_event
         ),
     ] = "",
-    skip_if_paused: SkipIfPausedOption = False,
+    skip_if_paused: Annotated[
+        bool, typer.Option("--skip-if-paused", help=HELP.roadmap.sweep_skip_if_paused)
+    ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print planned sweep repositories without running.")
     ] = False,
 ) -> None:
     """Run one locked reconcile sweep pass over due deterministic rows and unit submissions (#4574)."""
-    _skip_scheduled_run_if_paused(skip_if_paused, event)
+    if skip_if_paused:
+        _tell_paused_sweep(event)
     from devops_cli.config.settings import load_settings
 
     settings = load_settings()
@@ -1684,6 +1687,7 @@ def sweep_cmd(
         return
 
     from devops_cli.roadmap.attempt_kill import AttemptKilled
+    from devops_cli.roadmap.pause import service_poll_context
     from devops_cli.roadmap.run import service_state_dir
     from devops_cli.roadmap.sweep import known_sweep_event
 
@@ -1694,12 +1698,29 @@ def sweep_cmd(
     event = known_sweep_event(event)
     listing = lane_listing(service_state_dir(), "sweep")
     try:
-        failed = _sweep_targets(targets, listing, event)
+        with service_poll_context(active=skip_if_paused):
+            failed = _sweep_targets(targets, listing, event)
     except AttemptKilled as killed:
         raise typer.Exit(killed.exit_status) from None
     if not repo.strip():
         _run_absent_repo_cleanup(targets, service_state_dir().parent)
     _raise_for_failed_parts(failed)
+
+
+def _tell_paused_sweep(event: str) -> None:
+    """Print the end time of a maintenance pause in force, and the `event` that made the sweep
+    (#11132). A scheduled sweep then still runs its rows, which read the pause again before each
+    create, so it reads the end of the units that run (#7454, #11130). A store that gives no reply
+    ends the sweep with exit 75."""
+    from devops_cli.roadmap.pause import format_utc_iso, read_pause_for_scheduled_run
+
+    until = read_pause_for_scheduled_run()
+    if until is None:
+        return
+    message = MESSAGES.roadmap.sweep_paused.format(until=format_utc_iso(until))
+    if event:
+        message += MESSAGES.roadmap.sweep_paused_event.format(event=event)
+    print_info(message)
 
 
 def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: str) -> list[str]:
@@ -1708,12 +1729,14 @@ def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: s
     The rows run in this process, and the job grades read the log of its container (#11250).
     """
     from devops_cli.roadmap.job_result import job_lines_to_stderr
-    from devops_cli.roadmap.sweep import keep_going
+    from devops_cli.roadmap.sweep import halt_on_refusal, halted, keep_going
 
     failed: list[str] = []
     with job_lines_to_stderr():
         for target in targets:
-            with keep_going(failed, "sweep", target):
+            with keep_going(failed, "sweep", target), halt_on_refusal(target):
+                if halted(target):
+                    continue
                 result = _sweep_repository(target, listing, event)
                 failed.extend(result.failed)
                 if result.skipped_locked:
