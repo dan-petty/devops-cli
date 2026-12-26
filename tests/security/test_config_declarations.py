@@ -391,6 +391,8 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",  # #7294
         "DEVOPS_CLI_ROADMAP_STATE_SWEEP_PASSWORD",  # #9468
         "DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD",  # #9468
+        "DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD",  # #11622
+        "DEVOPS_CLI_AI_GATEWAY_CONCURRENCY",  # #11622
         "DEVOPS_CLI_INFRA_SSH_PRIVATE_KEY",  # #7428
         "DEVOPS_CLI_HEALTHCHECKS_PING_URL",  # #4999
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE",  # #4714
@@ -561,6 +563,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "roadmap.state.password": "roadmap_state_password",  # #7294
     "roadmap.state.sweep_password": "roadmap_state_sweep_password",  # #9468
     "roadmap.state.metrics_password": "roadmap_state_metrics_password",  # #9468
+    "roadmap.state.brain_password": "roadmap_state_brain_password",  # #11622
     "infra.ssh_private_key": "infra_ssh_private_key",  # #7428
     "service.api.cli_token": "roadmap_api_token_cli",  # #4595
 }

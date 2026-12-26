@@ -24,6 +24,7 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart
 
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.roadmap import brain_sync
 from devops_cli.roadmap.alternatives import (
     AlternativesReply,
     AlternativesWriter,
@@ -486,6 +487,23 @@ def _no_tool_found(messages: list[ModelMessage]) -> Any:
     if searched:
         return AlternativesReply(reason="No open tool covers the need.", verdict=Verdict.NONE)
     return call("search_web", query="widgets")
+
+
+def test_the_sync_writes_as_the_user_brain_when_its_password_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pod of the sweep reads the store as `sweep`, so the sync takes the password of `brain`
+    from its own variable (#4574, #11622)."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "brain-test-password")
+    users: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "devops_cli.valkey.cache.roadmap_state_client_as",
+        lambda user, password: users.append((user, password)),
+    )
+
+    brain_sync._brain_sync_tier()
+
+    assert users == [("brain", "brain-test-password")]
 
 
 @pytest.mark.usefixtures("searches")

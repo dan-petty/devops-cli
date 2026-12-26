@@ -73,7 +73,7 @@ def test_config_audit_keys_json_output() -> None:
         "keys" in data,
         "is_compliant" in data,
         len(data["keys"]),
-    ) == (True, True, True, 44)
+    ) == (True, True, True, 45)
 
     keys = {k["key"] for k in data["keys"]}
     assert (
@@ -112,7 +112,8 @@ def test_config_audit_keys_json_output() -> None:
         "openrouter.management_key" in keys,
         "roadmap.state.sweep_password" in keys,
         "roadmap.state.metrics_password" in keys,
-    ) == (True,) * 34
+        "roadmap.state.brain_password" in keys,
+    ) == (True,) * 35
 
 
 def test_config_audit_keys_table_rendering() -> None:
