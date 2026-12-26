@@ -267,7 +267,7 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `gateway_provider` | `str` | `litellm` | - | - |
 | `gateway_url` | `Union` | - | `DEVOPS_CLI_AI_GATEWAY_URL` | AI gateway URL |
 | `gateway_enabled` | `bool` | `False` | - | - |
-| `gateway_concurrency` | `dict` | `{}` | - | - |
+| `gateway_concurrency` | `dict` | `{}` | `DEVOPS_CLI_AI_GATEWAY_CONCURRENCY` | The requests that one call sends to the AI gateway at once, by the kind of the request, as a JSON object such as `{"embedding": 1}`. `embedding` is the only kind that is read: 1 to 16, and 4 when the mapping does not hold it |
 | `api_base_url` | `Union` | - | `DEVOPS_CLI_AI_API_BASE_URL` | AI API base URL |
 | `allow_private_network` | `bool` | `False` | `DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK` | Permit private-IP network targets |
 | `max_retries` | `int` | `4` | `DEVOPS_CLI_AI_MAX_RETRIES` | Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure. This count does not apply to HTTP 429: the call waits for `retry-after` and goes again, with a limit of its own (Bounds: >= 0) |
