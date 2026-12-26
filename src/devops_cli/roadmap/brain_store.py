@@ -460,8 +460,14 @@ def _check_deny(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
 
 def _known(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     """The rev in a state that the store holds: pending in any pending hash, or the rev of an entry
-    of the scope. It answers `known:<state>` and charges no cap."""
+    of the scope. A job reads only its own pending hash. It answers `known:<state>` and charges no
+    cap."""
     scope = draft.scope.casefold()
+    if draft.origin is GateOrigin.JOB:
+        key = pending_key(GateOrigin.JOB, scope)
+        if _send(client, "HEXISTS", key, draft.pid):
+            return ProposeResult("known", id=draft.pid, state="pending", scope=scope)
+        return None
     keys = [pending_key(origin, scope) for origin in GateOrigin]
     replies = _batch(
         client,
@@ -546,13 +552,21 @@ def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     return ProposeResult("known", id=name, state="pending", scope=draft.scope.casefold())
 
 
-def _measure(client: ValkeyClient, scopes: Sequence[str]) -> dict[str, int]:
+def _measure(
+    client: ValkeyClient, scopes: Sequence[str], origin: GateOrigin | None = None
+) -> dict[str, int]:
     """The bytes of each brain hash of the scopes, in one pipeline of `MEMORY USAGE <key> SAMPLES 0`
-    (a missing key gives 0)."""
+    (a missing key gives 0). With origin `job`, only the hashes that the user `sweep` reads."""
     keys: list[str] = []
     for scope in scopes:
+        if origin is GateOrigin.JOB:
+            keys.append(pending_key(GateOrigin.JOB, scope))
+            keys.append(deny_key(scope))
+            if scope != OWNER_SCOPE:
+                keys.append(RepoRef(scope).valkey_key("brain-jobdigest"))
+            continue
         keys.append(entries_key(scope))
-        keys.extend(pending_key(origin, scope) for origin in GateOrigin)
+        keys.extend(pending_key(pending, scope) for pending in GateOrigin)
         keys.append(deny_key(scope))
         if scope != OWNER_SCOPE:
             keys.append(RepoRef(scope).valkey_key("brain-jobdigest"))
@@ -570,7 +584,8 @@ type _Window = tuple[RateLimitItemPerDay, tuple[str, ...]]
 
 def _windows(client: ValkeyClient, draft: _Draft) -> tuple[MovingWindowRateLimiter, list[_Window]]:
     """The moving windows of the caller (`limits` over the pool of the client): a workstation
-    client has one window a day, and a job has one for its repository and one for its run."""
+    client has one window a day, and a job has one for its repository and one for its run. A job
+    `wrong` flag has its own run window."""
     config, caller = draft.config, draft.caller
     storage = RedisStorage(
         "valkey://",
@@ -580,11 +595,19 @@ def _windows(client: ValkeyClient, draft: _Draft) -> tuple[MovingWindowRateLimit
     windows: list[_Window]
     if draft.origin is GateOrigin.WORKSTATION:
         windows = [(RateLimitItemPerDay(config.ws_per_day), (caller.client,))]
-    else:
+    elif draft.origin is GateOrigin.JOB:
+        wrong = draft.request.op == "wrong"
+        run_window = (
+            (config.job_wrong_per_run, ("wrong", "run", caller.run))
+            if wrong
+            else (config.job_per_run, ("run", caller.run))
+        )
         windows = [
             (RateLimitItemPerDay(config.job_per_day), (caller.scope.casefold(),)),
-            (RateLimitItemPerDay(config.job_per_run), ("run", caller.run)),
+            (RateLimitItemPerDay(run_window[0]), run_window[1]),
         ]
+    else:
+        windows = []
     return MovingWindowRateLimiter(storage), windows
 
 
@@ -652,8 +675,9 @@ def _check_caps(client: ValkeyClient, draft: _Draft, size: int) -> ProposeResult
     key = pending_key(draft.origin, scope)
     if int(_send(client, "HLEN", key) or 0) >= getattr(config, count_cap):
         return ProposeResult("refused_cap", id=draft.pid, rule="pending_count", scope=scope)
-    usage = _measure(client, known_scopes())
-    kind_keys = [pending_key(draft.origin, s) for s in known_scopes()]
+    measured = tuple(dict.fromkeys([scope, *known_scopes()]))
+    usage = _measure(client, measured, draft.origin)
+    kind_keys = [pending_key(draft.origin, s) for s in measured]
     if scope_cap and usage.get(key, 0) + size > getattr(config, scope_cap):
         return ProposeResult("refused_cap", id=draft.pid, rule="pending_scope_bytes", scope=scope)
     if sum(usage.get(k, 0) for k in kind_keys) + size > getattr(config, kind_cap):

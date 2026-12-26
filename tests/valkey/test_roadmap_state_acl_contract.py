@@ -125,6 +125,16 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         7,
     ),
     "sweep_writes_absent_waiting_key": (True, '{"repo":"acme/old"}', 1, 6),
+    "sweep_sends_a_job_proposal": (
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "refused_cap:rate",
+        True,
+    ),
 }
 
 
@@ -319,6 +329,17 @@ def test_sweep_writes_roadmap_state_keys() -> None:
     `runs` (#11133)."""
     assert _replay(_scenario("sweep_writes_roadmap_state_keys")) == (
         EXPECTED["sweep_writes_roadmap_state_keys"],
+        [],
+        0,
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_sweep_sends_a_job_proposal_and_wrong_flags() -> None:
+    """`sweep` sends a job lesson, 5 `wrong` flags of one run and a sixth refused flag, and
+    measures the job digest hash, with no `NOPERM` (#11727)."""
+    assert _replay(_scenario("sweep_sends_a_job_proposal")) == (
+        EXPECTED["sweep_sends_a_job_proposal"],
         [],
         0,
     )

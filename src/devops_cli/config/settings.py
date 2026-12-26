@@ -159,6 +159,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
+    DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX,
@@ -2234,6 +2235,10 @@ class RoadmapBrainConfig(BaseModel):
     job_per_run: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
         "The most brain proposals that one job run sends. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+    )
+    job_wrong_per_run: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
+        "The most `wrong` flags that one job run sends, apart from its lesson proposal. A flag over the cap is refused with the rule `cap:rate` (#11727)",
     )
     pending_ws_max: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,
