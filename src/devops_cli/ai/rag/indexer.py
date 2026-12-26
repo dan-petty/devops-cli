@@ -80,6 +80,11 @@ _BATCH_ATTEMPTS: Final = 2
 _BATCH_RETRY_WAIT_SECONDS: Final = 10.0
 _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0
 
+# Each group of this many `ai.rag.upsert_chunk_batch` batches writes its spans in one trace. A
+# group writes about 600 spans, approximately 0.6 MB as JSON, below the Tempo limit of 1,000,000
+# bytes for one trace (#11815).
+_TRACE_BATCH_GROUP_SIZE: Final = 200
+
 # The run stops after this count of batches in a row that fail each attempt with a transient
 # error: the endpoint is down or hangs, and each later batch would wait and fail too. A batch that
 # gets vectors sets the count back to 0. One failed batch can take about 12 min, so 3 bound an
@@ -1446,45 +1451,84 @@ class WorkspaceIndexer:
         effective_batch_size = _calc_effective_batch_size(self.embedder, base_batch)
 
         embedding_model = getattr(self.embedder, "model", "")
+        group_chunks = _TRACE_BATCH_GROUP_SIZE * effective_batch_size
 
-        for i in range(0, total, effective_batch_size):
-            batch = chunks[i : i + effective_batch_size]
+        for group_index, group_start in enumerate(range(0, total, group_chunks)):
+            group_end = min(group_start + group_chunks, total)
             with trace_span(
-                "ai.rag.upsert_chunk_batch",
+                "ai.rag.upsert_chunk_batch_group",
                 attributes={
                     "rag.collection_name": self.collection,
-                    "rag.batch_chunks_count": len(batch),
-                    "rag.batch_index": i // effective_batch_size,
+                    "rag.group_index": group_index,
                     "rag.total_chunks": total,
                 },
+                new_trace=group_index > 0,
             ):
-                keys = [self.embedder.vector_key(chunk.content) for chunk in batch]
-                vectors = self._batch_vectors(batch, keys, new_ids, cache, file_hashes, run)
-                stored: list[CodeChunk] = []
-                points: list[dict[str, Any]] = []
-                for chunk, key, vector in zip(batch, keys, vectors, strict=True):
-                    if vector is None:
-                        continue
-                    stored.append(chunk)
-                    points.append(
-                        _build_chunk_point(
-                            chunk,
-                            vector,
-                            vector_key=key,
-                            embedding_model=embedding_model,
-                            file_hash=file_hashes.get(_file_key(chunk), ""),
-                            file_chunks=chunk_counts[_file_key(chunk)],
-                        )
+                for i in range(group_start, group_end, effective_batch_size):
+                    batch = chunks[i : i + effective_batch_size]
+                    self._upsert_batch(
+                        batch,
+                        batch_index=i // effective_batch_size,
+                        total=total,
+                        embedding_model=embedding_model,
+                        cache=cache,
+                        file_hashes=file_hashes,
+                        pending=pending,
+                        chunk_counts=chunk_counts,
+                        new_ids=new_ids,
+                        run=run,
                     )
-                if stored:
-                    self.qdrant.upsert_points(self.collection, points)
-                    _delete_replaced_points(self.qdrant, self.collection, stored, pending, new_ids)
+                    if progress_callback:
+                        progress_callback(_EMBED_PROGRESS_TITLE, min(i + len(batch), total), total)
 
-                    # Persist incremental progress to cache
-                    _update_incremental_cache(cache, file_hashes, stored, self._save_cache, pending)
+    def _upsert_batch(
+        self,
+        batch: list[CodeChunk],
+        *,
+        batch_index: int,
+        total: int,
+        embedding_model: str,
+        cache: dict[str, str],
+        file_hashes: dict[str, str],
+        pending: Counter[str],
+        chunk_counts: Counter[str],
+        new_ids: Mapping[str, list[str]],
+        run: _BatchRun,
+    ) -> None:
+        """Embed and upsert one batch of `_upsert_chunks`."""
+        with trace_span(
+            "ai.rag.upsert_chunk_batch",
+            attributes={
+                "rag.collection_name": self.collection,
+                "rag.batch_chunks_count": len(batch),
+                "rag.batch_index": batch_index,
+                "rag.total_chunks": total,
+            },
+        ):
+            keys = [self.embedder.vector_key(chunk.content) for chunk in batch]
+            vectors = self._batch_vectors(batch, keys, new_ids, cache, file_hashes, run)
+            stored: list[CodeChunk] = []
+            points: list[dict[str, Any]] = []
+            for chunk, key, vector in zip(batch, keys, vectors, strict=True):
+                if vector is None:
+                    continue
+                stored.append(chunk)
+                points.append(
+                    _build_chunk_point(
+                        chunk,
+                        vector,
+                        vector_key=key,
+                        embedding_model=embedding_model,
+                        file_hash=file_hashes.get(_file_key(chunk), ""),
+                        file_chunks=chunk_counts[_file_key(chunk)],
+                    )
+                )
+            if stored:
+                self.qdrant.upsert_points(self.collection, points)
+                _delete_replaced_points(self.qdrant, self.collection, stored, pending, new_ids)
 
-            if progress_callback:
-                progress_callback(_EMBED_PROGRESS_TITLE, min(i + len(batch), total), total)
+                # Persist incremental progress to cache
+                _update_incremental_cache(cache, file_hashes, stored, self._save_cache, pending)
 
     def _batch_vectors(
         self,
