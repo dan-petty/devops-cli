@@ -215,10 +215,10 @@ def _proposal(record: Mapping[str, Any], origin: GateOrigin) -> PendingProposal 
     )
 
 
-def pending_proposals(scope: str) -> tuple[PendingProposal, ...]:
+def pending_proposals(scope: str, *, client: Any = None) -> tuple[PendingProposal, ...]:
     """The pending workstation and curator proposals of `scope`, the oldest first. A store that
     does not answer raises `BrainStoreError`."""
-    client = brain_store.store_client()
+    client = client or brain_store.store_client()
     found: list[PendingProposal] = []
     for origin in _ACCEPTED_ORIGINS:
         key, cursor = brain_store.pending_key(origin, scope), 0
@@ -398,6 +398,19 @@ def _planned_tombstone(
     return PlannedProposal(proposal, verdict, 0, reason)
 
 
+def deleted_notes(
+    scope: str, entries: Mapping[str, Mapping[str, Any]], *, client: Any = None
+) -> frozenset[str]:
+    """The names of the `entries` of `scope` whose note is deleted: the tombstone of their client
+    waits for the accept step. A store that does not answer raises `BrainStoreError`."""
+    return frozenset(
+        proposal.identifier
+        for proposal in pending_proposals(scope, client=client)
+        if _is_tombstone(proposal)
+        and _planned_tombstone(proposal, entries.get(proposal.identifier)).verdict == "accept"
+    )
+
+
 def _log_planned_tombstone(planned: PlannedProposal) -> None:
     """The log line of a planned tombstone, with ids only."""
     proposal = planned.proposal
@@ -481,6 +494,7 @@ __all__ = [
     "ProposalDecision",
     "ProposalState",
     "accept_proposals",
+    "deleted_notes",
     "pending_proposals",
     "plan_proposals",
     "planned_entries",

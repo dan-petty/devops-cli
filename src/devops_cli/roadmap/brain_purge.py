@@ -225,8 +225,8 @@ def _rewrite_matching_digests(client: ValkeyClient, entry_id: str) -> int:
         if raw is None:
             continue
         updated = _strip_entry_from_digest(_decode(raw), entry_id)
-        if updated is not None:
-            client.set(key, updated)
+        # `KEEPTTL` keeps the end of the digest, and `XX` writes no key that ended after the read.
+        if updated is not None and client.execute("SET", key, updated, "XX", "KEEPTTL"):
             rewritten += 1
     return rewritten
 

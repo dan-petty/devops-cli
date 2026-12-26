@@ -144,6 +144,58 @@ def test_purge_removes_entry_pending_copies_rewrites_matching_digest_and_logs_id
     assert secret_text not in logs
 
 
+def _purge_from(base: Any, entry_id: str) -> int:
+    """Purge `entry_id` with each save done at once, and give the count of rewritten digests."""
+    saves = [{"rdb_last_save_time": "100"}, {}, {"rdb_last_save_time": "101"}]
+    result = purge_entry(
+        entry_id,
+        reason="privacy",
+        client=_PersistenceClient(base, saves),  # type: ignore[arg-type]
+        now=_NOW,
+        poll_interval=0.0,
+        sleep_fn=lambda _s: None,
+    )
+    return result.rewritten_digests
+
+
+def test_purge_keeps_the_end_of_a_job_digest() -> None:
+    """A digest expires 3 days after its last write (#11724). The rewrite of a purge is no such
+    write, and it never makes the key permanent."""
+    base = valkey_client_on(FakeServer(server_type="valkey"))
+    key = "roadmap:v1:brain-jobdigest:acme/repo"
+    entries = [{"identifier": name, "body": f"Text of {name}."} for name in ("gone", "kept")]
+    base.set(key, json.dumps({"schema": 1, "entries": entries}), ex=500)
+
+    assert _purge_from(base, "gone") == 1
+
+    assert json.loads(base.get(key))["entries"] == [entries[1]]
+    assert 0 < base.execute("TTL", key) <= 500
+
+
+def test_purge_writes_no_digest_that_ended_during_the_run() -> None:
+    """The key can expire between the read and the write. A write would keep it for ever."""
+
+    class _Ending:
+        def __init__(self, client: Any) -> None:
+            self._client = client
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._client, name)
+
+        def get(self, key: str) -> Any:
+            raw = self._client.get(key)
+            self._client.delete(key)
+            return raw
+
+    base = valkey_client_on(FakeServer(server_type="valkey"))
+    key = "roadmap:v1:brain-jobdigest:acme/repo"
+    base.set(key, json.dumps({"schema": 1, "entries": ["gone"]}), ex=500)
+
+    assert _purge_from(_Ending(base), "gone") == 0
+
+    assert base.execute("EXISTS", key) == 0
+
+
 def test_purge_fails_immediately_when_bgrewriteaof_errors() -> None:
     """`aof_last_bgrewrite_status:err` raises `BrainStoreError` without retrying."""
     base = valkey_client_on(FakeServer(server_type="valkey"))

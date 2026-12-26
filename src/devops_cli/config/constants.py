@@ -3206,6 +3206,11 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
 # (#4682, ADR 0071 item 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
+# The job digest of a repository (#11724) holds at most 200 entries and 64 KiB. The repair step
+# writes it each day, so a digest with no write for 3 days expires: its entries are too old.
+CONST_ROADMAP_BRAIN_JOB_DIGEST_MAX_ENTRIES: Final[int] = 200
+CONST_ROADMAP_BRAIN_JOB_DIGEST_MAX_BYTES: Final[int] = 65_536
+CONST_ROADMAP_BRAIN_JOB_DIGEST_TTL_SECONDS: Final[int] = 259_200
 
 
 class BrainStore(StrEnum):
