@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.435.0](https://github.com/dan-petty/devops-cli/compare/v0.434.0...v0.435.0) (2026-12-26)
+
+
+### Features
+
+* **roadmap:** run two implement Workflows at the same time ([#11755](https://github.com/dan-petty/devops-cli/issues/11755)) ([3aebf8d](https://github.com/dan-petty/devops-cli/commit/3aebf8d58ca5ceb3a1ce14a63a657aaede25cfd3)), refs [#11536](https://github.com/dan-petty/devops-cli/issues/11536)
+* **roadmap:** the brain writer applies a review verdict ([#11773](https://github.com/dan-petty/devops-cli/issues/11773)) ([b706ddd](https://github.com/dan-petty/devops-cli/commit/b706ddd92b5945212bb492032751f0b363c50599)), refs [#11728](https://github.com/dan-petty/devops-cli/issues/11728)
+
+
+### Bug Fixes
+
+* **k8s:** send one embedding request at a time in rag-ingest ([#11761](https://github.com/dan-petty/devops-cli/issues/11761)) ([4ec1d61](https://github.com/dan-petty/devops-cli/commit/4ec1d6193cb983a7483d72c40569a6140778e3e3)), refs [#11622](https://github.com/dan-petty/devops-cli/issues/11622)
+* **roadmap:** end a false stall and a 3-day wait after a provider error ([#11752](https://github.com/dan-petty/devops-cli/issues/11752)) ([21430e3](https://github.com/dan-petty/devops-cli/commit/21430e39fa2227c86d22b210c2264dc70b7a1968)), refs [#11685](https://github.com/dan-petty/devops-cli/issues/11685) [#11686](https://github.com/dan-petty/devops-cli/issues/11686)
+* **roadmap:** file a revert incident only one time ([#11772](https://github.com/dan-petty/devops-cli/issues/11772)) ([b3b27c0](https://github.com/dan-petty/devops-cli/commit/b3b27c0617990836abf4b0c9d92e242c9a60f045))
+* **roadmap:** hold the traffic reads across the metrics pods ([#11748](https://github.com/dan-petty/devops-cli/issues/11748)) ([ea9dd1f](https://github.com/dan-petty/devops-cli/commit/ea9dd1f75f690a9baf9c8edc8f9e596d0fd228c3)), refs [#11664](https://github.com/dan-petty/devops-cli/issues/11664) [#11680](https://github.com/dan-petty/devops-cli/issues/11680)
+* **roadmap:** refuse a split part with no type in its title ([#11743](https://github.com/dan-petty/devops-cli/issues/11743)) ([eee73e8](https://github.com/dan-petty/devops-cli/commit/eee73e8728b6052e0c245e881879d1951f37e218)), refs [#11492](https://github.com/dan-petty/devops-cli/issues/11492)
+* **telemetry:** name the repository and row of metrics requests ([#11751](https://github.com/dan-petty/devops-cli/issues/11751)) ([5c25868](https://github.com/dan-petty/devops-cli/commit/5c25868f4e1dc7716c7946f57c4a865acd810547)), refs [#11645](https://github.com/dan-petty/devops-cli/issues/11645)
+
+
+### Performance Improvements
+
+* **roadmap:** keep the project digest between brain searches ([#11766](https://github.com/dan-petty/devops-cli/issues/11766)) ([eaf4b1f](https://github.com/dan-petty/devops-cli/commit/eaf4b1f2a505f53046b5190e49e5b046f85619e3)), refs [#11660](https://github.com/dan-petty/devops-cli/issues/11660)
+
 ## [0.434.0](https://github.com/dan-petty/devops-cli/compare/v0.433.3...v0.434.0) (2026-12-26)
 
 
