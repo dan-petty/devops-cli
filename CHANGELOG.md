@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.433.3](https://github.com/dan-petty/devops-cli/compare/v0.433.2...v0.433.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** keep pending feedback out of the brain digest ([#11762](https://github.com/dan-petty/devops-cli/issues/11762)) ([43622d5](https://github.com/dan-petty/devops-cli/commit/43622d53d1432145c17f7dd55bdbe39b1f2622c5))
+
 ## [0.433.2](https://github.com/dan-petty/devops-cli/compare/v0.433.1...v0.433.2) (2026-12-26)
 
 
