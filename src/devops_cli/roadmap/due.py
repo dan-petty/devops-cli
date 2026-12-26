@@ -16,7 +16,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Final
+from typing import Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_OWNER_SERVICE,
@@ -26,7 +26,7 @@ from devops_cli.config.constants import (
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
-from devops_cli.roadmap.phase import Phase, has_person_cause, phase
+from devops_cli.roadmap.phase import Phase, date_wait_end, has_person_cause, phase
 from devops_cli.roadmap.refine.refine_resolve import resolve_answers_changed
 from devops_cli.roadmap.retitle import _is_skipped as _retitle_skipped
 from devops_cli.roadmap.retitle import _needs_retitle
@@ -133,27 +133,12 @@ def _needs_intake(item: Item, current_phase: Phase) -> bool:
     return not any(lbl.startswith(("status/", "priority/", "type/")) for lbl in item.labels)
 
 
-def _parse_iso(value: str | None) -> datetime | None:
-    """Parse an ISO timestamp string into UTC, or None when absent or invalid."""
-    if not value:
-        return None
-    try:
-        dt = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
-
-
-def _date_wait_active(record: Mapping[Any, Any], outside: str, at: datetime) -> bool:
-    """Whether `record` holds an active `date` wait whose `refine.wait_until` has not passed (#8936)."""
-    if record.get(RefineRecordKey.NEXT_STEP) != "date":
+def _date_wait_active(item: Item, outside: str, at: datetime) -> bool:
+    """Whether `item` holds an active `date` wait whose `refine.wait_until` has not passed (#8936)."""
+    if item.job_record.get(AlternativesRecordKey.VERDICT) is not None:
         return False
-    if record.get(RefineRecordKey.BODY_HASH) != outside:
-        return False
-    if record.get(AlternativesRecordKey.VERDICT) is not None:
-        return False
-    wait_until = _parse_iso(record.get(RefineRecordKey.WAIT_UNTIL))
-    return wait_until is not None and at < wait_until
+    until = date_wait_end(item, outside_hash=outside)
+    return until is not None and at < until
 
 
 def _new_or_judged_jobs(
@@ -173,7 +158,7 @@ def _new_or_judged_jobs(
         due.add(Job.ALTERNATIVES)
     if (
         record.get(RefineRecordKey.NEXT_STEP) != "ready"
-        and not _date_wait_active(record, outside, at)
+        and not _date_wait_active(item, outside, at)
         and (
             current_phase is Phase.NEW
             or record.get(RefineRecordKey.NEXT_STEP) == "date"
