@@ -308,12 +308,44 @@ def test_a_payload_scroll_reads_each_matching_point_page_by_page_with_only_the_n
     ]
 
 
+def test_a_vector_scroll_gives_the_key_and_the_vector_of_each_matching_point(
+    contract_client: QdrantProtocol,
+) -> None:
+    contract_client.ensure_collection("code", vector_size=4)
+    contract_client.upsert_points(
+        "code",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "vector": {"dense": [float(n == 0), float(n == 1), float(n == 2), 0.0]},
+                "payload": {
+                    "file_path": f"f{n}.py",
+                    "project_name": project,
+                    "vector_key": f"k{n}",
+                },
+            }
+            for project in ("app", "other")
+            for n in range(3)
+        ],
+    )
+
+    vectors = contract_client.scroll_vectors(
+        "code",
+        {"project_name": "app", "match_any": {"vector_key": ["k0", "k2", "k9"]}},
+        key="vector_key",
+        page_size=1,
+    )
+
+    assert sorted(vectors) == [("k0", [1.0, 0.0, 0.0, 0.0]), ("k2", [0.0, 0.0, 1.0, 0.0])]
+
+
 def test_a_payload_scroll_of_a_missing_collection_reads_no_point(
     contract_client: QdrantProtocol,
 ) -> None:
     payloads = contract_client.scroll_payloads("missing", keys=("file_path",), page_size=2)
+    vectors = contract_client.scroll_vectors("missing", key="vector_key", page_size=2)
 
-    assert list(payloads) == []
+    assert (list(payloads), list(vectors)) == ([], [])
 
 
 def test_qdrant_must_not_filter(memory_qdrant_client: QdrantClient) -> None:
@@ -721,6 +753,9 @@ _FAKE_FILTER_CALLS: dict[str, Callable[[FakeQdrantClient, dict[str, object]], ob
     "scroll_points": lambda fake, bad: fake.scroll_points("c", bad),
     "scroll_payloads": lambda fake, bad: list(
         fake.scroll_payloads("c", bad, keys=("file_path",), page_size=2)
+    ),
+    "scroll_vectors": lambda fake, bad: list(
+        fake.scroll_vectors("c", bad, key="vector_key", page_size=2)
     ),
     "set_payload": lambda fake, bad: fake.set_payload("c", {"visibility": "private"}, bad),
 }

@@ -30,7 +30,7 @@ None.
 ## Impact
 
 - `src/devops_cli/ai/rag/chunker.py`, `indexer.py`, `ingest.py`, `drift.py` and `qdrant.py`, their tests, and `docs/cheatsheets/ai_and_rag.md`.
-- Points of the releases before this change hold no version, so the first pass embeds each file once. The collection held 208,833 chunks of 28,528 files on 2026-12-25. That is about 6,530 requests of 32 chunks. At the limit of 60 requests a minute it takes at least 110 minutes, so one or two passes of 2 hours. Each later version of the chunker has the same cost.
+- Points of the releases before this change hold no version, so the first pass embeds each file once. The collection held 208,833 chunks of 28,528 files on 2026-12-25. That is about 6,530 requests of 32 chunks. At the limit of 60 requests a minute it takes at least 110 minutes, so one or two passes of 2 hours. A later version costs only the chunks whose text changed (#11693).
 - The change fits one pull request and adds no dependency.
 
 ## Feasibility

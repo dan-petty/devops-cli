@@ -219,19 +219,20 @@ def test_vectors_of_a_new_length_remove_the_rows_of_the_old_length(
     )
 
 
+@pytest.mark.parametrize("switch", [{"provider": "gateway"}, {"gateway_enabled": True}])
 def test_a_vector_of_a_direct_openai_request_is_a_miss_at_the_gateway(
-    tmp_path: Path, web: WebFake
+    tmp_path: Path, web: WebFake, switch: dict[str, Any]
 ) -> None:
     """A direct request and the gateway can answer one model name with different models, so the
-    provider in the key makes the direct vector a miss at the gateway."""
+    provider in the key makes the direct vector a miss at the gateway, by each setting that
+    sends the request there."""
     sent = serve(web, _distinct_reply)
     path = tmp_path / "embeddings.db"
     direct = AIConfig(
         provider="openai", api_base_url="http://example.com:1234/v1", allow_private_network=True
     )
     direct.tasks.embedding.model = "qwen3-embedding:0.6b"
-    gateway = gateway_config()
-    gateway.tasks.embedding.model = "qwen3-embedding:0.6b"
+    gateway = direct.model_copy(update={"gateway_url": gateway_config().gateway_url, **switch})
     _run(path, ["same text"], direct)
 
     _run(path, ["same text"], gateway)

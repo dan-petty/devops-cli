@@ -29,9 +29,10 @@ devops ai rag ingest --dry-run
    - The command skips a repository when the remote `HEAD` matches the recorded commit, the recorded chunker version is not older than the one of this release, and the points are intact.
    - When a commit changes, the command updates a shallow checkout and indexes changed files.
    - The command finds the changed files with no local cache. Each point in Qdrant holds the content hash of its file (`file_hash`) and the count of the chunks of that file (`file_chunks`). When the local cache does not hold a file, the command reads these keys of the project from Qdrant and skips each file that Qdrant holds whole with its current hash. So a new pod of the `rag-ingest` Workflow embeds only the changed files.
-   - Each point also holds the version of the chunker that made it (`chunker_version`). When a release has a newer chunker, the next run embeds each unchanged file once more. A run that stops before the last file leaves the other files to the next run.
+   - Each point also holds the version of the chunker that made it (`chunker_version`). When a release has a newer chunker, the next run indexes each unchanged file once more. A run that stops before the last file leaves the other files to the next run.
    - The command stores the new points of a file before it deletes the old points of that file, so a search finds the file at each moment.
-   - Points with no `file_hash` or no `chunker_version` are from an older release. The first run after the update embeds each such file once.
+   - Each point holds the key of its vector (`vector_key`): the digest of the text, the model and the service that answered. A run takes the vector of an equal text from Qdrant and embeds only the text that is new. When another model answers under the same name, delete the collection with `devops ai rag clear`, and the next pass embeds each chunk again.
+   - Points with no `file_hash`, no `chunker_version` or no `vector_key` are from an older release. The first run after the update embeds each such file once.
    - An older release does not replace the points of a newer chunker. So a workstation and a pod with different releases do not index the same file again and again.
 4. **Collection Refill**:
    - If `devops ai rag clear` deletes the collection, the next ingestion pass detects missing points and refills all configured repositories.

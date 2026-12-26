@@ -81,7 +81,7 @@ def _embedded_since(embedder: Any, start: int) -> list[str]:
 def _forget_versions(qdrant: Any, cache_dir: Path) -> None:
     """Leave the points and the cache file as a release with no chunker version wrote them."""
     for point in qdrant.collections["test_rag"]:
-        del point["payload"]["chunker_version"]
+        del point["payload"]["chunker_version"], point["payload"]["vector_key"]
     _forget_cached_versions(qdrant, cache_dir)
 
 
@@ -159,7 +159,7 @@ def test_a_run_that_stopped_after_the_first_file_goes_on_with_the_second(
     embedder.batch_size = 2  # The chunks of one file after the change.
 
     def stop_at_b(texts: list[str], is_query: bool) -> None:
-        if any("def b()" in text for text in texts):
+        if any("B_0" in text for text in texts):
             raise EmbeddingsError("the pod reached its deadline")
 
     embedder.before_embed = stop_at_b
@@ -174,8 +174,8 @@ def test_a_run_that_stopped_after_the_first_file_goes_on_with_the_second(
 
     texts = _embedded_since(embedder, embedded)
     assert b_after_the_stop == b_before
-    assert (third["indexed_files"], len(texts)) == (1, 2)
-    assert not any("def a()" in text or "A_0" in text for text in texts)
+    # The function of `b` is the same chunk as before, so it takes the vector of the store.
+    assert (third["indexed_files"], [text[:7] for text in texts]) == (1, ["B_0 = 0"])
     assert _stored_ids(qdrant, "b.py") == _chunk_ids(indexer, repo, "b.py")
 
 

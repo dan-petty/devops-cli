@@ -2256,27 +2256,31 @@ def test_a_pass_that_changes_one_file_writes_no_payload_on_the_points(tmp_path: 
 def test_a_pass_at_the_recorded_head_indexes_again_after_a_new_chunker_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An unchanged head says nothing about the chunks of an earlier chunker (#11649)."""
+    """An unchanged head says nothing about the chunks of an earlier chunker (#11649). The chunks
+    are the same here, so the pass writes each point again with the vector of the store (#11693)."""
     passes = _Pass(tmp_path, FakeQdrantClient())
     first = passes.run("public")
-    monkeypatch.setattr(SemanticChunker, "version", SemanticChunker.version + 1)
+    version = SemanticChunker.version + 1
+    monkeypatch.setattr(SemanticChunker, "version", version)
     embedder = FixedVectorEngine()
 
     second = passes.run("public", indexer=passes.indexer_with(embedder))
     third = passes.run("public", indexer=passes.indexer_with(embedder))
 
     assert (first.head, second.skipped, third.skipped) == (second.head, False, True)
-    assert embedder.call_count == len(_THREE_FILES)
+    points = passes.qdrant.collections["devops_rag"]
+    assert [point["payload"]["chunker_version"] for point in points] == [version] * 3
+    assert embedder.call_count == 0
 
 
 def test_a_recorded_head_with_no_chunker_version_is_indexed_again(tmp_path: Path) -> None:
-    """A release before #11649 recorded the head only, and its points hold no version. The next
-    pod embeds each file once and records the version."""
+    """A release before #11649 recorded the head only, and its points hold no version and no vector
+    key. The next pod embeds each file once and records the version."""
     passes = _Pass(tmp_path, FakeQdrantClient())
     first = passes.run("public")
     passes.indexer.write_project_state("owner/repo", {"head": first.head, "branch": "main"})
     for point in passes.qdrant.collections["devops_rag"]:
-        del point["payload"]["chunker_version"]
+        del point["payload"]["chunker_version"], point["payload"]["vector_key"]
     passes.rag_dir = tmp_path / "new-pod"
     embedder = FixedVectorEngine()
 

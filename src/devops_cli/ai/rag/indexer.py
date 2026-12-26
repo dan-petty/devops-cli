@@ -95,6 +95,11 @@ _FILE_CHUNKS_KEY: Final = "file_chunks"
 _CHUNKER_VERSION_KEY: Final = "chunker_version"
 _STORED_STATE_KEYS: Final = ("file_path", _FILE_HASH_KEY, _FILE_CHUNKS_KEY, _CHUNKER_VERSION_KEY)
 
+# Each point holds the key of its vector: the digest of the text that the request sent, the model
+# and the service that answered. A run takes a vector from the store only by this key. The payload
+# of an older point names the model and not the service, so it does not prove its vector (#11693).
+_VECTOR_KEY: Final = "vector_key"
+
 # The points that one scroll request of the stored state reads. The payload of each point holds
 # four short keys, so a page is about 2 MiB, and a project of 150,000 points takes 15 requests.
 _STORED_STATE_PAGE_SIZE: Final = 10_000
@@ -128,11 +133,12 @@ def _batch_breaker() -> CircuitBreaker:
 @dataclass
 class _BatchRun:
     """The batch results of one index run: the skipped batches, the count of batches that got
-    vectors, the count of batches whose input the endpoint refused, and the breaker that counts
-    the failed batches in a row."""
+    vectors, the count of chunks that took a stored vector, the count of batches whose input the
+    endpoint refused, and the breaker that counts the failed batches in a row."""
 
     skipped: list[_SkippedBatch] = field(default_factory=list)
     embedded: int = 0
+    reused: int = 0
     refused: int = 0
     breaker: CircuitBreaker = field(default_factory=_batch_breaker)
 
@@ -482,10 +488,48 @@ def _delete_replaced_points(
         )
 
 
+def _stored_vectors(
+    qdrant: QdrantClient,
+    collection: str,
+    batch: Sequence[CodeChunk],
+    keys: Sequence[str],
+    new_ids: Mapping[str, list[str]],
+) -> list[list[float] | None]:
+    """The vector that the store holds for each chunk of `batch`, or None.
+
+    `keys` holds the vector key of each chunk, and `new_ids` names the files that had points before
+    the run. A point gives its vector when it is of the same project and of a file of the batch,
+    and holds the key. The filter needs no index of the key: the one of `file_path` finds the
+    points of the few files of a batch, and Qdrant reads the key from their payload (#11693).
+    """
+    wanted: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for chunk, key in zip(batch, keys, strict=True):
+        if _file_key(chunk) in new_ids:
+            wanted[chunk.project_name].append((chunk.file_path, key))
+    found: dict[tuple[str, str], list[float]] = {}
+    for project, pairs in wanted.items():
+        paths, wanted_keys = zip(*pairs, strict=True)
+        for key, vector in qdrant.scroll_vectors(
+            collection,
+            {
+                "project_name": project,
+                "match_any": {
+                    "file_path": sorted(set(paths)),
+                    _VECTOR_KEY: sorted(set(wanted_keys)),
+                },
+            },
+            key=_VECTOR_KEY,
+            page_size=len(batch),
+        ):
+            found[project, key] = vector
+    return [found.get((chunk.project_name, key)) for chunk, key in zip(batch, keys, strict=True)]
+
+
 def _build_chunk_point(
     chunk: CodeChunk,
     vector: list[float],
     *,
+    vector_key: str,
     embedding_model: str | None = None,
     file_hash: str = "",
     file_chunks: int = 0,
@@ -494,7 +538,7 @@ def _build_chunk_point(
 
     `file_hash` and `file_chunks` are the content hash of the file of the chunk and the count of
     its chunks in this run, which a later run reads to skip the file (`_read_stored_files`), with
-    the version of the chunker.
+    the version of the chunker. `vector_key` is the key that a later run finds the vector by.
     """
     payload: dict[str, Any] = {
         "file_path": chunk.file_path,
@@ -514,6 +558,7 @@ def _build_chunk_point(
         _CHUNKER_VERSION_KEY: SemanticChunker.version,
         "indexed_at": datetime.now(UTC).isoformat(),
         "embedding_model": embedding_model or "",
+        _VECTOR_KEY: vector_key,
         "default_excluded": chunk.default_excluded,
     }
     if not chunk.visibility or not str(chunk.visibility).strip():
@@ -1362,6 +1407,7 @@ class WorkspaceIndexer:
 
             root_span.set_attribute("rag.indexed_files", len(files_to_reindex))
             root_span.set_attribute("rag.total_chunks", len(all_chunks))
+            root_span.set_attribute("rag.reused_vectors", run.reused)
             root_span.set_attribute("rag.skipped_batches", len(run.skipped))
             if run.skipped:
                 raise _skipped_batches_error(run)
@@ -1387,10 +1433,11 @@ class WorkspaceIndexer:
     ) -> None:
         """Embed and upsert a list of chunks in batches.
 
-        `pending` counts each file's chunks not yet stored, and `chunk_counts` all its chunks of
-        this run. `new_ids` holds the chunk ids of each file whose old points the new ones
-        replace. `run` records the result of each batch, and the loop goes on after a skipped
-        batch.
+        A chunk whose vector the store holds takes it, and only the other chunks of a batch are
+        embedded. `pending` counts each file's chunks not yet stored, and `chunk_counts` all its
+        chunks of this run. `new_ids` holds the chunk ids of each file whose old points the new
+        ones replace. `run` records the result of each batch. The loop goes on after a batch that
+        the run could not embed, and stores the chunks of it that took a stored vector.
         """
         total = len(chunks)
         if progress_callback:
@@ -1411,26 +1458,57 @@ class WorkspaceIndexer:
                     "rag.total_chunks": total,
                 },
             ):
-                embeddings = self._embed_or_skip(batch, cache, file_hashes, run)
-                if embeddings is not None:
-                    points = [
+                keys = [self.embedder.vector_key(chunk.content) for chunk in batch]
+                vectors = self._batch_vectors(batch, keys, new_ids, cache, file_hashes, run)
+                stored: list[CodeChunk] = []
+                points: list[dict[str, Any]] = []
+                for chunk, key, vector in zip(batch, keys, vectors, strict=True):
+                    if vector is None:
+                        continue
+                    stored.append(chunk)
+                    points.append(
                         _build_chunk_point(
                             chunk,
-                            vec,
+                            vector,
+                            vector_key=key,
                             embedding_model=embedding_model,
                             file_hash=file_hashes.get(_file_key(chunk), ""),
                             file_chunks=chunk_counts[_file_key(chunk)],
                         )
-                        for chunk, vec in zip(batch, embeddings, strict=False)
-                    ]
+                    )
+                if stored:
                     self.qdrant.upsert_points(self.collection, points)
-                    _delete_replaced_points(self.qdrant, self.collection, batch, pending, new_ids)
+                    _delete_replaced_points(self.qdrant, self.collection, stored, pending, new_ids)
 
                     # Persist incremental progress to cache
-                    _update_incremental_cache(cache, file_hashes, batch, self._save_cache, pending)
+                    _update_incremental_cache(cache, file_hashes, stored, self._save_cache, pending)
 
             if progress_callback:
                 progress_callback(_EMBED_PROGRESS_TITLE, min(i + len(batch), total), total)
+
+    def _batch_vectors(
+        self,
+        batch: list[CodeChunk],
+        keys: Sequence[str],
+        new_ids: Mapping[str, list[str]],
+        cache: dict[str, str],
+        file_hashes: dict[str, str],
+        run: _BatchRun,
+    ) -> list[list[float] | None]:
+        """The vector of each chunk of `batch`: the one that the store holds, or else a new one.
+
+        One call embeds the chunks that the store holds no vector of. When the run skips that
+        call, each of these chunks gets None.
+        """
+        vectors = _stored_vectors(self.qdrant, self.collection, batch, keys, new_ids)
+        missing = [n for n, vector in enumerate(vectors) if vector is None]
+        run.reused += len(batch) - len(missing)
+        if missing:
+            embedded = self._embed_or_skip([batch[n] for n in missing], cache, file_hashes, run)
+            if embedded is not None:
+                for n, vector in zip(missing, embedded, strict=True):
+                    vectors[n] = vector
+        return vectors
 
     def _embed_or_skip(
         self,
