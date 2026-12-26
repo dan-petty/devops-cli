@@ -212,7 +212,7 @@ writes by name.
 | `devops_cli_github_pace_wait_seconds` | Histogram | `s` | Seconds that GitHubRateLimiter.acquire slept to pace a GitHub request, by resource and row (0 included; #9216). |
 | `devops_cli_github_ledger_lock_wait_seconds` | Histogram | `s` | Seconds spent waiting to enter the GitHub quota ledger file lock, by operation and row (#9216). |
 | `devops_cli_github_session_request_seconds` | Histogram | `s` | Seconds that one SessionGitHubAPI HTTP request attempt took, by resource, method, and row (#9216). |
-| `devops_cli_service_budget_wait_seconds` | Histogram | `s` | Seconds that RequestWindows.admit took to admit a GitHub request, including state writes, by row (#9216). |
+| `devops_cli_service_budget_wait_seconds` | Histogram | `s` | Seconds that RequestWindows.admit took to admit a GitHub request, including state writes, by repo and row (#9216). |
 | `devops_cli_github_rate_limit_limit` | Gauge | `1` | GitHub API rate-limit ceiling reported by GitHub for the active identity, by resource. |
 | `devops_cli_github_rate_limit_remaining` | Gauge | `1` | GitHub API rate-limit requests or points remaining in the active window, by resource. |
 | `devops_cli_github_rate_limit_used` | Gauge | `1` | GitHub API rate-limit requests or points spent in the active window, by resource (ADR 0026 trigger: one hour above 2,500 on devops_cli_github_rate_limit_used{resource="graphql"} for one job). |

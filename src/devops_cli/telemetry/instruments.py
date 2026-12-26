@@ -26,7 +26,6 @@ from devops_cli.config.constants import (
     CONST_METRIC_LABEL_MAX_LENGTH,
     CONST_METRIC_LABEL_OTHER,
     CONST_METRIC_LABEL_UNSAFE_RE,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
@@ -377,7 +376,7 @@ SERVICE_BUDGET_WAIT_SECONDS = Instrument(
     InstrumentKind.HISTOGRAM,
     "s",
     "Seconds that RequestWindows.admit took to admit a GitHub request, including state writes, "
-    "by row (#9216)",
+    "by repo and row (#9216)",
 )
 GITHUB_RATE_LIMIT_LIMIT = Instrument(
     "devops_cli_github_rate_limit_limit",
@@ -1811,7 +1810,6 @@ __all__ = [
 
 SERVICE_SERIES_NAMES: Final[frozenset[str]] = frozenset(
     {
-        CONST_SERVICE_METRIC_BUDGET_HOLDS,
         CONST_SERVICE_METRIC_BUDGET_LIMIT,
         CONST_SERVICE_METRIC_BUDGET_SPENT,
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,

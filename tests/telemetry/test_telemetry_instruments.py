@@ -27,7 +27,6 @@ from devops_cli.ai.review_schema import Finding, ReviewResult
 from devops_cli.ai.spend.ledger import SpendLedger, track_request_spend
 from devops_cli.ai.spend.pricing import get_pricing_registry
 from devops_cli.config.constants import (
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
@@ -80,7 +79,6 @@ REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
 # counter starts at zero for the identity of the App (#9153). Its panel reads the value, as its
 # alert does, so the test takes it as a gauge.
 SERVICE_SERIES: dict[str, InstrumentKind] = {
-    CONST_SERVICE_METRIC_BUDGET_HOLDS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_BUDGET_LIMIT: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_BUDGET_SPENT: InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: InstrumentKind.GAUGE,

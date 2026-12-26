@@ -360,7 +360,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GitHub requests of the resource core of the roadmap Service in the last hour, as a share of its hourly budget service.github_requests_per_hour. The dashed line is the limit, 100 %. The panel shows the shared window of the installation, in which the Service and the cluster Jobs count their requests, and a workstation does not count in it. Metrics: devops_cli_service_budget_spent_requests and devops_cli_service_budget_limit_requests. The panel shows the Service budget until #4752 records the rate limit of each GitHub answer.",
+      "description": "The GitHub requests of the resource core of the roadmap jobs in the last hour, as a share of the hourly budget service.github_requests_per_hour. The dashed line is the limit, 100 %. The panel shows the shared window of the installation, in which each pod of the roadmap counts its requests, and a workstation does not count in it. The Service reads the window each minute (#11670). Metrics: devops_cli_service_budget_spent_requests and devops_cli_service_budget_limit_requests. The panel shows the Service budget until #4752 records the rate limit of each GitHub answer.",
       "fieldConfig": {
         "defaults": {
           "color": {

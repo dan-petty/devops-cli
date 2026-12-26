@@ -12,13 +12,6 @@ The Service SHALL create each bounded label set of `devops_cli_service_triggers_
 - **WHEN** the Service starts with the repositories `example/app` and `example/tools`
 - **THEN** the trigger counter exists at 0 for each repository with the sources `webhook` and `poll`
 
-### Requirement: The Service starts the budget hold counter at zero
-The Service SHALL create the one series of `devops_cli_service_budget_holds_total` at zero when it starts.
-
-#### Scenario: The budget hold counter exists at zero after start
-- **WHEN** the Service starts
-- **THEN** the budget hold counter exists at 0 with no label
-
 ### Requirement: The job counter carries the row of the job
 The pod that runs a row SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `row`, `result`, `severity` and `class` for each row that ends, and for each repository of a metrics run. It SHALL NOT count a batch as one job, and it SHALL send no label `lane`. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row that a stop ends SHALL count under `stopped`, and not under `error`.
 

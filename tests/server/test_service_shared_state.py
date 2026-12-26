@@ -127,16 +127,17 @@ def test_service_admits_requests_through_shared_windows_without_304_refund(
     )
     limiter = GitHubRateLimiter(persist_path=None, min_interval=0.0, mutation_min_interval=0.0)
     limiter.update_quota("core", limit=5000, remaining=4999, reset_epoch=time.time() + 3600)
-    asyncio.run(manager.start())
-    try:
-        limiter.acquire("core", is_mutation=False)
-        count_request("core", "GET", 304, {"repo": REPO, "row": "intake"})
-        limiter.acquire("core", is_mutation=True)
-        limiter.acquire("core", is_mutation=True)
-        # 304 kept its place: all 3 hourly slots and both per-minute content slots are spent.
-        assert (windows.spent(content=False), windows.spent(content=True)) == (3, 2)
-    finally:
-        asyncio.run(manager.drain_and_stop())
+    with asyncio.Runner() as runner:
+        runner.run(manager.start())
+        try:
+            limiter.acquire("core", is_mutation=False)
+            count_request("core", "GET", 304, {"repo": REPO, "row": "intake"})
+            limiter.acquire("core", is_mutation=True)
+            limiter.acquire("core", is_mutation=True)
+            # 304 kept its place: all 3 hourly slots and both per-minute content slots are spent.
+            assert (windows.spent(content=False), windows.spent(content=True)) == (3, 2)
+        finally:
+            runner.run(manager.drain_and_stop())
 
 
 def test_wait_until_does_not_shift_fake_clock_while_polling(clock: ClockFake) -> None:
@@ -269,6 +270,7 @@ def test_drain_and_stop_closes_shared_windows(server: FakeServer) -> None:
         drain_seconds=0.05,
         cut_seconds=1.0,
     )
-    asyncio.run(manager.start())
-    asyncio.run(manager.drain_and_stop())
+    with asyncio.Runner() as runner:
+        runner.run(manager.start())
+        runner.run(manager.drain_and_stop())
     assert windows._closed.is_set() is True

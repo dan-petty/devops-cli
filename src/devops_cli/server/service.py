@@ -42,6 +42,7 @@ from devops_cli import __version__
 from devops_cli.ai.client import network
 from devops_cli.config.constants import (
     CONST_ROADMAP_API_OPENAPI_PATH,
+    CONST_SERVICE_BUDGET_READ_SECONDS,
     CONST_SERVICE_JOB_PROBE_SECONDS,
     CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
@@ -644,6 +645,12 @@ class ServiceManager:
                 self._research_expiry,
                 CONST_SERVICE_RESEARCH_EXPIRY_SECONDS,
                 MESSAGES.serve.research_expiry_failed,
+            ),
+            (
+                "service-budget-read",
+                None if self.windows is None else self.windows.report_spent,
+                CONST_SERVICE_BUDGET_READ_SECONDS,
+                MESSAGES.serve.budget_read_failed,
             ),
         ):
             if step is not None:

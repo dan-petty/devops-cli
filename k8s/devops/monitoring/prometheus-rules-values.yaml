@@ -51,14 +51,15 @@ serverFiles:
                   max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"})[1h:1m]))
                 )
               )
-          # The spent requests of the last hour over the hourly budget (#3939). The request
-          # counter comes over OTLP and the limit from the scrape of the pod, so their instance
-          # labels differ: each side is summed to one series, and the ratio needs no join.
+          # The spent requests of the last hour over the hourly budget (#3939). Each pod of the
+          # Service reads both values from the one shared window, so the ratio takes the maximum
+          # of each side: the replicas do not add up, and a pod that has no read yet does not
+          # count as a second budget (#11670).
           - record: service:devops_cli_service_budget_requests_per_limit:ratio
             expr: >-
-              sum(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
+              max(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
               /
-              sum(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
+              max(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
           # The Workflows that wait, for each repository and row together (#4606). The row work
           # runs as Argo Workflows, and the controller gauge counts those that wait for a lock or
           # a semaphore slot (ADR 0049). The gauge carries only the label phase, so a bare sum
@@ -274,26 +275,26 @@ serverFiles:
             annotations:
               summary: "The roadmap Service has an unavailable replica"
               description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has had an unavailable replica for 10 minutes (docs/CLUSTER.md, Roadmap service)."
-          # 90% of the hourly budget that the Service reports (service.github_requests_per_hour,
-          # 500 by default). The recorded ratio of the last hour is the spent requests over that
-          # limit (#4562): the request counter comes over OTLP and the limit from the scrape of the
-          # pod, so their instance labels differ, and the recording rule sums each side to one
-          # series. A Service that is down reports no limit: RoadmapServiceUnavailable covers that
-          # case. The budget leaves out the answers with status 304: GitHub does not count such an
-          # answer against its rate limit, and the budget does not count it either (#3939). A stage
-          # Job (job roadmap-stage, #4559) runs on the same shared budget of
-          # service.github_requests_per_hour, and RoadmapStageGitHubRequestsHigh watches its
-          # requests. Only the Service reports that budget to Prometheus, in
-          # devops_cli_service_budget_limit_requests{job="roadmap-service"}, because only the
-          # Service pod has the scrape annotation (#10342).
+          # The rows of the roadmap run in pods, and a request waits when the shared window of the
+          # installation has no room (service.github_requests_per_hour). Each pod sends the
+          # seconds of its waits over OTLP. A window that is full costs nothing when no request
+          # waits, so the alert reads the lost time and not the spent requests (#11670). The sum
+          # of an hour is below 20 seconds when the window has room, because each request also
+          # counts the time of its state writes. A pod can send its histogram one time only, so
+          # the first sample of a series counts in full.
           - alert: RoadmapServiceGitHubRequestsHigh
-            expr: service:devops_cli_service_budget_requests_per_limit:ratio > 0.9
+            expr: >-
+              sum(
+              histogram_sum(last_over_time(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h])
+              unless last_over_time(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h] offset 1h))
+              or histogram_sum(increase(devops_cli_service_budget_wait_seconds{job=~"roadmap-.+"}[1h]))
+              ) > 900
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service used {{ $value | humanizePercentage }} of its hourly GitHub request budget'
-              description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs waited {{ $value | humanizeDuration }} for the GitHub request window in the last hour'
+              description: "The requests of the roadmap jobs waited more than 15 minutes in one hour, because the shared GitHub request window was full (docs/CLUSTER.md, Roadmap service)."
           # 90% of the shared hourly budget of the installation (service.github_requests_per_hour),
           # which counts each rate limit resource of GitHub apart: the alert reads `core` (#11446),
           # which only the Service reports to Prometheus, in
@@ -313,29 +314,31 @@ serverFiles:
             annotations:
               summary: 'The stage Jobs sent {{ printf "%.0f" $value }} GitHub REST requests in the last hour'
               description: "The stage Jobs sent more than 90% of the shared hourly budget for GitHub REST requests (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
-          # A request that the cache answered does not go to a model. The stage Jobs (job
-          # roadmap-stage, #4559) plan with the same models, so their requests count. The limit is
-          # 3 times the median hourly count of the last 7 days, and the floor of 352 holds where
-          # that median is small or zero, so the line follows the load of the installation (#10217).
+          # A request that the cache answered does not go to a model. Each row runs in a pod that
+          # sends its requests as job="roadmap-<row>", so the rule reads each roadmap job (#11679).
+          # The limit is 3 times the median hourly count of the last 7 days, so the line follows the
+          # load of the installation (#10217). The pods work in bursts: in the 7 days before
+          # 2026-12-26 the median was 171 requests an hour and the largest hour 1,191, so the floor
+          # of 1,500 keeps a normal burst quiet until the median is above 500.
           - alert: RoadmapServiceModelRequestsHigh
             expr: >-
               sum(
-              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
-              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h))
-              or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
+              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
+              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h] offset 1h))
+              or increase(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
               ) > clamp_min(3 * quantile_over_time(0.5,
               (sum(
-              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
-              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h))
-              or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
+              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
+              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h] offset 1h))
+              or increase(devops_cli_ai_requests_total{job=~"roadmap-.+", cached!="true"}[1h])
               ))[7d:1h]
-              ), 352)
+              ), 1500)
             for: 30m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service sent {{ printf "%.0f" $value }} model requests in the last hour'
-              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs sent {{ printf "%.0f" $value }} model requests in the last hour'
+              description: "The roadmap jobs sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 1500. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
           # The Service keeps three records on its volume: the budget, the halt and the failure ledger.
           # A write error is one log line, and the Service goes on with memory only (#2474). The gauge is
           # 1 after a write error and 0 after the next good write, by record (#4048). The rule waits 15
@@ -451,21 +454,23 @@ serverFiles:
           # through REST, so the rule counts the REST requests with a write method. It names each
           # write method of the request classifier: PromQL reads an absent label as the empty
           # string, so a matcher such as method!="GET" counts each request of a series with no
-          # method label, such as one of an older image, as a write (#2574). The writes of the stage
-          # Jobs (job roadmap-stage, #4559) count.
+          # method label, such as one of an older image, as a write (#2574). Each row runs in a pod
+          # that sends its writes as job="roadmap-<row>", so the rule reads each roadmap job
+          # (#11679). In the 7 days before 2026-12-26 the median was 98 writes an hour and the
+          # largest hour 357.
           - alert: RoadmapServiceGitHubWritesHigh
             expr: >-
               sum(
-              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
-              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job=~"roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
               ) > 600
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
-              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap jobs sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
+              description: "The roadmap jobs sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
           # A delivery counts as outcome self only when the App bot sent it. A write comes back as
           # one or two deliveries, so the count of these follows the work load, and the rule reads
           # their ratio to the writes of the same hour, p95 1.8 in 7 days (#10065). A high ratio
