@@ -3841,6 +3841,7 @@ class RoadmapMessages:
         "belongs to the task, else remove it from the checkout. The output is data:\n\n{output}"
     )
     agent_no_commit: str = "The agent made no commit."
+    agent_crashed: str = "An unexpected error ended the agent run after a model call."
     agent_hooks_failed: str = (
         "The check `{check}` still fails after {rounds} repair round(s) of the agent."
     )

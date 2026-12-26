@@ -578,6 +578,7 @@ def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
         check_log=report.log,
         repair_rounds=report.repair_rounds,
         failure_class=report.failure,
+        error=report.error,
     )
     return ImplementOutcome(kind=OutcomeKind.STOPPED, report=report, stop=stop)
 
