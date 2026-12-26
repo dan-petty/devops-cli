@@ -165,6 +165,15 @@ def _open_alarm(hits: Sequence[IssueSearchHit], marker: str) -> IssueSearchHit |
     )
 
 
+def _any_alarm(hits: Sequence[IssueSearchHit], marker: str) -> IssueSearchHit | None:
+    """The oldest issue of `hits` of any state whose body holds `marker`, or None."""
+    return min(
+        (hit for hit in hits if marker in (hit.body or "")),
+        key=attrgetter("number"),
+        default=None,
+    )
+
+
 def raise_incident_alarm(
     client: GitHubClient,
     repo: str,
@@ -179,12 +188,15 @@ def raise_incident_alarm(
     assignees: Sequence[str] = (),
     post_repeat_comment: bool = True,
     earlier: EarlierIssues | None = None,
+    file_once: bool = False,
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
     same facts adds no second comment while the alarm stays active (#6193). Warning tickets set
     `post_repeat_comment=False` so an open ticket gets no repeat comment (#8872). The alarm calls
-    `body` only for a new issue (#11588).
+    `body` only for a new issue (#11588). A class with `file_once=True` files an issue only once:
+    an issue of the class of any state stops a new issue, and the alarm returns it unchanged
+    (#11765).
 
     A new issue gets each login of `assignees` that GitHub can assign in `repo` (#9469). An open
     issue with no assignee gets them too, before the repeat comment and also when the comment is
@@ -195,10 +207,17 @@ def raise_incident_alarm(
 
     An open issue of the class in `earlier` stays the issue of the class when `repo` holds none,
     so a class gets no second issue after `roadmap.incident.issue_repo` changes (#11281)."""
-    held = _open_alarm(client.search_issue_bodies(repo, search_marker), marker)
+    hits = client.search_issue_bodies(repo, search_marker)
+    held = _open_alarm(hits, marker)
     if held is None and earlier is not None:
         held = _open_alarm(earlier.hits, marker)
         repo = repo if held is None else earlier.repo
+    if held is None and file_once:
+        seen = _any_alarm(hits, marker)
+        if seen is not None:
+            return Alarm(
+                repo=repo, number=seen.number, filed=False, commented=False, body=seen.body or ""
+            )
     if held is not None:
         if assignees and not held.assignees:
             effect = f"the open incident issue #{held.number} stays without this assignee."
@@ -269,6 +288,7 @@ class IncidentSignal:
     episode_text: str = ""
     assign_commander: bool = True
     post_repeat_comment: bool = True
+    file_once: bool = False
     object_labels: tuple[tuple[str, str], ...] = ()
     evidence: Callable[[], str] | None = field(default=None, compare=False)
 
@@ -1115,6 +1135,8 @@ def evaluate_revert_commit_triggers(
                     ),
                     details=f"Commit `{short_sha}`",
                     occurred_at=occurred,
+                    file_once=True,
+                    post_repeat_comment=False,
                 )
             )
     return signals
@@ -1267,6 +1289,7 @@ def _publish_incident_signals(
             assignees=assignees,
             post_repeat_comment=signal.post_repeat_comment,
             earlier=earlier if moves else None,
+            file_once=signal.file_once,
         )
         name = _issue_name(alarm.repo, alarm.number, seen_from=repo)
         if alarm.filed:

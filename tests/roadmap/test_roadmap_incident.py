@@ -698,6 +698,123 @@ def test_revert_commit_on_main_opens_one_incident_issue(web: WebFake) -> None:
     assert "deadbee" in created[0]["body"]
 
 
+def test_closed_revert_issue_files_no_new_incident_issue(web: WebFake) -> None:
+    """A revert class that already has a closed issue files no new issue (#11765)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    _setup_github_base(
+        web,
+        commits=[
+            {
+                "sha": "deadbeef1234",
+                "commit": {
+                    "message": 'Revert "feat: break proxy"',
+                    "committer": {"date": "2026-11-29T11:30:00Z"},
+                },
+            }
+        ],
+        search_items=[
+            {
+                "number": 480,
+                "state": "closed",
+                "body": "<!-- devops-incident-class: revert:deadbee -->\nIncident body",
+                "assignees": [],
+            }
+        ],
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 511}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert _created_issues(web) == []
+    assert result.opened == []
+
+
+def test_open_revert_issue_gets_no_repeat_comment(web: WebFake) -> None:
+    """A revert class writes no repeat comment on its open issue (#11765)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    opened_store: list[dict[str, Any]] = []
+    _setup_github_base(
+        web,
+        commits=[
+            {
+                "sha": "deadbeef1234",
+                "commit": {
+                    "message": 'Revert "feat: break proxy"',
+                    "committer": {"date": "2026-11-29T11:30:00Z"},
+                },
+            }
+        ],
+        search_items=lambda _req: opened_store,
+    )
+    _gh_answer(
+        web,
+        "POST",
+        f"/repos/{_REPO}/issues",
+        lambda req: (
+            opened_store.append(
+                {
+                    "number": 505,
+                    "state": "open",
+                    **json.loads(req.content.decode("utf-8") or "{}"),
+                }
+            ),
+            {"number": 505},
+        )[1],
+        status=201,
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/505/comments", {"id": 98}, status=201)
+
+    first = run_incident_job(_REPO, config=cfg, now=_now())
+    second = run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=15))
+
+    assert first.opened == [505]
+    assert second.opened == []
+    assert second.commented == []
+    assert _posted_comments(web) == []
+    assert len(_created_issues(web)) == 1
+
+
+def test_closed_slo_burn_issue_still_files_a_new_incident_issue(web: WebFake) -> None:
+    """A closed issue of a non-revert class does not stop a new issue (#11765)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    alert = _alert(
+        alertname="SloBurnHigh",
+        slo="slo-3",
+        burn_rate="16.2",
+        events="28",
+        minutes_ago=75,
+    )
+    _setup_alertmanager(web, [alert])
+    _setup_github_base(
+        web,
+        search_items=[
+            {
+                "number": 481,
+                "state": "closed",
+                "body": "<!-- devops-incident-class: slo-burn:slo-3 -->\nIncident body",
+                "assignees": [],
+            }
+        ],
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 512}, status=201)
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert result.opened == [512]
+    assert len(_created_issues(web)) == 1
+
+
 def test_public_text_masking_omits_non_allowlisted_rfc1918_and_security_values(
     web: WebFake,
 ) -> None:
