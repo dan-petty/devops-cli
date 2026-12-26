@@ -1338,6 +1338,7 @@ class DocsCommandHelp:
         "Build and serve the staged site on localhost:8000. Run the command again after a change "
         "to a page."
     )
+    site_dry_run: str = "Print the plan of the build and its requests. Build nothing."
     site_root: str = "Repository root that holds zensical.toml (default: the current directory)."
     site_project_review_url: str = (
         "Optional URL of the repository project review index added as a Project review nav link."

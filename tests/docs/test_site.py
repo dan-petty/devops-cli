@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,7 +23,7 @@ from tests.support.docs_site import SITE_SHA, built_page, write_files, write_sit
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
-    from tests.support.fakes.process import ProcessFake
+    from tests.support.fakes.process import ProcessCall, ProcessFake
 
 SHA = SITE_SHA
 BLOB = f"https://github.com/example/site/blob/{SHA}"
@@ -333,3 +334,60 @@ def test_the_stage_writes_the_phosphor_stylesheet_that_the_site_settings_name(
     assert (staged.pages_dir / "docs/assets/css/phosphor.css").read_text(
         encoding="utf-8"
     ) == export_text(PHOSPHOR_CSS_FILE)
+
+
+def _install_mermaid(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+    """Do the work of `npm ci`: put the browser build of Mermaid below the working folder."""
+    library = {"node_modules/mermaid/dist/mermaid.min.js": "mermaid 1.2.3\n"}
+    write_files(Path(str(call.cwd)), library)
+    return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+
+
+def test_the_stage_holds_the_mermaid_of_the_npm_pins_of_the_site(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The site serves the browser build of the version that `web/docs-site/package-lock.json` pins.
+    `npm ci` checks the hash of each package and runs no install script (#11763)."""
+    repo = write_site_repository(tmp_path / "repo")
+    pins = {"package.json": '{"private": true}\n', "package-lock.json": '{"packages": {}}\n'}
+    write_files(repo / "web/docs-site", pins)
+    process_fake.answer(["npm", "ci"], ProcessAnswer(side_effect=_install_mermaid))
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    (call,) = process_fake.calls
+    installed = Path(str(call.cwd))
+    assert "--ignore-scripts" in call.argv
+    assert installed.is_relative_to(tmp_path / "stage")
+    assert {name: (installed / name).read_text(encoding="utf-8") for name in pins} == pins
+    assert (staged.pages_dir / "docs/assets/js/mermaid.min.js").read_text(
+        encoding="utf-8"
+    ) == "mermaid 1.2.3\n"
+
+
+def test_a_failed_install_of_mermaid_stops_the_site_build(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A package whose hash differs from the pin makes `npm ci` fail, and the build stops (#11763)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(repo / "web/docs-site", {"package.json": "{}\n", "package-lock.json": "{}\n"})
+    process_fake.answer(
+        ["npm", "ci"], ProcessAnswer(returncode=1, stderr="npm error code EINTEGRITY\n")
+    )
+
+    with pytest.raises(SubprocessError, match="EINTEGRITY") as raised:
+        stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert raised.value.exit_code == 1
+
+
+def test_a_site_with_no_npm_pins_starts_no_npm(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """A repository with no lockfile in `web/docs-site/` gets no Mermaid file and needs no npm
+    (#11763)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(repo / "web/docs-site", {"README.md": "# Libraries\n"})
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert process_fake.calls == []
+    assert not (staged.pages_dir / "docs/assets/js").exists()

@@ -375,10 +375,10 @@ repos:
         stages: [manual]
 
       - id: osv-scanner
-        name: osv-scanner (package-lock.json)
-        entry: osv-scanner scan source --lockfile package-lock.json
+        name: osv-scanner (npm lockfiles)
+        entry: osv-scanner scan source --lockfile package-lock.json --lockfile web/docs-site/package-lock.json
         language: unsupported
-        files: ^package-lock\.json$
+        files: ^(web/docs-site/)?package-lock\.json$
         pass_filenames: false
         require_serial: true
         stages: [manual]

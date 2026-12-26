@@ -1492,6 +1492,9 @@ class DocsMessages:
         "The key docs.unpublished of the project file {file} names {names}. The docs site can "
         "leave out only these root documents: {allowed}."
     )
+    site_libraries_failed: str = (
+        "npm could not install the libraries of the docs site (`web/docs-site/`):\n{output}"
+    )
     site_build_failed: str = (
         "Zensical stopped with exit code {code}. Its output above names each problem."
     )
