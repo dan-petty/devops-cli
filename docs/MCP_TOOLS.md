@@ -668,6 +668,7 @@ Search the project brain and print the ranked entries with their sources.
 | :--- | :--- | :--- | :--- | :--- |
 | `text` | `string` | Yes | - | The text to search the project brain for. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `private_scope` | `string` | No | `` | Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`). |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
@@ -683,6 +684,7 @@ Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID
 | :--- | :--- | :--- | :--- | :--- |
 | `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `private_scope` | `string` | No | `` | Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`). |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 

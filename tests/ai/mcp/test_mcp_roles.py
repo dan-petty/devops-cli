@@ -441,6 +441,26 @@ def test_no_job_role_holds_a_brain_write_tool() -> None:
         assert names & BRAIN_TOOLS == {"brain_search", "brain_show"}
 
 
+def test_only_the_brain_role_publishes_the_private_scope(mcp_dispatcher: DispatcherFake) -> None:
+    """A job reads the entries of its own repository, so a call that names a private scope is
+    refused before a command runs (#11659)."""
+    published = {
+        role: {
+            tool.name
+            for tool in _listed(role)
+            if "private_scope" in tool.input_schema["properties"]
+        }
+        for role in (ROLE_BRAIN, *JOB_ROLES)
+    }
+    arguments = {"text": "x", "repo": "octo/example", "private_scope": "octo/secret"}
+
+    refused = {_call(role, "brain_search", arguments)[0] for role in JOB_ROLES}
+
+    assert published.pop(ROLE_BRAIN) == {"brain_search", "brain_show"}
+    assert set().union(*published.values()) == set()
+    assert (refused, mcp_dispatcher.call_count) == ({True}, 0)
+
+
 def test_the_brain_role_is_no_job_role_and_ops_is_not_served() -> None:
     """The role tables name the brain role apart from the job roles."""
     assert (ROLE_BRAIN in JOB_ROLES, ROLE_OPS in JOB_ROLES) == (False, False)

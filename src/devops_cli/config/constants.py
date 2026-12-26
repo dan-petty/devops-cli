@@ -3223,6 +3223,10 @@ CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 # One sync copies at most 500 changed issues. An item entry holds at most 3 references, 5 near items
 # and 10 used entries.
 CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS: Final[int] = 3_888_000
+# The ACL user of `valkey-roadmap` that only the pod `brain-mcp` logs in as (#9693). A process with
+# this `roadmap.state.username` is the brain endpoint (#11659): the store refuses the login of
+# another pod, which does not hold the password.
+CONST_ROADMAP_BRAIN_ENDPOINT_USER: Final[str] = "brainmcp"
 CONST_ROADMAP_BRAIN_SYNC_MAX_ISSUES: Final[int] = 500
 CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5

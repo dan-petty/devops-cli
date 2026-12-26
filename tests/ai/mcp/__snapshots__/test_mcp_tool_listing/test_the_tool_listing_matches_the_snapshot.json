@@ -1384,6 +1384,11 @@
           "description": "Print the result as JSON.",
           "type": "boolean"
         },
+        "private_scope": {
+          "default": "",
+          "description": "Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`).",
+          "type": "string"
+        },
         "repo": {
           "anyOf": [
             {
@@ -1425,6 +1430,11 @@
           "default": false,
           "description": "Print the result as JSON.",
           "type": "boolean"
+        },
+        "private_scope": {
+          "default": "",
+          "description": "Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`).",
+          "type": "string"
         },
         "repo": {
           "anyOf": [
