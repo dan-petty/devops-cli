@@ -1540,6 +1540,77 @@ def test_the_quote_mark_after_a_bare_value_stays_at_each_depth_of_json(
     assert redact_text(document(_VALUE)) == document(mask)
 
 
+_UNICODE_ESCAPED_JSON_CASES = [
+    ("password", "<masked-password>"),
+    ("token", "<masked-token>"),
+    ("api_key", "<masked-api-key>"),
+    ("client_secret", "<masked-secret>"),
+]
+
+
+def _unicode_escaped_document(name: str, value: str, depth: int) -> str:
+    """Write a JSON document whose inner quote marks use the `\\u0022` escape."""
+
+    def dumps(item: object) -> str:
+        return json.dumps(item).replace('\\"', "\\u0022")
+
+    text = dumps({name: value, "user": "alice"})
+    for _ in range(depth):
+        text = dumps({"body": text})
+    return text
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize(("name", "label"), _UNICODE_ESCAPED_JSON_CASES)
+def test_unicode_escaped_json_masks_a_value_at_each_depth(
+    name: str, label: str, depth: int
+) -> None:
+    """A JSON key and value in `\\u0022` quote marks are masked at each depth."""
+    masked = redact_text(_unicode_escaped_document(name, _VALUE, depth))
+
+    assert _VALUE not in masked
+    assert label in masked
+    parsed: object = json.loads(masked)
+    while isinstance(parsed, dict) and "body" in parsed:
+        parsed = json.loads(parsed["body"])
+    assert parsed == {name: label, "user": "alice"}
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize(("name", "label"), _UNICODE_ESCAPED_JSON_CASES)
+def test_unicode_escaped_json_stays_valid_and_a_second_mask_changes_nothing(
+    name: str, label: str, depth: int
+) -> None:
+    """The masked document is valid JSON, and a second mask changes nothing."""
+    masked = redact_text(_unicode_escaped_document(name, _VALUE, depth))
+
+    assert redact_text(masked) == masked
+    assert label in masked
+
+
+@pytest.mark.parametrize("depth", [0, 1])
+def test_a_log_without_unicode_escape_skips_unicode_rules(
+    monkeypatch: pytest.MonkeyPatch, depth: int
+) -> None:
+    """A log with no `\\u0022` escape uses the existing rules only."""
+    from devops_cli.security import sanitizer
+
+    def sentinel(*args: object, **kwargs: object) -> str:
+        raise AssertionError("the unicode rules must not run on a text with no u0022 escape")
+
+    monkeypatch.setattr(
+        sanitizer, "_mask_named_values_with_unicode_quotes", sentinel, raising=False
+    )
+    text = json.dumps({"password": _VALUE, "user": "alice"})
+    for _ in range(depth):
+        text = json.dumps({"body": text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert "<masked-password>" in masked
+
+
 @pytest.mark.parametrize(
     "text",
     [

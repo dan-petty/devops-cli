@@ -367,11 +367,21 @@ _SK_START = (
 # can cut the closing mark. Then the end of the JSON string around a value in `'` ends the reading,
 # at each depth of JSON. White space is an escape in a document inside a string of another one.
 _JSON_SPACE = r"(?:[^\S\r\n]|\\{1,15}[nrt])*"
+# A quote mark written as the `\u0022` escape, with the backslashes of each enclosing JSON string. Some
+# JSON writers, such as .NET `System.Text.Json`, use this escape by default.
+_UNICODE_QUOTE = r"\\{1,15}u0022"
 _QUOTED_REST = (
     rf"""(?>(?:(?(double)|(?!\\{{0,15}}"(?:{_JSON_SPACE}[}}\]])*(?:{_JSON_SPACE}[,:]{_JSON_SPACE}"""
     r"""(?:\\{0,15}"|[{\[]|-?\d|true|false|null)|(?<=[}\]])(?:\s|\Z|\\{0,15}["nrt]))))"""
     + _before_no_mark_of_another_credential("(?P=quote)")
     + r"""(?:''|'\\{1,15}''|\\[\\"']?|(?!(?P=quote))[^\\\r\n]))*)"""
+)
+_QUOTED_REST_UNICODE = (
+    rf"""(?>(?:(?(double)|(?!\\{{0,15}}(?:{_UNICODE_QUOTE}|")(?:{_JSON_SPACE}[}}\]])*"""
+    rf"""(?:{_JSON_SPACE}[,:]{_JSON_SPACE}(?:\\{{0,15}}"|[{{\[]|-?\d|true|false|null)"""
+    r"""|(?<=[}\]])(?:\s|\Z|\\{0,15}["nrt]))))"""
+    + _before_no_mark_of_another_credential("(?P=quote)")
+    + rf"""(?:''|'\\{{1,15}}''|{_UNICODE_QUOTE}|\\[\\"']?|(?!(?P=quote))[^\\\r\n]))*)"""
 )
 
 
@@ -415,6 +425,10 @@ _NAMED_VALUE_MIN_LENGTH = 8
 # The end of a JSON string with the next part of the document after it. A log can cut a Python
 # dictionary inside the string, and then a value in it has no closing mark.
 _JSON_STRING_END = r'"[}\]]*(?:,[^\S\r\n]?(?:["{\[]|-?\d|true|false|null)|(?<=[}\]])(?:\s|\Z))'
+_JSON_STRING_END_UNICODE = (
+    rf"""(?:{_UNICODE_QUOTE}|")[}}\]]*(?:,[^\S\r\n]?(?:{_UNICODE_QUOTE}|["{{[]|-?\d|true|false|null)"""
+    r"""|(?<=[}\]])(?:\s|\Z))"""
+)
 # The rest of a JSON key after its closing mark, as in `{"token=": [5]}`: a colon, and an item with no
 # quote marks or the brackets before an item in quote marks. The mark of such a key opens no value.
 _JSON_KEY_END = (
@@ -439,12 +453,24 @@ _SEPARATOR = r"""
     # `==` compares two values.
     [^\S\r\n]*(?P<sep>(?>:=|=>|[:=]))(?!=)[^\S\r\n]*
     """
+_SEPARATOR_UNICODE = (
+    r"""
+    (?P<key_quote>(?P<key_escape>\\)?(?:(?P<key_double>"""
+    + _UNICODE_QUOTE
+    + r"""|")|'))?
+    [^\S\r\n]*(?P<sep>(?>:=|=>|[:=]))(?!=)[^\S\r\n]*
+    """
+)
 # White space in a list. In a document inside a string of another one, a line break is an escape.
 _LIST_SPACE = r"(?:\s|\\(?-i:[nrt]))*+"
 # A character of a value in quote marks, after the groups `open` and `mark` for its opening mark. The
 # same mark ends the value. These do not end it: an escaped mark (`\"`, and `\\\"` in a document
 # inside a string), and `''` (YAML) and `'\''` (shell). The mark that ends the outer string does.
 _QUOTED_CHAR = r"""(?:\\\\\\[^\r\n]|''|'\\''|(?!(?P=open))(?:\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))"""
+_QUOTED_CHAR_UNICODE = (
+    rf"""(?!(?P=open))(?:{_UNICODE_QUOTE}|\\\\\\[^\r\n]|''|'\\''"""
+    r"""|(?:\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))"""
+)
 # A check before such a character: the mark after it does not open the value of the next credential. A
 # mark before a comma, a closing bracket or the end of the text ends a value, as in
 # `{"api_key": "x my_secret="}`, and an escaped mark opens none.
@@ -456,6 +482,10 @@ _NO_NEXT_VALUE = _before_no_mark_of_another_credential(
 _NO_NAME_IN_MARKS = (
     r"""(?!(?P<name_mark>\\?["'])(?:(?!(?P=name_mark))(?:\\[^\r\n]|[^\\\r\n]))*+"""
     r"""(?P=name_mark)[^\S\r\n]*[:=])"""
+)
+_NO_NAME_IN_MARKS_UNICODE = (
+    rf"""(?!(?P<name_mark>{_UNICODE_QUOTE}|\\?["'])(?:(?!(?P=name_mark))"""
+    rf"""(?:{_UNICODE_QUOTE}|\\[^\r\n]|[^\\\r\n]))*+(?P=name_mark)[^\S\r\n]*[:=])"""
 )
 # The name of the next credential with its separator and the start of its value.
 _NEXT_NAME = (
@@ -515,6 +545,58 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     )""",
     re.IGNORECASE | re.VERBOSE,
 )
+_NAMED_VALUE_RE_UNICODE: Final[re.Pattern[str]] = re.compile(
+    _NAME + _SEPARATOR_UNICODE + rf"""
+    (?!\[{_LIST_SPACE}<masked-)"""
+    r"""(?:\[[^\S\r\n]*)?(?:b(?=["']))?
+    (?(heading)"""
+    + _NO_NAME_IN_MARKS_UNICODE
+    + r""")
+    (?:
+      (?(key_quote)(?(key_double)|(?!"""
+    + _JSON_STRING_END_UNICODE
+    + r""")))
+      (?P<open>(?(key_escape)\\|\\?)(?P<mark>["']|"""
+    + _UNICODE_QUOTE
+    + r"""))(?!<masked-)
+      (?(key_quote)|(?![,:]?\s|[,:](?:"""
+    + _UNICODE_QUOTE
+    + r"""|["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]])|[}\]]+(?:[,\s]|\Z)))
+      (?:
+        (?:(?<=")|(?<=u0022)|(?!(?>(?:(?!(?P=open))(?:"""
+    + _UNICODE_QUOTE
+    + r"""|\\[^\r\n]|[^"'\\\r\n]))*)"""
+    + _JSON_STRING_END_UNICODE
+    + r"""))
+        (?P<quoted>(?:"""
+    + _NO_NEXT_VALUE
+    + _QUOTED_CHAR_UNICODE
+    + r"""){8,}+|(?:"""
+    + _NO_NEXT_VALUE
+    + _QUOTED_CHAR_UNICODE
+    + r""")++(?=(?P=open)))(?=(?P=open)|[\w-])
+        |(?(key_quote)(?P<cut>(?>(?:(?!(?:"""
+    + _UNICODE_QUOTE
+    + r"""|")[^\S\r\n]?(?:[,}\]\r\n]|\Z)|(?P=open))
+          (?:"""
+    + _UNICODE_QUOTE
+    + r"""|\\\\\\[^\r\n]|\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))+))|(?!))
+      )
+      |(?P<unclosed>(?(key_escape)\\|\\?)(?:["']|"""
+    + _UNICODE_QUOTE
+    + r""")(?!"""
+    + _JSON_KEY_END
+    + r"""))?(?!<masked-)
+      (?P<bare>(?:(?!&[\w.-]{1,40}=|"""
+    + _NEXT_LINE
+    + r"""|(?(heading)"""
+    + _NEXT_NAME
+    + r"""|(?!)))(?:(?(key_quote)[^\s"',;\\()\[\]{}]|"""
+    + _VALUE_CHAR
+    + r""")))+)
+    )""",
+    re.IGNORECASE | re.VERBOSE,
+)
 # The name of a credential in the value of another one, with its own value, as in
 # `password: db_password: value`. The text before the word holds no name with a separator, because the
 # rules for names would then take this name as the value of that one.
@@ -529,6 +611,16 @@ _INNER_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     # A shell reads `'one'two` as one value, so the rules for names mask all of such a text.
     + rf"""{_NO_NAME_IN_MARKS}(?P<open>\\?(?P<mark>["']))"""
     + rf"""(?:(?!{_JSON_STRING_END}){_QUOTED_CHAR})*+(?:(?P=open)(?!\w)|(?!(?P=open)))"""
+    + rf"""|{_VALUE_CHAR}++))""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_INNER_VALUE_RE_UNICODE: Final[re.Pattern[str]] = re.compile(
+    _NAME
+    + _SEPARATOR_UNICODE
+    + rf"""(?P<pair>{_INNER_NAME}(?!{_INNER_NAME})(?P<value>"""
+    + rf"""{_NO_NAME_IN_MARKS_UNICODE}(?P<open>\\?(?P<mark>["']|{_UNICODE_QUOTE}))"""
+    + rf"""(?:(?!{_JSON_STRING_END_UNICODE}){_QUOTED_CHAR_UNICODE})*+"""
+    + r"""(?:(?P=open)(?!\w)|(?!(?P=open)))"""
     + rf"""|{_VALUE_CHAR}++))""",
     re.IGNORECASE | re.VERBOSE,
 )
@@ -556,6 +648,19 @@ _NAMED_LIST_RE: Final[re.Pattern[str]] = re.compile(
     _NAME + _SEPARATOR + rf"\[(?P<items>(?:(?:(?<=\[)|,){_LIST_ITEM}{_LIST_SPACE})++)",
     re.IGNORECASE | re.VERBOSE,
 )
+_LIST_ITEM_UNICODE = (
+    rf"""{_LIST_SPACE}(?P<item>(?:b(?=["']))?{_NO_NAME_IN_MARKS_UNICODE}"""
+    rf"""(?P<open>\\?(?P<mark>["']|{_UNICODE_QUOTE}))"""
+    rf"""(?:(?!{_JSON_STRING_END_UNICODE}){_QUOTED_CHAR_UNICODE})*+(?:(?P=open))?"""
+    rf"""|(?:(?![\[\]]){_VALUE_CHAR})++)"""
+)
+_LIST_ITEM_RE_UNICODE: Final[re.Pattern[str]] = re.compile(f"{_LIST_ITEM_UNICODE}?", re.IGNORECASE)
+_NAMED_LIST_RE_UNICODE: Final[re.Pattern[str]] = re.compile(
+    _NAME
+    + _SEPARATOR_UNICODE
+    + rf"\[(?P<items>(?:(?:(?<=\[)|,){_LIST_ITEM_UNICODE}{_LIST_SPACE})++)",
+    re.IGNORECASE | re.VERBOSE,
+)
 # A path of words, such as `repos/octo/repo/actions/secrets/NAME`.
 _WORD_PATH_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:[a-z._-]+|[A-Z][A-Z_-]*)(?:/(?:[a-z._-]+|[A-Z][A-Z_-]*))+"
@@ -565,11 +670,23 @@ _WORD_PATH_RE: Final[re.Pattern[str]] = re.compile(
 _NAME_END_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:passwords?|passwd|passphrase|pwd?|token|bearer|secret|key)\\?[\"']?[^\S\r\n]*[:=]"
 )
+_NAME_END_RE_UNICODE: Final[re.Pattern[str]] = re.compile(
+    rf"(?:passwords?|passwd|passphrase|pwd?|token|bearer|secret|key)(?:{_UNICODE_QUOTE}|\\?[\"'])?"
+    r"[^\S\r\n]*[:=]"
+)
 # The same search for a list.
 _LIST_START_RE: Final[re.Pattern[str]] = re.compile(_NAME_END_RE.pattern + r"[=>]?[^\S\r\n]*\[")
+_LIST_START_RE_UNICODE: Final[re.Pattern[str]] = re.compile(
+    _NAME_END_RE_UNICODE.pattern + r"[=>]?[^\S\r\n]*\["
+)
 # The same search for the name of another credential in the place of a value.
 _INNER_START_RE: Final[re.Pattern[str]] = re.compile(
     _NAME_END_RE.pattern + r"""[=>]?[^\S\r\n]*[^\s"',;]{0,60}?""" + _NAME_END_RE.pattern
+)
+_INNER_START_RE_UNICODE: Final[re.Pattern[str]] = re.compile(
+    _NAME_END_RE_UNICODE.pattern
+    + r"""[=>]?[^\S\r\n]*[^\s"',;]{0,60}?"""
+    + _NAME_END_RE_UNICODE.pattern
 )
 # What stands after a name when it has no value, or a value that a rule masked.
 _MASKED_OR_EMPTY = r"""(?:\\*+["']?<masked-[a-z-]+>\\*+["']?|null\b|\\*+(?:"\\*+"|'\\*+'))"""
@@ -752,7 +869,13 @@ def _mask_named_value(match: re.Match[str], is_code: bool) -> str:
     return text[:start] + quote + label + quote + text[start + len(value) :]
 
 
-def _mask_named_list(match: re.Match[str], mask_value: Callable[[re.Match[str]], str]) -> str:
+def _mask_named_list(
+    match: re.Match[str],
+    mask_value: Callable[[re.Match[str]], str],
+    *,
+    named_value_re: re.Pattern[str] = _NAMED_VALUE_RE,
+    list_item_re: re.Pattern[str] = _LIST_ITEM_RE,
+) -> str:
     """Mask each item of a list after a credential name.
 
     The rule for one value reads the name with each item, so `null`, a reference and an item that is
@@ -773,14 +896,36 @@ def _mask_named_list(match: re.Match[str], mask_value: Callable[[re.Match[str]],
         ):
             return item.group(0)
         space = item.group(0).removesuffix(value)
-        return space + _NAMED_VALUE_RE.sub(mask_value, head + value).removeprefix(head)
+        return space + named_value_re.sub(mask_value, head + value).removeprefix(head)
 
     start = match.start("items") - match.start()
-    return match.group(0)[:start] + _LIST_ITEM_RE.sub(mask_item, match["items"])
+    return match.group(0)[:start] + list_item_re.sub(mask_item, match["items"])
+
+
+def _mask_named_values_with_unicode_quotes(text: str, is_code: bool) -> str:
+    """Mask the value of each credential name in a text that can hold `\\u0022` quote marks."""
+    lowered = text.lower()
+    if not _NAME_END_RE_UNICODE.search(lowered):
+        return text
+    mask_value = partial(_mask_named_value, is_code=is_code)
+    masked = _NAMED_VALUE_RE_UNICODE.sub(mask_value, text)
+    if not _LIST_START_RE_UNICODE.search(lowered):
+        return masked
+    return _NAMED_LIST_RE_UNICODE.sub(
+        partial(
+            _mask_named_list,
+            mask_value=mask_value,
+            named_value_re=_NAMED_VALUE_RE_UNICODE,
+            list_item_re=_LIST_ITEM_RE_UNICODE,
+        ),
+        masked,
+    )
 
 
 def _mask_named_values(text: str, is_code: bool) -> str:
     """Mask the value of each credential name in a text."""
+    if "u0022" in text:
+        return _mask_named_values_with_unicode_quotes(text, is_code)
     lowered = text.lower()
     if not _NAME_END_RE.search(lowered):
         return text
@@ -816,7 +961,9 @@ def _mask_inner_values(text: str, is_code: bool) -> str:
     `password: my-secret: login failed`. So this rule masks the second value and nothing else, and
     the rules for names decide on the text between them.
     """
-    if not _INNER_START_RE.search(text.lower()):
+    has_unicode = "u0022" in text
+    start_re = _INNER_START_RE_UNICODE if has_unicode else _INNER_START_RE
+    if not start_re.search(text.lower()):
         return text
 
     def mask_pair(match: re.Match[str]) -> str:
@@ -825,7 +972,8 @@ def _mask_inner_values(text: str, is_code: bool) -> str:
         before = match.group(0).removesuffix(match["pair"])
         return before + _mask_named_values(match["pair"], is_code)
 
-    return _INNER_VALUE_RE.sub(mask_pair, text)
+    pattern = _INNER_VALUE_RE_UNICODE if has_unicode else _INNER_VALUE_RE
+    return pattern.sub(mask_pair, text)
 
 
 def _mask_basic_credentials(match: re.Match[str]) -> str:
