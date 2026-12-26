@@ -403,7 +403,7 @@ Only a person merges a pull request outside homelab except for these three machi
 
 1. **Renovate**: Renovate enables GitHub native squash auto-merge (`platformAutomerge: true`) on every update—including major updates, pins, lock file maintenance, and security fixes (`vulnerabilityAlerts`)—with no `dependencyDashboardApproval` holds; GitHub merges each pull request after the required checks of `main` pass.
 2. **Release pull requests**: `release.yml` turns on auto-merge of the release pull request with the App token unless `hold-release` is set, or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
-3. **Repository onboarding**: `devops repos onboard` row 11 marks a template pull request ready and turns on auto-merge ([ADR 0035](adr/0035-the-onboard-command-owns-the-repository-settings.md)); outside homelab, agents open it as a draft for a person to merge.
+3. **Repository onboarding**: `devops repos onboard` row 11 marks a template pull request ready and turns on auto-merge ([ADR 0041](adr/0041-opentofu-holds-the-repository-settings.md)); outside homelab, agents open it as a draft for a person to merge.
 - **Human Review Round (`tuicr`)**: When a person reviews a diff in `tuicr` and leaves `issue`, `question`, or `nit` comments (`.devops/tuicr.config.toml`):
   1. Find the active session with `tuicr review list --repo <worktree>` (`"active": true`; ask the user if zero or multiple are active).
   2. Read only the JSON from `tuicr review comments --repo <worktree> --session <slug>` (do not read the clipboard or session file).

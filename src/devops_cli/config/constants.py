@@ -1779,15 +1779,16 @@ CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
 }
 # What the token of the drift check asks for instead, as the nightly drift Job of
 # `devops repos onboard --all --plan` sets with `service.github_app.drift_check` (#6783): each
-# permission of the GETs of the rows that the Job runs. The GitHub page "Permissions required for
+# permission of the GETs of the rows that the Job runs. The drift Job of the OpenTofu roots
+# (`github-settings-drift`, #5328) asks for the same set. The GitHub page "Permissions required for
 # GitHub Apps" names Administration for the security toggles and the workflow permissions,
 # Metadata for the rulesets, Actions for the environments, Environments for their variables and
 # secrets, Secrets for the names of the Actions secrets, and Issues for the labels. GitHub gives
-# some fields only to a write permission (#6888): the merge settings of a repository need Contents
-# write ("Get a repository"), and `bypass_actors` of a ruleset and the Code Quality setup need
-# Administration write ("Get a repository ruleset", "Permissions required for GitHub Apps"). The
-# pod holds the key of the App, which can mint a write token anyway; a plan sends GET requests
-# only, because `RouteWriter` sends no write without `--confirm`.
+# some fields only to a write permission (#6888): the merge settings of a repository, which the
+# plan of a root reads, need Contents write ("Get a repository"). `bypass_actors` of a ruleset and
+# the Code Quality setup need Administration write ("Get a repository ruleset", "Permissions
+# required for GitHub Apps"). The pod holds the key of the App, which can mint a write token anyway;
+# a plan sends GET requests only, because `RouteWriter` sends no write without `--confirm`.
 CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     **CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
     "administration": "write",
@@ -1797,8 +1798,8 @@ CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
 # of the drift check, because the round reads the same rows, and the writes of the round. The labels
 # and the onboarding issue need Issues write. The draft template pull request needs Pull requests
 # write, and Workflows write for the workflow files of the template. The round sends only the
-# writes of rows 8 and 9, so Administration write reads the Code Quality setup and the bypass actors
-# and changes no setting. The tokens of the other rows of the Service keep their own set.
+# writes of rows 8 and 9, so Administration write reads the Code Quality setup and changes no
+# setting. The tokens of the other rows of the Service keep their own set.
 CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     **CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
     "issues": "write",

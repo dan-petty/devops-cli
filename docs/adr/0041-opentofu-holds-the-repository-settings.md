@@ -1,11 +1,13 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-28
 decision-makers: [owner]
 issue: 7497
 tracker: 5311
+supersedes: ["0035"]
 amends: ["0026", "0032"]
 amended-by: ["0046", "0063"]
+body-hash: 0f351f7cac0773793cb0219438d898161002ff791adbe47db3f5b265e51baa3f
 ---
 
 # OpenTofu holds the repository settings that the provider can hold
@@ -18,7 +20,7 @@ amended-by: ["0046", "0063"]
 
 - An open tool makes the plan, the diff, the apply and the drift check (AGENTS.md rule 3).
 - Each setting has one copy and one writer.
-- Only a person changes a repository setting (AGENTS.md), with one approval for each change.
+- An agent changes a repository setting only as code, with a review of the saved plan (AGENTS.md).
 - No secret value goes into a state, a plan or a log.
 
 ## Considered Options
@@ -60,11 +62,11 @@ This restores decision 4 of ADR 0026. A root holds each repository, its vulnerab
 
 ### 3. The `main` ruleset
 
-This amends decision 7 of ADR 0026. A provider update drops each rule that the provider cannot hold (#3664), so `code_quality` and `code_coverage` go to a second ruleset, `quality`, which the owner keeps. GitHub applies the most restrictive rule of the rulesets of a branch.
+This amends decision 7 of ADR 0026. A provider update drops each rule that the provider cannot hold (#3664), so `code_quality` and `code_coverage` go to a second ruleset, `quality`. `devops repos onboard` creates `quality` once, and the owner changes it. GitHub applies the most restrictive rule of the rulesets of a branch.
 
 ### 4. What onboard keeps
 
-`devops repos onboard` keeps the template pull request, missing labels (the workflow Labels of the template creates and updates each `scope/*` label of `.github/labels.yml`), the webhook, the release key, and the Service, cluster, RAG and OpenSpec rows. Each setting that provider 6.13.0 cannot hold keeps one API call that names its upstream item: private vulnerability reporting (#2399), immutable releases (#2746), code scanning default setup (#3315), the Code Quality setup (#2877), and the creation of ruleset `quality` (#3664).
+`devops repos onboard` keeps the template pull request, missing labels, the webhook check, the release key with its variable `RELEASE_APP_KEY_FINGERPRINT`, and the Service, cluster, RAG and OpenSpec rows. It creates no repository. Each setting that provider 6.13.0 cannot hold keeps one API call that names its upstream item: private vulnerability reporting (#2399), immutable releases (#2746), code scanning default setup (#3315), the Code Quality setup (#2877), and the creation of ruleset `quality` (#3664).
 
 ### 5. A person merges, and a command applies
 
@@ -84,21 +86,23 @@ A private repository on the Free plan gets no release flow and no repository sec
 - Good, because each change shows in a saved plan before the apply, also a removal.
 - Bad, because a person applies each change that `devops tf converge` refuses.
 - Bad, because five API calls stay until the provider holds their settings.
+- Bad, because a drift of a root fires no alert until #11630.
 
 ### Confirmation
 
 - After the import, `tofu plan -detailed-exitcode` of each root exits 0.
 - A change that `devops tf converge` refuses stops before the apply, and no workflow of infra runs `tofu apply`.
 - A plan that removes a required check shows an update of `github_repository_ruleset`.
-- The drift job of #5328 runs `tofu plan -detailed-exitcode` on each root.
+- The drift job of #5328 plans each root.
+- The route-ownership test fails on an OpenTofu write route in onboard.
 
 ## More Information
 
-- The design and the evidence: `openspec/changes/7497-onboard-settings-opentofu/`.
-- On acceptance, this record supersedes ADR 0035, and its pull request moves the citations of ADR 0035.
+- Design: `openspec/changes/archive/2026-12-25-7497-onboard-settings-opentofu/`.
+- Rows: [the onboard page](../repos/onboard.md).
 
 ## Status History
 
 2026-12-03: Amended by ADR 0046, section 5: an agent runs the apply of one root with `devops tf converge`.
-2026-12-03: Fact out of date: AGENTS.md gives each repository setting that a command can change to an agent, with a limit and a review (#8243).
 2026-12-08: Amended by ADR 0063, section 3.
+2026-12-25: Accepted by the owner, the merge of the pull request of #7497.

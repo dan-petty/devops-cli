@@ -1188,13 +1188,6 @@ def worktrees_prune(
 # =============================================================================
 
 
-class OnboardVisibility(StrEnum):
-    """The visibility of a repository that `--create` makes."""
-
-    PUBLIC = "public"
-    PRIVATE = "private"
-
-
 class OnboardReleaseType(StrEnum):
     """The release types of release-please that the template asks."""
 
@@ -1204,8 +1197,9 @@ class OnboardReleaseType(StrEnum):
 
 
 def _onboard_rows(only: str | None) -> frozenset[int] | None:
-    """The row numbers of `--only`, or None for every row."""
-    from devops_cli.github.onboard.run import ROW_NAMES
+    """The row numbers of `--only`, or None for every row. A number of a setting that an OpenTofu
+    root holds is refused with the name of the root (ADR 0041)."""
+    from devops_cli.github.onboard.run import OPENTOFU_ROWS, ROW_NAMES
 
     if only is None:
         return None
@@ -1213,6 +1207,10 @@ def _onboard_rows(only: str | None) -> frozenset[int] | None:
         rows = frozenset(int(part) for part in only.split(",") if part.strip())
     except ValueError:
         rows = frozenset({-1})
+    if opentofu := sorted(rows & OPENTOFU_ROWS):
+        raise typer.BadParameter(
+            MESSAGES.repos.onboard_only_opentofu.format(value=",".join(map(str, opentofu)))
+        )
     if not rows or not rows <= set(ROW_NAMES):
         raise typer.BadParameter(
             MESSAGES.repos.onboard_only_invalid.format(value=only, last=max(ROW_NAMES))
@@ -1296,11 +1294,6 @@ def onboard(
     plan: Annotated[bool, typer.Option("--plan", help=HELP.repos.onboard_plan)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.repos.onboard_dry_run)] = False,
     confirm: Annotated[bool, typer.Option("--confirm", help=HELP.repos.onboard_confirm)] = False,
-    create: Annotated[bool, typer.Option("--create", help=HELP.repos.onboard_create)] = False,
-    visibility: Annotated[
-        OnboardVisibility | None,
-        typer.Option("--visibility", help=HELP.repos.onboard_visibility),
-    ] = None,
     scope: Annotated[
         list[str] | None, typer.Option("--scope", help=HELP.repos.onboard_scope)
     ] = None,
@@ -1354,8 +1347,6 @@ def onboard(
 
     if sum((plan, dry_run, confirm)) > 1:
         raise typer.BadParameter(MESSAGES.repos.onboard_modes_exclusive)
-    if create and visibility is None:
-        raise typer.BadParameter(MESSAGES.repos.onboard_create_visibility)
     if exit_zero and not all_repos:
         raise typer.BadParameter(MESSAGES.repos.onboard_exit_zero_needs_all)
     rows = _onboard_rows(only)
@@ -1366,8 +1357,6 @@ def onboard(
             repo=RepoRef(target),
             confirm=confirm,
             workdir=Path.cwd(),
-            create=create,
-            visibility=visibility.value if visibility else None,
             scopes=tuple(scope or ()),
             release_flow=release_flow,
             release_type=release_type.value if release_type else None,

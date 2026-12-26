@@ -30,8 +30,8 @@ tests:
               severity: warning
               repo: example-org/app
             exp_annotations:
-              summary: "Repository example-org/app has 2 rows off its settings baseline"
-              description: "The last nightly drift check found rows of example-org/app that differ from the baseline of the template repository. Read the rows in the log of the last Job of CronJob repos-drift, or run `devops repos onboard example-org/app --plan`. Then apply the baseline with `--confirm`, or change the baseline (k8s/README.md, Alerting)."
+              summary: "Repository example-org/app has 2 onboarding rows to change"
+              description: "The last nightly drift check found onboarding rows of example-org/app that need a change. Read the rows in the log of the last Job of CronJob repos-drift, or run `devops repos onboard example-org/app --plan`. Then apply them with `--confirm` (k8s/README.md, Alerting)."
       - eval_time: 5h
         alertname: RepositorySettingsUnreadable
         exp_alerts: []

@@ -8,11 +8,8 @@ the version of `.copier-answers.yml` cannot tell a local change from a stale fil
 each new tag of the template with `copier update`, a 3-way merge that keeps local text and leaves
 conflict markers where the template changes the lines of a local change (#8334). The branch is
 always the default head plus one commit: the commit takes the default head as its parent, and a
-run sends no write while the files of the pull request are the files that the repository lacks. A
-repository that needs no write gives row 10 the checks of the head of its open
-template pull request. A merged or closed template pull request gives row 10 no check: its head
-ran the workflows of that time, and the first confirmed run already wrote its checks into the
-live ruleset (#7476). Row 11 marks the pull request ready and runs
+run sends no write while the files of the pull request are the files that the repository lacks.
+Row 11 marks the pull request ready and runs
 `gh pr merge --auto --squash --match-head-commit` for the head that the checks ran on. It does
 not merge a pull request that adds no file to the default branch.
 """
@@ -21,20 +18,13 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import sys
-from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from io import StringIO
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
-import yaml
-
-from devops_cli.config.constants import CONST_GITHUB_WORKFLOWS_DIR
 from devops_cli.core.polling import poll
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, read_pr_checks
 from devops_cli.github.client import missing_pull_reviewers
-from devops_cli.github.onboard.baseline import SETTINGS_FILE
 from devops_cli.github.onboard.model import DOC_MERGE, PersonStep, Row, RowContext, RowState
 from devops_cli.github.onboard.routes import TEMPLATE_BRANCH
 from devops_cli.github.rate_limiter import run_gh
@@ -54,7 +44,7 @@ _TEMPLATE_PULL_BODY: Final[str] = (
     "the template with `copier update`."
 )
 _FILE_MODE: Final[str] = "100644"
-# Why rows 9 to 11 take nothing from the template for a repository of `github.leaf_repositories`.
+# Why rows 9 and 11 take nothing from the template for a repository of `github.leaf_repositories`.
 LEAF_REASON: Final[str] = "the repository is in github.leaf_repositories"
 # Why row 11 does not merge a template pull request that the default branch needs no file of.
 _ADDS_NOTHING_REASON: Final[str] = (
@@ -143,111 +133,6 @@ def removed_paths(
     return removed
 
 
-def _reports(workflow: str, check: str) -> bool:
-    """Whether a job of the workflow text `workflow` reports the check `check`: the name of the
-    job, else its ID, and for a job that calls a reusable workflow, `<name> / <called job>`."""
-    jobs = (yaml.safe_load(workflow) or {}).get("jobs") or {}
-    for job_id, job in jobs.items():
-        name = str(job.get("name") or job_id)
-        if check.startswith(f"{name} / ") if "uses" in job else check == name:
-            return True
-    return False
-
-
-def unreported_checks(
-    session: GitHubSession,
-    repo: str,
-    ref: str | None,
-    files: Mapping[str, str],
-    checks: Iterable[str],
-    *,
-    leaf: bool = False,
-) -> dict[str, str]:
-    """Each check of `checks` that the repository cannot report, with the reason: each workflow of
-    the rendered `files` that reports it is one that row 9 does not write. That is a workflow that
-    a commit removed from `ref`, the default branch (#9161, #10416), and each workflow of a `leaf`
-    repository, which takes no template file (#10498)."""
-    reasons: dict[str, str] = {}
-    if ref is None:
-        return reasons
-    for check in checks:
-        workflows = [
-            path
-            for path, text in files.items()
-            if path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and _reports(text, check)
-        ]
-        if leaf and workflows:
-            reasons[check] = LEAF_REASON
-            continue
-        missing = [path for path in workflows if not session.client.path_exists_at(repo, path, ref)]
-        if not missing or len(missing) < len(workflows):
-            continue
-        removed = removed_paths(session, repo, missing, ref)
-        if len(removed) == len(missing):
-            reasons[check] = ", ".join(
-                f"commit {sha[:7]} removed {path}" for path, sha in removed.items()
-            )
-    return reasons
-
-
-def drop_empty_check_rules(ruleset: dict[str, Any]) -> None:
-    """Remove from `ruleset` each required checks rule that requires no check: the removal of an
-    unreported check can leave such a rule, and it has no effect (#10427)."""
-    rules = ruleset.get("rules") or []
-    for index in reversed(range(len(rules))):
-        rule = rules[index]
-        if rule["type"] == "required_status_checks" and not (rule.get("parameters") or {}).get(
-            "required_status_checks"
-        ):
-            del rules[index]
-
-
-def _files_to_write(
-    session: GitHubSession, repo: str, ref: str | None, baseline: Baseline, paths: list[str]
-) -> dict[str, str]:
-    """The text of each file of `paths` that row 9 adds."""
-    files = {path: baseline.files[path] for path in paths}
-    if SETTINGS_FILE in files:
-        files[SETTINGS_FILE] = _settings_to_write(session, repo, ref, baseline)
-    return files
-
-
-def _settings_to_write(
-    session: GitHubSession, repo: str, ref: str | None, baseline: Baseline
-) -> str:
-    """The text of the settings file that row 9 adds: the render, without each required check that
-    the repository cannot report. A ruleset that requires such a check blocks each pull request
-    after `--confirm` applies the file (#10427). The comments of the render stay."""
-    from ruamel.yaml import YAML
-
-    text = baseline.files[SETTINGS_FILE]
-    editor = YAML()
-    editor.preserve_quotes = True
-    editor.width = sys.maxsize
-    editor.indent(mapping=2, sequence=4, offset=2)
-    settings = editor.load(text)
-    rulesets = settings.get("rulesets") or []
-    required = [
-        (rule.get("parameters") or {}).get("required_status_checks") or []
-        for ruleset in rulesets
-        for rule in ruleset.get("rules") or ()
-        if rule["type"] == "required_status_checks"
-    ]
-    checks = [str(entry["context"]) for entries in required for entry in entries]
-    unreported = unreported_checks(session, repo, ref, baseline.files, checks)
-    if not unreported:
-        return text
-    for entries in required:
-        for index in reversed(range(len(entries))):
-            if entries[index]["context"] in unreported:
-                del entries[index]
-    for ruleset in rulesets:
-        drop_empty_check_rules(ruleset)
-    out = StringIO()
-    editor.dump(settings, out)
-    return out.getvalue()
-
-
 def open_pull(session: GitHubSession, repo: str, owner: str) -> dict[str, Any] | None:
     """The open template pull request, or None."""
     query = urlencode({"state": "open", "head": f"{owner}:{TEMPLATE_BRANCH}"})
@@ -264,19 +149,6 @@ def _branch_sha(session: GitHubSession, repo: str, branch: str) -> str | None:
     except GitHubNotFoundError:
         return None
     return str(answer["object"]["sha"])
-
-
-def _successful_and_skipped(
-    summary: CheckVerdictSummary,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return `(successful_checks, skipped_checks)` from `gh pr checks --json` items."""
-    successful = tuple(
-        sorted({item.name for item in summary.items if item.state.upper() == "SUCCESS"})
-    )
-    skipped = tuple(
-        sorted({item.name for item in summary.items if item.state.upper() == "SKIPPED"})
-    )
-    return successful, skipped
 
 
 def _watch_and_read_checks(repo: str, number: int, *, wait: bool) -> CheckVerdictSummary:
@@ -399,7 +271,7 @@ def _checks_row(
     ctx: RowContext, number: int, summary: CheckVerdictSummary, changes: tuple[str, ...]
 ) -> Row:
     """Row 9 from the checks of the head of the template pull request: `waiting` while a check
-    does not end, `failed` on a failed check, and otherwise the passed check runs to row 10."""
+    does not end, `failed` on a failed check, and otherwise the names of the passed checks."""
     name = "Template pull request"
     if summary.unread_reason:
         return Row(
@@ -433,7 +305,6 @@ def _checks_row(
             reason=f"#{number}: its checks have not ended",
         )
     ctx.checks_passed = True
-    ctx.successful_checks, ctx.skipped_checks = _successful_and_skipped(summary)
     passed = sorted({item.name for item in summary.items})
     state = RowState.APPLIED if changes else RowState.WAITING
     return Row(
@@ -443,15 +314,6 @@ def _checks_row(
         changes=changes,
         reason=f"#{number}: checks passed: {', '.join(passed)}",
     )
-
-
-def _record_open_pull_checks(ctx: RowContext, pull: dict[str, Any] | None, repo: str) -> None:
-    """Record `successful_checks` and `skipped_checks` when an open template PR still waits."""
-    if pull is None or not ctx.options.wait_for_checks:
-        return
-    summary = read_pr_checks(int(pull["number"]), repo)
-    if not summary.unread_reason:
-        ctx.successful_checks, ctx.skipped_checks = _successful_and_skipped(summary)
 
 
 def _request_pull_reviewers(writer: RouteWriter, ctx: RowContext, pull: dict[str, Any]) -> None:
@@ -507,13 +369,7 @@ def template_row(
 ) -> tuple[Row, tuple[str, ...]]:
     """Row 9, writing the baseline files that the repository lacks (#8334), closing an open
     template pull request when it changes no file (#7888), and returning the paths of the files
-    that the repository holds with other text, which stay.
-
-    When no file needs a write and no close runs, the row reads the checks of the open template
-    pull request so row 10 finds the evidence of a pull request that still waits (#7318). A
-    merged or closed template pull request gives row 10 no check, because a name that its head
-    reported can be a name that no workflow reports now (#7476).
-    """
+    that the repository holds with other text, which stay."""
     name = "Template pull request"
     repo = ctx.repo
     # One commit for the reads and for the base of the tree: a file that the default branch gains
@@ -522,15 +378,12 @@ def template_row(
     missing, differing = _file_states(session, repo, baseline.files, default_head)
     removed = removed_paths(session, repo, missing, default_head)
     missing = [path for path in missing if path not in removed]
-    baseline = replace(
-        baseline, files=_files_to_write(session, repo, default_head, baseline, missing)
-    )
+    baseline = replace(baseline, files={path: baseline.files[path] for path in missing})
     pull = open_pull(session, repo, ctx.options.repo.owner)
     changes = _template_changes(session, repo, default_head, baseline, missing, pull)
     ctx.template_adds_nothing = not missing
     kept = (*differing, *(f"{path} (removed by commit {sha[:7]})" for path, sha in removed.items()))
     if not missing and not changes:
-        _record_open_pull_checks(ctx, pull, repo)
         if pull is not None and default_head is not None:
             return _close_empty_pull(writer, ctx, pull, changes, kept)
         return Row(9, name, RowState.PRESENT), kept

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
@@ -71,13 +70,7 @@ class PersonStep:
 
 # The documents of the person steps (design of #6773, "What stays with a person").
 DOC_RULESETS: Final[str] = "https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset"
-DOC_CREATE_REPOSITORY: Final[str] = (
-    "https://docs.github.com/en/rest/repos/repos#create-a-repository-for-the-authenticated-user"
-)
 DOC_SECRETS: Final[str] = "https://docs.github.com/en/rest/actions/secrets"
-DOC_GET_REPOSITORY: Final[str] = "https://docs.github.com/en/rest/repos/repos#get-a-repository"
-DOC_GET_RULESET: Final[str] = "https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset"
-DOC_VARIABLES: Final[str] = "https://docs.github.com/en/rest/actions/variables"
 DOC_ENVIRONMENTS: Final[str] = (
     "https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/"
     "manage-environments"
@@ -104,14 +97,13 @@ DOC_COPIER: Final[str] = "https://copier.readthedocs.io/en/stable/#installation"
 @dataclass(frozen=True)
 class Row:
     """One step of the run: its number, its name, its state, what it changed or would change,
-    what it kept that is stricter than the baseline, why, and the agent or person steps that stay.
-    A row that `informs_only` never changes the exit code."""
+    why, and the agent or person steps that stay. A row that `informs_only` never changes the exit
+    code."""
 
     number: int
     name: str
     state: RowState
     changes: tuple[str, ...] = ()
-    warnings: tuple[str, ...] = ()
     reason: str | None = None
     steps: tuple[PersonStep, ...] = ()
     agent_steps: tuple[AgentStep, ...] = ()
@@ -145,8 +137,6 @@ class OnboardOptions:
     repo: RepoRef
     confirm: bool
     workdir: Path
-    create: bool = False
-    visibility: str | None = None
     scopes: tuple[str, ...] = ()
     release_flow: bool | None = None
     release_type: str | None = None
@@ -219,72 +209,6 @@ class OnboardReport:
         return tuple(seen.values())
 
 
-_MISSING: Final[object] = object()
-
-
-def differences(desired: Any, live: Any) -> Any:
-    """The part of `desired` that `live` does not hold, or None when `live` holds all of it.
-
-    A mapping compares key by key, so `live` can hold more keys than `desired`, such as the
-    defaults that GitHub adds to an answer. A list matches when each element of `desired` matches
-    a distinct element of `live` and both have the same length. A difference in a list gives the
-    whole desired list.
-    """
-    if isinstance(desired, Mapping):
-        if not isinstance(live, Mapping):
-            return dict(desired)
-        found = {}
-        for key, value in desired.items():
-            part = differences(value, live.get(key, _MISSING))
-            if part is not None:
-                found[key] = part
-        return found or None
-    if isinstance(desired, list):
-        return None if _list_matches(desired, live) else list(desired)
-    return None if desired == live else desired
-
-
-def held_differences(
-    desired: Mapping[str, Any], live: Mapping[str, Any]
-) -> tuple[dict[str, Any] | None, tuple[str, ...]]:
-    """The differences of the top-level keys of `desired` that `live` holds, or None, and the keys
-    that `live` does not hold.
-
-    GitHub leaves a field out of its reply when the token may not read it, such as the merge
-    settings of a repository and the bypass actors of a ruleset. Such a key is unknown, not a
-    difference, so a row never gives it as a change (#6875). A missing key inside a nested value
-    is still a difference.
-    """
-    held = {key: value for key, value in desired.items() if key in live}
-    unread = tuple(key for key in desired if key not in live)
-    return differences(held, live), unread
-
-
-def _list_matches(desired: list[Any], live: Any) -> bool:
-    """Whether each element of `desired` matches a distinct element of `live`."""
-    if not isinstance(live, list) or len(live) != len(desired):
-        return False
-    free = list(live)
-    for element in desired:
-        match = next((item for item in free if differences(element, item) is None), _MISSING)
-        if match is _MISSING:
-            return False
-        free.remove(match)
-    return True
-
-
-def change_lines(diff: Mapping[str, Any], prefix: str = "") -> list[str]:
-    """One line for each leaf of `diff`: its dotted key and the value that the row sets."""
-    lines: list[str] = []
-    for key, value in diff.items():
-        name = f"{prefix}{key}"
-        if isinstance(value, Mapping):
-            lines.extend(change_lines(value, f"{name}."))
-        else:
-            lines.append(f"{name}: {value}")
-    return lines
-
-
 @dataclass
 class RowContext:
     """What the rows of one run share: the read of the repository, the plan limit (D2), the
@@ -294,15 +218,12 @@ class RowContext:
     repo_payload: dict[str, Any] | None = None
     plan_limited: bool = False
     rulesets: list[dict[str, Any]] | None = None
-    successful_checks: tuple[str, ...] = ()
-    skipped_checks: tuple[str, ...] = ()
     template_pull: int | None = None
     template_head: str | None = None
     # Row 9 found no file that the default branch needs from the template pull request.
     template_adds_nothing: bool = False
     checks_passed: bool = False
     stopped: str | None = None
-    notes: list[str] = field(default_factory=list)
 
     @property
     def repo(self) -> str:
@@ -311,7 +232,7 @@ class RowContext:
 
     @property
     def default_branch(self) -> str:
-        """The default branch that GitHub names, or `main` before the repository exists."""
+        """The default branch that GitHub names, or `main` when the repository does not exist."""
         payload = self.repo_payload or {}
         return str(payload.get("default_branch") or "main")
 
@@ -330,7 +251,4 @@ __all__ = [
     "Row",
     "RowContext",
     "RowState",
-    "change_lines",
-    "differences",
-    "held_differences",
 ]

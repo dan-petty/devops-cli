@@ -16,8 +16,8 @@ request that names no repository, as the Service sends, also asks for
 the traffic (#5017, #4757). A runner Job reads neither, so its token cannot read them (#5058).
 A process that sets `service.github_app.drift_check`, as the nightly drift Job does, asks for
 `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` only: the reads of its rows, and Contents write and
-Administration write, without which GitHub gives no merge settings and no bypass actors (#6783,
-#6888).
+Administration write. Without them GitHub gives no merge settings, no bypass actors and no Code
+Quality setup (#6783, #6888).
 `gidgethub.apps.get_installation_access_token` sends no body, so the process posts the request
 through gidgethub's `GitHubAPI`. `core.process` keeps the token, gives it to
 every gh and git child and mints a new one before it expires. The App's login is its bot's,

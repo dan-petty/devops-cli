@@ -171,10 +171,9 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_GITEA_URL` | `gitea.url` | No | The HTTPS URL of the Gitea instance (with no path) |
 | `DEVOPS_CLI_GITEA_USERNAME` | `gitea.username` | No | The Gitea user login associated with gitea.token |
 | `DEVOPS_CLI_GITHUB_DEFAULT_ORG` | `github.default_org` | No | Default GitHub organization |
-| `DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES` | `github.leaf_repositories` | No | GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` opens no template pull request there and requires no check of a template workflow |
-| `DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID` | `github.release_app_client_id` | No | Client ID of the release App, which `devops repos onboard` writes to the variable RELEASE_APP_CLIENT_ID of the environment release |
+| `DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES` | `github.leaf_repositories` | No | GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` opens no template pull request there |
 | `DEVOPS_CLI_GITHUB_RELEASE_APP_PRIVATE_KEY` | `github.release_app_private_key` | Yes | PEM private key of the release App, which `devops repos onboard` seals into the secret RELEASE_APP_PRIVATE_KEY of the environment release (stored in OS keyring) |
-| `DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY` | `github.template_repository` | No | owner/name of the repository that holds the Copier template and the settings baseline that `devops repos onboard` applies |
+| `DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY` | `github.template_repository` | No | owner/name of the repository that holds the Copier template that `devops repos onboard` renders |
 | `DEVOPS_CLI_GRAFANA_MCP_TOKEN` | `grafana.mcp_token` | Yes | Token of a Grafana service account with role Viewer, which `devops k8s push-secrets` writes to key DEVOPS_CLI_GRAFANA_TOKEN of Secret devops/mcp-server (stored in OS keyring) |
 | `DEVOPS_CLI_GRAFANA_PASSWORD` | `grafana.password` | Yes | Grafana admin password (stored in OS keyring) |
 | `DEVOPS_CLI_GRAFANA_TOKEN` | `grafana.token` | Yes | Grafana API token (stored in OS keyring) |
@@ -412,7 +411,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_SERVICE_API_TOKENS` | `service.api.tokens` | No | Named read-only bearer tokens for the roadmap Service read API as a JSON object mapping token name to token value (read from DEVOPS_CLI_SERVICE_API_TOKENS) |
 | `DEVOPS_CLI_SERVICE_API_URL` | `service.api.url` | No | Base URL of the roadmap Service read API for `devops roadmap service`; when empty, each command forwards a local port to the Service with `kubectl port-forward` |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID` | `service.github_app.app_id` | No | ID of the GitHub App that the roadmap Service and the cluster jobs act as |
-| `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | `service.github_app.drift_check` | No | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings and the bypass actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it |
+| `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | `service.github_app.drift_check` | No | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings, the bypass actors of a ruleset and the Code Quality setup. Set on the nightly drift Job. The ConfigMap does not carry it |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS` | `service.github_app.installation_ids` | No | Map from GitHub owner login (case-insensitive) to the App's installation ID on that account |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` | `service.github_app.private_key` | Yes | PEM private key of the GitHub App (stored in OS keyring). A process whose environment holds it acts as the App |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | `service.github_app.slug` | No | Slug of the GitHub App; its bot's login is `<slug>[bot]` |

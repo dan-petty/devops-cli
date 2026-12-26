@@ -464,21 +464,15 @@ class GitHubConfig(BaseModel):
     template_repository: Annotated[str, Variable()] = Field(
         default=DEFAULT_GITHUB_TEMPLATE_REPOSITORY,
         pattern=r"^[\w.-]+/[\w.-]+$",
-        description="owner/name of the repository that holds the Copier template and the settings "
-        "baseline that `devops repos onboard` applies",
+        description="owner/name of the repository that holds the Copier template that "
+        "`devops repos onboard` renders",
     )
     leaf_repositories: Annotated[list[str], Variable()] = Field(
         default_factory=list,
         description=(
             "GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` "
-            "opens no template pull request there and requires no check of a template workflow"
+            "opens no template pull request there"
         ),
-    )
-    release_app_client_id: Annotated[str | None, Variable()] = Field(
-        default=None,
-        min_length=1,
-        description="Client ID of the release App, which `devops repos onboard` writes to the "
-        "variable RELEASE_APP_CLIENT_ID of the environment release",
     )
 
     @field_validator("leaf_repositories")
@@ -1463,8 +1457,9 @@ class GitHubAppConfig(BaseModel):
         description=(
             "Ask for an installation token with the permissions of the drift check only "
             "(CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and "
-            "Administration write, which GitHub needs to give the merge settings and the bypass "
-            "actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it"
+            "Administration write, which GitHub needs to give the merge settings, the bypass "
+            "actors of a ruleset and the Code Quality setup. Set on the nightly drift Job. The "
+            "ConfigMap does not carry it"
         ),
     )
 

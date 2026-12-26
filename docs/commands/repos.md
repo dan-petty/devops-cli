@@ -162,7 +162,7 @@ devops repos remotes [OPTIONS]
 
 ## `devops repos onboard`
 
-**Onboard one repository from the baseline of the template repository: settings, release environment, labels, template pull request, ruleset and Service. Details: docs/repos/onboard.md.**
+**Onboard one repository that an OpenTofu root created: security settings, release key, labels, template pull request, ruleset quality and Service. Details: docs/repos/onboard.md.**
 
 ```bash
 devops repos onboard [OPTIONS] <repo>
@@ -182,8 +182,6 @@ devops repos onboard [OPTIONS] <repo>
 | `--plan` | `boolean` | - | Read and compare only: GET requests and the clone of the template. The default. |
 | `--dry-run` | `boolean` | - | Send no request and start no program; list the reads and the write routes. |
 | `--confirm` | `boolean` | - | Write each difference, open the template pull request and connect the Service. |
-| `--create` | `boolean` | - | Create the repository when it does not exist. Needs --visibility. |
-| `--visibility` | `choice (public|private)` | - | The visibility of a repository that --create makes. |
 | `--scope` | `string` | - | A Conventional Commit scope of the repository, for its scope/* label. Give it once for each scope. An answer: it applies before .copier-answers.yml exists. |
 | `--release-flow` / `--no-release-flow` | `boolean` | - | Give the repository the release flow of release-please, or not. The default: yes. A repository that can have no environment gets none, also with this flag (D2). An answer. |
 | `--release-type` | `choice (simple|python|node)` | - | The release type of release-please. An answer. |
@@ -193,7 +191,7 @@ devops repos onboard [OPTIONS] <repo>
 | `--no-deploy` | `boolean` | - | Add the repository to service.repos, but do not run push-secrets and deploy-stack. |
 | `--service` | `boolean` | - | The repository is a service: add the person step of its services entry. |
 | `--k8s-dir` | `path` | - | Path to the Kubernetes environment directory whose rendered overrides list Service repositories. |
-| `--only` | `string` | - | Run only these rows, as numbers separated by commas, such as 2,3,8. |
+| `--only` | `string` | - | Run only these rows, as numbers separated by commas, such as 3,4,8. |
 | `--exit-zero` | `boolean` | - | Exit 0 also when a row is off the baseline or not readable. Takes --all only: the drift gauge holds the result. |
 
 ---

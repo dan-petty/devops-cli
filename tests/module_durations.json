@@ -660,7 +660,6 @@
   "tests/github/onboard/test_onboard_openspec.py": 7.3,
   "tests/github/onboard/test_onboard_routes.py": 4.3,
   "tests/github/onboard/test_onboard_rows.py": 98.8,
-  "tests/github/onboard/test_onboard_ruleset_merge.py": 1.3,
   "tests/github/onboard/test_service_onboard.py": 51.3,
   "tests/github/test_app_installation.py": 0.5,
   "tests/github/test_defect_classifier.py": 0.2,

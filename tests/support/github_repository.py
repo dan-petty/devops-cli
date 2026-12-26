@@ -46,49 +46,15 @@ from tests.support.fakes.qdrant import seed_chunk
 TEMPLATE = "example-org/templates"
 TEMPLATE_TAG = "v0.3.0"
 TEMPLATE_BRANCH = "ci/repository-template"
-SCHEMA_PATH = "templates/github-repository.schema.json"
 CHECK_NAME = "PR title / Semantic PR title"
 WEBHOOK_URL = "https://webhooks.example.com/github"
 CLIENT_ID = "Iv23example"
 # The prefix of an installation token of a GitHub App.
 _INSTALLATION_TOKEN = "ghs_"
 
-# A schema of the settings file in the form of the template: it refuses a key that it does not name.
-SETTINGS_SCHEMA: dict[str, Any] = {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "additionalProperties": False,
-    "properties": {
-        name: {}
-        for name in (
-            "repository",
-            "vulnerability_alerts",
-            "private_vulnerability_reporting",
-            "immutable_releases",
-            "code_scanning_default_setup",
-            "actions_workflow_permissions",
-            "rulesets",
-            "environments",
-        )
-    },
-}
-
-REPOSITORY_SETTINGS: dict[str, Any] = {
-    "allow_squash_merge": True,
-    "allow_merge_commit": False,
-    "allow_rebase_merge": False,
-    "squash_merge_commit_title": "PR_TITLE",
-    "squash_merge_commit_message": "PR_BODY",
-    "allow_auto_merge": True,
-    "allow_update_branch": True,
-    "delete_branch_on_merge": True,
-    "security_and_analysis": {
-        "secret_scanning": {"status": "enabled"},
-        "secret_scanning_push_protection": {"status": "enabled"},
-    },
-}
-
-RULESET: dict[str, Any] = {
+# The ruleset `main` as the OpenTofu root holds it: no row of the command writes it.
+MAIN_RULESET: dict[str, Any] = {
+    "id": 7,
     "name": "main",
     "target": "branch",
     "enforcement": "active",
@@ -101,52 +67,18 @@ RULESET: dict[str, Any] = {
             "type": "required_status_checks",
             "parameters": {
                 "do_not_enforce_on_create": True,
-                "required_status_checks": [],
+                "required_status_checks": [{"context": CHECK_NAME, "integration_id": 15368}],
                 "strict_required_status_checks_policy": False,
             },
         },
     ],
 }
-
-RELEASE_ENVIRONMENT: dict[str, Any] = {
-    "name": "release",
-    "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True},
-    "branch_policies": [{"name": "main", "type": "branch"}],
-    "variables": ["RELEASE_APP_CLIENT_ID"],
-    "secrets": ["RELEASE_APP_PRIVATE_KEY"],
+QUALITY_RULESET: dict[str, Any] = {
+    **MAIN_RULESET,
+    "id": 8,
+    "name": "quality",
+    "rules": [{"type": "code_quality", "parameters": {"severity": "errors"}}],
 }
-
-
-# The keys that dan-petty/github-workflows#229 moved to the OpenTofu module of dan-petty/infra.
-OPENTOFU_KEYS = (
-    "repository",
-    "vulnerability_alerts",
-    "actions_workflow_permissions",
-    "environments",
-)
-
-
-def baseline_settings(
-    *, release_flow: bool, extra: dict[str, Any] | None = None, drop: tuple[str, ...] = ()
-) -> dict[str, Any]:
-    """The settings of `github/repository.yaml` as the template renders them, without the keys of
-    `drop`."""
-    settings: dict[str, Any] = {
-        "repository": copy.deepcopy(REPOSITORY_SETTINGS),
-        "vulnerability_alerts": True,
-        "private_vulnerability_reporting": True,
-        "immutable_releases": True,
-        "code_scanning_default_setup": {"state": "configured", "query_suite": "default"},
-        "actions_workflow_permissions": {
-            "default_workflow_permissions": "read",
-            "can_approve_pull_request_reviews": False,
-        },
-        "rulesets": [copy.deepcopy(RULESET)],
-    }
-    if release_flow:
-        settings["environments"] = [copy.deepcopy(RELEASE_ENVIRONMENT)]
-    settings.update(extra or {})
-    return {key: value for key, value in settings.items() if key not in drop}
 
 
 def labels_text(scopes: str) -> str:
@@ -194,13 +126,7 @@ def _answers(argv: tuple[str, ...]) -> dict[str, Any]:
     return given
 
 
-def render_template(
-    argv: tuple[str, ...],
-    *,
-    extra: dict[str, Any] | None = None,
-    drop: tuple[str, ...] = (),
-    more: Mapping[str, str] | None = None,
-) -> None:
+def render_template(argv: tuple[str, ...], *, more: Mapping[str, str] | None = None) -> None:
     """Write what `copier copy` renders, and the files of `more`, into the folder of the last
     argument of `argv`."""
     dest = Path(argv[-1])
@@ -216,9 +142,6 @@ def render_template(
         ".github/labels.yml": labels_text(scopes),
         ".github/renovate.json": '{"extends": ["github>example-org/templates//renovate/base"]}\n',
         ".pre-commit-config.yaml": "repos: []\n",
-        "github/repository.yaml": yaml.safe_dump(
-            baseline_settings(release_flow=release_flow, extra=extra, drop=drop), sort_keys=False
-        ),
         "openspec/config.yaml": OPENSPEC_CONFIG,
         "openspec/specs/.gitkeep": "",
     }
@@ -238,9 +161,7 @@ def _is_copier(call: ProcessCall) -> bool:
 def serve_template(
     processes: ProcessFake,
     *,
-    extra: dict[str, Any] | None = None,
     fails: bool = False,
-    drop: tuple[str, ...] = (),
     more: Mapping[str, str] | None = None,
 ) -> None:
     """Answer each `copier copy` child with the render of `render_template`."""
@@ -248,7 +169,7 @@ def serve_template(
     def render(call: ProcessCall) -> subprocess.CompletedProcess[str]:
         if fails:
             return subprocess.CompletedProcess(list(call.argv), 1, "", "template not found")
-        render_template(call.argv, extra=extra, drop=drop, more=more)
+        render_template(call.argv, more=more)
         return subprocess.CompletedProcess(list(call.argv), 0, "", "")
 
     processes.answer(_is_copier, ProcessAnswer(side_effect=render))
@@ -308,42 +229,43 @@ def _folder_entries(files: dict[str, str], path: str) -> list[dict[str, str]]:
 
 @dataclass
 class Environment:
-    """One environment: its branch policy, its policies, its variables and its secret names."""
+    """One environment: its branch policy, its policies, its variables and its secret names. The
+    defaults are the environment `release` as the OpenTofu module creates it."""
 
-    deployment_branch_policy: dict[str, Any]
-    policies: list[dict[str, Any]] = field(default_factory=list)
-    variables: dict[str, str] = field(default_factory=dict)
+    deployment_branch_policy: dict[str, Any] | None = field(
+        default_factory=lambda: {"protected_branches": False, "custom_branch_policies": True}
+    )
+    policies: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"id": 1, "name": "main", "type": "branch"}]
+    )
+    variables: dict[str, str] = field(default_factory=lambda: {"RELEASE_APP_CLIENT_ID": CLIENT_ID})
     secrets: set[str] = field(default_factory=set)
 
 
 @dataclass
 class RepositoryState:
-    """The state of one repository and the template repository on GitHub."""
+    """The state of one repository and the template repository on GitHub. The defaults are a
+    repository as an OpenTofu root creates it, with its first commit."""
 
     repo: str
     exists: bool = True
     private: bool = False
     rulesets_forbidden: bool = False
+    # The path under the repository whose GET gets the 403 of a secondary rate limit.
+    rate_limited_path: str | None = None
     # How many entries the recursive tree read gives before GitHub cuts it off; None gives each.
     tree_limit: int | None = None
     # The object format of the repository: `sha256` gives 64-character object IDs.
     object_format: str = "sha1"
     payload: dict[str, Any] = field(default_factory=dict)
-    vulnerability_alerts: bool = False
     private_reporting: bool | int = False
     immutable_releases: bool | int = False
     code_scanning: dict[str, Any] = field(default_factory=lambda: {"state": "not-configured"})
     # The status of `GET /repos/<repo>/code-scanning/default-setup`; None answers HTTP 200.
     code_scanning_status: int | None = None
-    workflow_permissions: dict[str, Any] = field(
-        default_factory=lambda: {
-            "default_workflow_permissions": "write",
-            "can_approve_pull_request_reviews": True,
-        }
-    )
     code_quality: dict[str, Any] | None = None
-    environments: dict[str, Environment] = field(default_factory=dict)
-    rulesets: list[dict[str, Any]] = field(default_factory=list)
+    environments: dict[str, Environment] = field(default_factory=lambda: {"release": Environment()})
+    rulesets: list[dict[str, Any]] = field(default_factory=lambda: [copy.deepcopy(MAIN_RULESET)])
     labels: list[dict[str, Any]] = field(default_factory=list)
     commits: dict[str, dict[str, str]] = field(default_factory=dict)
     # The parents of a commit. A commit that a test sets up by hand has no entry, so it is a root.
@@ -373,8 +295,6 @@ class RepositoryState:
     actions_secrets: list[str] = field(default_factory=list)
     scopes: str | None = "repo, workflow"
     login: str | None = None
-    # None is a template ref with no schema file.
-    schema: dict[str, Any] | None = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
     # The name that GitHub gives the template repository now, another one after a rename, or
     # the status of a refused read.
     template_full_name: str | int = TEMPLATE
@@ -392,53 +312,21 @@ class RepositoryState:
             "private": self.private,
             "visibility": "private" if self.private else "public",
             "default_branch": "main",
-            "has_issues": False,
-            "allow_squash_merge": True,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
-            "squash_merge_commit_message": "COMMIT_MESSAGES",
-            "allow_auto_merge": False,
-            "allow_update_branch": False,
-            "delete_branch_on_merge": False,
-            "security_and_analysis": None
-            if self.private
-            else {
-                "secret_scanning": {"status": "disabled"},
-                "secret_scanning_push_protection": {"status": "disabled"},
-            },
             **self.payload,
         }
         if not self.commits:
             self.commits["c0"] = {"README.md": "# readme\n"}
             self.refs["main"] = "c0"
 
-    # The state of a repository that matches the baseline, as a confirmed run leaves it.
+    # The state of a repository that needs no change, as a confirmed run leaves it.
     def onboard(self, *, release_flow: bool, scopes: str = "") -> None:
-        """Make the state match the baseline, with the template pull request merged."""
-        for key, value in REPOSITORY_SETTINGS.items():
-            self.payload[key] = copy.deepcopy(value)
-        self.payload["has_issues"] = True
-        self.vulnerability_alerts = self.private_reporting = self.immutable_releases = True
+        """Make the state hold each value of the rows, with the template pull request merged."""
+        self.private_reporting = self.immutable_releases = True
         self.code_scanning = {"state": "configured", "query_suite": "default", "languages": []}
-        self.workflow_permissions = {
-            "default_workflow_permissions": "read",
-            "can_approve_pull_request_reviews": False,
-        }
-        if release_flow:
-            self.environments["release"] = Environment(
-                deployment_branch_policy=copy.deepcopy(
-                    RELEASE_ENVIRONMENT["deployment_branch_policy"]
-                ),
-                policies=[{"id": 1, "name": "main", "type": "branch"}],
-                variables={"RELEASE_APP_CLIENT_ID": CLIENT_ID},
-                secrets={"RELEASE_APP_PRIVATE_KEY"},
-            )
-        ruleset = copy.deepcopy(RULESET)
-        ruleset["rules"][2]["parameters"]["required_status_checks"] = [
-            {"context": CHECK_NAME, "integration_id": 15368}
-        ]
-        self.rulesets = [{"id": 7, **ruleset}]
+        self.environments = (
+            {"release": Environment(secrets={"RELEASE_APP_PRIVATE_KEY"})} if release_flow else {}
+        )
+        self.rulesets = [copy.deepcopy(MAIN_RULESET), copy.deepcopy(QUALITY_RULESET)]
         self.labels = [
             {"name": spec.name, "color": spec.color, "description": spec.description}
             for spec in WORKFLOW_LABELS
@@ -465,6 +353,12 @@ class RepositoryState:
         if path == "/user" and _INSTALLATION_TOKEN in request.headers.get("authorization", ""):
             # GitHub refuses `GET /user` to an installation token of an App.
             return github_json({"message": "Resource not accessible by integration"}, status=403)
+        if method == "GET" and path == f"/repos/{self.repo}/{self.rate_limited_path}":
+            return github_json(
+                {"message": "You have exceeded a secondary rate limit"},
+                status=403,
+                headers={"retry-after": "1"},
+            )
         query = {key: values[0] for key, values in parse_qs(request.url.query.decode()).items()}
         body = json.loads(request.content) if request.content else None
         for route_method, pattern, handler in self._routes():
@@ -479,22 +373,17 @@ class RepositoryState:
         env = rf"{repo}/environments/(?P<env>[^/]+)"
         return [
             ("GET", r"/user", self._user),
-            ("POST", r"/user/repos", self._create),
-            ("POST", rf"/orgs/{re.escape(self.repo.partition('/')[0])}/repos", self._create),
             ("GET", repo, self._repo),
-            ("PATCH", repo, self._patch_repo),
             ("GET", template, self._template_repository),
             (
                 "GET",
                 rf"{template}/releases/latest",
                 lambda *_: github_json({"tag_name": TEMPLATE_TAG}),
             ),
-            ("GET", rf"{template}/contents/(?P<path>.+)", self._template_file),
             ("GET", rf"{repo}/contents/(?P<path>.+)", self._file),
             ("GET", rf"{repo}/rulesets", self._rulesets),
             ("GET", rf"{repo}/rulesets/(?P<id>\d+)", self._ruleset),
             ("POST", rf"{repo}/rulesets", self._create_ruleset),
-            ("PUT", rf"{repo}/rulesets/(?P<id>\d+)", self._update_ruleset),
             (
                 "GET",
                 rf"{repo}/actions/secrets",
@@ -516,22 +405,10 @@ class RepositoryState:
                 ),
             ),
             ("PATCH", rf"{repo}/code-scanning/default-setup", self._set("code_scanning")),
-            (
-                "GET",
-                rf"{repo}/actions/permissions/workflow",
-                lambda *_: github_json(self.workflow_permissions),
-            ),
-            (
-                "PUT",
-                rf"{repo}/actions/permissions/workflow",
-                self._set("workflow_permissions", status=204),
-            ),
             ("GET", rf"{repo}/code-quality/setup", self._code_quality),
             ("PATCH", rf"{repo}/code-quality/setup", self._set("code_quality")),
             ("GET", env, self._environment),
-            ("PUT", env, self._put_environment),
             ("GET", rf"{env}/deployment-branch-policies", self._policies),
-            ("POST", rf"{env}/deployment-branch-policies", self._add_policy),
             ("GET", rf"{env}/variables/(?P<name>[^/]+)", self._variable),
             ("POST", rf"{env}/variables", self._create_variable),
             ("PATCH", rf"{env}/variables/(?P<name>[^/]+)", self._update_variable),
@@ -615,42 +492,31 @@ class RepositoryState:
         self, repo: str
     ) -> list[tuple[str, str, Callable[..., httpx2.Response | None]]]:
         routes: list[tuple[str, str, Callable[..., httpx2.Response | None]]] = []
-        for attribute, suffix, empty in (
-            ("vulnerability_alerts", "vulnerability-alerts", True),
-            ("private_reporting", "private-vulnerability-reporting", False),
-            ("immutable_releases", "immutable-releases", False),
+        for attribute, suffix in (
+            ("private_reporting", "private-vulnerability-reporting"),
+            ("immutable_releases", "immutable-releases"),
         ):
 
-            def read(*_: Any, attribute: str = attribute, empty: bool = empty) -> httpx2.Response:
+            def read(*_: Any, attribute: str = attribute) -> httpx2.Response:
                 on = getattr(self, attribute)
-                if not empty and isinstance(on, int) and not isinstance(on, bool):
+                if isinstance(on, int) and not isinstance(on, bool):
                     return github_json({"message": "Not available"}, status=on)
-                if empty:
-                    return (
-                        httpx2.Response(204)
-                        if on
-                        else github_json({"message": "Not Found"}, status=404)
-                    )
                 return github_json({"enabled": on})
 
-            def write(on: bool, attribute: str = attribute) -> Callable[..., httpx2.Response]:
-                def change(*_: Any) -> httpx2.Response:
-                    setattr(self, attribute, on)
-                    return httpx2.Response(204)
-
-                return change
+            def turn_on(*_: Any, attribute: str = attribute) -> httpx2.Response:
+                setattr(self, attribute, True)
+                return httpx2.Response(204)
 
             routes += [
                 ("GET", rf"{repo}/{suffix}", read),
-                ("PUT", rf"{repo}/{suffix}", write(True)),
-                ("DELETE", rf"{repo}/{suffix}", write(False)),
+                ("PUT", rf"{repo}/{suffix}", turn_on),
             ]
         return routes
 
-    def _set(self, attribute: str, *, status: int = 200) -> Callable[..., httpx2.Response]:
+    def _set(self, attribute: str) -> Callable[..., httpx2.Response]:
         def change(_found: Any, _query: Any, body: Any) -> httpx2.Response:
             setattr(self, attribute, {**(getattr(self, attribute) or {}), **body})
-            return httpx2.Response(204) if status == 204 else github_json(getattr(self, attribute))
+            return github_json(getattr(self, attribute))
 
         return change
 
@@ -660,33 +526,9 @@ class RepositoryState:
             {"login": self.login or self.repo.partition("/")[0], "id": 1}, headers=headers
         )
 
-    def _create(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
-        self.exists = True
-        self.private = bool(body["private"])
-        self.payload.update(
-            private=self.private, visibility="private" if self.private else "public"
-        )
-        return github_json(self.payload, status=201)
-
     def _repo(self, *_: Any) -> httpx2.Response:
         if not self.exists:
             return github_json({"message": "Not Found"}, status=404)
-        return github_json(self.payload)
-
-    def _patch_repo(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
-        # GitHub needs the title of a commit with its message: "Required when using
-        # squash_merge_commit_message" (REST docs, Update a repository).
-        for message, title in (
-            ("squash_merge_commit_message", "squash_merge_commit_title"),
-            ("merge_commit_message", "merge_commit_title"),
-        ):
-            if message in body and title not in body:
-                return github_json({"message": f"{title} is required"}, status=422)
-        for key, value in body.items():
-            if isinstance(value, dict) and isinstance(self.payload.get(key), dict):
-                self.payload[key] = {**self.payload[key], **value}
-            else:
-                self.payload[key] = value
         return github_json(self.payload)
 
     def _contents(self, files: dict[str, str] | None, path: str) -> httpx2.Response:
@@ -710,16 +552,6 @@ class RepositoryState:
             return github_json({"message": "Not readable"}, status=name)
         return github_json({"full_name": name})
 
-    def _template_file(
-        self, found: re.Match[str], query: dict[str, str], body: Any
-    ) -> httpx2.Response:
-        if self.repo == TEMPLATE and query.get("ref") != TEMPLATE_TAG:
-            return self._file(found, query, body)
-        files = None
-        if query.get("ref") == TEMPLATE_TAG:
-            files = {} if self.schema is None else {SCHEMA_PATH: json.dumps(self.schema)}
-        return self._contents(files, found["path"])
-
     def _file(self, found: re.Match[str], query: dict[str, str], _body: Any) -> httpx2.Response:
         ref = query.get("ref", "main")
         sha = self.refs.get(ref, ref)
@@ -737,13 +569,6 @@ class RepositoryState:
         self.rulesets.append({"id": next(self._ids), **body})
         return github_json(self.rulesets[-1], status=201)
 
-    def _update_ruleset(
-        self, found: re.Match[str], _query: Any, body: dict[str, Any]
-    ) -> httpx2.Response:
-        index = next(i for i, item in enumerate(self.rulesets) if item["id"] == int(found["id"]))
-        self.rulesets[index] = {"id": int(found["id"]), **body}
-        return github_json(self.rulesets[index])
-
     def _code_quality(self, *_: Any) -> httpx2.Response:
         if self.code_quality is None:
             return github_json({"message": "Code Quality is not available"}, status=404)
@@ -759,24 +584,9 @@ class RepositoryState:
             {"name": found["env"], "deployment_branch_policy": environment.deployment_branch_policy}
         )
 
-    def _put_environment(
-        self, found: re.Match[str], _query: Any, body: dict[str, Any]
-    ) -> httpx2.Response:
-        environment = self.environments.setdefault(
-            found["env"], Environment(deployment_branch_policy={})
-        )
-        environment.deployment_branch_policy = body["deployment_branch_policy"]
-        return github_json({"name": found["env"]})
-
     def _policies(self, found: re.Match[str], *_: Any) -> httpx2.Response:
         policies = self.environments[found["env"]].policies
         return github_json({"total_count": len(policies), "branch_policies": policies})
-
-    def _add_policy(
-        self, found: re.Match[str], _query: Any, body: dict[str, Any]
-    ) -> httpx2.Response:
-        self.environments[found["env"]].policies.append({"id": next(self._ids), **body})
-        return github_json(body)
 
     def _variable(self, found: re.Match[str], *_: Any) -> httpx2.Response:
         environment = self.environments.get(found["env"])
@@ -1228,8 +1038,8 @@ def onboard_github(
     monkeypatch: pytest.MonkeyPatch,
 ) -> OnboardHarness:
     """A new public repository REPO on the fake GitHub, the template of TEMPLATE at TEMPLATE_TAG,
-    the Service App, the release key and the client ID in the configuration, and a clean
-    checkout of origin/main of devops-cli for row 13."""
+    the Service App and the release key in the configuration, and a clean checkout of origin/main
+    of devops-cli for row 13."""
     from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 
     api, processes = github_api_and_gh
@@ -1272,7 +1082,7 @@ def onboard_github(
     keyring_store.values["github_release_app_private_key"] = RELEASE_KEY
     config(
         service={"repos": [], "webhook_url": WEBHOOK_URL, "github_app": APP_SETTINGS},
-        github={"template_repository": TEMPLATE, "release_app_client_id": CLIENT_ID},
+        github={"template_repository": TEMPLATE},
     )
     checkout = tmp_path / "devops-cli"
     (checkout / ".git").mkdir(parents=True)

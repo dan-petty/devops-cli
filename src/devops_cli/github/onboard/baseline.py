@@ -4,15 +4,10 @@ The ref is `--template-ref`, else `_commit` of `.copier-answers.yml` of the repo
 latest release tag of the template repository, read at run time, so no tag is written here. The
 command runs the `copier` program: the Copier library needs `jinja2-ansible-filters`, which is GPL3,
 and the template uses its filter `regex_search`. Copier clones the template over HTTPS and renders
-it into a temporary folder, with no `--trust`, because the template has no tasks. The rendered
-`github/repository.yaml` is the settings baseline. It must match the schema
-`templates/github-repository.schema.json` when the template holds that file at the same ref
-(dan-petty/github-workflows#229 removed it, #10340). With no schema, a Pydantic model checks the
-shape of the keys that row 10 reads. The rendered files and
-the agent files of `devops ai agents --template` are the source of the template pull request,
-which holds the files that the repository lacks.
-`read_repository_settings` reads the `github/repository.yaml` that the repository holds on its
-default branch and checks it in the same way (#7423).
+it into a temporary folder, with no `--trust`, because the template has no tasks. The rendered files
+and the agent files of `devops ai agents --template` are the source of the template pull request,
+which holds the files that the repository lacks. The baseline holds no repository setting: the
+OpenTofu roots of dan-petty/homelab hold them (ADR 0041).
 """
 
 from __future__ import annotations
@@ -28,14 +23,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import yaml
-from pydantic import BaseModel, ValidationError
 
 from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
-from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard.model import DOC_COPIER, AgentStep, AnswerEntry, PersonStep
-from devops_cli.lang import ERRORS
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -44,11 +36,9 @@ if TYPE_CHECKING:
 
 ANSWERS_FILE: Final[str] = ".copier-answers.yml"
 RELEASE_PLEASE_CONFIG: Final[str] = "release-please-config.json"
-SETTINGS_FILE: Final[str] = "github/repository.yaml"
 LABELS_FILE: Final[str] = ".github/labels.yml"
 _SCOPE_PREFIX: Final[str] = "scope/"
 _TEMPLATE_SCOPES: Final[frozenset[str]] = frozenset({"ci", "deps", "docs"})
-_SCHEMA_PATH: Final[str] = "templates/github-repository.schema.json"
 _COPIER: Final[str] = "copier"
 # One install that the Copier documents name; it brings the GPL3 filters with the program.
 _COPIER_INSTALL: Final[str] = "uv tool install copier"
@@ -64,33 +54,9 @@ _PLUMBUM_PREFIX: Final[re.Pattern[str]] = re.compile(
 )
 
 
-# The shape of the keys that row 10 reads, for a ref with no schema: a person can change the
-# settings file of a repository by hand. Each model ignores the other keys.
-class _CheckShape(BaseModel):
-    context: str
-
-
-class _ParametersShape(BaseModel):
-    required_status_checks: list[_CheckShape] = []
-
-
-class _RuleShape(BaseModel):
-    type: str
-    parameters: _ParametersShape = _ParametersShape()
-
-
-class _RulesetShape(BaseModel):
-    name: str
-    rules: list[_RuleShape] = []
-
-
-class _SettingsShape(BaseModel):
-    rulesets: list[_RulesetShape] = []
-
-
 class BaselineUnreadableError(DevOpsCLIError):
-    """The baseline cannot be read: no ref, no `copier` program, a failed render, or a settings
-    file that the schema refuses. `step` is the person step that makes it readable, if any.
+    """The baseline cannot be read: no ref, no `copier` program, or a failed render. `step` is the
+    person step that makes it readable, if any.
     `output` is the full masked output of a failed render, which the layer that handles the error
     logs, so the cause of the failure survives."""
 
@@ -119,15 +85,11 @@ class AnswerFlagError(DevOpsCLIError):
 
 @dataclass(frozen=True)
 class Baseline:
-    """The rendered template: its ref, the answers of the render, each file by path, the
-    settings of `github/repository.yaml`, and the text of the schema of the settings at the
-    ref."""
+    """The rendered template: its ref, the answers of the render, and each file by path."""
 
     ref: str
     answers: dict[str, Any]
     files: dict[str, str]
-    settings: dict[str, Any]
-    schema_text: str | None
 
     @property
     def release_flow(self) -> bool:
@@ -387,63 +349,10 @@ def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest
         )
 
 
-def _checked_settings(settings: Any, schema_text: str | None, name: str) -> dict[str, Any]:
-    """`settings`, the content of the settings file `name`: a mapping that matches the schema of
-    the template, or with no schema, the shape that row 10 reads."""
-    if schema_text is not None:
-        # jsonschema ships no type information.
-        from jsonschema.validators import validator_for  # type: ignore[import-untyped]
+def render_baseline(template: str, repo_name: str, ref: str, answers: dict[str, Any]) -> Baseline:
+    """Render the template at `ref` with `answers` and add the agent files.
 
-        schema = json.loads(schema_text)
-        errors = sorted(validator_for(schema)(schema).iter_errors(settings), key=str)
-        if errors:
-            detail = errors[0].message[:CONST_MAX_ERROR_DETAIL_LENGTH]
-            raise BaselineUnreadableError(f"{name} does not match {_SCHEMA_PATH}: {detail}")
-    if not isinstance(settings, dict):
-        raise BaselineUnreadableError(f"{name} holds no mapping of settings.")
-    if schema_text is None:
-        try:
-            _SettingsShape.model_validate(settings)
-        except ValidationError as exc:
-            # The location holds keys of the models and indexes only, so no content of the file
-            # reaches the message or the traceback.
-            where = ".".join(str(part) for part in exc.errors()[0]["loc"])
-            raise BaselineUnreadableError(f"{name} has a wrong shape at {where}.") from None
-    return settings
-
-
-def read_repository_settings(
-    session: GitHubSession, repo: str, branch: str, baseline: Baseline
-) -> dict[str, Any] | None:
-    """The settings of the `github/repository.yaml` that `repo` holds on `branch`, checked against
-    the schema of the baseline, if it has one, or None when the branch holds no such file (#7423).
-
-    A person can change the file after the render, so a file that is not YAML raises
-    `ConfigurationError` with no text of the file, and a file that the schema refuses raises
-    `BaselineUnreadableError`.
-    """
-    text = session.client.get_file_at(repo, SETTINGS_FILE, branch)
-    if text is None:
-        return None
-    name = f"{SETTINGS_FILE} of {repo} on {branch}"
-    settings = load_yaml(
-        lambda: parse_config_yaml(text), name=name, action=ERRORS.config.not_yaml_read
-    )
-    return _checked_settings(settings, baseline.schema_text, name)
-
-
-def render_baseline(
-    session: GitHubSession,
-    template: str,
-    repo_name: str,
-    ref: str,
-    answers: dict[str, Any],
-) -> Baseline:
-    """Render the template at `ref` with `answers`, find the files that the repository owns, add
-    the agent files, and read the settings.
-
-    Raises `BaselineUnreadableError` when `copier` is not on PATH, the render fails, or the
-    settings file is not a mapping or does not match the schema.
+    Raises `BaselineUnreadableError` when `copier` is not on PATH or the render fails.
     """
     from devops_cli.ai.instruction_generator import scaffold_agent_instructions
 
@@ -465,24 +374,13 @@ def render_baseline(
         _render(program, template, ref, answers, dest)
         scaffold_agent_instructions(dest, force=False, template=True)
         files = _read_tree(dest)
-    if SETTINGS_FILE not in files:
-        raise BaselineUnreadableError(f"The template at {ref} renders no {SETTINGS_FILE}.")
-    schema_text = session.client.get_file_at(template, _SCHEMA_PATH, ref)
-    settings = _checked_settings(yaml.safe_load(files[SETTINGS_FILE]), schema_text, SETTINGS_FILE)
-    return Baseline(
-        ref=ref,
-        answers=answers,
-        files=files,
-        settings=settings,
-        schema_text=schema_text,
-    )
+    return Baseline(ref=ref, answers=answers, files=files)
 
 
 __all__ = [
     "ANSWERS_FILE",
     "LABELS_FILE",
     "RELEASE_PLEASE_CONFIG",
-    "SETTINGS_FILE",
     "AnswerFlagError",
     "Baseline",
     "BaselineUnreadableError",
@@ -491,7 +389,6 @@ __all__ = [
     "derive_answers",
     "labels_from_yaml",
     "read_answers",
-    "read_repository_settings",
     "render_answers",
     "render_baseline",
     "resolve_ref",

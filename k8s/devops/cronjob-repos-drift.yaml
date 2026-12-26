@@ -1,4 +1,4 @@
-# The nightly drift check of the repository settings (#6783, ADR 0035). Each night one pod runs
+# The nightly drift check of the onboarded repositories (#6783, ADR 0041). Each night one pod runs
 # `devops repos onboard --all --plan` over each repository of `service.repos` in ConfigMap
 # devops-cli-config, and sets the gauge devops_cli_repos_drift_rows of each repository. The alerts of
 # the rule group `repos-drift` (k8s/devops/monitoring/prometheus-rules-values.yaml) read the gauge.
@@ -9,15 +9,17 @@
 # The pod acts as the GitHub App of the Service with one key of Secret devops-cli, the private key
 # of the App, and `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` makes its installation token ask for
 # the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and
-# Contents write and Administration write, without which GitHub gives no merge settings and no
-# bypass actors of a ruleset (#6888). The plan sends GET requests only. It mounts no
+# Contents write and Administration write. GitHub gives the Code Quality setup of row 4 only with
+# Administration write, and the drift Job of the OpenTofu roots, which asks for the same set, needs
+# both (#6888). The plan sends GET requests only. It mounts no
 # ServiceAccount token, and ServiceAccount devops-cli has no Role. Its egress is that of
 # `devops-default-perimeter-egress`, and it holds no key of the gateway, the cache Valkey or Qdrant.
 #
 # `--only` runs the rows that this token can read (docs/repos/onboard.md, The nightly Job). The
-# rows that read the baseline need the program `copier`, which the runner image gets from the
-# devtools image. Without it, those rows are `not readable`, and the alert
-# RepositorySettingsUnreadable names them.
+# settings of rows 1, 2 and 5 are in the OpenTofu roots of dan-petty/homelab, and CronWorkflow
+# github-settings-drift compares them (#5328). The rows that read the template (6, 9 and 11) need the
+# program `copier`, which the runner image gets from the devtools image. Without it, those rows are
+# `not readable`, and the alert RepositorySettingsUnreadable names them.
 #
 # The timeouts nest: `activeDeadlineSeconds` (1800 s) < the token life (3600 s) < the schedule
 # interval (one day).
@@ -86,7 +88,7 @@ spec:
                 - --all
                 - --plan
                 - --only
-                - 0,1,2,3,4,5,6,7,8,9,10,11
+                - 0,3,4,6,7,8,9,10,11
                 - --exit-zero
               securityContext:
                 allowPrivilegeEscalation: false

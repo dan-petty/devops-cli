@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-22
 decision-makers: [owner]
 issue: 6782
+superseded-by: ["0041"]
 amends: ["0026"]
 body-hash: "88b143cce2c28919d1584870da5453721720d2d37ec38645832bd5c13ef72cc1"
 ---
@@ -94,3 +95,4 @@ With `--confirm`, the command adds the repository to `service.repos` and runs `d
 - 2026-11-27: Fact out of date: the `main` ruleset also requires each check that `github/repository.yaml` of the repository requires (#7423).
 - 2026-11-27: Fact out of date: the baseline is the template of dan-petty/github-workflows, the default of `github.template_repository`, not of dan-petty/infra (#7482).
 - 2026-12-03: Fact out of date: an agent changes each repository setting that a command can change, with a limit and a review (`SECURITY.md`, Agent Steps, #8243).
+- 2026-12-25: Superseded by ADR 0041.
