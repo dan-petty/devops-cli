@@ -308,15 +308,17 @@ MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         # `POST_HELM_BY_STACK`, which needs the CRD of the chart.
         Path("argo-workflows", "networkpolicy.yaml"),
     ],
-    # The build of Application `llm` also holds the gateway database and the ServiceMonitor of
-    # `POST_HELM_BY_STACK`, which need the CRDs of the charts, and the CORS origins of Open WebUI
-    # are in the build of Application `ingress`, which also owns the routes of each service.
+    # The build of Application `llm` also holds the gateway database, the reranker and the
+    # ServiceMonitor of `POST_HELM_BY_STACK`, which need the CRDs of the charts, and the CORS origins
+    # of Open WebUI are in the build of Application `ingress`, which also owns the routes of each
+    # service.
     "llm": [
         Path("llm", "networkpolicy.yaml"),
         Path("llm", "valkey"),
         Path("llm", "valkey-devops.yaml"),
         Path("llm", "profiles", "services.yaml"),
         Path("llm", "profiles", "ollama-profiles.yaml"),
+        Path("llm", "tei-embedding.yaml"),
         Path("llm", "gateway"),
         # Open WebUI reads its CORS origins from this ConfigMap at start, so it goes before the
         # chart. Argo CD's `ingress` Application renders it beside the Ingress hosts (#5306).
@@ -348,7 +350,12 @@ KUSTOMIZATIONS_BY_STACK: dict[str, tuple[Path, ...]] = {
 # (`kubectl apply -k`) and a file through `_apply_manifest_files` (`kubectl apply -f`) (#1367, #1391).
 POST_HELM_BY_STACK: dict[str, tuple[Path, ...]] = {
     "infra": (Path("object-store"),),
-    "llm": (Path("llm", "gateway-db.yaml"), Path("llm", "gateway", "servicemonitor.yaml")),
+    "llm": (
+        Path("llm", "gateway-db.yaml"),
+        # The file of the reranker also holds its PodMonitor.
+        Path("llm", "tei-reranker.yaml"),
+        Path("llm", "gateway", "servicemonitor.yaml"),
+    ),
     "chat": (Path("mattermost"),),
 }
 

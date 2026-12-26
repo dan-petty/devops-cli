@@ -66,3 +66,4 @@ Exit cost: about 0.15 M tokens and 2 hours to swap the cluster manifest (`dan-pe
 ## Status History
 
 - 2026-12-15: Fact out of date: item 1 names the sparse qdrant/bm25 vector; the collection holds a dense vector and a content text index (#9901).
+- 2026-12-26: Fact out of date: `deploy-stack` now names the manifest files of both TEI servers (#7365, #11795).

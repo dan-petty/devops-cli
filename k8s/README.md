@@ -411,7 +411,6 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 
 | Secret | Key | Source | Required | When the keyring has no value | Stack | Restarted on create or change |
 | --- | --- | --- | --- | --- | --- | --- |
-| `llm/valkey-runs-auth` | `password` | keyring `runs_index_password` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-runs` |
 | `llm/valkey-devops-auth` | `password` | keyring `valkey_devops_password` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-devops` |
 | `llm/valkey-devops-auth` | `sweep` | keyring `valkey_devops_sweep` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-devops` |
 | `llm/valkey-devops-auth` | `brain` | keyring `valkey_devops_brain` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-devops` |
