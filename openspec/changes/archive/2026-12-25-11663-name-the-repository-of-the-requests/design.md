@@ -121,14 +121,16 @@ Each member is decided:
 | Command | Reason |
 | :--- | :--- |
 | `roadmap metrics` | outside this issue: #11645, open, corrects it |
-| `roadmap brain daily`, `roadmap brain weekly` | outside this issue: CronWorkflow jobs of the brain, not a row pod |
+| `roadmap brain daily` | outside this issue: a CronWorkflow job of the brain, not a row pod |
+| `roadmap brain weekly` | sends no GitHub request: it reads the signals of the brain and files no proposal |
 | `roadmap brain purge` | sends no GitHub request: it drops entries of the brain store |
 | `roadmap eval funnel` | outside this issue: `src/devops_cli/roadmap/job_funnel.py:1211` reads the issue listing, and the command is no row pod |
 | `repos onboard`, `repos clone` | outside this issue: the CronJob `repos-drift` runs them; `clone` sends no counted GitHub request (`src/devops_cli/commands/repos.py:259` clones with git) |
 | `research sweep` | outside this issue: the CronJob `research-sweep` runs it |
 | `ai spend reconcile-openrouter` | sends no counted GitHub request: it calls the OpenRouter API |
 | `config get service.repos` | sends no GitHub request: it reads the settings |
-| `infra drift`, `tf drift-stacks` | send no counted GitHub request: OpenTofu runs its own HTTP |
+| `infra drift` | outside this issue: the WorkflowTemplate `infra-drift` runs it, and it writes the drift issue |
+| `tf drift-stacks` | sends no GitHub request: it reads the settings |
 | `k8s browser-check`, `k8s valkey-roadmap-check` | send no GitHub request: they read the cluster and Valkey |
 | `mcp serve` | the MCP server of a person's session, not a row pod |
 | `serve` | the Service deployment, not a row pod |
@@ -144,16 +146,20 @@ Each command enters `request_scope(repo=target, row="<row>")` in its own body, a
 | `src/devops_cli/commands/roadmap_jobs.py:1644` `_sweep_repository` | the whole body after `target` is known, including `_check_orphans` and `run_sweep_for_repo` | `repo=target, row="sweep"` |
 | `src/devops_cli/commands/roadmap_jobs.py:1181` `_implement_job` and `:1269` `_implement_phase` | beside the existing `repo_scope(target)` (`:1252`, `:1293`) | `repo=target, row="implement"` |
 | `src/devops_cli/commands/roadmap_jobs.py:677` `resolve_cmd` | around `_run_resolve_phase`, and in `_run_resolve_inline` (`:593`) around the pass of each target of the loop at `:625` | `repo=target, row="resolve"` |
+| `src/devops_cli/roadmap/resolve_phases.py` `prepare_resolve`, `_apply_capped_proposals` and `publish_resolve` | around the work of each repository, because the pods of the phases name no `--repo` | `repo=<repository>, row="resolve"` |
 | `src/devops_cli/commands/roadmap_jobs.py:787` `split_cmd` | around the pass of each target of its loop | `repo=target, row="split"` |
 | `src/devops_cli/commands/roadmap_step_review.py:142` `_run` | beside the `repo_scope(target)` of `_run` (`:142`), around the call of `_run_in_scope` (`:143`) | `repo=target, row="review"` |
 | `src/devops_cli/commands/roadmap_step_fix_checks.py:129` `_run` | beside `repo_scope(target)` | `repo=target, row="fix_checks"` |
 | `src/devops_cli/commands/roadmap_step_fix_conflict.py:115` `_run` | beside `repo_scope(target)` | `repo=target, row="fix_conflict"` |
 | `src/devops_cli/commands/roadmap_step_infra_plan.py:70` `_run_with_result_line` | around the call of `_run` (`:94`), which has no repository scope today | `repo=target, row="infra_plan"` |
-| `src/devops_cli/commands/roadmap_review.py:184` `due_cmd` | around each `execute_version_review` (`:213`), and in `_run_due_reviews` (`:167`) around each `execute_due_review` (`:175`) | `repo=<repository>, row="project_review"` |
+| `src/devops_cli/commands/roadmap_step_infra_apply.py` `infra_apply_cmd` | around the run with no phase and around `_run_phase` | `repo=repo, row="infra_apply"` |
+| `src/devops_cli/commands/roadmap_review.py:61` `run_cmd` | around `run_review`, `publish_review` and `evaluate_repository_readiness` | `repo=target, row="project_review"` |
 | `src/devops_cli/roadmap/project_review/due.py:174` `_read` of `collect_due_reviews` | around `client_gh.get_repo_facts(repo)` and `read_window_index` of one repository | `repo=repo, row="project_review"` |
 | `src/devops_cli/ai/rag/ingest.py:454` | the existing `with (repo_scope(repo), trace_span(...))` of the pass of each repository (`:451`) | `repo=repo, row="rag_ingest"` |
 
 The phases of `implement` and `resolve` run in separate pods (`--phase`, `--work`), where `run_due_jobs` is not the caller, so the scope belongs to the command body and to `_implement_phase` as well as `_implement_job`.
+
+`devops roadmap review due` clones the repository and starts `devops roadmap review run` as a child process (`src/devops_cli/roadmap/project_review/due.py` `_run_review_subprocess`). The scope is a context variable, so it does not reach a child process. The child enters the scope itself, and the parent enters none around the start of the child.
 
 ### 2. The sweep names the row `sweep`
 
@@ -161,7 +167,7 @@ The issue asks for `request_scope(repo=target)` in `_sweep_repository`. The ast-
 
 ### 3. Row spellings
 
-The step commands write the underscore form (`review`, `fix_checks`, `fix_conflict`, `infra_plan`), as the five step commands that scope today do (`roadmap_step_docs_audit.py:77` `row="docs_audit"`). The commands that are not steps write the row of the command: `sweep`, `implement`, `resolve`, `split`, `project_review`, `rag_ingest`.
+The step commands write the underscore form (`review`, `fix_checks`, `fix_conflict`, `infra_plan`, `infra_apply`), as the five step commands that scope today do (`roadmap_step_docs_audit.py:77` `row="docs_audit"`). The commands that are not steps write the row of the command: `sweep`, `implement`, `resolve`, `split`, `project_review`, `rag_ingest`.
 
 ### 4. The guard is a static walk from the Click callback
 
@@ -183,9 +189,9 @@ The test then asserts, over the command set of `k8s/devops/`:
 
 The paragraph of `docs/CLUSTER.md:55` about `devops_cli_github_requests_total` holds today "the `repo` of the worker that sent it and the `row` that sent it (#6012)" and "Only a request outside a worker counts as `other`, and the ast-grep rule `github-request-scope-row` refuses a `request_scope` that names no row." The change writes `the repo whose work sent it` and replaces the second sentence with the rule and the commands:
 
-> A request counts as `other` for a label when the process that sends it enters no scope that names that label: a `devops` command on a workstation, and the pods of the commands that enter no scope: `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops research sweep`, `devops mcp serve` and `devops serve`.
+> A request counts as `other` for a label when the process that sends it enters no scope that names that label: a `devops` command on a workstation, and the pods of the commands that enter no scope: `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`.
 
-`tests/docs/test_cluster_docs_other_requests.py` reads the paragraph and asserts that it holds the sentence that a value no scope names is `other` and each of the seven command names.
+`tests/docs/test_cluster_docs_other_requests.py` reads the paragraph and asserts that it holds the sentence that a value no scope names is `other` and each of the eight command names.
 
 ## Rejected alternatives
 

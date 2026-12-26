@@ -121,6 +121,96 @@ def test_resolve_names_the_repository_and_row(
     assert seen == [{"repo": REPO, "row": "resolve"}]
 
 
+TARGETS = ("example/one", "example/two")
+
+
+@pytest.fixture
+def resolve_pod(
+    cli: Cli, fake_store: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Callable[..., Any]:
+    """Run one phase of `devops roadmap resolve` with the arguments of its pod, which name no
+    repository, over the two repositories of `TARGETS`."""
+    from devops_cli.commands import roadmap_jobs
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_RESOLVE_MODE", "on")
+    monkeypatch.setattr(roadmap_jobs, "_row_targets", lambda *_: list(TARGETS))
+    monkeypatch.setattr(roadmap_jobs, "_skip_scheduled_run_if_paused", lambda _skip: None)
+
+    def run(phase: str) -> Any:
+        return cli("roadmap", "resolve", "--phase", phase, "--work", str(tmp_path / "run"))
+
+    return run
+
+
+def test_the_prepare_pod_of_resolve_names_each_repository(
+    resolve_pod: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from devops_cli.roadmap import resolve_phases
+
+    seen: list[dict[str, str]] = []
+
+    def select_resolve_candidates(*_: Any, **__: Any) -> list[Any]:
+        seen.append(request_labels())
+        return []
+
+    monkeypatch.setattr(resolve_phases, "select_resolve_candidates", select_resolve_candidates)
+
+    result = resolve_pod("prepare")
+
+    assert result.exit_code == 0, result.output
+    assert sorted(seen, key=lambda labels: labels["repo"]) == [
+        {"repo": repo, "row": "resolve"} for repo in TARGETS
+    ]
+
+
+def test_the_publish_pod_of_resolve_names_each_repository(
+    resolve_pod: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The writes of the items and the measure of each repository count under it."""
+    from devops_cli.roadmap import resolve_phases as phases
+    from devops_cli.roadmap.phases.files import RunFolders, write_json
+
+    seen: list[tuple[str, dict[str, str]]] = []
+    folders = RunFolders(tmp_path / "run").make()
+    write_json(
+        folders.state / "state.json",
+        phases.ResolvePrepareState(
+            now_iso="2026-12-26T00:00:00+00:00",
+            repos=tuple(phases.ResolveRepoState(repo=repo, allowed_items=(1,)) for repo in TARGETS),
+        ),
+    )
+    write_json(
+        folders.make_out() / phases.RESOLVE_RESULT_FILE,
+        phases.ResolveAgentResult(
+            writes=tuple(
+                phases.ResolveWriteProposal(
+                    repo=repo, item_number=1, kind=phases.ResolveWriteKind.JOB_COMMENT
+                )
+                for repo in TARGETS
+            )
+        ),
+    )
+
+    def measure_useful(*_: Any, **__: Any) -> float:
+        seen.append(("measure", request_labels()))
+        return 0.0
+
+    monkeypatch.setattr(phases, "live_run_problem", lambda: None)
+    monkeypatch.setattr(
+        phases, "_apply_one_write", lambda *_: seen.append(("write", request_labels()))
+    )
+    monkeypatch.setattr(phases, "measure_useful", measure_useful)
+
+    result = resolve_pod("publish")
+
+    assert result.exit_code == 0, result.output
+    assert seen == [
+        (step, {"repo": repo, "row": "resolve"})
+        for step in ("write", "measure")
+        for repo in TARGETS
+    ]
+
+
 def test_split_names_the_repository_and_row(
     cli: Cli, fake_store: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

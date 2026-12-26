@@ -1,5 +1,5 @@
-"""`devops roadmap step review`, `fix-checks`, `fix-conflict` and `infra-plan` name their
-repository and row in the GitHub request counter (#11663).
+"""`devops roadmap step review`, `fix-checks`, `fix-conflict`, `infra-plan` and `infra-apply` name
+their repository and row in the GitHub request counter (#11663).
 
 Each step enters `request_scope(repo=<repository>, row=<row>)` around its work, with the row
 spelling of the step commands that scope already (`docs_audit`, `pages_health`).
@@ -8,6 +8,7 @@ spelling of the step commands that scope already (`docs_audit`, `pages_health`).
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -101,3 +102,30 @@ def test_step_infra_plan_names_the_repository_and_row(
 
     assert result.exit_code == 0, result.output
     assert seen == [{"repo": REPO, "row": "infra_plan"}]
+
+
+@pytest.mark.parametrize("phase", [(), ("--phase", "publish", "--work", "run")])
+def test_step_infra_apply_names_the_repository_and_row(
+    cli: Cli, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, phase: tuple[str, ...]
+) -> None:
+    """The run in one process and a phase of the pod both enter the scope."""
+    from devops_cli.roadmap.steps import infra_apply
+
+    seen: list[dict[str, str]] = []
+
+    def apply(*_: Any, **__: Any) -> int:
+        seen.append(request_labels())
+        return 0
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(infra_apply, "run_infra_apply", apply)
+    monkeypatch.setattr(infra_apply, "publish_infra_apply", apply)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.steps.infra_phase_dry_run.phase_access_allows", lambda *_: True
+    )
+    target = ("--repo", REPO, "--pull", "1", "--commit", "a" * 40)
+
+    result = cli("roadmap", "step", "infra-apply", *target, *phase)
+
+    assert result.exit_code == 0, result.output
+    assert seen == [{"repo": REPO, "row": "infra_apply"}]

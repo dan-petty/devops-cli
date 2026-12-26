@@ -49,7 +49,7 @@ _SCOPED_ROW = {
 _NOT_A_ROW_POD = {
     "ai spend reconcile-openrouter": "sends no counted GitHub request: it calls the OpenRouter API",
     "config get": "sends no GitHub request: it reads the settings",
-    "infra drift": "sends no counted GitHub request: OpenTofu runs its own HTTP",
+    "infra drift": "outside this issue: the WorkflowTemplate infra-drift runs it",
     "k8s browser-check": "sends no GitHub request: it reads the cluster",
     "k8s valkey-roadmap-check": "sends no GitHub request: it reads the cluster and Valkey",
     "mcp serve": "the MCP server of a person's session, not a row pod",
@@ -58,11 +58,11 @@ _NOT_A_ROW_POD = {
     "research sweep": "outside this issue: the CronJob research-sweep runs it",
     "roadmap brain daily": "outside this issue: a CronWorkflow job of the brain, not a row pod",
     "roadmap brain purge": "sends no GitHub request: it drops entries of the brain store",
-    "roadmap brain weekly": "outside this issue: a CronWorkflow job of the brain, not a row pod",
+    "roadmap brain weekly": "sends no GitHub request: it reads signals and files no proposal",
     "roadmap eval funnel": "outside this issue: the funnel job is no row pod",
     "roadmap metrics": "outside this issue: #11645 is open and corrects it",
     "serve": "the Service deployment, not a row pod",
-    "tf drift-stacks": "sends no counted GitHub request: OpenTofu runs its own HTTP",
+    "tf drift-stacks": "sends no GitHub request: it reads the settings",
 }
 
 

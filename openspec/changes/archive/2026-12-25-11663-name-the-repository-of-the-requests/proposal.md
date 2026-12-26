@@ -7,12 +7,12 @@
 ## What Changes
 
 - `devops roadmap sweep` enters `request_scope(repo=<repository>, row="sweep")` around the pass of each repository, so that the sweep's own requests and each row it runs name the repository.
-- `devops roadmap implement`, `devops roadmap resolve` and `devops roadmap split` enter `request_scope(repo=<repository>, row=<row>)` around the work of each repository; the row is `implement`, `resolve` or `split`.
-- The step commands `devops roadmap step review`, `fix-checks`, `fix-conflict` and `infra-plan` enter `request_scope(repo=<repository>, row=<row>)`; the row is `review`, `fix_checks`, `fix_conflict` or `infra_plan`, the spelling that the step commands `docs-audit`, `pages-health`, `grade-check`, `usage-errors` and `outcome-fit` already use.
-- `devops roadmap review due` enters `request_scope(repo=<repository>, row="project_review")` for each repository it reviews, and `devops ai rag ingest` enters `request_scope(repo=<repository>, row="rag_ingest")` for each repository of its pass.
+- `devops roadmap implement`, `devops roadmap resolve` and `devops roadmap split` enter `request_scope(repo=<repository>, row=<row>)` around the work of each repository; the row is `implement`, `resolve` or `split`. The pods of the phases of `resolve` name no repository, so `prepare` and `publish` enter the scope for each repository of their loops.
+- The step commands `devops roadmap step review`, `fix-checks`, `fix-conflict`, `infra-plan` and `infra-apply` enter `request_scope(repo=<repository>, row=<row>)`; the row is `review`, `fix_checks`, `fix_conflict`, `infra_plan` or `infra_apply`, the spelling that the step commands `docs-audit`, `pages-health`, `grade-check`, `usage-errors` and `outcome-fit` already use.
+- `devops roadmap review due` enters `request_scope(repo=<repository>, row="project_review")` for the reads of each repository, its child process `devops roadmap review run` enters the same scope for the review, and `devops ai rag ingest` enters `request_scope(repo=<repository>, row="rag_ingest")` for each repository of its pass.
 - A new guard test, `tests/k8s/test_pod_command_request_scope.py`, walks each `devops` command that a pod template of `k8s/devops/` starts and fails when the command reaches no `request_scope` that names `repo` and `row`, unless the test's table names the command with its reason. The census of the plan run gives 33 commands: 17 reach a scope after this change, and 16 are allowlisted in the table.
 - `docs/CLUSTER.md` states which GitHub requests count as `repo="other"` and which count as `row="other"`, replacing the sentence that says that only a request outside a worker counts as `other`.
-- No command option and no message changes, so the documentation under `docs/` outside `docs/CLUSTER.md` is unchanged.
+- The description of the metric in `src/devops_cli/telemetry/instruments.py` and the generated `docs/TELEMETRY.md` say what `repo` and `row` name now. No command option and no message changes.
 
 ## Capabilities
 
@@ -26,7 +26,7 @@ None.
 
 ## Impact
 
-- `src/devops_cli/commands/roadmap_jobs.py` (`_sweep_repository`, `_implement_job`, `_implement_phase`, `resolve_cmd`, `split_cmd`), `src/devops_cli/commands/roadmap_review.py` and `src/devops_cli/roadmap/project_review/due.py`, `src/devops_cli/commands/roadmap_step_review.py`, `roadmap_step_fix_checks.py`, `roadmap_step_fix_conflict.py`, `roadmap_step_infra_plan.py`, and `src/devops_cli/ai/rag/ingest.py`.
+- `src/devops_cli/commands/roadmap_jobs.py` (`_sweep_repository`, `_implement_job`, `_implement_phase`, `resolve_cmd`, `split_cmd`), `src/devops_cli/commands/roadmap_review.py` and `src/devops_cli/roadmap/project_review/due.py`, `src/devops_cli/commands/roadmap_step_review.py`, `roadmap_step_fix_checks.py`, `roadmap_step_fix_conflict.py`, `roadmap_step_infra_plan.py`, `roadmap_step_infra_apply.py`, `src/devops_cli/roadmap/resolve_phases.py`, and `src/devops_cli/ai/rag/ingest.py`.
 - New tests under `tests/commands/`, `tests/ai/`, `tests/docs/` and `tests/k8s/`; `docs/CLUSTER.md`.
 - No dependency, no manifest, no API and no schema changes. The metric keeps its three labels.
 - Fits one pull request.
