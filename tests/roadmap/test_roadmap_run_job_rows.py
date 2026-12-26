@@ -321,8 +321,8 @@ def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
     tmp_path: Path,
     otlp: FakeCollector,
 ) -> None:
-    """Each due row runs in a `service.row <name>` span with `service.repo`, `service.row` and
-    `service.result` (#5415). The span is the root of a trace of its own, with one link to the
+    """Each due row runs in a `service.row <name>` span with `service.row` and `service.result`
+    (#5415). The span is the root of a trace of its own, with one link to the
     `service.job` span of the round, so the trace of a round holds no row and no child process:
     the `subprocess.git` span of the retitle row is in the trace of that row (#9266)."""
     from devops_cli.core.process import run_subprocess
@@ -337,7 +337,7 @@ def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
 
     with (
         faked_children(return_value=subprocess.CompletedProcess(["git"], 0, "", "")),
-        trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}),
+        trace_span(f"service.job {REPO}"),
     ):
         ran = run_due_jobs(
             REPO, seeded_store, batch={POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW
@@ -353,7 +353,6 @@ def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
             span.parent_span_id,
             span.trace_id == round_span.trace_id,
             span.links,
-            span.attributes.get("service.repo"),
             span.attributes.get("service.row"),
             span.attributes.get("service.result"),
         )
@@ -364,7 +363,6 @@ def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
             None,
             False,
             ((round_span.trace_id, round_span.span_id),),
-            REPO,
             name,
             "success",
         )
@@ -394,7 +392,7 @@ def test_a_failed_row_span_has_status_error(
     table = lane_table(INTAKE_ROWS, intake=_boom)
 
     with (
-        trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}),
+        trace_span(f"service.job {REPO}"),
         pytest.raises(RoadmapRunError, match=r"intake: boom"),
     ):
         run_due_jobs(
@@ -426,7 +424,7 @@ def test_a_stopped_row_span_has_no_error_status(
     table = lane_table(INTAKE_ROWS, intake=_stopped)
 
     with (
-        trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}),
+        trace_span(f"service.job {REPO}"),
         pytest.raises(RoadmapRunError) as raised,
     ):
         run_due_jobs(
@@ -472,7 +470,7 @@ def test_a_row_span_is_the_parent_of_its_model_requests(
     refine_row = next(row for row in MODEL_ROWS if row.name == "refine")
     table = lane_table((refine_row,), refine=_refine_call)
 
-    with trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}):
+    with trace_span(f"service.job {REPO}"):
         run_due_jobs(
             REPO, seeded_store, batch={POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW
         )

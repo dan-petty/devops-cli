@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_K8S_CONFIGMAP_CHANGED_LOGGER,
 )
 from devops_cli.security.sanitizer import mask_secrets
+from devops_cli.telemetry.repo_context import RepoContextFilter
 from devops_cli.telemetry.tracer import (
     _normalize_code_filepath,
     get_current_span_context,
@@ -226,7 +227,8 @@ _INFO_EVENT_LOGGERS: Final[frozenset[str]] = frozenset(
 
 
 class OTelLoggingHandler(logging.Handler):
-    """Logging handler that translates LogRecords into OTel SDK `LogRecord`s and exports them."""
+    """Logging handler that translates LogRecords into OTel SDK `LogRecord`s and exports them.
+    Its filter names the current repository on each record, as the JSON handler does (#11757)."""
 
     def __init__(
         self,
@@ -237,6 +239,7 @@ class OTelLoggingHandler(logging.Handler):
         self._min_level = self.level
         self.level = min(self._min_level, logging.INFO)
         self._exporter = exporter
+        self.addFilter(RepoContextFilter())
 
     @override
     def setLevel(self, level: int | str) -> None:

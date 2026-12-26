@@ -128,10 +128,7 @@ def test_an_entry_with_no_causes_reads_unknown_for_each_failed_round() -> None:
 
     ledger = FailureLedger(limit=3, client=client)
 
-    assert (ledger.suspended(REPO, "stage", "input", NOW), ledger.causes(REPO, "stage")) == (
-        True,
-        ("unknown",) * 3,
-    )
+    assert ledger.causes(REPO, "stage") == ("unknown",) * 3
 
 
 def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fault_is_fixed(

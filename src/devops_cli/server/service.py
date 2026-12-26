@@ -275,13 +275,6 @@ class RoundPause:
         return hold is not None
 
 
-def _repo_span_attributes(repo: str) -> dict[str, str]:
-    """The OpenTelemetry VCS attributes of a span of `repo`, and none when `repo` is no
-    `owner/name` (#4576)."""
-    ref = repo_ref_or_none(repo)
-    return {} if ref is None else ref.span_attributes
-
-
 class ServiceManager:
     """Holds the state that the webhook routes share, runs the periodic tasks, and reports the
     lifecycle. With a `job_probe`, the manager runs it at the start and every hour, and it sets the

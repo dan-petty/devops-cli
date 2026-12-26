@@ -24,7 +24,7 @@ Each pod that runs roadmap work SHALL check `service.github_requests_per_hour` f
 - **THEN** the request waits until the window has room, and the pods send no more requests of that resource than the budget in any hour
 
 ### Requirement: A job that fails each round is suspended
-A roadmap job that failed `service.max_failed_rounds` rounds (default 6) in a row on the same input SHALL NOT run again until its input changes or its retry time comes, and a success SHALL clear its count. The ledger SHALL hold, as the cause of each failed round, the failure class of its error (`failure_class_of`); an error that is not an error of the project SHALL have the class `ci_infra`. The log line that suspends a job SHALL name the cause of each of those rounds.
+A roadmap job that failed `service.max_failed_rounds` rounds (default 6) in a row on the same input SHALL NOT run again on that input before its retry time, and a success SHALL clear its count. The ledger SHALL hold, as the cause of each failed round, the failure class of its error (`failure_class_of`); an error that is not an error of the project SHALL have the class `ci_infra`. The log line that suspends a job SHALL name the cause of each of those rounds.
 
 #### Scenario: Polls after the limit
 - **WHEN** a job has failed its limit of rounds and only polls follow, before its retry time
@@ -55,7 +55,7 @@ The entry of a job in `valkey-roadmap` SHALL hold the cause of each failed round
 
 #### Scenario: An entry with no causes
 - **WHEN** the store holds an entry of a job at the limit, with no causes
-- **THEN** the job is suspended, and its causes read as `unknown`
+- **THEN** the cause of each failed round reads as `unknown`
 
 ### Requirement: A round that the stop of the Service ends is not a failed round
 A round that ends with the error that the request budget raises when the Service is stopping, or with an error that has it as its cause, SHALL leave the count of failed rounds of its job as it was. A group of errors SHALL be a stop only when each member is. The stage job SHALL end with that error and SHALL make no failed item of it. Such a round SHALL count as `result="stopped"` and log no error line.
@@ -284,7 +284,7 @@ The log line that suspends a job SHALL name the failure class of the rounds and 
 - **THEN** the log line that suspends the job contains `provider`, the time one hour after the last failed round, and `a comment of a person`
 
 ### Requirement: A suspended job runs a probe round after its wait
-At or past its limit of failed rounds on one input, a job's ledger entry SHALL get `retry_after`: the time of the round plus `RETRY_AFTER` of the class of the last failure. A job past that time SHALL run one probe round with no new input. A failed probe round SHALL add 1 to the count and set a new `retry_after`. A successful one SHALL clear the entry. A round below the limit SHALL set no `retry_after`.
+At or past its limit of failed rounds on one input, a job's ledger entry SHALL get `retry_after`: the time of the round plus `RETRY_AFTER` of the class of the last failure. A job past that time, or past a lowered limit with no `retry_after`, SHALL run one probe round with no new input. A failed probe round SHALL add 1 to the count and set a new `retry_after`. A successful one SHALL clear the entry. A round below the limit SHALL set no `retry_after`.
 
 #### Scenario: The wait of a provider failure
 - **WHEN** a job fails its limit of rounds with the class `provider` at 13:30, and polls follow with no new input
@@ -302,12 +302,16 @@ At or past its limit of failed rounds on one input, a job's ledger entry SHALL g
 - **WHEN** the probe round of a job fails on the same input
 - **THEN** the count is the limit plus 1 and `retry_after` is the time of that round plus the wait of the class, and the job does not run before it
 
+#### Scenario: A person lowers the limit
+- **WHEN** a job failed 4 rounds with the limit 6, a person sets `service.max_failed_rounds` to 3, and a poll follows with no new input
+- **THEN** the job runs one probe round, and a failure of it sets `retry_after`, sets the gauge of the suspended job to 1 and writes the log line that suspends the job
+
 #### Scenario: A probe round that succeeds
 - **WHEN** the probe round of a job succeeds
 - **THEN** the ledger holds no entry for the job, and the next failures count from 1
 
-### Requirement: A new input and an entry with no retry time keep the digest rule
-A new input SHALL run a suspended job at once, before its `retry_after`, and a failure on a new input SHALL restart the count at 1 with no `retry_after`. A poll or a webhook alone SHALL bring no new input to any row. An entry at the limit with no `retry_after` SHALL keep the digest rule: the job stays suspended on the same input at any later time.
+### Requirement: A new input runs a suspended job at once
+A new input SHALL run a suspended job at once, before its `retry_after`, and a failure on a new input SHALL restart the count at 1 with no `retry_after`. A poll or a webhook alone SHALL bring no new input to any row.
 
 #### Scenario: A new input before the time
 - **WHEN** a person comments before `retry_after`, and the job fails in the round that follows
@@ -320,10 +324,6 @@ A new input SHALL run a suspended job at once, before its `retry_after`, and a f
 #### Scenario: A lane that reads no change
 - **WHEN** a row of `NO_MODEL_ROWS` or `MODEL_ROWS` is suspended, and polls come each 10 minutes
 - **THEN** the row runs no round before its `retry_after`, runs one probe round at that time, and not each hour
-
-#### Scenario: An entry with no retry time
-- **WHEN** the store holds an entry at the limit with no `retry_after`, and a poll comes 30 days later on the same input
-- **THEN** the job is suspended, and it runs on a new input
 
 ### Requirement: The Service shows the seconds before the next probe round
 `devops_cli_service_job_retry_after_seconds` SHALL hold, with the labels `repo`, `row` and `class`, the seconds from the last failed round or check of a suspended job to its `retry_after`, and 0 for a job with no `retry_after`, for a job that is past it and for a job that succeeded.
