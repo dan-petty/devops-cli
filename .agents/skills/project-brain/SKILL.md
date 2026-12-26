@@ -59,7 +59,7 @@ uv run devops brain update item:7 --body "<text>" --source "<url>" --json
 uv run devops brain feedback entry:<id> --op stale --json
 ```
 
-Mark a durable entry that you read with `brain feedback` (or `brain_feedback`) and one of three ops: `stale` (it is out of date), `wrong` (it states a false claim) or `confirm` (you checked it and it holds). The call writes a pending proposal, as `add` does, and the accept step decides it. A call sends the client of the workstation, so no argument names a client.
+Mark a durable entry that you read with `brain feedback` (or `brain_feedback`) and one of four ops: `stale` (it is out of date), `wrong` (it states a false claim), `confirm` (you checked it and it holds) or `tombstone` (you deleted the note, so its entry must go). `confirm` and `tombstone` work for an entry of your own client. The call writes a pending proposal, as `add` does, and the accept step decides it. A call sends the client of the workstation, so no argument names a client.
 
 ## Rules for every entry
 

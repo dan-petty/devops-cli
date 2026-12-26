@@ -114,7 +114,9 @@ TOOLS: Final[dict[str, ToolEntry]] = {
     ),
     "brain_add": _proposal("Adds a pending proposal to the project brain."),
     "brain_update": _proposal("Writes a pending proposal that updates a brain entry."),
-    "brain_feedback": _proposal("Marks a brain entry as stale or wrong, or confirms it."),
+    "brain_feedback": _proposal(
+        "Marks a brain entry as stale or wrong, confirms it, or removes a note that you deleted."
+    ),
     # The two security lookups, which planning and review hold.
     "security_intel_network": _read(
         "Looks up the reputation of a network address or a domain.", _PLANNING_AND_REVIEW

@@ -349,7 +349,11 @@ def test_each_origin_class_writes_the_rows_of_its_rights(
     hash_key: str,
 ) -> None:
     """The workstation and the curator write their ops, kinds and scopes into their own pending
-    hash."""
+    hash. The tombstone names an entry of its own client."""
+    reader.hset(
+        ENTRIES, "e" * 16, json.dumps({"provenance": {"client": WORKSTATION_CALLER.client}})
+    )
+
     result = propose(caller, _request(**changes), now=NOW)
 
     assert result.status == "pending"
@@ -1049,7 +1053,7 @@ def test_the_writer_raises_for_an_op_that_it_does_not_apply(
     store: Any, reader: FakeValkey, op: str
 ) -> None:
     """The writer applies `add`, `update` and the verdicts of the curator (#11728). It raises for
-    a merge and for a tombstone, and a retire, supersede or merge of a decision entry never reaches
+    a merge and for a tombstone of the curator, and a retire, supersede or merge of a decision entry never reaches
     a write."""
     propose(WORKSTATION_CALLER, _request(kind="decision"), now=NOW)
     identifier = _accept(reader, PENDING_WS)

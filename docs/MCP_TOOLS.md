@@ -37,7 +37,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Request the sync of an application on each named cluster, with bounded concurrency. |
 | [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain, as the client ws-1. |
 | [`brain_digest`](#brain_digest) | `true` | Print the start digest of one harness: the entries of the client from other harnesses. |
-| [`brain_feedback`](#brain_feedback) | `false` | Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal. |
+| [`brain_feedback`](#brain_feedback) | `false` | Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal. |
 | [`brain_list`](#brain_list) | `true` | List the durable brain entries that the caller may read, one page at a time. |
 | [`brain_search`](#brain_search) | `true` | Search the project brain and print the ranked entries with their sources. |
 | [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID. |
@@ -621,7 +621,7 @@ Print the start digest of one harness: the entries of the client from other harn
 
 ### `brain_feedback`
 
-Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.
+Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -629,8 +629,8 @@ Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mar
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
-| `op` | `string (stale, wrong, confirm)` | Yes | - | The mark: stale, wrong or confirm. Confirm works for an entry of the same client. |
+| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
+| `op` | `string (stale, wrong, confirm, tombstone)` | Yes | - | The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
@@ -681,7 +681,7 @@ Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
+| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
@@ -696,7 +696,7 @@ Write a pending proposal that updates a brain entry, as the client ws-1.
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
+| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 | `body` | `string` | Yes | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `title` | `string` | No | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
