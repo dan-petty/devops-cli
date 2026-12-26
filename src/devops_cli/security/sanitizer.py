@@ -1129,7 +1129,8 @@ def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
         literal = match.group(0)
         # A string that holds no quote mark at the next depth holds no deeper JSON document, so it
         # needs no decode. This keeps a log with no such escape from a JSON parse for each string.
-        if not _has_deep_quote_mark(literal):
+        # In a decoded text, each escaped quote mark starts a decode: a value can hold the mark.
+        if not (_has_deep_quote_mark(literal) or (depth and '\\"' in literal)):
             continue
         decoded = _decode_json_string(literal)
         if decoded is None:

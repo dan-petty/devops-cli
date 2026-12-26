@@ -51,11 +51,15 @@ The secret masking system SHALL read the keys of a JSON document that two or mor
 - **THEN** the spy records zero calls
 
 ### Requirement: A quote mark inside a value with no quote marks is a part of it
-In a value with no quote marks, the secret masking system SHALL read a quote mark between two word characters as a part of the value. It SHALL end the value at that mark when the mark starts the name of the next value.
+In a value with no quote marks, the secret masking system SHALL read a quote mark between two word characters as a part of the value. It SHALL end the value at that mark when the mark starts the name of the next value. When a text has no string that the system decodes, the value ends at a quote mark that the text writes as `\"`.
 
 #### Scenario: A password with a quote mark in a connection string
 - **WHEN** secret masking processes `Password=` with a value that has an apostrophe between two letters, and `;Timeout=5` after it, as plain text and as a JSON string with the escape `\u0027`
 - **THEN** no part of the value stays, and `;Timeout=5` stays
+
+#### Scenario: A password with a quote mark in a nested document
+- **WHEN** secret masking processes a JSON document inside one or two strings, whose member holds `Password=` with a value that has a quote mark between two letters, and each writer uses `\"` or `\u0022`
+- **THEN** no part of the value stays, and `json.loads` parses the outer text
 
 ### Requirement: A stray quote mark affects one line only
 The secret masking system SHALL end the search for the string of a nested JSON document at the end of the line.

@@ -1451,6 +1451,23 @@ def test_a_quote_mark_inside_a_bare_value_does_not_end_the_value(start: str, mar
     assert json.loads(redact_text(escaped))["msg"].endswith(";Timeout=5")
 
 
+@pytest.mark.parametrize("outer", [json.dumps, _dumps_with_unicode_quotes])
+@pytest.mark.parametrize("middle", [json.dumps, _dumps_with_unicode_quotes])
+@pytest.mark.parametrize("inner", [json.dumps, _dumps_with_unicode_quotes])
+def test_a_quote_mark_inside_a_bare_value_of_a_nested_document_does_not_end_the_value(
+    inner: Callable[[object], str], middle: Callable[[object], str], outer: Callable[[object], str]
+) -> None:
+    """The mark is an escape in the inner document, whatever writer made each string around it."""
+    text = inner({"msg": f'cannot open orders: Password=Tr0ub4dor"{_VALUE};Timeout=5'})
+
+    for dumps in (middle, outer):
+        text = dumps({"body": text})
+        masked = redact_text(text)
+        assert _VALUE not in masked
+        assert redact_text(masked) == masked
+        assert json.loads(masked)["body"].count(";Timeout=5") == 1
+
+
 def test_a_quote_mark_that_starts_the_next_name_ends_a_bare_value() -> None:
     """The value of the next name in quote marks is masked too."""
     assert _VALUE not in redact_text(f"token=42'password': {_VALUE} ")
@@ -1520,6 +1537,26 @@ def test_nested_json_a_backslash_before_a_quote_parses_no_json(
     assert calls == []
 
 
+def test_nested_json_a_deep_document_starts_no_parse_of_the_other_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a log with one deep document, a string of a depth 1 line is not decoded."""
+    calls: list[str] = []
+    real_loads = json.loads
+
+    def spy(text: str) -> object:
+        calls.append(text)
+        return real_loads(text)
+
+    shallow = _document_at_depth("password", 1)
+    monkeypatch.setattr(json, "loads", spy)
+
+    masked = redact_text("\n".join([shallow, _document_at_depth("password", 2), shallow]))
+
+    assert _VALUE not in masked
+    assert calls == [json.dumps(_document_at_depth("password", depth)) for depth in (1, 0)]
+
+
 def _rows_two_strings_deep() -> str:
     rows = json.dumps([{"file": f"src/token_{i}.py", "line": i} for i in range(20)])
     return json.dumps({"body": json.dumps({"args": rows})})
@@ -1554,6 +1591,19 @@ def test_nested_json_a_cut_line_does_not_hide_the_value_of_the_next_line(depth: 
 
         assert _VALUE not in masked
         assert masked.rpartition("\n")[2] == redact_text(whole)
+
+
+@pytest.mark.parametrize("depth", range(1, 9))
+def test_nested_json_a_cut_text_keeps_the_next_line_after_a_value(depth: int) -> None:
+    """The escape of a line break ends a value, however many backslashes the strings give it."""
+    text = f"token: {_VALUE}\nregion: eu"
+    for _ in range(depth):
+        text = json.dumps({"body": text})
+
+    masked = redact_text(text[:-2])
+
+    assert _VALUE not in masked
+    assert "region: eu" in masked
 
 
 @pytest.mark.parametrize("wrong", ["\\x1b", "\\u12", "\n", "\x00"])
