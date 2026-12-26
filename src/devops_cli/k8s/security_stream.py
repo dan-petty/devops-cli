@@ -58,14 +58,20 @@ def matches_severity_filter(priority: str, min_severity: str | None) -> bool:
     return alert_rank >= target_rank
 
 
-def _parse_json_falco_alert(data: dict[str, Any]) -> FalcoAlert:
-    """Construct FalcoAlert model instance from decoded JSON dictionary."""
+def _parse_json_falco_alert(data: dict[str, Any]) -> FalcoAlert | None:
+    """Build a FalcoAlert from a decoded JSON object, or return None when it is no alert.
+
+    Falco writes `rule`, `priority` and `output` in each JSON alert. FalcoAlert gives each of
+    them a default, so the keys must be present before FalcoAlert validates the values.
+    """
+    if not {"rule", "priority", "output"}.issubset(data):
+        return None
     return FalcoAlert(
-        time=str(data.get("time", "")),
-        rule=str(data.get("rule", "Custom Security Rule")),
-        priority=str(data.get("priority", "Warning")),
-        source=str(data.get("source", "syscall")),
-        output=str(data.get("output", "")),
+        time=data.get("time", ""),
+        rule=data["rule"],
+        priority=data["priority"],
+        source=data.get("source", "syscall"),
+        output=data["output"],
         output_fields=data.get("output_fields", {}),
         tags=data.get("tags", []),
     )
