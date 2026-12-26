@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.4](https://github.com/dan-petty/devops-cli/compare/v0.439.3...v0.439.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **mcp:** count a wrong brain entry id as no outage ([#11834](https://github.com/dan-petty/devops-cli/issues/11834)) ([e54d8a8](https://github.com/dan-petty/devops-cli/commit/e54d8a8e8782c9a89616d156610ad4c39fc7df0c))
+
 ## [0.439.3](https://github.com/dan-petty/devops-cli/compare/v0.439.2...v0.439.3) (2026-12-26)
 
 
