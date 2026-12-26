@@ -2,7 +2,7 @@
 
 ## 1. The triage premise step and the return of the stage job
 
-Kind: behavior. Changes: `src/devops_cli/roadmap/steps/premise.py`, `src/devops_cli/roadmap/stage/stage_job_phases.py`, `src/devops_cli/roadmap/stage/stage.py`, `src/devops_cli/roadmap/stores/store.py`, `src/devops_cli/lang/en/messages.py`, `tests/roadmap/steps/test_roadmap_step_premise.py`, `tests/roadmap/stage/test_roadmap_stage_prepare.py`.
+Kind: behavior. Changes: `src/devops_cli/roadmap/steps/premise.py`, `src/devops_cli/roadmap/stage/stage_job_phases.py`, `src/devops_cli/roadmap/stage/stage.py`, `src/devops_cli/roadmap/stores/store.py`, `src/devops_cli/lang/en/messages.py`, `tests/roadmap/steps/test_roadmap_step_premise.py`, `tests/roadmap/stage/test_roadmap_stage_prepare.py`, `tests/roadmap/stage/test_roadmap_stage_plan_checks.py`.
 
 - [x] 1.1 Write the tests: a line with an absence phrase beside a method that exists passes; the return comment holds the reason; the stage job returns an item with a false absence that the triage passed.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_premise.py tests/roadmap/stage/test_roadmap_stage_prepare.py` fails before 1.2.

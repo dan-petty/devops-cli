@@ -188,8 +188,8 @@ def is_premise_due(item: Item, *, outside_hash: str | None = None) -> bool:
 def resolve_premise_rule(store: RoadmapStore, item: Item) -> PremiseRuleResult:
     """Evaluate deterministic premise rules over `item` using GitHub API reads only (#5508). No rule
     reads the code: the stage job probes the claims of the body about it (#11696). A dependency that
-    closed as completed and the own number of the item refuse nothing, because no job waits for them
-    (`dependencies.open_dependency`, #11708)."""
+    closed as completed and the own number of the item refuse nothing: `open_dependency`, the reader
+    of the later jobs, ignores them too (#11708)."""
     from devops_cli.roadmap.refine.refine import body_dependencies, own_blockers
 
     outside = text_of_a_person(item.body).strip()

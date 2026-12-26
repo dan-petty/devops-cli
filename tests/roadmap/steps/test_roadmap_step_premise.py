@@ -177,6 +177,23 @@ def test_refine_write_preserves_outside_hash_and_keeps_verdict() -> None:
             "closed_dependency_not_planned",
         ),
         (
+            "not_planned_dependency_that_only_the_block_of_refine_names",
+            f"Fix issue.\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n## Dependencies\n\n- #99\n"
+            f"{CONST_ROADMAP_REFINE_END_MARKER}\n",
+            {},
+            {99: ("closed", "not_planned")},
+            "pass",
+            "none",
+        ),
+        (
+            "number_that_is_no_issue",
+            "Fix issue.\n\n### Dependencies\n\n- #9999\n",
+            {},
+            {},
+            "pass",
+            "none",
+        ),
+        (
             "not_planned_issue_that_is_only_related",
             "Fix issue.\n\n### Dependencies\n\n- Related: #99\n",
             {},

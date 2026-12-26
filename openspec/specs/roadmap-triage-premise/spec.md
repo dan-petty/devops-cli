@@ -35,8 +35,8 @@ The triage premise step SHALL judge only the text outside the job blocks, the de
 - **WHEN** the record holds `premise.verdict` `pass`, the body says that `PullStatus.labels` is absent, and the staging commit defines the field
 - **THEN** the stage job returns the item to New, and its comment quotes the line of the probe
 
-### Requirement: Only an unplanned dependency refuses an item
-The triage premise step SHALL read the dependencies with `body_dependencies`, as refine, the stage job and the implement job do. It SHALL refuse an item only for a dependency that is closed as not planned. It SHALL NOT refuse an item for a dependency that is closed as completed or for the own number of the item, because no job waits for them. It SHALL NOT change the text of an item.
+### Requirement: Of the dependencies only an unplanned one refuses an item
+The triage premise step SHALL read the dependencies with `body_dependencies`, as refine, the stage job and the implement job do. Of the dependencies, only one that is closed as not planned SHALL refuse an item. A dependency that is closed as completed and the own number of the item SHALL refuse nothing, because `open_dependency` ignores them. The step SHALL NOT change the text of an item.
 
 #### Scenario: A completed dependency
 - **WHEN** `run_premise` judges an item whose section names an issue closed as completed, and a job block below the section names the same issue

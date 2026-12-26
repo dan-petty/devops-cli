@@ -4,7 +4,7 @@
 
 The triage premise step refuses an item that lists a completed dependency or its own number, and then removes the number from the section `### Dependencies`. The removal also rewrites the text below the section. When this section is the last one that a person wrote, the step deletes lines, empty lines and indentation of the job blocks `alternatives` and `refine`. In the 326 newest issues, 11 have a number in this section, and the removal of one of these numbers changes a job block in 3 of them (#10943, #11520, #11673).
 
-The repair has no use. Refine, the stage job and the implement job wait only for an open issue, and they ignore the own number of the item (`dependencies.open_dependency`). So a completed dependency holds nothing back, and it makes no premise false. An item with two completed dependencies stayed refused, because the repair removed one of them (#10270).
+The repair has no use. Refine, the stage job and the implement job read the same section, and there they wait only for an open issue that is not the item (`dependencies.open_dependency`). So a completed dependency in the section holds nothing back, and it makes no premise false. An item with two completed dependencies stayed refused, because the repair removed one of them (#10270).
 
 ## What Changes
 
@@ -16,7 +16,7 @@ The repair has no use. Refine, the stage job and the implement job wait only for
 
 ### Modified Capabilities
 
-- `roadmap-triage-premise`: only an unplanned dependency refuses an item, and the step changes no text.
+- `roadmap-triage-premise`: of the dependencies only an unplanned one refuses an item, and the step changes no text.
 
 ## Impact
 

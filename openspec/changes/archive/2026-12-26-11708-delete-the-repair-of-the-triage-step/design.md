@@ -12,7 +12,7 @@ A repair of the bounds would keep code that rewrites the text of a person for no
 
 ### Use the reader of the other jobs
 
-`body_dependencies` ends the section at a job block, reads a heading of each level, and leaves out a related issue, a parent and an issue that waits for the item. In the 326 newest issues it finds the same numbers as the regular expression in the 11 items with `### Dependencies`, and numbers in 11 more items with `## Dependencies`. No item of the 326 names a dependency that is closed as not planned.
+`body_dependencies` ends the section at a job block, reads a heading of each level, and leaves out a related issue, a parent and a sentence such as `#N waits for this item`. In the 326 newest issues it finds the same numbers as the regular expression in the 11 items with `### Dependencies`, and numbers in 11 more items with `## Dependencies`. No item of the 326 names a dependency that is closed as not planned.
 
 ## Rejected alternatives
 
