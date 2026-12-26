@@ -1120,6 +1120,18 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "per-run cap on the nearest entry pairs that consolidate sends to the review (#9640)",
     ),
+    "CONST_ROADMAP_BRAIN_REVIEW_RUN_SECONDS": (
+        "kept",
+        "ends the brain review before the 3000 s deadline of the daily pod (#11723)",
+    ),
+    "CONST_ROADMAP_BRAIN_REVIEW_REQUEST_SECONDS": (
+        "kept",
+        "caps one model request within the time of the brain review (#11723)",
+    ),
+    "CONST_ROADMAP_BRAIN_REVIEW_REQUEST_TOKENS": (
+        "kept",
+        "a longer brain entry gets no review call, because its cost has no bound (#11723)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD": (
         "setting",
         "daily spend ceiling for brain upkeep tasks (#4687)",

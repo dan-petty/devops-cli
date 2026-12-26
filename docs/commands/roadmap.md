@@ -577,7 +577,7 @@ devops roadmap brain COMMAND [ARGS]...
 
 ### `devops roadmap brain daily`
 
-**Run repair, proposals, consolidate, and evaluate in order for each repository of service.repos, then the proposals step for the owner scope.**
+**Run repair, proposals, consolidate, and evaluate in order for each repository of service.repos, then the proposals step for the owner scope and one review of the entries of all scopes.**
 
 ```bash
 devops roadmap brain daily [OPTIONS]
@@ -587,7 +587,7 @@ devops roadmap brain daily [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--all-scopes` | `boolean` | - | Run the daily step for each repository of service.repos and the proposals step for the owner scope. |
+| `--all-scopes` | `boolean` | - | Run the daily step for each repository of service.repos, the proposals step for the owner scope, and one review of the entries of all scopes. |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
 | `--format` | `choice (table|json)` | `table` | Output format (table or json). |

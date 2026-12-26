@@ -91,8 +91,9 @@ PIPELINE_VERSION: Final[int] = 1
 # progress line of each review (`round_log`), the result line (this module), the line of each
 # verified link of the reference step (#10261), and the decision and outcome records of a decision
 # point, which hold no text of an item (ADR 0044). The agent runner logs the traceback of a crash
-# that its report ends, so no other code writes it to the log of the pod (#11674). The decisions of
-# the project brain hold ids and reasons only (#11736).
+# that its report ends, so no other code writes it to the log of the pod (#11674). The decisions and
+# the verdicts of the project brain hold ids and reasons only (#11736,
+# #11723).
 _LINE_LOGGERS: Final[tuple[str, ...]] = (
     "devops_cli.roadmap.attempt_evaluation",
     "devops_cli.roadmap.round_log",

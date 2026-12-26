@@ -543,6 +543,21 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.review_defects.api_base_url` | `Union` | - | - | - |
 | `tasks.review_defects.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
 | `tasks.review_defects.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
+| `tasks.brain_review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_BRAIN_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
+| `tasks.brain_review.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1214` | `DEVOPS_CLI_AI_TASK_BRAIN_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.brain_review.reasoning_effort` | `Union` | `medium` | `DEVOPS_CLI_AI_TASK_BRAIN_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.brain_review.supports_reasoning` | `Union` | - | - | - |
+| `tasks.brain_review.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
+| `tasks.brain_review.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
+| `tasks.brain_review.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
+| `tasks.brain_review.context_window` | `Union` | `256000` | `DEVOPS_CLI_AI_TASK_BRAIN_REVIEW_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.brain_review.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.brain_review.max_tokens` | `Union` | `16000` | `DEVOPS_CLI_AI_TASK_BRAIN_REVIEW_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.brain_review.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_BRAIN_REVIEW_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
+| `tasks.brain_review.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
+| `tasks.brain_review.api_base_url` | `Union` | - | - | - |
+| `tasks.brain_review.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
+| `tasks.brain_review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `tasks.project_review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
 | `tasks.project_review.model` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
 | `tasks.project_review.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_PROJECT_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |

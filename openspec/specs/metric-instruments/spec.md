@@ -354,7 +354,7 @@ No series of the Service metrics SHALL carry a label named item, branch or workt
 
 #### Scenario: A daily run starts its run counter
 - **WHEN** a test primes the brain task series for the `daily` command at a known time and reads the exporter
-- **THEN** the exporter holds a `devops_cli_brain_task_runs_total` sample with the value 0 for each of the 25 pairs that the code records: `repair` with `ok`, `stopped`, `tempfail`, `off` and `planned`; `proposals` with `ok`, `tempfail`, `off` and `planned`; `consolidate` and `evaluate` with `ok`, `partial`, `tempfail`, `off` and `planned`; `daily` with `ok`, `partial`, `stopped`, `tempfail`, `off` and `planned`; and no sample for another pair
+- **THEN** the exporter holds a `devops_cli_brain_task_runs_total` sample with the value 0 for each of the 30 pairs that the code records: `repair` with `ok`, `stopped`, `tempfail`, `off` and `planned`; `proposals` with `ok`, `tempfail`, `off` and `planned`; `consolidate`, `evaluate` and `review` with `ok`, `partial`, `tempfail`, `off` and `planned`; `daily` with `ok`, `partial`, `stopped`, `tempfail`, `off` and `planned`; and no sample for another pair
 
 ### Requirement: Brain task last success starts at the process start
 `devops roadmap brain` SHALL set `devops_cli_brain_task_last_success_timestamp_seconds` to the process start time for each task that its command runs, before the first task runs. A task that ends with result `planned` SHALL set its last success sample to the run time.
@@ -589,3 +589,10 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: A pause stops a scheduled run
 - **WHEN** `devops roadmap split --skip-if-paused` runs while the maintenance pause is in force
 - **THEN** the collector receives one point of the pause gauge
+
+### Requirement: Brain review counter
+`devops_cli_brain_review_total` SHALL be a counter with the attributes `class` and `verdict`, declared in `INSTRUMENTS`. It SHALL count each case that the brain review judged: class `approval` with `approve`, `publish`, `refuse` or `none`, and class `pair` with `distinct`, `conflict`, `supersede` or `none`. The verdict `none` SHALL be a case with no valid reply. `devops roadmap brain` SHALL create a zero child of each pair before the first task runs.
+
+#### Scenario: A daily command starts the counter
+- **WHEN** a test primes the brain task series for the `daily` command and reads the exporter
+- **THEN** the exporter holds a `devops_cli_brain_review_total` sample with the value 0 for each of the 8 pairs, and no sample for another pair

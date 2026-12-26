@@ -305,17 +305,22 @@ def _tombstones_first(scope: str) -> list[PendingProposal]:
     return sorted(pending_proposals(scope), key=lambda proposal: not _is_tombstone(proposal))
 
 
-def _public_repositories(client: ValkeyClient, proposal: PendingProposal) -> frozenset[str]:
-    """The repositories that the entry of a `publish` names and that GitHub reports as public.
-    The writer reads the entry again and refuses one that names another repository."""
-    if proposal.op != "publish":
-        return frozenset()
-    entry = brain_store.entry_of(proposal.scope, proposal.identifier, client=client) or {}
+def public_repositories(entry: Mapping[str, Any]) -> frozenset[str]:
+    """The repositories that `entry` names and that GitHub reports as public."""
     return frozenset(
         repo
         for repo in brain_store.entry_repositories(entry)
         if repo_ref_or_none(repo) and repository_visibility(repo) is Visibility.PUBLIC
     )
+
+
+def _public_repositories(client: ValkeyClient, proposal: PendingProposal) -> frozenset[str]:
+    """The public repositories of the entry of a `publish`. The writer reads the entry again and
+    refuses one that names another repository."""
+    if proposal.op != "publish":
+        return frozenset()
+    entry = brain_store.entry_of(proposal.scope, proposal.identifier, client=client)
+    return public_repositories(entry or {})
 
 
 def _decide(
@@ -387,21 +392,25 @@ def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
 def _planned_tombstone(
     proposal: PendingProposal, entry: Mapping[str, Any] | None
 ) -> PlannedProposal:
-    """What a run would do with a tombstone, and its log line with ids only: the run applies it to
-    an entry of the same client."""
+    """What a run would do with a tombstone: it applies it to an entry of the same client."""
     own = brain_store.client_of(entry) == brain_store.client_of(proposal.record) is not None
     verdict, reason = ("accept", _REASON_DELETED) if own else ("refuse", _REASON_NO_NOTE)
+    return PlannedProposal(proposal, verdict, 0, reason)
+
+
+def _log_planned_tombstone(planned: PlannedProposal) -> None:
+    """The log line of a planned tombstone, with ids only."""
+    proposal = planned.proposal
     line = {
         "event": "brain_plan",
         "op": proposal.op,
         "id": proposal.id,
         "identifier": proposal.identifier,
         "scope": proposal.scope,
-        "verdict": verdict,
-        "reason": reason,
+        "verdict": planned.verdict,
+        "reason": planned.reason,
     }
     logger.info(json.dumps(line))
-    return PlannedProposal(proposal, verdict, 0, reason)
 
 
 def plan_proposals(scope: str, now: datetime) -> tuple[PlannedProposal, ...]:
@@ -412,7 +421,15 @@ def plan_proposals(scope: str, now: datetime) -> tuple[PlannedProposal, ...]:
 
     Another op waits in its pending hash. A store that does not answer raises `BrainStoreError`."""
     _ = now
-    entries = brain_store.entries_of(scope)
+    planned = _planned(scope, brain_store.entries_of(scope))
+    for found in planned:
+        if _is_tombstone(found.proposal):
+            _log_planned_tombstone(found)
+    return planned
+
+
+def _planned(scope: str, entries: Mapping[str, Mapping[str, Any]]) -> tuple[PlannedProposal, ...]:
+    """The decisions of `plan_proposals` over the stored `entries` of `scope`, with no log line."""
     planned: list[PlannedProposal] = []
     for proposal in _tombstones_first(scope):
         if _is_tombstone(proposal):
@@ -438,6 +455,25 @@ def plan_proposals(scope: str, now: datetime) -> tuple[PlannedProposal, ...]:
     return tuple(planned)
 
 
+def planned_entries(scope: str, now: datetime) -> dict[str, dict[str, Any]]:
+    """The entries of `scope` as they are after the planned decisions: each stored entry, and the
+    entry of each pending proposal that a plan accepts. The entry of a deleted note is gone. It
+    writes nothing."""
+    entries = brain_store.entries_of(scope)
+    for planned in _planned(scope, entries):
+        proposal = planned.proposal
+        if planned.verdict == "accept" and _is_tombstone(proposal):
+            entries.pop(proposal.identifier, None)
+        elif planned.verdict == "accept":
+            links = [
+                {"ref": ref, "checked": False} for ref in brain_store.source_links(proposal.sources)
+            ]
+            entries[proposal.identifier] = brain_store.planned_entry(
+                {**proposal.record, "links": links}, entries.get(proposal.identifier), now
+            )
+    return entries
+
+
 __all__ = [
     "PROPOSAL_OUTCOMES",
     "PendingProposal",
@@ -447,4 +483,6 @@ __all__ = [
     "accept_proposals",
     "pending_proposals",
     "plan_proposals",
+    "planned_entries",
+    "public_repositories",
 ]

@@ -1197,6 +1197,14 @@ def _entry(
     return entry
 
 
+def planned_entry(
+    pending: Mapping[str, Any], old: Mapping[str, Any] | None, moment: datetime
+) -> dict[str, Any]:
+    """The entry that the writer would make of the content proposal `pending` over the entry `old`.
+    It writes nothing."""
+    return _entry(pending, old, moment)
+
+
 def _without(record: Mapping[str, Any], *names: str) -> dict[str, Any]:
     """`record` with no field of `names`."""
     return {name: value for name, value in record.items() if name not in names}
@@ -1314,20 +1322,20 @@ class _Misfit(Exception):
         self.rule = rule
 
 
-def _texts(value: Any) -> list[str]:
+def texts_of(value: Any) -> list[str]:
     """Each text in a JSON value."""
     if isinstance(value, str):
         return [value]
     if isinstance(value, Mapping):
-        return [text for held in value.values() for text in _texts(held)]
-    return [text for held in value for text in _texts(held)] if isinstance(value, list) else []
+        return [text for held in value.values() for text in texts_of(held)]
+    return [text for held in value for text in texts_of(held)] if isinstance(value, list) else []
 
 
 def entry_repositories(entry: Mapping[str, Any]) -> frozenset[str]:
     """The casefolded repositories that a stored entry names: its scope, the repository of its note,
     and each `gh:` link, address of GitHub and reference to an item or a commit in its text. The
     owner scope is no repository."""
-    found = _REPOSITORY_RE.finditer("\n".join(_texts(entry)))
+    found = _REPOSITORY_RE.finditer("\n".join(texts_of(entry)))
     names = (match[1] or match[2] for match in found)
     named = {name.rstrip(".").removesuffix(".git").casefold() for name in names}
     if noted := (entry.get("provenance") or {}).get("repository"):
@@ -1345,13 +1353,23 @@ def _check_public(entry: Mapping[str, Any], public: Collection[str]) -> None:
         raise _Misfit("mark")
     own = entry.get("origin_class") == GateOrigin.WORKSTATION.value
     result = gate_text(
-        "\n".join(_texts(entry)), origin=GateOrigin.WORKSTATION if own else GateOrigin.JOB
+        "\n".join(texts_of(entry)), origin=GateOrigin.WORKSTATION if own else GateOrigin.JOB
     )
     found = result.refused or result.private_rules or any(getattr(result, m) for m in _MARKS)
     if found or not result.public_allowed:
         raise _Misfit("gate")
     if not entry_repositories(entry) <= frozenset(public):
         raise _Misfit("scope")
+
+
+def publish_rule(entry: Mapping[str, Any], public: Collection[str]) -> str:
+    """The rule that keeps `entry` out of public output, by the checks of the writer, or an empty
+    text when a `publish` of the entry fits. `public` holds the repositories that are public."""
+    try:
+        _check_public(entry, public)
+    except _Misfit as misfit:
+        return misfit.rule
+    return ""
 
 
 def _held_entry(

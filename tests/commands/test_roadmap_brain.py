@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -12,14 +13,17 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
+from devops_cli.ai.spend import ledger
 from devops_cli.commands import roadmap_brain
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import load_settings
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.roadmap import brain_upkeep
+from devops_cli.roadmap import brain_review, brain_upkeep
 from devops_cli.roadmap import consolidate as consolidate_job
+from devops_cli.roadmap.brain_audit import BrainRunResult
+from devops_cli.roadmap.brain_store import OWNER_SCOPE
 from devops_cli.roadmap.consolidate import Edges
 from devops_cli.roadmap.consolidate_judge import (
     Action,
@@ -29,8 +33,10 @@ from devops_cli.roadmap.consolidate_judge import (
     Shape,
     ShortlistCase,
 )
+from devops_cli.roadmap.resolve_answer import SpendCap
 from devops_cli.roadmap.stores.store import ItemField
-from tests.support.fakes.model import deterministic_embedding
+from devops_cli.roadmap.stores.visibility import visibility_of
+from tests.support.fakes.model import ModelFake, deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import stderr_result_fields
@@ -39,6 +45,7 @@ runner = CliRunner()
 
 REPO = "example/roadmap"
 REPO_REF = RepoRef(REPO)
+PRIVATE_RULES = Path(__file__).parents[1] / "roadmap" / "fixtures" / "private-rules.toml"
 
 
 class Source:
@@ -131,8 +138,9 @@ def judged_keys(valkey_server: FakeServer) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
-def _configured_repos(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The repository list of the Service, which `brain daily --all-scopes` runs."""
+def _configured_repos(keyring_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The repository list of the Service, which `brain daily --all-scopes` runs, and an empty
+    keyring, because the command looks up the key of the models in each mode."""
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
 
 
@@ -570,3 +578,139 @@ def test_a_run_by_hand_reads_the_daily_judgements(
     assert result.exit_code == 0, result.output
     assert {case.anchor.number for case in judge.cases[10:]} == {21, 23}
     assert not judged & {case.anchor.number for case in judge.cases[10:]}
+
+
+@dataclass
+class DailySteps:
+    """What the steps of one `brain daily` run got from the command, in order."""
+
+    order: list[str] = field(default_factory=list)
+    spent: list[float] = field(default_factory=list)
+    pairs: dict[str, Any] = field(default_factory=dict)
+    caps: list[SpendCap] = field(default_factory=list)
+    results: dict[str, str] = field(default_factory=dict)
+
+
+@pytest.fixture
+def daily_steps(brain_tier: Any, brain_edges: Edges, monkeypatch: pytest.MonkeyPatch) -> DailySteps:
+    """Two repositories with scripted steps. Each repository step picks one pair and pays for one
+    model call of 0.03 USD. `results` gives the result of a repository step, by default `ok`."""
+    steps = DailySteps()
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one", "acme/two"]))
+
+    def _daily_step(
+        repo: str, *, mode: str, review_fn: Any, spent_usd: float, **_kw: Any
+    ) -> BrainRunResult:
+        steps.order.append(repo)
+        steps.spent.append(spent_usd)
+        review_fn((f"pair of {repo}",))
+        ledger._notify_call_observers({"cost_usd": 0.03})
+        result = steps.results.get(repo, "ok")
+        code = 0 if result == "ok" else CONST_EXIT_TEMPFAIL
+        return BrainRunResult(task="daily", mode=mode, result=result, exit_code=code)
+
+    def _proposals(scope: str, *, mode: str, **_kw: Any) -> BrainRunResult:
+        steps.order.append(f"proposals {scope}")
+        return BrainRunResult(task="proposals", mode=mode, result="ok")
+
+    def _owner_pairs(scope: str, _embed: Any, **_kw: Any) -> tuple[str, ...]:
+        return (f"pair of {scope}",)
+
+    def _review(
+        scopes: Sequence[str], pairs: Any, *, mode: str, cap: SpendCap, **_kw: Any
+    ) -> BrainRunResult:
+        steps.order.append(f"review {' '.join(scopes)}")
+        steps.pairs |= pairs
+        steps.caps.append(cap)
+        return BrainRunResult(task="review", mode=mode, result="ok")
+
+    monkeypatch.setattr(brain_upkeep, "run_daily", _daily_step)
+    monkeypatch.setattr(brain_upkeep, "run_proposals", _proposals)
+    monkeypatch.setattr(brain_upkeep, "entry_pairs", _owner_pairs)
+    monkeypatch.setattr(brain_review, "run_review", _review)
+    return steps
+
+
+def test_the_review_runs_once_after_the_steps_of_all_scopes(daily_steps: DailySteps) -> None:
+    """Test first for #11723: one review judges all scopes, so its slots are those of the whole
+    run. It gets the pairs of each repository and of the owner scope."""
+    result = _daily()
+
+    assert result.exit_code == 0, result.output
+    assert daily_steps.order == [
+        "acme/one",
+        "acme/two",
+        f"proposals {OWNER_SCOPE}",
+        f"review acme/one acme/two {OWNER_SCOPE}",
+    ]
+    assert daily_steps.pairs == {
+        scope: (f"pair of {scope}",) for scope in ("acme/one", "acme/two", OWNER_SCOPE)
+    }
+
+
+@pytest.mark.parametrize("extra", [(), ("--confirm",)], ids=["plan", "on"])
+def test_one_spend_cap_holds_all_steps_of_the_daily_run(
+    daily_steps: DailySteps, monkeypatch: pytest.MonkeyPatch, extra: tuple[str, ...]
+) -> None:
+    """Test first for #11723: the cap of 0.10 USD is the cap of the day in both modes. Each step
+    gets the spend of the steps before it, and the review gets the rest."""
+    _on(monkeypatch)
+
+    assert _daily(*extra).exit_code == 0
+
+    (cap,) = daily_steps.caps
+    assert daily_steps.spent == [0.0, pytest.approx(0.03)]
+    assert (cap.limit_usd, cap.spent_usd) == (0.1, pytest.approx(0.06))
+
+
+def test_a_daily_run_that_fails_leaves_the_review_to_its_retry(daily_steps: DailySteps) -> None:
+    """Test first for #11723: the Workflow runs a step with the exit code 75 again, so a run that
+    fails pays for no review. The other repository still gets its steps."""
+    daily_steps.results["acme/one"] = "tempfail"
+
+    result = _daily()
+
+    assert result.exit_code == CONST_EXIT_TEMPFAIL
+    assert daily_steps.order == ["acme/one", "acme/two", f"proposals {OWNER_SCOPE}"]
+
+
+def test_a_plan_run_writes_its_verdicts_to_the_container_log(
+    brain_tier: Any,
+    brain_edges: Edges,
+    valkey_server: FakeServer,
+    model_fake: ModelFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test first for #11723: the container log holds the stderr of the command, so the verdict
+    lines of mode `plan` must be there."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", str(PRIVATE_RULES))
+    visibility_of(REPO, lambda: False)
+    entry = {
+        "schema": 1,
+        "rev": "a" * 64,
+        "kind": "insight",
+        "review_state": "pending_review",
+        "gate_private": False,
+        "marks": [],
+        "title": "Parser drops a row",
+        "body": "The parser drops a row that ends with a comma.",
+        "scope": REPO,
+    }
+    store = FakeValkey(server=valkey_server, decode_responses=True)
+    store.hset(REPO_REF.valkey_key("brain-entries"), "in-parser", json.dumps(entry))
+    model_fake.answer(
+        lambda prompt: json.dumps(
+            {"case": json.loads(prompt)["case"], "verdict": "publish", "findings": []}
+        )
+    )
+
+    result = _daily("--confirm")
+
+    assert result.exit_code == 0, result.output
+    messages = [json.loads(line)["message"] for line in result.stderr.splitlines()]
+    lines = [json.loads(text) for text in messages if text.startswith("{")]
+    assert [
+        (line["event"], line["mode"], line.get("verdict"))
+        for line in lines
+        if line["event"].startswith("brain_review")
+    ] == [("brain_review", "plan", "publish"), ("brain_review_run", "plan", None)]

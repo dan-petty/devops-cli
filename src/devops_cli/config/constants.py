@@ -4965,6 +4965,19 @@ CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS: Final[float] = 780.0
 CONST_ROADMAP_CONSOLIDATE_REQUEST_TIMEOUT_SECONDS: Final[float] = 300.0
 CONST_ROADMAP_CONSOLIDATE_MARGIN_SECONDS: Final[float] = 60.0
 CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT: Final[int] = 20
+# The review of the project brain (#11723, decision 4.3 of #9643). The own slots of each class of a
+# run, in order: 50 in all, and a class gets the slots that the classes before it leave free. The
+# classes `topic` and `due` have no cases yet, because the review reads no file of a repository.
+# The time of a run fits the deadline of the pod of `brain-daily` (3000 s) beside the other steps.
+CONST_ROADMAP_BRAIN_REVIEW_SLOTS: Final[tuple[tuple[str, int], ...]] = (
+    ("topic", 15),
+    ("approval", 15),
+    ("due", 15),
+    ("pair", 5),
+)
+CONST_ROADMAP_BRAIN_REVIEW_RUN_SECONDS: Final[float] = 900.0
+CONST_ROADMAP_BRAIN_REVIEW_REQUEST_SECONDS: Final[float] = 120.0
+CONST_ROADMAP_BRAIN_REVIEW_REQUEST_TOKENS: Final[int] = 16_000
 CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
 # `devops roadmap inbox` (#2915). A claim whose issue and open pull requests have not changed for
 # this many days is old. The head branch of the release pull request starts with the prefix that

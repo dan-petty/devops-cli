@@ -2,8 +2,9 @@
 #9640).
 
 Mode `plan` runs every step and records `planned`; it writes planned proposal fields with
-`HSETEX ... KEEPTTL`, derived index data and the run records, and makes no judge call. Mode `on`
-accepts or refuses each pending proposal and writes its durable entry."""
+`HSETEX ... KEEPTTL`, derived index data and the run records, and judges no shortlist. Mode `on`
+accepts or refuses each pending proposal and writes its durable entry. The review of the entries
+(`brain_review`) runs after these tasks, once for all scopes."""
 
 from __future__ import annotations
 
@@ -34,11 +35,12 @@ from devops_cli.config.defaults import (
     RowMode,
 )
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap import brain_proposals, brain_store
+from devops_cli.roadmap import brain_proposals, brain_review, brain_store
 from devops_cli.roadmap import consolidate as consolidate_job
 from devops_cli.roadmap.brain_audit import (
     BrainRunResult,
@@ -414,18 +416,22 @@ class EntryPair:
 def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
     if len(left) != len(right):
         return 0.0
-    dot = sum(a * b for a, b in zip(left, right, strict=True))
-    norm_left = math.sqrt(sum(a * a for a in left))
-    norm_right = math.sqrt(sum(b * b for b in right))
+    norm_left = math.sqrt(math.sumprod(left, left))
+    norm_right = math.sqrt(math.sumprod(right, right))
     if norm_left == 0.0 or norm_right == 0.0:
         return 0.0
-    return dot / (norm_left * norm_right)
+    return math.sumprod(left, right) / (norm_left * norm_right)
 
 
 def _active_entries(scope: str, client: Any = None) -> dict[str, dict[str, Any]]:
     """The active entries of `scope` from the `brain-entries` hash at run time."""
+    return _active(brain_store.entries_of(scope, client=client))
+
+
+def _active(entries: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The entries of `entries` that are active and of a schema that this release reads."""
     active: dict[str, dict[str, Any]] = {}
-    for name, record in brain_store.entries_of(scope, client=client).items():
+    for name, record in entries.items():
         if name.startswith("_") or record.get("state", "active") != "active":
             continue
         schema = record.get("schema")
@@ -433,11 +439,6 @@ def _active_entries(scope: str, client: Any = None) -> dict[str, dict[str, Any]]
             continue
         active[name] = dict(record)
     return active
-
-
-def _labelled(record: Mapping[str, Any]) -> bool:
-    """Whether `record` already holds a relation verdict that labels its pairs."""
-    return bool(record.get("distinct_from") or record.get("conflict_with"))
 
 
 def _nearest_pairs(
@@ -455,10 +456,36 @@ def _nearest_pairs(
         EntryPair(a, b, _cosine(vectors[a], vectors[b]))
         for index, a in enumerate(names)
         for b in names[index + 1 :]
-        if not _labelled(entries[a]) and not _labelled(entries[b])
+        if not brain_review.names_each_other(entries, a, b)
     ]
     pairs.sort(key=lambda pair: (-pair.similarity, pair.a, pair.b))
     return tuple(pairs[:limit])
+
+
+def entry_pairs(
+    scope: str,
+    embed: Callable[[Sequence[str]], Sequence[Sequence[float]]],
+    *,
+    mode: RowMode,
+    now: datetime,
+    active: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[EntryPair, ...]:
+    """The 5 nearest unlabelled pairs of `scope` for the review. `active` holds the active entries
+    when the caller has read them. Mode `plan` reads also the entries that the accept step would
+    write. A store or an embedding model that does not answer is a soft miss: one warning and no
+    pair."""
+    try:
+        if mode == "plan":
+            active = _active(brain_proposals.planned_entries(scope, now))
+        elif active is None:
+            active = _active_entries(scope)
+        ready = {
+            name: record for name, record in active.items() if brain_review.can_pair(record, mode)
+        }
+        return _nearest_pairs(ready, embed, DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES)
+    except (BrainStoreError, ModelGatewayUnreachableError) as exc:
+        logger.warning("brain consolidate: no pair for scope %s: %s", scope, exc)
+        return ()
 
 
 def _log_entry_pairs(pairs: Sequence[EntryPair]) -> None:
@@ -486,9 +513,9 @@ def run_consolidate(
 
     The step runs the job of `devops roadmap consolidate` (#6596), so one rule holds the shortlist
     builder, the judge, the call limit and the judgement store of `valkey-roadmap`. It reads the
-    `brain-entries` hash at run time, embeds each active entry, sends the 5 nearest unlabelled
-    pairs to `review_fn` (the default logs the pair ids) and writes no relation label (#9640).
-    Mode `plan` makes no judge call and writes its verdicts to the run log only.
+    `brain-entries` hash at run time, embeds each entry that the review can pair, sends the 5
+    nearest unlabelled pairs to `review_fn` (the default logs the pair ids) and writes no relation
+    label (#9640). Mode `plan` judges no shortlist.
     """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
@@ -532,7 +559,7 @@ def run_consolidate(
 
     cases = 0
     if edges is not None:
-        pairs = _nearest_pairs(active, edges.embed, DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES)
+        pairs = entry_pairs(repo, edges.embed, mode=active_mode, now=moment, active=active)
         if pairs:
             (review_fn or _log_entry_pairs)(pairs)
         cases = len(pairs)
@@ -802,13 +829,17 @@ def run_daily(
     proposals_fn: Callable[..., Any] | None = None,
     consolidate_fn: Callable[..., Any] | None = None,
     evaluate_fn: Callable[..., Any] | None = None,
+    review_fn: Callable[[Sequence[EntryPair]], Any] | None = None,
+    spent_usd: float = 0.0,
     now: datetime | None = None,
 ) -> BrainRunResult:
     """Run repair, proposals, consolidate, and evaluate in order without calling `due_jobs`.
 
     `consolidate_store` and `edges` are the store and the edges of the consolidate step, which the
-    command builds in mode `on` (#6596). Each repository run writes one `brain_daily` result line
-    in mode `plan` or `on`; mode `off` writes no line (#9640).
+    command builds (#6596). `review_fn` takes the pairs that this step picks for the review, and
+    `spent_usd` is the spend of the daily run so far, which counts for the cap of the step. Each
+    repository run writes one `brain_daily` result line in mode `plan` or `on`; mode `off` writes
+    no line (#9640).
     """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
@@ -841,6 +872,8 @@ def run_daily(
         proposals_fn=proposals_fn,
         consolidate_fn=consolidate_fn,
         evaluate_fn=evaluate_fn,
+        review_fn=review_fn,
+        spent_usd=spent_usd,
         moment=moment,
     )
     outcomes: list[str] = []
@@ -932,6 +965,8 @@ def _daily_steps(
     proposals_fn: Callable[..., Any] | None,
     consolidate_fn: Callable[..., Any] | None,
     evaluate_fn: Callable[..., Any] | None,
+    review_fn: Callable[[Sequence[EntryPair]], Any] | None,
+    spent_usd: float,
     moment: datetime,
 ) -> tuple[tuple[str, Callable[[], Any]], ...]:
     """The four steps of the daily run in order: repair, proposals, consolidate, evaluate."""
@@ -958,6 +993,8 @@ def _daily_steps(
                 tier=tier,
                 store=consolidate_store,
                 edges=edges,
+                review_fn=review_fn,
+                spent_usd=spent_usd,
                 now=moment,
             ),
         ),
@@ -979,6 +1016,7 @@ def _zero_counts() -> dict[str, int]:
 
 __all__ = [
     "EntryPair",
+    "entry_pairs",
     "open_brain_tiers",
     "run_consolidate",
     "run_daily",

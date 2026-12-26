@@ -45,7 +45,7 @@ _T = TypeVar("_T", bound=StructuredReply)
 _FAILED_CALL = (DevOpsCLIError, OSError)
 
 
-def _is_timeout(exc: BaseException) -> bool:
+def is_timeout(exc: BaseException) -> bool:
     """Whether `exc` represents a request timeout (#4856)."""
     if isinstance(exc, (TimeoutError, httpx2.TimeoutException)):
         return True
@@ -54,7 +54,7 @@ def _is_timeout(exc: BaseException) -> bool:
     msg = str(exc).lower()
     if "time" in msg and "out" in msg:
         return True
-    if exc.__cause__ is not None and _is_timeout(exc.__cause__):
+    if exc.__cause__ is not None and is_timeout(exc.__cause__):
         return True
     return False
 
@@ -291,7 +291,7 @@ class GatewayShortlistJudge:
         except TimeoutError, httpx2.TimeoutException:
             return None
         except _FAILED_CALL as exc:
-            if _is_timeout(exc):
+            if is_timeout(exc):
                 return None
             raise ModelGatewayUnreachableError(
                 gateway_address(self._ai), exc, consequence=_NOTHING_WRITTEN
@@ -450,6 +450,7 @@ __all__ = [
     "ShortlistCase",
     "ShortlistJudge",
     "build_consolidate_models",
+    "is_timeout",
     "proposal_request",
     "refutation_request",
 ]
