@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.5](https://github.com/dan-petty/devops-cli/compare/v0.439.4...v0.439.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** probe past a lowered limit and name the repository ([#11835](https://github.com/dan-petty/devops-cli/issues/11835)) ([daa6f0f](https://github.com/dan-petty/devops-cli/commit/daa6f0f86928aa04297b64dff2e9617af546efe4)), refs [#11774](https://github.com/dan-petty/devops-cli/issues/11774) [#11757](https://github.com/dan-petty/devops-cli/issues/11757)
+
 ## [0.439.4](https://github.com/dan-petty/devops-cli/compare/v0.439.3...v0.439.4) (2026-12-26)
 
 
