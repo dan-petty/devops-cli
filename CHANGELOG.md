@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.3](https://github.com/dan-petty/devops-cli/compare/v0.439.2...v0.439.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **k8s:** count a JSON line that is no Falco alert as unread ([#11825](https://github.com/dan-petty/devops-cli/issues/11825)) ([5226365](https://github.com/dan-petty/devops-cli/commit/52263658f828eade0f05c0ae09de73ab424cf64f))
+* **mcp:** keep stderr lines out of the brain answers ([#11823](https://github.com/dan-petty/devops-cli/issues/11823)) ([2d5fa88](https://github.com/dan-petty/devops-cli/commit/2d5fa887d778eab181ada9682e4762da413d175f))
+* **telemetry:** build the log record for opentelemetry 1.46 ([#11824](https://github.com/dan-petty/devops-cli/issues/11824)) ([3d75e44](https://github.com/dan-petty/devops-cli/commit/3d75e445dc6d785656e7fd728b2a5b534a13a6c8))
+
 ## [0.439.2](https://github.com/dan-petty/devops-cli/compare/v0.439.1...v0.439.2) (2026-12-26)
 
 
