@@ -828,13 +828,9 @@ def _starts(
 
 
 def _current_pull_head(repo: str, pull: int) -> str | None:
-    """The current head SHA of open pull request `pull` in `repo`, or None when unreadable or
-    not open (#6359)."""
-    try:
-        status = get_github_session().client.get_pull_status(repo, pull)
-    except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
-        logger.warning("Could not read pull request #%d head for %s: %s", pull, repo, exc)
-        return None
+    """The current head SHA of open pull request `pull` in `repo`, or None when it is not open
+    (#6359)."""
+    status = get_github_session().client.get_pull_status(repo, pull)
     return status.head_sha if status.state == "open" else None
 
 
@@ -849,9 +845,13 @@ def _run_fix_round(
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
     unlinked_units: dict[int, str] | None = None,
+    settled: set[int] | None = None,
 ) -> FixChecksRound:
-    """Execute one watch-row round of fix units described by `spec`."""
+    """Execute one watch-row round of fix units described by `spec`. The round adds to `settled`
+    each due pull request that it holds on purpose, whose head moved, or that got its Job."""
+    settled = set() if settled is None else settled
     if mode == "off":
+        settled.update(unit_due.pull for unit_due in due)
         return FixChecksRound()
     settings = load_settings().roadmap
     api = jobs or ClusterJobs()
@@ -868,6 +868,7 @@ def _run_fix_round(
         unlinked_units=unlinked_units if mode == "on" else None,
     )
     starts = _starts(due, held, reported, now, settings.implement.continuations_per_item)
+    settled.update({unit_due.pull for unit_due in due} - {unit_due.pull for unit_due, _ in starts})
     waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
     if not starts and not waiting:
         return _logged(spec.label, repo, mode, FixChecksRound(expired=expired, reported=reported))
@@ -877,7 +878,15 @@ def _run_fix_round(
     queue = _Queue(api, repo, model_slots(api, now=now), metric=spec.metric)
     resumed = queue.resume(waiting)
     for unit_due, attempt in starts:
-        if read_head is not None and read_head(unit_due.pull) != unit_due.head:
+        try:
+            moved = read_head is not None and read_head(unit_due.pull) != unit_due.head
+        except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
+            logger.warning(
+                "Could not read pull request #%d head for %s: %s", unit_due.pull, repo, exc
+            )
+            continue
+        if moved:
+            settled.add(unit_due.pull)
             logger.info(
                 "Skipping %s unit %s: pull request #%d head moved from %s",
                 spec.label,
@@ -890,6 +899,7 @@ def _run_fix_round(
             repo, unit_due, attempt=attempt, confirm=mode == "on", suspend=queue.full, now=now
         )
         queue.start(unit)
+        settled.add(unit_due.pull)
     return _logged(
         spec.label,
         repo,
@@ -913,10 +923,13 @@ def run_fix_checks_round(
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
+    settled: set[int] | None = None,
 ) -> FixChecksRound:
     """One round of the fix-checks units of `repo`, after a tick of the watch row that found the
     units `due`, as the module says. In mode `on` the round writes the unit record of each Job
-    that it reports in `store`.
+    that it reports in `store`. It adds to `settled` each due pull request that it holds on purpose,
+    whose head moved, or that got its Job. So the caller knows which pull requests got none because
+    the round ended with an exception or GitHub did not give the head (#11681).
 
     Raises ClusterJobError when the Kubernetes API refuses a call or CronJob `devops-cli-runner` is
     missing, and ConfigurationError when the limits of a fix Job do not nest.
@@ -944,6 +957,7 @@ def run_fix_checks_round(
         jobs=jobs,
         store=store,
         head_of=head_of,
+        settled=settled,
     )
 
 
