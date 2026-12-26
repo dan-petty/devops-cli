@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.433.0](https://github.com/dan-petty/devops-cli/compare/v0.432.0...v0.433.0) (2026-12-26)
+
+
+### Features
+
+* **devcontainer:** report what a new workstation still needs ([#11565](https://github.com/dan-petty/devops-cli/issues/11565)) ([2663bfc](https://github.com/dan-petty/devops-cli/commit/2663bfcb1c04b58e150e42ad7f332a4e776f39c6)), refs [#11371](https://github.com/dan-petty/devops-cli/issues/11371) [#11374](https://github.com/dan-petty/devops-cli/issues/11374)
+
+
+### Bug Fixes
+
+* **rag:** keep the section path of a split Markdown section ([#11722](https://github.com/dan-petty/devops-cli/issues/11722)) ([f0ea2e3](https://github.com/dan-petty/devops-cli/commit/f0ea2e3747d9f732baf5363953642afca7782f64)), refs [#11700](https://github.com/dan-petty/devops-cli/issues/11700)
+* **roadmap:** restore the halt and pause guards in the sweep ([#11629](https://github.com/dan-petty/devops-cli/issues/11629)) ([6dd8138](https://github.com/dan-petty/devops-cli/commit/6dd8138599a37d9ff88df69283f403888a4d342e)), refs [#11130](https://github.com/dan-petty/devops-cli/issues/11130)
+
 ## [0.432.0](https://github.com/dan-petty/devops-cli/compare/v0.431.0...v0.432.0) (2026-12-26)
 
 
