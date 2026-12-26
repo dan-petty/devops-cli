@@ -1574,7 +1574,7 @@ class RowIntervalConfig(BaseModel):
 
 class RowCadenceConfig(RowIntervalConfig):
     """How often the Service runs one row (#5470): its interval, and the shorter interval while the
-    queue that its last round counted holds `backlog_threshold` or more items. The rule applies
+    queue of the row holds `backlog_threshold` or more items. The rule applies
     only when both backlog settings have a value. Each section that holds the cadence of a row
     sets the default of `interval_minutes` to the old fixed interval of the row."""
 
@@ -1582,7 +1582,7 @@ class RowCadenceConfig(RowIntervalConfig):
 
     interval_minutes: Annotated[int, Variable()] = Field(description=_INTERVAL_MINUTES_TEXT, ge=1)
     backlog_interval_minutes: Annotated[int | None, Variable()] = Field(
-        description="The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes`",
+        description="The minutes from the start of a round of this row to the start of its next round, while its queue holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes`",
         default=None,
         ge=1,
     )

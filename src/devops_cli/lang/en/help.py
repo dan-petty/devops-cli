@@ -2095,7 +2095,8 @@ class RoadmapCommandHelp:
         "highest priority first and with no recheck, and "
         "roadmap.alternatives.limit items after. A row whose last round counted "
         "roadmap.<row>.backlog_threshold or more items in its queue is due every "
-        "roadmap.<row>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints "
+        "roadmap.<row>.backlog_interval_minutes, and so is the alternatives check while that many "
+        "items with no check are open. Without --confirm, or with --dry-run, prints "
         "the due list and runs nothing."
     )
     run_confirm: str = "Execute the due roadmap jobs. Without it, run prints the due list only."

@@ -43,7 +43,7 @@ When a row with a cadence succeeds and its outcome holds a queue, the round SHAL
 - **THEN** The round raises `RoadmapRunError` that names the file, and no row runs.
 
 ### Requirement: The round logs and sends the queue and the interval in use
-After a row with a cadence succeeds and gives its queue, the round SHALL log one line that names the row, the repository, the queue and the minutes of the interval that the next round uses, and that names the threshold while the backlog rule applies. It SHALL send the gauge `devops_cli_roadmap_row_queue_items` with the queue and the gauge `devops_cli_roadmap_row_interval_seconds` with that interval in seconds, both with the attributes `repo` and `row`.
+After a row with a cadence succeeds and gives its queue, the round SHALL log one line that names the row, the repository, the queue and the minutes of the interval that this queue gives, and that names the threshold while the backlog rule applies. It SHALL send the gauge `devops_cli_roadmap_row_queue_items` with the queue and the gauge `devops_cli_roadmap_row_interval_seconds` with that interval in seconds, both with the attributes `repo` and `row`.
 
 #### Scenario: A backlog round logs and sends the backlog interval
 - **WHEN** The stage threshold is 50 and the backlog interval is 13 minutes, and a stage row that gives a queue of 177 succeeds.

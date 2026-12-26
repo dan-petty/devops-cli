@@ -14,7 +14,7 @@ The change fits one pull request.
 - `roadmap-row-cadence`: the backlog rule of `alternatives` also uses that count.
 
 ## Impact
-In the cluster, the first check of a new item of each priority starts at most about 25 minutes after its placement, when no other item waits: 20 minutes of the backlog interval and one sweep of 5 minutes. The count of checks stays the same: each item gets the same first check, only earlier. As after each backlog round today, one more round follows 20 minutes later, and it can recheck up to 5 old items.
+In the cluster, the row is due for a new item of each priority 20 minutes after its last round, and the next sweep starts the check. The sweeps come about 5 minutes apart, and at high load the time between two rounds can be longer. Each item gets the same first check, only earlier. A new P0 or P1 item also counts, so the row can take it before its Priority is 10 minutes old. As after each backlog round today, one more round follows 20 minutes later. It can recheck up to 5 items whose check is due, so the rechecks of old items also come sooner while new items arrive.
 
 ## Feasibility
 Read on the cluster on 2026-12-26:
