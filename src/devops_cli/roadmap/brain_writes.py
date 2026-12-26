@@ -52,7 +52,7 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.output import write_text_file
 from devops_cli.roadmap.brain_client import ask_brain, state_folder
-from devops_cli.roadmap.brain_contract import SCHEMA_REFUSED, is_unknown_argument
+from devops_cli.roadmap.brain_contract import SCHEMA_REFUSED, unknown_argument
 from devops_cli.roadmap.brain_gate import GateResult, gate_text
 from devops_cli.roadmap.brain_remote import _session_repository, _visibility
 from devops_cli.roadmap.brain_store import OWNER_SCOPE, ProposalRequest, ProposeResult
@@ -74,25 +74,30 @@ def quarantine_file() -> Path:
     return state_folder() / "quarantine.jsonl"
 
 
-def _tool_call(request: ProposalRequest) -> tuple[str, dict[str, Any]]:
-    """The tool of `request` and its arguments."""
+def _tool_call(request: ProposalRequest, repository: str) -> tuple[str, dict[str, Any]]:
+    """The tool of `request` and its arguments. Each tool takes a repository, also for an entry of
+    the owner scope."""
+    target = {"repo": repository, **_owner_argument(request)}
     if request.op not in ("add", "update"):
-        entry = {"entry_id": request.identifier, "op": request.op}
-        return "brain_feedback", {**entry, "repo": request.scope}
+        return "brain_feedback", {"entry_id": request.identifier, "op": request.op, **target}
     text = {"title": request.title, "body": request.body, "source": list(request.sources)}
     if request.note is not None:
         named = {**_note_arguments(request), "origin_key": request.origin_key or request.title}
         return "brain_add", {**text, "kind": request.kind, **named}
     if request.op == "add":
-        return "brain_add", {**text, "kind": request.kind, "repo": request.scope}
-    return "brain_update", {**text, "entry_id": request.identifier, "repo": request.scope}
+        return "brain_add", {**text, "kind": request.kind, **target}
+    return "brain_update", {**text, "entry_id": request.identifier, **target}
+
+
+def _owner_argument(request: ProposalRequest) -> dict[str, bool]:
+    """The argument that names the owner scope, for a request that goes there."""
+    return {"owner_scope": True} if request.scope.casefold() == OWNER_SCOPE else {}
 
 
 def _note_arguments(request: ProposalRequest) -> dict[str, Any]:
     """The arguments of the note of `request`. `repo` is its repository, also for the owner scope."""
     note = request.value().get("note", {})
-    owner = {"owner_scope": True} if request.scope.casefold() == OWNER_SCOPE else {}
-    return {"repo": note.pop("repository"), **note, **owner}
+    return {"repo": note.pop("repository"), **note, **_owner_argument(request)}
 
 
 def _gate(arguments: dict[str, Any]) -> GateResult:
@@ -112,12 +117,20 @@ def _from_public(scope: str) -> bool:
 
 def _call(tool: str, arguments: dict[str, Any], schema: int) -> tuple[ProposeResult, int | None]:
     """The result of one write at `schema`, and the `max_schema` of the server. Schema 1 is not
-    named, so an endpoint of a release before #11655 takes the call."""
+    named, so an endpoint of a release before #11655 takes the call. An endpoint that does not know
+    an argument started no command. Its text says to remove the argument, which would change what
+    the write means, so the error of the client says to upgrade the endpoint."""
     try:
         answer = ask_brain(tool, arguments if schema == 1 else {**arguments, "schema": schema})
     except BrainEndpointError as exc:
-        if schema == 1 or not is_unknown_argument(str(exc)):
+        unknown = unknown_argument(str(exc))
+        if unknown is None:
             raise
+        if schema == 1:
+            raise BrainEndpointError(
+                f"The brain endpoint does not know the argument `{unknown}` of `{tool}`, and it "
+                "wrote nothing. Upgrade the endpoint."
+            ) from None
         raise BrainEndpointRecordError(
             f"The brain endpoint reads no record of schema {schema}. Upgrade the endpoint.",
             rule=SCHEMA_REFUSED,
@@ -150,11 +163,16 @@ def _write(
             ) from None
 
 
-def send_proposal(request: ProposalRequest) -> ProposeResult:
+def send_proposal(request: ProposalRequest, *, repository: str | None = None) -> ProposeResult:
     """Send `request` to the endpoint as one tool call. A refusal of the local gate gives its rule
-    and sends nothing. A write that the endpoint does not take raises a `BrainEndpointError`."""
-    validate_owner_repo(request.scope if request.note is None else request.note.repository)
-    tool, arguments = _tool_call(request)
+    and sends nothing. A write that the endpoint does not take raises a `BrainEndpointError`.
+
+    Each tool of the endpoint takes a repository: the one of the note, or the scope of `request`. A
+    mark of an entry of the owner scope names neither, so its caller gives `repository`."""
+    named = request.scope if request.note is None else request.note.repository
+    if repository is not None and named.casefold() == OWNER_SCOPE:
+        named = repository
+    tool, arguments = _tool_call(request, validate_owner_repo(named))
     gate = _gate(arguments)
     if gate.refused is not None:
         return ProposeResult("refused", rule=gate.refused, scope=request.scope)

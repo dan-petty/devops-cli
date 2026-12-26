@@ -180,6 +180,7 @@ devops brain feedback [OPTIONS] <entry_id>
 | :--- | :--- | :--- | :--- |
 | `--op` | `choice (stale|wrong|confirm|tombstone)` | - | The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--owner-scope` | `boolean` | - | Mark an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the mark is for an entry of the repository. |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--json` | `boolean` | - | Print the result as JSON. |

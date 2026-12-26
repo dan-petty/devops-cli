@@ -3477,6 +3477,10 @@ class BrainCommandHelp:
         "the same entry, also with another title."
     )
     owner_scope: str = "Write the entry for all repositories of the owner. It arrives as private."
+    feedback_owner_scope: str = (
+        "Mark an entry of the owner scope, which `brain add --owner-scope` writes. Without this "
+        "option the mark is for an entry of the repository."
+    )
     harness: str = "The agent harness that wrote the note."
     adapter: str = "The adapter that sends the note. The note then arrives as private."
     valid_from: str = "The ISO 8601 time since which the text is true."
