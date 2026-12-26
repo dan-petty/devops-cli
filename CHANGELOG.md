@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.0](https://github.com/dan-petty/devops-cli/compare/v0.438.0...v0.439.0) (2026-12-26)
+
+
+### Features
+
+* **roadmap:** show the brain endpoint status and export its entries ([#11814](https://github.com/dan-petty/devops-cli/issues/11814)) ([c3c8bbc](https://github.com/dan-petty/devops-cli/commit/c3c8bbc2f98cc3e0eea2f8652aeb75de3134e881)), refs [#11657](https://github.com/dan-petty/devops-cli/issues/11657)
+
 ## [0.438.0](https://github.com/dan-petty/devops-cli/compare/v0.437.1...v0.438.0) (2026-12-26)
 
 
