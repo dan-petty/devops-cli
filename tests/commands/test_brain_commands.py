@@ -642,6 +642,7 @@ def _seed_pending(tier: ValkeyCacheTier, pid: str, *, author: str = "ws-1", **fi
         "marks": [],
         "links": [],
         "gate_private": False,
+        "op": "add",
     }
     record.update(fields)
     tier.client.execute("HSET", pending_key(GateOrigin.WORKSTATION, REPO), pid, json.dumps(record))
@@ -806,6 +807,47 @@ def test_a_digest_holds_the_own_pending_entries_of_other_harnesses(
     payload = json.loads(_digest("kilo").stdout)
 
     assert [line.split()[1] for line in payload["lines"]] == ["proposal:p1"]
+
+
+@pytest.mark.parametrize("op", ["confirm", "stale", "wrong", "tombstone"])
+def test_a_digest_holds_no_pending_feedback_proposal(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None, op: str
+) -> None:
+    _seed(roadmap_state_valkey, "e1")
+    _seed_pending(roadmap_state_valkey, "p1", op=op, kind="", title="", body="")
+
+    payload = json.loads(_digest("kilo").stdout)
+
+    assert [line.split()[1] for line in payload["lines"]] == ["entry:e1"]
+
+
+def test_a_digest_holds_a_pending_add_and_a_pending_update(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    _seed_pending(roadmap_state_valkey, "p1", op="add")
+    _seed_pending(
+        roadmap_state_valkey, "p2", op="update", kind="", title="Update of i-p2", body="more on p2"
+    )
+
+    payload = json.loads(_digest("kilo").stdout)
+
+    by_id = {line.split()[1]: line for line in payload["lines"]}
+    assert sorted(by_id) == ["proposal:p1", "proposal:p2"]
+    assert "pending p1" in by_id["proposal:p1"]
+    assert "body of p1" in by_id["proposal:p1"]
+    assert "Update of i-p2" in by_id["proposal:p2"]
+    assert "more on p2" in by_id["proposal:p2"]
+
+
+def test_show_reads_a_pending_feedback_proposal_of_its_own_client(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    _seed_pending(roadmap_state_valkey, "p1", op="stale", kind="", title="", body="")
+
+    result = _run("show", "proposal:p1", "--json")
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["state"] == "pending"
 
 
 def test_a_digest_orders_by_kind_priority_then_recency(

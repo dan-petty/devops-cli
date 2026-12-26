@@ -33,6 +33,7 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_store import (
+    CONTENT_OPS,
     OWNER_SCOPE,
     deny_key,
     entries_of,
@@ -468,9 +469,10 @@ def digest_lines(
 ) -> list[str]:
     """The lines of the start digest of `reader.harness`: the entries of the client, durable or
     pending, whose provenance names another harness, by kind priority and then recency, cut
-    between two lines at `max_chars`. A line holds the id, the kind, the title and the start of
-    the body, each as a JSON string, so no body can start a new line. A store that does not answer
-    raises `BrainStoreError`."""
+    between two lines at `max_chars`. The digest holds a pending proposal only when its op is
+    `add` or `update`, and a pending feedback proposal gives no line. A line holds the id, the
+    kind, the title and the start of the body, each as a JSON string, so no body can start a new
+    line. A store that does not answer raises `BrainStoreError`."""
     if not 0 < max_chars <= DIGEST_MAX_CHARS:
         raise ValidationError(f"max_chars is at most {DIGEST_MAX_CHARS}", field="max_chars")
     digest = replace(reader, purpose=Purpose.START_DIGEST)
@@ -486,7 +488,7 @@ def digest_lines(
             if _readable(entry) and rule.admits(entry):
                 found.append((TIER_ENTRIES, entry, str(entry.get("updated_at", ""))))
         for record in _pending_records(connection, scope, digest.client).values():
-            if rule.admits(record):
+            if record.get("op") in CONTENT_OPS and rule.admits(record):
                 found.append((TIER_PENDING, record, str(record.get("created_at", ""))))
     found.sort(key=lambda item: item[2], reverse=True)
     found.sort(key=lambda item: _kind_rank(item[1]))
