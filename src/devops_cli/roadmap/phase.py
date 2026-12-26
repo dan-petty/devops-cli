@@ -3,7 +3,7 @@
 An item progresses through pipeline phases. The pure function `phase(item)` derives the current
 phase from labels, the job record, and pull request facts. An item is stalled when its phase age
 exceeds `roadmap.stall.hours`, no cluster unit runs for it, and it has no claim and no recorded
-person cause.
+person cause. The time of a wait for a recorded date does not count (#11685).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import ITEM_LABEL, REPO_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
+from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
     GitHubState,
@@ -72,6 +73,9 @@ ACTIVE_PHASES: Final[tuple[Phase, ...]] = (
     Phase.READY_FOR_REVIEW,
     Phase.MERGED,
 )
+
+# The phases in which refine takes an item, so a wait that refine recorded is in force.
+_REFINE_PHASES: Final[frozenset[Phase]] = frozenset({Phase.NEW, Phase.JUDGED, Phase.RESEARCHED})
 
 
 def _delivery_phase(
@@ -294,6 +298,20 @@ def has_person_cause(item: Item) -> bool:
     )
 
 
+def date_wait_end(item: Item, *, outside_hash: str | None = None) -> datetime | None:
+    """The end of the wait for a date that refine recorded for the present text of `item`
+    (`refine.wait_until`, #8936), also when it is past, or None when the record holds no such wait.
+    A body edit ends the wait, for refine then reads the item again. `outside_hash` is the hash of
+    the text of a person in the body, for a caller that has it."""
+    record = item.job_record
+    if record.get(RefineRecordKey.NEXT_STEP) != "date":
+        return None
+    outside = outside_hash or hash_text(text_of_a_person(item.body))
+    if record.get(RefineRecordKey.BODY_HASH) != outside:
+        return None
+    return _parse_timestamp(record.get(RefineRecordKey.WAIT_UNTIL))
+
+
 def is_stalled(
     item: Item,
     *,
@@ -308,7 +326,8 @@ def is_stalled(
     """Whether an item is stalled (#5495).
 
     An item is stalled when all of these are true:
-    - Its phase age is over the setting roadmap.stall.hours * 3600 (default 24h).
+    - Its phase age is over the setting roadmap.stall.hours * 3600 (default 24h). For an item that
+      waits for a recorded date (`date_wait_end`), the age starts at that date (#11685).
     - No unit of the item runs.
     - It has no person cause, and no owner/agent or owner/human claim.
 
@@ -318,6 +337,10 @@ def is_stalled(
     implement selection leaves the item out only because higher-priority items fill the limit
     (#10771): the item waits its turn, so it is not stalled. With `has_open_dependency`, the item
     waits for an open issue named in its Dependencies section (#10259), so it is not stalled.
+
+    An item whose next step is a command of an agent (`refine.next_step` = `agent`) is stalled as
+    each other item is (#11685): no job runs the command and no date ends the wait, so the alert is
+    what sends an agent to it.
     """
     if item.state is GitHubState.CLOSED or item.is_tracker or item.is_task:
         return False
@@ -325,6 +348,8 @@ def is_stalled(
         return False
     moment = now or datetime.now(UTC)
     age = phase_age(item, times=times, pulls=pulls, now=moment)
+    if phase(item, pulls=pulls) in _REFINE_PHASES and (until := date_wait_end(item)) is not None:
+        age = min(age, (moment - until).total_seconds())
     if age <= stall_hours * 3600:
         return False
     if running_units is not None and item.number in running_units:
@@ -356,6 +381,7 @@ def find_running_units(repo: str, jobs: ClusterJobs | None = None) -> set[int]:
 __all__ = [
     "ACTIVE_PHASES",
     "Phase",
+    "date_wait_end",
     "find_running_units",
     "has_person_cause",
     "is_stalled",

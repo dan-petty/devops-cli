@@ -538,6 +538,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the wait before a failed check is tried again",
     ),
+    "CONST_ROADMAP_ALTERNATIVES_EARLY_TRIES": (
+        "other",
+        "the tries soon after a failure of the infrastructure; each later try waits the setting",
+    ),
     "DEFAULT_ROADMAP_ALTERNATIVES_INTERVAL_MINUTES": ("other", "a schedule"),
     # ── Implement ─────────────────────────────────────────────────────────────────────────
     "DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS": (

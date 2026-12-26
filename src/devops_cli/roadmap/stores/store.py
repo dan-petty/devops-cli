@@ -274,7 +274,9 @@ class AlternativesRecordKey(StrEnum):
     ran, the hash of the body it read outside its own block and the refine section, its verdict,
     and the URL of the tool it found, if any. It also records the canonical id of the tool and the
     hash of the ADRs that the model read (#4661). When the last check failed, the record holds the
-    time of the failure and the class of its error (#2949) until a check is written. `REFS` holds
+    time of the failure and the class of its error (#2949) until a check is written. It holds the
+    failure class too, a `FailureClass` value, and, for a failure of the infrastructure, how many of
+    them came in a row on the text with the hash in `INFRA_FAILURES_BODY` (#11686). `REFS` holds
     the links that the reference step wrote in mode `on`, with a space between them (#4672).
     `BRAIN_USED` holds the ids of the brain entries that the digest of the check used, at most 10,
     with a space between them (#4682)."""
@@ -290,6 +292,9 @@ class AlternativesRecordKey(StrEnum):
     FAILED_AT = "alternatives.failed_at"
     FAILED_ERROR = "alternatives.failed_error"
     FAILED_REASON = "alternatives.failed_reason"
+    FAILED_CLASS = "alternatives.failed_class"
+    INFRA_FAILURES = "alternatives.infra_failures"
+    INFRA_FAILURES_BODY = "alternatives.infra_failures_body"
     REFS = "alternatives.refs"
     BRAIN_USED = "alternatives.brain_used"
     JOB = "alternatives.job"

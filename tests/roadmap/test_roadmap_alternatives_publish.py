@@ -17,7 +17,12 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
 from devops_cli.exceptions.roadmap import PhaseOutputError
-from devops_cli.roadmap.alternatives import AlternativesReply, Verdict
+from devops_cli.roadmap.alternatives import (
+    AlternativesReply,
+    CheckFailure,
+    Verdict,
+    failure_marks,
+)
 from devops_cli.roadmap.alternatives_phases import (
     ALTERNATIVES_RESULT_FILE,
     AlternativesWriteKind,
@@ -27,6 +32,7 @@ from devops_cli.roadmap.alternatives_phases import (
     prepare_alternatives,
     publish_alternatives,
 )
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.stores.store import ItemField, RepositoryFacts
 from tests.support.fakes.http import WebFake
@@ -179,8 +185,15 @@ def test_phased_alternatives_end_to_end_hydrates_github_facts_in_publish(
     web_on: None,
 ) -> None:
     """Full `prepare` -> `agent` (no GitHub store) -> `publish` (hydrates GitHub repository facts
-    and applies capped body + comment writes) (#5506)."""
+    and applies capped body + comment writes) (#5506). The written check clears each key of an
+    earlier failure (#11686)."""
     store, number = _store_with_item()
+    seeded = store.item(number)
+    assert seeded is not None
+    failure = CheckFailure(
+        seeded, "x", "AIClientError", NOW - timedelta(hours=2), FailureClass.PROVIDER
+    )
+    store.set_marks(seeded, failure_marks(failure))
     work_dir = tmp_path / "run"
 
     prepare_alternatives(
@@ -209,6 +222,7 @@ def test_phased_alternatives_end_to_end_hydrates_github_facts_in_publish(
     item = store.item(number)
     assert item is not None
     assert "Alternatives check of" in item.body
+    assert [key for key in failure_marks(failure) if item.job_record.get(key)] == []
     assert len(store.comments_on(number)) == 1
     assert (RunFolders(work_dir).state / CONST_ROADMAP_PHASE_STATE_FILE).is_file()
 
@@ -287,6 +301,8 @@ def test_phased_alternatives_skip_class_off_unselected_and_failed_publish(
     f_item = f_store.item(f_num)
     assert f_item is not None
     assert f_item.job_record.get("alternatives.failed_error") == "AIClientError"
+    assert f_item.job_record.get("alternatives.failed_class") == "provider"
+    assert f_item.job_record.get("alternatives.infra_failures") == "1"  # #11686
 
     # Credential-free AlternativesTools omits github_repository tool
     tools = AlternativesTools(store=None)

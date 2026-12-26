@@ -684,7 +684,8 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "selects is parked and is not stalled. The implement row selects only an item of the effort "
     "set of the settings, so a Planned item of another effort or of no effort is parked. An item "
     "that waits behind the stage limit, the Planned limit or the implement limit is not stalled. "
-    "An item with an open dependency is not stalled",
+    "An item with an open dependency is not stalled. An item that waits for a recorded date is not "
+    "stalled before that date",
 )
 ROADMAP_PARKED_ITEMS = Instrument(
     "devops_cli_roadmap_parked_items",
