@@ -34,7 +34,7 @@ import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from statistics import median
 from types import MappingProxyType
@@ -62,14 +62,15 @@ LINE_PREFIX: Final = "roadmap job result:"
 #   the rows that run in its process: `retitle`, and the results of the ended implement, fix-checks
 #   and fix-conflict Jobs (#11250).
 # - `prepare` and `publish` are phases of a phased Job (#6814), such as docs-audit (#8889) and
-#   infra-apply (#9286).
+#   infra-apply (#9286). `judge` is the review phase of the refine unit, which writes the
+#   `refine_judge` lines (#10265). It runs no shell and no test.
 # - `service` is the Service, and `stage` is the stage Job with one container (#4559).
 # The containers `agent` and `runner`, and the other pods that run a coding agent, stay out: their
 # logs hold the output of tests, which can hold copies of result lines. So the `failed` line of
 # docs-audit from `agent`, when a check tool fails, does not count. A stream that OpenTelemetry
 # exports has no label `namespace`, so no line counts twice (#5556).
 RESULT_LINE_SELECTOR: Final = (
-    '{namespace="devops", container=~"service|stage|prepare|publish|main"}'
+    '{namespace="devops", container=~"service|stage|prepare|judge|publish|main"}'
 )
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
 # line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
@@ -386,6 +387,15 @@ class AttemptContext:
     def seconds(self) -> int:
         return max(round(time.perf_counter() - self.start_time), 0)
 
+    def shifted(self, now: float) -> AttemptContext:
+        """This tally on the clock that shows `now` when the clock of its `start_time` shows 0. A
+        phase of a unit gives its tally to the next one with a start before 0 (`paused`)."""
+        return replace(self, start_time=self.start_time + now)
+
+    def paused(self) -> AttemptContext:
+        """This tally for the next phase of the unit, which has another clock (#10265)."""
+        return self.shifted(-time.perf_counter())
+
     def record_model(
         self,
         tokens: int,
@@ -528,9 +538,11 @@ _ATTEMPT_CONTEXT: ContextVar[AttemptContext | None] = ContextVar(
 
 
 @contextmanager
-def attempt_context() -> Iterator[AttemptContext]:
-    """Open an attempt context that tallies model calls, tokens, cost, and GitHub requests."""
-    ctx = AttemptContext(start_time=time.perf_counter())
+def attempt_context(earlier: AttemptContext | None = None) -> Iterator[AttemptContext]:
+    """Open an attempt context that tallies model calls, tokens, cost, and GitHub requests. With
+    `earlier`, the `paused` tally of an earlier phase of the unit, it adds to that tally."""
+    now = time.perf_counter()
+    ctx = AttemptContext(start_time=now) if earlier is None else earlier.shifted(now)
     token = _ATTEMPT_CONTEXT.set(ctx)
     try:
         yield ctx

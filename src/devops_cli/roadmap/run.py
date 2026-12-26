@@ -554,11 +554,12 @@ def model_clone(repo: str) -> Path:
     return ensure_checkout(repo, _resolve_data_dir(), dirname=CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME)
 
 
-def status_clone(repo: str, *, blobless: bool = False) -> Path:
+def status_clone(repo: str, *, blobless: bool = False, data_dir: Path | None = None) -> Path:
     """The clone `clone` of `repo`, cloned or updated: the clone that `devops roadmap stage`
     works in when a person gives no `--source` (#4559). A stage Job asks for a `blobless` clone
-    in its own pod (#5483). The stage row of the Service works in the clone of its lane (#5553)."""
-    return ensure_checkout(repo, _resolve_data_dir(), blobless=blobless)
+    in its own pod (#5483). The stage row of the Service works in the clone of its lane (#5553).
+    A unit on phases gives its run folder as `data_dir`, which its containers share (#10265)."""
+    return ensure_checkout(repo, data_dir or _resolve_data_dir(), blobless=blobless)
 
 
 def _intake_due(check: DueCheck) -> bool:

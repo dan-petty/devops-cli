@@ -75,8 +75,9 @@ _JOB: Final[str] = "task"
 _OVERHEAD: Final[int] = 1500
 _ARTIFACT_HEAD_CHARS: Final[int] = 4000
 _RETURNED: Final[StatusFacts] = StatusFacts(needs_refine=True)
-# One write gets 4 tries, with waits of 10, 20 and 40 seconds. The time limit of the run leaves the
-# time for a publish whose 8 writes all wait that long (tests/k8s/test_roadmap_task_template.py).
+# One write gets 4 tries, with waits of 10, 20 and 40 seconds. When no request waited for a full
+# request window, the time limit of the run leaves the time for a publish whose 8 writes all wait that
+# long (tests/k8s/test_roadmap_task_template.py).
 _WRITE_ATTEMPTS: Final[int] = 4
 _WRITE_FIRST_WAIT_SECONDS: Final[int] = 10
 # The line above the text of one task item in the update section of an issue. The web editor of

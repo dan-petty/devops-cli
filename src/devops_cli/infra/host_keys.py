@@ -5,13 +5,20 @@ pod or the infra-drift Workflow pod, the home folder starts empty, so `/home/dev
 `known_hosts` file. This module runs `ssh-keyscan` for each in-service inventory host, merges the
 returned host keys into `known_hosts` while keeping lines of other hosts, and writes the file with
 mode `0600`.
+
+Each host of the run must give a key. A task of the run can also delegate to a host outside the
+limit, and its host name can be a template, so the scan asks each other in-service host too. One
+of them that gives no key stops nothing (#11572): a task that then delegates to it fails at the host
+key check of Ansible.
 """
 
 from __future__ import annotations
 
+import logging
 import os
+import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Final
 
@@ -22,6 +29,8 @@ from devops_cli.infra.ansible_facts import AnsibleInventory, is_template
 from devops_cli.infra.onboard import in_service_hosts, known_hosts_file
 from devops_cli.lang import ERRORS
 from devops_cli.security.sanitizer import mask_secrets
+
+logger = logging.getLogger(__name__)
 
 KEYSCAN_COMMAND: Final[str] = "ssh-keyscan"
 _HOST_VARIABLES: Final[tuple[str, ...]] = ("ansible_host", "ansible_ssh_host")
@@ -72,11 +81,14 @@ def _parse_key_lines(stdout: str) -> list[str]:
 
 def _scan_host(host: str, address: str, port: int) -> list[str]:
     """Scan one host with `ssh-keyscan` and return its key lines, or raise `InfraReadError`."""
-    result = run_subprocess(
-        keyscan_argv(address, port),
-        quiet=True,
-        timeout=DEFAULT_INFRA_ANSIBLE_READ_TIMEOUT_SECONDS,
-    )
+    try:
+        result = run_subprocess(
+            keyscan_argv(address, port),
+            quiet=True,
+            timeout=DEFAULT_INFRA_ANSIBLE_READ_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise InfraReadError(ERRORS.infra.host_key_scan_empty.format(host=host)) from exc
     if result.returncode != 0:
         detail = _last_line(result.stderr or result.stdout)
         raise InfraReadError(
@@ -105,6 +117,14 @@ def _line_matches_tokens(line: str, tokens: frozenset[str]) -> bool:
     return bool(hosts & tokens)
 
 
+def _lines_of_other_hosts(known_hosts: Path, tokens: frozenset[str]) -> list[str]:
+    """The lines of the file `known_hosts` that name no host token in `tokens`."""
+    if not known_hosts.is_file():
+        return []
+    lines = known_hosts.read_text(encoding="utf-8").splitlines()
+    return [line for line in lines if not _line_matches_tokens(line, tokens)]
+
+
 def _write_mode_0600(path: Path, content: str) -> None:
     """Create parent `.ssh` directory with mode 0700 and atomically write `path` with mode 0600."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=_SSH_DIR_MODE)
@@ -123,14 +143,16 @@ def _write_mode_0600(path: Path, content: str) -> None:
 def write_known_hosts(
     inventory: AnsibleInventory,
     *,
+    needed: Collection[str] | None = None,
     offline_group: str | None = None,
     known_hosts: Path | None = None,
 ) -> Path:
     """Scan every in-service host of `inventory` with `ssh-keyscan` and write `known_hosts` (0600).
 
     Existing lines for hosts outside the scanned set are kept; stale lines for scanned hosts are
-    replaced with the newly scanned keys. When any host fails to return a key, `InfraReadError` is
-    raised and `known_hosts` is left untouched (or not created).
+    replaced with the newly scanned keys. When a host of `needed` (default: every host) fails to
+    return a key, `InfraReadError` is raised and `known_hosts` is left untouched (or not created).
+    Another host that fails keeps its lines, and a warning names it.
     """
     target = known_hosts if known_hosts is not None else known_hosts_file()
     hosts = in_service_hosts(inventory, offline_group)
@@ -143,7 +165,13 @@ def write_known_hosts(
 
     for host in hosts:
         address, port, token = _ssh_endpoint(host, inventory.hostvars.get(host, {}))
-        keys = _scan_host(host, address, port)
+        try:
+            keys = _scan_host(host, address, port)
+        except InfraReadError as exc:
+            if needed is None or host in needed:
+                raise
+            logger.warning("The run goes on without the key of a host outside it: %s", exc)
+            continue
         scanned_tokens.add(token)
         if host != token:
             scanned_tokens.add(host)
@@ -152,14 +180,7 @@ def write_known_hosts(
                 seen_lines.add(key_line)
                 scanned_lines.append(key_line)
 
-    frozen_tokens = frozenset(scanned_tokens)
-    kept: list[str] = []
-    if target.is_file():
-        for existing in target.read_text(encoding="utf-8").splitlines():
-            if not _line_matches_tokens(existing, frozen_tokens):
-                kept.append(existing)
-
-    merged = [*kept, *scanned_lines]
+    merged = [*_lines_of_other_hosts(target, frozenset(scanned_tokens)), *scanned_lines]
     _write_mode_0600(target, "\n".join(merged) + "\n")
     return target
 

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.personas import Persona
-from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
+from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
 from devops_cli.github.review_records import (
     ReviewRecordsSummary,
     ReviewVerdict,
@@ -24,7 +24,9 @@ from devops_cli.roadmap.steps.watch import (
     WatchVerdict,
     due_steps,
     fix_checks_check,
+    retry_check,
     review_due,
+    unrepaired_check,
     verdict,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json, review_record_comment
@@ -375,6 +377,156 @@ def test_due_steps_a_cancelled_check_of_a_delivery_draft_stops_the_item(
     assert due_steps(state) == expected_steps
 
 
+def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
+    """A delivery draft at `"a" * 40` whose checks are `checks`, with `fields` on top."""
+    values: dict[str, Any] = {
+        "pull": 120,
+        "head_sha": "a" * 40,
+        "checks": checks,
+        "is_bot": True,
+        "draft": True,
+        "delivery": True,
+    }
+    values |= fields
+    return WatchState(**values)
+
+
+@pytest.mark.parametrize(
+    ("checks", "fields", "expected"),
+    [
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="Browser", bucket=CheckBucket.CANCEL, state="cancelled"),
+                PRCheckItem(name="Semantic PR title", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            "Browser",
+        ),
+        (
+            [
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+                PRCheckItem(name="Browser", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [PRCheckItem(name="K8s / Validate", bucket=CheckBucket.FAIL, state="failure")],
+            {},
+            "K8s / Validate",
+        ),
+        (
+            [
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="Browser", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="Browser", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="K8s / Validate", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            "K8s / Validate",
+        ),
+        (
+            [PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure")],
+            {},
+            "CI gate",
+        ),
+        (
+            [
+                PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {"draft": False},
+            None,
+        ),
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {"is_cross_repository": True},
+            None,
+        ),
+        (
+            [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+            {"mergeable": False},
+            None,
+        ),
+        (
+            CheckVerdictSummary(
+                items=[PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
+                unread_reason="GitHub could not read the checks.",
+            ),
+            {},
+            None,
+        ),
+    ],
+    ids=[
+        "one-cancelled",
+        "failed-fix-check",
+        "failed-infra-beside-cancelled",
+        "two-cancelled",
+        "one-failed-infra",
+        "failed-fix-beside-infra",
+        "failed-infra-beside-fix",
+        "failed-gate-beside-infra",
+        "failed-gate-alone",
+        "failed-gate-beside-cancelled",
+        "cancelled-beside-failed-fix",
+        "not-draft",
+        "cross-repository",
+        "conflict",
+        "unread",
+    ],
+)
+def test_retry_check_names_the_check_of_a_delivery_draft_that_gets_the_one_try(
+    checks: Any, fields: dict[str, Any], expected: str | None
+) -> None:
+    """A delivery draft gets one new try for a cancelled check or a failed check of class
+    `ci_infra` (#11599, #11652). A failed check of a fix-checks class keeps its path, a join gate
+    beside another failed check does not hide the cause, a conflict stays on the conflict path, and
+    an unread or non-draft pull request waits."""
+    state = _delivery_watch_state(checks, **fields)
+
+    assert retry_check(state) == expected
+
+
 def test_due_steps_a_check_that_cannot_be_read_stops_nothing() -> None:
     """A check with no readable conclusion may read next round, so it stops no item."""
     state = WatchState(
@@ -537,6 +689,58 @@ def test_the_fix_unit_takes_a_failed_fail_to_pass_check() -> None:
         "Fail-to-Pass Check",
         (DueStep.FIX_CHECKS,),
     )
+
+
+@pytest.mark.parametrize(
+    "checks",
+    [
+        [
+            PRCheckItem(name="Browser", bucket=CheckBucket.FAIL, state="failure"),
+            PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+        ],
+        [
+            PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+            PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+        ],
+    ],
+    ids=["infra-before-fix", "gate-before-fix"],
+)
+def test_the_fix_unit_takes_a_failed_fix_class_check_beside_another_failed_check(
+    checks: list[PRCheckItem],
+) -> None:
+    """A failed check of `FIX_CHECK_CLASSES` is the check of the fix unit in either order of the
+    rollup, also beside a failed check of class `ci_infra` or a failed join gate (#11652)."""
+    state = WatchState(
+        pull=106,
+        head_sha="f" * 40,
+        checks=checks,
+        is_bot=True,
+        draft=True,
+    )
+
+    assert (fix_checks_check(state), due_steps(state)) == (
+        "Tests & Coverage",
+        (DueStep.FIX_CHECKS,),
+    )
+
+
+def test_unrepaired_check_ignores_a_failed_join_gate_beside_the_cause() -> None:
+    """A failed join gate before a failed check does not hide the cause of the stop (#11652)."""
+    state = WatchState(
+        pull=106,
+        head_sha="f" * 40,
+        checks=[
+            PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+            PRCheckItem(name="K8s / Validate", bucket=CheckBucket.FAIL, state="failure"),
+        ],
+        is_bot=True,
+        draft=True,
+        delivery=True,
+    )
+
+    found = verdict(state)
+    assert found is not None
+    assert (unrepaired_check(state), found.check) == ("K8s / Validate", "K8s / Validate")
 
 
 @pytest.mark.parametrize(

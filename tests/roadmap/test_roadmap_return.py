@@ -246,6 +246,7 @@ def test_manual_return_clears_implement_run_keys() -> None:
             ImplementRecordKey.FAILURE: "types",
             ImplementRecordKey.BRANCH: "feat/1-old-branch",
             ImplementRecordKey.PR: "5105",
+            ImplementRecordKey.CANCEL_TRY: "5105:abc",
             ImplementRecordKey.CONTINUATIONS: "1",
         },
     )
@@ -260,6 +261,7 @@ def test_manual_return_clears_implement_run_keys() -> None:
         ImplementRecordKey.FAILURE,
         ImplementRecordKey.BRANCH,
         ImplementRecordKey.PR,
+        ImplementRecordKey.CANCEL_TRY,
     ):
         assert returned.job_record.get(cleared) is None
     assert returned.job_record.get(ImplementRecordKey.CONTINUATIONS) == "1"

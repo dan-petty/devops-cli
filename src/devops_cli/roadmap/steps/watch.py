@@ -43,6 +43,10 @@ FIX_CHECK_CLASSES: Final[frozenset[FailureClass]] = frozenset(
     {FailureClass.TEST, FailureClass.LINT, FailureClass.TYPES, FailureClass.PLAN_DEFECT}
 )
 
+# The gate checks that only join other checks (#11652). A failed gate fails together with the
+# check that it joins, so the row ignores it when another failed check is on the same head.
+_JOIN_GATE_CHECKS: Final[frozenset[str]] = frozenset({"CI gate"})
+
 
 class PRVerdict(StrEnum):
     """The verdict of watching a pull request."""
@@ -273,19 +277,27 @@ def _check_items(state: WatchState) -> Sequence[PRCheckItem]:
     return state.checks.items if isinstance(state.checks, CheckVerdictSummary) else state.checks
 
 
+def _without_join_gates(checks: Sequence[PRCheckItem]) -> Sequence[PRCheckItem]:
+    """`checks` without the join gates of `_JOIN_GATE_CHECKS`, or `checks` itself when that leaves
+    none: a failed gate that is the only failed check keeps its path (#11652)."""
+    kept = [check for check in checks if check.name not in _JOIN_GATE_CHECKS]
+    return kept or checks
+
+
 def fix_checks_check(state: WatchState) -> str | None:
     """The check of the fix-checks unit of `state` (#5027): the failed check whose log holds the
     cause, a shard of `Tests & Coverage` first (`_first_failure`), when the class of its name is
-    one of `FIX_CHECK_CLASSES`. None when no check failed or the class is `ci_infra`. A cancelled
-    check is no failure of the code, so it gives no unit. The watch row reads no log, so the class
-    comes from the name, as the verdict reads it."""
-    failed = [check for check in _check_items(state) if check.bucket is CheckBucket.FAIL]
-    if not failed:
-        return None
-    first = _first_failure(failed)
-    if classify_failure(FailureEvidence(check=first.name)) not in FIX_CHECK_CLASSES:
-        return None
-    return first.name
+    one of `FIX_CHECK_CLASSES`. A failed check of the class `ci_infra` does not hide it (#11652).
+    None when no failed check has a class in `FIX_CHECK_CLASSES`. A cancelled check is no failure
+    of the code, so it gives no unit. The watch row reads no log, so the class comes from the name,
+    as the verdict reads it."""
+    fixable = [
+        check
+        for check in _check_items(state)
+        if check.bucket is CheckBucket.FAIL
+        and classify_failure(FailureEvidence(check=check.name)) in FIX_CHECK_CLASSES
+    ]
+    return _first_failure(fixable).name if fixable else None
 
 
 def repair_owner(state: WatchState) -> str | None:
@@ -302,16 +314,33 @@ def repair_owner(state: WatchState) -> str | None:
 def unrepaired_check(state: WatchState) -> str | None:
     """The check of a delivery draft that no actor repairs (#6559): the check that
     `fix_checks_check` names when no unit owns it (`repair_owner`), else the first failed or
-    cancelled check (`_first_failure`). None when no check failed or was cancelled, when a unit
-    owns the check, or when GitHub could not say how the checks ended: a later read may say."""
+    cancelled check (`_first_failure`) other than a join gate beside another failed or cancelled
+    check (#11652). None when no check failed or was cancelled, when a unit owns the check, or when
+    GitHub could not say how the checks ended: a later read may say."""
     if isinstance(state.checks, CheckVerdictSummary) and state.checks.unread_reason:
         return None
     if repair_owner(state) is not None:
         return None
     if (named := fix_checks_check(state)) is not None:
         return named
-    ended = [c for c in _check_items(state) if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL)]
+    ended = _without_join_gates(
+        [c for c in _check_items(state) if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL)]
+    )
     return _first_failure(ended).name if ended else None
+
+
+def retry_check(state: WatchState) -> str | None:
+    """The check of a delivery draft that gets its one new try (#11599, #11652): the check that
+    `unrepaired_check` names, when no failed check has a class in `FIX_CHECK_CLASSES`. So it is a
+    cancelled check or a failed check of class `ci_infra`. None for a pull request that is not a
+    drafted delivery draft, and for a verdict other than `FAILED`: a conflict keeps the conflict
+    path."""
+    if not (state.delivery and state.draft and not state.is_cross_repository):
+        return None
+    found = verdict(state)
+    if found is None or found.verdict is not PRVerdict.FAILED:
+        return None
+    return None if fix_checks_check(state) is not None else unrepaired_check(state)
 
 
 def _checks_verdict(state: WatchState) -> WatchVerdict:
@@ -337,9 +366,9 @@ def _checks_verdict(state: WatchState) -> WatchVerdict:
             reason=state.checks.unread_reason,
         )
 
-    failing = [
-        c for c in items if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL, CheckBucket.UNREAD)
-    ]
+    failing = _without_join_gates(
+        [c for c in items if c.bucket in (CheckBucket.FAIL, CheckBucket.CANCEL, CheckBucket.UNREAD)]
+    )
     if failing:
         first = _first_failure(failing)
         klass = classify_failure(FailureEvidence(check=first.name))

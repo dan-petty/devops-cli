@@ -827,7 +827,7 @@ k8s/
 │   ├── workflowtemplate-roadmap-resolve.yaml # WorkflowTemplate roadmap-resolve: runs the question resolver in plan mode
 │   ├── cronworkflow-roadmap-split.yaml # CronWorkflow roadmap-split: runs WorkflowTemplate roadmap-split every 6 hours at minute 30
 │   ├── workflowtemplate-roadmap-split.yaml # WorkflowTemplate roadmap-split: splits stalled items in plan mode
-│   ├── workflowtemplate-roadmap-refine.yaml # WorkflowTemplate roadmap-refine: refines one item in its own pod (lane `refine`, 2 runs at a time, 3600 s, #4568)
+│   ├── workflowtemplate-roadmap-refine.yaml # WorkflowTemplate roadmap-refine: refines one item in its own pod, in the phases prepare, agent, read, judge and publish (lane `refine`, 2 runs at a time, 3600 s, #4568, #10265)
 │   ├── workflowtemplate-roadmap-task.yaml # WorkflowTemplate roadmap-task: runs one task item (lane `task`, 1 run at a time, 3600 s, #10745)
 │   ├── workflowtemplate-roadmap-docs.yaml # WorkflowTemplate roadmap-docs: resolves service.repos and runs docs-audit or pages-health per repository
 │   ├── cronworkflow-roadmap-pages-health.yaml # CronWorkflow roadmap-pages-health: runs WorkflowTemplate roadmap-docs daily for pages-health

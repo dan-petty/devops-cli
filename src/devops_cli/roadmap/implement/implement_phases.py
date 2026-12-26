@@ -37,6 +37,7 @@ holds no GitHub credential, so only `--phase agent` installs the git hooks of th
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 from collections.abc import Collection, Iterable
@@ -45,6 +46,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 import yaml
+from markdown_it.tree import SyntaxTreeNode
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
@@ -101,6 +103,7 @@ from devops_cli.roadmap.implement.implement_pull import (
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
 from devops_cli.roadmap.job_result import log_job_line
+from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend, run_agent
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
@@ -122,6 +125,7 @@ from devops_cli.roadmap.phases.publish import (
 )
 from devops_cli.roadmap.phases.rebase import rebase_or_abort
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
+from devops_cli.roadmap.refine.refine import sanitize_text
 from devops_cli.roadmap.shared_state import install_shared_windows
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
@@ -144,9 +148,18 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.roadmap.title_labels import declared_label_names, title_labels
 from devops_cli.security.sanitizer import mask_secrets
 
+logger = logging.getLogger(__name__)
+
 _SHA = r"^[0-9a-f]{40}$"
 _LEASE = r"^([0-9a-f]{40})?$"
 _ROW: Final[str] = "implement"
+_WHAT_CHANGES_SECTION: Final[str] = "What Changes"
+_WHY_SECTION: Final[str] = "Why"
+_LIST_BLOCKS: Final[frozenset[str]] = frozenset({"bullet_list", "ordered_list"})
+_CODE_BLOCKS: Final[frozenset[str]] = frozenset({"fence", "code_block"})
+_BACKTICKS: Final[re.Pattern[str]] = re.compile(r"`+")
+_CODE_SPAN: Final[re.Pattern[str]] = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
+_SENTENCE_END: Final[re.Pattern[str]] = re.compile(r"(?<=[.?!])\s+")
 # The message of the commit of the run, which `publish` writes.
 _WORK_MESSAGE: Final[str] = "{title} (#{number})"
 _WHY_HEADINGS: Final[frozenset[str]] = frozenset({"why"})
@@ -712,16 +725,99 @@ def _title(
     raise _PublishStop(StopFacts(step=step, reason=reason))
 
 
-def _body(item: Item, change: str, why: str) -> str:
-    """The body of the pull request from the why of the proposal, checked (#3215): masked, on one
-    line, short enough, and with no closing keyword; else the title of the item."""
-    for text in (safe_text(mask_secrets(why)), safe_text(item.title)):
-        if not text or len(text) > BODY_MAX_CHARS or closing_keyword_in(text) is not None:
-            continue
+def _sentence_units(text: str) -> list[str]:
+    """The sentences of `text`, with no sentence cut: the split follows `.`, `?` or `!` and
+    whitespace, outside a code span."""
+    spans = [span.span() for span in _CODE_SPAN.finditer(text)]
+    ends = [
+        end.span()
+        for end in _SENTENCE_END.finditer(text)
+        if not any(first < end.start() < last for first, last in spans)
+    ]
+    starts = [0, *(after for _, after in ends)]
+    stops = [*(before for before, _ in ends), len(text)]
+    return [text[start:stop] for start, stop in zip(starts, stops, strict=True)]
+
+
+def _code_unit(code: str) -> str:
+    """The text of a code block as one code span. A fence on its own line can stay open in the body
+    and take the `Closes` line into the code."""
+    text = " ".join(code.split())
+    ticks = "`" * (max(map(len, _BACKTICKS.findall(text)), default=0) + 1)
+    return f"{ticks} {text} {ticks}" if text else ""
+
+
+def _section_units(section: str) -> list[str]:
+    """The whole units of a proposal section, each on one line: one unit for each top-level list
+    point with its continuation lines, one for each sentence of a paragraph, and one for each other
+    block. A code block is one code span. The section text is masked before the split."""
+    lines = mask_secrets(section).splitlines()
+    units: list[str] = []
+    for block in SyntaxTreeNode(commonmark_parser().parse("\n".join(lines))).children:
+        points = block.children if block.type in _LIST_BLOCKS else [block]
+        for point in points:
+            if point.type in _CODE_BLOCKS:
+                units.append(_code_unit(point.content))
+                continue
+            first, last = point.map or (0, 0)
+            text = " ".join(" ".join(lines[first:last]).split())
+            units.extend(_sentence_units(text) if point.type == "paragraph" else [text])
+    return [unit for unit in units if unit]
+
+
+def _joined_sections(what_changes: list[str], why: list[str]) -> str:
+    """The two sections joined in order: the units of a section by a newline and the two sections
+    by a blank line. A section with no unit adds nothing."""
+    return "\n\n".join("\n".join(units) for units in (what_changes, why) if units)
+
+
+def _fit_sections(what_changes: list[str], why: list[str]) -> str | None:
+    """The longest text of at most `BODY_MAX_CHARS` characters that holds whole units only. The
+    trailing units of `why` go first, then those of `what_changes`, and each section keeps one
+    unit. When one unit of each does not fit, the text holds `what_changes` alone, else `why`
+    alone. None says that no first unit fits.
+
+    The rewrite of a handle, a link or a tag reads the full text, because a stray backtick of one
+    unit can pair with a code span of another one."""
+    choices = (
+        *((what_changes, why[:count]) for count in range(len(why), 0, -1)),
+        *((what_changes[:count], why[:1]) for count in range(len(what_changes) - 1, 0, -1)),
+        *((what_changes[:count], []) for count in range(len(what_changes), 0, -1)),
+        *(([], why[:count]) for count in range(len(why), 0, -1)),
+    )
+    joined = (_joined_sections(what_units, why_units) for what_units, why_units in choices)
+    texts = (sanitize_text(text, set()) for text in joined if len(text) <= BODY_MAX_CHARS)
+    return next((text for text in texts if len(text) <= BODY_MAX_CHARS), None)
+
+
+def _section_fallback(what_changes: str, why: str) -> str | None:
+    """The WARNING message for the first proposal section that cannot go in the body: absent or
+    empty, or with a closing keyword. None says that both sections are valid."""
+    texts = MESSAGES.roadmap
+    for section, text in (
+        (_WHAT_CHANGES_SECTION, what_changes),
+        (_WHY_SECTION, why),
+    ):
+        masked = mask_secrets(text)
+        if not safe_text(masked):
+            return texts.implement_body_section_empty.format(section=section)
+        keyword = closing_keyword_in(masked)
+        if keyword is not None:
+            return texts.implement_body_section_closing_keyword.format(
+                section=section, keyword=keyword
+            )
+    return None
+
+
+def _title_body(item: Item, change: str) -> str:
+    """The body of the pull request with the title of the item as its text. A title that is
+    empty, too long or holds a closing keyword stops the item."""
+    text = safe_text(item.title)
+    if text and len(text) <= BODY_MAX_CHARS and closing_keyword_in(text) is None:
         try:
             return build_body(why=text, issue=item.number, change=change)
         except BodyFormError:
-            continue
+            pass
     raise _PublishStop(
         StopFacts(
             step=ImplementStep.PULL_REQUEST,
@@ -729,6 +825,26 @@ def _body(item: Item, change: str, why: str) -> str:
             failure_class=FailureClass.REFUSED_REPLY,
         )
     )
+
+
+def _body(item: Item, change: str, what_changes: str, why: str) -> str:
+    """The body of the pull request from the `## What Changes` and `## Why` sections of the
+    proposal, checked (#3215, #11553): masked, short enough, and with no closing keyword; else the
+    title of the item, with one WARNING record that names the reason. The length of a section
+    stops no delivery."""
+    texts = MESSAGES.roadmap
+    fallback = _section_fallback(what_changes, why)
+    if fallback is None:
+        text = _fit_sections(_section_units(what_changes), _section_units(why))
+        if text is None:
+            fallback = texts.implement_body_sections_too_long.format(limit=BODY_MAX_CHARS)
+        else:
+            try:
+                return build_body(why=text, issue=item.number, change=change)
+            except BodyFormError as exc:
+                fallback = texts.implement_body_section_refused.format(problems=exc)
+    logger.warning(fallback)
+    return _title_body(item, change)
 
 
 def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewTree) -> _Facts:
@@ -755,8 +871,11 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
         return _Facts("", False, title, None, "", tree.changed)
     change, archived = found
     tasks = tree.text(f"{change}/tasks.md") or ""
+    what_changes = section_text(proposal or "", _WHAT_CHANGES_HEADINGS).partition("\n")[2]
     why = section_text(proposal or "", _WHY_HEADINGS).partition("\n")[2]
-    return _Facts(change, archived, title, _body(item, change, why), tasks, tree.changed)
+    return _Facts(
+        change, archived, title, _body(item, change, what_changes, why), tasks, tree.changed
+    )
 
 
 def _push(

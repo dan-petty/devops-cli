@@ -73,6 +73,18 @@ class SharedStateUnavailableError(RoadmapRunError):
     exit_code = CONST_EXIT_TEMPFAIL
 
 
+class RequestWindowFullError(RoadmapRunError):
+    """Raised when a shared GitHub request window stays full for longer than the process can wait
+    (#11593).
+
+    A full window is a state of the Service and no fault of the item, so the step writes no stop,
+    and its exit status 75 (`EX_TEMPFAIL`) lets a later run take the item again.
+    """
+
+    error_code = "REQUEST_WINDOW_FULL"
+    exit_code = CONST_EXIT_TEMPFAIL
+
+
 class BrainStoreError(DevOpsCLIError):
     """Raised when the project brain in `valkey-roadmap` cannot take or give a write (#9691).
 

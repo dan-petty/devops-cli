@@ -25,4 +25,17 @@ class StagePhase(StrEnum):
     PUBLISH = "publish"
 
 
-__all__ = ["RunPhase", "StagePhase"]
+class RefinePhase(StrEnum):
+    """The phase that `--phase` of `devops roadmap refine` runs, in this order (#10265). `agent`
+    and `judge` hold the model key and no GitHub credential, and the other three hold the App key.
+    `read` is between the two model phases, because the reads of GitHub that the review needs
+    depend on the proposal."""
+
+    PREPARE = "prepare"
+    AGENT = "agent"
+    READ = "read"
+    JUDGE = "judge"
+    PUBLISH = "publish"
+
+
+__all__ = ["RefinePhase", "RunPhase", "StagePhase"]

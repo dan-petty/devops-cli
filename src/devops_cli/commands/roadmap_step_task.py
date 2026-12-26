@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
+from devops_cli.config.constants import (
+    CONST_EXIT_TEMPFAIL,
+    CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS,
+)
+from devops_cli.core import clock
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
@@ -18,6 +22,7 @@ from devops_cli.output import print_error, write_stdout
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from devops_cli.roadmap.shared_state import RequestWindows
     from devops_cli.roadmap.stores.store import Item, RoadmapStore
     from devops_cli.roadmap.task_agent import TaskReply, TaskRun
     from devops_cli.roadmap.task_publish import TaskPublish
@@ -66,13 +71,17 @@ def task_cmd(
             from devops_cli.core.process import acts_as_github_app
             from devops_cli.roadmap.shared_state import install_shared_windows
 
-            install_shared_windows(target, optional=not acts_as_github_app())
+            windows = install_shared_windows(
+                target,
+                optional=not acts_as_github_app(),
+                wait_end=CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS,
+            )
             result = run_task(
                 store,
                 target,
                 mode=mode,
                 item=item,
-                agent=_agent_of(store, target) if mode == "on" else None,
+                agent=_agent_of(store, target, windows) if mode == "on" else None,
                 publish=_publisher_of(store, target) if mode == "on" else None,
                 stop=_stopper_of(store) if mode == "on" else None,
             )
@@ -109,11 +118,14 @@ def _stopper_of(store: RoadmapStore) -> Callable[[Item, str], None]:
     return stop
 
 
-def _agent_of(store: RoadmapStore, repo: str) -> Callable[[Item], TaskRun]:
+def _agent_of(
+    store: RoadmapStore, repo: str, windows: RequestWindows | None
+) -> Callable[[Item], TaskRun]:
     """The agent run of one item of `repo`, with the limits of `roadmap.task`, the open issues that
     an earlier run of the item filed, and the GitHub read tools of `repo` and `service.repos`. The
     run works in the clone of `repo` under the data
-    directory, made or updated first: a pod starts in a folder with no checkout (#11368)."""
+    directory, made or updated first: a pod starts in a folder with no checkout (#11368). A wait for
+    a full window of `windows` is no work, so the clock of the run leaves it out (#11593)."""
     from devops_cli.ai.client.factory import get_task_model
     from devops_cli.config.commands import BIN_GIT
     from devops_cli.config.settings import load_settings
@@ -123,6 +135,9 @@ def _agent_of(store: RoadmapStore, repo: str) -> Callable[[Item], TaskRun]:
     from devops_cli.roadmap.task_agent import run_task_agent
     from devops_cli.roadmap.task_due import follow_ups
     from devops_cli.roadmap.task_github import TaskGitHubTools
+
+    def work_clock() -> float:
+        return clock.monotonic() - (windows.waited() if windows is not None else 0.0)
 
     def run(chosen: Item) -> TaskRun:
         source = status_clone(repo, blobless=True)
@@ -151,6 +166,7 @@ def _agent_of(store: RoadmapStore, repo: str) -> Callable[[Item], TaskRun]:
                 allowed=settings.service.repos,
                 max_chars=limits.read_max_chars,
             ),
+            clock=work_clock,
         )
 
     return run

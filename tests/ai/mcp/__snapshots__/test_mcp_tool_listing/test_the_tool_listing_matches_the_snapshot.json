@@ -6017,7 +6017,7 @@
             }
           ],
           "default": null,
-          "description": "Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths."
+          "description": "Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths. A cluster pod runs the unit in 5 containers, one for each phase."
         },
         "limit": {
           "default": 7,

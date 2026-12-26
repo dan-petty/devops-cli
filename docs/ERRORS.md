@@ -125,6 +125,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `RegistryReadError` | `DOCKER_REGISTRY_READ_ERROR` | `1` | Docker | Raised when an image registry gives no digest for a tag: no anonymous pull, or a reply with no digest. |
 | `RegistryTagNotFoundError` | `DOCKER_REGISTRY_TAG_NOT_FOUND` | `1` | Docker | Raised when an image registry answers HTTP 404 for a tag: the tag is not there (yet). |
 | `ReplyRejectedError` | `LLM_INFERENCE_ERROR` | `10` | Ai | Raised when the caller's validator refused a reply; it carries the reply, never cached. |
+| `RequestWindowFullError` | `REQUEST_WINDOW_FULL` | `75` | Roadmap | Raised when a shared GitHub request window stays full for longer than the process can wait (#11593). |
 | `ResearchSourceError` | `RESEARCH_SOURCE_ERROR` | `1` | Research | Raised when curated research sources or allow-list checks fail (#3913). |
 | `ResponseTooLargeError` | `RESPONSE_TOO_LARGE` | `1` | Security | Raised when the body of a response passes the byte cap of its client. |
 | `ReviewHandOffRefusedError` | `REVIEW_HAND_OFF_REFUSED` | `1` | Ai | Raised when `devops review intake` refuses a session that is not on merged code. |

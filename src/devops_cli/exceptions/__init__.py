@@ -64,6 +64,7 @@ lazy from devops_cli.exceptions.k8s import (
 )
 lazy from devops_cli.exceptions.roadmap import (
     BrainStoreError,
+    RequestWindowFullError,
     RoadmapAlternativesError,
     RoadmapClaimError,
     RoadmapImplementError,
@@ -217,6 +218,7 @@ __all__ = [
     "LokiRouteNotConfiguredError",
     "RegistryReadError",
     "RegistryTagNotFoundError",
+    "RequestWindowFullError",
     "RoadmapAlternativesError",
     "RoadmapClaimError",
     "RoadmapImplementError",

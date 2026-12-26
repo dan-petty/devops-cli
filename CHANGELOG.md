@@ -2,6 +2,59 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.429.2](https://github.com/dan-petty/devops-cli/compare/v0.429.1...v0.429.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.18.2 ([#11688](https://github.com/dan-petty/devops-cli/issues/11688)) ([bad120c](https://github.com/dan-petty/devops-cli/commit/bad120c41d0afbb60021f7286fec3ee4ba7f223d))
+
+## [0.429.1](https://github.com/dan-petty/devops-cli/compare/v0.429.0...v0.429.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** try a failed infra check again before a stop ([#11669](https://github.com/dan-petty/devops-cli/issues/11669)) ([eabe462](https://github.com/dan-petty/devops-cli/commit/eabe462333e2c20694fae487052950c57c392070))
+
+## [0.429.0](https://github.com/dan-petty/devops-cli/compare/v0.428.7...v0.429.0) (2026-12-25)
+
+
+### Features
+
+* **roadmap:** run the refine unit in five phases ([#11678](https://github.com/dan-petty/devops-cli/issues/11678)) ([858b6e1](https://github.com/dan-petty/devops-cli/commit/858b6e1ece4fc847c87e909a2728d9d8a67c6fbf)), refs [#10265](https://github.com/dan-petty/devops-cli/issues/10265)
+
+
+### Bug Fixes
+
+* **infra:** let a plan go on without a host outside its limit ([#11606](https://github.com/dan-petty/devops-cli/issues/11606)) ([ba9b344](https://github.com/dan-petty/devops-cli/commit/ba9b3445e87831ebd83b0b3fb333fa5a1e284f08)), refs [#11572](https://github.com/dan-petty/devops-cli/issues/11572)
+* **roadmap:** leave the window wait out of the task clock ([#11640](https://github.com/dan-petty/devops-cli/issues/11640)) ([28cc28d](https://github.com/dan-petty/devops-cli/commit/28cc28d789eaca6f79120cc62860a10def132a5f)), refs [#11593](https://github.com/dan-petty/devops-cli/issues/11593)
+* **roadmap:** read owner/name#N before a quoted title ([#11675](https://github.com/dan-petty/devops-cli/issues/11675)) ([9645c33](https://github.com/dan-petty/devops-cli/commit/9645c334dd039aeca6d7f95e73c3ef523da8f8c1)), refs [#11554](https://github.com/dan-petty/devops-cli/issues/11554)
+
+## [0.428.7](https://github.com/dan-petty/devops-cli/compare/v0.428.6...v0.428.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **tests:** send the stop after the child is recorded ([#11662](https://github.com/dan-petty/devops-cli/issues/11662)) ([0c21017](https://github.com/dan-petty/devops-cli/commit/0c21017641a04f69bfa97e025e9a6c72b77684ec))
+
+## [0.428.6](https://github.com/dan-petty/devops-cli/compare/v0.428.5...v0.428.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.17.19 ([#11638](https://github.com/dan-petty/devops-cli/issues/11638)) ([67df441](https://github.com/dan-petty/devops-cli/commit/67df441893a8b230229c504b8390bed88f9d7277))
+* **deps:** update uv to v0.14.0 ([#11666](https://github.com/dan-petty/devops-cli/issues/11666)) ([f132a45](https://github.com/dan-petty/devops-cli/commit/f132a459bb58c267baeae2d986487f1ab6bc83ea))
+* **roadmap:** name the failed job and its error in a red check ([#11616](https://github.com/dan-petty/devops-cli/issues/11616)) ([3f4c49e](https://github.com/dan-petty/devops-cli/commit/3f4c49e10e3f92737cb6ef87345392852275915b))
+* **roadmap:** start a due check fix after a stopped watch round ([#11651](https://github.com/dan-petty/devops-cli/issues/11651)) ([02e3eae](https://github.com/dan-petty/devops-cli/commit/02e3eae790287b39f2df4c87a197ca9d9d19fa24))
+
+## [0.428.5](https://github.com/dan-petty/devops-cli/compare/v0.428.4...v0.428.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** tell what a delivery changes in its body ([#11571](https://github.com/dan-petty/devops-cli/issues/11571)) ([efbd21c](https://github.com/dan-petty/devops-cli/commit/efbd21cc180216fe02dd80eeeed5c32a81ef9994))
+* **roadmap:** try a cancelled check again before a stop ([#11621](https://github.com/dan-petty/devops-cli/issues/11621)) ([7f359cf](https://github.com/dan-petty/devops-cli/commit/7f359cfe67a61999e98001481cfcad7d820b9ed5))
+
 ## [0.428.4](https://github.com/dan-petty/devops-cli/compare/v0.428.3...v0.428.4) (2026-12-25)
 
 

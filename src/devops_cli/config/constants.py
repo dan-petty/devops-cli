@@ -4509,6 +4509,18 @@ CONST_GITHUB_AGENT_REFUSED_ENV: Final[tuple[str, ...]] = (
 # The URL that a job clones a GitHub repository `owner/name` from.
 CONST_GITHUB_CLONE_URL: Final[str] = "https://github.com/{repo}.git"
 CONST_ROADMAP_PHASE_JSON_MAX_BYTES: Final[int] = 1024 * 1024
+# The files of the refine unit on its five phases (#10265). `prepare` and `read` each write one file
+# in `state/` for `publish`, and one in `work/` for the model phase after it. `agent` writes
+# `out/draft.json` and `judge` writes `verdict/review.json`.
+CONST_ROADMAP_REFINE_DECISION_FILE: Final[str] = "decision.json"
+CONST_ROADMAP_REFINE_DRAFT_FILE: Final[str] = "draft.json"
+CONST_ROADMAP_REFINE_REVIEW_FILE: Final[str] = "review.json"
+CONST_ROADMAP_REFINE_VERDICT_DIR: Final[str] = "verdict"
+# The most bytes that a phase of refine reads of a file that a phase with the App key wrote. For a
+# deferred part it holds each issue that intake compares: devops-cli had 5062 issues with a mean
+# body of 7.5 KB on 2026-12-25, about 45 MB. The outputs of the model phases keep the limit of
+# `CONST_ROADMAP_PHASE_JSON_MAX_BYTES`.
+CONST_ROADMAP_REFINE_STATE_MAX_BYTES: Final[int] = 256 * 1024 * 1024
 # The git modes of a symbolic link and of a gitlink, which `publish` refuses in a new or changed
 # entry, and the file that names the submodules (#3702).
 CONST_GIT_LINK_MODES: Final[frozenset[str]] = frozenset({"120000", "160000"})
@@ -4866,6 +4878,10 @@ CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
 # The wait of one GitHub request for a full shared request window after which the log gets its one
 # line. Near a full window most requests wait for a second or two, which is no finding (#11266).
 CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS: Final[float] = 10.0
+# How long the process of the step `task` can wait for a full shared request window: 5 minutes less
+# than `activeDeadlineSeconds` of the WorkflowTemplate `roadmap-task` (3600 s). After that time a
+# request that meets a full window ends the step with exit status 75, and the item stays due (#11593).
+CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS: Final[float] = 3300.0
 # The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
 CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"
@@ -4912,6 +4928,14 @@ CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
 # The bound of each Prometheus read of the incident step (#10320): up to 2 reads for each SLO with a
 # page alert, under the same deadline of the CronJob.
 CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS: Final[float] = 30.0
+# The evidence of a red required check in the body of a new incident (#11588): the last error lines
+# of a failed job, the characters of one line, the jobs whose log the job reads, and the bound of
+# one read. The first two keep the body small. The last two keep the reads below the deadline of the
+# Job: 5 reads of 30 s.
+CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES: Final[int] = 10
+CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS: Final[int] = 500
+CONST_ROADMAP_INCIDENT_FAILED_LOGS: Final[int] = 5
+CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS: Final[float] = 30.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

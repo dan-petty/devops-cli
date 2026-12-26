@@ -2773,6 +2773,11 @@ class ServeMessages:
         "The process is stopping, so the request does not wait for the shared request windows "
         "of installation {installation}."
     )
+    # Raised when a shared request window stays full past the time that the step can wait (#11593).
+    window_stays_full: str = (
+        "The GitHub request window {window} of installation {installation} is still full, and the "
+        "requests waited {waited:.0f} s. The time for this run is over. A later run takes the item."
+    )
     # The one log line of a GitHub request that waits long for a shared request window (#11266).
     window_wait: str = (
         "The GitHub request window {window} of installation {installation} is full: a request of "
@@ -3636,6 +3641,10 @@ class RoadmapMessages:
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
     alternatives_item_and_job_item: str = "Use --item or --job-item, not both."
     refine_item_and_job_item: str = "Use --item or --job-item, not both."
+    refine_phase_and_work: str = "Use --phase and --work together."
+    refine_phase_needs_job_item: str = "--phase needs --job-item and --confirm."
+    refine_phase_key_refused: str = "The provider refused the model key of the unit ({error})."
+    refine_phase_done: str = "Refine phase {phase} of #{item}: {result}."
     alternatives_failed: str = (
         "the check failed for each of the {count} item(s) it tried, and no check was written: "
         "{items}"
@@ -4048,6 +4057,9 @@ class RoadmapMessages:
         "The check `{check}` of the draft pull request #{pull} failed or was cancelled, and no "
         "fix-checks Job repairs it."
     )
+    watch_stop_one_try: str = (
+        " The row started one new try of the checks on a new head before this stop."
+    )
     watch_stop_conflict: str = (
         "The draft pull request #{pull} has a merge conflict with the base branch `{base}`."
     )
@@ -4160,8 +4172,8 @@ class RoadmapMessages:
         "`on` of `roadmap.fix_checks.mode`, the watch row marks it ready when its checks pass, "
         "and a fix-checks Job repairs a failed check whose name gives the class test, lint or "
         "types. In each other case the watch row stops the item: another failed check, a "
-        "cancelled check, a conflict, a fix-checks Job that ended with no repair, or another "
-        "mode.\n\n"
+        "check that fails or is cancelled again after its one new try, a conflict, a fix-checks "
+        "Job that ended with no repair, or another mode.\n\n"
         "Spend: {requests} model requests, {input_tokens} input tokens, {cache_read_tokens} of "
         "them read from the cache, {output_tokens} output tokens."
     )
@@ -4203,6 +4215,23 @@ class RoadmapMessages:
         "branch from origin."
     )
     implement_stop_body_refused: str = "The body of the pull request is refused: {problems}"
+    implement_body_section_empty: str = (
+        "The proposal section `{section}` is absent or empty. The body of the pull request uses "
+        "the title of the issue."
+    )
+    implement_body_section_closing_keyword: str = (
+        "The proposal section `{section}` holds the closing keyword `{keyword}`. The body of the "
+        "pull request uses the title of the issue."
+    )
+    implement_body_section_refused: str = (
+        "The body form refuses the proposal sections: {problems}. The body of the pull request "
+        "uses the title of the issue."
+    )
+    implement_body_sections_too_long: str = (
+        "No whole list point or sentence at the start of the proposal sections `What Changes` and "
+        "`Why` fits the limit of {limit} characters. The body of the pull request uses the title "
+        "of the issue."
+    )
     implement_stop_labels_refused: str = (
         "The file `{path}` of the new tree is not a valid label list: {error}"
     )

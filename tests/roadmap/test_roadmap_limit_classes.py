@@ -179,6 +179,22 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "window",
         "the share of the window that a compaction leaves (#10678)",
     ),
+    "CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES": (
+        "kept",
+        "the size of an incident body: the error lines of each failed job (#11588)",
+    ),
+    "CONST_ROADMAP_INCIDENT_FAILED_LOGS": (
+        "kept",
+        "the logs that an incident reads below the deadline of its Job (#11588)",
+    ),
+    "CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS": (
+        "kept",
+        "the size of an incident body: one error line of a log (#11588)",
+    ),
+    "CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS": (
+        "kept",
+        "5 log reads stay below the deadline of the Job (#11588)",
+    ),
     "CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES": ("kept", "the memory of one tool answer"),
     "CONST_ROADMAP_PHASE_PATCH_MAX_BYTES": (
         "guard",
@@ -187,6 +203,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_PHASE_JSON_MAX_BYTES": (
         "guard",
         "the most bytes of each JSON output of the agent phase that publish reads as data (#6601)",
+    ),
+    "CONST_ROADMAP_REFINE_STATE_MAX_BYTES": (
+        "kept",
+        "the memory of a refine phase that reads a file of a phase with the App key (#10265)",
     ),
     "CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES": (
         "guard",
@@ -595,6 +615,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS": (
         "other",
         "the wait of a request after which the log names the full window; it cuts no request",
+    ),
+    "CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS": (
+        "kept",
+        "the deadline of the Workflow `roadmap-task` sets it: 5 minutes less than 3600 seconds",
     ),
     "CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES": ("kept", "lines of the Job log in a comment"),
     "DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS": (
