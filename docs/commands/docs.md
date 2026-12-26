@@ -68,5 +68,6 @@ devops docs site build [OPTIONS]
 | `--renderer` | `choice (zensical|vue)` | `zensical` | Site renderer: 'zensical' (default) or 'vue' (Vue 3, Hummingbird, and OpenUI static site). |
 | `--output`, `-o` | `path` | - | Output directory for the built static site (used with --renderer vue; default: .data/site-src/site/). |
 | `--site-title` | `string` | - | Optional site title override for --renderer vue (defaults to zensical.toml or repo name). |
+| `--dry-run` | `boolean` | - | Print the plan of the build and its requests. Build nothing. |
 
 ---

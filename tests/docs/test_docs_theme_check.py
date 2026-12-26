@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
+from tests.support.docs_site import write_files
 from tests.support.paths import REPO_ROOT
 
 
@@ -216,3 +217,90 @@ def test_not_found_failures_needs_the_frame_of_the_404_page(tmp_path: Path) -> N
     )
 
     assert module.not_found_failures(tmp_path) == []
+
+
+class _FakeRoute:
+    """One request of a page, and what the check did with it."""
+
+    def __init__(self, url: str, resource_type: str) -> None:
+        self.request = SimpleNamespace(url=url, resource_type=resource_type)
+        self.decision = ""
+
+    def continue_(self) -> None:
+        self.decision = "sent"
+
+    def abort(self) -> None:
+        self.decision = "refused"
+
+
+class _FakeContext:
+    """A browser context that sends each request to the handler of the check."""
+
+    def __init__(self) -> None:
+        self.handler: Any = None
+
+    def route(self, pattern: str, handler: Any) -> None:
+        assert pattern == "**/*"
+        self.handler = handler
+
+    def request(self, url: str, resource_type: str) -> str:
+        route = _FakeRoute(url, resource_type)
+        self.handler(route)
+        return route.decision
+
+
+SITE = "http://127.0.0.1:8080/"
+
+
+def test_a_diagram_page_gets_no_answer_from_another_host() -> None:
+    """The browser of the diagram pages sends a request to the served site only (#11763)."""
+    context = _FakeContext()
+
+    _load_theme_check().guard_requests(context, SITE)
+
+    assert [
+        context.request(f"{SITE}docs/assets/js/mermaid.min.js", "script"),
+        context.request("https://cdn.example.com/mermaid.min.js", "script"),
+        context.request("https://fonts.example.com/css", "stylesheet"),
+        context.request("http://127.0.0.1:80801/x.js", "script"),
+    ] == ["sent", "refused", "refused", "refused"]
+
+
+def test_a_script_of_another_host_fails_the_check_of_each_page() -> None:
+    """The layout views load the fonts of the site. A script of another host is refused there too,
+    and it is a failure that names its address (#11763)."""
+    context = _FakeContext()
+    module = _load_theme_check()
+
+    outside = module.guard_requests(context, SITE, allowed=module.FONT_RESOURCES)
+
+    assert [
+        context.request("https://fonts.example.com/css", "stylesheet"),
+        context.request("https://fonts.example.com/a.woff2", "font"),
+        context.request("https://cdn.example.com/mermaid.min.js", "script"),
+        context.request("https://api.example.com/repo", "fetch"),
+    ] == ["sent", "sent", "refused", "refused"]
+    assert module.outside_script_failures("light", outside) == [
+        "light: a page requests a script from another host: https://cdn.example.com/mermaid.min.js"
+    ]
+
+
+def test_the_check_reads_the_script_elements_of_each_page_of_the_site(tmp_path: Path) -> None:
+    """The browser opens some pages only, so the check reads the HTML of all pages. A script element
+    with an address on another host is a failure on any page (#11763)."""
+    pages = {
+        "index.html": '<script src="docs/assets/js/mermaid.min.js"></script>',
+        "docs/a/index.html": "<script type=\"module\"\n src='https://cdn.example.com/a.js'></script>",
+        "docs/b/index.html": "<SCRIPT async src=//cdn.example.com/b.js></SCRIPT>",
+        "docs/c/index.html": (
+            '<a href="https://example.com/c.js">c</a>'
+            "<code>&lt;script src=&quot;https://cdn.example.com/c.js&quot;&gt;</code>"
+            '<script data-src="https://cdn.example.com/c.js">run()</script>'
+        ),
+    }
+    write_files(tmp_path, pages)
+
+    assert _load_theme_check().outside_script_elements(tmp_path) == [
+        "docs/a/index.html: a page requests a script from another host: https://cdn.example.com/a.js",
+        "docs/b/index.html: a page requests a script from another host: //cdn.example.com/b.js",
+    ]

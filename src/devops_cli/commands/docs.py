@@ -206,7 +206,7 @@ def check(
 
 
 @site_app.command(name="build", help=HELP.docs.site_build)
-@dry_run_class("no-external-request")
+@dry_run_class("request-plan")
 def site_build(
     strict: Annotated[bool, typer.Option("--strict", help=HELP.docs.site_strict)] = False,
     serve: Annotated[bool, typer.Option("--serve", help=HELP.docs.site_serve)] = False,
@@ -224,9 +224,25 @@ def site_build(
     site_title: Annotated[
         str | None, typer.Option("--site-title", help=HELP.docs.site_title)
     ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.docs.site_dry_run)] = False,
 ) -> None:
     """Build the docs site with Zensical or Vue/Hummingbird/OpenUI."""
     from datetime import UTC, datetime
+
+    from devops_cli.dry_run import is_dry_run, render_dry_run_result
+
+    if dry_run or is_dry_run():
+        from devops_cli.docs.site import library_install
+
+        zensical = renderer == DocsSiteRenderer.ZENSICAL
+        install = library_install(root.resolve()) if zensical else None
+        render_dry_run_result(
+            command="docs site build",
+            action=f"stage and build the docs site with the {renderer.value} renderer",
+            target=str(root.resolve()),
+            details={"requests": [" ".join(install)] if install else []},
+        )
+        return
 
     if renderer == DocsSiteRenderer.VUE:
         from devops_cli.docs.vue_pages import build_vue_docs_site
