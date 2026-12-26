@@ -1024,6 +1024,19 @@ def _eligibility_time(
     return None if item.created_at is None else as_utc(item.created_at)
 
 
+def takeable_unchecked(items: Sequence[Item], *, now: datetime, retry_days: int) -> int:
+    """The count of `items` that a round can take now and that hold no check, which is the queue
+    that a round of the row records (`Coverage.takeable`). It reads no more than `items`
+    (#11697)."""
+    return sum(
+        1
+        for item in items
+        if _is_eligible(item)
+        and _checked_at(item) is None
+        and not _in_retry_delay(item, retry_days, now)
+    )
+
+
 def fast_lane_due(
     store: RoadmapStore,
     items: Sequence[Item],
@@ -2631,5 +2644,6 @@ __all__ = [
     "render_alternatives_plan",
     "select_items",
     "skip_class_of",
+    "takeable_unchecked",
     "validate_reply",
 ]

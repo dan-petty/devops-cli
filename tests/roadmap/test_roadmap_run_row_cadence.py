@@ -21,11 +21,13 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     run_due_jobs,
 )
+from devops_cli.roadmap.stores.store import AlternativesRecordKey, ItemField
 from tests.support.roadmap_run import (
     NOW,
     POLL_KEY,
     REPO,
     REPO_DIR,
+    StoreSpy,
     recorded,
     stamp_successes,
 )
@@ -181,6 +183,151 @@ def test_a_queue_below_the_threshold_or_no_record_keeps_the_interval(
     unknown = (_stage_due(seeded_store, tmp_path, 13), _stage_due(seeded_store, tmp_path, 37))
 
     assert (below, unknown) == ((False, True), (False, True))
+
+
+# ── The live count of the alternatives row ────────────────────────────────────
+
+
+@pytest.fixture
+def backlog_alternatives(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backlog rule of the cluster for alternatives: 20 minutes from 1 unchecked item."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_ALTERNATIVES_BACKLOG_INTERVAL_MINUTES", "20")
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_ALTERNATIVES_BACKLOG_THRESHOLD", "1")
+
+
+def _new_bug(store: InMemoryRoadmapStore, status: str = "New", **marks: str) -> None:
+    """Add an open P2 item, which wakes no fast lane, with the job record `marks`."""
+    number = store.seed_issue(
+        "fix: a new bug", fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: status}
+    )
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(item, marks)
+
+
+def _alternatives_due(store: InMemoryRoadmapStore, tmp_path: Path, minutes: int) -> bool:
+    """Whether a dry round of the row alternatives lists it when its last success was `minutes`
+    ago."""
+    stamp_successes(tmp_path, alternatives=NOW - timedelta(minutes=minutes))
+    table = tuple(row for row in DEFAULT_DUE_TABLE if row.name == "alternatives")
+    due = run_due_jobs(REPO, store, table=table, data_dir=tmp_path, dry_run=True, now=NOW)
+    return "alternatives" in due
+
+
+@pytest.mark.usefixtures("backlog_alternatives")
+def test_an_item_filed_after_an_empty_round_makes_alternatives_due_at_the_backlog_interval(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """The last round counted no unchecked item, and a P2 item came after it. The row is due 20
+    minutes after that round, not 239 (#11697)."""
+    _write_queues(tmp_path, json.dumps({"alternatives": 0}))
+    _new_bug(seeded_store)
+
+    assert (
+        _alternatives_due(seeded_store, tmp_path, 19),
+        _alternatives_due(seeded_store, tmp_path, 20),
+    ) == (False, True)
+
+
+@pytest.mark.usefixtures("backlog_alternatives")
+def test_the_count_of_now_is_compared_with_the_threshold(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a threshold of 2, one new item keeps the interval and the second one ends it."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_ALTERNATIVES_BACKLOG_THRESHOLD", "2")
+    _write_queues(tmp_path, json.dumps({"alternatives": 0}))
+    _new_bug(seeded_store)
+    with_one = _alternatives_due(seeded_store, tmp_path, 20)
+    _new_bug(seeded_store)
+
+    assert (with_one, _alternatives_due(seeded_store, tmp_path, 20)) == (False, True)
+
+
+@pytest.mark.usefixtures("backlog_alternatives")
+@pytest.mark.parametrize(
+    ("queues", "status", "marks"),
+    [
+        pytest.param(
+            {"alternatives": 0},
+            "New",
+            {AlternativesRecordKey.CHECKED_AT: (NOW - timedelta(days=1)).isoformat()},
+            id="each item has a check",
+        ),
+        pytest.param(
+            {"alternatives": 0},
+            "New",
+            {AlternativesRecordKey.FAILED_AT: (NOW - timedelta(days=1)).isoformat()},
+            id="the item is in the retry delay",
+        ),
+        pytest.param(
+            {"alternatives": 0}, "In Progress", {}, id="the check takes no item in progress"
+        ),
+        pytest.param({}, "New", {}, id="the check is off, so no round recorded a queue"),
+    ],
+)
+def test_with_no_item_to_take_alternatives_keeps_its_interval(
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    queues: dict[str, int],
+    status: str,
+    marks: dict[str, str],
+) -> None:
+    _write_queues(tmp_path, json.dumps(queues))
+    _new_bug(seeded_store, status, **marks)
+
+    assert (
+        _alternatives_due(seeded_store, tmp_path, 238),
+        _alternatives_due(seeded_store, tmp_path, 239),
+    ) == (False, True)
+
+
+@pytest.mark.usefixtures("backlog_alternatives")
+def test_a_recorded_backlog_holds_when_each_item_has_a_check_now(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """The count of now never makes the interval longer: after a round that counted 1 unchecked
+    item, the next round comes 20 minutes later and can recheck old items."""
+    _write_queues(tmp_path, json.dumps({"alternatives": 1}))
+    _new_bug(
+        seeded_store,
+        **{AlternativesRecordKey.CHECKED_AT: (NOW - timedelta(minutes=5)).isoformat()},
+    )
+
+    assert _alternatives_due(seeded_store, tmp_path, 20)
+
+
+@pytest.mark.usefixtures("backlog_alternatives")
+def test_the_count_of_the_unchecked_items_sends_no_request_of_its_own(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """A round that is not due reads the open items one time for the urgent wake and the count.
+    It does not read the visibility of the repository, and it leaves the recorded queue as it
+    is."""
+    _write_queues(tmp_path, json.dumps({"alternatives": 0}))
+    _new_bug(seeded_store)
+    stamp_successes(tmp_path, alternatives=NOW - timedelta(minutes=19))
+    table = tuple(row for row in DEFAULT_DUE_TABLE if row.name == "alternatives")
+    spy = StoreSpy(seeded_store)
+
+    ran = run_due_jobs(REPO, spy, table=table, data_dir=tmp_path, now=NOW)
+
+    assert (ran, spy.calls, _read_queues(tmp_path)) == ((), ["open_items"], {"alternatives": 0})
+
+
+@pytest.mark.usefixtures("backlog_alternatives")
+def test_a_lane_without_the_alternatives_row_counts_no_unchecked_items(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """The lanes share `queues.json`, so the lane of stage also reads the queue of alternatives.
+    It reads no open items for it."""
+    _write_queues(tmp_path, json.dumps({"alternatives": 0}))
+    stamp_successes(tmp_path, stage=NOW - timedelta(minutes=1))
+    table = tuple(row for row in DEFAULT_DUE_TABLE if row.name == "stage")
+    spy = StoreSpy(seeded_store)
+
+    ran = run_due_jobs(REPO, spy, table=table, data_dir=tmp_path, now=NOW)
+
+    assert (ran, spy.calls) == ((), [])
 
 
 # ── The record of the queue ───────────────────────────────────────────────────

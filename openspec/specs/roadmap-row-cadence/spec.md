@@ -17,7 +17,7 @@ The rows `intake`, `stage`, `refine` and `alternatives` SHALL be due by the inte
 - **THEN** The round at 20 minutes lists stage, and the round at 19 minutes does not.
 
 ### Requirement: A backlog makes a row due at its backlog interval
-While the queue that the last round of a row recorded holds `roadmap.<row>.backlog_threshold` or more items, the row SHALL be due at `roadmap.<row>.backlog_interval_minutes`. A queue below the threshold, a row with no recorded queue, and a section in which one of the two settings is empty SHALL keep `interval_minutes`. The settings SHALL refuse a `backlog_interval_minutes` above `interval_minutes`.
+While the queue that the last round of a row recorded holds `roadmap.<row>.backlog_threshold` or more items, the row SHALL be due at `roadmap.<row>.backlog_interval_minutes`. A queue below the threshold, a row with no recorded queue, and a section in which one of the two settings is empty SHALL keep `interval_minutes`. For `alternatives`, the count of `roadmap-alternatives/selection` SHALL replace a smaller queue. The settings SHALL refuse a `backlog_interval_minutes` above `interval_minutes`.
 
 #### Scenario: A queue at the threshold uses the backlog interval
 - **WHEN** The record holds a stage queue of 50, the threshold is 50 and the backlog interval is 13 minutes, and a test runs a dry round 13 minutes and 12 minutes after the last success of stage.
@@ -43,7 +43,7 @@ When a row with a cadence succeeds and its outcome holds a queue, the round SHAL
 - **THEN** The round raises `RoadmapRunError` that names the file, and no row runs.
 
 ### Requirement: The round logs and sends the queue and the interval in use
-After a row with a cadence succeeds and gives its queue, the round SHALL log one line that names the row, the repository, the queue and the minutes of the interval that the next round uses, and that names the threshold while the backlog rule applies. It SHALL send the gauge `devops_cli_roadmap_row_queue_items` with the queue and the gauge `devops_cli_roadmap_row_interval_seconds` with that interval in seconds, both with the attributes `repo` and `row`.
+After a row with a cadence succeeds and gives its queue, the round SHALL log one line that names the row, the repository, the queue and the minutes of the interval that this queue gives, and that names the threshold while the backlog rule applies. It SHALL send the gauge `devops_cli_roadmap_row_queue_items` with the queue and the gauge `devops_cli_roadmap_row_interval_seconds` with that interval in seconds, both with the attributes `repo` and `row`.
 
 #### Scenario: A backlog round logs and sends the backlog interval
 - **WHEN** The stage threshold is 50 and the backlog interval is 13 minutes, and a stage row that gives a queue of 177 succeeds.

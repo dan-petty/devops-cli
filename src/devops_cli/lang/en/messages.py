@@ -6052,13 +6052,13 @@ class RoadmapMessages:
         "its interval until its round counts its queue again."
     )
     run_row_queue: str = (
-        "The row {row} of {repo} has {queue} items in its queue: its next round is due "
-        "{minutes} minutes after the start of this round."
+        "The row {row} of {repo} has {queue} items in its queue. This queue gives the row an "
+        "interval of {minutes} minutes from the start of this round."
     )
     run_row_queue_backlog: str = (
         "The row {row} of {repo} has {queue} items in its queue, at or above its backlog "
-        "threshold of {threshold}: its next round is due {minutes} minutes after the start of "
-        "this round."
+        "threshold of {threshold}. This queue gives the row an interval of {minutes} minutes from "
+        "the start of this round."
     )
     intake_issue_or_title: str = (
         "Pass --issue for existing issues, or --title and --body-file for a new candidate, "

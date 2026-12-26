@@ -38,6 +38,8 @@ Retitle runs as a non-model sweep row with no model and no pod: it checks open i
 length, type, and required issue-form rules and records `retitle.fault` (#5507).
 The alternatives row is due every 239 minutes by default, or every
 `roadmap.alternatives.backlog_interval_minutes` while an item has no check, and on a first run.
+For this row a round also counts the unchecked items of now, and it uses that count when it is
+above the queue of the last round, so an item that comes later does not wait 239 minutes (#11697).
 It checks at most `roadmap.alternatives.first_pass_limit` items while an item has no check, the
 highest priority first and with no recheck, else `roadmap.alternatives.limit` items after (#2652,
 #9817). An internal key makes the row due for the fast lane: a round gives it when a P0 or P1 item
@@ -132,7 +134,7 @@ from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import MESSAGES
 
 # `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
-from devops_cli.roadmap.alternatives import fast_lane_due
+from devops_cli.roadmap.alternatives import fast_lane_due, takeable_unchecked
 from devops_cli.roadmap.alternatives_submit import run_alternatives_round
 from devops_cli.roadmap.attempt_kill import raise_if_killed
 from devops_cli.roadmap.clone_git import default_branch
@@ -159,7 +161,7 @@ from devops_cli.roadmap.step_metrics import ROUND_ROW, observe_step, step_scope
 from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.inherit import run_inherit
 from devops_cli.roadmap.steps.retitle import run_retitle_step
-from devops_cli.roadmap.stores.store import Change, ChangeKind, RoadmapStore
+from devops_cli.roadmap.stores.store import Change, ChangeKind, Item, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
 from devops_cli.roadmap.work_span import (
@@ -202,6 +204,9 @@ _QUEUES_LOCK = threading.Lock()
 
 _LANES_KEY = "service.lanes"
 """The setting that puts rows into a shared lane of the Service (#5553)."""
+
+_ALTERNATIVES_ROW = "alternatives"
+"""The row whose queue a round counts again from the open items that it reads (#11697)."""
 
 
 def parse_due_tuple(output: str) -> tuple[str, ...]:
@@ -350,6 +355,20 @@ class _Cadences:
         if section is None:
             return row.interval
         return timedelta(minutes=section.minutes_for(self.queues.get(row.name)))
+
+    def with_unchecked(self, open_items: Callable[[], Sequence[Item]], now: datetime) -> _Cadences:
+        """These cadences with the items of now that the alternatives check can take, when they
+        are more than the last round of the row recorded (#11697). An item that comes after a
+        round with no unchecked item then waits the backlog interval, not the interval. A round
+        that finds the check off records no queue, so a row with no record keeps its interval,
+        and the count needs no read of the visibility of the repository."""
+        recorded = self.queues.get(_ALTERNATIVES_ROW)
+        if _ALTERNATIVES_ROW not in self.sections or recorded is None:
+            return self
+        unchecked = takeable_unchecked(
+            open_items(), now=now, retry_days=load_settings().roadmap.alternatives.retry_days
+        )
+        return replace(self, queues={**self.queues, _ALTERNATIVES_ROW: max(recorded, unchecked)})
 
     def keep(self, repo: str, row: str, queue: int | None) -> None:
         """Record the queue that a successful round of `row` counted, log it with the interval
@@ -2097,6 +2116,7 @@ def _raise_for_rows(
 def _urgent_batch(
     rows: Sequence[JobRow],
     store: RoadmapStore,
+    open_items: Callable[[], Sequence[Item]],
     now: datetime,
     schedule: Mapping[str, datetime],
 ) -> dict[tuple[str, str, str], int]:
@@ -2105,20 +2125,19 @@ def _urgent_batch(
     check can take became eligible after the last success of the row, and `urgent_checked` to
     the row `refine` when the check of an open P0 or P1 item was written after the read time of
     refine on the item, after the last success of the row, and not after the round time. When no
-    row declares one of the
-    two keys, the function reads nothing. Else it reads `store.open_items()` one time for both
-    predicates."""
+    row declares one of the two keys, the function reads nothing. Else it reads `open_items` one
+    time for both predicates."""
     declared = {key for row in rows for key in row.batch_keys}
     wanted = declared & {CONST_ROADMAP_URGENT_PLACED_KEY, CONST_ROADMAP_URGENT_CHECKED_KEY}
     if not wanted:
         return {}
-    items = store.open_items()
+    items = open_items()
     found: dict[tuple[str, str, str], int] = {}
     if CONST_ROADMAP_URGENT_PLACED_KEY in wanted and fast_lane_due(
         store,
         items,
         now=now,
-        last_success=schedule.get("alternatives"),
+        last_success=schedule.get(_ALTERNATIVES_ROW),
         retry_days=load_settings().roadmap.alternatives.retry_days,
     ):
         found[CONST_ROADMAP_URGENT_PLACED_KEY] = 1
@@ -2148,10 +2167,11 @@ def run_due_jobs(
 
     With no trigger in the batch, rows are judged on no changes, which reads nothing; a round
     that holds the row `alternatives` or `refine` also reads the open items one time to judge
-    the two urgent wakes (#11199). Each row is judged by `schedule.json` as the round found it,
-    and each success is written as it happens. When a row that may run failed a round before,
-    the round reads the newest comments of the repository once, for a comment of a person is new
-    input for such a row (#2754).
+    the two urgent wakes (#11199) and to count the items with no alternatives check (#11697).
+    Each row is judged by `schedule.json` as the round found it, and each success is written as
+    it happens. When a row that may run failed a round before, the round reads the newest
+    comments of the repository once, for a comment of a person is new input for such a row
+    (#2754).
     """
     from devops_cli.roadmap.state_stores import ScheduleStore
 
@@ -2167,7 +2187,9 @@ def run_due_jobs(
     batch_counts = batch.counts if isinstance(batch, TriggerBatch) else dict(batch or {})
     active_batch = {k: v for k, v in batch_counts.items() if v > 0}
     with step_scope(row=ROUND_ROW, lane=lane):
-        active_batch.update(_urgent_batch(rows, store, current_time, schedule))
+        open_items = cache(store.open_items)
+        active_batch.update(_urgent_batch(rows, store, open_items, current_time, schedule))
+        cadences = cadences.with_unchecked(open_items, current_time)
 
     quiet = _Poll(
         schedule,
