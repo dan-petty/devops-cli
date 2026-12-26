@@ -400,6 +400,8 @@ TYPED_BY_SITE = {
     FailureClass.NETWORK,
     # The Service marks a Workflow that it ended for an unschedulable pod (#10639).
     FailureClass.UNSCHEDULABLE,
+    # The watch row passes it for a verdict label that is not the recorded verdict (#11646).
+    FailureClass.VERDICT_MISMATCH,
     *(
         (getattr(FailureClass, "PLAN_UNREADABLE"),)
         if hasattr(FailureClass, "PLAN_UNREADABLE")

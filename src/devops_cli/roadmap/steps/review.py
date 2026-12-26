@@ -50,7 +50,9 @@ that text is judged.
 **Writes.** Only with `confirm` in the mode `on`; else the step returns the verdict and the action
 that it would take, and writes nothing. Before the first write the step reads the pull request
 again, and a head that moved writes nothing. The verdict label replaces the other verdict labels
-that only this step writes. Then:
+that only this step writes. When a person or an agent set another verdict label after the first
+read, the step posts its reviews and its record and keeps that label. It then takes no action on
+the pull request (#11646). Else:
 
 - Mergeable: a draft is marked ready (`mark_ready` with the judged head). The pipeline is then done
   with the item until a person merges.
@@ -78,7 +80,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -423,7 +425,8 @@ def combined_judgement(
 @dataclass(frozen=True)
 class ReviewCall:
     """One call of the step: what it read, how it may write, the verdicts of the pull request so
-    far, and the login that last marked the pull request ready (`ready_by`)."""
+    far, the login that last marked the pull request ready (`ready_by`), and the verdict labels that
+    changed after the read and do not agree with the verdict (`kept`)."""
 
     store: RoadmapStore
     repo: str
@@ -435,6 +438,7 @@ class ReviewCall:
     writes: bool
     rounds: int
     ready_by: str | None = None
+    kept: tuple[str, ...] = ()
 
     def report(self, result: ReviewResult, reason: str, **fields: Any) -> ReviewReport:
         return ReviewReport(
@@ -561,6 +565,11 @@ def _back(call: ReviewCall) -> str:
 
 def _planned(call: ReviewCall, judgement: Judgement) -> str:
     """The next action of the verdict, in words."""
+    if call.kept:
+        return (
+            f"keep the verdict label `{', '.join(call.kept)}`, which was set during the review, and "
+            "leave the pull request as it is"
+        )
     work = "a new plan" if call.kind is PullKind.PLAN else "a new implementation"
     match judgement.verdict:
         case Verdict.MERGEABLE:
@@ -643,6 +652,17 @@ def _relabel(call: ReviewCall, label: str) -> None:
         remove_pull_labels(call.store, call.pull, stale)
     if label not in call.status.labels:
         add_pull_labels(call.store, call.pull, (label,))
+
+
+def _with_labels(call: ReviewCall, labels: Sequence[str], label: str) -> ReviewCall:
+    """`call` with `labels`, which the pull request holds now. The read of `call` can be minutes old.
+    `kept` holds their verdict labels when they changed after that read and are not `label` alone: the
+    choice of the person or agent that set them stays (#11646)."""
+    before = {name for name in call.status.labels if name in VERDICT_LABEL_NAMES}
+    held = {name for name in labels if name in VERDICT_LABEL_NAMES}
+    kept = tuple(sorted(held)) if held not in (set(), before, {label}) else ()
+    status = call.status.model_copy(update={"labels": tuple(labels)})
+    return replace(call, status=status, kept=kept)
 
 
 def _return_item(
@@ -819,18 +839,55 @@ def _wait(call: ReviewCall, waiting: Waiting, now: datetime) -> ReviewReport:
     return call.report(ReviewResult.STOPPED, reason, written=True)
 
 
+def _mark(call: ReviewCall, judgement: Judgement, now: PullStatus) -> str:
+    """Mark a mergeable draft ready, or make a ready pull request that needs work a draft again.
+    `now` is the last read of the pull request. The answer is the action when the draft is not
+    ready, else empty."""
+    head = call.status.head_sha
+    if judgement.verdict is Verdict.MERGEABLE and call.status.draft:
+        draft = read_ready_draft(call.repo, call.pull, store=call.store, status=now)
+        readiness = draft_readiness(draft)
+        if readiness.answer is not Answer.READY:
+            logger.info(
+                "The review step leaves %s#%d at head %s a draft: %s",
+                call.repo,
+                call.pull,
+                head[:12],
+                readiness.reason,
+            )
+            return f"leave the draft: {readiness.reason}"
+        mark_ready(call.repo, call.pull, expected_head=head, draft=draft)
+        if call.kind is PullKind.PLAN:
+            call.store.set_marks(call.item, {StageRecordKey.READY: str(call.pull)})
+    elif judgement.verdict in _BACK_TO_DRAFT and not call.status.draft and _may_draft(call):
+        mark_draft(call.repo, call.pull, expected_head=head)
+    return ""
+
+
 def write_verdict(
     call: ReviewCall, judgement: Judgement, *, withdraw: Withdraw | None = None
 ) -> ReviewReport:
     """Write the verdict of `call`: read the head again, check the discard before the first write,
-    then review, label, record and act."""
+    then review, label, record and act. A verdict label that was set after the read of `call` stays,
+    and the step then takes no action on the pull request."""
     now = get_github_session().client.get_pull_status(call.repo, call.pull)
     if now.head_sha != call.status.head_sha or now.state != "open":
         return call.report(
             ReviewResult.SKIPPED, "The head moved, or the pull request closed, after the read."
         )
     label = verdict_label(call.kind, judgement.verdict) or ""
-    acts = _acts(judgement)
+    call = _with_labels(call, now.labels, label)
+    if call.kept:
+        logger.info(
+            "The review step keeps the verdict label %s, which was set during the review of %s#%d "
+            "at head %s. The verdict of the review is %s.",
+            ", ".join(call.kept),
+            call.repo,
+            call.pull,
+            call.status.head_sha[:12],
+            judgement.verdict.value,
+        )
+    acts = _acts(judgement) and not call.kept
     if acts and _shares_branch(call):
         reason = (
             "The branch of this pull request holds the work of the plan and of its delivery, so "
@@ -844,7 +901,8 @@ def write_verdict(
             "The step review needs a withdraw to discard: the delete of the branch."
         )
     _review(call, _review_bodies(call, judgement, label))
-    _relabel(call, label)
+    if not call.kept:
+        _relabel(call, label)
     action = _planned(call, judgement)
     if acts and withdraw is not None:
         _discard(call, withdraw, _verdict_text(call, judgement, label))
@@ -852,29 +910,13 @@ def write_verdict(
         # The record comes before the ready mark: when that call fails, the watch row reads the
         # verdict and marks the draft in its next round (#5521).
         _record(call, judgement)
-        if judgement.verdict is Verdict.MERGEABLE and call.status.draft:
-            draft = read_ready_draft(call.repo, call.pull, store=call.store, status=now)
-            readiness = draft_readiness(draft)
-            if readiness.answer is Answer.READY:
-                mark_ready(call.repo, call.pull, expected_head=call.status.head_sha, draft=draft)
-                if call.kind is PullKind.PLAN:
-                    call.store.set_marks(call.item, {StageRecordKey.READY: str(call.pull)})
-            else:
-                logger.info(
-                    "The review step leaves %s#%d at head %s a draft: %s",
-                    call.repo,
-                    call.pull,
-                    call.status.head_sha[:12],
-                    readiness.reason,
-                )
-                action = f"leave the draft: {readiness.reason}"
-        elif judgement.verdict in _BACK_TO_DRAFT and not call.status.draft and _may_draft(call):
-            mark_draft(call.repo, call.pull, expected_head=call.status.head_sha)
+        if not call.kept:
+            action = _mark(call, judgement, now) or action
     return call.report(
         ReviewResult.JUDGED,
         judgement.reason,
         verdict=judgement.verdict,
-        label=label,
+        label=", ".join(call.kept) or label,
         due=judgement.due,
         evidence=judgement.evidence,
         action=action,

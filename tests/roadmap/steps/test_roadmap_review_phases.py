@@ -26,8 +26,14 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.phases.files import PhaseOutputError, RunFolders, write_json
 from devops_cli.roadmap.phases.names import RunPhase
-from devops_cli.roadmap.pr_verdict import PullKind, Verdict
-from devops_cli.roadmap.steps.review import Judgement, ReviewRecordKey, ReviewResult
+from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, PullKind, Verdict
+from devops_cli.roadmap.steps import review
+from devops_cli.roadmap.steps.review import (
+    Judgement,
+    ReviewRecordKey,
+    ReviewReport,
+    ReviewResult,
+)
 from devops_cli.roadmap.steps.review_facts import (
     ReplyEvidence,
     ReplyVerdict,
@@ -45,7 +51,7 @@ from devops_cli.roadmap.steps.review_phases import (
     prepare_phase,
     publish_phase,
 )
-from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
+from devops_cli.roadmap.stores.store import ImplementRecordKey, ItemField, StageRecordKey
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
@@ -80,6 +86,32 @@ class _SpyJudge:
         return self._reply
 
 
+def _route_pull(
+    github_api: GitHubApiFake,
+    item_num: int,
+    pull: int,
+    *,
+    head: str = HEAD,
+    labels: Sequence[str] = (),
+) -> None:
+    """Answer the read of the open delivery draft `pull` of item `item_num`, which holds `labels`."""
+    payload = {
+        "number": pull,
+        "state": "open",
+        "draft": True,
+        "merged": False,
+        "title": f"feat: deliver #{item_num}",
+        "body": f"Closes #{item_num}",
+        "mergeable": True,
+        "mergeable_state": "clean",
+        "head": {"ref": f"feat/{item_num}-sample", "sha": head},
+        "base": {"ref": "main"},
+        "user": {"login": "devops-cli[bot]"},
+        "labels": [{"name": name} for name in labels],
+    }
+    github_api.route("GET", f"/repos/{REPO}/pulls/{pull}", github_json(payload))
+
+
 def _seed_open_delivery(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
@@ -97,22 +129,10 @@ def _seed_open_delivery(
         fields={ItemField.PRIORITY: "P2-Medium"},
     )
     branch_name = f"feat/{item_num}-sample"
-    pull = store.seed_pull(f"feat: deliver #{item_num}", head_ref=branch_name, draft=True)
-    pr_payload = {
-        "number": pull,
-        "state": "open",
-        "draft": True,
-        "merged": False,
-        "title": f"feat: deliver #{item_num}",
-        "body": f"Closes #{item_num}",
-        "mergeable": True,
-        "mergeable_state": "clean",
-        "head": {"ref": branch_name, "sha": head},
-        "base": {"ref": "main"},
-        "user": {"login": "devops-cli[bot]"},
-        "labels": [{"name": name} for name in labels],
-    }
-    github_api.route("GET", f"/repos/{REPO}/pulls/{pull}", github_json(pr_payload))
+    pull = store.seed_pull(
+        f"feat: deliver #{item_num}", head_ref=branch_name, draft=True, labels=labels
+    )
+    _route_pull(github_api, item_num, pull, head=head, labels=labels)
     github_api.route(
         "GET",
         f"/repos/{REPO}/commits/{head}/check-runs?per_page=100",
@@ -322,19 +342,18 @@ def test_agent_cli_refuses_when_app_key_is_present(
     assert "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY" in data["reason"]
 
 
-def test_publish_phase_writes_label_review_and_pushes_discard_branch(
+def _publish_rule_discard(
     github_api: GitHubApiFake,
-    roadmap_store: InMemoryRoadmapStore,
-    tmp_path: Path,
-) -> None:
-    """Scenario: Publish posts the verdict and the branch."""
-    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
-    branch_name = f"feat/{item_num}-sample"
-    # Route write endpoints for publish.
-    github_api.route("GET", f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100", github_json([]))
-    github_api.route(
-        "POST", f"/repos/{REPO}/pulls/{pull}/reviews", github_json({"id": 101}, status=201)
-    )
+    store: InMemoryRoadmapStore,
+    folders: RunFolders,
+    item_num: int,
+    pull: int,
+) -> tuple[ReviewReport | None, list[tuple[str, str]]]:
+    """Run `publish` on the state of a `prepare` that read no verdict label and whose rules discard
+    the delivery. Gives the report, and the branch and lease of each branch delete."""
+    reviews = f"/repos/{REPO}/pulls/{pull}/reviews"
+    github_api.route("GET", f"{reviews}?per_page=100", github_json([]))
+    github_api.route("POST", reviews, github_json({"id": 101}, status=201))
     github_api.route("PATCH", f"/repos/{REPO}/pulls/{pull}", github_json({"state": "closed"}))
     github_api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
     github_api.route(
@@ -345,14 +364,12 @@ def test_publish_phase_writes_label_review_and_pushes_discard_branch(
             status=201,
         ),
     )
-
-    folders = RunFolders(tmp_path).make()
     status = PullStatus(
         state="open",
         draft=True,
         merged=False,
         head_sha=HEAD,
-        head_ref=branch_name,
+        head_ref=f"feat/{item_num}-sample",
         base_ref="main",
         title=f"feat: deliver #{item_num}",
         body=f"Closes #{item_num}",
@@ -379,30 +396,81 @@ def test_publish_phase_writes_label_review_and_pushes_discard_branch(
         ),
     )
     write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
-
-    pushed_discards: list[tuple[str, str]] = []
-
-    def fake_withdraw(branch: str, lease: str) -> None:
-        pushed_discards.append((branch, lease))
-
+    deleted: list[tuple[str, str]] = []
     report = publish_phase(
-        roadmap_store,
+        store,
         REPO,
         pull,
         folders=folders,
         confirm=True,
-        withdraw=fake_withdraw,
+        withdraw=lambda branch, lease: deleted.append((branch, lease)),
         mode="on",
+    )
+    return report, deleted
+
+
+def test_publish_phase_writes_label_review_and_pushes_discard_branch(
+    github_api: GitHubApiFake,
+    roadmap_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """Scenario: Publish posts the verdict and the branch."""
+    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
+
+    report, deleted = _publish_rule_discard(
+        github_api, roadmap_store, RunFolders(tmp_path).make(), item_num, pull
     )
 
     assert report is not None
     assert report.result is ReviewResult.JUDGED
     assert report.verdict is Verdict.DISCARD_IMPLEMENTATION
     assert report.written is True
-    assert pushed_discards == [(branch_name, HEAD)]
+    assert deleted == [(f"feat/{item_num}-sample", HEAD)]
     assert pull in roadmap_store.labelled_pulls("verdict/discard-implementation")
     sent_methods = [(req.method, req.url.path) for req in github_api.sent]
     assert ("POST", f"/repos/{REPO}/pulls/{pull}/reviews") in sent_methods
+    assert ("PATCH", f"/repos/{REPO}/pulls/{pull}") in sent_methods
+
+
+def test_publish_discards_nothing_when_another_verdict_label_was_set_after_prepare(
+    github_api: GitHubApiFake,
+    roadmap_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """Scenario: A person sets another verdict label during a run whose verdict is a discard. The
+    review is posted and recorded, but publish deletes no branch, closes no pull request, returns no
+    item and keeps the label (#11646)."""
+    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
+    item = roadmap_store.item(item_num)
+    assert item is not None
+    marks = {ImplementRecordKey.PR: str(pull)}
+    roadmap_store.set_field(item, ItemField.STATUS, "In Review", marks=marks)
+    roadmap_store.label_issue(pull, "verdict/fix-implementation")
+    _route_pull(github_api, item_num, pull, labels=["verdict/fix-implementation"])
+
+    report, deleted = _publish_rule_discard(
+        github_api, roadmap_store, RunFolders(tmp_path).make(), item_num, pull
+    )
+
+    assert report is not None
+    assert (report.verdict, report.label) == (
+        Verdict.DISCARD_IMPLEMENTATION,
+        "verdict/fix-implementation",
+    )
+    assert deleted == []
+    writes = [(r.method, r.url.path) for r in github_api.sent if r.method in ("PATCH", "POST")]
+    assert [write for write in writes if write[1] != "/graphql"] == [
+        ("POST", f"/repos/{REPO}/pulls/{pull}/reviews")
+    ]
+    assert {name for name in VERDICT_LABEL_NAMES if pull in roadmap_store.labelled_pulls(name)} == {
+        "verdict/fix-implementation"
+    }
+    held = roadmap_store.item(item_num)
+    assert held is not None
+    assert (held.status, held.job_record.get(ImplementRecordKey.PR)) == ("In Review", str(pull))
+    assert held.job_record.get(ReviewRecordKey.VERDICT) == Verdict.DISCARD_IMPLEMENTATION.value
+    assert held.job_record.get(ReviewRecordKey.DISCARD) is None
+    assert roadmap_store.comments_on(item_num) == []
 
 
 def test_publish_phase_writes_model_verdict_from_agent_output(
@@ -465,6 +533,125 @@ def test_publish_phase_writes_model_verdict_from_agent_output(
     assert StageRecordKey.PR not in (
         roadmap_store.item(item_num).job_record if roadmap_store.item(item_num) else {}
     )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "held", "ready"),
+    [
+        pytest.param(
+            {"verdict/mergeable"},
+            {"verdict/fix-implementation"},
+            {"verdict/fix-implementation"},
+            False,
+            id="another-label",
+        ),
+        pytest.param(
+            {"verdict/mergeable"},
+            {"verdict/issue-changed", "verdict/mergeable"},
+            {"verdict/issue-changed", "verdict/mergeable"},
+            False,
+            id="a-second-label",
+        ),
+        pytest.param(
+            set(), {"verdict/discard-plan"}, {"verdict/discard-plan"}, False, id="a-first-label"
+        ),
+        pytest.param(
+            {"verdict/mergeable"},
+            {"verdict/mergeable"},
+            {"verdict/mergeable"},
+            True,
+            id="no-change",
+        ),
+        pytest.param(
+            {"verdict/mergeable"},
+            {"scope/roadmap", "verdict/mergeable"},
+            {"verdict/mergeable"},
+            True,
+            id="a-label-that-is-no-verdict",
+        ),
+        pytest.param(
+            {"verdict/fix-implementation"},
+            set(),
+            {"verdict/mergeable"},
+            True,
+            id="a-label-taken-off",
+        ),
+        pytest.param(
+            {"verdict/fix-implementation"},
+            {"verdict/mergeable"},
+            {"verdict/mergeable"},
+            True,
+            id="the-label-of-the-verdict",
+        ),
+    ],
+)
+def test_publish_keeps_a_verdict_label_that_changed_after_prepare(
+    before: set[str],
+    after: set[str],
+    held: set[str],
+    ready: bool,
+    github_api: GitHubApiFake,
+    roadmap_store: InMemoryRoadmapStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    """Scenario: A person sets another verdict label during the run. The reviews and the record say
+    Mergeable, but the label stays, and the draft stays a draft. With no such change, publish writes
+    its label and marks the draft ready (#11646)."""
+    item_num, pull = _seed_open_delivery(roadmap_store, github_api, labels=sorted(before))
+    item = roadmap_store.item(item_num)
+    assert item is not None
+    roadmap_store.set_marks(item, {ImplementRecordKey.PR: str(pull)})
+    reviews = f"/repos/{REPO}/pulls/{pull}/reviews"
+    github_api.route("GET", f"{reviews}?per_page=100", github_json([]))
+    github_api.route("POST", reviews, github_json({"id": 101}, status=201))
+    github_api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
+    monkeypatch.delenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", raising=False)
+    marked: list[int] = []
+    monkeypatch.setattr(review, "mark_ready", lambda repo, number, **_: marked.append(number))
+    folders = RunFolders(tmp_path)
+    prepare_phase(
+        roadmap_store,
+        REPO,
+        pull,
+        head=HEAD,
+        folders=folders,
+        clone=lambda repo, status, item, work: work,
+        mode="on",
+    )
+    for name in before - after:
+        roadmap_store.unlabel_issue(pull, name)
+    for name in after - before:
+        roadmap_store.label_issue(pull, name)
+    _route_pull(github_api, item_num, pull, labels=sorted(after))
+    agent_phase(
+        folders, judge=_SpyJudge(ReviewReply(verdict=ReplyVerdict.MERGEABLE, reason="Complete."))
+    )
+
+    with caplog.at_level(logging.INFO, logger=review.__name__):
+        report = publish_phase(roadmap_store, REPO, pull, folders=folders, confirm=True, mode="on")
+
+    assert report is not None
+    assert (report.result, report.verdict) == (ReviewResult.JUDGED, Verdict.MERGEABLE)
+    assert {
+        name for name in VERDICT_LABEL_NAMES if pull in roadmap_store.labelled_pulls(name)
+    } == held
+    assert report.label == ", ".join(sorted(held))
+    assert marked == ([pull] if ready else [])
+    item = roadmap_store.item(item_num)
+    assert item is not None
+    assert item.job_record.get(ReviewRecordKey.VERDICT) == Verdict.MERGEABLE.value
+    posted = [
+        json.loads(r.content)["body"]
+        for r in github_api.sent
+        if r.method == "POST" and r.url.path == reviews
+    ]
+    assert len(posted) == len(Reviewer)
+    kept = f"keep the verdict label `{', '.join(sorted(held))}`"
+    assert [kept in body for body in posted] == [not ready] * len(Reviewer)
+    assert (kept in report.action) is not ready
+    assert any(", ".join(sorted(held)) in line for line in caplog.messages) is not ready
 
 
 def test_review_step_stops_outside_a_runner_with_json_result_line(
