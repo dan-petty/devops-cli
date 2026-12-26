@@ -5885,7 +5885,7 @@ def alternatives_wait(item: Item, current_body: str, *, on: bool) -> RefinedItem
     None (#9646). The wait holds when the check is `on` for the repository and the item holds no
     recorded check: `due_jobs` makes both jobs due in one pass, so a proposal made now ends in the
     same wait. A repository with the check off never waits. A failed check leaves no verdict, so
-    the wait holds until the job's retry records one (`roadmap.alternatives.retry_days`). The
+    the wait holds until the job's retry records one (`alternatives_retry.retry_delay`). The
     item's section and body stay as they are."""
     if alternatives_gate(recorded_check(item, current_body), on=on):
         return None

@@ -585,7 +585,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: 'Count of stalled items of {{ $labels.repo }} in phase {{ $labels.phase }}: {{ printf "%.0f" $value }}'
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
           # Two branches of one issue on origin (#5026). The cleanup row counts the branches of
           # each issue in devops_cli_roadmap_issue_branches. Its sweep pod sends no series for an
           # issue with no branch, so the rule reads the newest pod of the repository (#11416).

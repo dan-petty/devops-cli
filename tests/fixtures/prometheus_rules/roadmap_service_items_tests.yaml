@@ -35,7 +35,7 @@ tests:
               phase: ready
             exp_annotations:
               summary: "Count of stalled items of example/app in phase ready: 1"
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
 
   - name: Two pod series of one repository and phase name their count once
     interval: 1m
@@ -54,7 +54,7 @@ tests:
               phase: ready
             exp_annotations:
               summary: "Count of stalled items of example/app in phase ready: 28"
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
 
   - name: Zero stalled items stays quiet even after 1 hour
     interval: 1m
@@ -93,7 +93,7 @@ tests:
               phase: planned
             exp_annotations:
               summary: "Count of stalled items of example/app in phase planned: 1"
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
 
   - name: Three parked planned items stay quiet
     interval: 1m
@@ -151,7 +151,7 @@ tests:
               phase: ready
             exp_annotations:
               summary: "Count of stalled items of example/app in phase ready: 4"
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
 
   - name: A phase that the newest metrics pod does not send ends its alert at once
     interval: 1m
@@ -171,7 +171,7 @@ tests:
               phase: judged
             exp_annotations:
               summary: "Count of stalled items of example/app in phase judged: 3"
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. An item that waits for a recorded date does not count before that date. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 91m
         alertname: RoadmapServiceItemStuck
         exp_alerts: []

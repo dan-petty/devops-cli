@@ -3877,6 +3877,7 @@ def test_failure_record_a_plan_that_is_not_applied_changes_no_job_record(
 def test_failure_record_a_failed_item_is_tried_again_after_the_delay_and_its_check_clears_it(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
+    """A failed call of the provider waits 1 hour (#11686)."""
     from pydantic_ai.exceptions import ModelHTTPError
 
     number = _item(store)
@@ -3884,10 +3885,10 @@ def test_failure_record_a_failed_item_is_tried_again_after_the_delay_and_its_che
     soon = _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE))
     later = _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE))
 
-    early = _plan(store, soon, now=NOW + timedelta(days=1))
+    early = _plan(store, soon, now=NOW + timedelta(minutes=59))
     apply_alternatives(store, early)
     recorded_early = _failure_record(store, number)
-    written = apply_alternatives(store, _plan(store, later, now=NOW + timedelta(days=4)))
+    written = apply_alternatives(store, _plan(store, later, now=NOW + timedelta(hours=1)))
 
     assert (
         soon.seen,

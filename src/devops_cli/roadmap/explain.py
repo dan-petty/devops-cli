@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -35,6 +35,7 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.output.formatters.scalars import format_duration
+from devops_cli.roadmap.alternatives import next_try
 from devops_cli.roadmap.dependencies import TrackerEntry, TrackerWork, tracker_work
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
 from devops_cli.roadmap.failure import FailureClass
@@ -59,6 +60,7 @@ from devops_cli.roadmap.stage.stage import LeftOut, StageFilter, read_stage_sele
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stop_state import StopState, stop_state_of
 from devops_cli.roadmap.stores.store import (
+    AlternativesRecordKey,
     GitHubState,
     ImplementRecordKey,
     ImplementResult,
@@ -84,7 +86,9 @@ class Explanation:
     """The verdict of each job for one issue. `title` is empty only for an issue that does not
     exist or is a pull request: an onboarding issue and an issue of an author in
     `roadmap.skip_authors` are no item and keep their title. `stop` is None for an item whose
-    record holds no stop, and `implement_hold` is None when the implement lane is not held."""
+    record holds no stop, and `implement_hold` is None when the implement lane is not held.
+    `alternatives_retry` says when the alternatives check tries again an item in the delay of a failed
+    check, and is empty for each other item (#11686)."""
 
     repo: str
     number: int
@@ -96,6 +100,7 @@ class Explanation:
     phase: str = ""
     phase_age: float = 0.0
     due_jobs: tuple[str, ...] = ()
+    alternatives_retry: str = ""
     stop: StopState | None = None
     is_tracker: bool = False
     tracker_sub_issues: tuple[TrackerEntry, ...] = ()
@@ -361,9 +366,12 @@ def explain_item(
     pulls = _delivery_pulls(repo, item)
     item_phase = derive_phase(item, pulls=pulls).value
     item_phase_age = derive_phase_age(item, pulls=pulls)
-    item_due = tuple(
-        sorted(job.value for job in due_jobs(DueSubject(item=item, pulls=pulls or {})))
+    moment = datetime.now(UTC)
+    retry_days = load_settings().roadmap.alternatives.retry_days
+    subject = DueSubject(
+        item=item, pulls=pulls or {}, now=moment, alternatives_retry_days=retry_days
     )
+    item_due = tuple(sorted(job.value for job in due_jobs(subject)))
     work = tracker_work(item, store.open_items()) if item.is_tracker else TrackerWork()
     stage = _stage_verdict(
         store,
@@ -389,12 +397,27 @@ def explain_item(
         phase=item_phase,
         phase_age=item_phase_age,
         due_jobs=item_due,
+        alternatives_retry=_alternatives_retry_line(item, retry_days, moment),
         stop=stop_state_of(item),
         is_tracker=item.is_tracker,
         tracker_sub_issues=work.sub_issues,
         tracker_related_issues=work.related,
         onboarding_issue=onboarding_issue,
         implement_hold=get_consecutive_failures().hold(repo),
+    )
+
+
+def _alternatives_retry_line(item: Item, retry_days: int, now: datetime) -> str:
+    """When the alternatives check tries `item` again, for an item in the delay of a failed check,
+    with the class of the failure, or the class of its error when it has no failure class."""
+    until = next_try(item, retry_days=retry_days, now=now)
+    if until is None:
+        return ""
+    record = item.job_record
+    return MESSAGES.roadmap.explain_alternatives_retry.format(
+        cause=record.get(AlternativesRecordKey.FAILED_CLASS)
+        or record.get(AlternativesRecordKey.FAILED_ERROR),
+        until=until.astimezone(UTC).strftime("%Y-%m-%d %H:%M"),
     )
 
 
@@ -506,6 +529,8 @@ def render_explanation(explained: Explanation) -> str:
                 jobs=", ".join(explained.due_jobs) if explained.due_jobs else "none",
             )
         )
+    if explained.alternatives_retry:
+        lines.append(explained.alternatives_retry)
     lines.append("")
     for job, verdict in (
         (texts.explain_job_refine, explained.refine),

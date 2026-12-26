@@ -4289,6 +4289,10 @@ CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
+# The most tries of the alternatives check that come soon after a failure of the infrastructure, for
+# failures in a row on one text of an item (#11686). The failure after the last one waits
+# `roadmap.alternatives.retry_days`.
+CONST_ROADMAP_ALTERNATIVES_EARLY_TRIES: Final[int] = 3
 # The reference step of the alternatives check (#4672). For one item it sends at most 3 code
 # searches and 15 fact reads, and it stops after 120 s. A fact read is each request of the step
 # that is no code search: a repository search, the facts of a repository, a deps.dev read, the

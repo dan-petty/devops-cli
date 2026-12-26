@@ -9,7 +9,8 @@ and no other item while one has no check (#9817). Only a round with no such item
 `roadmap.alternatives.limit` after. An item of no skip class is also due when the hash of the ADRs
 that its check read differs from the hash of the ADRs at HEAD, or its check recorded none (#4661). `--limit` replaces both for a run.
 An item whose last check failed less than `roadmap.alternatives.retry_days` ago is
-left out. `--item` checks the one item it names whenever it is open.
+left out, or less than 1 hour ago for the first failures of the infrastructure
+(`devops_cli.roadmap.alternatives_retry`, #11686). `--item` checks the one item it names whenever it is open.
 
 **Skip classes.** A fixed rule, not the model, names the items that need no model (#2946): a
 title of the Conventional Commit type `test`, `docs`, `refactor`, `chore`, `ci` or `perf`, and a
@@ -60,8 +61,9 @@ changed and what it was before, and one block that GitHub shows closed holds eve
 the run read, each search with its number of results, and every source of the reply (#6168,
 #6177). The comment repeats no line of the block. The prompt asks for a brief reply; the job
 refuses no reply for its length and cuts no text or list of it. A check adds a comment and never
-changes an earlier one. A comment after the job's last one reaches the next check as a reply. A skipped item gets only `alternatives.failed_at` and
-`alternatives.failed_error` in its job record; a written check clears both.
+changes an earlier one. A comment after the job's last one reaches the next check as a reply. A skipped item gets only the
+`alternatives.failed_*` and `alternatives.infra_failures*` keys in its job record; a written check
+clears them.
 
 **References (#4672).** After the verdict of an item, the reference step
 (`devops_cli.roadmap.references`) searches public code for reference implementations and takes
@@ -166,6 +168,12 @@ from devops_cli.roadmap.adr import (
 from devops_cli.roadmap.adr_conflict_asked import ConflictCase, conflict_asked_of
 from devops_cli.roadmap.agent_run import error_answer
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE, load_fixable_codes
+from devops_cli.roadmap.alternatives_retry import (
+    cleared_class_marks,
+    failure_class_marks,
+    retry_at,
+    retry_delay,
+)
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
 from devops_cli.roadmap.body_hash import (
     block_marker_spans,
@@ -913,9 +921,9 @@ def _checked_at(item: Item) -> datetime | None:
 
 
 def _in_retry_delay(item: Item, retry_days: int, now: datetime) -> bool:
-    """Whether the last check of `item` failed less than `retry_days` days before `now`."""
+    """Whether the last check of `item` failed less than its retry delay before `now`."""
     failed_at = _recorded_time(item, AlternativesRecordKey.FAILED_AT, "failure")
-    return failed_at is not None and now - failed_at < timedelta(days=retry_days)
+    return failed_at is not None and now - failed_at < retry_delay(item, retry_days)
 
 
 def _is_eligible(item: Item) -> bool:
@@ -1018,7 +1026,7 @@ def _eligibility_time(
     if settled_at is not None:
         times.append(settled_at + timedelta(seconds=CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS))
     if failure is not None:
-        times.append(failure + timedelta(days=retry_days))
+        times.append(failure + retry_delay(item, retry_days))
     if times:
         return max(times)
     return None if item.created_at is None else as_utc(item.created_at)
@@ -1066,7 +1074,7 @@ def fast_lane_due(
         failure, malformed = _failed_at(item)
         if malformed:
             continue
-        if failure is not None and now - failure < timedelta(days=retry_days):
+        if failure is not None and now - failure < retry_delay(item, retry_days):
             continue
         candidates.append((item, failure))
     if not candidates or not web_search_of(store).on:
@@ -1096,7 +1104,7 @@ def select_items(
     """Up to `first_pass_limit` items with no check, in the order of their priority and then of
     their number, while an eligible item has no check, with no recheck in that round (#9817).
     Else up to `limit` items whose check is due, oldest check first, and the eligible
-    items whose check is current. An item whose check failed less than `retry_days` days ago is in
+    items whose check is current. An item in the retry delay of its failed check (`retry_delay`) is in
     neither list, but the coverage counts it. `item_number` names the one open item to check, whatever its failure.
     `adr_hash` is the hash of the ADRs at HEAD, which makes due an item whose check read others.
     With `fast`, the fast lane of a new P0 or P1 item, a round takes only the unchecked P0 and P1
@@ -2396,18 +2404,13 @@ class AlternativesWriter:
             unit, attempt = check_out_with_attempt(
                 self._store, number, CheckoutJob.ALTERNATIVES, repo=self._repo, item=outcome.item
             )
-            failure_marks: dict[str, str | None] = {
-                AlternativesRecordKey.FAILED_AT: outcome.failed_at.isoformat(),
-                AlternativesRecordKey.FAILED_ERROR: outcome.error_class,
-                AlternativesRecordKey.FAILED_REASON: outcome.reason_code,
-            }
             write_check_in_end(
                 self._store,
                 outcome.item,
                 CheckoutJob.ALTERNATIVES,
                 unit=unit,
                 result="failed",
-                marks=failure_marks,
+                marks=failure_marks(outcome),
             )
             self._log(outcome, attempt=attempt)
             return
@@ -2426,6 +2429,7 @@ class AlternativesWriter:
             AlternativesRecordKey.ADR_HASH: outcome.adr_hash,
             AlternativesRecordKey.FAILED_AT: None,
             AlternativesRecordKey.FAILED_ERROR: None,
+            **cleared_class_marks(outcome.item),
         }
         if AlternativesRecordKey.FAILED_REASON in outcome.item.job_record:
             marks[AlternativesRecordKey.FAILED_REASON] = None
@@ -2532,6 +2536,23 @@ class AlternativesWriter:
         )
 
 
+def failure_marks(failure: CheckFailure) -> dict[str, str | None]:
+    """The marks that a failed check writes in the job record of its item."""
+    return {
+        AlternativesRecordKey.FAILED_AT: failure.failed_at.isoformat(),
+        AlternativesRecordKey.FAILED_ERROR: failure.error_class,
+        AlternativesRecordKey.FAILED_REASON: failure.reason_code,
+        **failure_class_marks(failure.item, failure.failure_class),
+    }
+
+
+def next_try(item: Item, *, retry_days: int, now: datetime) -> datetime | None:
+    """The time from which a round takes `item` again when the delay of its failed check holds it
+    `now`, or None when no delay holds it or no round takes such an item."""
+    until = retry_at(item, retry_days)
+    return until if until is not None and now < until and _is_eligible(item) else None
+
+
 def _refused_failure(failure: CheckFailure) -> bool:
     """Whether the result line of `failure` holds `result=refused` (#10714)."""
     return (
@@ -2635,8 +2656,10 @@ __all__ = [
     "ask_conflict_asked",
     "body_hash_of",
     "dry_run_alternatives",
+    "failure_marks",
     "fast_lane_due",
     "item_names_tool",
+    "next_try",
     "package_systems_of",
     "plan_alternatives",
     "raise_for_failed_checks",

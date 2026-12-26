@@ -3190,6 +3190,9 @@ class RoadmapMessages:
     explain_title_untitled: str = "# {repo} #{number}"
     explain_phase_line: str = "Phase: {phase}. Phase age: {age}."
     explain_due_jobs_line: str = "Due jobs: {jobs}"
+    explain_alternatives_retry: str = (
+        "Alternatives check: the last check failed ({cause}). The next try comes after {until} UTC."
+    )
     explain_job_refine: str = "Refine"
     explain_job_stage: str = "Stage"
     explain_job_implement: str = "Implement"
