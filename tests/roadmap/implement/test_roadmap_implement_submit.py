@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import shutil
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -2355,6 +2356,47 @@ def test_two_disjoint_items_of_one_repository_get_two_jobs(
     assert len(jobs) == 2
     item_labels = {job["metadata"]["labels"].get(ITEM_LABEL) for job in jobs}
     assert item_labels == {str(n1), str(n2)}
+
+
+def test_two_repositories_run_one_implement_workflow_each_at_one_time(
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
+) -> None:
+    """Each repository has two due items with disjoint plans. With 1 Workflow for each repository,
+    the cluster gets 2 Workflows, and they share no name, label of a repository or lock (#11536)."""
+    config(roadmap={"implement": {"max_parallel_jobs": 1}, "model_jobs": 6})
+    push_staged_branch(stage_repo, number=1, tasks=_PARALLEL_TASKS_ONE)
+    push_staged_branch(stage_repo, number=2, tasks=_PARALLEL_TASKS_TWO)
+    other = StageRepo(stage_repo.origin.with_name("other.git"), stage_repo.clone.with_name("other"))
+    shutil.copytree(stage_repo.origin, other.origin)
+    shutil.copytree(stage_repo.clone, other.clone)
+    other.git("remote", "set-url", "origin", str(other.origin))
+    rounds = [
+        (InMemoryRoadmapStore(repo=repo), repo, held.clone)
+        for repo, held in ((STAGE_REPO, stage_repo), ("example/other", other))
+    ]
+    for store, repo, _clone in rounds:
+        for pull in (PULL, SECOND_PULL):
+            route_pull_status(
+                api, pull=pull, branch=branch_of(seed_staged(store, pull=pull)), repo=repo
+            )
+
+    for store, repo, clone in rounds * 2:
+        run_implement_round(store, repo=repo, source=clone)
+        for job in _jobs(kube):
+            job["status"] = {"startedAt": "2026-11-22T20:00:00Z", "phase": "Running"}
+
+    jobs = _jobs(kube)
+    parameters = [
+        {entry["name"]: entry["value"] for entry in job["spec"]["arguments"]["parameters"]}
+        for job in jobs
+    ]
+    assert [given["repo"] for given in parameters] == [STAGE_REPO, "example/other"]
+    assert len({given["lock"] for given in parameters}) == 2
+    assert len({job["metadata"]["name"] for job in jobs}) == 2
+    assert len({job["metadata"]["labels"]["implement-repo"] for job in jobs}) == 2
 
 
 def test_two_items_that_share_a_path_get_one_job(

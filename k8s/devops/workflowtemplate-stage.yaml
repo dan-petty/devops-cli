@@ -24,8 +24,8 @@
 #
 # The mutex `item-<owner>.<name>-shard-<k>` (ADR 0022 section 4) holds one unit for each item,
 # with `<k>` the item number modulo 16, so the lock set stays bounded. The semaphore `agent` of
-# ConfigMap `roadmap-limits` runs one stage Workflow at one time, beside the one implement
-# Workflow of the semaphore `implement` (#11248).
+# ConfigMap `roadmap-limits` runs one stage Workflow at one time, beside the implement
+# Workflows of the semaphore `implement` (#11248).
 #
 # The labels and the annotations of the pod are in the metadata of the template, which
 # Argo fills from the parameters. The workflow-level `podMetadata` holds only the fixed ones. The
