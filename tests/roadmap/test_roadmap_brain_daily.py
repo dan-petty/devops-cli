@@ -738,7 +738,7 @@ def test_brain_proposal_outcome_series_start_before_the_first_decision(
     otlp: FakeCollector, task: str
 ) -> None:
     """Test first for #10779: a brain command sends a zero sample of
-    `devops_cli_brain_proposals_total` for each of the 7 outcomes before its first decision, so
+    `devops_cli_brain_proposals_total` for each of the 8 outcomes before its first decision, so
     the selector of `BrainCapRefusals` reads a series before the first refusal at the cap."""
     from devops_cli.roadmap import brain_audit
 
@@ -756,6 +756,7 @@ def test_brain_proposal_outcome_series_start_before_the_first_decision(
                 "refused_no_source",
                 "refused_gate",
                 "refused_cap",
+                "refused_verdict",
                 "planned_accept",
                 "planned_refuse",
                 "planned_refused_cap",

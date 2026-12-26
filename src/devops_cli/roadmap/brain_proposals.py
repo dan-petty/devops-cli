@@ -1,4 +1,4 @@
-"""The accept step of the project brain in `valkey-roadmap` (#4671, #9691, ADR 0072 item 3).
+"""The accept step of the project brain in `valkey-roadmap` (#4671, #9691, #11728, ADR 0072 item 3).
 
 An agent that finds a cross-item insight, a tool decision or a checked reference implementation
 sends it through `propose` (`devops_cli.roadmap.brain_store`), which writes a pending proposal
@@ -16,8 +16,13 @@ that the gate of #9687 refuses a second time is refused. Any other is accepted: 
 checks of `check_links`, and the writer function writes the entry in one `WATCH`/`MULTI` that also
 deletes the pending field. A refusal deletes the pending field and gives the reason. A proposal
 that does not fit its scope gets a deny of the reason `capacity` for its rev, so the same text does
-not come back until it changes. Each other op that `propose` takes waits in its pending hash for
-the review of #9640.
+not come back until it changes.
+
+**A verdict of the curator** (`brain_store.VERDICT_OPS`) goes to the same writer function, which
+applies it only to the text that it judged. A verdict that does not fit its entry is refused with
+the rule of the writer. For a `publish`, the accept step asks GitHub for the visibility of each
+repository that the entry names, and an unknown visibility counts as private. Each other op that
+`propose` takes waits in its pending hash: the op `merge`, and the feedback ops of a workstation.
 
 **A plan writes nothing.** `plan_proposals` gives the same verdict, support and reason for each
 pending `add` and `update` proposal and writes no entry, no pending field and no event. The daily
@@ -40,8 +45,11 @@ from typing import Any, Final
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.valkey import ValkeyError
+from devops_cli.github.repo_ref import repo_ref_or_none
 from devops_cli.roadmap import brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
+from devops_cli.roadmap.stores.listing_shared import repository_visibility
+from devops_cli.roadmap.stores.visibility import Visibility
 from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
 from devops_cli.valkey.client import ValkeyClient
 
@@ -53,16 +61,19 @@ _REASON_NO_SOURCE: Final[str] = "the proposal names no source"
 _REASON_SOURCED: Final[str] = "the proposal names a source"
 _REASON_MISSING: Final[str] = "the entry that the proposal updates does not exist"
 _REASON_CAPACITY: Final[str] = "the scope holds no room for the entry"
+_REASON_VERDICT: Final[str] = "the verdict fits its entry"
+_REASON_MISFIT: Final[str] = "the verdict does not fit its entry"
 PROPOSAL_OUTCOMES: Final[tuple[str, ...]] = (
     "accepted",
     "refused_no_source",
     "refused_gate",
     "refused_cap",
+    "refused_verdict",
     "planned_accept",
     "planned_refuse",
     "planned_refused_cap",
 )
-"""The `outcome` values of `devops_cli_brain_proposals_total`, a closed set: 4 of mode `on` and
+"""The `outcome` values of `devops_cli_brain_proposals_total`, a closed set: 5 of mode `on` and
 3 of mode `plan` (#9640). A brain command starts each at zero (#10779)."""
 _SCAN_COUNT: Final[int] = 500
 # The pending hashes that this step decides. A job topic waits for the review of #9640.
@@ -266,25 +277,54 @@ def _planned_outcome(decision: ProposalDecision) -> str:
         return "refused_no_source"
     if decision.reason == _REASON_CAPACITY:
         return "refused_cap"
+    if decision.reason.startswith(_REASON_MISFIT):
+        return "refused_verdict"
     return "refused_gate"
 
 
+def _is_verdict(proposal: PendingProposal) -> bool:
+    """Whether `proposal` is a verdict of the curator on an entry."""
+    return proposal.origin is GateOrigin.CURATOR and proposal.op in brain_store.VERDICT_OPS
+
+
+def _public_repositories(client: ValkeyClient, proposal: PendingProposal) -> frozenset[str]:
+    """The repositories that the entry of a `publish` names and that GitHub reports as public.
+    The writer reads the entry again and refuses one that names another repository."""
+    if proposal.op != "publish":
+        return frozenset()
+    entry = brain_store.entry_of(proposal.scope, proposal.identifier, client=client) or {}
+    return frozenset(
+        repo
+        for repo in brain_store.entry_repositories(entry)
+        if repo_ref_or_none(repo) and repository_visibility(repo) is Visibility.PUBLIC
+    )
+
+
 def _decide(proposal: PendingProposal, now: datetime) -> ProposalDecision | None:
-    """The decision of one `add` or `update` proposal, and its write; None when another writer
-    took the proposal first."""
-    client = brain_store.store_client()
-    refusal = _refusal(proposal)
+    """The decision of one `add` or `update` proposal or one verdict, and its write; None when
+    another writer took the proposal first."""
+    client, verdict = brain_store.store_client(), _is_verdict(proposal)
+    refusal = None if verdict else _refusal(proposal)
     if refusal is not None:
         _drop(client, proposal)
         return ProposalDecision(proposal, ProposalState.REFUSED, refusal)
-    links = brain_store.check_links(
-        brain_store.source_links(proposal.sources),
-        proposal.origin,
-        load_settings().roadmap.brain.url_hosts,
+    record = dict(proposal.record)
+    if not verdict:
+        record["links"] = brain_store.check_links(
+            brain_store.source_links(proposal.sources),
+            proposal.origin,
+            load_settings().roadmap.brain.url_hosts,
+        )
+    (outcome,) = brain_store.write_entries(
+        [record], now=now, public_repositories=_public_repositories(client, proposal)
     )
-    (outcome,) = brain_store.write_entries([{**proposal.record, "links": links}], now=now)
     if outcome.status == "written":
-        return ProposalDecision(proposal, ProposalState.ACCEPTED, _REASON_SOURCED)
+        reason = _REASON_VERDICT if verdict else _REASON_SOURCED
+        return ProposalDecision(proposal, ProposalState.ACCEPTED, reason)
+    if outcome.status == "refused":
+        _drop(client, proposal)
+        reason = f"{_REASON_MISFIT}: {outcome.rule}"
+        return ProposalDecision(proposal, ProposalState.REFUSED, reason)
     if outcome.status == "missing":
         _drop(client, proposal)
         return ProposalDecision(proposal, ProposalState.REFUSED, _REASON_MISSING)
@@ -296,15 +336,15 @@ def _decide(proposal: PendingProposal, now: datetime) -> ProposalDecision | None
 
 
 def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
-    """Decide each pending `add` and `update` proposal of `scope`, and write the entry of each
-    accepted one through the writer function.
+    """Decide each pending `add` and `update` proposal and each verdict of `scope`, and write the
+    entry of each accepted one through the writer function.
 
     A proposal that another writer decided first is left out of the result. Another op waits in
     its pending hash. A store that does not answer raises `BrainStoreError`.
     """
     decided: list[ProposalDecision] = []
     for proposal in pending_proposals(scope):
-        if proposal.op not in brain_store.CONTENT_OPS:
+        if proposal.op not in brain_store.CONTENT_OPS and not _is_verdict(proposal):
             continue
         decision = _decide(proposal, now)
         if decision is not None:

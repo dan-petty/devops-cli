@@ -1,5 +1,5 @@
 """The durable entries of the project brain in `valkey-roadmap`: the one proposal function and the
-one writer function (#9691, ADR 0072 items 1 to 3 and 5).
+one writer function (#9691, #11728, ADR 0072 items 1 to 3 and 5).
 
 | Key | Holds | Lifetime |
 | :--- | :--- | :--- |
@@ -22,6 +22,12 @@ and the pending hash, sets the entry field with no TTL, keeps each field of the 
 does not name, deletes the pending field and, when the scope changed, the field in the old hash, in
 one `MULTI`. A restore gives the record of its snapshot, and the entry is that record as it is. After
 the batch of a scope it adds 1 to the counter of the scope in `brain-rev`.
+
+**A verdict** (`VERDICT_OPS`) is a proposal of the curator that judged an entry and changes no text of
+it. It names the rev that it judged. The writer reads the entry inside its `WATCH` and applies the
+verdict only when the entry holds that rev and a state that the op can change. So a verdict on an
+older text changes nothing, and one verdict applies once. `publish` also checks the stored entry for
+private data, because a model made the verdict.
 """
 
 from __future__ import annotations
@@ -31,7 +37,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
@@ -63,8 +69,52 @@ CONTENT_OPS: Final[frozenset[str]] = frozenset({"add", "update"})
 DECISION_PROTECTED_OPS: Final[frozenset[str]] = frozenset({"retire", "supersede", "merge"})
 _WORKSTATION_OPS: Final = frozenset({"add", "update", "tombstone", "stale", "wrong", "confirm"})
 _JOB_OPS: Final = frozenset({"add", "wrong"})
-_CURATOR_OPS: Final = frozenset(
-    {"add", "update", "retire", "supersede", "merge", "publish", "approve", "confirm", "restore"}
+# What each verdict of the brain review sets (#11728): the review state and the visibility, the
+# state of an entry that ends, or the label that both entries of a pair hold.
+_APPROVALS: Final[Mapping[str, tuple[str, str]]] = {
+    "approve": ("approved", "private"),
+    "publish": ("approved", "public"),
+    "refuse": ("refused", "private"),
+}
+_END_STATES: Final[Mapping[str, str]] = {
+    "stale": "stale",
+    "retire": "retired",
+    "supersede": "superseded",
+}
+_PAIR_LABELS: Final[Mapping[str, str]] = {
+    "distinct": "distinct_from",
+    "conflict": "conflict_with",
+}
+VERDICT_OPS: Final[frozenset[str]] = frozenset(
+    {*_APPROVALS, *_END_STATES, *_PAIR_LABELS, "confirm", "restore"}
+)
+# The states that a verdict of the lifecycle can change.
+_FROM_STATES: Final[Mapping[str, tuple[str, ...]]] = {
+    "stale": ("active",),
+    "retire": ("active", "stale"),
+    "supersede": ("active", "stale"),
+    "confirm": ("active", "stale"),
+    "restore": ("stale", "retired", "superseded"),
+}
+# The fields that only an entry that ended holds.
+_END_FIELDS: Final = ("invalid_at", "superseded_by")
+_CURATOR_OPS: Final = CONTENT_OPS | VERDICT_OPS | {"merge"}
+# The days from a confirm to the next review, by kind. A decision entry is never due.
+_REVIEW_DAYS: Final[Mapping[str, int]] = {
+    "insight": 60,
+    "environment": 60,
+    "reference": 90,
+    "lesson": 90,
+}
+_MAX_LABELS: Final[int] = 20
+# A repository that a text names: a `gh:` link, an address of GitHub, or a reference of GitHub to
+# an item or a commit (`owner/name#12`, `owner/name@0123abc`). `owner/name` alone is no match,
+# because a path has the same form. GitHub limits an owner to 39 and a name to 100 characters.
+_REPOSITORY: Final[str] = r"[\w.-]{1,39}/[\w.-]{1,100}"
+_REPOSITORY_RE: Final = re.compile(
+    rf"(?:\bgh:|\bgithub(?:usercontent)?\.com[/:])({_REPOSITORY})"
+    rf"|({_REPOSITORY})(?:#\d|@[0-9a-f]{{7,40}}\b)",
+    re.IGNORECASE,
 )
 _JOB_KINDS: Final = frozenset({"insight", "lesson"})
 _TOPIC_RE: Final = re.compile(r"(?:check|test|tool|path|items):\S[^\n]*")
@@ -115,7 +165,9 @@ CURATOR_CALLER: Final = Caller(GateOrigin.CURATOR, "curator")
 class ProposalRequest:
     """One proposal that a caller sends. `identifier` names the entry of an op on an entry that
     exists (`update`, `tombstone`, the feedback ops and each curator op but `add`). `origin_key`
-    gives the identifier of a new workstation note, and `topic` the one of a job topic."""
+    gives the identifier of a new workstation note, and `topic` the one of a job topic. A verdict
+    names in `target_rev` the rev that it judged, and a verdict on a pair names the second entry in
+    `other` and its rev in `other_rev`."""
 
     op: str
     kind: str
@@ -127,6 +179,20 @@ class ProposalRequest:
     topic: str = ""
     sources: tuple[str, ...] = ()
     schema: int = SCHEMA
+    target_rev: str = ""
+    other: str = ""
+    other_rev: str = ""
+
+    @property
+    def judged(self) -> dict[str, str]:
+        """What a verdict names: the rev that it judged and the second entry of a pair. Only the
+        names that the request gives."""
+        names = {
+            "target_rev": self.target_rev,
+            "other": self.other,
+            "other_rev": self.other_rev,
+        }
+        return {name: value for name, value in names.items() if value}
 
     def value(self) -> dict[str, Any]:
         """The request as the JSON of a command holds it."""
@@ -182,10 +248,12 @@ class ProposeResult:
 class WriteOutcome:
     """What `write_entries` did with one proposal: `written`, `skipped` (the pending field was
     gone, so another writer took it), `missing` (an `update` of an entry that the store does not
-    hold) or `refused_cap` (the entry does not fit its hash)."""
+    hold), `refused_cap` (the entry does not fit its hash) or `refused` (the verdict does not fit its
+    entry, for the reason in `rule`)."""
 
     id: str
     status: str
+    rule: str = ""
 
 
 @dataclass(frozen=True)
@@ -292,6 +360,12 @@ def entries_of(scope: str, *, client: Any = None) -> dict[str, dict[str, Any]]:
             continue
         found[name] = record
     return found
+
+
+def entry_of(scope: str, identifier: str, *, client: ValkeyClient) -> dict[str, Any] | None:
+    """The durable entry `identifier` of `scope`, or None when the store holds none. A store that
+    does not answer raises `BrainStoreError`."""
+    return _json(_send(client, "HGET", entries_key(scope), identifier))
 
 
 def entries_at_cap(scope: str, grown: int = 0) -> bool:
@@ -416,7 +490,8 @@ def _check_rights(draft: _Draft) -> ProposeResult | None:
 
 
 def _identify(draft: _Draft) -> None:
-    """The identifier, the rev and the proposal id of the request."""
+    """The identifier, the rev and the proposal id of the request. The names of a verdict are part
+    of its id, so a verdict on a new text is a new proposal."""
     request, caller = draft.request, draft.caller
     scope = request.scope.casefold()
     if request.identifier:
@@ -428,7 +503,8 @@ def _identify(draft: _Draft) -> None:
     else:
         draft.identifier = h16(caller.client, caller.harness, request.origin_key or request.title)
     draft.rev = rev_of(request.body, request.op)
-    draft.pid = h16(scope, draft.identifier, draft.rev)
+    named = [f"{name}={value}" for name, value in request.judged.items()]
+    draft.pid = h16(scope, draft.identifier, draft.rev, *named)
 
 
 def _check_gate(draft: _Draft) -> ProposeResult | None:
@@ -488,11 +564,12 @@ def _known(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
 
 
 def _check_decision_ops(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
-    """A curator op that retires, supersedes or merges a decision entry is refused."""
+    """A curator op that retires, supersedes or merges a decision entry is refused, and so is one
+    that names the kind `decision`."""
     if draft.request.op not in DECISION_PROTECTED_OPS:
         return None
     entry = _json(_send(client, "HGET", entries_key(draft.scope.casefold()), draft.identifier))
-    if entry is not None and entry.get("kind") == "decision":
+    if "decision" in (draft.request.kind, (entry or {}).get("kind")):
         return _refuse("decision", draft)
     return None
 
@@ -739,6 +816,7 @@ def _record(draft: _Draft) -> dict[str, Any]:
         },
         "gate_private": draft.gate_private,
         "marks": draft.marks,
+        **request.judged,
     }
     if draft.origin is GateOrigin.JOB:
         record["topic"] = request.topic
@@ -902,7 +980,8 @@ def _entry(
     pending: Mapping[str, Any], old: Mapping[str, Any] | None, moment: datetime
 ) -> dict[str, Any]:
     """The record of an entry: the old record, then the fields that this release names. A field
-    that the writer does not name stays, so a newer release keeps its optional fields."""
+    that the writer does not name stays, so a newer release keeps its optional fields. The new text
+    makes the entry active, so the fields of its end go."""
     now = _now_text(moment)
     known = {
         "schema": SCHEMA,
@@ -925,11 +1004,15 @@ def _entry(
     if "variants" in pending:
         known["variants"] = list(pending["variants"])
         known["topic"] = pending.get("topic", "")
-    entry: dict[str, Any] = dict(old or {})
-    entry.update(known)
+    entry: dict[str, Any] = _without(old or {}, *_END_FIELDS) | known
     entry.setdefault("created_at", pending.get("created_at", now))
     entry.setdefault("valid_from", now)
     return entry
+
+
+def _without(record: Mapping[str, Any], *names: str) -> dict[str, Any]:
+    """`record` with no field of `names`."""
+    return {name: value for name, value in record.items() if name not in names}
 
 
 def _entry_caps(config: RoadmapBrainConfig, scope: str) -> tuple[int, int]:
@@ -1010,16 +1093,201 @@ def _write_one(
         status[0] = "written"
         return commands
 
+    _transact(client, keys, decide, lambda: status[0] == "written")
+    return WriteOutcome(pid, status[0])
+
+
+def _transact(
+    client: ValkeyClient,
+    keys: Sequence[str],
+    decide: Callable[[Callable[..., Any]], list[tuple[Any, ...]]],
+    has_write: Callable[[], bool],
+) -> None:
+    """Run `decide` in a `WATCH`/`MULTI` until its commands are written or it gives none
+    (`has_write` is false). A write that other writers beat 3 times raises `BrainStoreError`."""
     for _ in range(_WRITE_TRIES):
         try:
             written = client.watch_and_run(keys, decide)
         except ValkeyError as exc:
             raise BrainStoreError(f"The brain store failed MULTI: {type(exc).__name__}") from exc
-        if written:
-            return WriteOutcome(pid, "written")
-        if status[0] != "written":
-            return WriteOutcome(pid, status[0])
+        if written or not has_write():
+            return
     raise BrainStoreError("The brain store lost the write to another writer 3 times")
+
+
+# ── the verdicts of the review ────────────────────────────────────────────────────────────
+
+
+class _Misfit(Exception):
+    """A verdict that does not fit its entry. It holds the rule and never leaves the writer."""
+
+    def __init__(self, rule: str) -> None:
+        super().__init__(rule)
+        self.rule = rule
+
+
+def _texts(value: Any) -> list[str]:
+    """Each text in a JSON value."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [text for held in value.values() for text in _texts(held)]
+    return [text for held in value for text in _texts(held)] if isinstance(value, list) else []
+
+
+def entry_repositories(entry: Mapping[str, Any]) -> frozenset[str]:
+    """The casefolded repositories that a stored entry names: its scope, and each `gh:` link,
+    address of GitHub and reference to an item or a commit in its text. The owner scope is no
+    repository."""
+    found = _REPOSITORY_RE.finditer("\n".join(_texts(entry)))
+    names = (match[1] or match[2] for match in found)
+    named = {name.rstrip(".").removesuffix(".git").casefold() for name in names}
+    return frozenset({str(entry.get("scope", "")).casefold(), *named} - {OWNER_SCOPE})
+
+
+def _check_public(entry: Mapping[str, Any], public: Collection[str]) -> None:
+    """The stored entry can become public: no private finding and no mark at its proposal, a clean
+    gate on each text that it holds now, and each repository that it names in `public`. The gate
+    reads the text of a job and of a curator as job text, which also finds a public address."""
+    if entry.get("gate_private") is not False:
+        raise _Misfit("private")
+    if entry.get("marks") != []:
+        raise _Misfit("mark")
+    own = entry.get("origin_class") == GateOrigin.WORKSTATION.value
+    result = gate_text(
+        "\n".join(_texts(entry)), origin=GateOrigin.WORKSTATION if own else GateOrigin.JOB
+    )
+    found = result.refused or result.private_rules or any(getattr(result, m) for m in _MARKS)
+    if found or not result.public_allowed:
+        raise _Misfit("gate")
+    if not entry_repositories(entry) <= frozenset(public):
+        raise _Misfit("scope")
+
+
+def _judged_entry(
+    read: Callable[..., Any], scope: str, name: str, rev: str, missing: str, changed: str
+) -> dict[str, Any]:
+    """The entry `name` of `scope` while it holds the text of `rev`. An entry that is not there, or
+    that has a schema that this release does not read, gives the rule `missing`, and another text
+    gives `changed`."""
+    entry = _json(read("HGET", entries_key(scope), name)) if name else None
+    schema = (entry or {}).get("schema")
+    if entry is None or not isinstance(schema, int) or schema > SCHEMA:
+        raise _Misfit(missing)
+    if not rev or entry.get("rev") != rev:
+        raise _Misfit(changed)
+    return entry
+
+
+def _ended_or_active(
+    entry: Mapping[str, Any], op: str, other: str, now: datetime
+) -> dict[str, Any]:
+    """`entry` after a verdict of the lifecycle. An end keeps each other field, so a restore gives
+    back the entry from before it."""
+    if entry.get("state", "active") not in _FROM_STATES[op]:
+        raise _Misfit("state")
+    fields: dict[str, Any] = {"updated_at": _now_text(now)}
+    if op in _END_STATES:
+        fields |= {"state": _END_STATES[op], "invalid_at": _now_text(now)}
+        return dict(entry) | fields | ({"superseded_by": other} if op == "supersede" else {})
+    fields["state"] = "active"
+    if op == "restore":
+        return _without(entry, *_END_FIELDS) | fields
+    fields["last_confirmed_at"] = _now_text(now)
+    days = _REVIEW_DAYS.get(str(entry.get("kind")))
+    if days is not None:
+        fields["review_by"] = _now_text(now + timedelta(days=days))
+    return _without(entry, *_END_FIELDS, "review_by") | fields
+
+
+def _labelled_pair(pair: Mapping[str, Mapping[str, Any]], label: str) -> dict[str, dict[str, Any]]:
+    """Both entries of `pair` with the id of the other one in `label`, and out of the other label.
+    The verdict does not fit when both hold it, or when a list has no room."""
+    first, second = pair
+    if all(
+        other in pair[name].get(label, ()) for name, other in ((first, second), (second, first))
+    ):
+        raise _Misfit("labelled")
+    labelled: dict[str, dict[str, Any]] = {}
+    for name, other in ((first, second), (second, first)):
+        entry = dict(pair[name])
+        for held in _PAIR_LABELS.values():
+            ids = [ident for ident in entry.get(held, ()) if ident != other]
+            if held == label:
+                ids.append(other)
+            if len(ids) > _MAX_LABELS:
+                raise _Misfit("labels")
+            if ids or held in entry:
+                entry[held] = ids
+        labelled[name] = entry
+    return labelled
+
+
+def _judge(
+    read: Callable[..., Any],
+    pending: Mapping[str, Any],
+    moment: datetime,
+    public: Collection[str],
+) -> dict[str, dict[str, Any]]:
+    """The records that the verdict `pending` changes, by identifier, from the entries that the
+    store holds now. A verdict that does not fit raises `_Misfit`."""
+    scope, name, op = pending["scope"], pending["identifier"], pending["op"]
+    other = str(pending.get("other", ""))
+    entry = _judged_entry(read, scope, name, pending.get("target_rev", ""), "missing", "changed")
+    if op in DECISION_PROTECTED_OPS and entry.get("kind") == "decision":
+        raise _Misfit("decision")
+    if op in _APPROVALS:
+        if entry.get("review_state") != "pending_review":
+            raise _Misfit("reviewed")
+        if op == "publish":
+            _check_public(entry, public)
+        review_state, visibility = _APPROVALS[op]
+        return {name: entry | {"review_state": review_state, "visibility": visibility}}
+    if op in _PAIR_LABELS or op == "supersede":
+        if other == name:
+            raise _Misfit("other")
+        second = _judged_entry(read, scope, other, pending.get("other_rev", ""), "other", "other")
+        if op in _PAIR_LABELS:
+            return _labelled_pair({name: entry, other: second}, _PAIR_LABELS[op])
+        if second.get("state", "active") != "active":
+            raise _Misfit("other")
+    return {name: _ended_or_active(entry, op, other, moment)}
+
+
+def _write_verdict(
+    client: ValkeyClient, pending: Mapping[str, Any], moment: datetime, public: Collection[str]
+) -> WriteOutcome:
+    """One verdict in one `WATCH`/`MULTI`: the fields of the entries that it changes and the delete
+    of its pending field. A verdict that does not fit its entry writes nothing."""
+    scope, pid = pending["scope"], pending["id"]
+    hash_key, wait_key = entries_key(scope), pending_key(GateOrigin.CURATOR, scope)
+    outcome = [WriteOutcome(pid, "skipped")]
+
+    def decide(read: Callable[..., Any]) -> list[tuple[Any, ...]]:
+        outcome[0] = WriteOutcome(pid, "skipped")
+        if not read("HEXISTS", wait_key, pid):
+            return []
+        try:
+            records = _judge(read, pending, moment, public)
+        except _Misfit as misfit:
+            outcome[0] = WriteOutcome(pid, "refused", misfit.rule)
+            return []
+        outcome[0] = WriteOutcome(pid, "written")
+        fields = [(name, json.dumps(entry, sort_keys=True)) for name, entry in records.items()]
+        return [("HSET", hash_key, *(part for f in fields for part in f)), ("HDEL", wait_key, pid)]
+
+    _transact(client, [hash_key, wait_key], decide, lambda: outcome[0].status == "written")
+    return outcome[0]
+
+
+def _check_writable(pending: Mapping[str, Any]) -> None:
+    """The writer takes `add`, `update` and a verdict of the curator. A verdict that ends a decision
+    entry raises, and so does any other op."""
+    op, verdict = pending["op"], pending["op"] in VERDICT_OPS
+    if op not in CONTENT_OPS and not (verdict and pending["origin_class"] == "curator"):
+        raise BrainStoreError(f"The brain writer does not apply the op {op}")
+    if op in DECISION_PROTECTED_OPS and pending.get("kind") == "decision":
+        raise BrainStoreError(f"The brain writer does not apply the op {op} to a decision entry")
 
 
 def write_entries(
@@ -1027,13 +1295,18 @@ def write_entries(
     *,
     now: datetime | None = None,
     snapshot: Mapping[str, Mapping[str, Any]] | None = None,
+    public_repositories: Collection[str] = (),
 ) -> tuple[WriteOutcome, ...]:
     """Write each pending proposal as an entry, and give the outcome of each.
 
     This is the one writer of durable entries. Only the accept step and the restore call it. A
-    proposal whose pending field is gone is skipped. An op other than `add` and `update` raises, and
-    so does a change of the lifecycle of a decision entry. After the batch of a scope, one `HINCRBY
-    brain-rev <scope> 1` tells the readers that the scope changed.
+    proposal whose pending field is gone is skipped. An op other than `add`, `update` and a verdict
+    of the curator raises. After the batch of a scope, one `HINCRBY brain-rev <scope> 1` tells the
+    readers that the scope changed.
+
+    `public_repositories` holds the casefolded repositories that the caller knows as public. A
+    `publish` of an entry that names another repository is refused, so a caller that names none
+    makes no entry public.
 
     `snapshot` holds the records of a restore by identifier. The entry is then the record of the
     snapshot as it is, with its state and its dates, and no field of the old record stays (#11537).
@@ -1044,12 +1317,12 @@ def write_entries(
     outcomes: list[WriteOutcome] = []
     changed: dict[str, None] = {}
     for pending in proposals:
-        if pending["op"] not in CONTENT_OPS and pending["op"] not in DECISION_PROTECTED_OPS:
-            raise BrainStoreError(f"The brain writer does not apply the op {pending['op']}")
-        if pending["op"] in DECISION_PROTECTED_OPS:
-            raise BrainStoreError("The brain writer does not apply this op in this release")
-        restored = None if snapshot is None else snapshot[pending["identifier"]]
-        outcome = _write_one(client, config, pending, moment, restored)
+        _check_writable(pending)
+        if pending["op"] in VERDICT_OPS:
+            outcome = _write_verdict(client, pending, moment, public_repositories)
+        else:
+            restored = None if snapshot is None else snapshot[pending["identifier"]]
+            outcome = _write_one(client, config, pending, moment, restored)
         outcomes.append(outcome)
         if outcome.status == "written":
             changed[pending["scope"]] = None
@@ -1157,6 +1430,7 @@ __all__ = [
     "KINDS",
     "OWNER_SCOPE",
     "SCHEMA",
+    "VERDICT_OPS",
     "WORKSTATION_CALLER",
     "WORKSTATION_CLIENT",
     "Caller",
@@ -1170,6 +1444,8 @@ __all__ = [
     "entries_at_cap",
     "entries_key",
     "entries_of",
+    "entry_of",
+    "entry_repositories",
     "expire_entries",
     "h16",
     "known_scopes",

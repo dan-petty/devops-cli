@@ -29,7 +29,7 @@ The Conventional Commit title of a pull request into `main`. The squash commit t
 _Avoid_: changelog fragment, news fragment, changelog snippet
 
 **Durable entry**:
-A brain entry that has no time to live. A workstation or a Job proposes it as a pending field, the accept step of `brain-daily` copies it into `roadmap:v1:brain-entries:<scope>`, and the hygiene step retires it only when it is stale or a person withdrew it. A durable entry that states a decision is a claim, not a rule (ADR 0072).
+A brain entry that has no time to live. A workstation or a Job proposes it as a pending field, the accept step of `brain-daily` copies it into `roadmap:v1:brain-entries:<scope>`, and the hygiene step retires it only when it is stale or a person withdrew it. A review verdict (approve, publish, refuse, stale, retire, supersede, confirm, restore, distinct or conflict) names the rev that it judged and changes no text. A durable entry that states a decision is a claim, not a rule (ADR 0072).
 
 **Priority**:
 An item's rank: P0 (critical), P1 (high), P2 (medium) or P3 (low).
