@@ -31,7 +31,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 _MODES = ["fake", "real"]
 # The argv that the real dispatcher starts: this interpreter, the entry module and the words.
-_ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
+_ENTRY_ARGV = [sys.executable, "-P", "-W", "ignore", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
 
 
 def _dispatcher(request: pytest.FixtureRequest, mode: str) -> McpDispatcher:
