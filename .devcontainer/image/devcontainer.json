@@ -13,7 +13,7 @@
       "userGid": "1000",
       "upgradePackages": "true"
     },
-    "ghcr.io/dan-petty/devcontainer-features/podman-in-podman:1.0.0": {
+    "ghcr.io/dan-petty/devcontainer-features/podman-in-podman:1.1.0": {
       "dockerCompat": true
     }
   },
