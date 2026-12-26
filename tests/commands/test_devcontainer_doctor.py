@@ -289,6 +289,35 @@ def test_a_missing_credential_of_a_configured_service_fails(
     assert "gitea.token" in rows[0]["evidence"]
 
 
+@pytest.mark.parametrize(
+    ("repository", "keys"),
+    [
+        (
+            "s3:https://s3.example.com/agent-state",
+            ["backup_password", "backup_access_key_id", "backup_secret_access_key"],
+        ),
+        ("/srv/agent-state", ["backup_password"]),
+    ],
+    ids=["s3", "folder"],
+)
+def test_a_backup_repository_needs_its_credentials(
+    workspace: Path,
+    config: Callable[..., Path],
+    doctor: Callable[..., tuple[int, list[dict[str, str]]]],
+    repository: str,
+    keys: list[str],
+) -> None:
+    """The backup of the agent state needs the keys of S3 only for an S3 repository."""
+    config(devcontainer={"backup_repository": repository})
+
+    code, rows = doctor()
+
+    assert (code, [(row["name"], row["fix"]) for row in rows]) == (
+        1,
+        [("Credentials", f"devops config set devcontainer.{key}") for key in keys],
+    )
+
+
 def test_a_locked_keyring_is_a_warning(
     cli: Callable[..., Any],
     workspace: Path,

@@ -32,6 +32,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import Settings, dotted_get, load_settings
 from devops_cli.core.cli import repo_label
 from devops_cli.core.process import run_subprocess
+from devops_cli.devcontainer.agent_state_backup import S3_PREFIX
 from devops_cli.devcontainer.own_clones import (
     HOOK_ERRORS,
     is_own_repository,
@@ -79,7 +80,8 @@ class DoctorRow(NamedTuple):
 
 
 class _ServiceCredential(NamedTuple):
-    """The credentials of which a service needs one when `setting` has a value.
+    """The credentials of which a service needs one when `setting` has a value that starts with
+    `prefix`.
 
     `required` is False for a service that can answer with no credential, or for which the CLI can
     get one from the cluster.
@@ -88,6 +90,7 @@ class _ServiceCredential(NamedTuple):
     setting: str
     any_of: tuple[str, ...]
     required: bool = True
+    prefix: str = ""
 
 
 _SERVICE_CREDENTIALS: Final[tuple[_ServiceCredential, ...]] = (
@@ -96,6 +99,17 @@ _SERVICE_CREDENTIALS: Final[tuple[_ServiceCredential, ...]] = (
     _ServiceCredential("service.api.url", ("service.api.cli_token",)),
     _ServiceCredential("store.s3_endpoint", ("store.access_key_id",)),
     _ServiceCredential("store.s3_endpoint", ("store.secret_access_key",)),
+    _ServiceCredential("devcontainer.backup_repository", ("devcontainer.backup_password",)),
+    _ServiceCredential(
+        "devcontainer.backup_repository",
+        ("devcontainer.backup_access_key_id",),
+        prefix=S3_PREFIX,
+    ),
+    _ServiceCredential(
+        "devcontainer.backup_repository",
+        ("devcontainer.backup_secret_access_key",),
+        prefix=S3_PREFIX,
+    ),
     _ServiceCredential("grafana.url", ("grafana.token", "grafana.password"), required=False),
     _ServiceCredential("argocd.url", ("argocd.token", "argocd.password"), required=False),
     _ServiceCredential("ai.gateway_url", ("ai.api_key",), required=False),
@@ -282,7 +296,11 @@ def _set_paths(model: BaseModel, prefix: str = "") -> Iterator[tuple[str, Path]]
 
 
 def _credentials(settings: Settings, *, locked: bool) -> list[DoctorRow]:
-    configured = [entry for entry in _SERVICE_CREDENTIALS if dotted_get(settings, entry.setting)]
+    configured = [
+        entry
+        for entry in _SERVICE_CREDENTIALS
+        if (value := dotted_get(settings, entry.setting)) and str(value).startswith(entry.prefix)
+    ]
     if configured and locked:
         warning = _TEXT.credentials_locked
         return [DoctorRow(CREDENTIALS, RowState.WARN, warning, _UNLOCK_KEYRING)]

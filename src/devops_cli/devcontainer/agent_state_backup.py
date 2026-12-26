@@ -50,7 +50,7 @@ _RECORD_NAME: Final[str] = "agent-state-backup-{workspace}.json"
 # The host name of each snapshot. A container gets a new host name with each rebuild, and a
 # retention rule of restic keeps the snapshots of each host apart.
 _SNAPSHOT_HOST: Final[str] = "agent-state"
-_S3_PREFIX: Final[str] = "s3:"
+S3_PREFIX: Final[str] = "s3:"
 _EXIT_NO_REPOSITORY: Final[int] = 10
 # The export under restic reads the first two, and restic reads the others.
 _PASSED_VARIABLES: Final[frozenset[str]] = frozenset(
@@ -139,7 +139,7 @@ def _environment(settings: Settings) -> dict[str, str]:
             get_devcontainer_backup_password(settings),
         )
     }
-    if repository.startswith(_S3_PREFIX):
+    if repository.startswith(S3_PREFIX):
         secrets["AWS_ACCESS_KEY_ID"] = (
             "devcontainer.backup_access_key_id",
             get_devcontainer_backup_access_key_id(settings),
