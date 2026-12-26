@@ -75,6 +75,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_data_path
+from devops_cli.exceptions import GitHubUnauthenticatedError, ServiceStoppingError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import (
@@ -618,7 +619,9 @@ def _checked(
 def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
     """Run the agent on the task of `request` with `model`, whose context window is `window`, as
     the module says. Raises `AICredentialsError` when the model refuses the key, and
-    `GitOperationError` when a git command of the run fails."""
+    `GitOperationError` when a git command of the run fails. An unexpected error after the first
+    completed model request gives a report with a reason, the class `ci_infra` and the spend of
+    those requests (#11674); before that request the error raises."""
     from devops_cli.roadmap.job_result import attempt_context
 
     texts = MESSAGES.roadmap
@@ -670,6 +673,15 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
         with attempt_context() as spend:
             try:
                 report = _checked(conversation, replace(request, task=task), env, config)
+            except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
+                raise
+            except Exception as exc:  # a crash after a call records its spend
+                if conversation.usage.requests == 0:
+                    raise
+                report = AgentReport(
+                    reason=f"{type(exc).__name__}: {bounded_text(str(exc))}",
+                    failure=FailureClass.CI_INFRA,
+                )
             finally:
                 # The usage errors of `devops` commands that the agent ran reach job telemetry
                 # (#5453).

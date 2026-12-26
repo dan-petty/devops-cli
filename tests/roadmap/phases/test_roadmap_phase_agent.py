@@ -28,6 +28,7 @@ from pydantic_ai.tools import RunContext
 from pydantic_ai.workspaces import WorkspaceUnavailableError
 from pydantic_ai_harness.coder import Coder
 
+from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
@@ -530,6 +531,42 @@ def test_an_error_of_the_workspace_ends_the_run_with_a_reason_and_a_class(
 
     assert (report.failure, len(script.seen)) == (FailureClass.CI_INFRA, 1)
     assert type(error).__name__ in report.reason
+
+
+def test_an_unexpected_error_after_a_model_call_returns_a_report_with_its_spend(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """A crash after a model call gives a report with the spend of the call, so the run records
+    it (#11674)."""
+    Hooks(process_fake)
+    script = ModelScript(tool_call("read_file", path="a"), RuntimeError("boom"))
+
+    report = _run(script, repo)
+
+    assert report.failure is FailureClass.CI_INFRA
+    assert "RuntimeError" in report.reason
+    assert report.spend.input_tokens > 0
+    assert report.spend.output_tokens > 0
+
+
+def test_an_unexpected_error_before_the_first_model_call_raises(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """A crash before the first model call gives no spend to record (#11674)."""
+    Hooks(process_fake)
+    script = ModelScript(RuntimeError("boom"))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        _run(script, repo)
+
+
+def test_a_refused_key_after_a_model_call_raises(repo: Path, process_fake: ProcessFake) -> None:
+    """A refused key still raises, so the Job stops the run for the key (#11674)."""
+    Hooks(process_fake)
+    script = ModelScript(tool_call("read_file", path="a"), ModelHTTPError(401, "example-model", {}))
+
+    with pytest.raises(AICredentialsError, match="refused the key"):
+        _run(script, repo)
 
 
 def test_the_agent_allows_six_hook_repair_rounds(
