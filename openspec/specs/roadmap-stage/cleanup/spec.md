@@ -90,11 +90,15 @@ The `stage` row of the Service MUST NOT judge a closed item, an orphan or a reje
 - **THEN** `run_cleanup` raises `GitOperationError` and logs no `cleanup_round` record
 
 ### Requirement: Closed plan branch of a started item
-The cleanup step SHALL delete the recorded plan branch of an open item whose Status is neither New nor Ready when the recorded plan pull request is closed with no merge, the head of that pull request is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull request has the branch as its head. It SHALL change no Status, post no comment, write no `stage.rejected` record and keep the record of the plan. It MUST NOT take a New or Ready item.
+The cleanup step SHALL delete the recorded plan branch of an open item whose Status is neither New nor Ready when the branch is not the recorded delivery branch, the recorded plan pull request is closed with no merge, its head is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull request has it as head. It SHALL change no Status, post no comment, write no `stage.rejected` record and keep the record of the plan. It MUST NOT take a New or Ready item.
 
 #### Scenario: An In Progress item with an App-only closed plan branch
 - **WHEN** the step reads an open In Progress item whose record names a plan branch and its plan pull request, the pull request is closed with no merge and its head is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull request has the branch as its head
 - **THEN** the step deletes the branch from `origin`, the Status of the item stays In Progress, the step posts no comment and the record of the item holds no `stage.rejected`
+
+#### Scenario: A closed plan branch that holds the delivery
+- **WHEN** the record of an In Progress item names one branch as its plan branch and as its delivery branch, and the pull request of that branch is closed with no merge
+- **THEN** the branch stays on `origin` and the step sends no request for the pull request
 
 #### Scenario: A started item that goes back to Ready
 - **WHEN** the step deleted the closed plan branch of an In Progress item, the item goes back to Ready, and the step runs again

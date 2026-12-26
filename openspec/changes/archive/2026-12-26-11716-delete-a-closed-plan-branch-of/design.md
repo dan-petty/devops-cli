@@ -25,14 +25,14 @@ The record of an item names a plan as `recorded_plan` (`src/devops_cli/roadmap/s
 
 ### A new rule function in the cleanup step
 
-`_closed_plan_branches` in `src/devops_cli/roadmap/steps/cleanup.py` takes `(store, repo, source, tips, items, claimed, drafts)` and gives `(removals, failures)`. `run_cleanup` calls it after the removals of `read_cleanup_round`, adds its branches to `claimed`, and then calls `_app_only` with the larger set, so no branch gets two decisions. The rule runs before `_app_only` because it is the more specific rule: it names the recorded plan branch of the item.
+`_closed_plan_branches` in `src/devops_cli/roadmap/steps/cleanup.py` takes `(store, repo, source, tips, items, claimed, drafts)` and gives `(removals, stay, failures)`; `stay` holds each item whose branch stays with its tip. `run_cleanup` calls it after the removals of `read_cleanup_round`, adds its branches to `claimed`, and then calls `_app_only` with the larger set, so no branch gets two decisions. The rule runs before `_app_only` because it is the more specific rule: it names the recorded plan branch of the item.
 
 The rule takes an item when each of these holds, in this order:
 
 1. `item.state is GitHubState.OPEN` and `item.status` is neither `CONST_ROADMAP_STATUS_NEW` nor `CONST_ROADMAP_STATUS_READY`.
 2. `recorded_plan(item)` is not None, so the record names a pull request and a branch of the item.
 3. `plan.branch in tips`: the branch is on `origin`. A branch that is gone is skipped here, before any GitHub request.
-4. `plan.branch` is not in `claimed` and is not the head branch of an open pull request (`store.open_pulls()`).
+4. `plan.branch` is not in `claimed`, is not the head branch of an open pull request (`store.open_pulls()`), and is not `implement.branch`. The implement job can build on the plan branch, and a delete would lose that work, as `_shares_branch` of the review step states (#6024).
 5. `_is_app_only_branch(source, plan.branch)` is true: `foreign_commits` (`src/devops_cli/roadmap/stage/stage.py:1140`) is 0, so only the identity of the clone wrote to the branch past the default branch. This read is local, so a branch that a person wrote to costs no request in any round.
 6. `closed_plan_status(repo, plan)` gives a `PullStatus`: the pull request has the recorded branch as its head, its state is `closed` and `merged` is false.
 7. `status.head_sha == tips[plan.branch]`: the tip of the branch is the head commit of the pull request.
@@ -65,7 +65,7 @@ An error of `STOP_THE_RUN` and a rate limit stop the run, as in `_rejections`, b
 | A closed item | closed | its recorded branch, or its other App-only branch |
 | An App-only branch | closed, or open and not Ready | a branch that holds no commit past the default branch |
 | An orphan | open, with an old `stage.pending` mark and no pull request; no stage Job holds the item | the branch of the mark |
-| A closed plan branch of a started item | open, not New and not Ready | the recorded plan branch, when the plan pull request is closed with no merge, the head of the pull request is the tip of the branch, only the identity of the clone wrote to it, and no open pull request has it as its head |
+| A closed plan branch of a started item | open, not New and not Ready | the recorded plan branch, when the plan pull request is closed with no merge, the head of the pull request is the tip of the branch, only the identity of the clone wrote to it, no open pull request has it as its head, and it does not hold the delivery of the item |
 
 The section states that the last rule deletes the branch only, and that it changes no Status and posts no comment.
 

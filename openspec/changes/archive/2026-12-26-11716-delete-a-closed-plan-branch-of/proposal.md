@@ -16,7 +16,7 @@ Three rules of the row delete a branch, and no rule takes an open item whose Sta
 
 - The `cleanup` row deletes the recorded plan branch of an open item whose Status is neither New nor Ready, when the recorded plan pull request is closed with no merge, its head branch is the recorded branch, the tip of the branch is the head commit of that pull request, only the identity of the clone wrote to the branch past the default branch, and no open pull request has the branch as its head. The delete leases the head commit of the pull request.
 - The rule deletes the branch only. It changes no Status, posts no comment of a rejected plan and writes no `stage.rejected`, because an agent works on the item.
-- A commit of a person on the branch, an open pull request on the branch, and a tip that is not the head of the closed pull request each keep the branch. A New or Ready item keeps the rejected-plan behavior of today.
+- A commit of a person on the branch, an open pull request on the branch, the delivery of the item on the branch, and a tip that is not the head of the closed pull request each keep the branch. The record key `stage.kept_tip` holds such a tip, so a later round reads the pull request again only for another tip. A New or Ready item keeps the rejected-plan behavior of today.
 - The row reads the status of a recorded plan pull request only when the recorded branch is on `origin`. A branch that the row deleted costs no request in a later round.
 - `docs/roadmap/stage.md` gets a table that names the item Status of each branch-deletion rule of the row.
 

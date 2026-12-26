@@ -27,7 +27,12 @@ from devops_cli.main import app
 from devops_cli.roadmap.stage import stage as stage_module
 from devops_cli.roadmap.steps import cleanup as cleanup_module
 from devops_cli.roadmap.steps.cleanup import CleanupAction, run_cleanup
-from devops_cli.roadmap.stores.store import GitHubState, ItemField, StageRecordKey
+from devops_cli.roadmap.stores.store import (
+    GitHubState,
+    ImplementRecordKey,
+    ItemField,
+    StageRecordKey,
+)
 from devops_cli.telemetry.instruments import ROADMAP_ISSUE_BRANCHES
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -476,6 +481,50 @@ def test_a_closed_plan_branch_of_a_started_item_with_a_tip_past_the_head_stays(
 
     assert (BRANCH in _branches(stage_repo), _actions(result)) == (True, [])
     assert (reads, len(github_api.requested)) == (1, 1)
+
+
+def test_a_closed_plan_branch_that_holds_the_delivery_stays(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
+) -> None:
+    """The implement job builds on the plan branch, and a delete would lose that work (#6024)."""
+    number, _ = _started_plan(store, stage_repo, github_api)
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(item, {ImplementRecordKey.BRANCH: BRANCH})
+
+    result = _run(store, stage_repo)
+
+    assert (BRANCH in _branches(stage_repo), _actions(result)) == (True, [])
+    assert github_api.requested == []
+
+
+def test_without_confirm_a_kept_tip_is_not_written(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
+) -> None:
+    number, _ = _started_plan(store, stage_repo, github_api, head="another-commit")
+
+    _run(store, stage_repo, confirm=False)
+
+    item = store.item(number)
+    assert item is not None
+    assert StageRecordKey.KEPT_TIP not in item.job_record
+
+
+def test_a_rate_limit_at_the_write_of_a_kept_tip_stops_the_run(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    github_api: GitHubApiFake,
+) -> None:
+    _started_plan(store, stage_repo, github_api, head="another-commit")
+
+    def refuse(*_: object) -> None:
+        raise GitHubRateLimitError("limit")
+
+    monkeypatch.setattr(store, "set_marks", refuse)
+
+    with pytest.raises(GitHubRateLimitError, match="limit"):
+        _run(store, stage_repo)
 
 
 def test_a_kept_plan_branch_with_a_new_tip_is_judged_again(

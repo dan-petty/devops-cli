@@ -68,7 +68,12 @@ from devops_cli.roadmap.stage.stage import (
 )
 from devops_cli.roadmap.stage.stage_pending import recorded_pending
 from devops_cli.roadmap.stage.stage_rejected import closed_plan_status
-from devops_cli.roadmap.stores.store import GitHubState, StageRecordKey, recorded_plan
+from devops_cli.roadmap.stores.store import (
+    GitHubState,
+    ImplementRecordKey,
+    StageRecordKey,
+    recorded_plan,
+)
 from devops_cli.telemetry.instruments import ROADMAP_ISSUE_BRANCHES, emit
 
 if TYPE_CHECKING:
@@ -213,8 +218,9 @@ def _closed_plan_branches(
 
     A branch goes when its plan pull request is closed with no merge, the head of the pull request
     is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull
-    request has it as its head. A branch that is not on origin, that a person wrote to, or that
-    stayed at the same tip before costs no request. An error that stops the run goes on to the
+    request has it as its head. A branch that also holds the delivery of the item stays, because a
+    delete would lose that work (#6024). A branch that is not on origin, that a person wrote to, or
+    that stayed at the same tip before costs no request. An error that stops the run goes on to the
     caller, as in the rule of a rejected plan."""
     removals: list[Removal] = []
     stay: list[tuple[Item, str]] = []
@@ -228,6 +234,7 @@ def _closed_plan_branches(
             or plan.branch not in tips
             or plan.branch in claimed
             or plan.branch in drafts
+            or item.job_record.get(ImplementRecordKey.BRANCH) == plan.branch
             or item.job_record.get(StageRecordKey.KEPT_TIP) == tips[plan.branch]
             or not _is_app_only_branch(source, plan.branch)
         ):
