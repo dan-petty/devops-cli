@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from fakeredis import FakeServer, FakeValkey
 
+from devops_cli.commands import roadmap_jobs
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap import job_launcher, pause, sweep
 from devops_cli.roadmap import run as run_mod
@@ -142,6 +143,33 @@ def test_an_http_401_writes_the_halt_and_ends_the_run(
     assert (record["identity"], record["repo"]) == ("example-app[bot]", FIRST)
     (line,) = _errors(caplog)
     assert ("example-app[bot]" in line, FIRST in line, "roadmap halt" in line) == (True,) * 3
+
+
+@RUNS
+def test_an_error_that_refuses_no_identity_writes_no_halt(
+    cli: Cli,
+    github: GitHubApiFake,
+    store: FakeValkey,
+    monkeypatch: pytest.MonkeyPatch,
+    started: list[tuple[str, str]],
+    command: str,
+) -> None:
+    """A halt stops the installation until a person removes it. A failure of the first repository
+    that is no refused identity fails the run, and the second repository still gets its work."""
+    answer = github_json({"message": "Not Found"}, status=404)
+    github.route("GET", f"/repos/{FIRST}", answer)
+    prepare = roadmap_jobs._sweep_repository
+
+    def _read_first(target: str, *rest: Any) -> Any:
+        get_github_session().rest("GET", f"/repos/{target}")
+        return prepare(target, *rest)
+
+    monkeypatch.setattr(roadmap_jobs, "_sweep_repository", _read_first)
+
+    result = cli("roadmap", command)
+
+    assert (result.exit_code, store.get(HALT_KEY)) == (1, None)
+    assert (SECOND, "metrics" if command == "metrics" else "watch") in started
 
 
 @RUNS
