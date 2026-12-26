@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.432.0](https://github.com/dan-petty/devops-cli/compare/v0.431.0...v0.432.0) (2026-12-26)
+
+
+### Features
+
+* **devcontainer:** back up agent state to S3 with restic ([#11719](https://github.com/dan-petty/devops-cli/issues/11719)) ([d6fb2ba](https://github.com/dan-petty/devops-cli/commit/d6fb2bacc4df69184aef274b040cb18034f40f24)), refs [#11581](https://github.com/dan-petty/devops-cli/issues/11581)
+
 ## [0.431.0](https://github.com/dan-petty/devops-cli/compare/v0.430.0...v0.431.0) (2026-12-26)
 
 
