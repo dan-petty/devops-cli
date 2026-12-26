@@ -10,7 +10,6 @@ COMMANDS = (
     "devops roadmap metrics",
     "devops roadmap brain daily",
     "devops roadmap eval funnel",
-    "devops repos onboard",
     "devops infra drift",
     "devops research sweep",
     "devops mcp serve",

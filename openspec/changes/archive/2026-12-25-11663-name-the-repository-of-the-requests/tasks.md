@@ -39,23 +39,25 @@
   Verification: `$ uv run pytest -n 4 tests/ai/rag/test_rag_ingest_request_scope.py`
 - [x] 4.4 Add `request_scope(repo=repo, row="rag_ingest")` to the `with (repo_scope(repo), trace_span(...))` of the pass of each repository in `run_ingest_pass` (`src/devops_cli/ai/rag/ingest.py:454`).
   Verification: `$ uv run pytest -n 4 tests/ai/rag/test_rag_ingest_request_scope.py tests/ai/rag`
+- [x] 4.5 In `tests/commands/test_repos_onboard.py`, run `devops repos onboard --all --plan` over two repositories and assert that each point of `devops_cli_github_requests_total` names its repository and the row `onboard`. Enter `request_scope(repo=target, row="onboard")` around `onboard_repository` in `_run_onboard_targets` (`src/devops_cli/commands/repos.py`).
+  Verification: `$ uv run pytest -n 4 tests/commands/test_repos_onboard.py`
 
 ## 5. The guard over the commands of the pod templates
 
 - [x] 5.1 Write `tests/k8s/test_pod_command_request_scope.py` with `_manifest_commands(root)`, which resolves the `devops` command of each container of the pod templates under a directory to a Click leaf command path as `tests/k8s/test_manifest_cli_options.py` resolves options, and with `_scoped(path)`, the `ast` walk of `src/devops_cli` from the Click callback of the command to a `request_scope(repo=..., row=<constant>)` call, as `design.md` section 4 says. Hold the table `_SCOPED_ROW` of the 17 paths and the rows of `design.md`, the table `_NOT_A_ROW_POD` of the 16 paths and the reasons of `design.md`, and assert that the commands of `k8s/devops/` are exactly the two tables and that `_scoped` gives the row of each path of `_SCOPED_ROW`. Add a second test that writes a manifest in `tmp_path` that starts `devops config show` and asserts `_manifest_commands` reports it as a command with no reason, so the walk is shown to catch a command that no scope wraps.
   Verification: `$ uv run pytest -n 4 tests/k8s/test_pod_command_request_scope.py`
-- [x] 5.2 Run the guard over the whole tree and confirm that it names none of the 17 commands in `_SCOPED_ROW` as unscoped, and that `uv run devops k8s lint k8s/devops` passes.
+- [x] 5.2 Run the guard over the whole tree and confirm that it names none of the 18 commands in `_SCOPED_ROW` as unscoped, and that `uv run devops k8s lint k8s/devops` passes.
   Verification: `$ uv run pytest -n 4 tests/k8s && uv run devops k8s lint k8s/devops`
 
 ## 6. The documentation of the requests that count as other
 
-- [x] 6.1 Write `tests/docs/test_cluster_docs_other_requests.py`: read `docs/CLUSTER.md`, find the paragraph about `devops_cli_github_requests_total`, and assert that it states that a value that no scope names is `other` and that it names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`. Run it and confirm it fails on the base.
+- [x] 6.1 Write `tests/docs/test_cluster_docs_other_requests.py`: read `docs/CLUSTER.md`, find the paragraph about `devops_cli_github_requests_total`, and assert that it states that a value that no scope names is `other` and that it names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`. Run it and confirm it fails on the base.
 - [x] 6.2 In the paragraph of `docs/CLUSTER.md:55`, write `the repo whose work sent it` for `the repo of the worker that sent it`, and replace the sentence "Only a request outside a worker counts as `other`, and the ast-grep rule `github-request-scope-row` refuses a `request_scope` that names no row." with the sentence that `design.md` section 5 gives. Correct the description of the metric in `src/devops_cli/telemetry/instruments.py`, and run `uv run devops docs generate` for `docs/TELEMETRY.md`.
   Verification: `$ uv run pytest -n 4 tests/docs/test_cluster_docs_other_requests.py && uv run devops docs check`
 
 ## Workflow follow-up
 
-- The 8 pod commands that this issue leaves unscoped and that send GitHub requests (`devops roadmap metrics` of #11645, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`) stay in the table `_NOT_A_ROW_POD` of the guard with a reason; intake files one follow-up issue for the seven commands other than `devops roadmap metrics`.
+- The 7 pod commands that this issue leaves unscoped and that send GitHub requests (`devops roadmap metrics` of #11645, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`) stay in the table `_NOT_A_ROW_POD` of the guard with a reason; intake files one follow-up issue for the six commands other than `devops roadmap metrics`.
 - Pending an agent after the release: read `sum by (job, repo, row) (increase(devops_cli_github_requests_total{job=~"roadmap-sweep|roadmap-resolve|devops-cli-project-review"}[24h]))` 24 hours after the release, and post the share of `repo="other"` in one comment on the item. Before this change the share was 100 %.
 - Pending an agent: after the merge, run `uv run pytest -n 4 tests/k8s/test_pod_command_request_scope.py tests/commands/test_roadmap_request_scope.py` on `main` and post the pass summary in one comment on the item.
 - Pending a person: review the diff in tuicr (`tuicr -r <base>..HEAD`).

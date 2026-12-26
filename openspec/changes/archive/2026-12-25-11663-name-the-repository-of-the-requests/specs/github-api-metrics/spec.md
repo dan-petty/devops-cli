@@ -32,7 +32,7 @@ Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, 
 ## ADDED Requirements
 
 ### Requirement: Each row pod command names its repository and row
-The commands `sweep`, `implement`, `resolve`, `split`, `review due` and `review run` of `devops roadmap`, `devops ai rag ingest`, and the steps `review`, `fix-checks`, `fix-conflict`, `infra-plan` and `infra-apply` SHALL enter `request_scope(repo=<repository>, row=<row>)` around the GitHub requests for each repository. The row SHALL be the name of the command with underscores, `rag_ingest` for the ingest and `project_review` for `review due` and `review run`.
+The commands `sweep`, `implement`, `resolve`, `split`, `review due` and `review run` of `devops roadmap`, `devops ai rag ingest`, `devops repos onboard`, and the steps `review`, `fix-checks`, `fix-conflict`, `infra-plan` and `infra-apply` SHALL enter `request_scope(repo=<repository>, row=<row>)` around the requests of each repository. The row SHALL be the command name with underscores, `rag_ingest` for the ingest, `onboard` for `repos onboard` and `project_review` for both `review` commands.
 
 #### Scenario: Two repositories in one sweep
 - **WHEN** a test runs `devops roadmap sweep` over a `service.repos` of two repositories against a fake GitHub client, with one due row whose work sends a GitHub request
@@ -58,6 +58,10 @@ The commands `sweep`, `implement`, `resolve`, `split`, `review due` and `review 
 - **WHEN** `devops roadmap review due --repo example/one --run` starts `devops roadmap review run` as a child process, and the child sends a GitHub request
 - **THEN** the point names `repo` `example/one` and `row` `project_review`
 
+#### Scenario: A drift check of each repository
+- **WHEN** `devops repos onboard --all --plan` runs over two repositories of `service.repos`, or a readiness report of a project review starts `devops repos onboard example/one --plan` as a child process
+- **THEN** each point names the repository it read and `row` `onboard`
+
 #### Scenario: A RAG ingest of each repository
 - **WHEN** `devops ai rag ingest` ingests two repositories of `service.repos` and sends a GitHub request for each
 - **THEN** each point names the repository it read and `row` `rag_ingest`
@@ -71,11 +75,11 @@ A test SHALL walk each `devops` command that a container of a pod template in `k
 
 #### Scenario: The commands of the pod templates of the repository
 - **WHEN** the test walks the pod templates of `k8s/devops/`, and `uv run devops k8s lint k8s/devops` runs
-- **THEN** each of the 33 commands is either one of the 17 that reach a `request_scope` call naming `repo` and `row` with the row of the test's table, or one of the 16 that the table names with a reason, and both commands pass
+- **THEN** each of the 33 commands is either one of the 18 that reach a `request_scope` call naming `repo` and `row` with the row of the test's table, or one of the 15 that the table names with a reason, and both commands pass
 
 ### Requirement: Cluster documentation names the requests that count as other
 `docs/CLUSTER.md` SHALL state which GitHub requests count as `repo="other"` and which count as `row="other"`.
 
 #### Scenario: A reader finds the requests that count as other
 - **WHEN** a test reads the paragraph of `docs/CLUSTER.md` about `devops_cli_github_requests_total`
-- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`
+- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`

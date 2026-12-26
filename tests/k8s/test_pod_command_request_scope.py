@@ -27,6 +27,7 @@ _REQUEST_SCOPE = ("devops_cli.github.request_scope", "request_scope")
 # The commands of the pod templates that reach `request_scope(repo=..., row=...)`, with their row.
 _SCOPED_ROW = {
     "ai rag ingest": "rag_ingest",
+    "repos onboard": "onboard",
     "roadmap alternatives": "alternatives",
     "roadmap implement": "implement",
     "roadmap refine": "refine",
@@ -54,7 +55,6 @@ _NOT_A_ROW_POD = {
     "k8s valkey-roadmap-check": "sends no GitHub request: it reads the cluster and Valkey",
     "mcp serve": "the MCP server of a person's session, not a row pod",
     "repos clone": "sends no counted GitHub request: it clones with git",
-    "repos onboard": "outside this issue: the CronJob repos-drift runs it",
     "research sweep": "outside this issue: the CronJob research-sweep runs it",
     "roadmap brain daily": "outside this issue: a CronWorkflow job of the brain, not a row pod",
     "roadmap brain purge": "sends no GitHub request: it drops entries of the brain store",

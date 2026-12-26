@@ -22,7 +22,7 @@ See `proposal.md` - Why. The pieces the approach builds on:
 **Non-Goals:**
 
 - `devops roadmap metrics` (#11645, open) corrects the command that reads the counter, not the scopes.
-- No scope for the pod commands outside this issue: `devops serve`, `devops mcp serve`, `devops roadmap brain daily`, `devops roadmap brain weekly`, `devops roadmap brain purge`, `devops roadmap eval funnel`, `devops repos onboard`, `devops repos clone`, `devops research sweep`, `devops ai spend reconcile-openrouter`, `devops config get service.repos`, `devops infra drift`, `devops tf drift-stacks`, `devops k8s browser-check` and `devops k8s valkey-roadmap-check`.
+- No scope for the pod commands outside this issue: `devops serve`, `devops mcp serve`, `devops roadmap brain daily`, `devops roadmap brain weekly`, `devops roadmap brain purge`, `devops roadmap eval funnel`, `devops repos clone`, `devops research sweep`, `devops ai spend reconcile-openrouter`, `devops config get service.repos`, `devops infra drift`, `devops tf drift-stacks`, `devops k8s browser-check` and `devops k8s valkey-roadmap-check`.
 - No rename of the row spellings that already exist (`docs-audit` in `ServiceRow` against `docs_audit` in the step command), and no change to the metric's labels.
 - No scope inside `src/devops_cli/server/`: the Service's own reads are outside this issue.
 
@@ -103,7 +103,7 @@ The output is 33 commands (the probe prints `distinct 33`). This is the set that
 
 Each member is decided:
 
-**17 commands reach `request_scope(repo=..., row=...)` after this change** - the guard checks each with the AST walk below:
+**18 commands reach `request_scope(repo=..., row=...)` after this change** - the guard checks each with the AST walk below:
 
 | Command | Row | State |
 | :--- | :--- | :--- |
@@ -113,10 +113,11 @@ Each member is decided:
 | `roadmap split` | `split` | added |
 | `roadmap sweep` | `sweep` | added |
 | `roadmap review due` | `project_review` | added |
+| `repos onboard` | `onboard` | added |
 | `roadmap refine`, `roadmap alternatives`, `roadmap stage` | own row | already |
 | `roadmap step docs-audit`, `pages-health`, `grade-check`, `incident`, `intake`, `outcome-fit`, `task`, `usage-errors` | own row | already |
 
-**16 commands are allowlisted in the guard's table with a reason**:
+**15 commands are allowlisted in the guard's table with a reason**:
 
 | Command | Reason |
 | :--- | :--- |
@@ -125,7 +126,7 @@ Each member is decided:
 | `roadmap brain weekly` | sends no GitHub request: it reads the signals of the brain and files no proposal |
 | `roadmap brain purge` | sends no GitHub request: it drops entries of the brain store |
 | `roadmap eval funnel` | outside this issue: `src/devops_cli/roadmap/job_funnel.py:1211` reads the issue listing, and the command is no row pod |
-| `repos onboard`, `repos clone` | outside this issue: the CronJob `repos-drift` runs them; `clone` sends no counted GitHub request (`src/devops_cli/commands/repos.py:259` clones with git) |
+| `repos clone` | sends no counted GitHub request (`src/devops_cli/commands/repos.py:259` clones with git) |
 | `research sweep` | outside this issue: the CronJob `research-sweep` runs it |
 | `ai spend reconcile-openrouter` | sends no counted GitHub request: it calls the OpenRouter API |
 | `config get service.repos` | sends no GitHub request: it reads the settings |
@@ -159,7 +160,7 @@ Each command enters `request_scope(repo=target, row="<row>")` in its own body, a
 
 The phases of `implement` and `resolve` run in separate pods (`--phase`, `--work`), where `run_due_jobs` is not the caller, so the scope belongs to the command body and to `_implement_phase` as well as `_implement_job`.
 
-`devops roadmap review due` clones the repository and starts `devops roadmap review run` as a child process (`src/devops_cli/roadmap/project_review/due.py` `_run_review_subprocess`). The scope is a context variable, so it does not reach a child process. The child enters the scope itself, and the parent enters none around the start of the child.
+`devops roadmap review due` clones the repository and starts `devops roadmap review run` as a child process (`src/devops_cli/roadmap/project_review/due.py` `_run_review_subprocess`). The scope is a context variable, so it does not reach a child process. The child enters the scope itself, and the parent enters none around the start of the child. The readiness report of the child starts `devops repos onboard <repo> --plan` as one more child process (`src/devops_cli/roadmap/project_review/readiness.py`). That command enters the scope with the row `onboard`, which is also the name of the sweep row that does the same work.
 
 ### 2. The sweep names the row `sweep`
 
@@ -189,7 +190,7 @@ The test then asserts, over the command set of `k8s/devops/`:
 
 The paragraph of `docs/CLUSTER.md:55` about `devops_cli_github_requests_total` holds today "the `repo` of the worker that sent it and the `row` that sent it (#6012)" and "Only a request outside a worker counts as `other`, and the ast-grep rule `github-request-scope-row` refuses a `request_scope` that names no row." The change writes `the repo whose work sent it` and replaces the second sentence with the rule and the commands:
 
-> A request counts as `other` for a label when the process that sends it enters no scope that names that label: a `devops` command on a workstation, and the pods of the commands that enter no scope: `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`.
+> A request counts as `other` for a label when the process that sends it enters no scope that names that label: a `devops` command on a workstation, and the pods of the commands that enter no scope: `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`.
 
 `tests/docs/test_cluster_docs_other_requests.py` reads the paragraph and asserts that it holds the sentence that a value no scope names is `other` and each of the eight command names.
 
