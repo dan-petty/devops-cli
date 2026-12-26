@@ -7,7 +7,7 @@ import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from devops_cli.ai.review_schema import DefectClass, Finding
 from devops_cli.config.commands import BIN_GITLEAKS, build_gitleaks_cmd
@@ -15,7 +15,7 @@ from devops_cli.config.constants import CONST_REVIEW_SCAN_GITLEAKS_CONFIG
 from devops_cli.config.defaults import (
     DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS,
 )
-from devops_cli.core.repo import find_repo_root, is_ignored_by_git
+from devops_cli.core.repo import _main_checkout_of, find_repo_root, is_ignored_by_git
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.security.base import (
     BaseSecurityScanner,
@@ -29,6 +29,9 @@ if TYPE_CHECKING:
     from devops_cli.security.tool_executor import ToolExecutor
 
 logger = logging.getLogger(__name__)
+
+# The private rule file of the hook `gitleaks-domain`, below a checkout or a folder above it.
+_PRIVATE_RULE_FILE: Final = Path(".data/gitleaks/domain.toml")
 
 
 def _parse_single_gitleaks_item(item: dict[str, Any]) -> Finding:
@@ -292,7 +295,7 @@ def sync_gitleaks_domain_config(workspace_dir: Path, *, dry_run: bool = False) -
     if settings.domain and settings.domain.strip():
         domains.append(settings.domain.strip().rstrip("."))
     unique_domains = list(dict.fromkeys(domains))
-    config_path = workspace_dir / ".data" / "gitleaks" / "domain.toml"
+    config_path = workspace_dir / _PRIVATE_RULE_FILE
     if not unique_domains:
         return (
             "Warning: No domain is configured (k8s.domain, cloudflare.domain, or domain); "
@@ -301,6 +304,40 @@ def sync_gitleaks_domain_config(workspace_dir: Path, *, dry_run: bool = False) -
     if not dry_run:
         write_text_file(config_path, render_gitleaks_domain_config(unique_domains), mode=0o600)
     return f"Wrote gitleaks-domain hook config at {config_path}"
+
+
+def find_gitleaks_domain_config(start_path: Path | None = None) -> Path | None:
+    """The private rule file that the hook `gitleaks-domain` reads in the checkout at `start_path`,
+    or None when it finds none and its domain check does not run (#11657).
+
+    `GITLEAKS_DOMAIN_CONFIG` stands alone when it is set. Else it is `.data/gitleaks/domain.toml` of
+    the checkout, of its main checkout, or of the nearest folder above that belongs to the user, as
+    in `.pre-commit-config.yaml`. An empty file counts as missing.
+    """
+    root = find_repo_root(start_path)
+    if named := os.environ.get("GITLEAKS_DOMAIN_CONFIG"):
+        candidates = [root / named]
+    else:
+        main = _main_checkout_of(root)
+        above = [folder for folder in main.parents if _is_own_file(folder / _PRIVATE_RULE_FILE)]
+        candidates = [folder / _PRIVATE_RULE_FILE for folder in (root, main, *above)]
+    return next((path for path in candidates if _holds_text(path)), None)
+
+
+def _is_own_file(path: Path) -> bool:
+    """Whether `path` exists and belongs to the user of this process."""
+    try:
+        return path.stat().st_uid == os.geteuid()
+    except OSError:
+        return False
+
+
+def _holds_text(path: Path) -> bool:
+    """Whether `path` exists and is not empty."""
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return False
 
 
 def run_gitleaks_scan(
