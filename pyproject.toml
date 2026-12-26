@@ -435,7 +435,7 @@ preview-features = ["malware-check", "check-command", "audit-command"]
 # the expiry date: renew or remove the entry on or before that day.
 ignore-until-fixed = [
     # pillow 13.0.0, CVE-2026-137940, severity medium: no released version holds a fix, and 13.0.0
-    # is the newest release (#10969). Expires 2026-12-28.
+    # is the newest release (#10969). Expires 2026-12-31.
     "GHSA-rr9w-vmjp-9cg9",
 ]
 
