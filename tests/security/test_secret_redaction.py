@@ -1332,6 +1332,65 @@ def test_a_cut_dictionary_with_no_value_leaves_the_next_field_alone() -> None:
     assert redact_text(text) == text
 
 
+_NESTED_JSON_LABELS = {
+    "password": "<masked-password>",
+    "token": "<masked-token>",
+    "api_key": "<masked-api-key>",
+    "client_secret": "<masked-secret>",
+}
+
+
+def _document_at_depth(name: str, depth: int) -> str:
+    """A JSON document whose member `name` holds `_VALUE`, inside `body` strings `depth` deep."""
+    text = json.dumps({name: _VALUE, "user": "alice"})
+    for _ in range(depth):
+        text = json.dumps({"body": text})
+    return text
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize("name", list(_NESTED_JSON_LABELS))
+def test_nested_json_masks_a_value_at_each_depth(name: str, depth: int) -> None:
+    """The keys of a document inside two or more strings are read, and the JSON stays valid."""
+    masked = redact_text(_document_at_depth(name, depth))
+
+    assert _VALUE not in masked
+    assert _NESTED_JSON_LABELS[name] in masked
+    inner = masked
+    for _ in range(depth):
+        inner = json.loads(inner)["body"]
+        assert _VALUE not in inner
+    assert json.loads(inner) == {name: _NESTED_JSON_LABELS[name], "user": "alice"}
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize("name", list(_NESTED_JSON_LABELS))
+def test_nested_json_a_second_mask_changes_nothing(name: str, depth: int) -> None:
+    """A second call of `redact_text` returns the masked text as it is."""
+    masked = redact_text(_document_at_depth(name, depth))
+
+    assert redact_text(masked) == masked
+
+
+def test_nested_json_a_log_with_no_deep_escape_parses_no_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A log of depth 0 and depth 1 JSON lines calls `json.loads` zero times."""
+    calls: list[str] = []
+    real_loads = json.loads
+
+    def spy(text: str) -> object:
+        calls.append(text)
+        return real_loads(text)
+
+    lines = [_document_at_depth("password", 0), _document_at_depth("password", 1)]
+    log = "\n".join(line for _ in range(500) for line in lines)
+    monkeypatch.setattr(json, "loads", spy)
+
+    assert _VALUE not in redact_text(log)
+    assert calls == []
+
+
 @pytest.mark.parametrize(
     "text",
     [

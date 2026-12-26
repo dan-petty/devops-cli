@@ -32,7 +32,7 @@ The secret masking system SHALL read the keys of a JSON document that two or mor
 
 #### Scenario: A credential at each depth from 0 through 4
 - **WHEN** secret masking processes, for each of the four names, a JSON document that holds that name with a value and the member `user` with `alice`, inside the member `body` of another JSON document zero through four times deep
-- **THEN** each value is masked with the label of its name, being one of `<masked-password>`, `<masked-token>`, `<masked-api-key>` and `<masked-client-secret>`, `json.loads` parses the outer text and each `body` string that it holds, and the member `user` keeps the value `alice`
+- **THEN** each value is masked with the label of its name, being one of `<masked-password>`, `<masked-token>`, `<masked-api-key>` and `<masked-secret>`, `json.loads` parses the outer text and each `body` string that it holds, and the member `user` keeps the value `alice`
 
 #### Scenario: A second run of the mask changes nothing
 - **WHEN** a second call of secret masking processes each masked document of depths 0 through 4

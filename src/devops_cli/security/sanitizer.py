@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import ipaddress
+import json
 import re
 import string
 from collections.abc import Callable
@@ -1063,21 +1064,83 @@ def mask_private_hosts(text: str) -> str:
     return _PRIVATE_HOST_RE.sub(CONST_MASKED_HOST, text)
 
 
+# The most nested strings that the pass for nested JSON decodes and masks.
+_NESTED_JSON_MAX_DEPTH: Final = 8
+# Three backslashes in a row before a quote mark mark a JSON document two strings deep or deeper.
+_NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'\\{3,}"')
+# One JSON string literal, from its opening quote mark to its closing one. A backslash takes the
+# character after it, so an escaped quote mark ends no literal.
+_JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(r'"(?:\\.|[^"\\])*"')
+_CREDENTIAL_WORD_RE: Final[re.Pattern[str]] = re.compile(_CREDENTIAL_WORDS)
+
+
+def _redact_flat(text: str, is_code: bool) -> str:
+    """Mask the credentials of `text` at the one depth of strings that the rules read."""
+    result = _mask_inner_values(text, is_code)
+    for pattern, replacement in _SECRET_PATTERNS_CODE if is_code else _SECRET_PATTERNS_DATA:
+        result = pattern.sub(replacement, result)
+    # The names come last, so the label of a known format stays: `API_KEY=<masked-openai-key>`.
+    return _mask_named_values(result, is_code)
+
+
+def _decode_json_string(literal: str) -> str | None:
+    """Return the text of a JSON string literal, or `None` when the literal is no JSON string."""
+    try:
+        decoded = json.loads(literal)
+    except json.JSONDecodeError:
+        return None
+    return decoded if isinstance(decoded, str) else None
+
+
+def _mask_decoded_json_string(decoded: str, is_code: bool, depth: int) -> str:
+    """Mask the keys of `decoded` and of each JSON string that it holds, `depth` strings deep."""
+    if not _CREDENTIAL_WORD_RE.search(decoded):
+        return decoded
+    return _mask_nested_json_strings(_redact_flat(decoded, is_code), is_code, depth + 1)
+
+
+def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
+    """Decode each JSON string that holds a credential word, mask it, and encode it again.
+
+    A string that the mask changed goes back as valid JSON between its quote marks. A string that
+    the mask leaves as it was keeps its text. The pass stops at `_NESTED_JSON_MAX_DEPTH`.
+    """
+    if depth >= _NESTED_JSON_MAX_DEPTH:
+        return text
+    parts: list[str] = []
+    last = 0
+    for match in _JSON_STRING_LITERAL_RE.finditer(text):
+        decoded = _decode_json_string(match.group(0))
+        if decoded is None:
+            continue
+        masked = _mask_decoded_json_string(decoded, is_code, depth)
+        if masked == decoded:
+            continue
+        parts.append(text[last : match.start()])
+        parts.append(json.dumps(masked))
+        last = match.end()
+    if last == 0:
+        return text
+    parts.append(text[last:])
+    return "".join(parts)
+
+
 def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> str:
     """Sanitize and redact known credential and secret patterns in the input text.
 
     A URL in the text has its userinfo masked, whatever the scheme: `<masked-user>:<masked-password>`
     for a user and a password, and `<masked-user>` for a user with no password. See the module
     docstring for the rule.
+
+    A JSON document that two or more strings hold has its keys read too (#11776).
     """
     if not text:
         return ""
     is_code = _is_code_syntax(syntax)
-    result = _mask_inner_values(text, is_code)
-    for pattern, replacement in _SECRET_PATTERNS_CODE if is_code else _SECRET_PATTERNS_DATA:
-        result = pattern.sub(replacement, result)
-    # The names come last, so the label of a known format stays: `API_KEY=<masked-openai-key>`.
-    return _mask_named_values(result, is_code)
+    result = _redact_flat(text, is_code)
+    if _NESTED_JSON_TRIGGER_RE.search(result):
+        result = _mask_nested_json_strings(result, is_code)
+    return result
 
 
 @dataclass(frozen=True)
