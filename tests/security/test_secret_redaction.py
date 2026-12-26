@@ -1443,6 +1443,23 @@ def test_nested_json_a_cut_document_is_searched_one_time(cut: int) -> None:
     assert redact_text(text) == text
 
 
+@pytest.mark.parametrize("depth", range(2, 5))
+def test_nested_json_a_cut_line_does_not_hide_the_value_of_the_next_line(depth: int) -> None:
+    """Each cut of a line, also inside a run of backslashes, leaves the next line masked.
+
+    The search ends the unclosed string at the first quote mark of the next line. It starts again
+    at the first escaped quote mark in the string of that line, and reads the rest from there.
+    """
+    whole = _document_at_depth("password", depth)
+    note = _document_at_depth("note", depth).replace(_VALUE, "some text")
+
+    for cut in range(1, len(note)):
+        masked = redact_text(f"{note[:cut]}\n{whole}")
+
+        assert _VALUE not in masked
+        assert masked.rpartition("\n")[2] == redact_text(whole)
+
+
 @pytest.mark.parametrize("wrong", ["\\x1b", "\\u12", "\n", "\x00"])
 def test_nested_json_a_string_that_is_no_json_stays_as_it_is(wrong: str) -> None:
     """A string with a wrong escape or a raw control character raises nothing."""
