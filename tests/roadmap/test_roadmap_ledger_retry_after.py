@@ -22,11 +22,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fakeredis import FakeServer
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
-from devops_cli.config.constants import (
-    CONST_SERVICE_FAILURES_FILENAME,
-)
 from devops_cli.config.defaults import DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 from devops_cli.exceptions import (
     GitHubOperationError,
@@ -35,6 +33,7 @@ from devops_cli.exceptions import (
     RoadmapRunError,
     RoadmapStageError,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import RETRY_AFTER, FailureClass
 from devops_cli.roadmap.run import (
     NO_MODEL_ROWS,
@@ -43,13 +42,16 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     run_due_jobs,
 )
+from devops_cli.roadmap.state_stores import read_failure_entry
 from devops_cli.telemetry.instruments import (
     SERVICE_JOB_RETRY_AFTER_SECONDS,
     SERVICE_JOB_SUSPENDED,
     Instrument,
 )
+from devops_cli.valkey.client import ValkeyClient
 from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.valkey import valkey_client_on
 from tests.support.roadmap_run import lane_table
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -86,21 +88,19 @@ def _collector(otlp: FakeCollector) -> None:
 
 
 class _World:
-    """Rounds of the row `intake` over one repository, one store and one ledger kept in a file.
-    The runner raises `error()` until `healthy` is set, then succeeds."""
+    """Rounds of the row `intake` over one repository, one store and one ledger over a fake
+    `valkey-roadmap`. The runner raises `error()` until `healthy` is set, then succeeds."""
 
     def __init__(
         self,
         tmp_path: Path,
         error: Callable[[], Exception] = FAILURES[0][0],
-        *,
-        ledger: FailureLedger | None = None,
     ) -> None:
         self.now = START
         self.store = InMemoryRoadmapStore(clock=lambda: self.now)
         self.issue = self.store.seed_issue("An item")
-        self.record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-        self.ledger = ledger or FailureLedger(record=self.record)
+        self.client = valkey_client_on(FakeServer())
+        self.ledger = FailureLedger(client=self.client)
         self.error = error
         self.healthy = False
         self.ran = 0
@@ -146,10 +146,9 @@ class _World:
                 return int((self.now - start) / timedelta(minutes=1))
         raise AssertionError("the row did not run in 2 days")
 
-    def entries(self) -> list[list[Any]]:
-        """The entries of the ledger file."""
-        loaded: list[list[Any]] = json.loads(self.record.read_text(encoding="utf-8"))
-        return loaded
+    def entry(self) -> tuple[int, str | None, list[str], datetime | None]:
+        """The rounds, the input, the causes and the retry time of the entry of the row."""
+        return read_failure_entry(self.client, REPO, "intake")
 
 
 def _gauge(instrument: Instrument, row: str = "intake", **extra: str) -> float:
@@ -184,21 +183,17 @@ def test_a_row_runs_again_after_its_retry_after_time_when_the_fault_is_fixed(
     assert (world.round(HOUR - STEP), world.round(STEP)) == (False, True)
 
 
-def test_the_ledger_sets_retry_after_only_for_a_row_that_reached_its_limit(
-    tmp_path: Path,
-) -> None:
-    """Rounds below the limit leave the field null; the round of the limit sets it from the time of
-    that round and the wait of its class."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    ledger = FailureLedger(limit=3, record=record)
-    kept: list[list[Any]] = []
+def test_the_ledger_sets_retry_after_only_for_a_row_that_reached_its_limit() -> None:
+    """Rounds below the limit set no field; the round of the limit sets it from the time of that
+    round and the wait of its class."""
+    client = valkey_client_on(FakeServer())
+    ledger = FailureLedger(limit=3, client=client)
+    times: list[datetime | None] = []
     for step in range(3):
         ledger.failed(REPO, "intake", "input", FailureClass.PROVIDER.value, START + step * STEP)
-        kept.append(json.loads(record.read_text(encoding="utf-8"))[0])
+        times.append(read_failure_entry(client, REPO, "intake")[3])
 
-    assert [len(entry) for entry in kept] == [6, 6, 6]
-    assert [entry[5] for entry in kept[:2]] == [None, None]
-    assert datetime.fromisoformat(kept[2][5]) == START + 2 * STEP + HOUR
+    assert times == [None, None, START + 2 * STEP + HOUR]
 
 
 def test_the_ledger_is_suspended_before_retry_after_and_not_from_that_time_on() -> None:
@@ -224,12 +219,12 @@ def test_a_failed_half_open_probe_round_sets_a_new_retry_after_time(tmp_path: Pa
     world.suspend()
     assert world.round(HOUR - STEP) is False
     probe_ran = world.round(STEP)
-    kept = world.entries()[0]
+    rounds, _, _, retry_at = world.entry()
 
     assert (
         probe_ran,
-        kept[2],
-        datetime.fromisoformat(kept[5]) == world.now + HOUR,
+        rounds,
+        retry_at == world.now + HOUR,
         world.round(),
         world.round(),
     ) == (True, LIMIT + 1, True, False, True)
@@ -244,9 +239,9 @@ def test_a_half_open_probe_round_that_succeeds_clears_the_record(tmp_path: Path)
 
     assert (
         probe_ran,
-        world.entries(),
+        world.entry(),
         _gauge(SERVICE_JOB_SUSPENDED, **{"class": "provider"}),
-    ) == (True, [], 0.0)
+    ) == (True, (0, None, [], None), 0.0)
 
 
 def test_a_row_that_succeeded_after_a_probe_round_starts_its_count_again(tmp_path: Path) -> None:
@@ -265,12 +260,12 @@ def test_a_row_that_succeeded_after_a_probe_round_starts_its_count_again(tmp_pat
 
 
 def test_a_webhook_is_no_new_input_for_a_suspended_row(tmp_path: Path) -> None:
-    """The row waits for its retry time, and its record does not change (#11132)."""
+    """The row waits for its retry time, and its entry does not change (#11132)."""
     world = _World(tmp_path)
     world.suspend()
-    before = world.entries()
+    before = world.entry()
 
-    assert (world.round(timedelta(minutes=5), WEBHOOK), world.entries()) == (False, before)
+    assert (world.round(timedelta(minutes=5), WEBHOOK), world.entry()) == (False, before)
 
 
 def test_a_comment_of_a_person_is_new_input_before_the_retry_after_time(tmp_path: Path) -> None:
@@ -284,9 +279,9 @@ def test_a_comment_of_a_person_is_new_input_before_the_retry_after_time(tmp_path
     )
 
     ran = world.round(timedelta(minutes=5))
-    kept = world.entries()[0]
+    rounds, _, _, retry_at = world.entry()
 
-    assert (ran, kept[2], kept[5]) == (True, 1, None)
+    assert (ran, rounds, retry_at) == (True, 1, None)
 
 
 def test_a_new_input_after_the_limit_restarts_the_row_on_the_ledger_alone() -> None:
@@ -297,17 +292,23 @@ def test_a_new_input_after_the_limit_restarts_the_row_on_the_ledger_alone() -> N
     assert ledger.suspended(REPO, "intake", "new input", START + STEP) is False
 
 
-# ── A record from before this change (old_record) ─────────────────────────────────────────
+# ── An entry with no retry time (no_time) ─────────────────────────────────────────────────
 
 
-def test_an_old_record_of_five_fields_loads_and_keeps_the_digest_rule(tmp_path: Path) -> None:
-    """The entry has no `retry_after`. The row is suspended at any later time on the same input,
-    runs on a new input, and the ledger does not raise."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    old = [[REPO, "intake", LIMIT, "input", ["GitHubOperationError"] * LIMIT]]
-    record.write_text(json.dumps(old), encoding="utf-8")
+def _entry_without_time(client: ValkeyClient) -> None:
+    """Write an entry at the limit with no retry time, whose cause is no failure class."""
+    key = RepoRef(REPO).valkey_key("failures")
+    causes = json.dumps(["GitHubOperationError"] * LIMIT)
+    client.execute(
+        "HSET", key, "intake", str(LIMIT), "intake:key", "input", "intake:causes", causes
+    )
 
-    ledger = FailureLedger(record=record)
+
+def test_an_entry_with_no_retry_time_keeps_the_digest_rule() -> None:
+    """The row is suspended at any later time on the same input, and runs on a new input."""
+    client = valkey_client_on(FakeServer())
+    _entry_without_time(client)
+    ledger = FailureLedger(client=client)
 
     assert [
         ledger.suspended(REPO, "intake", "input", START),
@@ -317,108 +318,48 @@ def test_an_old_record_of_five_fields_loads_and_keeps_the_digest_rule(tmp_path: 
     ] == [True, True, False, ("GitHubOperationError",) * LIMIT]
 
 
-def test_an_old_record_of_four_fields_loads_and_keeps_the_digest_rule(tmp_path: Path) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(json.dumps([[REPO, "intake", LIMIT, "input"]]), encoding="utf-8")
-
-    ledger = FailureLedger(record=record)
-
-    assert [
-        ledger.suspended(REPO, "intake", "input", START + timedelta(days=30)),
-        ledger.causes(REPO, "intake"),
-    ] == [True, ("unknown",) * LIMIT]
-
-
-def test_an_old_record_shows_the_unknown_class_and_no_seconds_on_the_gauges(
+def test_an_entry_with_no_retry_time_keeps_the_row_suspended_in_the_rounds_of_30_days(
     tmp_path: Path,
 ) -> None:
-    """An exception name is no class, so the label reads `unknown`, and a row with no retry time has
-    no seconds left."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(
-        json.dumps([[REPO, "intake", LIMIT, "input", ["GitHubOperationError"] * LIMIT]]),
-        encoding="utf-8",
-    )
+    """Polls with no new input run no row."""
+    world = _World(tmp_path)
+    world.suspend()
+    world.client.execute("HDEL", RepoRef(REPO).valkey_key("failures"), "intake:retry")
 
-    ledger = FailureLedger(record=record)
-    ledger.suspended(REPO, "intake", "input", START)
-
-    unknown = {"class": "unknown"}
-    assert (
-        _gauge(SERVICE_JOB_SUSPENDED, **unknown),
-        _gauge(SERVICE_JOB_RETRY_AFTER_SECONDS, **unknown),
-    ) == (1.0, 0.0)
-
-
-def test_an_old_record_keeps_the_row_suspended_in_a_round_for_30_days_of_one_input(
-    tmp_path: Path,
-) -> None:
-    """The record that the new ledger wrote is cut back to the form of the older image: 5 fields,
-    the exception name as the cause. A restart loads it, and polls with no new input run no row."""
-    first = _World(tmp_path)
-    first.suspend()
-    (repo, row, rounds, digest, *_) = first.entries()[0]
-    first.record.write_text(
-        json.dumps([[repo, row, rounds, digest, ["GitHubOperationError"] * rounds]]),
-        encoding="utf-8",
-    )
-    restarted = _World(tmp_path, ledger=FailureLedger(record=first.record))
-    restarted.now = first.now
-
-    polls = [restarted.round(timedelta(days=1)) for _ in range(30)]
-
-    assert (polls, restarted.ran) == ([False] * 30, 0)
-
-
-def test_an_old_record_is_written_in_the_new_form_by_its_next_change(tmp_path: Path) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(
-        json.dumps([[REPO, "intake", LIMIT, "input", ["x"] * LIMIT]]), encoding="utf-8"
-    )
-    ledger = FailureLedger(record=record)
-
-    ledger.failed(REPO, "intake", "other", FailureClass.PROVIDER.value, START)
-
-    assert json.loads(record.read_text(encoding="utf-8")) == [
-        [REPO, "intake", 1, "other", ["provider"], None]
-    ]
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        pytest.param('{"not": "a list"}', id="not_a_list"),
-        pytest.param(json.dumps([[REPO, "intake", 3, "input", [], "soon"]]), id="retry_not_a_time"),
-        pytest.param("[[", id="not_json"),
-    ],
-)
-def test_an_unreadable_record_still_raises(tmp_path: Path, content: str) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(content, encoding="utf-8")
-
-    with pytest.raises(RoadmapRunError) as raised:
-        FailureLedger(record=record)
-
-    assert raised.value.details == {"path": str(record)}
+    assert [world.round(timedelta(days=1)) for _ in range(30)] == [False] * 30
 
 
 # ── The class as the cause (class_cause) ──────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(("error", "klass"), FAILURES, ids=FAILURE_IDS)
-def test_the_ledger_file_holds_the_class_value_and_the_gauge_has_the_class_label(
+def test_the_ledger_holds_the_class_value_and_the_gauge_has_the_class_label(
     tmp_path: Path, error: Callable[[], Exception], klass: FailureClass
 ) -> None:
     """The cause of each failed round is the class value, not the exception name. An error that is
     no `DevOpsCLIError` is `ci_infra`, as an unknown record is for `retry_after()`."""
     world = _World(tmp_path, error)
     world.suspend()
-    kept = world.entries()[0]
+    _, _, causes, _ = world.entry()
 
     assert (
-        kept[4],
+        causes,
         _gauge(SERVICE_JOB_SUSPENDED, **{"class": klass.value}),
     ) == ([klass.value] * LIMIT, 1.0)
+
+
+def test_a_cause_that_is_no_class_shows_the_unknown_class_in_a_new_pod() -> None:
+    """An exception name is no class, so the label reads `unknown`."""
+    client = valkey_client_on(FakeServer())
+    first = FailureLedger(client=client)
+    for _ in range(LIMIT):
+        first.failed(REPO, "intake", "input", "GitHubOperationError", START)
+    assert _OTLP is not None
+    _OTLP.clear()
+
+    suspended = FailureLedger(client=client).suspended(REPO, "intake", "input", START)
+
+    assert (suspended, _gauge(SERVICE_JOB_SUSPENDED, **{"class": "unknown"})) == (True, 1.0)
 
 
 def test_a_class_that_changes_moves_the_suspended_gauge_to_the_new_class_and_its_wait() -> None:

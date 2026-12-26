@@ -15,8 +15,6 @@ from collections.abc import (
 )
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from enum import StrEnum
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request, Response
@@ -33,8 +31,7 @@ from prometheus_client import (
     generate_latest,
     start_http_server,
 )
-from pydantic import BaseModel, ConfigDict, TypeAdapter
-from pydantic import ValidationError as MalformedRecordError
+from pydantic import BaseModel, ConfigDict
 
 from devops_cli import __version__
 from devops_cli.ai.client import network
@@ -42,7 +39,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_API_OPENAPI_PATH,
     CONST_SERVICE_BUDGET_READ_SECONDS,
     CONST_SERVICE_JOB_PROBE_SECONDS,
-    CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_PROBE_PATHS,
     CONST_SERVICE_RESEARCH_EXPIRY_SECONDS,
     CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
@@ -58,7 +54,6 @@ from devops_cli.config.settings import (
 )
 from devops_cli.core import clock
 from devops_cli.exceptions import (
-    RoadmapRunError,
     SharedStateUnavailableError,
 )
 from devops_cli.exceptions.validation import ValidationError
@@ -119,59 +114,6 @@ def no_identity_refusal(_exc: Exception) -> bool:
     """A failed round never says GitHub refused the identity: how the engine reads an error when
     the service gives no other reader."""
     return False
-
-
-def read_state_record[T](record: Path, adapter: TypeAdapter[T], empty: T) -> T:
-    """What the Service kept in `record` before it last stopped, or `empty` when there is no
-    record. A record that cannot be read raises, naming it and the remedy, rather than reading as
-    empty: an empty one would let the Service send what the record holds back (#2474)."""
-    if not record.exists():
-        return empty
-    try:
-        return adapter.validate_json(record.read_bytes())
-    except (OSError, MalformedRecordError) as exc:
-        reason = str(exc).splitlines()[0][:200]
-        raise RoadmapRunError(
-            MESSAGES.serve.state_unreadable.format(record=record, reason=reason),
-            details={"path": str(record)},
-        ) from exc
-
-
-class StateRecord(StrEnum):
-    """The state records that the Service keeps on its volume: the value is the label `record` of
-    the gauge `devops_cli_service_state_unkept` (#4048, #4563). The Service sets the gauge to 0 for
-    each record when it starts, so each series exists before the first write of its record
-    (#10698)."""
-
-    LEDGER = "ledger"
-
-
-def prime_state_gauges() -> None:
-    """Set the gauge `devops_cli_service_state_unkept` to 0 for each `StateRecord` when the Service
-    starts, so each series exists before the first write of its record (#10698)."""
-    for kind in StateRecord:
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_STATE_UNKEPT, 0.0, labels={"record": kind})
-
-
-def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
-    """Write `payload` to `record` atomically. A record that cannot be written is one error log
-    line: the Service goes on with what it holds in memory, which a restart does not keep. The
-    gauge `devops_cli_service_state_unkept` of `kind` is 1 after a write error and 0 after the
-    next write that works (#4048). The Service sets the gauge to 0 for each record when it starts,
-    so the series exists before the first write of a record (#10698)."""
-    from devops_cli.output.file_writer import write_json_file
-
-    try:
-        write_json_file(record, payload, indent=2, atomic=True)
-    except OSError as exc:
-        logger.error(
-            MESSAGES.serve.state_unkept.format(record=record, kind=type(exc).__name__, error=exc),
-            exc_info=True,
-        )
-        unkept = 1.0
-    else:
-        unkept = 0.0
-    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_STATE_UNKEPT, unkept, labels={"record": kind})
 
 
 class RoundPause:
@@ -403,7 +345,6 @@ class ServiceManager:
             ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
         )
         prime_service_counters(sorted(ref.key for ref in self.configured_repos))
-        prime_state_gauges()
         # The catalogue loads every decision point, so it loads here, not at module import.
         from devops_cli.roadmap.decision_point import prime_decision_point_counters
         from devops_cli.roadmap.decision_registry import REGISTRY

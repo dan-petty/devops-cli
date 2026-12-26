@@ -352,21 +352,6 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 - **WHEN** `promtool test rules` evaluates 9 unchecked items from an ended sweep pod, and the newest sweep pod sends 0 at a minute that is no multiple of 5
 - **THEN** the alert ends at the evaluation of that minute, and not at the next step of the subquery
 
-### Requirement: A state record that stays unwritten warns
-`RoadmapServiceStateUnkept` SHALL be an alert of the group `roadmap-service` with warning severity. It SHALL fire after 15 minutes while `devops_cli_service_state_unkept` of the job `roadmap-service` is above 0 for a `record`, and its summary and description SHALL name the record. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert and say what to check.
-
-#### Scenario: A record that stays unwritten
-- **WHEN** `promtool test rules` evaluates the gauge of the record `ledger` at 1 for more than 15 minutes
-- **THEN** `RoadmapServiceStateUnkept` fires with the record `ledger`, and it is quiet before the 15 minutes pass
-
-#### Scenario: A record that is written again
-- **WHEN** `promtool test rules` evaluates the gauge of a record at 1 for 10 minutes, then at 0
-- **THEN** `RoadmapServiceStateUnkept` stays quiet
-
-#### Scenario: A series of another job
-- **WHEN** `promtool test rules` evaluates the gauge with `job="devops-cli"` or `job="kubernetes-pods"` at 1
-- **THEN** no alert counts it
-
 ### Requirement: The memory alert warns before the limit
 The rule group `roadmap-service` SHALL hold the warning alert `RoadmapServiceMemoryNearLimit`. It SHALL fire after 10 minutes when the working set of container `service` of a pod `roadmap-service-.+` in namespace `devops` is above 85% of the memory limit of that container. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert and say what to do.
 
@@ -654,7 +639,7 @@ No rule in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL select `jo
 
 #### Scenario: The 4 series of row pods leave the job of the Service
 - **WHEN** `grep -o 'devops_cli_[a-z_]*{job="roadmap-service"' k8s/devops/monitoring/prometheus-rules-values.yaml | sort -u` lists the `devops_cli_` series that the rules select with the job of the Service
-- **THEN** the list holds no `devops_cli_roadmap_stalled_items`, no `devops_cli_roadmap_issue_branches`, no `devops_cli_roadmap_alternatives_unchecked_items` and no `devops_cli_page_text_fetches_total`, and it holds the 5 names `devops_cli_service_budget_limit_requests`, `devops_cli_service_job_create_refused`, `devops_cli_service_state_unkept`, `devops_cli_service_triggers_total` and `devops_cli_service_webhook_deliveries_total`
+- **THEN** the list holds no `devops_cli_roadmap_stalled_items`, no `devops_cli_roadmap_issue_branches`, no `devops_cli_roadmap_alternatives_unchecked_items` and no `devops_cli_page_text_fetches_total`, and it holds the 4 names `devops_cli_service_budget_limit_requests`, `devops_cli_service_job_create_refused`, `devops_cli_service_triggers_total` and `devops_cli_service_webhook_deliveries_total`
 
 ### Requirement: Long waits for the request window warn
 `RoadmapServiceGitHubRequestsHigh` SHALL fire when the requests of the jobs `roadmap-.+` waited more than 900 seconds for the shared request window in one hour, and its summary SHALL give that time. The recorded budget ratio SHALL hold the reading of the Service alone.

@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fakeredis import FakeServer
 
 from devops_cli.config.constants import (
-    CONST_SERVICE_FAILURES_FILENAME,
     CONST_URL_CLOUDFLARE_STATUS_SUMMARY,
     CONST_URL_GITHUB_STATUS_SUMMARY,
 )
@@ -27,6 +27,7 @@ from devops_cli.roadmap.run import (
     JobRow,
     run_due_jobs,
 )
+from devops_cli.roadmap.state_stores import read_failure_entry
 from devops_cli.telemetry.instruments import (
     SERVICE_JOB_SUSPENDED,
     SERVICE_JOBS_TOTAL,
@@ -40,6 +41,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector, counter_value, gauge_value
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.valkey import valkey_client_on
 from tests.support.roadmap_run import (
     NOW,
     POLL_KEY,
@@ -239,11 +241,11 @@ def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
     web: WebFake,
     otlp: FakeCollector,
 ) -> None:
-    """Cloudflare status does not answer for the limit of rounds in a row. The record of failed
+    """Cloudflare status does not answer for the limit of rounds in a row. The ledger of failed
     rounds holds one entry, for `cloudflare_status`, and the gauge
     `devops_cli_service_job_suspended` is 1 for that row and 0 for the others (#4052)."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    failures = FailureLedger(record=record)
+    client = valkey_client_on(FakeServer())
+    failures = FailureLedger(client=client)
     web.page(CONST_URL_GITHUB_STATUS_SUMMARY, json.dumps(STATUS_PAGE))
     web.refuse(CONST_URL_CLOUDFLARE_STATUS_SUMMARY)
 
@@ -263,7 +265,7 @@ def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
         with pytest.raises(RoadmapRunError) as raised:
             round_of(step)
         failed.append(list(raised.value.failed_jobs))
-    reloaded = FailureLedger(record=record)
+    counted = {row: read_failure_entry(client, REPO, row)[0] for row in STATUS_ROW_NAMES}
     suspended: dict[str, Any] = {
         row: gauge_value(
             otlp, SERVICE_JOB_SUSPENDED.name, {"repo": REPO, "row": row, "class": "ci_infra"}
@@ -273,14 +275,12 @@ def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
 
     assert (
         failed,
-        [entry[:3] for entry in json.loads(record.read_text(encoding="utf-8"))],
+        counted,
         suspended,
-        reloaded.limit,
     ) == (
         [["cloudflare_status"]] * failures.limit,
-        [[REPO, "cloudflare_status", failures.limit]],
+        {row: failures.limit if row == "cloudflare_status" else 0 for row in STATUS_ROW_NAMES},
         {row: 1.0 if row == "cloudflare_status" else None for row in STATUS_ROW_NAMES},
-        failures.limit,
     )
 
 

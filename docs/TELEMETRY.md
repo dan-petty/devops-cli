@@ -105,9 +105,7 @@ The Service starts each label set of the counters that it writes itself at zero 
 and disables `_created` series at start through
 `prometheus_client.disable_created_metrics()`
 (#8023). So the first count of a label set is in its series, and `/metrics` exports
-no `_created` line. The Service sets the gauge `devops_cli_service_state_unkept` to 0
-for each state record at start, so the alert `RoadmapServiceStateUnkept` reads a
-series before the first write of a record (#10698). The Service sends a zero sample of
+no `_created` line. The Service sends a zero sample of
 `devops_cli_decision_point_total` for each label set of the decision point registry
 when it starts, so the rule `RoadmapServiceDecisionFallbackHigh` reads a series before
 the first decision, and a brain command sends a zero sample of
