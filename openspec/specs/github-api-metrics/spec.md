@@ -200,4 +200,4 @@ A test SHALL walk each `devops` command that a container of a pod template in `k
 
 #### Scenario: A reader finds the requests that count as other
 - **WHEN** a test reads the paragraph of `docs/CLUSTER.md` about `devops_cli_github_requests_total`
-- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops repos onboard`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`
+- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap brain weekly`, `devops roadmap eval funnel`, `devops repos onboard`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`

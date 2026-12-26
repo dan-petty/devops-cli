@@ -9,6 +9,7 @@ CLUSTER_DOC = Path(__file__).resolve().parents[2] / "docs" / "CLUSTER.md"
 COMMANDS = (
     "devops roadmap metrics",
     "devops roadmap brain daily",
+    "devops roadmap brain weekly",
     "devops roadmap eval funnel",
     "devops repos onboard",
     "devops research sweep",
