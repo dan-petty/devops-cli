@@ -137,9 +137,10 @@ def _run(
 
         process_hardening.deny_environment_reads()
         set_root_span_attribute("service.row", "review")
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.telemetry.repo_context import repo_scope
 
-    with repo_scope(target):
+    with request_scope(repo=target, row="review"), repo_scope(target):
         return _run_in_scope(target, pull, head, source, confirm, phase, work)
 
 

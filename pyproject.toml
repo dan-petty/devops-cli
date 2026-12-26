@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.429.3"
+version = "0.429.4"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -134,7 +134,7 @@ dev = [
     "time-machine==3.6.0",
     "fakeredis[valkey]==2.42.0",
     "types-docker==7.2.0.20261219",
-    "coloraide==8.17.4",
+    "coloraide==8.19",
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
     "lizard==1.26.2",

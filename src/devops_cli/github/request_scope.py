@@ -2,17 +2,17 @@
 labels of `devops_cli_github_requests_total` (#2475). The row is also the `row` label of the AI
 request, token, spend and answer series, so they name the job row of a model request (#4475).
 
-The roadmap Service sends the requests of every repository and every job row from one process,
-so the request counter names who sent each one: an alert on the Service's writes then finds the
-repository and the row that spent them. A worker of the Service names its repository for the
-rounds it runs, and a round names each job row while the row runs. The scoped intake of a webhook
-delivery names the row intake (#4522). A value that no scope names is `other`. The Service makes a
-worker only for each repository of `service.repos`, and a round runs only the rows of its due
-table, so each label has a bounded set of values.
+Each job row runs in a pod of its own, or in the sweep pod, which works on the repositories of
+`service.repos` one after the other. The command of the pod enters the scope around the work of
+each repository, so an alert on the writes finds the repository and the row that spent them. A row
+that runs inside the sweep keeps the repository of the sweep and names itself. A value that no
+scope names is `other`. The repositories come from the settings and the rows are constants, so each
+label has a bounded set of values.
 
 The scope is a context variable. The GitHub session paces a request in a thread of its portal,
 and anyio copies the context of the sending thread into that thread, so a request of the session
-counts under the scope of the thread that sent it, as a gh command does.
+counts under the scope of the thread that sent it, as a gh command does. The scope does not reach a
+child process: a `devops` command that another one starts enters its own scope.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class RequestScope:
 
 
 _NO_SCOPE: Final[RequestScope] = RequestScope()
-"""The scope of a request that no Service worker and no job row sent."""
+"""The scope of a request that no command and no job row named."""
 
 _SCOPE: ContextVar[RequestScope] = ContextVar("github_request_scope", default=_NO_SCOPE)
 

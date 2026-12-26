@@ -16,6 +16,7 @@ import typer
 
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error
 from devops_cli.roadmap.phases.names import StagePhase
@@ -45,9 +46,10 @@ def infra_apply_cmd(
     from devops_cli.roadmap.steps.infra_apply import run_infra_apply
 
     if phase is None:
-        code = run_infra_apply(
-            repo, pull, commit, playbook=playbook, dry_run=dry_run or is_dry_run()
-        )
+        with request_scope(repo=repo, row="infra_apply"):
+            code = run_infra_apply(
+                repo, pull, commit, playbook=playbook, dry_run=dry_run or is_dry_run()
+            )
         if code != 0:
             raise typer.Exit(code)
         return
@@ -62,7 +64,7 @@ def infra_apply_cmd(
     from devops_cli.roadmap.job_result import job_lines_to_stderr
 
     try:
-        with job_lines_to_stderr():
+        with job_lines_to_stderr(), request_scope(repo=repo, row="infra_apply"):
             code = _run_phase(repo, pull, commit, playbook, phase, work)
     except DevOpsCLIError as exc:
         print_error(f"Could not apply the infra repo: {exc}", safe=True)
