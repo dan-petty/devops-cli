@@ -290,10 +290,7 @@ def test_batch_and_scoped_intake_step_contract_and_no_refine_mark(
 
 
 def test_router_intake_unit_delivery_hold_error_409_and_dedupe(
-    cluster: FakeCluster,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    roadmap_state_valkey: ValkeyCacheTier,
+    cluster: FakeCluster, roadmap_state_valkey: ValkeyCacheTier
 ) -> None:
     """Router creates one `roadmap-intake` unit for `issues` `opened`/`edited`/`reopened`,
     records delivery id on success or 409, and records nothing during the maintenance pause
@@ -302,10 +299,7 @@ def test_router_intake_unit_delivery_hold_error_409_and_dedupe(
 
     from devops_cli.roadmap.pause import format_utc_iso, pause_service, resume_service
 
-    enqueued: list[tuple[Any, ...]] = []
-    config = ServiceConfig(repos=[REPO])
-    manager = ServiceManager(config, WEBHOOK_SECRET, {}, lambda: NOW, state_dir=tmp_path)
-    monkeypatch.setattr(manager, "enqueue_trigger", lambda *a, **kw: enqueued.append((a, kw)))
+    manager = ServiceManager(ServiceConfig(repos=[REPO]), WEBHOOK_SECRET, lambda: NOW)
     app = FastAPI()
     app.include_router(create_webhook_router(manager))
     client = TestClient(app)
@@ -319,15 +313,14 @@ def test_router_intake_unit_delivery_hold_error_409_and_dedupe(
         }
     ).encode()
 
-    # 1. Hold active -> no unit, no trigger, no delivery id recorded. The router thread is in no
-    # Service poll round, so the hold is the pause key itself.
+    # 1. Hold active -> no unit, no sweep, no delivery id recorded. The router thread is in no
+    # scheduled run, so the hold is the pause key itself.
     pause_service(format_utc_iso(datetime.now(UTC) + timedelta(hours=1)))
     held_resp = client.post(
         "/webhooks/github", content=payload, headers=_signed_headers(payload, "d-hold")
     )
     assert (held_resp.status_code, held_resp.json()) == (200, {"status": "paused"})
     assert _creates(cluster) == []
-    assert enqueued == []
     assert not manager.delivery_cache.is_seen("d-hold", "roadmap")
 
     # 2. Failed create -> 500, no delivery id recorded.
@@ -348,7 +341,6 @@ def test_router_intake_unit_delivery_hold_error_409_and_dedupe(
     )
     assert ok_resp.status_code == 202
     assert len(cluster.custom_objects.objects[WORKFLOWS]) == 1
-    assert enqueued == []
     assert manager.delivery_cache.is_seen("d-ok", "roadmap")
 
     dup_resp = client.post(
@@ -366,7 +358,7 @@ def test_router_intake_unit_delivery_hold_error_409_and_dedupe(
 
 
 def test_router_creates_the_unit_off_the_event_loop(
-    cluster: FakeCluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The create of the unit is a blocking call of the Kubernetes API, with a connect bound of
     5 s and a read bound of 10 s. It runs in a worker thread, so a slow API server never stops the
@@ -375,9 +367,7 @@ def test_router_creates_the_unit_off_the_event_loop(
 
     from fastapi import FastAPI
 
-    manager = ServiceManager(
-        ServiceConfig(repos=[REPO]), WEBHOOK_SECRET, {}, lambda: NOW, state_dir=tmp_path
-    )
+    manager = ServiceManager(ServiceConfig(repos=[REPO]), WEBHOOK_SECRET, lambda: NOW)
     app = FastAPI()
     app.include_router(create_webhook_router(manager))
 

@@ -17,7 +17,7 @@ The task job works one open item that has the label `type/task`. The roadmap doe
 
 ## What makes the row due
 
-The row `task` runs in a lane of its own. In a sweep it runs second, after `recover`: it only submits a Workflow, so it runs before the rows that can use up the deadline or the request window of the sweep. The due check (`runnable_tasks`) takes the open items, the lowest number first, that
+In a sweep, the row `task` runs second, after `recover`: it only submits a Workflow, so it runs before the rows that can use up the deadline or the request window of the sweep. The due check (`runnable_tasks`) takes the open items, the lowest number first, that
 
 - have the label `type/task` (`Item.is_task`),
 - have an author that the jobs trust (`is_trusted`, see `roadmap/trust.py`),

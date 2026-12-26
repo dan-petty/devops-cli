@@ -14,7 +14,7 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from devops_cli.core import clock
 from devops_cli.telemetry.instruments import ROADMAP_STEP_SECONDS, emit
@@ -29,9 +29,7 @@ RESULT_ERROR: Final = "error"
 IMPLEMENT_ROW: Final = "implement"
 ROUND_ROW: Final = "round"
 
-_KEEP: Final[object] = object()
 _CURRENT_ROW: ContextVar[str] = ContextVar("roadmap_step_row", default=ROUND_ROW)
-_CURRENT_LANE: ContextVar[str | None] = ContextVar("roadmap_step_lane", default=None)
 
 
 def current_step_row() -> str:
@@ -39,23 +37,14 @@ def current_step_row() -> str:
     return _CURRENT_ROW.get()
 
 
-def current_step_lane() -> str | None:
-    """The active lane name for `devops_cli_roadmap_step_seconds`, or None outside a lane (#9199)."""
-    return _CURRENT_LANE.get()
-
-
 @contextmanager
-def step_scope(*, row: Any = _KEEP, lane: Any = _KEEP) -> Iterator[None]:
-    """Bind the active row and/or lane for nested step timers such as `listing` (#9199)."""
-    row_reset = _CURRENT_ROW.set(row) if row is not _KEEP else None
-    lane_reset = _CURRENT_LANE.set(lane) if lane is not _KEEP else None
+def step_scope(*, row: str) -> Iterator[None]:
+    """Bind the active row for nested step timers such as `listing` (#9199)."""
+    reset = _CURRENT_ROW.set(row)
     try:
         yield
     finally:
-        if lane_reset is not None:
-            _CURRENT_LANE.reset(lane_reset)
-        if row_reset is not None:
-            _CURRENT_ROW.reset(row_reset)
+        _CURRENT_ROW.reset(reset)
 
 
 @dataclass
@@ -70,16 +59,10 @@ class StepTimer:
 
 
 @contextmanager
-def observe_step(
-    repo: str | None,
-    row: str,
-    step: StepName,
-    *,
-    lane: str | None = None,
-) -> Iterator[StepTimer]:
-    """Time the block on the monotonic clock and send the seconds under `repo`, `row`, `step`,
-    `result`, and optional `lane` (#9199). A caller with no repository, such as the replay of the
-    golden set, sends nothing, so a replay adds no `repo` value to the series."""
+def observe_step(repo: str | None, row: str, step: StepName) -> Iterator[StepTimer]:
+    """Time the block on the monotonic clock and send the seconds under `repo`, `row`, `step` and
+    `result`. A caller with no repository, such as the replay of the golden set, sends nothing, so
+    a replay adds no `repo` value to the series."""
     started = clock.monotonic()
     timer = StepTimer()
     try:
@@ -90,8 +73,6 @@ def observe_step(
     finally:
         if repo:
             labels = {"repo": repo, "row": row, "step": step.value, "result": timer.result}
-            if lane is not None:
-                labels["lane"] = lane
             emit(ROADMAP_STEP_SECONDS, clock.monotonic() - started, labels)
 
 
@@ -106,7 +87,6 @@ __all__ = [
     "RESULT_OK",
     "ROUND_ROW",
     "StepTimer",
-    "current_step_lane",
     "current_step_row",
     "observe_implement",
     "observe_step",

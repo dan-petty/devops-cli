@@ -97,7 +97,7 @@ The row "Alternatives check" of `k8s/devops/dashboards/roadmap-service-telemetry
 - **THEN** the panels give 4 items and 300 s for that repository
 
 ### Requirement: The row seconds histogram is declared and documented
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`, and `lane` in a round of the Service. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 54 series: 18 rows x 3 results, because each row is in one lane only, and the buckets add no series.
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 76 series: 19 rows x 4 results, and the buckets add no series.
 
 #### Scenario: The registry and the document list the histogram
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
@@ -105,14 +105,14 @@ The row "Alternatives check" of `k8s/devops/dashboards/roadmap-service-telemetry
 
 #### Scenario: The series of one repository are bounded
 - **WHEN** a test counts the rows of the due table and the results of a job
-- **THEN** it finds 18 rows and 3 results
+- **THEN** it finds 19 rows and 4 results
 
 ### Requirement: Each row that ran adds its seconds
-A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`, and `lane` when the round has a lane. The `result` SHALL be `success`, `error`, `stopped` or `held`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
+A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`. The `result` SHALL be `success`, `error`, `stopped` or `held`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
 
 #### Scenario: Two rows run
-- **WHEN** a round of the lane `status` runs the rows `metrics` and `implement`, and the first takes 2.5 seconds and the second 7 seconds
-- **THEN** the collector receives one sample of 2.5 seconds with `row` `metrics` and `result` `success`, and one of 7 seconds with `row` `implement` and `result` `success`, each with the attribute `repo` and the attribute `lane` `status`
+- **WHEN** a round runs the rows `metrics` and `implement`, and the first takes 2.5 seconds and the second 7 seconds
+- **THEN** the collector receives one sample of 2.5 seconds with `row` `metrics` and `result` `success`, and one of 7 seconds with `row` `implement` and `result` `success`, each with the attribute `repo`
 
 #### Scenario: A row is not due or is suspended
 - **WHEN** a round has a row that no trigger makes due, and a row that failed its limit of rounds on the same input
@@ -125,10 +125,6 @@ A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds`
 #### Scenario: A row raises
 - **WHEN** a row takes 4 seconds and then raises an error
 - **THEN** the collector receives a sample of 4 seconds with `result` `error`, and with `result` `stopped` when the error is the stop of the Service
-
-#### Scenario: A run with no lane
-- **WHEN** a run with no lane, such as one of the command line, runs a row
-- **THEN** the collector receives the sample of that row with no attribute `lane`
 
 ### Requirement: The step seconds histogram is declared and documented
 `INSTRUMENTS` SHALL hold the histogram `devops_cli_roadmap_step_seconds` (unit `s`, attributes `repo`, `row`, `step`, `result`). `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 4 series to the histogram for the stage row (2 steps, 2 results). The buckets SHALL add none.

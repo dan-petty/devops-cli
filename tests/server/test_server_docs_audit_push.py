@@ -5,9 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,6 +18,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import RUNNER_DOCS_AUDIT_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs
@@ -48,26 +47,15 @@ def kube(cluster: FakeCluster) -> FakeCluster:
 
 
 @dataclass
-class _ServiceConfig:
-    repos: tuple[str, ...] = (REPO,)
-    lanes: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: {"status": ("watch",)})
-
-
-@dataclass
 class _FakeServiceManager:
-    state_dir: Path | None = None
     bot_login: str | None = None
     webhook_secret: str = SECRET
     managed_repos: set[str] = field(default_factory=lambda: {REPO})
-    jobs: Mapping[str, str] = field(default_factory=lambda: {"status": "watch"})
-    config: _ServiceConfig = field(default_factory=_ServiceConfig)
+    config: ServiceConfig = field(default_factory=lambda: ServiceConfig(repos=[REPO]))
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
 
     def is_draining(self) -> bool:
         return False
-
-    def enqueue_trigger(self, *args: Any, **kwargs: Any) -> bool:
-        return True
 
 
 def _post_push(

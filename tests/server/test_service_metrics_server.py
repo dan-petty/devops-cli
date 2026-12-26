@@ -10,7 +10,6 @@ loopback port that the test process owns.
 
 from __future__ import annotations
 
-import asyncio
 import functools
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,7 +19,7 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from prometheus_client import CollectorRegistry, ProcessCollector
+from prometheus_client import CollectorRegistry, Counter, ProcessCollector
 
 from devops_cli.config.constants import (
     CONST_SERVICE_STOP_GRACE_SECONDS,
@@ -79,22 +78,15 @@ class FakeMetricsStart:
 
 
 class StopSleep:
-    """The sleep of the Service. The poll loop waits in it until the stop cancels the loop. A sleep
-    of the stop returns at once and records its seconds, whether a worker thread still runs, and
+    """The sleep of the Service. A sleep of the stop returns at once and records its seconds and
     whether the metrics server was stopped."""
 
     def __init__(self, metrics: FakeMetricsStart) -> None:
-        self.app: FastAPI | None = None
         self.metrics = metrics
-        self.waits: list[tuple[float, bool, bool]] = []
+        self.waits: list[tuple[float, bool]] = []
 
     async def __call__(self, seconds: float) -> None:
-        assert self.app is not None
-        manager = self.app.state.service_manager
-        if not manager.is_draining():
-            await asyncio.Event().wait()
-        workers_alive = any(worker.is_alive() for worker in manager.workers.values())
-        self.waits.append((seconds, workers_alive, self.metrics.server.stopped))
+        self.waits.append((seconds, self.metrics.server.stopped))
 
 
 def _service_app(metrics: FakeMetricsStart, **options: Any) -> tuple[FastAPI, StopSleep]:
@@ -107,7 +99,6 @@ def _service_app(metrics: FakeMetricsStart, **options: Any) -> tuple[FastAPI, St
         start_metrics=metrics,
         **options,
     )
-    sleep.app = app
     return app, sleep
 
 
@@ -157,8 +148,8 @@ def test_with_no_metrics_port_the_service_starts_no_metrics_server_and_does_not_
 
 
 def test_the_stop_waits_one_scrape_interval_after_the_drain_with_the_metrics_server_up() -> None:
-    """After the drain, the stop sleeps one scrape interval. No worker thread runs then, and the
-    metrics server still runs through the wait and after it, until the process exits."""
+    """After the drain, the stop sleeps one scrape interval. The metrics server still runs through
+    the wait and after it, until the process exits."""
     metrics = FakeMetricsStart()
     app, sleep = _service_app(metrics, metrics_host="127.0.0.1", metrics_port=METRICS_PORT)
 
@@ -166,7 +157,7 @@ def test_the_stop_waits_one_scrape_interval_after_the_drain_with_the_metrics_ser
         pass
 
     assert (sleep.waits, metrics.server.stopped) == (
-        [(CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS, False, False)],
+        [(CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS, False)],
         False,
     )
 
@@ -180,9 +171,11 @@ def test_the_stop_grace_holds_only_the_http_shutdown() -> None:
 def test_the_real_start_serves_the_registry_on_a_loopback_port() -> None:
     """The real `start_metrics_server` serves the registry that it gets on its own port, from a
     thread of its own. Port 0 lets the kernel choose a free loopback port, which the test process
-    binds, so the network floor lets the scrape through."""
-    GLOBAL_METRICS.increment_counter("devops_cli_service_metrics_server_probe_total")
-    server = start_metrics_server("127.0.0.1", 0, GLOBAL_METRICS.registry)
+    binds, so the network floor lets the scrape through. The start adds collectors to the registry
+    and nothing removes them, so the test takes a registry of its own."""
+    registry = CollectorRegistry()
+    Counter("devops_cli_service_metrics_server_probe", "One probe.", registry=registry).inc()
+    server = start_metrics_server("127.0.0.1", 0, registry)
     try:
         with httpx2.Client(trust_env=False) as client:
             response = client.get(f"http://127.0.0.1:{server.server_port}/metrics")

@@ -32,7 +32,7 @@ from devops_cli.github.app_installation import (
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.github.session import get_github_session, reset_github_session
-from devops_cli.server.service import TriggerBatch, create_service_app, validate_service_mode
+from devops_cli.server.service import create_service_app, validate_service_mode
 from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.github import API, GitHubApiFake, github_json
 
@@ -188,6 +188,7 @@ def test_multi_owner_grant_check_reads_every_installation_at_service_start(
 
 
 def test_webhook_refuses_unknown_installation_id_logs_it_and_starts_no_job(
+    cluster: Any,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Signed webhook with an unknown installation.id is refused (403), logged, and dropped."""
@@ -201,18 +202,7 @@ def test_webhook_refuses_unknown_installation_id_logs_it_and_starts_no_job(
             ),
         )
     )
-    batches: list[TriggerBatch] = []
-
-    def _record_non_poll(batch: TriggerBatch) -> None:
-        if ("poll", "", "") in batch.counts and len(batch.counts) == 1:
-            return
-        batches.append(batch)
-
-    app = create_service_app(
-        jobs={"intake": _record_non_poll},
-        settings=settings,
-        webhook_secret="secret-1",
-    )
+    app = create_service_app(settings=settings, webhook_secret="secret-1")
 
     body = json.dumps(
         {
@@ -236,7 +226,7 @@ def test_webhook_refuses_unknown_installation_id_logs_it_and_starts_no_job(
         )
 
     assert res.status_code == 403
-    assert batches == []
+    assert cluster.custom_objects.calls == []
     assert any("999" in rec.getMessage() for rec in caplog.records)
 
 

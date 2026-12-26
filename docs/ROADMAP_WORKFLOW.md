@@ -85,7 +85,7 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | `fix-checks` | `watch` returns `DueStep.FIX_CHECKS` on a bot PR (`due_jobs`) | `fix_checks` | `repaired` | `fix_checks` | `roadmap.fix_checks.mode` | #5024 |
 | `fix-conflict` | `watch` returns `DueStep.FIX_CONFLICT` on a trusted same-repo PR (`due_jobs`) | `fix_conflict` | `rebased` | `fix_conflict` | `roadmap.fix_conflict.mode` | #5028 |
 | `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `draft`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
-| `metrics` and status pages | Schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
+| `metrics` and status pages | Schedule `*/15 * * * *` (UTC) (`CronWorkflow roadmap-metrics`) | `grade_check` | `checked` | `metrics` | `roadmap.grade_check.mode` | Built |
 | `outcome-fit` | Schedule `30 6 * * 1` (UTC) (`CronWorkflow outcome-fit`) | `outcome_fit` | `fitted` | `implement` | None | Built |
 | `brain-daily` | Schedule at 20:45 UTC daily (`CronWorkflow brain-daily`) | `brain_daily` | `applied`, `planned`, `failed` | `brain` | `roadmap.brain.mode` | Built |
 | `brain-weekly` | A weekly schedule (planned) | None yet | None yet | `brain` | None yet | #4693 |

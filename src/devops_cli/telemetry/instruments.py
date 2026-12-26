@@ -764,10 +764,9 @@ ROADMAP_ROW_SECONDS = Instrument(
     InstrumentKind.HISTOGRAM,
     "s",
     "Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: "
-    "success, error, stopped or held, and by lane in a round of the Service. A row that is not due, "
-    "that the failure ledger suspends, or that a clone failure keeps from running adds no "
-    "sample. One repository adds at most 72 series: 18 rows and 4 results, because the default "
-    "lane of a row has the name of the row",
+    "success, error, stopped or held. A row that is not due, that the failure ledger "
+    "suspends, or that a clone failure keeps from running adds no sample. One "
+    "repository adds at most 76 series: 19 rows and 4 results",
 )
 ROADMAP_P0_INFLOW_TOTAL = Instrument(
     "devops_cli_roadmap_p0_inflow_total",
@@ -844,17 +843,18 @@ ROADMAP_STEP_SECONDS = Instrument(
     "devops_cli_roadmap_step_seconds",
     InstrumentKind.HISTOGRAM,
     "s",
-    "Seconds that one step of a roadmap job or lane round took, one sample for each call of the "
-    "step, by repo, row, step and result: ok or error, plus optional lane in Service rounds "
-    "(#9199). The labels are those of devops_cli_roadmap_row_seconds with a step. The stage row "
-    "sends select and apply. The implement row sends publish with the same labels (#4067): the "
-    "push of the branch and the draft. A stop pushes nothing and adds no sample. The intake row "
-    "sends read, parse, embed, neighbour, model and write (#7595). Service lane rounds send "
-    "changes, newest_issue, comment_stamps, idle_check and listing under row round (or the active "
-    "row name for listing inside a row) with lane. One repository adds at most 4 series for the "
-    "stage row (2 steps and 2 results), 2 series for the implement row (1 step and 2 results), "
-    "12 series for the intake row (6 steps and 2 results), and up to 200 series for lane round "
-    "steps (19 lanes, 5 steps and 2 results): up to 218 series. The histogram buckets add none",
+    "Seconds that one step of a roadmap job or round took, one sample for each call of the "
+    "step, by repo, row, step and result: ok or error. The labels are those of "
+    "devops_cli_roadmap_row_seconds with a step. The stage row sends select and apply. The "
+    "implement row sends publish with the same labels (#4067): the push of the branch and the "
+    "draft. A stop pushes nothing and adds no sample. The intake row sends read, parse, embed, "
+    "neighbour, model and write (#7595). A round sends changes, newest_issue, comment_stamps and "
+    "listing under row round, or the active row name for listing inside a row (#9199). One "
+    "repository adds at most 4 series for the stage row (2 steps and 2 results), 2 series for the "
+    "implement row (1 step and 2 results), "
+    "12 series for the intake row (6 steps and 2 results), 8 series for the row round (4 steps and "
+    "2 results) and 38 series for listing in the 19 rows: up to 64 series. The histogram buckets "
+    "add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",

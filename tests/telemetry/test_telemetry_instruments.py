@@ -471,7 +471,7 @@ def test_flushes_from_two_threads_send_their_deltas_in_the_order_they_collected_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The collector's `delta_to_cumulative` drops a delta that is not later than the last delta it
-    added to the series. The Service's lane workers flush at the same time, so a flush collects
+    added to the series. Two threads can flush at the same time, so a flush collects
     only when the export of the flush before it is done (#1629)."""
     from devops_cli.telemetry.exporter import OtlpSignal
     from tests.support.fakes.otlp import decode_export

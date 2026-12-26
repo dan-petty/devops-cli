@@ -5,8 +5,7 @@
 # password from Secret valkey-roadmap-auth, so the workstation needs no password and prints none.
 # The shared-window row writes probe keys under roadmap:v1:limits:LIMITER/check-* and deletes
 # them. Only `--init-sentinel` writes the sentinel, after the owner names the write.
-# A person can run the check while the start gate of the Service holds a release (ADR 0068). The
-# admission policy roadmap-service-jobs refuses a Job that the Service makes from it, because its
+# The admission policy roadmap-service-jobs refuses a Job that the Service makes from it, because its
 # image is not the runner image.
 apiVersion: batch/v1
 kind: CronJob

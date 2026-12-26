@@ -595,7 +595,7 @@ DEFAULT_JOB_NAMES = (
 )
 
 
-POLL = TriggerBatch(repo=REPO, counts={POLL_KEY: 1}, first_at=NOW, last_at=NOW)
+POLL = TriggerBatch(repo=REPO, counts={POLL_KEY: 1})
 
 
 def service_github(events: list[dict[str, Any]]) -> GitHubFake:

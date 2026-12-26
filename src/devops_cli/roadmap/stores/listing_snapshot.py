@@ -23,15 +23,13 @@ next full read. When GitHub answers a read of its number with no issue of the re
 tells the listing (`IncrementalListing.drop`), and the later reads of that listing leave the record
 out (#7331).
 
-The lanes of one process share one parsed snapshot of each repository (#8211). The process holds
+The reads of one process share one parsed snapshot of each repository (#8211). The process holds
 the last snapshot that a listing loaded or kept, by the name of the repository, with one lock for
 each repository. A read holds that lock for the load, the merge and the keep, and starts from the
 held snapshot. It loads from its store only when the process holds none. When the listing is the
 held one, it writes no file and only renews the shared copy (`SharedRefresh`), so the shared tier
 keeps its check of the visibility at each round. Else it holds the new snapshot and saves it
-through the store of its lane. Without this, each of the 17 lanes of a repository parsed and wrote the whole listing
-for itself, and the memory that each lane thread freed stayed in its malloc arena until the kernel
-killed the Service at its limit.
+through its own store.
 
 `SnapshotStore` is the seam of the place that keeps the snapshots. `FileSnapshotStore` keeps them
 in the state directory of the roadmap, under the data directory: `listing` for `devops roadmap
@@ -84,7 +82,7 @@ CHANGED_LISTING: Final = f"{FULL_LISTING}&sort=updated&direction=desc&since={{si
 # The directory of the snapshots in the state directory of the roadmap.
 _SNAPSHOT_DIRNAME: Final = "listing"
 # The directory of the review's own snapshot, apart from the one of intake and from the
-# `listing-<lane>` directory of each lane of the Service.
+# `listing-sweep` and `listing-metrics` directories of the Workflows.
 _REVIEW_DIRNAME: Final = "review-listing"
 
 # The key of the schema of the records that a snapshot holds: the first 16 hex characters of the
@@ -216,7 +214,7 @@ def snapshot_root(state_dir: Path | None = None) -> Path:
 def review_listing(state_dir: Path | None = None) -> FileSnapshotStore:
     """Where the project review keeps its own snapshot of the listing (#6603): `review-listing` in
     `state_dir`, the state directory of the roadmap, apart from the snapshot of intake and from the
-    directory `listing-<lane>` of each lane of the Service, so each file has one writer (#4854)."""
+    directories `listing-sweep` and `listing-metrics`, so each file has one writer (#4854)."""
     return FileSnapshotStore(_state_dir(state_dir) / _REVIEW_DIRNAME)
 
 
@@ -299,15 +297,11 @@ class IncrementalListing:
         reads the listing of a query and parses each issue it gets."""
         from devops_cli.core import clock as core_clock
         from devops_cli.roadmap.failure import StepName
-        from devops_cli.roadmap.step_metrics import (
-            current_step_lane,
-            current_step_row,
-            observe_step,
-        )
+        from devops_cli.roadmap.step_metrics import current_step_row, observe_step
         from devops_cli.telemetry.tracer import trace_span
 
         with (
-            observe_step(repo, current_step_row(), StepName.LISTING, lane=current_step_lane()),
+            observe_step(repo, current_step_row(), StepName.LISTING),
             trace_span("roadmap.listing read", {"repository": repo}) as span,
         ):
             started = self.clock()
@@ -458,19 +452,6 @@ def _tiered(local: SnapshotStore) -> SnapshotStore:
     return TieredSnapshotStore(local)
 
 
-def lane_snapshot_dirs(state_dir: Path) -> dict[str, Path]:
-    """The snapshot directory `listing-<lane>` of each lane that `state_dir` holds, by the name of
-    the lane (#5553). The snapshot of intake, `listing`, is not one of them."""
-    prefix = f"{_SNAPSHOT_DIRNAME}-"
-    if not state_dir.is_dir():
-        return {}
-    return {
-        path.name.removeprefix(prefix): path
-        for path in state_dir.iterdir()
-        if path.is_dir() and path.name.startswith(prefix)
-    }
-
-
 def _parent_deltas(
     listed: Mapping[int, IssueRecord],
     fresh: Mapping[int, IssueRecord],
@@ -524,7 +505,6 @@ __all__ = [
     "changed_listing",
     "intake_listing",
     "lane_listing",
-    "lane_snapshot_dirs",
     "merged",
     "reset_held_listings",
     "review_listing",
