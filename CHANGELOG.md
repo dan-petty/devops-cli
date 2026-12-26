@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.429.1](https://github.com/dan-petty/devops-cli/compare/v0.429.0...v0.429.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** try a failed infra check again before a stop ([#11669](https://github.com/dan-petty/devops-cli/issues/11669)) ([eabe462](https://github.com/dan-petty/devops-cli/commit/eabe462333e2c20694fae487052950c57c392070))
+
 ## [0.429.0](https://github.com/dan-petty/devops-cli/compare/v0.428.7...v0.429.0) (2026-12-25)
 
 
