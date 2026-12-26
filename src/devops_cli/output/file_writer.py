@@ -86,7 +86,8 @@ def _write_atomic_payload(
     mode: int | None,
     encoding: str,
 ) -> None:
-    """Write payload using temporary file and atomic rename."""
+    """Write payload using temporary file and atomic rename. A write that fails leaves no
+    temporary file."""
     temp_dir = target_path.parent
     write_mode = "wb" if is_binary else "w"
     open_kwargs: dict[str, Any] = {
@@ -99,17 +100,19 @@ def _write_atomic_payload(
         open_kwargs["encoding"] = encoding
 
     with tempfile.NamedTemporaryFile(**open_kwargs) as tmp:
-        if mode is not None:
-            os.chmod(tmp.name, mode)
-        if is_binary and byte_payload is not None:
-            tmp.write(byte_payload)
-        elif text_payload is not None:
-            tmp.write(text_payload)
         tmp_path = Path(tmp.name)
-
-    if mode is not None:
-        tmp_path.chmod(mode)
-    os.replace(tmp_path, target_path)
+        try:
+            if mode is not None:
+                tmp_path.chmod(mode)
+            if is_binary and byte_payload is not None:
+                tmp.write(byte_payload)
+            elif text_payload is not None:
+                tmp.write(text_payload)
+            tmp.close()
+            os.replace(tmp_path, target_path)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
 
 
 def _write_direct_payload(

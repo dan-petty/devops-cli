@@ -115,7 +115,8 @@ _WORD: Final[re.Pattern[str]] = re.compile(r"[a-z0-9]+")
 
 # The local tier of the process: the last result of each search of each repository.
 _LOCAL_SEARCHES: OrderedDict[tuple[str, str], BrainSearch] = OrderedDict()
-_DIGEST_CACHE: dict[tuple[str, str], Any] = {}
+# The last project digest of the process, by its key. Only one, so a long process holds no old ones.
+_DIGEST_CACHE: dict[str, Any] = {}
 _LOCAL_LOCK = threading.Lock()
 
 
@@ -336,14 +337,22 @@ def _checkout_root(repo: str) -> Path | None:
 
 
 def _cached_digest(root: Path, commit: str) -> Any:
-    """Load or build the cached project digest for `(root, commit)`."""
-    from devops_cli.ai.project_digest import build_project_digest
+    """The project digest of the checkout: the one of this process, then the one that an earlier
+    process kept, then a new one, which takes some seconds. A checkout that changes during the
+    build gives a digest of two states, so that one is not kept."""
+    from devops_cli.ai import project_digest
 
-    key = (str(root), commit)
-    cached = _DIGEST_CACHE.get(key)
+    key = project_digest.digest_key(root, commit)
+    if key is None:
+        return project_digest.build_project_digest(root, commit)
+    cached = _DIGEST_CACHE.get(key) or project_digest.kept_digest(key)
     if cached is None:
-        cached = build_project_digest(root, commit)
-        _DIGEST_CACHE[key] = cached
+        cached = project_digest.build_project_digest(root, commit)
+        if project_digest.digest_key(root, project_digest.head_commit(root)) != key:
+            return cached
+        project_digest.keep_digest(key, cached)
+    _DIGEST_CACHE.clear()
+    _DIGEST_CACHE[key] = cached
     return cached
 
 
