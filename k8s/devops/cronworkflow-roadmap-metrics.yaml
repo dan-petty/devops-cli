@@ -1,4 +1,5 @@
-# Every-15-minutes UTC schedule for WorkflowTemplate roadmap-metrics (#4574).
+# Every-15-minutes UTC schedule for WorkflowTemplate roadmap-metrics (#4574). Keep it at 20 minutes
+# or less: the alert RoadmapServiceItemStuck reads 30 minutes of a gauge that only this run sends.
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:

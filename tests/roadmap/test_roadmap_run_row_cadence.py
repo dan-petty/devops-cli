@@ -85,7 +85,7 @@ def _round(
 
 
 def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
-    """The rows metrics, implement, incident, intake, stage, open, refine and alternatives have a
+    """The rows implement, incident, intake, stage, open, refine and alternatives have a
     cadence, and no other row has one. Each row reads the section of `roadmap` that has its name.
     A change that builds a row again, such as the stage row of #4559, must keep its cadence."""
     roadmap = RoadmapConfig()
@@ -98,7 +98,6 @@ def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
 
     assert found == dict.fromkeys(
         (
-            "metrics",
             "implement",
             "incident",
             "intake",
@@ -141,19 +140,14 @@ def _metrics_due(store: InMemoryRoadmapStore, tmp_path: Path, minutes: int) -> b
     return "metrics" in due
 
 
-def test_a_variable_slows_the_metrics_row_with_no_release(
-    seeded_store: InMemoryRoadmapStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_metrics_row_is_due_after_13_minutes(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """The metrics row keeps its old interval of 13 minutes, and a variable sets a longer one that
-    the next round uses, so the cluster can slow the row with no release (#6012)."""
-    before = (_metrics_due(seeded_store, tmp_path, 13), _metrics_due(seeded_store, tmp_path, 12))
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_METRICS_INTERVAL_MINUTES", "26")
-
+    """The metrics row keeps its old interval of 13 minutes (#6012)."""
     assert (
-        before,
-        _metrics_due(seeded_store, tmp_path, 26),
-        _metrics_due(seeded_store, tmp_path, 25),
-    ) == ((True, False), True, False)
+        _metrics_due(seeded_store, tmp_path, 13),
+        _metrics_due(seeded_store, tmp_path, 12),
+    ) == (True, False)
 
 
 # ── The backlog rule ──────────────────────────────────────────────────────────

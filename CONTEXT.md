@@ -200,11 +200,11 @@ The pointer from a brain entry to the document text that supports it (ADR 0025):
 _Avoid_: reference, link, source (the source is the document that the citation names)
 
 **Service**:
-The long-running devops-cli deployment that runs the roadmap jobs when they are due, as found by webhook or by polling.
+The long-running devops-cli deployment that takes the GitHub webhooks and creates the sweeps and the units of work (ADR 0049).
 _Avoid_: runner, bot, daemon, worker
 
 **Lane**:
-One worker of the Service with its trigger queue, its clone and its listing snapshot, for each repository. It runs one round at a time. Each row of the due table has a lane of its own, named after the row, unless the setting `service.lanes` puts rows into a shared lane. Lanes do not wait for each other. [docs/CLUSTER.md](docs/CLUSTER.md#roadmap-service), Roadmap service step 17, tells how.
+One key of ConfigMap `roadmap-limits`, the limit of the Workflows of one roadmap job that run at the same time (ADR 0049). Argo queues the next Workflow of a full lane before it makes a pod, and lanes do not wait for each other ([docs/CLUSTER.md](docs/CLUSTER.md#runner-jobs), Runner Jobs).
 _Avoid_: queue, track, worker
 
 ## Retrieval

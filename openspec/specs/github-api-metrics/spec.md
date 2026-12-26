@@ -58,7 +58,7 @@ Each count of `devops_cli_github_requests_total` SHALL carry the label `method`,
 - **THEN** the first counts with `method` `POST` and the second with `method` `GET`
 
 ### Requirement: Each paced GitHub request names its repository and job row
-Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, the repository whose work sent the request, and `row`, the job row or the loop that sent it. A round's own request SHALL name its loop: `poll`, or `webhook` when a trigger of the round is a webhook delivery. A request outside any scope SHALL name `other` for both labels. A request of the GitHub session SHALL count under the repository and the row of the thread that sent it.
+Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, the repository whose work sent the request, and `row`, the job row or the loop that sent it. A sweep's own request SHALL name the row `sweep`. A request outside any scope SHALL name `other` for both labels. A request of the GitHub session SHALL count under the repository and the row of the thread that sent it.
 
 #### Scenario: A comment of a job row
 - **WHEN** `run_gh` sends `gh api -X POST repos/octo/repo/issues/7/comments` in the scope of the repository `octo/repo` and the row `refine`
@@ -72,17 +72,9 @@ Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, 
 - **WHEN** the GitHub session sends `PATCH /repos/octo/repo/issues/7` in the scope of the repository `octo/repo` and the row `intake`
 - **THEN** `devops_cli_github_requests_total` has one point with `method` `PATCH`, `repo` `octo/repo` and `row` `intake`
 
-#### Scenario: A round of a Service worker
-- **WHEN** a worker of the repository `example-org/repo1` runs a round for a webhook delivery with the rows `intake` and `refine`
-- **THEN** the round's own requests name `example-org/repo1` and the row `webhook`, and each row's requests name `example-org/repo1` and that row
-
-#### Scenario: A round of a poll
-- **WHEN** the same worker runs a round for a poll
-- **THEN** the round's own requests name the row `poll`
-
-#### Scenario: A webhook joins a pending poll
-- **WHEN** a webhook delivery arrives while a poll waits in the queue of the lane
-- **THEN** the round of both triggers names the row `webhook`
+#### Scenario: A sweep runs a row
+- **WHEN** `devops roadmap sweep` runs the row `cleanup` for the repository `example-org/repo1`
+- **THEN** the sweep's own requests name `example-org/repo1` and the row `sweep`, and the row's requests name `example-org/repo1` and the row `cleanup`
 
 #### Scenario: The metrics command reads two repositories
 - **WHEN** `devops roadmap metrics` runs with `example/first` and `example/second` in `service.repos`
@@ -108,12 +100,12 @@ The rate limiter SHALL log each mandatory pause and each quota window reset at D
 - **WHEN** the rate limiter delays a request for its quota.
 - **THEN** the pause record has level DEBUG, and no record of that pause has level INFO.
 
-### Requirement: No request of a Service round counts as other
-Every request that a round of a Service lane sends SHALL name a row other than `other`. The read of the open work after a round SHALL name the row `idle_check`. The ast-grep rule `github-request-scope-row` SHALL fail on a call of `request_scope` in `src/` that names no `row`.
+### Requirement: No request of a sweep counts as other
+Every request that `devops roadmap sweep` sends SHALL name a row other than `other`. The ast-grep rule `github-request-scope-row` SHALL fail on a call of `request_scope` in `src/` that names no `row`.
 
-#### Scenario: Every lane runs a round
-- **WHEN** every lane that `service_jobs` builds runs a round for a poll, each row of the table due and each row reading one issue
-- **THEN** each request names a row of the table, `poll` or `idle_check`, and none names `other`
+#### Scenario: A sweep of each repository
+- **WHEN** a test runs `devops roadmap sweep` with the row `cleanup` and two repositories
+- **THEN** each request names one of the two repositories and the row `cleanup` or `sweep`
 
 #### Scenario: A scope with no row
 - **WHEN** ast-grep scans `with request_scope(repo=repo):` in a file under `src/`

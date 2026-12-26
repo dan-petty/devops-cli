@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -192,7 +191,7 @@ def test_service_start_reads_grant_before_minting_token(
         mint_installation_token,
         required_installation_permissions,
     )
-    from devops_cli.server.service import TriggerBatch, create_service_app
+    from devops_cli.server.service import create_service_app
 
     granted = required_installation_permissions()
     github_api.route("GET", INSTALL_PATH, github_json({"permissions": granted}))
@@ -215,16 +214,7 @@ def test_service_start_reads_grant_before_minting_token(
         )
     )
 
-    done = threading.Event()
-
-    def sentinel_job(_batch: TriggerBatch) -> None:
-        try:
-            mint_installation_token(app_instance)
-        finally:
-            done.set()
-
     service_app = create_service_app(
-        jobs={"intake": sentinel_job},
         settings=settings,
         webhook_secret="secret-1",
         check_grant=lambda: check_installation_grant(app_instance),

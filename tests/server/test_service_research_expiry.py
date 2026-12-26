@@ -70,7 +70,6 @@ class _Run:
                     app_id=1001, installation_ids={"example-org": 42}, slug="bot"
                 ),
             ),
-            jobs={},
             job_probe=self._count_probe,
             research_expiry=self._count_expiry,
             sleep_func=self._sleep,
@@ -149,7 +148,7 @@ def test_a_cluster_with_no_research_collection_gets_no_delete_and_no_new_collect
 
 
 def test_a_service_with_no_research_expiry_starts_no_task() -> None:
-    manager = ServiceManager(config=ServiceConfig(), jobs={})
+    manager = ServiceManager(config=ServiceConfig())
 
     async def start() -> None:
         await manager.start()

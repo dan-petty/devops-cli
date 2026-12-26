@@ -135,7 +135,7 @@ def serve(
         from devops_cli.config.settings import load_settings
         from devops_cli.github.app_installation import check_installation_grant
         from devops_cli.roadmap.job_probe import run_job_probe
-        from devops_cli.roadmap.run import identity_refused, service_state_dir
+        from devops_cli.roadmap.run import identity_refused
         from devops_cli.server.json_logs import service_log_config
         from devops_cli.server.service import create_service_app, validate_service_mode
 
@@ -149,13 +149,11 @@ def serve(
             code = 2 if ("auto-reload" in msg or "worker processes" in msg) else 1
             raise typer.Exit(code=code) from None
         # The Service keeps only the webhook router, /metrics and the read-only API (#4574).
-        state_dir = service_state_dir()
         service_app = partial(
             create_service_app,
             settings=settings,
             webhook_secret=parsed_secret,
             identity_refused=identity_refused,
-            state_dir=state_dir,
             metrics_host=host,
             metrics_port=CONST_SERVICE_METRICS_PORT,
             check_grant=None if settings.service.preview else check_installation_grant,

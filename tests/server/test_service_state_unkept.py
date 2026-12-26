@@ -10,7 +10,6 @@ a record whose parent directory is a regular file, which the operating system re
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -45,22 +44,20 @@ def _refused(_: Exception) -> bool:
     return True
 
 
-def _manager(read_row_state: Callable[[], None] | None = None) -> ServiceManager:
+def _manager() -> ServiceManager:
     """A Service manager of one repository that starts no thread, as the counter series tests
     build it."""
-    config = ServiceConfig(repos=[REPO], github_app=GitHubAppConfig(slug="test-bot"), lanes={})
+    config = ServiceConfig(repos=[REPO], github_app=GitHubAppConfig(slug="test-bot"))
     return ServiceManager(
         config=config,
         webhook_secret="",
-        jobs={},
         clock=_clock,
         sleep_func=lambda _seconds: _noop(),
-        read_row_state=read_row_state,
     )
 
 
 async def _noop() -> None:
-    """A sleep that returns at once: the manager's tick loop never runs in these tests."""
+    """A sleep that returns at once: no periodic task runs in these tests."""
 
 
 def _series() -> dict[str, float]:
@@ -166,23 +163,9 @@ def test_a_service_that_starts_with_no_write_exports_each_state_record_at_0() ->
     assert _series() == {kind.value: 0.0 for kind in StateRecord}
 
 
-def test_a_service_that_starts_on_an_unreadable_ledger_exports_the_ledger_at_0(
-    tmp_path: Path,
-) -> None:
-    """The prime runs before the state read: a ledger record that is not JSON stops the start and
-    leaves the series of the ledger at 0 (#10698)."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text("{not json", encoding="utf-8")
-
-    with pytest.raises(RoadmapRunError) as raised:
-        _manager(read_row_state=lambda: FailureLedger(record=record))
-
-    assert (str(record) in str(raised.value), _series()["ledger"]) == (True, 0.0)
-
-
 def test_a_record_that_cannot_be_read_still_raises_and_sets_no_gauge(tmp_path: Path) -> None:
-    """The gauge shows a write that failed. A record that cannot be read at the start is an error
-    that stops the start (#2474), and it leaves the gauge alone."""
+    """The gauge shows a write that failed. A record that cannot be read is an error
+    (#2474), and it leaves the gauge alone."""
     record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
     record.write_text("{not json", encoding="utf-8")
 

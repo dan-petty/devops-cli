@@ -1,6 +1,6 @@
 """The roadmap step `cleanup`: delete the branches that no unit of work holds (#5026).
 
-The `cleanup` row of the status lane runs it, and `devops roadmap step cleanup` runs the same
+The `cleanup` row runs it, and `devops roadmap step cleanup` runs the same
 code. The step calls no model. It makes one read of the branches of `origin`, then judges:
 
 - **Orphan.** A branch that an open item names in its `stage.pending` mark, when the mark is at

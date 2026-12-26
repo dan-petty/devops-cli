@@ -51,7 +51,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_SIZE_OPTIONS,
     CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS,
     CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS,
-    CONST_SERVICE_LANE_NAME_PATTERN,
     CONST_SETTINGS_CACHE_SETTLE_SECONDS,
 )
 from devops_cli.config.constants import (
@@ -234,7 +233,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
     DEFAULT_ROADMAP_JOB_TOOLSET,
     DEFAULT_ROADMAP_MCP_TIMEOUT_SECONDS,
-    DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_MODEL_JOBS,
     DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_OPEN_MODE,
@@ -1580,28 +1578,7 @@ def _interval_minutes(default: int) -> Any:
     return Field(description=_INTERVAL_MINUTES_TEXT, default=default, ge=1)
 
 
-_ROW_INTERVAL_TEXT = "The minutes from the start of a round of this row of the Service to the start of its next round. Each round reads it again, so a change needs no restart"
-
-
-class RowIntervalConfig(BaseModel):
-    """How often the Service runs one row that counts no queue (#6012): its interval only, so the
-    section holds no backlog setting that would do nothing. `RowCadenceConfig` adds the backlog
-    rule for a row that counts its queue."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    interval_minutes: Annotated[int, Variable()] = Field(description=_ROW_INTERVAL_TEXT, ge=1)
-
-    def minutes_for(self, queue: int | None) -> int:
-        """The minutes between two rounds of the row: its interval, for any `queue`."""
-        return self.interval_minutes
-
-    def in_backlog(self, queue: int | None) -> bool:
-        """Whether the backlog rule applies to a queue of `queue` items: never, with no rule."""
-        return False
-
-
-class RowCadenceConfig(RowIntervalConfig):
+class RowCadenceConfig(BaseModel):
     """How often the Service runs one row (#5470): its interval, and the shorter interval while the
     queue of the row holds `backlog_threshold` or more items. The rule applies
     only when both backlog settings have a value. Each section that holds the cadence of a row
@@ -1970,12 +1947,12 @@ class ServiceConfig(BaseModel):
     )
 
     model_call_concurrency: Annotated[int, Variable()] = Field(
-        description="The most model calls of the local tier the Service keeps in flight at once; a lane that waits does so in the Service, where no stall timer runs",
+        description="The most model calls of the local tier the Service keeps in flight at once; a call that waits does so in the Service, where no stall timer runs",
         default=DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY,
         ge=1,
     )
     model_call_concurrency_hosted: Annotated[int, Variable()] = Field(
-        description="The most model calls of the hosted tier the Service keeps in flight at once, apart from the slots of the local tier; a lane that waits does so in the Service, where no stall timer runs",
+        description="The most model calls of the hosted tier the Service keeps in flight at once, apart from the slots of the local tier; a call that waits does so in the Service, where no stall timer runs",
         default=DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
         ge=1,
     )
@@ -1989,33 +1966,6 @@ class ServiceConfig(BaseModel):
         default=DEFAULT_SERVICE_MAX_FAILED_ROUNDS,
         ge=1,
     )
-    lanes: dict[str, list[str]] = Field(
-        description="Lanes that each run more than one roadmap job, as a map of a lane name to the jobs (rows of the due table) that the lane runs, such as {model: [stage, refine]}. Each job that no lane names runs in a lane of its own, named after the job. The jobs of a lane run one after the other in the order of the due table; two lanes never wait for each other. The Service reads this setting when it starts, so a change needs a restart",
-        default_factory=dict,
-    )
-
-    @field_validator("lanes")
-    @classmethod
-    def _lanes_hold_each_row_once(cls, lanes: dict[str, list[str]]) -> dict[str, list[str]]:
-        """Each lane name and each row name is a lowercase name, each lane names at least one
-        row, and no row is in two lanes (#5553). The due table checks the row names when the
-        Service builds its lanes."""
-        owner: dict[str, str] = {}
-        for lane, rows in lanes.items():
-            for name in (lane, *rows):
-                if not re.fullmatch(CONST_SERVICE_LANE_NAME_PATTERN, name):
-                    raise ValueError(ERRORS.config.service_lane_name_invalid.format(value=name))
-            if not rows:
-                raise ValueError(ERRORS.config.service_lane_empty.format(lane=lane))
-            for row in rows:
-                if row in owner:
-                    raise ValueError(
-                        ERRORS.config.service_lane_row_repeated.format(
-                            row=row, first=owner[row], second=lane
-                        )
-                    )
-                owner[row] = lane
-        return lanes
 
     @field_validator("repos", mode="before")
     @classmethod
@@ -2361,17 +2311,6 @@ class RoadmapInboxConfig(BaseModel):
         default=DEFAULT_ROADMAP_INBOX_WAIT_DAYS,
         ge=1,
         description="The age in days at which the inbox marks a line as old.",
-    )
-
-
-class RoadmapMetricsConfig(RowIntervalConfig):
-    """The interval of the metrics row of the Service (#6012). The row reads the metrics of the
-    whole repository and counts no queue, so the section has no backlog rule."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    interval_minutes: Annotated[int, Variable()] = Field(
-        description=_ROW_INTERVAL_TEXT, default=DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES, ge=1
     )
 
 
@@ -3086,7 +3025,6 @@ class RoadmapConfig(BaseModel):
     inbox: RoadmapInboxConfig = Field(default_factory=RoadmapInboxConfig)
     incident: RoadmapIncidentConfig = Field(default_factory=RoadmapIncidentConfig)
     intake: RoadmapIntakeConfig = Field(default_factory=RoadmapIntakeConfig)
-    metrics: RoadmapMetricsConfig = Field(default_factory=RoadmapMetricsConfig)
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)

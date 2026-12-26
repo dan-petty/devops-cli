@@ -197,12 +197,10 @@ spec:
               value: "1"
             - name: PYDANTIC_AI_NO_BANNER
               value: "1"
-            # glibc gives each new thread its own malloc arena, up to 8 for each CPU: the 144
-            # lane threads on 16 CPUs make 128 arenas. Each arena keeps the free chunks of its
-            # own peak, so the free memory grew 623 MiB in 3 hours while the bytes in use grew
-            # 45 MiB (#8579). With 2 arenas all lanes share the free chunks. The lanes run
-            # Python under the GIL, so 2 arenas add little lock contention. #8211 rejected this
-            # value while each lane still parsed the whole listing and the bytes in use were high.
+            # glibc gives each new thread its own malloc arena, up to 8 for each CPU. Each arena
+            # keeps the free chunks of its own peak, so the free memory grew 623 MiB in 3 hours
+            # while the bytes in use grew 45 MiB (#8211, #8579). With 2 arenas all threads share the
+            # free chunks. The threads run Python under the GIL, so 2 arenas add little contention.
             - name: MALLOC_ARENA_MAX
               value: "2"
           volumeMounts:
@@ -248,12 +246,8 @@ spec:
             periodSeconds: 10
           # The memory limit is a stopgap (#4149). The working set grew 100 to
           # 150 MiB each hour from about 460 MiB, so 1Gi killed the pod after
-          # about 4 hours. #4116 holds the analysis of that leak. Each lane of a
-          # repository then parsed and wrote the whole issue listing for itself, and
-          # the malloc arena of each lane thread kept the freed memory (#8211): the
-          # lanes of a repository share one parsed listing now. The arenas of the 144 lane
-          # threads then caused the growth that remained: MALLOC_ARENA_MAX above caps them,
-          # and #8579 is the open flat check of the working set. The working set still grew
+          # about 4 hours. #4116 holds the analysis of that leak. MALLOC_ARENA_MAX above caps
+          # the arenas, and #8579 is the open flat check of the working set. The working set still grew
           # (#8480, #8213, #7899) and the kernel killed the container 16 times in 7 days at
           # 3Gi, so the limit is 6Gi (#8491). The request is 1536Mi, so the scheduler counts
           # a share of the working set. The limit is still a stopgap: tune it down only after

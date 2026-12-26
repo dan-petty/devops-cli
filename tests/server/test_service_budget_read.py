@@ -50,9 +50,7 @@ def _spent_after_each_read(server: FakeServer, *steps: Callable[[], object]) -> 
             step()
 
     async def run() -> None:
-        manager = ServiceManager(
-            config=ServiceConfig(), jobs={}, windows=_windows(server), sleep_func=sleep
-        )
+        manager = ServiceManager(config=ServiceConfig(), windows=_windows(server), sleep_func=sleep)
         await manager.start()
         try:
             assert await asyncio.to_thread(done.wait, BOUND_SECONDS)

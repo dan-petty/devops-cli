@@ -1304,8 +1304,7 @@ class ServeCommandHelp:
     log_level: str = "Logging level (debug, info, warning, error)."
     docs: str = "Enable or disable Swagger UI (/docs) and ReDoc (/redoc)."
     service: str = (
-        "Run continuous background service with GitHub webhook verification and "
-        "one lane for each roadmap job and repository."
+        "Run the stateless GitHub webhook router with its metrics and the read-only roadmap API."
     )
 
 

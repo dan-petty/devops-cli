@@ -151,7 +151,6 @@ class StepName(StrEnum):
     CHANGES = "changes"
     NEWEST_ISSUE = "newest_issue"
     COMMENT_STAMPS = "comment_stamps"
-    IDLE_CHECK = "idle_check"
     LISTING = "listing"
 
 

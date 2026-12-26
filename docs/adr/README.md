@@ -244,7 +244,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | superseded | 2026-12-10 | superseded by 0070; amends 0006 |
 | [0066](0066-research-tools-use-qdrant-and-scoped-tokens.md) | Research tools use Qdrant and collection-scoped tokens | accepted | 2026-12-10 | supersedes 0028 |
 | [0067](0067-release-please-arms-auto-merge-without-a-poller.md) | Release-please arms auto-merge without a scheduled poller | accepted | 2026-12-11 | supersedes 0050 |
-| [0068](0068-releases-of-the-roadmap-service-wait-for-the-store-sentinel.md) | Releases of the roadmap Service wait for the store sentinel | accepted | 2026-12-12 | amends 0047 |
+| [0068](0068-releases-of-the-roadmap-service-wait-for-the-store-sentinel.md) | Releases of the roadmap Service wait for the store sentinel | deprecated | 2026-12-12 | amends 0047 |
 | [0069](0069-the-incident-step-runs-outside-the-service-rounds.md) | The incident step runs outside the Service rounds | accepted | 2026-12-12 | amends 0047 |
 | [0070](0070-retry-a-truncated-reply-after-a-read-back.md) | Retry a truncated reply after a read-back | accepted | 2026-12-12 | supersedes 0065 |
 | [0071](0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md) | The check reads a brain digest through two cache tiers | accepted | 2026-12-13 | supersedes 0023 |

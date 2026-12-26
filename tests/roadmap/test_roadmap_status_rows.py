@@ -81,9 +81,6 @@ follows it (#5026), the open row follows that (#5974), and the two status reads 
 
 STATUS_READS = ("github_status", "cloudflare_status")
 
-LANE = "status"
-"""A lane that runs the rows that call no model, as `service.lanes` can group them (#5553)."""
-
 
 def _row(name: str) -> JobRow:
     """The row `name` of the status lane, or a failed assertion that names it."""
@@ -175,7 +172,6 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
             table=_status_table(),
             data_dir=tmp_path,
             now=NOW,
-            lane=LANE,
         )
 
     assert (
@@ -224,7 +220,6 @@ def test_source_failed_status_page_error_is_the_error_of_the_read(
             table=_status_table(),
             data_dir=tmp_path,
             now=NOW,
-            lane=LANE,
         )
 
     cause = raised.value.__cause__
@@ -261,7 +256,6 @@ def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
             data_dir=tmp_path,
             now=NOW + timedelta(minutes=step),
             failures=failures,
-            lane=LANE,
         )
 
     failed: list[list[str]] = []

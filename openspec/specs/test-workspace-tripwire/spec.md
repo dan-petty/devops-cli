@@ -113,14 +113,14 @@ gate.
 - **WHEN** a reader checks the `--init-sentinel` mention of `k8s/README.md`
 - **THEN** the text states that the command writes the sentinel only after the owner names the write
 
-### Requirement: ACL contract docstring names the start gate
+### Requirement: ACL contract docstring names the readers of the sentinel
 
 The module docstring of `tests/valkey/test_roadmap_state_acl_contract.py` SHALL state that router
-writes and reads the sentinel, that the start gate of the Service reads it, and that sweep reads it
-as a stage or runner Job does at `require_sentinel`.
+writes and reads the sentinel, and that sweep reads it as a stage or runner Job does at
+`require_sentinel`.
 
-#### Scenario: The docstring matches ADR 0068
+#### Scenario: The docstring names no gate
 
 - **WHEN** a reader checks the module docstring of `tests/valkey/test_roadmap_state_acl_contract.py`
-- **THEN** the docstring contains `router writes and reads the sentinel`, names the start gate, and
-  does not contain `release gate`
+- **THEN** the docstring contains `router writes and reads the sentinel`, and names no start gate and
+  no release gate
