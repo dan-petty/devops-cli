@@ -7,7 +7,7 @@ See proposal.md - Why. One function reads a JSON line: `_parse_json_falco_alert`
 ## Goals / Non-Goals
 
 **Goals:**
-- A JSON object gives a `FalcoAlert` with the same field values as today only when it holds `rule`, `priority` and `output` with values that `FalcoAlert` accepts.
+- A JSON object gives a `FalcoAlert` with the same field values as today only when it holds `rule` and `priority` with values that `FalcoAlert` accepts.
 - Any other JSON object gives `None`, so the stream counts the line in `unparsed_lines`.
 
 **Non-Goals:**
@@ -18,7 +18,7 @@ See proposal.md - Why. One function reads a JSON line: `_parse_json_falco_alert`
 
 ### Check the three keys before `FalcoAlert` runs
 
-`_parse_json_falco_alert` returns `None` when `data` holds no `rule`, no `priority` or no `output`. It then builds `FalcoAlert` from the values of the object.
+`_parse_json_falco_alert` returns `None` when `data` holds no `rule` or no `priority`. The issue also names `output`, but Falco leaves it out with the setting `json_include_output_property: false`. An alert of such an installation would then be hidden, so an object with no `output` stays an alert. The function then builds `FalcoAlert` from the values of the object.
 
 `FalcoAlert` gives all three fields a default (`src/devops_cli/models/k8s.py:568-573`), so the model accepts an object that holds none of them. The Feasibility probe of the proposal shows that answer: `rule='Custom Security Rule' priority='Warning'`. Only an explicit key check tells a Falco alert from another JSON object.
 
@@ -36,7 +36,7 @@ Pydantic 2.14.4 refuses a value of another type: `FalcoAlert(rule={"a": 1}, ...)
 
 ### Keep the value of an empty string as an alert
 
-A JSON object with `"rule": ""`, `"priority": ""` and `"output": ""` holds the three keys and passes `FalcoAlert`, so it gives an alert. The issue asks for the presence of the three keys only; Falco writes a non-empty value for each of them with `json_output: true`.
+A JSON object with `"rule": ""` and `"priority": ""` holds the two keys and passes `FalcoAlert`, so it gives an alert. The check is for the presence of the keys only; Falco writes a non-empty value for each of them with `json_output: true`.
 
 ## Risks / Trade-offs
 

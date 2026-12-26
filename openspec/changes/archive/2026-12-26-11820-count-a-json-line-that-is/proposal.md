@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- `parse_falco_alert` returns `None` for a JSON object that lacks `rule`, `priority` or `output`, and for a JSON object that `FalcoAlert` rejects.
+- `parse_falco_alert` returns `None` for a JSON object that lacks `rule` or `priority`, and for a JSON object that `FalcoAlert` rejects.
 - The values of the object go to `FalcoAlert` as they come, with no `str(...)` coercion, so a value of another type is no alert.
 - The stream counts such a JSON line in `unparsed_lines` and gives no alert for it.
 - The observable behavior of `devops k8s security-stream` changes: a JSON line that is no alert is left out of the alerts, and the output shows it in `Unparsed log lines left out` and in `unparsed_lines`. The change therefore has a spec delta.
@@ -18,7 +18,7 @@
 **New Capabilities**: none.
 
 **Modified Capabilities**:
-- `k8s-security-stream`: four ADDED requirements: a JSON object needs `rule`, `priority` and `output`; a JSON object that fails `FalcoAlert` validation is no alert; a JSON line that is no alert counts in `unparsed_lines`; a valid JSON alert keeps its fields.
+- `k8s-security-stream`: four ADDED requirements: a JSON object needs `rule` and `priority`; a JSON object that fails `FalcoAlert` validation is no alert; a JSON line that is no alert counts in `unparsed_lines`; a valid JSON alert keeps its fields.
 
 ## Impact
 
@@ -45,7 +45,7 @@ time='' rule="{'a': 1}" priority='Warning' source='syscall' output='x' output_fi
 
 for `parse_falco_alert('{"rule":{"a":1},"priority":"Warning","output":"x"}')`.
 
-`_parse_json_falco_alert` (`src/devops_cli/k8s/security_stream.py:61-71`) gives the defaults `Custom Security Rule`, `Warning`, `""` and `syscall`, and coerces each field with `str(...)`. `FalcoAlert` (`src/devops_cli/models/k8s.py:564-577`) declares `rule`, `priority` and `output` with defaults, so the model alone accepts an object without them. `_process_stream_output` (`src/devops_cli/k8s/security_stream.py:202-205`) counts only the lines whose `parse_falco_alert` answer is `None`, so the object is no unparsed line. Falco writes `rule`, `priority` and `output` in each JSON alert when its setting `json_output` is true (https://falco.org/docs/concepts/outputs/channels/).
+`_parse_json_falco_alert` (`src/devops_cli/k8s/security_stream.py:61-71`) gives the defaults `Custom Security Rule`, `Warning`, `""` and `syscall`, and coerces each field with `str(...)`. `FalcoAlert` (`src/devops_cli/models/k8s.py:564-577`) declares `rule`, `priority` and `output` with defaults, so the model alone accepts an object without them. `_process_stream_output` (`src/devops_cli/k8s/security_stream.py:202-205`) counts only the lines whose `parse_falco_alert` answer is `None`, so the object is no unparsed line. Falco writes `rule` and `priority` in each JSON alert when its setting `json_output` is true (https://falco.org/docs/concepts/outputs/channels/). It leaves `output` out with `json_include_output_property: false` (https://github.com/falcosecurity/falco/blob/master/falco.yaml).
 
 ## Existing Tool Considered
 

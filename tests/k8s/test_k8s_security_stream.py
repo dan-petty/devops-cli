@@ -86,7 +86,7 @@ def test_parse_falco_alert_json() -> None:
     [
         pytest.param('{"level":"info","msg":"config loaded"}', id="no-rule-no-priority"),
         pytest.param('{"rule":"Terminal shell in container","output":"x"}', id="no-priority"),
-        pytest.param('{"rule":"Terminal shell in container","priority":"Warning"}', id="no-output"),
+        pytest.param('{"priority":"Warning","output":"x"}', id="no-rule"),
     ],
 )
 def test_parse_falco_alert_json_without_a_field_is_no_alert(line: str) -> None:
@@ -98,19 +98,26 @@ def test_parse_falco_alert_json_without_a_field_is_no_alert(line: str) -> None:
     [
         pytest.param('{"rule":{"a":1},"priority":"Warning","output":"x"}', id="rule-object"),
         pytest.param('{"rule":null,"priority":"Warning","output":"x"}', id="rule-null"),
+        pytest.param('{"rule":"x","priority":4,"output":"x"}', id="priority-number"),
     ],
 )
 def test_parse_falco_alert_json_with_a_value_of_another_type_is_no_alert(line: str) -> None:
     assert parse_falco_alert(line) is None
 
 
-def test_parse_falco_alert_json_with_only_the_three_required_fields() -> None:
-    alert = parse_falco_alert(
-        '{"rule":"Terminal shell in container","priority":"Warning","output":"x"}'
-    )
+def test_parse_falco_alert_json_with_only_the_required_fields() -> None:
+    """Falco writes no `output` with the setting `json_include_output_property: false`."""
+    alert = parse_falco_alert('{"rule":"Terminal shell in container","priority":"Critical"}')
 
-    assert alert is not None
-    assert (alert.time, alert.source, alert.output_fields, alert.tags) == ("", "syscall", {}, [])
+    assert alert == FalcoAlert(
+        time="",
+        rule="Terminal shell in container",
+        priority="Critical",
+        source="syscall",
+        output="",
+        output_fields={},
+        tags=[],
+    )
 
 
 def test_a_non_alert_json_line_is_counted_as_unread(process_fake: ProcessFake) -> None:
