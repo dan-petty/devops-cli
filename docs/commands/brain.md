@@ -114,6 +114,8 @@ devops brain add [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--kind` | `string` | `insight` | The kind of the entry: insight, lesson, decision, reference or environment. |
 | `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
+| `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
@@ -141,6 +143,8 @@ devops brain update [OPTIONS] <entry_id>
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--title` | `string` | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
+| `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
@@ -166,6 +170,8 @@ devops brain feedback [OPTIONS] <entry_id>
 | :--- | :--- | :--- | :--- |
 | `--op` | `choice (stale|wrong|confirm)` | - | The mark: stale, wrong or confirm. Confirm works for an entry of the same client. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
+| `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 

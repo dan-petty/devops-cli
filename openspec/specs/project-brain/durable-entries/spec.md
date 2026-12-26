@@ -35,7 +35,7 @@ The writer function SHALL merge the fields of a proposal over the old record of 
 - **THEN** the new record holds `x_future` with its old value, the proposal field is gone, and one `HINCRBY roadmap:v1:brain-rev <scope> 1` ran after the batch
 
 ### Requirement: No step deletes an entry because of its schema
-No step of the brain SHALL delete or retire an entry because its `schema` is above the highest that the release reads. A proposal of such a schema SHALL get `refused_schema` and no write.
+No step of the brain SHALL delete or retire an entry because its `schema` is above the highest that the release reads. A proposal of such a schema SHALL get `refused:schema` and no write.
 
 #### Scenario: Newer schema stays
 - **WHEN** a test runs the lifecycle expiry over a stale entry of a newer schema, and sends a proposal of a newer schema

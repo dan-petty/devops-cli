@@ -1156,6 +1156,11 @@
           "description": "The kind of the entry: insight, lesson, decision, reference or environment.",
           "type": "string"
         },
+        "private_source": {
+          "default": false,
+          "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
+          "type": "boolean"
+        },
         "repo": {
           "anyOf": [
             {
@@ -1167,6 +1172,12 @@
           ],
           "default": null,
           "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "schema": {
+          "default": 1,
+          "description": "The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out.",
+          "minimum": 1,
+          "type": "integer"
         },
         "source": {
           "anyOf": [
@@ -1268,6 +1279,11 @@
           ],
           "type": "string"
         },
+        "private_source": {
+          "default": false,
+          "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
+          "type": "boolean"
+        },
         "repo": {
           "anyOf": [
             {
@@ -1279,6 +1295,12 @@
           ],
           "default": null,
           "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "schema": {
+          "default": 1,
+          "description": "The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out.",
+          "minimum": 1,
+          "type": "integer"
         }
       },
       "required": [
@@ -1445,6 +1467,11 @@
           "description": "Print the result as JSON.",
           "type": "boolean"
         },
+        "private_source": {
+          "default": false,
+          "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
+          "type": "boolean"
+        },
         "repo": {
           "anyOf": [
             {
@@ -1456,6 +1483,12 @@
           ],
           "default": null,
           "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "schema": {
+          "default": 1,
+          "description": "The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out.",
+          "minimum": 1,
+          "type": "integer"
         },
         "source": {
           "anyOf": [

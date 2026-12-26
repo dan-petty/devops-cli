@@ -1,17 +1,19 @@
-"""The `devops brain` command group: search, show, list, digest, add and update (#4671, #9692).
+"""The `devops brain` command group: search, show, list, digest, add, update and feedback (#4671,
+#9692).
 
 `search` reads the ranked entries of the brain index and the durable entries of `valkey-roadmap`,
 `show` reads one entry (`item:<n>`, `entry:<id>` or `proposal:<id>`), `list` pages the durable
-entries that the caller may read, `digest` prints the start digest of one harness, and `add` and `update` write a pending proposal that the accept step of the brain upkeep decides
-(#9691). Both call `propose` as the client `ws-1`: the author is the client of the caller, so the
-commands take no `--author` option, and the repository must be in `service.repos`. Each command
+entries that the caller may read, `digest` prints the start digest of one harness, and `add`,
+`update` and `feedback` write a pending proposal that the accept step of the brain upkeep decides
+(#9691). The three call `propose` as the client `ws-1`: the author is the client of the caller, so
+the commands take no `--author` option, and the repository must be in `service.repos`. Each command
 carries `--json` and `--dry-run`, and a dry run prints the request that it would send and calls no
 service function.
 
-With `roadmap.brain.url` set, `search`, `show`, `list` and `digest` read the brain endpoint of the
-cluster (`devops_cli.roadmap.brain_remote`, #9694), and without it they read the store of
-`roadmap.state.url`. The stdio MCP tools run these commands, so they read the same place. The write
-commands send to the store.
+With `roadmap.brain.url` set, the commands use the brain endpoint of the cluster
+(`devops_cli.roadmap.brain_remote` for the reads, #9694, and `devops_cli.roadmap.brain_writes` for
+the writes, #11655), and without it they use the store of `roadmap.state.url`. The stdio MCP tools
+run these commands, so they use the same place.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import json
 import sys
 from collections.abc import Callable, Iterator
 from enum import StrEnum
+from functools import partial
 from typing import Annotated, Any, Final
 
 import typer
@@ -32,6 +35,7 @@ from devops_cli.exceptions.roadmap import BrainEndpointError, BrainStoreError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import HELP
 from devops_cli.output import print_warning, write_stdout
+from devops_cli.roadmap.brain_contract import proposal_refusal_text
 from devops_cli.roadmap.brain_durable import (
     DIGEST_MAX_CHARS,
     LIST_DEFAULT_FIELDS,
@@ -49,6 +53,7 @@ from devops_cli.roadmap.brain_service import (
 )
 from devops_cli.roadmap.brain_store import (
     KINDS,
+    SCHEMA,
     WORKSTATION_CALLER,
     ProposalRequest,
     ProposeResult,
@@ -78,6 +83,11 @@ _STALE_DIGEST: Final[str] = (
 
 app = new_typer(help=HELP.brain.app, no_args_is_help=True)
 
+SchemaOption = Annotated[int, typer.Option("--schema", min=1, help=HELP.brain.schema)]
+PrivateSourceOption = Annotated[
+    bool, typer.Option("--private-source", help=HELP.brain.private_source)
+]
+
 
 class FeedbackOp(StrEnum):
     """The three marks of a workstation client on an entry (`brain_store._WORKSTATION_OPS`)."""
@@ -100,14 +110,14 @@ def _entry_line(record: BrainRecord) -> str:
 
 
 def _endpoint() -> str | None:
-    """The URL of the brain endpoint that the reads go to; None when they read the store."""
+    """The URL of the brain endpoint that the commands use; None when they use the store."""
     from devops_cli.config.settings import load_settings
 
     return load_settings().roadmap.brain.url
 
 
 def _refuse_unconfigured() -> None:
-    """Stop a read that has no local answer when neither the endpoint nor the store is set."""
+    """Stop a command that has no local answer when neither the endpoint nor the store is set."""
     from devops_cli.valkey.cache import roadmap_state_tier
 
     if _endpoint() is None and roadmap_state_tier() is None:
@@ -125,8 +135,8 @@ def _brain_errors() -> Iterator[None]:
         _refuse(str(exc))
 
 
-def _read_plan(command: str, action: str, target: str, details: dict[str, Any]) -> None:
-    """Print the plan of a read: the call of the endpoint when its URL is set, else `action`."""
+def _plan(command: str, action: str, target: str, details: dict[str, Any]) -> None:
+    """Print the plan of a command: the call of the endpoint when its URL is set, else `action`."""
     if (url := _endpoint()) is not None:
         action = f"call the tool brain_{command} of the brain endpoint"
         details = {**details, "requests": [url]}
@@ -143,7 +153,7 @@ def search_cmd(
     """Search the project brain and print the ranked entries with their sources."""
     target = _target(repo)
     if dry_run or is_dry_run():
-        _read_plan(
+        _plan(
             "search",
             "read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, gateway rerank, and checkout",
             target,
@@ -192,7 +202,7 @@ def show_cmd(
     """Show one brain entry with its sources."""
     target = _target(repo)
     if dry_run or is_dry_run():
-        _read_plan(
+        _plan(
             "show",
             "read one entry of the brain index of valkey-roadmap",
             target,
@@ -247,7 +257,7 @@ def list_cmd(
     if unknown or not chosen:
         _refuse(f"The fields are some of {', '.join(LIST_FIELDS)}.")
     if dry_run or is_dry_run():
-        _read_plan(
+        _plan(
             "list",
             "read the readable durable entries of valkey-roadmap",
             target,
@@ -289,7 +299,7 @@ def digest_cmd(
     """Print the start digest of one harness: the entries of the client from other harnesses."""
     target = _target(repo)
     if dry_run or is_dry_run():
-        _read_plan(
+        _plan(
             "digest",
             "read the entries of the client from other harnesses of valkey-roadmap",
             target,
@@ -317,7 +327,7 @@ def _report(result: ProposeResult, json_output: bool) -> None:
     """Print the answer of the store for a brain write, and stop with the rule when the proposal
     is refused. The text and the value of the proposal are never printed."""
     if not result.ok:
-        _refuse(f"The brain refused the proposal: {result.answer}.")
+        _refuse(proposal_refusal_text(result.answer, SCHEMA))
     if json_output:
         write_stdout(json.dumps(result.value()) + "\n")
         return
@@ -327,11 +337,26 @@ def _report(result: ProposeResult, json_output: bool) -> None:
     write_stdout(f"Proposal {result.id} is pending in {result.scope}.\n")
 
 
-def _send(request: ProposalRequest, json_output: bool) -> None:
-    """Send `request` as the client `ws-1`. A store that does not answer, or is not configured,
-    stops the command with its error, so a proposal that was not written is never reported."""
+def _write(command: str, request: ProposalRequest, *, json_output: bool, dry_run: bool) -> None:
+    """Send `request` as the client `ws-1`, or print its plan. An endpoint or a store that does not
+    answer, or is not configured, stops the command with its error, so a proposal that was not
+    written is never reported."""
+    if dry_run or is_dry_run():
+        _plan(
+            command,
+            "write a pending proposal to the brain of valkey-roadmap",
+            request.scope,
+            {**request.value(), "identifier": _cell(request.identifier)},
+        )
+        return
+    _refuse_unconfigured()
+    send: Callable[[ProposalRequest], ProposeResult] = partial(propose, WORKSTATION_CALLER)
+    if _endpoint() is not None:
+        from devops_cli.roadmap import brain_writes
+
+        send = brain_writes.send_proposal
     with _brain_errors():
-        result = propose(WORKSTATION_CALLER, request)
+        result = send(request)
     _report(result, json_output)
 
 
@@ -342,6 +367,8 @@ def add_cmd(
     repo: RepoOption = None,
     kind: Annotated[str, typer.Option("--kind", help=HELP.brain.kind)] = "insight",
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
+    schema: SchemaOption = SCHEMA,
+    private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
@@ -358,16 +385,10 @@ def add_cmd(
         body=body,
         origin_key=title,
         sources=tuple(source or ()),
+        schema=schema,
+        private_source=private_source,
     )
-    if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain add",
-            action="write a pending proposal to the brain of valkey-roadmap",
-            target=target,
-            details=request.value(),
-        )
-        return
-    _send(request, json_output)
+    _write("add", request, json_output=json_output, dry_run=dry_run)
 
 
 @dry_run_class("request-plan")
@@ -375,21 +396,21 @@ def feedback_cmd(
     entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
     op: Annotated[FeedbackOp, typer.Option("--op", help=HELP.brain.feedback_op)],
     repo: RepoOption = None,
+    schema: SchemaOption = SCHEMA,
+    private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
     """Write a pending feedback proposal for a brain entry."""
-    target = _target(repo)
-    request = ProposalRequest(op=op.value, kind="", scope=target, identifier=entry_id)
-    if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain feedback",
-            action="write a pending proposal to the brain of valkey-roadmap",
-            target=target,
-            details={**request.value(), "identifier": _cell(entry_id)},
-        )
-        return
-    _send(request, json_output)
+    request = ProposalRequest(
+        op=op.value,
+        kind="",
+        scope=_target(repo),
+        identifier=entry_id,
+        schema=schema,
+        private_source=private_source,
+    )
+    _write("feedback", request, json_output=json_output, dry_run=dry_run)
 
 
 @dry_run_class("request-plan")
@@ -399,29 +420,24 @@ def update_cmd(
     repo: RepoOption = None,
     title: Annotated[str | None, typer.Option("--title", help=HELP.brain.title)] = None,
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
+    schema: SchemaOption = SCHEMA,
+    private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
     """Write a pending proposal that updates a brain entry."""
-    target = _target(repo)
     request = ProposalRequest(
         op="update",
         kind="",
-        scope=target,
+        scope=_target(repo),
         title=title or f"Update of {entry_id}",
         body=body,
         identifier=entry_id,
         sources=tuple(source or ()),
+        schema=schema,
+        private_source=private_source,
     )
-    if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain update",
-            action="write a pending proposal to the brain of valkey-roadmap",
-            target=target,
-            details=request.value(),
-        )
-        return
-    _send(request, json_output)
+    _write("update", request, json_output=json_output, dry_run=dry_run)
 
 
 @dry_run_class("no-external-request")

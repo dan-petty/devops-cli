@@ -167,7 +167,8 @@ class ProposalRequest:
     exists (`update`, `tombstone`, the feedback ops and each curator op but `add`). `origin_key`
     gives the identifier of a new workstation note, and `topic` the one of a job topic. A verdict
     names in `target_rev` the rev that it judged, and a verdict on a pair names the second entry in
-    `other` and its rev in `other_rev`."""
+    `other` and its rev in `other_rev`. `private_source` says that the text comes from a repository
+    that is not public: the pod of the brain endpoint cannot look that up (#11655)."""
 
     op: str
     kind: str
@@ -182,6 +183,8 @@ class ProposalRequest:
     target_rev: str = ""
     other: str = ""
     other_rev: str = ""
+
+    private_source: bool = False
 
     @property
     def judged(self) -> dict[str, str]:
@@ -204,6 +207,8 @@ class ProposalRequest:
             "body": self.body,
             "identifier": self.identifier,
             "sources": list(self.sources),
+            "schema": self.schema,
+            "private_source": self.private_source,
         }
 
 
@@ -512,7 +517,7 @@ def _check_gate(draft: _Draft) -> ProposeResult | None:
     the record, and a private finding makes the entry private."""
     request = draft.request
     text = "\n".join([request.title, request.body, request.topic, *request.sources])
-    result = gate_text(text, origin=draft.origin)
+    result = gate_text(text, origin=draft.origin, private_source=request.private_source)
     if result.refused is not None:
         return _refuse(result.refused, draft)
     draft.marks = [mark for mark in _MARKS if getattr(result, mark)]

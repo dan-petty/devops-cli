@@ -117,6 +117,19 @@ class BrainEndpointRefusedError(BrainEndpointError):
     outcome = "refused"
 
 
+class BrainEndpointRecordError(BrainEndpointError):
+    """Raised when the endpoint refuses a request for the form of its record: it is too large
+    (`refused:http_413`), or the server does not read it (`refused:schema`). `rule` names the
+    cause, and `max_schema` is the highest schema of the server when the answer tells it."""
+
+    error_code = "BRAIN_ENDPOINT_RECORD_REFUSED"
+
+    def __init__(self, message: str, *, rule: str, max_schema: int | None = None) -> None:
+        super().__init__(message)
+        self.rule = rule
+        self.max_schema = max_schema
+
+
 class BrainEndpointStoreError(BrainEndpointError):
     """Raised when the endpoint answers that its store does not."""
 

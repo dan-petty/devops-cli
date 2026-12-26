@@ -186,7 +186,7 @@ One of the runs of one roadmap job for one item. A job has one branch run by def
 _Avoid_: candidate (a candidate is an issue that intake has not placed), variant
 
 **Brain endpoint**:
-The Deployment `brain-mcp` that serves the project brain to the agents of the workstations over streamable HTTP (`devops mcp serve --role brain`, #9693, ADR 0071). It serves 7 tools at `/brain/mcp` with its own token, `roadmap.brain.token`. Its writes are pending proposals of the origin class workstation, so only the accept step of `brain-daily` changes a durable entry. A workstation reads it when `roadmap.brain.url` is set, and the repository of its working folder decides whether private entries show (#9694).
+The Deployment `brain-mcp` that serves the project brain to the agents of the workstations over streamable HTTP (`devops mcp serve --role brain`, #9693, ADR 0071). It serves 7 tools at `/brain/mcp` with its own token, `roadmap.brain.token`. Its writes are pending proposals of the origin class workstation, so only the accept step of `brain-daily` changes a durable entry. A workstation uses it when `roadmap.brain.url` is set. The repository of its working folder decides whether private entries show (#9694) and whether a write is marked private (#11655).
 _Avoid_: brain server, brain API
 
 **Project brain**:
