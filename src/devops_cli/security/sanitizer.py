@@ -1071,8 +1071,12 @@ _NESTED_JSON_MAX_DEPTH: Final = 8
 # more backslashes holds an even number of backslashes after one decode and ends a string instead.
 _NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'(?<!\\)(?:\\\\\\\\)*\\\\\\"')
 # One JSON string literal, from its opening quote mark to its closing one. A backslash takes the
-# character after it, so an escaped quote mark ends no literal.
-_JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(r'"(?:\\.|[^"\\])*"')
+# character after it, so an escaped quote mark ends no literal. A literal with no closing quote mark
+# takes the rest of the text. Without that, a cut document starts a search at each later quote mark,
+# and the time grows with the square of the length.
+_JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(
+    r'"(?:[^"\\]++|\\.)*+(?:"|\\?\Z)', re.DOTALL
+)
 _CREDENTIAL_WORD_RE: Final[re.Pattern[str]] = re.compile(_CREDENTIAL_WORDS)
 
 
@@ -1083,6 +1087,12 @@ def _redact_flat(text: str, is_code: bool) -> str:
         result = pattern.sub(replacement, result)
     # The names come last, so the label of a known format stays: `API_KEY=<masked-openai-key>`.
     return _mask_named_values(result, is_code)
+
+
+def _has_deep_quote_mark(text: str) -> bool:
+    """Whether `text` can hold a JSON document two strings deep or deeper."""
+    # The search for a plain text comes first, because it costs much less on a log with no match.
+    return '\\\\\\"' in text and _NESTED_JSON_TRIGGER_RE.search(text) is not None
 
 
 def _decode_json_string(literal: str) -> str | None:
@@ -1115,7 +1125,7 @@ def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
         literal = match.group(0)
         # A string that holds no quote mark at the next depth holds no deeper JSON document, so it
         # needs no decode. This keeps a log with no such escape from a JSON parse for each string.
-        if not _NESTED_JSON_TRIGGER_RE.search(literal):
+        if not _has_deep_quote_mark(literal):
             continue
         decoded = _decode_json_string(literal)
         if decoded is None:
@@ -1145,7 +1155,7 @@ def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> st
         return ""
     is_code = _is_code_syntax(syntax)
     result = _redact_flat(text, is_code)
-    if _NESTED_JSON_TRIGGER_RE.search(result):
+    if _has_deep_quote_mark(result):
         result = _mask_nested_json_strings(result, is_code)
     return result
 

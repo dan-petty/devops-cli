@@ -13,6 +13,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from devops_cli.security.sanitizer import (
+    _JSON_STRING_LITERAL_RE,
     mask_dict_secrets,
     mask_secrets,
     mask_uri_credentials,
@@ -1411,6 +1412,33 @@ def test_nested_json_a_backslash_before_a_quote_parses_no_json(
 
     assert redact_text(log) == log
     assert calls == []
+
+
+def _rows_two_strings_deep() -> str:
+    rows = json.dumps([{"file": f"src/token_{i}.py", "line": i} for i in range(20)])
+    return json.dumps({"body": json.dumps({"args": rows})})
+
+
+@pytest.mark.parametrize("cut", [1, 2, 3, 4, 5, 6, 40])
+def test_nested_json_a_cut_document_is_searched_one_time(cut: int) -> None:
+    """The unclosed string takes the rest of the text, so no later quote mark starts a new search.
+
+    With a new search at each quote mark, the time grows with the square of the length.
+    """
+    text = _rows_two_strings_deep()[:-cut]
+
+    spans = [match.span() for match in _JSON_STRING_LITERAL_RE.finditer(text)]
+
+    assert spans == [(1, 7), (9, len(text))]
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize("wrong", ["\\x1b", "\\u12", "\n", "\x00"])
+def test_nested_json_a_string_that_is_no_json_stays_as_it_is(wrong: str) -> None:
+    """A string with a wrong escape or a raw control character raises nothing."""
+    text = _rows_two_strings_deep().replace("src/token_3.py", f"src/token_{wrong}.py")
+
+    assert redact_text(text) == text
 
 
 @pytest.mark.parametrize(
