@@ -299,7 +299,7 @@ Each metric is an entry of `INSTRUMENTS` in
 | `devops_cli_rag_drift_detected` | Gauge | `1` | Whether the last drift check of a project found drift in its files or its git head: 1, or 0, by project. |
 | `devops_cli_rag_investigations_total` | Counter | `1` | RAG context retrievals that finished, by outcome: found when they returned context, or empty. |
 | `devops_cli_rag_stops_total` | Counter | `1` | Processes that turned RAG off for the rest of their run after an embedding failure. |
-| `devops_cli_rag_ingest_runs_total` | Counter | `1` | RAG repository ingestion runs, by repo and result: success or error. |
+| `devops_cli_rag_ingest_runs_total` | Counter | `1` | RAG repository ingestion runs, by repo and result: success, error, or deadline for a run that stopped before the deadline of its pod. |
 | `devops_cli_rag_ingest_last_success_timestamp_seconds` | Gauge | `s` | Timestamp of the last successful RAG repository ingestion run, by repo. |
 | `devops_cli_vulnerability_lookups_total` | Counter | `1` | Packages looked up in a vulnerability database, by source, status and batch: true when one batch request looked them up. |
 | `devops_cli_threat_intel_lookups_total` | Counter | `1` | Domains that a threat-intelligence source was asked about, by source and status: ok, unavailable or failed. A domain that the cache answered is not counted. |

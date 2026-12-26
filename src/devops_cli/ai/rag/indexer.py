@@ -1319,8 +1319,14 @@ class WorkspaceIndexer:
         visibility: str | None = None,
         commit: str | None = None,
         progress_callback: Callable[[str, int, int], None] | None = None,
+        stop_at: datetime | None = None,
     ) -> dict[str, Any]:
-        """Incrementally index workspace files into Qdrant."""
+        """Incrementally index workspace files into Qdrant.
+
+        The run embeds no new batch from `stop_at` on. `files_left` of the result is then the count
+        of files that it did not store whole. A later run embeds these files, and takes the vectors
+        that this run stored.
+        """
         self._ensure_collection()
 
         with trace_span(
@@ -1389,6 +1395,7 @@ class WorkspaceIndexer:
                     "total_chunks": 0,
                     "removed_files": removed_files_count,
                     "skipped_files": len(files),
+                    "files_left": 0,
                 }
 
             run = _BatchRun()
@@ -1398,15 +1405,17 @@ class WorkspaceIndexer:
             for c in all_chunks:
                 if _file_key(c) in cache:
                     new_ids[_file_key(c)].append(c.id)
+            pending = chunk_counts.copy()
             self._upsert_chunks(
                 all_chunks,
                 cache,
                 file_hashes,
-                pending=chunk_counts.copy(),
+                pending=pending,
                 chunk_counts=chunk_counts,
                 new_ids=new_ids,
                 run=run,
                 progress_callback=progress_callback,
+                stop_at=stop_at,
             )
             self._save_cache(cache)
             self._save_project_counts(scanned_projects)
@@ -1423,6 +1432,7 @@ class WorkspaceIndexer:
                 "total_chunks": len(all_chunks),
                 "removed_files": removed_files_count,
                 "skipped_files": len(files) - len(files_to_reindex),
+                "files_left": sum(count > 0 for count in pending.values()),
             }
 
     def _upsert_chunks(
@@ -1436,8 +1446,9 @@ class WorkspaceIndexer:
         new_ids: Mapping[str, list[str]],
         run: _BatchRun,
         progress_callback: Callable[[str, int, int], None] | None = None,
+        stop_at: datetime | None = None,
     ) -> None:
-        """Embed and upsert a list of chunks in batches.
+        """Embed and upsert a list of chunks in batches, and start no batch from `stop_at` on.
 
         A chunk whose vector the store holds takes it, and only the other chunks of a batch are
         embedded. `pending` counts each file's chunks not yet stored, and `chunk_counts` all its
@@ -1466,6 +1477,8 @@ class WorkspaceIndexer:
                 new_trace=True,
             ):
                 for i in range(group_start, group_end, effective_batch_size):
+                    if stop_at is not None and datetime.now(UTC) >= stop_at:
+                        return
                     batch = chunks[i : i + effective_batch_size]
                     self._upsert_batch(
                         batch,

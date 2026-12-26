@@ -132,6 +132,7 @@ AI_SPEND_RULE_TESTS = FIXTURES / "prometheus_rules" / "ai_spend_tests.yaml"
 OPENROUTER_RECONCILE_RULE_TESTS = FIXTURES / "prometheus_rules" / "openrouter_reconcile_tests.yaml"
 LLM_GATEWAY_RULE_TESTS = FIXTURES / "prometheus_rules" / "llm_gateway_tests.yaml"
 RAG_INGEST_RULE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_tests.yaml"
+RAG_INGEST_LATE_TESTS = FIXTURES / "prometheus_rules" / "rag_ingest_late_tests.yaml"
 ROADMAP_PERSON_CAUSE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_person_cause_tests.yaml"
 ARGO_WORKFLOWS_RULE_TESTS = FIXTURES / "prometheus_rules" / "argo_workflows_tests.yaml"
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
@@ -261,6 +262,7 @@ RULE_GROUP_TESTS = (
     (OPENROUTER_RECONCILE_GROUP, OPENROUTER_RECONCILE_RULE_TESTS),
     (LLM_GATEWAY_GROUP, LLM_GATEWAY_RULE_TESTS),
     (RAG_INGEST_GROUP, RAG_INGEST_RULE_TESTS),
+    (RAG_INGEST_GROUP, RAG_INGEST_LATE_TESTS),
     (ROADMAP_PERSON_CAUSE_GROUP, ROADMAP_PERSON_CAUSE_RULE_TESTS),
     (ARGO_WORKFLOWS_GROUP, ARGO_WORKFLOWS_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),

@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
 from devops_cli.ai.rag.qdrant import QdrantClientError, is_transient_qdrant_failure
-from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_GH_CLI, CONST_GIT_CLI
+from devops_cli.config.constants import (
+    CONST_ARGO_DEADLINE_ENV,
+    CONST_EXIT_TEMPFAIL,
+    CONST_GH_CLI,
+    CONST_GIT_CLI,
+)
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.paths import is_forbidden_system_path, safe_resolve_subpath
 from devops_cli.core.repo import resolve_data_path
@@ -39,10 +46,16 @@ from devops_cli.telemetry.tracer import trace_span
 
 logger = logging.getLogger(__name__)
 
+# The share of its time that a pass works. The rest, 12 minutes of the 2 hours of the Workflow, is
+# for the batch in work, which can take about 12 minutes when it fails, and for the cheap part of
+# each later repository.
+_WORK_SHARE: Final = 0.9
+
 
 @dataclass(frozen=True)
 class IngestResult:
-    """The result of ingesting a single repository."""
+    """The result of ingesting a single repository. A pass that ran out of time gives `stopped`,
+    with the count of the files that it did not store. `files_left` is None when it read no file."""
 
     repo: str
     head: str
@@ -50,6 +63,19 @@ class IngestResult:
     visibility: str
     success: bool
     skipped: bool = False
+    stopped: bool = False
+    files_left: int | None = None
+
+
+def pass_end() -> datetime | None:
+    """The time at which a pass must stop by itself, before Argo ends its pod and counts the
+    Workflow as failed (#11750). None outside Argo and for a pod with no deadline, for which Argo
+    writes the zero time of Go."""
+    value = os.environ.get(CONST_ARGO_DEADLINE_ENV)
+    if not value or (deadline := datetime.fromisoformat(value)).year == 1:
+        return None
+    now = datetime.now(UTC)
+    return now + (deadline - now) * _WORK_SHARE
 
 
 def resolve_repo_paths(data_dir: Path, repo: str) -> tuple[Path, Path]:
@@ -266,8 +292,10 @@ def ingest_repository(
     indexer: WorkspaceIndexer | None = None,
     settings: Settings | None = None,
     visibility: str | None = None,
+    stop_at: datetime | None = None,
 ) -> IngestResult:
-    """Execute ingestion pass for one repository."""
+    """Execute ingestion pass for one repository. From `stop_at` on, it writes the visibility and
+    checks the head, and it indexes no more file."""
     if git_runner is None:
         from devops_cli.core.process import run_subprocess
 
@@ -336,15 +364,29 @@ def ingest_repository(
             skipped=True,
         )
 
+    stopped = IngestResult(
+        repo=repo,
+        head=head,
+        branch=branch,
+        visibility=resolved_visibility,
+        success=False,
+        stopped=True,
+    )
+    if stop_at is not None and datetime.now(UTC) >= stop_at:
+        return stopped
+
     _sync_shallow_checkout(tree_dir, url, branch, git_runner)
 
-    repo_indexer.index_workspace(
+    summary = repo_indexer.index_workspace(
         tree_dir,
         project=repo,
         force=(not intact),
         visibility=resolved_visibility,
         commit=head,
+        stop_at=stop_at,
     )
+    if summary["files_left"]:
+        return replace(stopped, files_left=summary["files_left"])
 
     repo_indexer.write_project_state(
         repo, {"head": head, "branch": branch, "chunker_version": SemanticChunker.version}
@@ -425,6 +467,22 @@ def _run_cleanup(
     return [], True
 
 
+def _record_result(result: IngestResult) -> None:
+    """Count the run of one repository. Record the time of a success, and warn about a repository
+    that waits for the next pass because this one ran out of time."""
+    labels = {"repo": result.repo, "result": "deadline" if result.stopped else "success"}
+    GLOBAL_METRICS.increment_counter("devops_cli_rag_ingest_runs_total", value=1.0, labels=labels)
+    emit(RAG_INGEST_RUNS_TOTAL, 1.0, labels)
+    if result.stopped:
+        logger.warning(
+            "Repository '%s' stopped before the deadline of the pod, files left: %s",
+            result.repo,
+            "all changed files" if result.files_left is None else result.files_left,
+        )
+    else:
+        emit(RAG_INGEST_LAST_SUCCESS_TIMESTAMP, time.time(), {"repo": result.repo})
+
+
 def run_ingest_pass(
     repos: list[str] | None = None,
     *,
@@ -435,8 +493,13 @@ def run_ingest_pass(
     git_runner: Any = None,
     gh_runner: Any = None,
     indexer: WorkspaceIndexer | None = None,
+    stop_at: datetime | None = None,
 ) -> list[IngestResult]:
-    """Execute complete ingestion pass over configured repositories."""
+    """Execute complete ingestion pass over configured repositories.
+
+    A pass that runs out of time at `stop_at` is no failure: the next pass goes on with the files
+    that are left. Each later repository still gets its visibility and the check of its head.
+    """
     settings = settings or load_settings()
     configured_repos, targets = _validate_target_repos(repos, repo_filter, settings)
     rag_dir = data_dir or resolve_data_path(settings.data.rag_dir)
@@ -490,16 +553,10 @@ def run_ingest_pass(
                     indexer=indexer,
                     settings=settings,
                     visibility=repo_visibility,
+                    stop_at=stop_at,
                 )
                 results.append(res)
-                now_ts = time.time()
-                emit(RAG_INGEST_LAST_SUCCESS_TIMESTAMP, now_ts, {"repo": repo})
-                GLOBAL_METRICS.increment_counter(
-                    "devops_cli_rag_ingest_runs_total",
-                    value=1.0,
-                    labels={"repo": repo, "result": "success"},
-                )
-                emit(RAG_INGEST_RUNS_TOTAL, 1.0, {"repo": repo, "result": "success"})
+                _record_result(res)
             except Exception as exc:
                 GLOBAL_METRICS.increment_counter(
                     "devops_cli_rag_ingest_runs_total",

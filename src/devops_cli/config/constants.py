@@ -2096,6 +2096,8 @@ CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
 CONST_SERVICE_METRICS_PORT: Final[int] = 8001
 CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
 CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 85
+# Argo Workflows gives each container the time at which it ends the pod, or its zero time.
+CONST_ARGO_DEADLINE_ENV: Final[str] = "ARGO_DEADLINE"
 # Where a process with no `valkey-roadmap` keeps the consecutive stops of the implement lane: a file
 # in the `roadmap` directory of the data directory, beside each repository's `schedule.json`. A
 # GitHub login has no dot, so the file name is no repository owner's directory.
