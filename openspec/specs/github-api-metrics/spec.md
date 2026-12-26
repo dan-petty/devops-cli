@@ -84,6 +84,10 @@ Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, 
 - **WHEN** a webhook delivery arrives while a poll waits in the queue of the lane
 - **THEN** the round of both triggers names the row `webhook`
 
+#### Scenario: The metrics command reads two repositories
+- **WHEN** `devops roadmap metrics` runs with `example/first` and `example/second` in `service.repos`
+- **THEN** each request for `example/first` has `repo` `example/first` and `row` `metrics`, and each request for `example/second` has `repo` `example/second` and `row` `metrics`
+
 ### Requirement: Each paced GitHub request names the HTTP status of its answer
 
 The request counter SHALL name the HTTP status of the answer to each paced GitHub request in its `status` label. A request that gets no answer, and a gh command, SHALL name the status `none`.
@@ -205,11 +209,11 @@ A test SHALL walk each `devops` command that a container of a pod template in `k
 
 #### Scenario: The commands of the pod templates of the repository
 - **WHEN** the test walks the pod templates of `k8s/devops/`, and `uv run devops k8s lint k8s/devops` runs
-- **THEN** each of the 33 commands is either one of the 18 that reach a `request_scope` call naming `repo` and `row` with the row of the test's table, or one of the 15 that the table names with a reason, and both commands pass
+- **THEN** each of the 33 commands is either one of the 19 that reach a `request_scope` call naming `repo` and `row` with the row of the test's table, or one of the 14 that the table names with a reason, and both commands pass
 
 ### Requirement: Cluster documentation names the requests that count as other
 `docs/CLUSTER.md` SHALL state which GitHub requests count as `repo="other"` and which count as `row="other"`.
 
 #### Scenario: A reader finds the requests that count as other
 - **WHEN** a test reads the paragraph of `docs/CLUSTER.md` about `devops_cli_github_requests_total`
-- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`
+- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`

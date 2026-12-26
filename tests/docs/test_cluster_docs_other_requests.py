@@ -7,7 +7,6 @@ from pathlib import Path
 CLUSTER_DOC = Path(__file__).resolve().parents[2] / "docs" / "CLUSTER.md"
 
 COMMANDS = (
-    "devops roadmap metrics",
     "devops roadmap brain daily",
     "devops roadmap eval funnel",
     "devops infra drift",
