@@ -6,7 +6,9 @@
 # the repository) and {namespaces} (the project namespaces, joined with |: the setting
 # roadmap.project_review.namespaces when it lists names, else the namespaces that carry the labels
 # of the repository, read once for each review); a jq program reads $start
-# and $end (Unix seconds) and $repo. A query gives no host name: no grouping by node or instance.
+# and $end (Unix seconds) and $repo. In a prometheus query, {repo} is the casefolded name, as in the
+# repo label of each metric (docs/TELEMETRY.md); each other reader takes the spelling of the review.
+# A query gives no host name: no grouping by node or instance.
 # A query gives no name of a workload outside the project namespaces (#6615): a rows fact that
 # groups or joins by namespace or pod holds the matcher namespace=~"{namespaces}" in each selector
 # whose metric has a namespace label, in its query and in its base. A fixed namespace alone, such

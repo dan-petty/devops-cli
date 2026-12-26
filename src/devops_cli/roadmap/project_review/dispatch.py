@@ -520,6 +520,15 @@ def _reads_window(fact: CatalogFact) -> bool:
     return _RANGE in fact.query
 
 
+def _placeholders(fact: CatalogFact, values: Mapping[str, str]) -> Mapping[str, str]:
+    """`values` for the queries of `fact`: the label of a metric holds the casefolded name of the
+    repository (ADR 0022), and each other reader takes the spelling of the review. A plan can hold
+    a named placeholder, which is not a repository."""
+    if fact.reader is not ReaderKind.PROMETHEUS:
+        return values
+    return {**values, "repo": values["repo"].casefold()}
+
+
 def _probe(fact: CatalogFact, values: Mapping[str, str]) -> str:
     """The read that tells whether the base metric of `fact` has a series in the time scope of
     its query: the window, or the window end."""
@@ -597,7 +606,8 @@ def read_catalog(catalog: Catalog, context: ReadContext) -> CatalogResult:
         rules = catalog.rules(fact)
         reason = _unmet(rules.requires, context, paths) or _too_early(fact, context)
         expired = None if reason else _expired(rules.retention_days, context)
-        query = render_query(fact.query, values)
+        named = _placeholders(fact, values)
+        query = render_query(fact.query, named)
         if reason is None and expired is None and _reads_namespaces(fact) and not scope.names:
             # A failed read of the labels is an error, not a missing label (#10854).
             status = FactStatus.SKIPPED if scope.error is None else FactStatus.ERROR
@@ -607,7 +617,7 @@ def read_catalog(catalog: Catalog, context: ReadContext) -> CatalogResult:
         elif expired is not None:
             facts.append(_fact(fact, query, status=FactStatus.EXPIRED, reason=expired))
         else:
-            facts.append(_read_fact(fact, query, values, arguments, answers))
+            facts.append(_read_fact(fact, query, named, arguments, answers))
     collection = Collection(
         reads=dict(answers.reads.counts), seconds=round(time.monotonic() - started, 1)
     )
@@ -702,6 +712,7 @@ def plan_catalog(
         )
     each: list[PlannedRequest] = []
     for fact in catalog.facts:
+        named = _placeholders(fact, values)
         condition = _condition(catalog.rules(fact).requires)
         if fact.not_before is not None:
             first = MESSAGES.roadmap.review_plan_first_time.format(time=utc_text(fact.not_before))
@@ -709,7 +720,7 @@ def plan_catalog(
         each.append(
             PlannedRequest(
                 method=fact.reader,
-                target=f"{fact.id}: {render_query(fact.query, values)}",
+                target=f"{fact.id}: {render_query(fact.query, named)}",
                 condition=condition,
                 repeat=(
                     MESSAGES.roadmap.review_plan_each_slice
@@ -723,7 +734,7 @@ def plan_catalog(
             each.append(
                 PlannedRequest(
                     method=fact.reader,
-                    target=f"{fact.id}: {_probe(fact, values)}",
+                    target=f"{fact.id}: {_probe(fact, named)}",
                     condition=" and ".join(part for part in (condition, empty) if part),
                 )
             )

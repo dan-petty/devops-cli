@@ -136,9 +136,10 @@ metric series limits:
 - One `roadmap-service` pod exports at most 8,000 series on `/metrics`. Alert `DevopsCliMetricSeriesOverBudget` fires when `max(scrape_samples_scraped{job="roadmap-service"}) > 8000` holds for 30 minutes.
 - One primed counter of the Service holds at most 2,500 label sets for 9 repositories.
 
-The repository has one value in the three signals (#4576). The `repo` label of a Service
-metric is the casefolded `owner/name` of a repository of `service.repos`, and `other` for a
-repository that the setting does not hold. The `repo` field of each JSON line, and of each
+The repository has one value in the three signals (#4576). The `repo` label of each
+exported metric is the casefolded `owner/name`, also when `service.repos` holds capitals, and a
+Service metric has `other` for a repository that the setting does not hold. The text of a log
+line keeps the spelling of the setting. The `repo` field of each JSON line, and of each
 exported log record, that the Service writes for a repository's work is the same casefolded
 `owner/name`, and the router's line for a delivery names it too. A round span carries the
 VCS attributes `vcs.provider.name`, `vcs.owner.name` and `vcs.repository.name`, and no
