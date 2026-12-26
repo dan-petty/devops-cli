@@ -325,5 +325,5 @@ A workstation start digest SHALL add a pending proposal of the client only when 
 - **THEN** the digest holds one `proposal:` line for each of the two, and each line carries its title and its body
 
 #### Scenario: A pending feedback proposal stays readable by its own client
-- **WHEN** a test writes a pending `stale` proposal of the client `ws-1` and reads `proposal:<id>` with `devops brain show --json` as `ws-1`
+- **WHEN** a test writes a pending `stale` proposal of the client `ws-1` and reads `proposal:<id>` with `devops brain show proposal:<id> --json` as `ws-1`
 - **THEN** the show returns the proposal, marked `pending`, and the start digest of another harness of `ws-1` holds no line for it
