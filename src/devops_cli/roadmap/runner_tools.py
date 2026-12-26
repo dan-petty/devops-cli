@@ -249,6 +249,10 @@ NOT_IN_RUNNER: dict[str, str] = {
         "Only the `bwrap` row runs the tests marked `bwrap`, and it skips with the cause on a host "
         "that cannot make the sandbox."
     ),
+    "restic": (
+        "Only an opt-in `record` test runs it, to compare the fake of the agent state backup with the "
+        "real program. A Job makes no backup of an agent state."
+    ),
     "google-chrome": (
         "Only the opt-in `browser` suite (`make test-browser`) runs it on a stock GitHub-hosted "
         "runner with Chrome: `tests/roadmap/project_review/test_review_page_browser.py`, "

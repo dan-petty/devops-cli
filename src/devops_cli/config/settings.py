@@ -3432,6 +3432,20 @@ class StoreConfig(BaseModel):
         return value
 
 
+class DevcontainerConfig(BaseModel):
+    """Configuration of the dev container commands (#11581)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    backup_repository: Annotated[str | None, Variable()] = Field(
+        default=None,
+        description=(
+            "restic repository for the backup of the agent state, such as "
+            "`s3:https://s3.example.com/agent-state`. With no value, no backup runs"
+        ),
+    )
+
+
 class ArtifactsConfig(BaseModel):
     """Where Service jobs publish artifacts: the `artifacts` content kind owns bucket and prefix (#10725)."""
 
@@ -3667,6 +3681,7 @@ class Settings(BaseSettings):
     search: SearchConfig = SearchConfig()
     infra: InfraConfig = InfraConfig()
     store: StoreConfig = StoreConfig()
+    devcontainer: DevcontainerConfig = DevcontainerConfig()
     tf: TFConfig = TFConfig()
     output: OutputConfig = OutputConfig()
     ui: UIConfig = UIConfig()
@@ -4445,6 +4460,21 @@ def get_store_access_key_id(settings: Settings | None = None) -> str | None:
 def get_store_secret_access_key(settings: Settings | None = None) -> str | None:
     """Resolve the content store S3 secret access key through keyring, Vault, or env."""
     return _resolve("store.secret_access_key", settings or load_settings())
+
+
+def get_devcontainer_backup_password(settings: Settings) -> str | None:
+    """Resolve the password of the restic repository of the agent state."""
+    return _resolve("devcontainer.backup_password", settings)
+
+
+def get_devcontainer_backup_access_key_id(settings: Settings) -> str | None:
+    """Resolve the S3 access key ID for the restic repository of the agent state."""
+    return _resolve("devcontainer.backup_access_key_id", settings)
+
+
+def get_devcontainer_backup_secret_access_key(settings: Settings) -> str | None:
+    """Resolve the S3 secret access key for the restic repository of the agent state."""
+    return _resolve("devcontainer.backup_secret_access_key", settings)
 
 
 def get_mcp_stage_token(settings: Settings | None = None) -> str | None:

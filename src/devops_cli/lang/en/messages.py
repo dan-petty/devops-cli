@@ -2591,6 +2591,10 @@ class DevcontainerMessages:
     state_reason_secret: str = "Line {line} holds a secret ({label})."
     state_left_out: str = "Left out {path}: {reason} Move it yourself."
     state_kept_newer: str = "Kept {path}: it is newer than the file of the archive."
+    state_kept: str = (
+        "Kept {path}: an import does not replace this file. To get the file of the archive, move "
+        "yours away and run the command again."
+    )
     state_backup: str = "The replaced files are in {path}."
     export_state_done: str = (
         "Wrote {count} files to {path}. The notes are private: delete the archive after the import."
@@ -2603,6 +2607,25 @@ class DevcontainerMessages:
     import_state_dry_run: str = (
         "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
         "{kept} kept."
+    )
+    restic_install_hint: str = (
+        "Install restic (https://restic.readthedocs.io/en/stable/020_installation.html), or use a "
+        "devtools image that has it ({image})."
+    )
+    backup_done: str = "Backed up {count} files."
+    backup_not_due: str = "The last backup is less than one day old. Made no backup."
+    backup_started: str = "Started a backup of the agent state in the background"
+    backup_waits: str = (
+        "The backup of the agent state starts after `devops devcontainer unlock-keyring`"
+    )
+    backup_never: str = (
+        "Warning: The agent state has no backup from this home folder. On a new workstation or "
+        "with a new home folder, run `devops devcontainer restore-state`, else `devops "
+        "devcontainer backup-state`. After that, a container start makes one backup a day"
+    )
+    backup_fault: str = (
+        "Warning: The last backup of the agent state failed. {fault} To make a backup now, run "
+        "`devops devcontainer backup-state`"
     )
 
 

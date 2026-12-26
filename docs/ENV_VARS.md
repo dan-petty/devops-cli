@@ -158,6 +158,10 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_DATA_RUNS_DIR` | `data.runs_dir` | No | Storage directory for benchmark and evaluation run records, the run store's source of truth |
 | `DEVOPS_CLI_DATA_SAMPLES_DIR` | `data.samples_dir` | No | Storage directory for open-source sample repositories fetched at their pinned commits |
 | `DEVOPS_CLI_DATA_TLS_DIR` | `data.tls_dir` | No | Storage directory for generated local CA and TLS certificates |
+| `DEVOPS_CLI_DEVCONTAINER_BACKUP_ACCESS_KEY_ID` | `devcontainer.backup_access_key_id` | Yes | S3 access key ID for the restic repository of the agent state (stored in OS keyring) |
+| `DEVOPS_CLI_DEVCONTAINER_BACKUP_PASSWORD` | `devcontainer.backup_password` | Yes | Password of the restic repository of the agent state (stored in OS keyring) |
+| `DEVOPS_CLI_DEVCONTAINER_BACKUP_REPOSITORY` | `devcontainer.backup_repository` | No | restic repository for the backup of the agent state, such as `s3:https://s3.example.com/agent-state`. With no value, no backup runs |
+| `DEVOPS_CLI_DEVCONTAINER_BACKUP_SECRET_ACCESS_KEY` | `devcontainer.backup_secret_access_key` | Yes | S3 secret access key for the restic repository of the agent state (stored in OS keyring) |
 | `DEVOPS_CLI_FIRECRAWL_API_KEY` | `firecrawl.api_key` | Yes | API key for the Firecrawl web search API Also read from `FIRECRAWL_API_KEY`. |
 | `DEVOPS_CLI_GEMINI_API_KEY` | `gemini.api_key` | Yes | Google Gemini API key that `devops k8s push-secrets` writes to the LLM gateway Secret (stored in OS keyring) |
 | `DEVOPS_CLI_GITEA_ADMIN_PASSWORD` | `gitea.admin_password` | Yes | Password of Gitea's admin user, which `devops k8s push-secrets` writes to Secret gitea/gitea-admin (stored in OS keyring) |

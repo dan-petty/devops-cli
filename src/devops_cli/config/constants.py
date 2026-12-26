@@ -184,6 +184,10 @@ CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
         "Content store (`store`)",
         "S3-compatible content store endpoint, public web base URL, and signing region.",
     ),
+    "devcontainer": (
+        "Dev container (`devcontainer`)",
+        "The restic repository that `devops devcontainer backup-state` writes the agent state to.",
+    ),
 }
 CONST_PROJECT_CONFIG_ENV = "DEVOPS_CLI_CONFIG"  # absolute path overrides CWD lookup
 CONST_CONFIG_OVERRIDE_ENV: Final[str] = "DEVOPS_CLI_CONFIG_OVERRIDE"
@@ -579,6 +583,7 @@ CONST_DOCS_NAME_CHECKED_CLASSES: Final[tuple[str, ...]] = (
 # or review fact catalogs whose prefix matches a top-level `Settings` section (#4910).
 CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
     {
+        "devcontainer.metadata",
         "infra.apply",
         "k8s.cluster.name",
         "k8s.namespace.name",

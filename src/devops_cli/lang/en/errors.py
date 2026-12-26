@@ -444,6 +444,30 @@ class DevcontainerErrorMessages:
     state_map_missing_new: str = (
         "The new path {path} of --map is no folder on this workstation. No file changed."
     )
+    state_workspace_missing: str = (
+        "The archive holds files of a workspace folder. Give the folder for them with --workspace: "
+        "it must exist, and it cannot be the home folder or in a git repository. No file changed."
+    )
+    backup_no_repository: str = (
+        "No repository for the backup. Run `devops config set devcontainer.backup_repository "
+        "<restic repository>`."
+    )
+    backup_no_credential: str = (
+        "No value for {keys}. Run `devops config set <key>` for each one. If the keyring is "
+        "locked, run `devops devcontainer unlock-keyring` first."
+    )
+    backup_repository_missing: str = (
+        "The setting devcontainer.backup_repository names no restic repository. To make a new one "
+        "there, run `devops devcontainer backup-state --init`."
+    )
+    backup_failed: str = "restic failed with exit code {code}: {reason}."
+    backup_no_answer: str = "The backup store gave no answer in {seconds:.0f} seconds."
+    backup_loses: str = (
+        "The newest snapshot holds {paths}, and a new one would not. If you lost these files, run "
+        "`devops devcontainer restore-state` first."
+    )
+    backup_unfinished: str = "The backup did not end."
+    backup_runs: str = "A backup of this workspace already runs."
 
 
 @dataclass(frozen=True)

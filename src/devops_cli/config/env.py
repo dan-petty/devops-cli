@@ -255,6 +255,18 @@ CREDENTIALS: tuple[Credential, ...] = (
         "store.secret_access_key",
         "Content store S3 secret access key (stored in OS keyring)",
     ),
+    Credential(
+        "devcontainer.backup_password",
+        "Password of the restic repository of the agent state (stored in OS keyring)",
+    ),
+    Credential(
+        "devcontainer.backup_access_key_id",
+        "S3 access key ID for the restic repository of the agent state (stored in OS keyring)",
+    ),
+    Credential(
+        "devcontainer.backup_secret_access_key",
+        "S3 secret access key for the restic repository of the agent state (stored in OS keyring)",
+    ),
 )
 
 _CREDENTIALS_BY_KEY: dict[str, Credential] = {c.key: c for c in CREDENTIALS}

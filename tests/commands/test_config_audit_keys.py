@@ -73,7 +73,7 @@ def test_config_audit_keys_json_output() -> None:
         "keys" in data,
         "is_compliant" in data,
         len(data["keys"]),
-    ) == (True, True, True, 41)
+    ) == (True, True, True, 44)
 
     keys = {k["key"] for k in data["keys"]}
     assert (
@@ -102,6 +102,9 @@ def test_config_audit_keys_json_output() -> None:
         "mattermost.deploys_hook" in keys,
         "store.access_key_id" in keys,
         "store.secret_access_key" in keys,
+        "devcontainer.backup_password" in keys,
+        "devcontainer.backup_access_key_id" in keys,
+        "devcontainer.backup_secret_access_key" in keys,
         "mcp.stage_token" in keys,
         "mcp.implement_token" in keys,
         "tf.github_reader.private_key" in keys,
@@ -109,7 +112,7 @@ def test_config_audit_keys_json_output() -> None:
         "openrouter.management_key" in keys,
         "roadmap.state.sweep_password" in keys,
         "roadmap.state.metrics_password" in keys,
-    ) == (True,) * 31
+    ) == (True,) * 34
 
 
 def test_config_audit_keys_table_rendering() -> None:

@@ -292,6 +292,49 @@ USER vscode
   for pid in $(pgrep -u "$(id -u)" -f '[-]-type=fileWatcher'); do echo "$pid $(cat /proc/$pid/fdinfo/* 2>/dev/null | grep -c '^inotify')"; done
   ```
 
+### Back up the agent state
+`devops devcontainer backup-state` makes an encrypted snapshot of the agent state in a [restic](https://restic.readthedocs.io/) repository, for example in an S3 bucket. The snapshot holds the settings and memory notes that `export-state` writes ([next section](#move-to-a-new-workstation)), and no credential.
+
+It also holds files of the workspace folder, if the folder is in no git repository: `config.yaml`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.vscode/`, `.devcontainer/`, and the settings, skills, agents, commands, hooks and rules in `.claude/`.
+
+Do these steps one time:
+
+1. Run `restic version`. If the container does not have restic, [install it](https://restic.readthedocs.io/en/stable/020_installation.html).
+2. Make a password for the repository. Keep a copy of the password, the S3 key and the address of the repository offline, for example on paper. The keyring of a lost workstation cannot give them, and nobody can read a snapshot without the password.
+3. Store them. Each command without a value asks for it and does not show it:
+   ```bash
+   devops config set devcontainer.backup_repository s3:https://s3.example.com/agent-state
+   devops config set devcontainer.backup_password
+   devops config set devcontainer.backup_access_key_id
+   devops config set devcontainer.backup_secret_access_key
+   ```
+   Use one repository for each workspace folder, because a restore reads the newest snapshot of the repository.
+4. Make the repository and the first snapshot. The command names each file that it left out:
+   ```bash
+   devops devcontainer backup-state --init
+   ```
+
+After the first snapshot, a container start makes a new one in the background when the last one is older than one day.
+
+To restore on a new workstation, use the offline copies:
+
+1. Clone the repositories, start the dev container and run `devops devcontainer unlock-keyring`.
+2. Store the password and the S3 key with the last three commands of step 3 above. Do not make a backup before the restore.
+3. Restore the newest snapshot. Give the address of the repository in the environment, because a restore keeps an existing `config.yaml`. Give one `--map` for each checkout that has a new path:
+   ```bash
+   DEVOPS_CLI_DEVCONTAINER_BACKUP_REPOSITORY=s3:https://s3.example.com/agent-state \
+     devops devcontainer restore-state --map /workspaces/devops-cli=/workspaces/dev/repos/devops-cli
+   ```
+4. If `devops config get devcontainer.backup_repository` prints no address, store it with the first command of step 3 above.
+5. Do the manual steps of the [next section](#move-to-a-new-workstation), because a snapshot never holds a credential.
+
+- **A failed backup**: the next container start gives one warning with the reason, and tries again.
+- **A locked keyring**: a backup cannot read its password, so it starts after `devops devcontainer unlock-keyring`.
+- **A new workstation or a new home folder**: a container start makes no backup before the first `backup-state` or `restore-state`, because a snapshot of an empty home folder would be the newest one. If the workspace folder stayed, the restore replaces the files in it that changed after the snapshot, and it prints the folder with their copies.
+- **Lost files**: the daily backup stops when it would hold no file of a kind that the newest snapshot holds, for example after the loss of the workspace folder. The next container start names the kind. Run `restore-state` to get the files back, or `backup-state` to go on without them. After the loss of the workspace folder, run `restore-state` before you make a new `config.yaml`: the rule finds a missing file, and not a new one in its place.
+- **Old snapshots**: `backup-state` deletes no snapshot. Remove old ones where the bucket is, for example with the prune job of a K8up `Schedule`.
+- **A file with a possible secret**: it stays out of the snapshot. To see the names, run `devops devcontainer export-state - --workspace . --dry-run`.
+
 ### Move to a new workstation
 Agents keep their settings and memory notes in the home folder, not in the repository. Claude Code and Kilo name the memory folder of a project from the path of its checkout. If the checkout has another path on the new workstation, a copied folder keeps the old name and no session reads it. `devops devcontainer export-state` and `import-state` move the notes and give each folder its new name.
 
@@ -313,6 +356,8 @@ Agents keep their settings and memory notes in the home folder, not in the repos
 5. Delete the archive on both workstations.
 
 - **A new checkout path**: each `--map` new path must be an existing folder on the workstation. If it is not, `import-state` exits 1 and writes no file. The output of an import and of a `--dry-run` names each memory folder that gets files.
+- **A workspace folder with no git repository**: give `--workspace <folder>` to both commands, and the archive also holds the files that a backup holds. An import keeps an existing `config.yaml` and names it. To get the archived one, move yours away and run the import again.
+- **A pipe**: `export-state -` writes the archive to stdout, and `import-state -` reads it from stdin.
 - **An existing file**: `import-state` copies a file to the folder that it prints before it replaces the file. It replaces `settings.json` even if the file on the new workstation is newer. It keeps a memory note that is newer, and names it.
 - **A kept `MEMORY.md`**: Claude Code reads this index at the start of a session. If the import kept a newer index, add a line for each restored note.
 - **A preview**: both commands have `--dry-run`, which writes no file, and `--json`.

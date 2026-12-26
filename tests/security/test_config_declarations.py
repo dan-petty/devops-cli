@@ -378,6 +378,10 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_STORE_REGION",  # #4761
         "DEVOPS_CLI_STORE_ACCESS_KEY_ID",  # #4761
         "DEVOPS_CLI_STORE_SECRET_ACCESS_KEY",  # #4761
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_REPOSITORY",  # #11581
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_PASSWORD",  # #11581
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_ACCESS_KEY_ID",  # #11581
+        "DEVOPS_CLI_DEVCONTAINER_BACKUP_SECRET_ACCESS_KEY",  # #11581
         "DEVOPS_CLI_STORE_REQUEST_TIMEOUT_SECONDS",  # #4733
         "DEVOPS_CLI_TF_GITHUB_READER_APP_ID",  # #5320
         "DEVOPS_CLI_TF_GITHUB_READER_INSTALLATION_ID",  # #5320
@@ -548,6 +552,9 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "gitea.gate_token": "gitea_gate_token",  # #9756
     "store.access_key_id": "store_access_key_id",  # #4761
     "store.secret_access_key": "store_secret_access_key",  # #4761
+    "devcontainer.backup_password": "devcontainer_backup_password",  # #11581
+    "devcontainer.backup_access_key_id": "devcontainer_backup_access_key_id",  # #11581
+    "devcontainer.backup_secret_access_key": "devcontainer_backup_secret_access_key",  # #11581
     "tf.github_reader.private_key": "tf_github_reader_private_key",  # #5320
     "roadmap.brain.token": "roadmap_brain_token",  # #9693
     "roadmap.state.password": "roadmap_state_password",  # #7294

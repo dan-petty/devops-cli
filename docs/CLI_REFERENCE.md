@@ -86,6 +86,8 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops devcontainer bootstrap-k8s [OPTIONS]` | Execute Minikube cluster startup in the background. |
 | | `devops devcontainer export-state [OPTIONS] <archive>` | Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential. |
 | | `devops devcontainer import-state [OPTIONS] <archive>` | Restore the settings and memory notes of the agents from an archive of export-state. |
+| | `devops devcontainer backup-state [OPTIONS]` | Back up the settings and memory notes of the agents to the restic repository of `devcontainer.backup_repository`. The snapshot is encrypted and holds no credential. |
+| | `devops devcontainer restore-state [OPTIONS]` | Restore the settings and memory notes of the agents from the newest snapshot of backup-state. |
 | [**workspace**](commands/workspace.md) | `devops workspace add [OPTIONS] <repo_path>` | Add a folder to the VS Code workspace file. |
 | | `devops workspace remove [OPTIONS] <repo_path>` | Remove a folder from the VS Code workspace file. |
 | | `devops workspace generate [OPTIONS]` | Regenerate the workspace file from all repos in the repos directory. |
