@@ -423,7 +423,7 @@ def test_a_workstation_confirms_only_its_own_entries(store: Any, reader: FakeVal
 @pytest.mark.parametrize(
     "changes",
     [
-        pytest.param({"schema": 2}, id="newer-schema"),
+        pytest.param({"schema": brain_store.SCHEMA + 1}, id="newer-schema"),
         pytest.param({"kind": "rumour"}, id="unknown-kind"),
         pytest.param({"body": "x" * 16_385}, id="body-over-16k"),
         pytest.param({"title": ""}, id="no-title"),
@@ -1193,7 +1193,8 @@ def test_the_lifecycle_expiry_retires_a_stale_entry_and_deletes_a_retired_one(
     _seed(
         reader, "decision", kind="decision", state="stale", invalid_at=(NOW - 90 * day).isoformat()
     )
-    _seed(reader, "newer", schema=2, state="stale", invalid_at=(NOW - 90 * day).isoformat())
+    newer = brain_store.SCHEMA + 1
+    _seed(reader, "newer", schema=newer, state="stale", invalid_at=(NOW - 90 * day).isoformat())
     reader.hset(ENTRIES, "_canary", json.dumps({"schema": 1}))
 
     result = brain_store.expire_entries(store, REPO, NOW, max_changes=10)

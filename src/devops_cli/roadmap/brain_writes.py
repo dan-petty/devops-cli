@@ -18,7 +18,10 @@ credential or a store that is down. The id of a proposal is a hash of its text, 
 send it again: a proposal that arrived answers `known`.
 
 **The older side sets the schema.** A server that does not read the schema of the record names its
-highest one, and the client sends the record again at that one.
+highest one, and the client sends the record again at that one. A record with a note (#11734) needs
+schema 2: without its fields it would be another entry, in another scope or with no security class.
+So the client never sends a part of it, and an older server gets it from the quarantine after its
+upgrade. That server refuses the arguments that it does not know before it runs the command.
 
 **The quarantine.** A record that the endpoint refuses for its form (`refused:http_413` or
 `refused:schema`) goes to `quarantine.jsonl` in the state folder of the user, mode 0600, one line
@@ -49,10 +52,10 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.output import write_text_file
 from devops_cli.roadmap.brain_client import ask_brain, state_folder
-from devops_cli.roadmap.brain_contract import SCHEMA_REFUSED
+from devops_cli.roadmap.brain_contract import SCHEMA_REFUSED, is_unknown_argument
 from devops_cli.roadmap.brain_gate import GateResult, gate_text
 from devops_cli.roadmap.brain_remote import _session_repository, _visibility
-from devops_cli.roadmap.brain_store import ProposalRequest, ProposeResult
+from devops_cli.roadmap.brain_store import OWNER_SCOPE, ProposalRequest, ProposeResult
 
 logger = logging.getLogger(__name__)
 
@@ -77,15 +80,25 @@ def _tool_call(request: ProposalRequest) -> tuple[str, dict[str, Any]]:
         entry = {"entry_id": request.identifier, "op": request.op}
         return "brain_feedback", {**entry, "repo": request.scope}
     text = {"title": request.title, "body": request.body, "source": list(request.sources)}
+    if request.note is not None:
+        named = {**_note_arguments(request), "origin_key": request.origin_key or request.title}
+        return "brain_add", {**text, "kind": request.kind, **named}
     if request.op == "add":
         return "brain_add", {**text, "kind": request.kind, "repo": request.scope}
     return "brain_update", {**text, "entry_id": request.identifier, "repo": request.scope}
 
 
+def _note_arguments(request: ProposalRequest) -> dict[str, Any]:
+    """The arguments of the note of `request`. `repo` is its repository, also for the owner scope."""
+    note = request.value().get("note", {})
+    owner = {"owner_scope": True} if request.scope.casefold() == OWNER_SCOPE else {}
+    return {"repo": note.pop("repository"), **note, **owner}
+
+
 def _gate(arguments: dict[str, Any]) -> GateResult:
     """The result of the local gate for each text that a tool call holds."""
     sources = arguments.get("source")
-    texts = [arguments.get(name, "") for name in ("title", "body", "entry_id")]
+    texts = [arguments.get(name, "") for name in ("title", "body", "entry_id", "origin_key")]
     return gate_text("\n".join(map(str, texts + (sources if isinstance(sources, list) else []))))
 
 
@@ -100,7 +113,16 @@ def _from_public(scope: str) -> bool:
 def _call(tool: str, arguments: dict[str, Any], schema: int) -> tuple[ProposeResult, int | None]:
     """The result of one write at `schema`, and the `max_schema` of the server. Schema 1 is not
     named, so an endpoint of a release before #11655 takes the call."""
-    answer = ask_brain(tool, arguments if schema == 1 else {**arguments, "schema": schema})
+    try:
+        answer = ask_brain(tool, arguments if schema == 1 else {**arguments, "schema": schema})
+    except BrainEndpointError as exc:
+        if schema == 1 or not is_unknown_argument(str(exc)):
+            raise
+        raise BrainEndpointRecordError(
+            f"The brain endpoint reads no record of schema {schema}. Upgrade the endpoint.",
+            rule=SCHEMA_REFUSED,
+            max_schema=schema - 1,
+        ) from None
     fields = ("status", "id", "state", "rule", "scope")
     result = ProposeResult(**{name: str(answer.value.get(name) or "") for name in fields})
     if not result.ok:
@@ -108,15 +130,18 @@ def _call(tool: str, arguments: dict[str, Any], schema: int) -> tuple[ProposeRes
     return result, answer.max_schema
 
 
-def _write(tool: str, arguments: dict[str, Any], schema: int) -> tuple[ProposeResult, int | None]:
-    """The result of the write at `schema`, or at the highest one that an older server names. A
-    record that the endpoint refuses for its form goes to the quarantine with its own schema."""
+def _write(
+    tool: str, arguments: dict[str, Any], schema: int, lowest: int
+) -> tuple[ProposeResult, int | None]:
+    """The result of the write at `schema`, or at the highest one that an older server names, but
+    never below `lowest`, the one that holds each field. A record that the endpoint refuses for its
+    form goes to the quarantine with its own schema."""
     spoken = schema
     while True:
         try:
             return _call(tool, arguments, spoken)
         except BrainEndpointRecordError as exc:
-            if exc.max_schema is not None and exc.max_schema < spoken:
+            if exc.max_schema is not None and lowest <= exc.max_schema < spoken:
                 spoken = exc.max_schema
                 continue
             kept = _quarantine(tool, arguments, schema, exc)
@@ -128,14 +153,15 @@ def _write(tool: str, arguments: dict[str, Any], schema: int) -> tuple[ProposeRe
 def send_proposal(request: ProposalRequest) -> ProposeResult:
     """Send `request` to the endpoint as one tool call. A refusal of the local gate gives its rule
     and sends nothing. A write that the endpoint does not take raises a `BrainEndpointError`."""
-    validate_owner_repo(request.scope)
+    validate_owner_repo(request.scope if request.note is None else request.note.repository)
     tool, arguments = _tool_call(request)
     gate = _gate(arguments)
     if gate.refused is not None:
         return ProposeResult("refused", rule=gate.refused, scope=request.scope)
-    if request.private_source or gate.private_rules or not _from_public(request.scope):
+    if request.is_private_source or gate.private_rules or not _from_public(request.scope):
         arguments["private_source"] = True
-    result, max_schema = _write(tool, arguments, request.schema)
+    lowest = request.record_schema
+    result, max_schema = _write(tool, arguments, max(request.schema, lowest), lowest)
     if max_schema is not None:
         _send_held(max_schema)
     return result

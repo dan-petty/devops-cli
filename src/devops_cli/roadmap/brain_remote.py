@@ -16,7 +16,8 @@ folder as the session repository. Each session gets the public entries, and thes
 
 `allowed_visibility` holds the rule, and each hit names its scope (#11659). `search` and `show` name
 a scope with `--private-scope`. A session that is not private sends no call for another repository
-that is not known as public, unless it names that repository as the private scope.
+that is not known as public, unless it names that repository as the private scope. The rows of
+`own_brain_ids` are ids and no entries, so each session gets the ones of its client (#11735).
 
 GitHub tells the visibility, and the RAG index tells it when GitHub gives no answer. A record that
 names no visibility counts as private. A dropped entry leaves no trace: `show` gives the text of an
@@ -52,6 +53,7 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.output import write_json_file
 from devops_cli.roadmap.brain_client import call_brain, endpoint_url, state_file
+from devops_cli.roadmap.brain_durable import ID_FIELDS
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_service import (
     BrainRecord,
@@ -253,6 +255,17 @@ def list_brain_entries(
     return {**page, "entries": kept, "next_cursor": page.get("next_cursor")}
 
 
+def own_brain_ids(repo: str) -> dict[str, Any]:
+    """The ids of the entries and the pending proposals of this client. A row keeps the fields of an
+    id only, so it needs no visibility."""
+    _check_target(repo)
+    answer = call_brain("brain_list", {"repo": repo, "own_ids": True})
+    if not isinstance(answer.get("ids"), list):
+        raise BrainEndpointError("The brain endpoint gave no list of ids.")
+    rows = [{name: str(row.get(name, "")) for name in ID_FIELDS} for row in _objects(answer["ids"])]
+    return {"ids": rows, "deny": _objects(answer.get("deny"))}
+
+
 def brain_digest(repo: str, harness: str, max_chars: int) -> dict[str, Any]:
     """The start digest of `harness`, with no line when the session may not read it. While the brain
     is away, the last one of the state folder with `stale` and the time of its read; with no such
@@ -306,4 +319,10 @@ def _kept_digest(path: Path, repo: str) -> dict[str, Any] | None:
     return {**digest, "stale": True, "read_at": read_at}
 
 
-__all__ = ["brain_digest", "list_brain_entries", "read_brain_entry", "search_brain"]
+__all__ = [
+    "brain_digest",
+    "list_brain_entries",
+    "own_brain_ids",
+    "read_brain_entry",
+    "search_brain",
+]

@@ -34,6 +34,7 @@ from devops_cli.roadmap.brain_store import (
     CURATOR_CALLER,
     WORKSTATION_CALLER,
     Caller,
+    Note,
     ProposalRequest,
     ProposeResult,
     propose,
@@ -254,6 +255,40 @@ def test_the_id_that_a_search_prints_names_the_entry(reader: FakeValkey) -> None
     _accept()
 
     assert _entry(reader)["state"] == "retired"
+
+
+def test_a_tombstone_takes_back_a_pending_note_with_a_class(reader: FakeValkey) -> None:
+    """A tombstone names a note by its identifier only, so it also takes back a pending note that has
+    a class (#11734)."""
+    sent = ProposalRequest(
+        op="add",
+        kind="insight",
+        scope=REPO,
+        title="Token budget",
+        body=BODY,
+        origin_key="n",
+        note=Note(repository=REPO, security=True),
+    )
+    assert propose(WORKSTATION_CALLER, sent, now=NOW).status == "pending"
+    (pending,) = map(json.loads, reader.hvals(PENDING))
+
+    result = _delete(pending["identifier"], caller=WORKSTATION_CALLER)
+
+    assert (result.status, result.state) == ("known", "withdrawn")
+    assert reader.hgetall(PENDING) == {}
+
+
+def test_a_note_can_return_after_a_tombstone_that_holds_a_text(reader: FakeValkey) -> None:
+    """The rev of a tombstone covers no text, also when its request holds one. So the store finds the
+    tombstone that waits, and takes the same note again before the accept step (#11734)."""
+    _add()
+    assert _accept() == [("add", "accepted")]
+    ended = ProposalRequest(
+        op="tombstone", kind="", scope=REPO, title="Token budget", body=BODY, identifier=NOTE
+    )
+    assert propose(WORKSTATION_CALLER, ended, now=NOW).status == "pending"
+
+    assert _add().status == "pending"
 
 
 # ── a note that still waits ───────────────────────────────────────────────────────────────

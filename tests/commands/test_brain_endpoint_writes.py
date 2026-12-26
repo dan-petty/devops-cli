@@ -336,8 +336,11 @@ def test_a_higher_max_schema_sends_the_record_again_once(
     assert _held() == []
 
 
-def test_an_equal_max_schema_sends_nothing_again(brain_endpoint: BrainEndpointFake) -> None:
+def test_an_equal_max_schema_sends_nothing_again(
+    brain_endpoint: BrainEndpointFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The server that refused the record refuses it again, so the client waits for a new release."""
+    monkeypatch.setattr(server, "SCHEMA", 1)
     _refuse_schema(brain_endpoint, "add")
     _run(*ADD)
     brain_endpoint.answer("feedback", PENDING)
