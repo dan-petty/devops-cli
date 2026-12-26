@@ -556,9 +556,14 @@ def _pod_requests(template: dict[str, Any]) -> tuple[Decimal, Decimal]:
     )
 
 
+# `overhead.podFixed.memory` of RuntimeClass `gvisor`, which the scheduler adds to the pod of `agent`.
+_GVISOR_OVERHEAD = parse_quantity("16Mi")
+
+
 def test_the_prepare_pod_of_an_implement_workflow_asks_for_the_room_of_the_agent_pod() -> None:
     """The volume `run` ties each later pod to the node of `prepare`, so a node with too little
-    room for `agent` must not get `prepare` (#11509)."""
+    room for `agent` and the overhead of its RuntimeClass must not get `prepare` (#11509,
+    #11325)."""
     document = next(
         doc
         for doc in _devops_documents()
@@ -566,7 +571,8 @@ def test_the_prepare_pod_of_an_implement_workflow_asks_for_the_room_of_the_agent
         and doc["metadata"]["name"] == IMPLEMENT_WORKFLOW_TEMPLATE
     )
     templates = {template["name"]: template for template in document["spec"]["templates"]}
-    assert _pod_requests(templates["prepare"]) == _pod_requests(templates["agent"])
+    cpu, memory = _pod_requests(templates["agent"])
+    assert _pod_requests(templates["prepare"]) == (cpu, memory + _GVISOR_OVERHEAD)
     prepare = templates["prepare"]["container"]["resources"]
     assert prepare["limits"] == prepare["requests"]
 

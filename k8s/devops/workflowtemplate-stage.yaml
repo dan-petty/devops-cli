@@ -134,6 +134,17 @@ spec:
           roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
           roadmap.devops-cli/branch: "{{workflow.parameters.branch}}"
           roadmap.devops-cli/worktree: "{{workflow.parameters.worktree}}"
+          # Under gVisor, a container gets no file event of another container. These three share the
+          # volume of the Argo executor, which sees the end of `agent` and `main` by such an event
+          # (#11325).
+          dev.gvisor.spec.mount.var-run-argo.share: pod
+          dev.gvisor.spec.mount.var-run-argo.type: bind
+          dev.gvisor.spec.mount.var-run-argo.options: rw
+      # A model writes the commands of `agent`, so the pod runs in the gVisor sandbox. The class
+      # covers each container of a pod. Argo has no field for it, and it joins this patch with that
+      # of the spec.
+      podSpecPatch: |
+        runtimeClassName: gvisor
       # Exit 75 means "try again later" in this project, so only that code retries, twice, at
       # 30 s and 60 s. A pod that a disruption or a failed `prepare` or `agent` ends has no exit
       # code 75 of `main` and is not retried: the stage row of the Service decides its end. The
@@ -320,7 +331,9 @@ spec:
           - name: agent
             image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
             imagePullPolicy: IfNotPresent
-            command: [devops]
+            # PID 1 is the Argo executor, which collects one ended process each second. `tini -s`
+            # collects the orphans of the agent although it is not PID 1 (#11331).
+            command: [tini, -s, --, devops]
             args:
               - roadmap
               - stage

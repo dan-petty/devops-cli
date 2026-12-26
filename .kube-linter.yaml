@@ -38,6 +38,57 @@ customChecks:
     params:
       key: ^argocd\.argoproj\.io/sync-options$
       value: ^(.*,)?(Prune=false,(.*,)?Delete=false|Delete=false,(.*,)?Prune=false)(,.*)?$
+  # SC4: a model writes the commands of the container that runs `--phase agent` in WorkflowTemplates
+  # roadmap-implement and roadmap-stage, so its pod runs under RuntimeClass gvisor (#11325). Argo has
+  # no field for the class, so the check reads the `podSpecPatch` of the template. PID 1 of an Argo
+  # container collects one ended process each second, so the agent starts under `tini -s`. `prepare`
+  # of roadmap-implement binds the claim `run` to its node, so it selects the nodes of the class.
+  - name: agent-pod-sandbox
+    description: Indicates when an agent pod of the roadmap can start outside the gVisor sandbox.
+    remediation: >-
+      Set `runtimeClassName: gvisor` on its own line in the podSpecPatch of the template that runs
+      `--phase agent`, start that container with [tini, -s, --, devops], and give the template
+      `prepare` of roadmap-implement the nodeSelector of the RuntimeClass.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "WorkflowTemplate"
+        && object.metadata.name in ["roadmap-implement", "roadmap-stage"]
+        && !(object.spec.templates.exists(t,
+          ((has(t.container) ? [t.container] : [])
+            + (has(t.containerSet) ? t.containerSet.containers : [])
+          ).exists(c, has(c.args) && "--phase" in c.args && "agent" in c.args
+            && has(c.command) && c.command == ["tini", "-s", "--", "devops"])
+          && has(t.podSpecPatch) && t.podSpecPatch.matches("(?m)^runtimeClassName: gvisor$"))
+        && (!has(object.spec.volumeClaimTemplates) || object.spec.templates.exists(t,
+          t.name == "prepare" && has(t.nodeSelector)
+          && t.nodeSelector == {"node-restriction.kubernetes.io/gvisor": "true"})))
+        ? "an agent pod of the roadmap can start outside the gVisor sandbox" : ""
+  # The Argo executor learns from a file event in /var/run/argo that `main` ended. Under gVisor, a
+  # container gets no file event of another container, unless these three annotations share the
+  # volume. Without them, the step runs to its deadline (#11325).
+  - name: gvisor-argo-volume
+    description: >-
+      Indicates when an Argo step under RuntimeClass gvisor does not share the volume of the Argo
+      executor between its containers.
+    remediation: >-
+      Set the annotations dev.gvisor.spec.mount.var-run-argo.share to pod, .type to bind and
+      .options to rw in the metadata of the template.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "WorkflowTemplate" && object.spec.templates.exists(t,
+          [object.spec, t].exists(s, has(s.podSpecPatch)
+            && s.podSpecPatch.matches("runtimeClassName[\"']?: *[\"']?gvisor"))
+          && !(has(t.metadata) && has(t.metadata.annotations)
+            && [["share", "pod"], ["type", "bind"], ["options", "rw"]].all(row,
+              ("dev.gvisor.spec.mount.var-run-argo." + row[0]) in t.metadata.annotations
+              && t.metadata.annotations["dev.gvisor.spec.mount.var-run-argo." + row[0]] == row[1]))
+        ) ? "an Argo step under gVisor does not see the end of its main container" : ""
   # A WorkflowTemplate sends an ACL user of valkey-roadmap that its job can use. The users agent and
   # brain may not write the item read model or the record lock (ROADMAP_STATE_VALKEY_ACL_TEMPLATE,
   # src/devops_cli/k8s/cluster_secrets.py), so a template sends one of them only with a command that
