@@ -50,7 +50,7 @@ Every `sum(...)` that takes part in the subtraction carries `or vector(0)`, for 
 ```promql
 (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0))
 -
-(sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429"}[{{.window}}])) or vector(0))
+(sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[{{.window}}])) or vector(0))
 ```
 
 A PromQL binary subtraction with an absent side gives no sample. Without the guard, a normal

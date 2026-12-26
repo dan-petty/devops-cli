@@ -48,8 +48,8 @@ None.
 The error and total events of SLO 3 `llm-gateway-requests` leave out key-limit 429 refusals. The
 alert `LlmGatewayRequests` no longer fires from those refusals, and the SLO ratio counts only
 caller requests that the gateway did not refuse for a key limit. The change edits the SLO spec,
-the generated Prometheus values file, one promtool case file and `k8s/README.md`. It changes no
-path under `src/`.
+the generated Prometheus values file, one promtool case file, `k8s/README.md`, and the SLI text in
+`src/devops_cli/k8s/catalog.py` with its test.
 
 ## Feasibility
 

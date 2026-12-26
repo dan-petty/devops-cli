@@ -118,7 +118,7 @@ tests:
   - name: 5 key-limit refusals per minute of 10 requests give no alert
     interval: 1m
     input_series:
-      - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="429"}'
+      - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="429", route="/v1/embeddings"}'
         values: '0+5x90'
       - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
         values: '0+10x90'
@@ -239,11 +239,17 @@ tests:
             exp_annotations:
               summary: "llm-gateway requests SLO error budget burn rate is over expected."
               title: "(ticket) llm-gateway requests SLO error budget burn rate is too fast."
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="llm-gateway", sloth_slo="requests"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests", sloth_window="1h"}'
+            value: 0.1
 
   - name: 5 key-limit refusals and 1 provider 429 per minute of 10 requests read a ratio of 0.2
     interval: 1m
     input_series:
-      - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="429"}'
+      - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="HTTPException", exception_status="429", route="/v1/embeddings"}'
         values: '0+5x90'
       - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway", exception_class="Ollama.APIConnectionError", exception_status="429"}'
         values: '0+1x90'
