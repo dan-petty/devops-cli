@@ -1304,8 +1304,7 @@ class ServeCommandHelp:
     log_level: str = "Logging level (debug, info, warning, error)."
     docs: str = "Enable or disable Swagger UI (/docs) and ReDoc (/redoc)."
     service: str = (
-        "Run continuous background service with GitHub webhook verification and "
-        "one lane for each roadmap job and repository."
+        "Run the stateless GitHub webhook router with its metrics and the read-only roadmap API."
     )
 
 
@@ -1338,6 +1337,7 @@ class DocsCommandHelp:
         "Build and serve the staged site on localhost:8000. Run the command again after a change "
         "to a page."
     )
+    site_dry_run: str = "Print the plan of the build and its requests. Build nothing."
     site_root: str = "Repository root that holds zensical.toml (default: the current directory)."
     site_project_review_url: str = (
         "Optional URL of the repository project review index added as a Project review nav link."
@@ -3423,6 +3423,10 @@ class BrainCommandHelp:
     list: str = "List the durable brain entries that the caller may read, one page at a time."
     digest: str = (
         "Print the start digest of one harness: the entries of the client from other harnesses."
+    )
+    private_scope: str = (
+        "Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one "
+        "is marked private. It needs the brain endpoint (`roadmap.brain.url`)."
     )
     list_scope: str = "Read one scope only: a repository (owner/name) or `owner`."
     list_client: str = "Read the entries of one client only. `self` names the client of the caller and adds its deny records."

@@ -13,7 +13,9 @@ service function.
 With `roadmap.brain.url` set, the commands use the brain endpoint of the cluster
 (`devops_cli.roadmap.brain_remote` for the reads, #9694, and `devops_cli.roadmap.brain_writes` for
 the writes, #11655), and without it they use the store of `roadmap.state.url`. The stdio MCP tools
-run these commands, so they use the same place.
+run these commands, so they use the same place. `search` and `show` give the private entries of the
+scope that `--private-scope` names, marked private, and only the endpoint takes that option
+(#11659).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import typer
 
 from devops_cli.commands.roadmap_shared import RepoOption, _refuse, _target
 from devops_cli.core.cli import new_typer
+from devops_cli.core.passthrough import owner_repo_option_callback
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.exceptions.roadmap import BrainEndpointError, BrainStoreError
 from devops_cli.exceptions.validation import ValidationError
@@ -53,6 +56,7 @@ from devops_cli.roadmap.brain_service import (
 )
 from devops_cli.roadmap.brain_store import (
     KINDS,
+    OWNER_SCOPE,
     SCHEMA,
     WORKSTATION_CALLER,
     ProposalRequest,
@@ -89,6 +93,18 @@ PrivateSourceOption = Annotated[
 ]
 
 
+def _scope_of(ctx: typer.Context, param: typer.CallbackParam, value: str) -> str:
+    """The scope that the option names: `owner` or an owner/name."""
+    if value.casefold() not in {"", OWNER_SCOPE}:
+        owner_repo_option_callback(ctx, param, value)
+    return value
+
+
+PrivateScopeOption = Annotated[
+    str, typer.Option("--private-scope", callback=_scope_of, help=HELP.brain.private_scope)
+]
+
+
 class FeedbackOp(StrEnum):
     """The three marks of a workstation client on an entry, and the op of a note that the client
     deleted (`brain_store._WORKSTATION_OPS`)."""
@@ -103,12 +119,12 @@ def _entry_line(record: BrainRecord) -> str:
     """The one line of `record`: index check summary or cited source snippet, with a mark on a
     private entry."""
     value = record.value()
+    mark = " (private)" if value.get("visibility") == "private" else ""
     if record.source != "index":
-        mark = " (private)" if value.get("visibility") == "private" else ""
         return f"[{record.source}] {record.text}{mark}"
     tool = value["tool"]["name"] or value["tool"]["id"] or "-"
     checked_date = value["checked_at"][:10] or "-"
-    return f"{value['number']}  {value['verdict'] or '-'}  {checked_date}  {tool}"
+    return f"{value['number']}  {value['verdict'] or '-'}  {checked_date}  {tool}{mark}"
 
 
 def _endpoint() -> str | None:
@@ -149,6 +165,7 @@ def _plan(command: str, action: str, target: str, details: dict[str, Any]) -> No
 def search_cmd(
     text: Annotated[str, typer.Argument(help=HELP.brain.search_text)],
     repo: RepoOption = None,
+    private_scope: PrivateScopeOption = "",
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
@@ -159,16 +176,20 @@ def search_cmd(
             "search",
             "read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, gateway rerank, and checkout",
             target,
-            {"text": text, "requests": ["valkey-roadmap", "embedding", "qdrant", "rerank"]},
+            {
+                "text": text,
+                "private_scope": private_scope,
+                "requests": ["valkey-roadmap", "embedding", "qdrant", "rerank"],
+            },
         )
         return
-    if _endpoint() is None:
-        found = search_brain(text, target)
-    else:
+    search: Callable[..., BrainSearch] = search_brain
+    if _endpoint() is not None:
         from devops_cli.roadmap import brain_remote
 
-        with _brain_errors():
-            found = brain_remote.search_brain(text, target)
+        search = brain_remote.search_brain
+    with _brain_errors():
+        found = search(text, target, private_scope=private_scope)
     if json_output:
         write_stdout(json.dumps(found.value()) + "\n")
         return
@@ -198,6 +219,7 @@ def _print_search(found: BrainSearch, target: str) -> None:
 def show_cmd(
     entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
     repo: RepoOption = None,
+    private_scope: PrivateScopeOption = "",
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
@@ -208,17 +230,17 @@ def show_cmd(
             "show",
             "read one entry of the brain index of valkey-roadmap",
             target,
-            {"entry": entry_id},
+            {"entry": entry_id, "private_scope": private_scope},
         )
         return
     _refuse_unconfigured()
-    if _endpoint() is None:
-        record = read_brain_entry(entry_id, target)
-    else:
+    read: Callable[..., BrainRecord | None] = read_brain_entry
+    if _endpoint() is not None:
         from devops_cli.roadmap import brain_remote
 
-        with _brain_errors():
-            record = brain_remote.read_brain_entry(entry_id, target)
+        read = brain_remote.read_brain_entry
+    with _brain_errors():
+        record = read(entry_id, target, private_scope=private_scope)
     if record is None:
         _refuse(_ENTRY_MISSING.format(repo=target, entry=entry_id))
     if json_output:

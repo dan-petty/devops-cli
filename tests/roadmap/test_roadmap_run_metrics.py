@@ -18,8 +18,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_ROADMAP_LABELS_PATH,
 )
-from devops_cli.config.defaults import DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES
-from devops_cli.config.settings import RoadmapConfig
+from devops_cli.config.defaults import DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES
 from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
@@ -96,7 +95,6 @@ def test_the_metrics_job_walks_the_version_tags_of_its_own_clone(
     reads the remote's two past tags, and the job counts the open item of the store it was given
     (#2263). It logs no warning, so every GitHub read it made was answered."""
     row = next(row for row in DEFAULT_DUE_TABLE if row.name == "metrics")
-    interval = row.cadence(RoadmapConfig()).interval_minutes if row.cadence else None
     remote = bare_remote(tmp_path)
     for tag in ("v0.1.0", "v0.2.0"):
         git_in(remote, "tag", tag, "main")
@@ -123,14 +121,14 @@ def test_the_metrics_job_walks_the_version_tags_of_its_own_clone(
         )
     clone = data_dir / "roadmap" / "example" / "roadmap" / "clone"
     assert (
-        (row.needs_clone, row.first_run_due, interval),
+        (row.needs_clone, row.first_run_due, row.interval),
         ran,
         (clone / ".git").is_dir(),
         otlp.points(PROJECT_COMMITS.name),
         otlp.points(PROJECT_ITEMS.name),
         [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING],
     ) == (
-        (True, True, DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES),
+        (True, True, timedelta(minutes=DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES)),
         ("metrics",),
         True,
         [({"repo": REPO, "release": "v0.2.0"}, 0.0), ({"repo": REPO, "release": "v0.1.0"}, 0.0)],

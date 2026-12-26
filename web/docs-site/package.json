@@ -1,0 +1,7 @@
+{
+  "name": "docs-site",
+  "private": true,
+  "dependencies": {
+    "mermaid": "12.4.1"
+  }
+}

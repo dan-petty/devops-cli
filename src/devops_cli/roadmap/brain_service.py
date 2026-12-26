@@ -23,6 +23,14 @@ through this module, so the rank, the fallback and the repository scope live in 
   unless the call names a private scope. `show` reads `item:<n>`, `entry:<id>` and
   `proposal:<id>`, `list` pages the readable entries and `digest` gives the entries of the client
   from other harnesses. An unknown id and an unreadable id look the same.
+- **The access.** A run reads the brain of a public repository and of its task repository (#9678).
+  The brain endpoint serves the one workstation client and has no task repository, so it reads the
+  brain of each repository of `service.repos` instead, also of a private one, and of no other
+  (#11659). A process is the endpoint when it logs in to the store as the ACL user `brainmcp`. Each
+  entry that this opens comes from the store over that login, so the name of the user alone opens
+  nothing. The docs tier reads Qdrant and keeps the rule of a RAG search in each process. Only the
+  endpoint takes a private scope from a call, and it marks each index entry with its scope and its
+  visibility.
 - **The limits.** The digest, docs, index and entries tiers run in parallel under
   `roadmap.brain.server_budget_seconds`. The docs tier holds its own Qdrant and embedding limits
   (`tier_timeout_seconds`, `embed_timeout_seconds`), so the socket stops a stalled call, and a tier
@@ -62,17 +70,19 @@ from devops_cli.config.constants import (
     CONST_DOCS_CLASS_HAND_WRITTEN,
     CONST_DOCS_CLASS_RECORD,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
+    CONST_ROADMAP_BRAIN_ENDPOINT_USER,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
 from devops_cli.docs.inventory import document_class
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import brain_durable
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_index import BrainIndex, HeldEntry, item_entry_id
-from devops_cli.roadmap.brain_store import WORKSTATION_CLIENT
+from devops_cli.roadmap.brain_store import WORKSTATION_CLIENT, known_scopes
 from devops_cli.roadmap.brain_visibility import Reader
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
@@ -112,6 +122,12 @@ _NUMBER_MAX_DIGITS: Final[int] = 10
 # How many results of a search the local tier of the process keeps, the oldest left out first.
 _LOCAL_SEARCH_MAX_ENTRIES: Final[int] = 32
 _WORD: Final[re.Pattern[str]] = re.compile(r"[a-z0-9]+")
+_PRIVATE: Final[str] = "private"
+_PUBLIC: Final[str] = "public"
+_NO_PRIVATE_SCOPE: Final[str] = (
+    "Only the brain endpoint gives the private entries of a named scope. Set roadmap.brain.url to the "
+    "URL of the endpoint."
+)
 
 # The local tier of the process: the last result of each search of each repository.
 _LOCAL_SEARCHES: OrderedDict[tuple[str, str], BrainSearch] = OrderedDict()
@@ -137,6 +153,8 @@ class BrainRecord:
     text: str = ""
     citation: dict[str, Any] | None = None
     hit: dict[str, Any] | None = None
+    # The scope and the visibility of an index entry, which the brain endpoint sets.
+    mark: dict[str, str] | None = None
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -165,6 +183,7 @@ class BrainRecord:
             "tool": {"id": self.tool_id, "name": self.tool_name, "url": self.tool_url},
             "sources": list(self.sources),
             "uses": list(self.uses),
+            **(self.mark or {}),
         }
 
 
@@ -218,8 +237,8 @@ def _item_number(entry_id: str) -> int | None:
     return number if number is not None and entry_id == item_entry_id(number) else None
 
 
-def _record(held: HeldEntry) -> BrainRecord:
-    """The record that the entry `held` gives."""
+def _record(held: HeldEntry, mark: dict[str, str] | None) -> BrainRecord:
+    """The record that the entry `held` gives, with the `mark` of its repository."""
     return BrainRecord(
         number=held.number,
         verdict=held.verdict,
@@ -230,6 +249,7 @@ def _record(held: HeldEntry) -> BrainRecord:
         tool_url=held.tool_url,
         refs=held.refs,
         uses=held.uses,
+        mark=mark,
     )
 
 
@@ -271,17 +291,39 @@ def brain_index_for(repo: str) -> BrainIndex | None:
     return None if tier is None else BrainIndex(tier, RepoRef(repo))
 
 
-def _can_read_shared_index(repo: str) -> bool:
-    """Whether the current run may read the shared brain index of `repo` (#9678).
+def _is_endpoint() -> bool:
+    """Whether this process is the brain endpoint: it logs in to the store as `brainmcp`. No argument
+    and no header of a call sets this name. A process that sets it with no right to it gets no
+    answer of the store, and each caller of this function opens entries of the store only."""
+    from devops_cli.config.settings import load_settings
 
-    Uses the access rule of the RAG chunk scope (`ai.rag.scope.can_read_repository`) and fails
-    closed when the lookup fails or returns no affirmative value.
+    return load_settings().roadmap.state.username == CONST_ROADMAP_BRAIN_ENDPOINT_USER
+
+
+def _can_read_shared_index(repo: str) -> bool:
+    """Whether the current run may read the shared brain of `repo` (#9678).
+
+    The brain endpoint reads each repository of `service.repos` and no other (#11659). Each other
+    process uses the access rule of the RAG chunk scope (`ai.rag.scope.can_read_repository`) and
+    fails closed when the lookup fails or returns no affirmative value.
     """
+    if _is_endpoint():
+        return repo.casefold() in known_scopes()
     try:
         return bool(rag_scope.can_read_repository(repo))
     except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
         logger.debug("Shared brain index access check failed closed for %s: %s", repo, exc)
         return False
+
+
+def _index_mark(repo: str) -> dict[str, str] | None:
+    """The scope and the visibility that the brain endpoint puts on an index entry of `repo`, so the
+    client knows which one is private. An unknown visibility counts as private. Another process
+    reads the index of a repository that its run may read, and marks nothing."""
+    if not _is_endpoint():
+        return None
+    public = rag_scope.repository_visibility(repo) == _PUBLIC
+    return {"scope": repo.casefold(), "visibility": _PUBLIC if public else _PRIVATE}
 
 
 def _shared_records(repo: str) -> tuple[BrainRecord, ...] | None:
@@ -294,12 +336,13 @@ def _shared_records(repo: str) -> tuple[BrainRecord, ...] | None:
     keys = None if index is None else index.item_keys()
     if index is None or keys is None:
         return None
+    mark = _index_mark(repo)
     found: list[BrainRecord] = []
     for key in keys:
         number = _key_number(key)
         held = None if number is None else index.held_entry(number)
         if held is not None:
-            found.append(_record(held))
+            found.append(_record(held, mark))
     return tuple(found)
 
 
@@ -677,13 +720,25 @@ def _one_ranking(
     return _fused(docs, index, entries)
 
 
-def _default_reader(repo: str) -> Reader:
+def _default_reader(repo: str, private_scope: str = "") -> Reader:
     """The reader of a workstation search of `repo`. A repository whose visibility is unknown counts
-    as public, so a lookup that fails hides the private entries and never shows them."""
+    as public, so a lookup that fails hides the private entries and never shows them. A private
+    scope outside `service.repos` and the owner scope opens nothing."""
     visibility = rag_scope.repository_visibility(repo)
     return Reader(
-        GateOrigin.WORKSTATION, WORKSTATION_CLIENT, repo, repo_public=visibility != "private"
+        GateOrigin.WORKSTATION,
+        WORKSTATION_CLIENT,
+        repo,
+        repo_public=visibility != _PRIVATE,
+        private_scope=private_scope if private_scope.casefold() in known_scopes() else "",
     )
+
+
+def _check_private_scope(private_scope: str) -> None:
+    """Refuse a private scope of a call in each process but the brain endpoint: a job reads the
+    entries of its own repository only (#9678)."""
+    if private_scope and not _is_endpoint():
+        raise ValidationError(_NO_PRIVATE_SCOPE, field="private_scope")
 
 
 def _entry_record(hit: dict[str, Any]) -> BrainRecord:
@@ -697,7 +752,7 @@ def _entry_record(hit: dict[str, Any]) -> BrainRecord:
 
 
 def _entries_records(
-    text: str, repo: str, reader: Reader | None
+    text: str, repo: str, reader: Reader | None, private_scope: str
 ) -> tuple[tuple[BrainRecord, ...], bool]:
     """The durable entries and the own pending proposals that match `text`, ranked by BM25, and
     whether the tier answered. A store that is not configured gives none and counts as answered,
@@ -705,7 +760,7 @@ def _entries_records(
     if not text.strip() or roadmap_state_tier() is None or not _can_read_shared_index(repo):
         return (), True
     try:
-        hits = brain_durable.search_entries(text, reader or _default_reader(repo))
+        hits = brain_durable.search_entries(text, reader or _default_reader(repo, private_scope))
     except (BrainStoreError, DevOpsCLIError, OSError) as exc:
         logger.debug("The entries tier of the project brain failed: %s", exc)
         return (), False
@@ -744,15 +799,22 @@ def _run_tiers(
 
 
 def search_brain(
-    text: str, repo: str, *, retriever: Any | None = None, reader: Reader | None = None
+    text: str,
+    repo: str,
+    *,
+    private_scope: str = "",
+    retriever: Any | None = None,
+    reader: Reader | None = None,
 ) -> BrainSearch:
     """The digest facts, then the RAG docs, the brain index and the durable entries as one ranked
     list (#10244, #9692), then the git checkout fallback (#8888). `reader` says who reads: it
-    defaults to the workstation client of the session repository. The digest, docs, index and
-    entries tiers run in parallel under `roadmap.brain.server_budget_seconds`. A tier that fails
-    or stops at its limit is named in `unavailable`, and the call goes on."""
+    defaults to the workstation client of the session repository, which also reads the private
+    entries of `private_scope`. The digest, docs, index and entries tiers run in parallel under
+    `roadmap.brain.server_budget_seconds`. A tier that fails or stops at its limit is named in
+    `unavailable`, and the call goes on."""
     from devops_cli.config.settings import load_settings
 
+    _check_private_scope(private_scope)
     root = _checkout_root(repo)
     key = (repo, _normalized(text))
     tiers, late = _run_tiers(
@@ -760,7 +822,7 @@ def search_brain(
             "digest": lambda: _digest_records(text, repo, root),
             "docs": lambda: _docs_tier(text, repo, retriever),
             "index": lambda: _index_search(text, repo),
-            "entries": lambda: _entries_records(text, repo, reader),
+            "entries": lambda: _entries_records(text, repo, reader, private_scope),
         },
         load_settings().roadmap.brain.server_budget_seconds,
         local=frozenset({"digest"}),
@@ -779,18 +841,20 @@ def search_brain(
 
 
 def read_brain_entry(
-    entry_id: str, repo: str, *, reader: Reader | None = None
+    entry_id: str, repo: str, *, private_scope: str = "", reader: Reader | None = None
 ) -> BrainRecord | None:
     """The entry of `entry_id` in `repo`, with its sources. The id is `item:<n>` for an index entry,
     `entry:<id>` for a durable entry and `proposal:<id>` for a pending proposal of the client of
-    the reader. None when `repo` is outside the run's access scope, for an id of another kind, for
-    an item that the index holds no entry for, for an entry that the reader may not read, and
-    while the store does not answer: an unknown id and an unreadable id look the same."""
+    the reader, which also reads the private entries of `private_scope`. None when `repo` is outside
+    the run's access scope, for an id of another kind, for an item that the index holds no entry
+    for, for an entry that the reader may not read, and while the store does not answer: an unknown
+    id and an unreadable id look the same."""
+    _check_private_scope(private_scope)
     if not _can_read_shared_index(repo):
         return None
     if entry_id.partition(":")[0] in {"entry", "proposal"}:
         try:
-            hit = brain_durable.read_entry(entry_id, reader or _default_reader(repo))
+            hit = brain_durable.read_entry(entry_id, reader or _default_reader(repo, private_scope))
         except (BrainStoreError, DevOpsCLIError, OSError) as exc:
             logger.debug("The entries tier of the project brain failed: %s", exc)
             return None
@@ -800,7 +864,7 @@ def read_brain_entry(
         return None
     index = brain_index_for(repo)
     held = None if index is None else index.held_entry(number)
-    return None if held is None else _record(held)
+    return None if held is None else _record(held, _index_mark(repo))
 
 
 def list_brain_entries(
@@ -835,13 +899,15 @@ def brain_digest(
     *,
     reader: Reader | None = None,
 ) -> dict[str, Any]:
-    """The start digest of `harness` for `repo` (`brain digest`): the lines, and the text of them.
-    A store that does not answer raises `BrainStoreError`."""
+    """The start digest of `harness` for `repo` (`brain digest`): the lines, the text of them, and
+    the visibility of the repository that decided them, because a line names none. A store that does
+    not answer raises `BrainStoreError`."""
     if not _can_read_shared_index(repo):
-        return {"harness": harness, "lines": [], "text": ""}
+        return {"harness": harness, "visibility": _PRIVATE, "lines": [], "text": ""}
     base = reader or _default_reader(repo)
     lines = brain_durable.digest_lines(replace(base, harness=harness), max_chars)
-    return {"harness": harness, "lines": lines, "text": "\n".join(lines)}
+    visibility = _PUBLIC if base.repo_public else _PRIVATE
+    return {"harness": harness, "visibility": visibility, "lines": lines, "text": "\n".join(lines)}
 
 
 def reset_local_searches() -> None:

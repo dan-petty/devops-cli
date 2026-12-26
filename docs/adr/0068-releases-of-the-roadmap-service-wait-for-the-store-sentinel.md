@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: deprecated
 date: 2026-12-12
 decision-makers: [owner]
 issue: 9468
@@ -70,3 +70,5 @@ Chosen option: "A start gate in the readiness of the pod", because the standard 
 
 2026-12-12: Amends ADR 0047, sections Rules of the shared state and Consequences (#9468).
 2026-12-24: Fact out of date: sections Decision Outcome and Consequences, the alert `ValkeyRoadmapSentinelMissing` went, because no process wrote its series. No alert tells of a missing sentinel; `KubeDeploymentRolloutStuck` and `KubePodNotReady` still tell of a rollout that the gate holds (#11126).
+2026-12-26: Fact out of date: the start gate, its alert and `tests/server/test_service_start_gate.py` are retired: the router runs no rows, and each sweep reads the sentinel (#11135).
+2026-12-26: Deprecated: the start gate was the only decision, and no record replaces it. The router runs no rows, so a release has no rows to protect (#11135).

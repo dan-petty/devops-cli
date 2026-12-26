@@ -58,11 +58,15 @@ Each brain command SHALL send no request when `--dry-run` is set.
 - **THEN** The command exits 0, prints the request that it would send, and the fake tier records no command.
 
 ### Requirement: A brain entry of another repository stays out of scope
-A read of the brain SHALL give only the entries whose scope is the repository of the read or the owner scope, and only those that `allowed_visibility` allows for the caller.
+A read of the brain SHALL give only the entries whose scope is the repository of the read, the owner scope or the private scope that the call names, and only those that `allowed_visibility` allows for the caller. Each hit SHALL name its scope.
 
 #### Scenario: Search from another repository
 - **WHEN** A test stores an entry under the key of a private repository and runs the brain search command with the scope of a public repository.
 - **THEN** The result holds no entry of the private repository.
+
+#### Scenario: Two scopes in one search
+- **WHEN** a session of a private repository searches a text that matches one entry of its repository and one entry of the owner scope
+- **THEN** the result holds both hits, and the field `scope` of each hit names its scope
 
 ### Requirement: Brain search merges digest, docs citations, index, and checkout fallback
 `search_brain` and `devops brain search` SHALL give `digest`, then `docs`, `index` and `entries` as one ranked list, then `checkout`, tagging each record's `source` and keeping `tier`. Repo commands, settings, pins and ADRs are `digest` records at `head_commit`. `docs` keeps the `generated`, `hand-written` and `record` classes outside excluded prefixes. With Qdrant or embeddings down, or with `roadmap.brain.url` set, `checkout` greps tracked Markdown at `HEAD`.
@@ -130,11 +134,15 @@ The library SHALL give one function `allowed_visibility(reader, scope)`. The bra
 - **THEN** a workstation of a private repository reads its repository and the owner scope; a workstation of a public repository reads public entries only; a job digest of a public repository reads approved public entries; a job digest of a private repository reads approved entries of its scope and approved public entries, and never a private workstation entry; public output holds public entries only
 
 ### Requirement: A caller of a public repository reads public entries unless it names a private scope
-A workstation session of a public repository SHALL get no private entry unless the call names a private scope. Then each private hit SHALL be marked private.
+A workstation session of a public repository SHALL get no private entry unless the call names a private scope. `devops brain search` and `show` SHALL take the scope with `--private-scope`: a repository or `owner`. The call SHALL then give the private entries of that one scope too, each marked private. Any other value SHALL stop the command before a request.
 
 #### Scenario: Default call of a public session
 - **WHEN** a test searches from a public session repository over a store with one private entry that matches
 - **THEN** the result holds no private entry, and the same search with the private scope named holds it, marked private
+
+#### Scenario: A value that names no scope
+- **WHEN** a test runs `search` and `show` with `--private-scope acme/../secret`
+- **THEN** each command exits 2, and the endpoint gets no request
 
 ### Requirement: A note that only names another repository can become public
 The visibility rule SHALL treat a note that only names another repository as a note that can be public. A name of a repository SHALL NOT make an entry private.
@@ -285,7 +293,7 @@ A timeout, a 5xx, a missing route, a failed connection and an answer with no con
 - **THEN** the next call sends a request and gives its answer
 
 ### Requirement: A session of a public repository gets no private entry from the endpoint
-The session repository SHALL be the origin of the working folder. A repository SHALL count as private only when GitHub, or else the RAG index, reports it as private. A session that is not private SHALL get public entries only, and an entry with no visibility SHALL count as private. `show` SHALL then give the text of an unknown id. Such a session SHALL send no call for another repository that is not known as public. Plain output SHALL mark a private entry.
+The session repository SHALL be the origin of the working folder. A repository SHALL count as private only when GitHub, or else the RAG index, reports it as private. The client SHALL apply `allowed_visibility` to each private hit, and an entry with no visibility SHALL count as private. `show` SHALL give the text of an unknown id for a dropped entry. A session that is not private SHALL send no call for another repository that is not known as public, unless the call names it as the private scope.
 
 #### Scenario: Private, public and unknown sessions
 - **WHEN** the fake endpoint gives one private and one public entry to a session of a private repository, of a public repository, and of a repository with no known visibility
@@ -294,6 +302,10 @@ The session repository SHALL be the origin of the working folder. A repository S
 #### Scenario: A public session names a private repository
 - **WHEN** a session of a public repository runs `search`, `show`, `list` or `digest` with `--repo` of a private repository
 - **THEN** the command exits 1 and the endpoint gets no request
+
+#### Scenario: A private session names another private repository
+- **WHEN** a session of a private repository searches with `--repo` of another private repository
+- **THEN** the result holds no private entry of the other repository, and the same search with that repository as the private scope holds it
 
 ### Requirement: A brain digest survives an outage
 While the endpoint or its store does not answer, `devops brain digest` SHALL give the last digest of the same call with `stale` and the time of its read, and SHALL fail when it holds none. It SHALL NOT give a digest that it read while the repository was not public, unless the visibility is the same now. No other user of the host SHALL be able to read the file.
@@ -414,3 +426,17 @@ The client SHALL exit 1 with the cause when an answer names dropped records in `
 #### Scenario: The next call after a cut answer
 - **WHEN** a test gets a cut answer and then asks for a short one
 - **THEN** the first call is counted as `error`, and the second call reaches the endpoint
+
+### Requirement: A brain digest names the visibility that decided its lines
+The answer of `brain digest` SHALL name the visibility that the server used for the repository. When the server used `private` and the session may not read a private entry of the repository, the client SHALL give no line and SHALL NOT keep the digest for an outage.
+
+#### Scenario: The server has an old visibility
+- **WHEN** GitHub reports the session repository as public and the endpoint still takes it as private
+- **THEN** `devops brain digest` gives no line, and the next digest in an outage gives none
+
+### Requirement: Plain brain output marks a private entry
+The plain output of `devops brain search`, `show` and `list` SHALL mark each private record, also one of the brain index.
+
+#### Scenario: Entry and index hit
+- **WHEN** a session of a private repository searches a text that matches a private entry, a public entry and an entry of the index
+- **THEN** the lines of the private entry and of the index entry end with `(private)`, and the line of the public entry does not

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from fnmatch import fnmatchcase
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from devops_cli.config.constants import CONST_ROADMAP_BRAIN_ENDPOINT_USER
 from devops_cli.config.env import env_var_for_option
 from devops_cli.k8s.cluster_secrets import (
     CLUSTER_SECRETS,
@@ -22,6 +24,7 @@ from devops_cli.roadmap.brain_store import OWNER_SCOPE, measure_hashes
 if TYPE_CHECKING:
     from devops_cli.valkey.client import ValkeyClient
 
+STACK = Path(__file__).parents[2] / "k8s" / "devops"
 SETTINGS = (
     "renovate.github_app_id",
     "renovate.github_app_installation_id",
@@ -174,7 +177,7 @@ def _brainmcp_selectors() -> list[str]:
     (line,) = (
         line
         for line in ROADMAP_STATE_VALKEY_ACL_TEMPLATE.splitlines()
-        if line.startswith("user brainmcp ")
+        if line.startswith(f"user {CONST_ROADMAP_BRAIN_ENDPOINT_USER} ")
     )
     return [word.split("~", 1)[1] for word in line.split() if word.startswith(("%R~", "~"))]
 
@@ -191,6 +194,22 @@ def test_brainmcp_may_measure_each_hash_that_the_brain_state_cycle_measures() ->
     selectors = _brainmcp_selectors()
     assert {command[:2] for command in client.commands} == {("MEMORY", "USAGE")}
     assert [key for key in keys if not any(fnmatchcase(key, s) for s in selectors)] == []
+
+
+def test_only_the_brain_mcp_deployment_logs_in_as_the_user_of_the_brain_endpoint() -> None:
+    """A process that logs in as this user serves private entries (#11659), so no other workload of
+    the stack names it, and its password is in the Secrets of the endpoint and the store only."""
+    named = f"value: {CONST_ROADMAP_BRAIN_ENDPOINT_USER}\n"
+    manifests = [path for path in STACK.rglob("*.yaml") if named in path.read_text("utf-8")]
+    password = KeyringSource(ROADMAP_STATE_VALKEY_BRAINMCP_KEY)
+    rows = [
+        row.ref for row in CLUSTER_SECRETS if password in [entry.source for entry in row.entries]
+    ]
+
+    assert [path.relative_to(STACK).as_posix() for path in manifests] == [
+        "brain-mcp/deployment.yaml"
+    ]
+    assert rows == ["devops/valkey-roadmap-auth", "devops/brain-mcp"]
 
 
 def test_sweep_acl_grants_every_roadmap_state_key_and_rename() -> None:

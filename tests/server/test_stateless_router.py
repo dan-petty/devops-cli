@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import json
@@ -31,7 +30,7 @@ from devops_cli.roadmap.shared_state import (
     SharedState,
 )
 from devops_cli.server.routes.webhooks import WebhookConsumer, WebhookProviderName
-from devops_cli.server.service import ServiceManager, create_service_app
+from devops_cli.server.service import create_service_app
 from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
@@ -52,38 +51,6 @@ def _settings() -> Settings:
 
 def _sign(payload: bytes) -> str:
     return "sha256=" + hmac.new(_SECRET.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-
-
-class _SlowWorker:
-    """Fake worker thread whose join would block if `drain_and_stop` waited for rounds."""
-
-    def __init__(self) -> None:
-        self.stopped = False
-        self.joined = False
-
-    def stop(self) -> None:
-        self.stopped = True
-
-    def join(self, timeout: float | None = None) -> bool:
-        _ = timeout
-        self.joined = True
-        raise AssertionError("drain_and_stop must not join workers")
-
-    def is_alive(self) -> bool:
-        return True
-
-
-class _UnwantedLease:
-    """Fake Lease that fails the test if `drain_and_stop` renews or releases it."""
-
-    def __init__(self) -> None:
-        self.name = "roadmap-service-rows"
-        self.held = True
-        self.released = False
-
-    async def release(self) -> None:
-        self.released = True
-        raise AssertionError("drain_and_stop must not release a Lease")
 
 
 @pytest.fixture
@@ -147,27 +114,6 @@ def test_two_router_instances_deduplicate_shared_delivery(fake_valkey: FakeServe
     assert 200 <= res_a.status_code < 300
     assert 200 <= res_b.status_code < 300
     assert units == [f"{_REPO}:issues:opened"]
-
-
-def test_drain_and_stop_returns_without_waiting_for_worker_or_lease() -> None:
-    """`drain_and_stop` does not join workers or release a Lease when shutting down (#4575)."""
-    lease = _UnwantedLease()
-    worker = _SlowWorker()
-    manager = ServiceManager(
-        config=_settings().service,
-        webhook_secret=_SECRET,
-        rows_lease=lease,  # type: ignore[arg-type]
-        drain_seconds=60.0,
-        cut_seconds=30.0,
-    )
-    manager.workers[(_REPO, "refine")] = worker
-
-    stopped = asyncio.run(manager.drain_and_stop())
-
-    assert stopped is True
-    assert worker.stopped is True
-    assert worker.joined is False
-    assert lease.released is False
 
 
 def test_uvicorn_shutdown_finishes_open_webhook_request_without_round_wait() -> None:
@@ -249,6 +195,20 @@ def test_uvicorn_shutdown_finishes_open_webhook_request_without_round_wait() -> 
     assert 200 <= response_box[0].status_code < 300
     assert units == [f"{_REPO}:issues:opened"]
     assert server_thread.is_alive() is False
+
+
+def test_the_probes_answer_503_after_the_stop() -> None:
+    """A pod that stopped tells it on both probes, so no probe reads a stopped pod as good."""
+    client = TestClient(create_service_app(settings=_settings(), webhook_secret=_SECRET))
+    with client:
+        pass
+
+    answers = [client.get(path) for path in ("/readyz", "/healthz")]
+
+    assert [(answer.status_code, answer.json()) for answer in answers] == [
+        (503, {"status": "not_ready"}),
+        (503, {"status": "unhealthy"}),
+    ]
 
 
 def test_router_manifests_are_stateless_and_rl1_compliant() -> None:

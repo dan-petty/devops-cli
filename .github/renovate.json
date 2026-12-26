@@ -49,7 +49,7 @@
       "commitMessagePrefix": "fix(deps):"
     },
     {
-      "description": "Lock file maintenance writes uv.lock and the root package-lock.json again, so it is a fix (#6061).",
+      "description": "Lock file maintenance writes uv.lock, the root package-lock.json and web/docs-site/package-lock.json again, so it is a fix (#6061).",
       "matchUpdateTypes": ["lockFileMaintenance"],
       "commitMessagePrefix": "fix(deps):"
     },
@@ -146,6 +146,11 @@
       "description": "The grafana-foundation-sdk package stays on releases before 1.0.0 to avoid PyPI epoch versions.",
       "matchPackageNames": ["grafana-foundation-sdk"],
       "allowedVersions": "<1.0.0"
+    },
+    {
+      "description": "The Mermaid that the docs site serves stays on the major version that the script of Zensical asks for (mermaid@12 in Zensical 0.1.8). With 13.0.0, each diagram of the site fails the color check of docs_theme_check.py, and Docs Site Build is no required check, so Renovate would merge that update (#11763).",
+      "matchPackageNames": ["mermaid"],
+      "allowedVersions": "<13.0.0"
     }
   ]
 }

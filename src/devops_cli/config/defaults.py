@@ -750,7 +750,7 @@ DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS: float = 1800.0
 # A process reads the visibility of a repository again after this time when its last read failed
 # (#6611). In this time the process does not use or write the shared copy, keeps a copy whose
 # last save is younger than `DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS` and removes an older one. A
-# process that is out of GitHub quota sends no visibility read for each lane round.
+# process that is out of GitHub quota sends no visibility read for each round.
 DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS: float = 60.0
 
 # ── Sparse Lexical (BM25) Ranking Defaults ───────────────────────────────────
@@ -947,11 +947,10 @@ DEFAULT_ROADMAP_STALL_HOURS: int = 24
 DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE: float = 0.5
 # How often refine is due, besides its first run and its `batch_keys` (#1515).
 DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES: int = 7
-DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES: int = 13
-# How often the rows `github_status` and `cloudflare_status` read their public status page
-# (#4052). They send no GitHub request, so the setting of the metrics row does not slow them.
+# How often `devops roadmap run` runs the rows `metrics`, `github_status` and `cloudflare_status`
+# (#4052). CronWorkflow `roadmap-metrics` runs them on its own schedule.
 DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES: int = 13
-# How often the status-lane row `redeliver` asks GitHub to resend failed App deliveries (#4560).
+# How often the row `redeliver` asks GitHub to resend failed App deliveries (#4560).
 DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES: int = 7
 # Maximum age in days that GitHub keeps App hook deliveries eligible for redelivery (#4560).
 DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS: int = 3

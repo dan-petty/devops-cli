@@ -1784,7 +1784,6 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.run import run_due_jobs
     from devops_cli.roadmap.shared_state import install_shared_windows
-    from devops_cli.roadmap.stage.stage_pending import orphan_mark
     from devops_cli.roadmap.stores.store import get_roadmap_store
     from devops_cli.roadmap.sweep import (
         SWEEP_ROWS,
@@ -1799,11 +1798,6 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
         # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
         store = get_roadmap_store(target, listing=listing)
 
-        def _check_orphans() -> None:
-            now = datetime.now(UTC)
-            for item in store.open_items():
-                orphan_mark(item, now)
-
         def _run_step(name: str) -> None:
             selected = tuple(row for row in SWEEP_ROWS if row.name == name)
             if selected:
@@ -1813,7 +1807,6 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
             target,
             due_names=rows_of_event_first(event),
             remaining_ratio=None if windows is None else windows.remaining_ratio,
-            orphan_check=_check_orphans,
             step_runner=_run_step,
             event=event,
         )

@@ -233,10 +233,9 @@ class RequestWindows:
     A request that makes content also counts in the two content windows. `admit` takes the place of
     one request in each window that counts it, and waits while a window is full. Once `close` is
     called, a request that would wait raises `ServiceStoppingError`, so a stop does not wait for a
-    window. Once `cut` is called, each request raises it, also one that the windows have room for.
-    `sleep` waits the given seconds; by default the wait ends at a `close`. `wait_end` is the number
-    of seconds after which a request that meets a full window raises `RequestWindowFullError`; by
-    default a wait has no end.
+    window. `sleep` waits the given seconds; by default the wait ends at a `close`. `wait_end` is
+    the number of seconds after which a request that meets a full window raises
+    `RequestWindowFullError`; by default a wait has no end.
     """
 
     def __init__(
@@ -264,7 +263,6 @@ class RequestWindows:
             RateLimitItemPerHour(limits.content_per_hour),
         )
         self._closed = threading.Event()
-        self._cut = threading.Event()
         self._sleep = sleep
         self._wait_end = None if wait_end is None else clock.monotonic() + wait_end
         self._wait_lock = threading.Lock()
@@ -342,8 +340,6 @@ class RequestWindows:
         logged = False
         try:
             while True:
-                if self._cut.is_set():
-                    raise ServiceStoppingError(MESSAGES.serve.budget_cut)
                 full = self._take(content, resource)
                 if full is None:
                     return
@@ -423,11 +419,6 @@ class RequestWindows:
     def close(self) -> None:
         """End the waits of the requests that the windows have no room for, and refuse the ones
         that come after."""
-        self._closed.set()
-
-    def cut(self) -> None:
-        """Refuse each request from now on, also one the windows have room for."""
-        self._cut.set()
         self._closed.set()
 
 

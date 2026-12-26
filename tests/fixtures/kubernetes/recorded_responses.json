@@ -1085,50 +1085,6 @@
       }
     },
     {
-      "method": "PUT",
-      "path": "/apis/coordination.k8s.io/v1/namespaces/devops/leases/rows",
-      "watch": false,
-      "status": 200,
-      "body": {
-        "apiVersion": "coordination.k8s.io/v1",
-        "kind": "Lease",
-        "metadata": {
-          "name": "rows",
-          "namespace": "devops",
-          "resourceVersion": "2002",
-          "uid": "uid-devops-rows",
-          "creationTimestamp": "2026-10-01T12:00:00Z"
-        },
-        "spec": {
-          "holderIdentity": "pod-b",
-          "leaseDurationSeconds": 15,
-          "acquireTime": "2026-10-01T12:00:00.000000Z",
-          "renewTime": "2026-10-01T12:00:10.000000Z",
-          "leaseTransitions": 1
-        }
-      }
-    },
-    {
-      "method": "PUT",
-      "path": "/apis/coordination.k8s.io/v1/namespaces/devops/leases/stale",
-      "watch": false,
-      "status": 409,
-      "body": {
-        "kind": "Status",
-        "apiVersion": "v1",
-        "metadata": {},
-        "status": "Failure",
-        "message": "Operation cannot be fulfilled on leases.coordination.k8s.io \"stale\": the object has been modified; please apply your changes to the latest version and try again",
-        "reason": "Conflict",
-        "details": {
-          "name": "stale",
-          "group": "coordination.k8s.io",
-          "kind": "leases"
-        },
-        "code": 409
-      }
-    },
-    {
       "method": "GET",
       "path": "/version/",
       "watch": false,

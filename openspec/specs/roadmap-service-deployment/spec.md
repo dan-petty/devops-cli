@@ -88,25 +88,6 @@ The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `openrouter/deepse
 - **WHEN** the ConfigMap is rendered from the repository's template and validated as settings
 - **THEN** `ai.model` and the model of each task except `embedding`, `intake` and `retitle` are `openrouter/deepseek/deepseek-v4.1-flash-1214`, the model of `intake` and `retitle` is `local/qwen3.8:27b`, and the model of the task `embedding` is `local/qwen3-embedding:0.6b`
 
-### Requirement: One pod of the Service holds the rows
-Only the pod that holds the Lease `roadmap-service-rows` (`coordination.k8s.io/v1`) SHALL read the state files of the rows, in a worker thread so that the event loop keeps answering the probes, and run the workers and the poll after the read. A pod that waits for the Lease SHALL keep each delivery in its lane queues until it takes the Lease. A pod SHALL give the Lease back after its drain, and a holder that is killed SHALL lose it after its `leaseDurationSeconds`.
-
-#### Scenario: A pod waits while the holder drains
-- **WHEN** a pod holds the Lease and drains, and another pod is ready
-- **THEN** the other pod takes deliveries and runs no round, and it takes the Lease only after the holder gives it back
-
-#### Scenario: The holder is killed
-- **WHEN** the holder stops with no release
-- **THEN** the other pod takes the Lease at its first try after `leaseDurationSeconds` from its first read of the holder, and not before
-
-#### Scenario: The holder cannot renew the Lease
-- **WHEN** no renewal works for the renew deadline
-- **THEN** the pod stops its workers and its poll, cuts the budget, and `/healthz` fails
-
-#### Scenario: The state read blocks
-- **WHEN** the pod takes the Lease and its read of the state takes tens of seconds
-- **THEN** the read runs in a worker thread, `/healthz` and `/readyz` answer while it runs, and the workers and the poll start only after it returns
-
 ### Requirement: The ConfigMap render refuses a key that no setting declares
 The render of ConfigMap `devops-cli-config` from `k8s/devops/configmap.yaml` SHALL refuse a template whose config holds a key that no settings model declares, and SHALL name each such key by its dotted path. The settings models ignore an unknown key, so without the refusal a key that a change removed from the settings stays in the template with no error.
 
@@ -117,17 +98,6 @@ The render of ConfigMap `devops-cli-config` from `k8s/devops/configmap.yaml` SHA
 #### Scenario: The committed template renders
 - **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` renders the ConfigMap from `k8s/devops/configmap.yaml`
 - **THEN** the render names no unknown key
-
-### Requirement: The Service rolls with a surge release
-`deployment/roadmap-service` SHALL set `replicas: 1` and `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, so the old pod gets SIGTERM only after `/readyz` passes on the new pod. The new pod SHALL run on the home volume node beside the old pod, and readiness SHALL NOT wait for the Lease `roadmap-service-rows`.
-
-#### Scenario: The manifest checks
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
-- **THEN** both rows pass, and `kube-linter` checks `deployment/roadmap-service` with no exception annotation
-
-#### Scenario: A release of the Service
-- **WHEN** a release replaces the pod, and a person runs `kubectl -n devops rollout status deployment/roadmap-service` and `kubectl -n devops get pods -l app.kubernetes.io/name=roadmap-service -w`
-- **THEN** the rollout completes, the new pod is `Ready` before the old pod stops, `kubectl -n devops get lease roadmap-service-rows -o jsonpath='{.spec.holderIdentity}'` names the new pod only after the old pod drains, and `uv run devops prometheus query 'max_over_time(devops_cli_service_webhook_delivery_failures{code=~"5.."}[2h])'` returns no sample above 0 (an empty result passes because a series starts only after a delivery receives that code)
 
 ### Requirement: The template loosens the stage limits and gives fix-checks the implement window
 The ConfigMap template `k8s/devops/configmap.yaml` SHALL set `roadmap.stage.backlog_interval_minutes` to 4 and `roadmap.stage.backlog_threshold` to 10. It SHALL set the task `ai.tasks.fix_checks` to the DeepSeek group with the `context_window` of the task `implement`.
@@ -214,7 +184,7 @@ The entrypoint of the Service image SHALL start `devops` under an init process t
 - **THEN** the smoke check of the Service image fails
 
 ### Requirement: The Service container caps the glibc arenas
-Container `service` of `deployment/roadmap-service` SHALL set `MALLOC_ARENA_MAX` to `2` in its `env`, because the free memory of the glibc arenas of the lane threads caused the growth of the working set. The comment above the value SHALL link #8579 and #8211.
+Container `service` of `deployment/roadmap-service` SHALL set `MALLOC_ARENA_MAX` to `2` in its `env`, because the free memory of the glibc arenas of the threads caused the growth of the working set. The comment above the value SHALL link #8579 and #8211.
 
 #### Scenario: The arena cap is live
 - **WHEN** a pod of the merged image has run 3 hours, `kubectl -n devops get deployment roadmap-service -o jsonpath='{.spec.template.spec.containers[?(@.name=="service")].env[?(@.name=="MALLOC_ARENA_MAX")].value}'` runs, and `uv run devops prometheus query 'max(container_memory_working_set_bytes{namespace="devops", container="service"})'` runs at hour 1 and hour 3
@@ -247,11 +217,11 @@ Container `service` of `deployment/roadmap-service` SHALL define a `startupProbe
 - **THEN** all checks pass with no errors, `deployment/roadmap-service` has 2 replicas and no `roadmap-service-home` claim, and `pdb.yaml` enforces `minAvailable: 1`
 
 ### Requirement: Immediate stateless router shutdown
-`ServiceManager.drain_and_stop` MUST close shared window state and cancel background tasks without waiting to join workers or releasing a Lease, and `CONST_SERVICE_STOP_GRACE_SECONDS` SHALL be `85`.
+`ServiceManager.drain_and_stop` SHALL close the shared request windows and cancel the background tasks, and SHALL wait for no row, because the router runs none. `CONST_SERVICE_STOP_GRACE_SECONDS` SHALL be `85`.
 
-#### Scenario: Stop the router while a worker is active
-- **WHEN** `drain_and_stop` runs with an active worker and a Lease attached
-- **THEN** it stops the worker without calling `join`, does not call `release` on the Lease, and returns `True`
+#### Scenario: Stop the router
+- **WHEN** a test starts a `ServiceManager` with shared request windows and calls `drain_and_stop`
+- **THEN** the windows are closed, and a request that would wait for room raises the stop error
 
 #### Scenario: Two router instances share one Valkey store
 - **WHEN** two router instances sharing one Valkey store receive the same signed GitHub webhook delivery

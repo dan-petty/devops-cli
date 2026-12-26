@@ -85,19 +85,15 @@ When `--repo` and `--item` are absent, `devops roadmap split` SHALL run for each
 - **THEN** the command exits 0, prints the message that names no repository, and the fake HTTP client records no request
 
 ### Requirement: The split row is a CronWorkflow only
-The `split` row SHALL hold no place in `DEFAULT_DUE_TABLE` (`src/devops_cli/roadmap/run.py`), so `service_lanes()` returns no lane that holds it and CronWorkflow `roadmap-split` is its only schedule, and `docs/roadmap/jobs.md` SHALL name `#4819` for `split` and remove the `#4812` `group` row.
+The `split` row SHALL hold no place in `DEFAULT_DUE_TABLE` (`src/devops_cli/roadmap/run.py`), so CronWorkflow `roadmap-split` is its only schedule, and `docs/roadmap/jobs.md` SHALL name `#4819` for `split` and remove the `#4812` `group` row.
 
-#### Scenario: The lanes and the due table hold no split row
-- **WHEN** A test calls `service_lanes()` and reads `DEFAULT_DUE_TABLE`
-- **THEN** no lane holds a row named `split` and `DEFAULT_DUE_TABLE` holds no row named `split`
+#### Scenario: The due table holds no split row
+- **WHEN** A test reads `DEFAULT_DUE_TABLE`
+- **THEN** `DEFAULT_DUE_TABLE` holds no row named `split`
 
 #### Scenario: The split adapter leaves the row table
 - **WHEN** `git grep -n '_run_split_adapter' -- src/` runs
 - **THEN** it prints no line and exits 1
-
-#### Scenario: The jobs document names the schedule
-- **WHEN** `git grep -n -F -e '#4819' -e '#4812' -- docs/roadmap/jobs.md` runs
-- **THEN** it prints the `split` line with `#4819` and prints no line with `#4812`
 
 ### Requirement: Split part type label from its title
 

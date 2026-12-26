@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 async def _noop() -> None:
-    """A sleep that returns at once: the manager's tick loop never runs in this test."""
+    """A sleep that returns at once: no periodic task runs in this test."""
 
 
 def test_a_service_manager_primes_each_label_set_of_the_decision_counter(
@@ -34,7 +34,6 @@ def test_a_service_manager_primes_each_label_set_of_the_decision_counter(
     ServiceManager(
         config=ServiceConfig(repos=["example/app"], github_app=GitHubAppConfig(slug="test-bot")),
         webhook_secret="",
-        jobs={"status": lambda _batch: None},
         clock=lambda: now,
         sleep_func=lambda _seconds: _noop(),
     )

@@ -83,7 +83,7 @@ def _round(
     failures: FailureLedger | None = None,
     batch: dict[tuple[str, str, str], int] | None = None,
 ) -> None:
-    """One round of `table` for the repository, in the status lane. A round with a failed row
+    """One round of `table` for the repository. A round with a failed row
     raises, and the test reads the samples."""
     try:
         run_due_jobs(
@@ -94,7 +94,6 @@ def _round(
             data_dir=tmp_path,
             now=NOW,
             failures=failures,
-            lane="status",
         )
     except RoadmapRunError:
         pass
@@ -103,16 +102,16 @@ def _round(
 def test_a_round_emits_one_row_seconds_sample_for_each_row_that_ran(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path, clock: ClockFake, otlp: FakeCollector
 ) -> None:
-    """Each row that ran adds one sample of its own seconds under `repo`, `row`, `result` and the
-    `lane` of the round (#5553), and no other label: the collector sets `job` from the resource
+    """Each row that ran adds one sample of its own seconds under `repo`, `row` and
+    `result`, and no other label: the collector sets `job` from the resource
     and would lose a label of that name."""
     table = (_row("metrics", _takes(clock, 2.5)), _row("implement", _takes(clock, 7.0)))
 
     _round(seeded_store, tmp_path, table)
 
     assert _samples(otlp) == [
-        ({"repo": REPO, "lane": "status", "row": "implement", "result": "success"}, 1, 7.0),
-        ({"repo": REPO, "lane": "status", "row": "metrics", "result": "success"}, 1, 2.5),
+        ({"repo": REPO, "row": "implement", "result": "success"}, 1, 7.0),
+        ({"repo": REPO, "row": "metrics", "result": "success"}, 1, 2.5),
     ]
 
 
@@ -125,9 +124,7 @@ def test_a_row_that_runs_in_two_rounds_adds_a_sample_for_each_round(
     _round(seeded_store, tmp_path, table)
     _round(seeded_store, tmp_path, table)
 
-    assert _samples(otlp) == [
-        ({"repo": REPO, "lane": "status", "row": "metrics", "result": "success"}, 2, 3.0)
-    ]
+    assert _samples(otlp) == [({"repo": REPO, "row": "metrics", "result": "success"}, 2, 3.0)]
 
 
 def test_not_run_a_row_that_is_not_due_adds_no_row_seconds_sample(
@@ -159,8 +156,8 @@ def test_not_run_a_row_that_the_ledger_suspends_adds_no_row_seconds_sample(
         _round(seeded_store, tmp_path, table, failures=ledger)
 
     assert _samples(otlp) == [
-        ({"repo": REPO, "lane": "status", "row": "implement", "result": "error"}, 2, 8.0),
-        ({"repo": REPO, "lane": "status", "row": "metrics", "result": "success"}, 3, 3.0),
+        ({"repo": REPO, "row": "implement", "result": "error"}, 2, 8.0),
+        ({"repo": REPO, "row": "metrics", "result": "success"}, 3, 3.0),
     ]
 
 
@@ -194,7 +191,6 @@ def test_not_run_a_row_that_a_clone_failure_keeps_from_running_adds_no_row_secon
             data_dir=tmp_path,
             remote_url=str(tmp_path / "missing_remote"),
             now=NOW,
-            lane="status",
         )
 
     assert (ran, _samples(otlp), list(raised.value.failed_jobs)) == ([], [], ["metrics", "refine"])
@@ -222,28 +218,12 @@ def test_a_row_that_raises_adds_a_row_seconds_sample_with_the_result_of_its_erro
 
     _round(seeded_store, tmp_path, table)
 
-    assert _samples(otlp) == [
-        ({"repo": REPO, "lane": "status", "row": "implement", "result": result}, 1, 4.0)
-    ]
-
-
-def test_a_run_with_no_lane_adds_the_row_seconds_sample_too(
-    seeded_store: InMemoryRoadmapStore, tmp_path: Path, clock: ClockFake, otlp: FakeCollector
-) -> None:
-    """The seconds of a row do not depend on the lane, so a run of the command line, which has no
-    lane and counts no job, adds the sample, with no attribute `lane` (#5553)."""
-    table = (_row("metrics", _takes(clock, 2.0)),)
-
-    run_due_jobs(
-        REPO, seeded_store, {POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW, lane=None
-    )
-
-    assert _samples(otlp) == [({"repo": REPO, "row": "metrics", "result": "success"}, 1, 2.0)]
+    assert _samples(otlp) == [({"repo": REPO, "row": "implement", "result": result}, 1, 4.0)]
 
 
 def test_the_row_seconds_series_of_a_repository_are_bounded_by_the_rows_and_results() -> None:
     """The label `row` holds one of the 19 rows of the due table and `result` one of 4 values, so
-    one repository adds at most 72 series. The histogram is exponential, which Prometheus 3 stores
+    one repository adds at most 76 series. The histogram is exponential, which Prometheus 3 stores
     as one native histogram per series, so the buckets add none."""
     from devops_cli.config.constants import (
         CONST_SERVICE_JOB_RESULT_ERROR,
