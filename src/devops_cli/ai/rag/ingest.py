@@ -86,19 +86,25 @@ def visibility_from_payload(data: dict[str, Any]) -> str:
     return "private"
 
 
-def read_repo_visibility(repo: str, gh_runner: Any) -> str:
-    """Read repository visibility from GitHub API, counting public as public and others as private."""
+def github_visibility(repo: str, gh_runner: Any) -> str | None:
+    """The visibility that GitHub reports for `repo`: `public` or `private`, and None when GitHub
+    gives no answer."""
     owner, name = repo.split("/")
     res = gh_runner([CONST_GH_CLI, "api", f"repos/{owner}/{name}"], check=False, quiet=True)
     if res.returncode != 0:
-        return "private"
+        return None
     try:
         stdout_text = res.stdout if isinstance(res.stdout, str) else ""
         data = json.loads(stdout_text or "{}")
         return visibility_from_payload(data)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         logger.debug("Failed to parse GitHub repo payload for %s: %s", repo, exc)
-    return "private"
+    return None
+
+
+def read_repo_visibility(repo: str, gh_runner: Any) -> str:
+    """The visibility of `repo` for an ingest: a repository that GitHub does not report is private."""
+    return github_visibility(repo, gh_runner) or "private"
 
 
 def _build_visibility_batch_query(

@@ -85,11 +85,15 @@ A log record and a span of a brain tool call SHALL name the tool, the client and
 - **THEN** They name the tool, the client and the outcome, and none holds `canary-body`.
 
 ### Requirement: Each answer carries the contract and the highest record schema
-Each JSON answer of the brain role SHALL hold an integer `contract` and an integer `max_schema`. The server SHALL accept the current and the previous contract and SHALL refuse an older contract with an upgrade message.
+Each JSON answer of the brain role SHALL hold an integer `contract` and an integer `max_schema`. The server SHALL accept the current and the previous contract and SHALL refuse an older contract with an upgrade message. A brain tool SHALL declare no output schema, because its answer is the JSON of its command.
 
 #### Scenario: Previous contract
 - **WHEN** A test calls a tool with the current contract, with the previous contract, and with a contract two below the current one.
 - **THEN** The first two calls answer with `contract` and `max_schema`, and the third gives the upgrade message.
+
+#### Scenario: An MCP client that checks the answer
+- **WHEN** a FastMCP client calls `brain_search` of the brain role server
+- **THEN** the client gives the structured answer with `records` and `contract` and raises no error
 
 ### Requirement: The Secret of brain-mcp holds exactly 4 keys
 The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 4 keys: `roadmap.brain.token`, `roadmap.state.password`, `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`) and `ai.api_key` (an embedding-only gateway key). The rows of Secret `devops/mcp-server` SHALL NOT change. The push MAY skip the gateway key when no agent made it, and the search then answers with outcome `degraded`. No ESO copy of the Secret SHALL go to another namespace.

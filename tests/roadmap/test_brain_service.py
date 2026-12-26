@@ -150,12 +150,12 @@ def test_search_brain_gives_the_cached_result_marked_local_when_the_store_does_n
     assert (found.tier, found.records) == ("local", shared.records)
 
 
-def test_search_brain_marks_the_brain_unavailable_with_no_tier_and_no_cached_result() -> None:
-    """The settings name no `roadmap.state.url`, as on a workstation, and the local tier holds no
-    result: the search gives no entry and marks the brain index unavailable."""
+def test_search_brain_marks_the_brain_not_configured_with_no_tier() -> None:
+    """The settings name no `roadmap.state.url`: the search gives no entry and marks the brain index
+    `not configured`, which is no outage (#9694)."""
     found = _service().search_brain("token budget", REPO)
 
-    assert (found.records, found.tier) == ((), "unavailable")
+    assert (found.records, found.tier) == ((), "not configured")
 
 
 def test_search_brain_gives_no_entry_for_a_text_that_no_entry_names(brain: BrainIndex) -> None:
@@ -495,12 +495,17 @@ def test_a_brain_read_that_meets_a_gateway_rate_limit_sends_one_request_and_does
 
 
 def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    brain: BrainIndex,
+    valkey_server: FakeServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without a matching git checkout and with stores down, records stay empty and tier is `unavailable` (#8888)."""
     monkeypatch.chdir(tmp_path)
+    valkey_server.connected = False
 
     found = _service().search_brain("roadmap.state.url", REPO)
+    valkey_server.connected = True
 
     assert (found.records, found.tier) == ((), "unavailable")
 

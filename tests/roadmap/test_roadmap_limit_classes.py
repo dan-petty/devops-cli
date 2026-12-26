@@ -1229,6 +1229,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "`roadmap.brain.server_budget_seconds`: most seconds that one brain read takes (#9692)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS": (
+        "kept",
+        "most seconds that a workstation waits for the brain endpoint; protects a person (#9694)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS": (
+        "kept",
+        "seconds with no request after an outage of the brain endpoint; protects a person (#9694)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
         "kept",
         "per-run cap on orphan/expired key deletions in repair (#4687)",

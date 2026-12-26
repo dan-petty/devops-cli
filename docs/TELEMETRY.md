@@ -292,6 +292,7 @@ writes by name.
 | `devops_cli_brain_task_mode` | Gauge | `1` | Mode of the last run of each project brain upkeep task (#9693), by task and mode. The gauge is 1 for the mode of the last run. |
 | `devops_cli_brain_mcp_requests_total` | Counter | `1` | Tool calls of the brain endpoint (#9693), by tool and outcome: ok, degraded (a tier of the search is missing), unavailable, error or refused. |
 | `devops_cli_brain_mcp_request_duration_seconds` | Histogram | `s` | Duration of a tool call of the brain endpoint (#9693), by tool. |
+| `devops_cli_brain_client_calls_total` | Counter | `1` | Calls of a workstation to the brain endpoint (#9694), by outcome: ok, refused (the token, a redirect or the egress check), store_unavailable (the endpoint answers and its store does not), unavailable or error. A call that the open breaker does not send is not counted. |
 | `devops_cli_embedding_cache_size` | Gauge | `1` | Embeddings that the memory cache of the process held after its last embedding request. |
 | `devops_cli_rag_embedding_batch_size` | Gauge | `1` | Texts in each embedding request after the last change of the adaptive batch size. |
 | `devops_cli_rag_embedding_batch_resizes_total` | Counter | `1` | Changes of the adaptive embedding batch size, by action: additive_increase after enough fast batches, or multiplicative_decrease after a slow or failed batch. |

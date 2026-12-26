@@ -7,23 +7,31 @@ entries that the caller may read, `digest` prints the start digest of one harnes
 commands take no `--author` option, and the repository must be in `service.repos`. Each command
 carries `--json` and `--dry-run`, and a dry run prints the request that it would send and calls no
 service function.
+
+With `roadmap.brain.url` set, `search`, `show`, `list` and `digest` read the brain endpoint of the
+cluster (`devops_cli.roadmap.brain_remote`, #9694), and without it they read the store of
+`roadmap.state.url`. The stdio MCP tools run these commands, so they read the same place. The write
+commands send to the store.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
+from collections.abc import Callable, Iterator
 from enum import StrEnum
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
 import typer
 
 from devops_cli.commands.roadmap_shared import RepoOption, _refuse, _target
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
-from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.exceptions.roadmap import BrainEndpointError, BrainStoreError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import HELP
-from devops_cli.output import write_stdout
+from devops_cli.output import print_warning, write_stdout
 from devops_cli.roadmap.brain_durable import (
     DIGEST_MAX_CHARS,
     LIST_DEFAULT_FIELDS,
@@ -54,6 +62,19 @@ _TIER_LOCAL: Final[str] = "The result is from the local tier: valkey-roadmap did
 _TIER_UNAVAILABLE: Final[str] = (
     "The brain index is unavailable: valkey-roadmap did not answer and the local tier holds no result."
 )
+_ENDPOINT_LOCAL: Final[str] = (
+    "The result is from the local tier: the brain endpoint did not answer."
+)
+_ENDPOINT_UNAVAILABLE: Final[str] = (
+    "The brain is unavailable: the brain endpoint did not answer and the local tier holds no result."
+)
+_NOT_CONFIGURED: Final[str] = (
+    "The brain is not configured: set roadmap.brain.url to the URL of the brain endpoint. A job "
+    "sets roadmap.state.url."
+)
+_STALE_DIGEST: Final[str] = (
+    "The brain did not answer: this is the digest that was read at {read_at}."
+)
 
 app = new_typer(help=HELP.brain.app, no_args_is_help=True)
 
@@ -67,13 +88,49 @@ class FeedbackOp(StrEnum):
 
 
 def _entry_line(record: BrainRecord) -> str:
-    """The one line of `record`: index check summary or cited source snippet."""
+    """The one line of `record`: index check summary or cited source snippet, with a mark on a
+    private entry."""
+    value = record.value()
     if record.source != "index":
-        return f"[{record.source}] {record.text}"
-    tool = record.tool_name or record.tool_id or "-"
-    verdict = record.verdict.value if record.verdict is not None else "-"
-    checked_date = record.checked_at.date().isoformat() if record.checked_at is not None else "-"
-    return f"{record.number}  {verdict}  {checked_date}  {tool}"
+        mark = " (private)" if value.get("visibility") == "private" else ""
+        return f"[{record.source}] {record.text}{mark}"
+    tool = value["tool"]["name"] or value["tool"]["id"] or "-"
+    checked_date = value["checked_at"][:10] or "-"
+    return f"{value['number']}  {value['verdict'] or '-'}  {checked_date}  {tool}"
+
+
+def _endpoint() -> str | None:
+    """The URL of the brain endpoint that the reads go to; None when they read the store."""
+    from devops_cli.config.settings import load_settings
+
+    return load_settings().roadmap.brain.url
+
+
+def _refuse_unconfigured() -> None:
+    """Stop a read that has no local answer when neither the endpoint nor the store is set."""
+    from devops_cli.valkey.cache import roadmap_state_tier
+
+    if _endpoint() is None and roadmap_state_tier() is None:
+        _refuse(_NOT_CONFIGURED)
+
+
+@contextlib.contextmanager
+def _brain_errors() -> Iterator[None]:
+    """Stop the command with the text of an error of the store or of the endpoint."""
+    try:
+        yield
+    except BrainStoreError as exc:
+        _refuse(f"{exc} Check the setting roadmap.state.url.")
+    except (BrainEndpointError, ValidationError) as exc:
+        _refuse(str(exc))
+
+
+def _read_plan(command: str, action: str, target: str, details: dict[str, Any]) -> None:
+    """Print the plan of a read: the call of the endpoint when its URL is set, else `action`."""
+    if (url := _endpoint()) is not None:
+        action = f"call the tool brain_{command} of the brain endpoint"
+        details = {**details, "requests": [url]}
+    render_dry_run_result(command=f"brain {command}", action=action, target=target, details=details)
 
 
 @dry_run_class("request-plan")
@@ -86,14 +143,20 @@ def search_cmd(
     """Search the project brain and print the ranked entries with their sources."""
     target = _target(repo)
     if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain search",
-            action="read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, gateway rerank, and checkout",
-            target=target,
-            details={"text": text, "requests": ["valkey-roadmap", "embedding", "qdrant", "rerank"]},
+        _read_plan(
+            "search",
+            "read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, gateway rerank, and checkout",
+            target,
+            {"text": text, "requests": ["valkey-roadmap", "embedding", "qdrant", "rerank"]},
         )
         return
-    found = search_brain(text, target)
+    if _endpoint() is None:
+        found = search_brain(text, target)
+    else:
+        from devops_cli.roadmap import brain_remote
+
+        with _brain_errors():
+            found = brain_remote.search_brain(text, target)
     if json_output:
         write_stdout(json.dumps(found.value()) + "\n")
         return
@@ -106,13 +169,17 @@ def _print_search(found: BrainSearch, target: str) -> None:
         write_stdout(_entry_line(record) + "\n")
         for source in record.sources:
             write_stdout(f"  {_cell(source)}\n")
+    remote = _endpoint() is not None
+    if found.tier == "not configured":
+        write_stdout(_NOT_CONFIGURED + "\n")
+        return
     if found.tier == "unavailable":
-        write_stdout(_TIER_UNAVAILABLE + "\n")
+        write_stdout((_ENDPOINT_UNAVAILABLE if remote else _TIER_UNAVAILABLE) + "\n")
         return
     if not found.records:
         write_stdout(_NO_ENTRY.format(repo=target) + "\n")
     if found.tier == "local":
-        write_stdout(_TIER_LOCAL + "\n")
+        write_stdout((_ENDPOINT_LOCAL if remote else _TIER_LOCAL) + "\n")
 
 
 @dry_run_class("request-plan")
@@ -125,14 +192,21 @@ def show_cmd(
     """Show one brain entry with its sources."""
     target = _target(repo)
     if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain show",
-            action="read one entry of the brain index of valkey-roadmap",
-            target=target,
-            details={"entry": entry_id},
+        _read_plan(
+            "show",
+            "read one entry of the brain index of valkey-roadmap",
+            target,
+            {"entry": entry_id},
         )
         return
-    record = read_brain_entry(entry_id, target)
+    _refuse_unconfigured()
+    if _endpoint() is None:
+        record = read_brain_entry(entry_id, target)
+    else:
+        from devops_cli.roadmap import brain_remote
+
+        with _brain_errors():
+            record = brain_remote.read_brain_entry(entry_id, target)
     if record is None:
         _refuse(_ENTRY_MISSING.format(repo=target, entry=entry_id))
     if json_output:
@@ -173,19 +247,23 @@ def list_cmd(
     if unknown or not chosen:
         _refuse(f"The fields are some of {', '.join(LIST_FIELDS)}.")
     if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain list",
-            action="read the readable durable entries of valkey-roadmap",
-            target=target,
-            details={"scope": scope, "client": client, "cursor": cursor, "fields": list(chosen)},
+        _read_plan(
+            "list",
+            "read the readable durable entries of valkey-roadmap",
+            target,
+            {"scope": scope, "client": client, "cursor": cursor, "fields": list(chosen)},
         )
         return
-    try:
-        page = list_brain_entries(
+    _refuse_unconfigured()
+    read_page: Callable[..., dict[str, Any]] = list_brain_entries
+    if _endpoint() is not None:
+        from devops_cli.roadmap import brain_remote
+
+        read_page = brain_remote.list_brain_entries
+    with _brain_errors():
+        page = read_page(
             target, scope=scope, client_name=client, cursor=cursor, limit=limit, fields=chosen
         )
-    except BrainStoreError as exc:
-        _refuse(f"{exc} Check the setting roadmap.state.url.")
     if json_output:
         write_stdout(json.dumps(page) + "\n")
         return
@@ -211,20 +289,26 @@ def digest_cmd(
     """Print the start digest of one harness: the entries of the client from other harnesses."""
     target = _target(repo)
     if dry_run or is_dry_run():
-        render_dry_run_result(
-            command="brain digest",
-            action="read the entries of the client from other harnesses of valkey-roadmap",
-            target=target,
-            details={"harness": harness, "max_chars": max_chars},
+        _read_plan(
+            "digest",
+            "read the entries of the client from other harnesses of valkey-roadmap",
+            target,
+            {"harness": harness, "max_chars": max_chars},
         )
         return
-    try:
-        digest = brain_digest(target, harness, max_chars)
-    except BrainStoreError as exc:
-        _refuse(f"{exc} Check the setting roadmap.state.url.")
+    _refuse_unconfigured()
+    read_digest: Callable[..., dict[str, Any]] = brain_digest
+    if _endpoint() is not None:
+        from devops_cli.roadmap import brain_remote
+
+        read_digest = brain_remote.brain_digest
+    with _brain_errors():
+        digest = read_digest(target, harness, max_chars)
     if json_output:
         write_stdout(json.dumps(digest) + "\n")
         return
+    if digest.get("stale"):
+        print_warning(_STALE_DIGEST.format(read_at=digest["read_at"]), to_stderr=True)
     if digest["text"]:
         write_stdout(digest["text"] + "\n")
 
@@ -246,10 +330,8 @@ def _report(result: ProposeResult, json_output: bool) -> None:
 def _send(request: ProposalRequest, json_output: bool) -> None:
     """Send `request` as the client `ws-1`. A store that does not answer, or is not configured,
     stops the command with its error, so a proposal that was not written is never reported."""
-    try:
+    with _brain_errors():
         result = propose(WORKSTATION_CALLER, request)
-    except BrainStoreError as exc:
-        _refuse(f"{exc} Check the setting roadmap.state.url.")
     _report(result, json_output)
 
 

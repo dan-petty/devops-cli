@@ -63,6 +63,10 @@ lazy from devops_cli.exceptions.k8s import (
     LokiRouteNotConfiguredError,
 )
 lazy from devops_cli.exceptions.roadmap import (
+    BrainEndpointError,
+    BrainEndpointRefusedError,
+    BrainEndpointStoreError,
+    BrainEndpointUnavailableError,
     BrainStoreError,
     RequestWindowFullError,
     RoadmapAlternativesError,
@@ -174,6 +178,10 @@ __all__ = [
     "ArgoError",
     "ArgoResourceNotFoundError",
     "ArgoWorkflowTimeoutError",
+    "BrainEndpointError",
+    "BrainEndpointRefusedError",
+    "BrainEndpointStoreError",
+    "BrainEndpointUnavailableError",
     "BrainStoreError",
     "BranchAlreadyExistsError",
     "ChaosExecutionError",

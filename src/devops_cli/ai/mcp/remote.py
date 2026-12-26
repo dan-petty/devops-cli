@@ -205,7 +205,13 @@ def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP
         auth=auth,
     )
     for tool in tools_for_role(role, asyncio.run(mcp._list_tools())):
-        server.add_tool(role_tool(tool) if role in (*JOB_ROLES, ROLE_BRAIN) else tool)
+        served = role_tool(tool) if role in (*JOB_ROLES, ROLE_BRAIN) else tool
+        if role == ROLE_BRAIN:
+            # The answer is the JSON of the command with the contract (`with_contract`), and not the
+            # `{"result": text}` that the stdio tool declares. A client refuses an answer that does
+            # not match the declared schema (#9694).
+            served = served.model_copy(update={"output_schema": None})
+        server.add_tool(served)
     # The audit is the outer layer, so it also logs a call that the argument contract refuses.
     server.add_middleware(
         BrainEndpointMiddleware(role) if role == ROLE_BRAIN else RoleAuditMiddleware(role)

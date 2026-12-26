@@ -414,6 +414,26 @@ def _validate_gitea_url(v: str) -> str:
 GiteaUrlStr = Annotated[
     str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_gitea_url)
 ]
+
+
+def _validate_brain_url(v: str) -> str:
+    """Validate the URL of the brain endpoint. The bearer token goes to this URL, so it is HTTPS, or
+    HTTP to a loopback address, and it carries no credential, query or fragment."""
+    from devops_cli.core.validation import is_loopback_host
+
+    parsed = httpx2.URL(_validate_http_url(v))
+    if parsed.scheme != "https" and not is_loopback_host(parsed.host):
+        raise ConfigurationError(
+            "roadmap.brain.url must use https, or http to a loopback address: the token goes to it"
+        )
+    if parsed.userinfo or parsed.query or parsed.fragment:
+        raise ConfigurationError("roadmap.brain.url must have no user, query or fragment")
+    return v
+
+
+BrainUrlStr = Annotated[
+    str, StringConstraints(strip_whitespace=True), AfterValidator(_validate_brain_url)
+]
 # A Kubernetes namespace name, an RFC 1123 label: it holds only a-z, 0-9 and -, so it cannot
 # change a regular expression or end a quoted PromQL value.
 NamespaceStr = Annotated[str, StringConstraints(pattern=CONST_K8S_LABEL_RE.pattern)]
@@ -2137,9 +2157,15 @@ def _default_brain_signals() -> list[BrainSignalRow]:
 
 
 class RoadmapBrainConfig(BaseModel):
-    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
+    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6), and where
+    a workstation finds its endpoint (#9694)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    url: Annotated[BrainUrlStr | None, Variable()] = Field(
+        description="URL of the brain endpoint of the cluster, such as `https://brain.example.com/brain/mcp`. When it is set, `devops brain search`, `show`, `list` and `digest`, and the stdio MCP tools that run them, read the brain there with the bearer token of `roadmap.brain.token`. HTTPS only, or HTTP to a loopback address such as a port-forward. When it is unset, the commands read the store of `roadmap.state.url`, and with neither one the brain is `not configured`. Do not set it in the cluster: the jobs and the endpoint itself read the store (#9694)",
+        default=None,
+    )
 
     digest: Annotated[BrainDigestMode, Variable()] = Field(
         description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",

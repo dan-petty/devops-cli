@@ -1063,6 +1063,14 @@ BRAIN_MCP_REQUEST_DURATION_SECONDS = Instrument(
     "s",
     "Duration of a tool call of the brain endpoint (#9693), by tool",
 )
+BRAIN_CLIENT_CALLS_TOTAL = Instrument(
+    "devops_cli_brain_client_calls_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Calls of a workstation to the brain endpoint (#9694), by outcome: ok, refused (the token, a "
+    "redirect or the egress check), store_unavailable (the endpoint answers and its store does "
+    "not), unavailable or error. A call that the open breaker does not send is not counted",
+)
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
     InstrumentKind.GAUGE,
@@ -1466,6 +1474,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_TASK_MODE,
     BRAIN_MCP_REQUESTS_TOTAL,
     BRAIN_MCP_REQUEST_DURATION_SECONDS,
+    BRAIN_CLIENT_CALLS_TOTAL,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,
@@ -1638,6 +1647,7 @@ __all__ = [
     "AI_STRUCTURED_ATTEMPTS_TOTAL",
     "AI_TOKENS_TOTAL",
     "BRAIN_CACHE_TOTAL",
+    "BRAIN_CLIENT_CALLS_TOTAL",
     "BRAIN_CONFLICTS_OPEN",
     "BRAIN_ENTRIES",
     "BRAIN_ENTRIES_CHANGED_TOTAL",

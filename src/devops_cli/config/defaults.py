@@ -1208,6 +1208,11 @@ DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX: int = 16 * 1024 * 1024
 DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS: float = 2.0
 DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS: float = 3.0
 DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS: float = 8.0
+# The limits of the workstation client of the brain endpoint (#9694, decision 6 of #9643). One call
+# waits longer than the budget of the server, so the server ends a slow read first. After an outage
+# the client sends no request for the breaker time.
+DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS: float = 10.0
+DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS: float = 60.0
 DEFAULT_ROADMAP_BRAIN_DENSE: bool = False
 DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES: bool = False
 DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE: bool = False
