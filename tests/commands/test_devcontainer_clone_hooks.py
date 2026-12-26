@@ -88,17 +88,39 @@ def test_a_clone_that_names_no_hook_type_gets_the_default_of_pre_commit(
     assert hooks_of(clone) == ["pre-commit"]
 
 
+@pytest.mark.parametrize(
+    "name", ["someone/tool", "someone/my-org", "not-my-org/tool", "my-organization/tool"]
+)
 def test_a_clone_of_another_owner_gets_no_hook_and_is_named(
-    workspace: Path, start: Callable[..., str]
+    workspace: Path, start: Callable[..., str], name: str
 ) -> None:
-    """A hook runs the code of its repository on each commit, so a foreign clone gets none."""
-    clone = make_clone(workspace, "someone/tool")
+    """A hook runs the code of its repository on each commit, so a foreign clone gets none. The
+    name of the own owner in another part of the origin does not change that."""
+    clone = make_clone(workspace, name)
     make_clone(workspace, "someone/no-hooks", hook_config=None)
 
     output = start()
 
     assert hooks_of(clone) == []
-    assert "Skipped the git hooks of someone/tool:" in output
+    assert f"Skipped the git hooks of {name}:" in output
+
+
+def test_a_clone_whose_project_has_no_pre_commit_uses_the_program_on_path(
+    workspace: Path,
+    start: Callable[..., str],
+    git_fake: GitFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A repository can have hooks and no Python project that holds pre-commit."""
+    clone = make_clone(workspace, "my-org/app")
+    git_fake.answer(_INSTALL, ProcessAnswer(returncode=1, stderr="no such command"))
+    git_fake.answer(["pre-commit", "install"], _pre_commit_install)
+    monkeypatch.setattr("devops_cli.devcontainer.own_clones.shutil.which", lambda name: name)
+
+    output = start()
+
+    assert hooks_of(clone) == _ALL_TYPES
+    assert "Installed the git hooks of my-org/app" in output
 
 
 def test_a_clone_with_no_pre_commit_configuration_is_unchanged(
