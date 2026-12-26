@@ -98,6 +98,11 @@ _NO_PRIVATE_RULES: Final[str] = (
     "Write .data/gitleaks/domain.toml with devops devcontainer post-start, or set "
     "GITLEAKS_DOMAIN_CONFIG."
 )
+_NO_GATE_RULES: Final[str] = (
+    "The brain gate has no private rules, so it marks no text that names the configured domain. "
+    "Write .data/gitleaks/domain.toml with devops devcontainer post-start, or set "
+    "roadmap.brain.private_rules_path to a file that holds a rule."
+)
 _NOTHING_TO_EXPORT: Final[str] = (
     "The export is empty: the brain gave no entry that this session may read. The endpoint gives "
     "none for a repository that service.repos of the cluster does not name."
@@ -585,6 +590,8 @@ def status_cmd(
     status = brain_status(target)
     if not status.private_rule_file:
         print_warning(_NO_PRIVATE_RULES, to_stderr=True)
+    if status.gate_rule_file is None:
+        print_warning(_NO_GATE_RULES, to_stderr=True)
     if json_output:
         write_stdout(json.dumps(status.value()) + "\n")
     elif status.state == NOT_CONFIGURED:
@@ -593,6 +600,8 @@ def status_cmd(
         write_stdout(f"url: {status.url}\nendpoint: {status.state}\n")
         if status.state == REACHABLE:
             write_stdout(f"contract: {status.contract}\nmax_schema: {status.max_schema}\n")
+    if not json_output:
+        write_stdout(f"gate_rules: {status.gate_rule_file or 'none'}\n")
     if not status.ok:
         _refuse(status.cause)
 

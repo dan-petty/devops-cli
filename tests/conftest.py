@@ -1373,7 +1373,9 @@ def isolate_devops_cli_config(
     of a runner Job sets and the floor does not: `DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER` (#3990).
     A test that needs the in-runner path sets `roadmap.implement.in_runner` through `config`. It
     removes `DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH` too, so a shell value cannot add the
-    ConfigMap `brain-private-rules` to the runner Job of a test (#10892).
+    ConfigMap `brain-private-rules` to the runner Job of a test (#10892). `GITLEAKS_DOMAIN_CONFIG`
+    names a file that does not exist, so no test reads the private rule file of the workstation
+    (#11732).
     """
     from devops_cli.config.settings import reset_settings_cache
     from devops_cli.telemetry.tracer import reset_tracer
@@ -1403,6 +1405,7 @@ def isolate_devops_cli_config(
     monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", "true")
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", raising=False)
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", raising=False)
+    monkeypatch.setenv("GITLEAKS_DOMAIN_CONFIG", str(test_config_dir / "no-private-rules.toml"))
     yield test_config
     reset_settings_cache()
     reset_tracer()

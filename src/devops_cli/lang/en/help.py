@@ -3454,7 +3454,8 @@ class BrainCommandHelp:
     )
     status: str = (
         "Show if this workstation can use the brain endpoint: its URL, whether it answers, its "
-        "contract and its highest record schema. With no URL, print the command that sets it."
+        "contract and its highest record schema. With no URL, print the command that sets it. The "
+        "last line names the private rule file of the local gate."
     )
     export: str = (
         "Print each durable brain entry that the caller may read, as one JSON line with the field "

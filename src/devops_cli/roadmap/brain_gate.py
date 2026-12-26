@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict
 
 from devops_cli.config.env import CREDENTIALS
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.security.gitleaks import find_gitleaks_domain_config
 from devops_cli.security.prompt_injection import scan_injection_text
 from devops_cli.security.sanitizer import find_secret, mask_private_hosts
 
@@ -180,6 +181,16 @@ def load_gitleaks_rules() -> tuple[CompiledGitleaksRule, ...]:
     return _PUBLIC_RULES_CACHE
 
 
+def private_rule_file(settings: Settings) -> Path | None:
+    """The private rule file of the gate: the one of `roadmap.brain.private_rules_path`, or, when
+    the setting has no value, the one that the hook `gitleaks-domain` reads (#11732).
+
+    A set value stands alone, also when its file is missing. So a pod with no ConfigMap has no
+    private rules, and its gate makes nothing public."""
+    named = settings.roadmap.brain.private_rules_path
+    return find_gitleaks_domain_config() if named is None else named
+
+
 def load_private_rules(path: Path | None) -> tuple[tuple[CompiledGitleaksRule, ...], bool]:
     """Load and cache compiled rules from `path`, returning `(rules, public_allowed)`."""
     if path is None:
@@ -325,7 +336,7 @@ def gate_text(
     active = settings if settings is not None else load_settings()
     process_env = os.environ if env is None else env
     public_rules = load_gitleaks_rules()
-    priv_rules, public_allowed = load_private_rules(active.roadmap.brain.private_rules_path)
+    priv_rules, public_allowed = load_private_rules(private_rule_file(active))
     private_labels, security = _collect_private_rules(
         text,
         origin=origin,

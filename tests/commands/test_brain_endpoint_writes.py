@@ -250,6 +250,41 @@ def test_a_private_finding_of_the_local_gate_marks_the_write(
     assert "--private-source" in _writes(brain_endpoint)[0]
 
 
+@pytest.mark.parametrize(
+    ("setting", "host", "marked"),
+    [
+        (None, "grafana.example.org", True),
+        (None, "grafana.example.net", False),
+        ("other.toml", "grafana.example.org", False),
+        ("other.toml", "grafana.example.net", True),
+    ],
+)
+def test_a_name_of_the_private_rule_file_marks_the_write(
+    brain_endpoint: BrainEndpointFake,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str | None,
+    host: str,
+    marked: bool,
+) -> None:
+    """The local gate reads the file of the hook `gitleaks-domain`, and only the file of the setting
+    when it names one (#11732)."""
+    monkeypatch.delenv("GITLEAKS_DOMAIN_CONFIG")
+    files = {".data/gitleaks/domain.toml": "example[.]org", "other.toml": "example[.]net"}
+    for name, rule in files.items():
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / name).write_text(f"[[rules]]\nid = 'domain'\nregex = '{rule}'\n", "utf-8")
+    if setting is not None:
+        path = str(checkout / setting)
+        monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", path)
+    brain_endpoint.answer("add", PENDING)
+
+    result = _run("add", "--title", "A title", "--body", f"See {host}.", "--source", SOURCE)
+
+    assert result.exit_code == 0, result.output
+    assert ("--private-source" in _writes(brain_endpoint)[0]) is marked
+
+
 # ── failures ──────────────────────────────────────────────────────────────────────────────
 
 
