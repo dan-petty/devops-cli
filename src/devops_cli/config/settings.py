@@ -2092,7 +2092,7 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     )
 
     retry_days: int = Field(
-        description="Days after a failed check of an item before the alternatives check takes the item again",
+        description="Days after a failed check of an item before the alternatives check takes the item again. The first failures of the infrastructure in a row, such as a failed call of the model provider, wait 1 hour",
         default=DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
         ge=1,
     )

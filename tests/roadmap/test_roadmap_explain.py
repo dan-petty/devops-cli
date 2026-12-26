@@ -35,6 +35,7 @@ from devops_cli.roadmap.implement.implement import parse_implement_filters
 from devops_cli.roadmap.stage.stage import parse_filters
 from devops_cli.roadmap.stage.stage_rejected import RejectedPlan
 from devops_cli.roadmap.stores.store import (
+    AlternativesRecordKey,
     GitHubState,
     ImplementRecordKey,
     ItemField,
@@ -732,6 +733,66 @@ def test_explain_item_prints_phase_and_phase_age(job_world: JobWorld) -> None:
 
     rendered = render_explanation(explained)
     assert "Phase: ready. Phase age: " in rendered
+
+
+@pytest.mark.parametrize(
+    ("marks", "claim", "after", "line"),
+    [
+        (
+            {
+                AlternativesRecordKey.FAILED_ERROR: "AIClientError",
+                AlternativesRecordKey.FAILED_CLASS: "provider",
+            },
+            (),
+            timedelta(minutes=30),
+            "Alternatives check: the last check failed (provider). The next try comes after "
+            "2026-12-14 13:00 UTC.",
+        ),
+        (
+            {AlternativesRecordKey.FAILED_ERROR: "RefusedReply"},
+            (),
+            timedelta(days=4),
+            "Alternatives check: the last check failed (RefusedReply). The next try comes after "
+            "2026-12-19 12:00 UTC.",
+        ),
+        (
+            {AlternativesRecordKey.FAILED_ERROR: "RefusedReply"},
+            ("owner/agent",),
+            timedelta(days=4),
+            None,
+        ),
+    ],
+    ids=["infrastructure", "refused", "claimed"],
+)
+def test_explain_gives_the_time_of_the_next_alternatives_check(
+    job_world: JobWorld,
+    config: Callable[..., Path],
+    marks: dict[AlternativesRecordKey, str],
+    claim: tuple[str, ...],
+    after: timedelta,
+    line: str | None,
+) -> None:
+    """An item in the delay of a failed check: no round takes it before that time (#11686)."""
+    config(roadmap={"alternatives": {"retry_days": 5}})
+    failed = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    number = _seed(job_world, status="New", labels=(*LOW, *claim))
+    item = job_world.store.item(number)
+    assert item is not None
+    job_world.store.set_marks(item, {AlternativesRecordKey.FAILED_AT: failed.isoformat(), **marks})
+
+    with time_machine.travel(failed + after, tick=False):
+        explained = _explain(job_world, number)
+    shown = [
+        entry
+        for entry in render_explanation(explained).splitlines()
+        if entry.startswith("Alternatives check:")
+    ]
+
+    assert shown == ([line] if line else [])
+    assert "alternatives" not in explained.due_jobs
+
+    with time_machine.travel(failed + timedelta(days=5), tick=False):
+        assert _explain(job_world, number).alternatives_retry == ""
 
 
 @pytest.mark.parametrize(("draft", "expected"), [(True, "in-review"), (False, "ready-for-review")])

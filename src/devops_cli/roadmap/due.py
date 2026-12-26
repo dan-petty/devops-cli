@@ -23,7 +23,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
+from devops_cli.config.defaults import DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS
 from devops_cli.github.client import PullStatus
+from devops_cli.roadmap.alternatives_retry import retry_at
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.phase import Phase, date_wait_end, has_person_cause, phase
@@ -83,7 +85,8 @@ _DUE_STEP_TO_JOB: Final[dict[DueStep, Job]] = {
 class DueSubject:
     """Pure input bundle for `due_jobs`: item, PR facts, running units, watch states, and check time.
     `plan_names_workflow` says that the plan of the item names a workflow file, which implement
-    writes only after a person merges the plan (#9265)."""
+    writes only after a person merges the plan (#9265). `alternatives_retry_days` is the setting
+    `roadmap.alternatives.retry_days` (#11686)."""
 
     item: Item
     pulls: Mapping[int, PullStatus] = field(default_factory=dict)
@@ -93,6 +96,7 @@ class DueSubject:
     plan_names_workflow: bool = False
     outside_hash: str | None = None
     now: datetime | None = None
+    alternatives_retry_days: int = DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS
 
 
 def _is_skipped(subject: DueSubject) -> bool:
@@ -141,12 +145,22 @@ def _date_wait_active(item: Item, outside: str, at: datetime) -> bool:
     return until is not None and at < until
 
 
+def _alternatives_due(subject: DueSubject, outside: str, at: datetime) -> bool:
+    """Whether the alternatives check has no check of the present text of the item, and no delay
+    after a failed check holds the item (#11686)."""
+    item = subject.item
+    if item.job_record.get(AlternativesRecordKey.BODY_HASH) == outside:
+        return False
+    until = retry_at(item, subject.alternatives_retry_days)
+    return until is None or at >= until
+
+
 def _new_or_judged_jobs(
-    item: Item, current_phase: Phase, outside: str, *, now: datetime | None = None
+    subject: DueSubject, current_phase: Phase, outside: str, at: datetime
 ) -> set[Job]:
     """Jobs due in `NEW`, `JUDGED`, or `RESEARCHED` phases."""
+    item = subject.item
     record = item.job_record
-    at = (now or datetime.now(UTC)).astimezone(UTC)
     due: set[Job] = set()
     if _needs_intake(item, current_phase):
         due.add(Job.INTAKE)
@@ -154,7 +168,7 @@ def _new_or_judged_jobs(
         due.add(Job.PREMISE)
     if _needs_retitle(item.title) and not _retitle_skipped(item):
         due.add(Job.RETITLE)
-    if record.get(AlternativesRecordKey.BODY_HASH) != outside:
+    if _alternatives_due(subject, outside, at):
         due.add(Job.ALTERNATIVES)
     if (
         record.get(RefineRecordKey.NEXT_STEP) != "ready"
@@ -183,12 +197,13 @@ def _staged_jobs(subject: DueSubject, watch: set[Job]) -> set[Job]:
     return watch - {Job.IMPLEMENT, Job.STAGE}
 
 
-def _ready_jobs(item: Item, outside: str) -> set[Job]:
+def _ready_jobs(subject: DueSubject, outside: str, at: datetime) -> set[Job]:
     """Jobs due in `Phase.READY`."""
+    item = subject.item
     due: set[Job] = set()
     if _needs_retitle(item.title) and not _retitle_skipped(item):
         due.add(Job.RETITLE)
-    if item.job_record.get(AlternativesRecordKey.BODY_HASH) != outside:
+    if _alternatives_due(subject, outside, at):
         due.add(Job.ALTERNATIVES)
     if not item.job_record.get(StageRecordKey.READY):
         due.add(Job.STAGE)
@@ -211,11 +226,12 @@ def due_jobs(subject: DueSubject | Item) -> frozenset[Job]:
         return frozenset(_staged_jobs(normalized, watch))
 
     outside = _outside_hash(normalized)
+    at = (normalized.now or datetime.now(UTC)).astimezone(UTC)
     due = set(watch)
     if current_phase in (Phase.NEW, Phase.JUDGED, Phase.RESEARCHED):
-        due.update(_new_or_judged_jobs(item, current_phase, outside, now=normalized.now))
+        due.update(_new_or_judged_jobs(normalized, current_phase, outside, at))
     elif current_phase is Phase.READY:
-        due.update(_ready_jobs(item, outside))
+        due.update(_ready_jobs(normalized, outside, at))
     elif current_phase is Phase.PLANNED and not watch:
         due.add(Job.IMPLEMENT)
     if (
