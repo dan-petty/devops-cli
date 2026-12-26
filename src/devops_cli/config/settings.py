@@ -2164,7 +2164,7 @@ class RoadmapBrainConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     url: Annotated[BrainUrlStr | None, Variable()] = Field(
-        description="URL of the brain endpoint of the cluster, such as `https://brain.example.com/brain/mcp`. When it is set, `devops brain search`, `show`, `list` and `digest`, and the stdio MCP tools that run them, read the brain there with the bearer token of `roadmap.brain.token`. HTTPS only, or HTTP to a loopback address such as a port-forward. When it is unset, the commands read the store of `roadmap.state.url`, and with neither one the brain is `not configured`. Do not set it in the cluster: the jobs and the endpoint itself read the store (#9694)",
+        description="URL of the brain endpoint of the cluster, such as `https://brain.example.com/brain/mcp`. When it is set, the `devops brain` commands that read or write entries, and the stdio MCP tools that run them, use the brain there with the bearer token of `roadmap.brain.token`. HTTPS only, or HTTP to a loopback address such as a port-forward. When it is unset, the commands use the store of `roadmap.state.url`, and with neither one the brain is `not configured`. Do not set it in the cluster: the jobs and the endpoint itself use the store (#9694, #11655)",
         default=None,
     )
 

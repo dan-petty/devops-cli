@@ -30,18 +30,20 @@ A session of a public repository reads public entries only. Each body comes as o
 
 `brain list` pages the durable entries that you may read. With `--client self` it also gives the deny records of the brain. `brain digest` gives the entries of your client that another harness wrote, by kind and then recency, at most 8,000 characters.
 
-## Where a read goes
+## Where a read and a write go
 
-On a workstation, `roadmap.brain.url` names the brain endpoint of the cluster. `brain search`, `show`, `list` and `digest`, and the MCP tools of the same names, then read there with the token of `roadmap.brain.token`. `brain search` adds the `digest` and `checkout` hits of your checkout to the answer. A person sets the URL once on each workstation: `devops config set roadmap.brain.url https://brain.example.com/brain/mcp`, with the host of the cluster.
+On a workstation, `roadmap.brain.url` names the brain endpoint of the cluster. Each `brain` command that reads or writes entries, and the MCP tools of the same names, then calls it with the token of `roadmap.brain.token`. `brain search` adds the `digest` and `checkout` hits of your checkout to the answer. A person sets the URL once on each workstation: `devops config set roadmap.brain.url https://brain.example.com/brain/mcp`, with the host of the cluster.
 
 - **`not configured`**: no URL and no store is set. `brain search` still gives the `digest` and `checkout` hits.
-- **`unavailable`**: the endpoint did not answer. For 60 seconds the client sends no other request. `brain search` gives the hits of the checkout, and `brain digest` gives the last digest with the fields `stale` and `read_at`.
+- **`unavailable`**: the endpoint did not answer. For 60 seconds the client sends no other request. `brain search` gives the hits of the checkout, and `brain digest` gives the last digest with the fields `stale` and `read_at`. A write fails, and nothing keeps it: send it again later. A proposal that arrived answers `known`.
 - **HTTP 401, 403 or a redirect**: the message names `roadmap.brain.token` and `cloudflare.access.bypass_ips`. Tell a person, and do not call again.
 - **Upgrade message**: this `devops-cli` or the endpoint is too old. Install the version that the message asks for.
 
 Your session is the repository of your working folder. If that repository is public, or nothing tells its visibility, you get public entries only, and `--repo` takes a public repository only.
 
-`brain add`, `update` and `feedback` still need the store of `roadmap.state.url`, so on a workstation they say `not configured`.
+A write runs the privacy gate on your workstation first, and a text that the gate refuses is not sent. A write is marked private unless your session repository and the repository of the entry are both public. Text of a private repository that you add from a public checkout needs `--private-source`.
+
+- **`refused:http_413` or `refused:schema`**: the endpoint refuses the form of the record. The record stays in `~/.local/state/devops-cli/brain/quarantine.jsonl`. After a `refused:schema`, a later write sends it again when the endpoint reads a newer schema. After a `refused:http_413`, shorten the text, send it again and delete the line.
 
 ## When to add or update
 

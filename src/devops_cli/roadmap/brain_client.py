@@ -1,7 +1,8 @@
 """The client of the brain endpoint on a workstation (#9694, decision 6 of #9643).
 
-`call_brain` calls one tool of `roadmap.brain.url` and gives the JSON of its answer. It is the only
-code that sends `roadmap.brain.token`, and it follows these rules:
+`ask_brain` calls one tool of `roadmap.brain.url` and gives its answer with the contract and the
+highest record schema of the server. `call_brain` gives the JSON of the answer only. `ask_brain` is
+the only code that sends `roadmap.brain.token`, and it follows these rules:
 
 - **The token goes to one URL.** The setting takes HTTPS, or HTTP to a loopback address. The client
   follows no redirect, and an error, a log line or a span never holds the token or an argument.
@@ -26,6 +27,7 @@ import contextlib
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -48,6 +50,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.exceptions.roadmap import (
     BrainEndpointError,
+    BrainEndpointRecordError,
     BrainEndpointRefusedError,
     BrainEndpointStoreError,
     BrainEndpointUnavailableError,
@@ -56,7 +59,13 @@ from devops_cli.exceptions.security import SSRFBlockedError
 from devops_cli.http.egress import avet_addresses, configured_level
 from devops_cli.http.entry import async_http_client
 from devops_cli.output import print_warning, write_text_file
-from devops_cli.roadmap.brain_contract import BRAIN_CONTRACT, CONTRACT_HEADER, server_contract
+from devops_cli.roadmap.brain_contract import (
+    BRAIN_CONTRACT,
+    CONTRACT_HEADER,
+    SCHEMA_REFUSED,
+    refused_schema,
+    server_contract,
+)
 from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.telemetry.instruments import BRAIN_CLIENT_CALLS_TOTAL, emit
 
@@ -88,10 +97,25 @@ _COMMAND_FAILED: Final = re.compile(r"^Command exited with status \d+:\s*(?:✗\
 _STORE_DOWN: Final = "The brain store "
 
 
+@dataclass(frozen=True)
+class BrainAnswer:
+    """The answer of a tool: its JSON with no field of the contract, the contract of the server, and
+    the highest record schema that the server reads (None when the answer names none)."""
+
+    value: dict[str, Any]
+    contract: int
+    max_schema: int | None
+
+
+def state_folder() -> Path:
+    """The folder of the user that holds the state of the brain client."""
+    return user_state_path(CONST_APP_NAME) / "brain"
+
+
 def state_file(kind: str, *key: object) -> Path:
     """The file of the state folder of the user that keeps the `kind` of `key`."""
     digest = hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]
-    return user_state_path(CONST_APP_NAME) / "brain" / f"{kind}-{digest}.json"
+    return state_folder() / f"{kind}-{digest}.json"
 
 
 class _FileStorage(CircuitMemoryStorage):
@@ -148,7 +172,9 @@ def _status_error(status: int) -> BrainEndpointError | None:
     if status in (401, 403) or 300 <= status < 400:
         return BrainEndpointRefusedError(_REFUSED.format(status=status))
     if status == 413:
-        return BrainEndpointError("The brain endpoint refused a request that is too large (413).")
+        return BrainEndpointRecordError(
+            "The brain endpoint refused a request that is too large (413).", rule="refused:http_413"
+        )
     return _unavailable(f"HTTP {status}") if status in _AWAY or status >= 500 else None
 
 
@@ -219,24 +245,27 @@ def _tool_error(text: str) -> BrainEndpointError:
     said = " ".join(_COMMAND_FAILED.sub("", text).split())
     if said.startswith(_STORE_DOWN):
         return BrainEndpointStoreError(f"The store of the brain endpoint is unavailable: {said}")
+    if (highest := refused_schema(said)) is not None:
+        return BrainEndpointRecordError(said, rule=SCHEMA_REFUSED, max_schema=highest)
     return BrainEndpointError(said)
 
 
-def _answer(text: str) -> dict[str, Any]:
-    """The JSON object of `text`, with no field of the contract."""
+def _answer(text: str) -> BrainAnswer:
+    """The answer that the JSON object of `text` holds."""
     try:
         answer = json.loads(text)
     except ValueError:
         answer = None
     if not isinstance(answer, dict) or not isinstance(answer.get("contract"), int):
         raise _unavailable("the answer names no contract")
-    contract, max_schema = answer.pop("contract"), answer.pop("max_schema", None)
-    if contract > BRAIN_CONTRACT or (isinstance(max_schema, int) and max_schema > SCHEMA):
+    contract, named = answer.pop("contract"), answer.pop("max_schema", None)
+    max_schema = named if isinstance(named, int) else None
+    if contract > BRAIN_CONTRACT or (max_schema is not None and max_schema > SCHEMA):
         print_warning(_UPGRADE_CLIENT, to_stderr=True)
-    return answer
+    return BrainAnswer(answer, contract, max_schema)
 
 
-def _send(url: str, token: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def _send(url: str, token: str, tool: str, arguments: dict[str, Any]) -> BrainAnswer:
     """Send one call and count its outcome. An error of the MCP library can hold the request with
     its headers, so its text and its chain stay out of the error."""
     from fastmcp.exceptions import FastMCPError, McpError
@@ -273,7 +302,7 @@ def endpoint_url() -> str | None:
     return settings.load_settings().roadmap.brain.url
 
 
-def call_brain(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def ask_brain(tool: str, arguments: dict[str, Any]) -> BrainAnswer:
     """The answer of `tool` of the brain endpoint for `arguments`. A call with no usable answer
     raises a `BrainEndpointError` that names its cause."""
     url = endpoint_url()
@@ -293,4 +322,16 @@ def call_brain(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         raise _unavailable("a call failed a moment ago") from None
 
 
-__all__ = ["call_brain", "endpoint_url", "state_file"]
+def call_brain(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """The JSON of the answer that `ask_brain` gives."""
+    return ask_brain(tool, arguments).value
+
+
+__all__ = [
+    "BrainAnswer",
+    "ask_brain",
+    "call_brain",
+    "endpoint_url",
+    "state_file",
+    "state_folder",
+]

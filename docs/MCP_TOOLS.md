@@ -598,6 +598,8 @@ Add a pending proposal to the project brain, as the client ws-1.
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `kind` | `string` | No | `insight` | The kind of the entry: insight, lesson, decision, reference or environment. |
 | `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
+| `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
@@ -630,6 +632,8 @@ Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mar
 | `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
 | `op` | `string (stale, wrong, confirm)` | Yes | - | The mark: stale, wrong or confirm. Confirm works for an entry of the same client. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
+| `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
@@ -697,6 +701,8 @@ Write a pending proposal that updates a brain entry, as the client ws-1.
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `title` | `string` | No | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
+| `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 

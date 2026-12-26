@@ -23,6 +23,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
 from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
+from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 
 if TYPE_CHECKING:
@@ -953,6 +954,39 @@ def test_a_digest_line_escapes_an_id_with_a_control_character(
 
 ENTRIES = f"roadmap:v1:brain-entries:{REPO}"
 FEEDBACK_ID = "f" * 16
+_WRITES = (
+    ("add", "--title", TITLE, "--body", BODY),
+    ("update", FEEDBACK_ID, "--body", BODY),
+    ("feedback", FEEDBACK_ID, "--op", "stale"),
+)
+
+
+@pytest.mark.parametrize("args", _WRITES, ids=lambda args: args[0])
+def test_a_write_command_takes_the_schema_of_the_record(
+    reader: FakeValkey, args: tuple[str, ...]
+) -> None:
+    """The highest schema of this release is written. The one above it is refused, and the text
+    names the highest one, because the error of a tool carries no field for it (#11655)."""
+    refused = _run(*args, "--schema", str(SCHEMA + 1))
+    before = reader.hgetall(PENDING)
+    written = _run(*args, "--schema", str(SCHEMA))
+
+    text = f"The brain refused the proposal: refused:schema (max_schema {SCHEMA})."
+    assert (refused.exit_code, text in " ".join(refused.output.split())) == (1, True)
+    assert (before, written.exit_code, len(reader.hgetall(PENDING))) == ({}, 0, 1)
+
+
+@pytest.mark.parametrize("args", _WRITES, ids=lambda args: args[0])
+@pytest.mark.parametrize("private", [True, False])
+def test_a_private_source_reaches_the_gate_of_the_store(
+    reader: FakeValkey, args: tuple[str, ...], private: bool
+) -> None:
+    """The pod cannot read the visibility of a repository, so the client says it. The record is
+    then private for good: `gate_private` keeps an entry out of each public output (#11655)."""
+    result = _run(*args, *(("--private-source",) if private else ()))
+
+    assert result.exit_code == 0, result.output
+    assert _only_pending(reader)["gate_private"] is private
 
 
 @pytest.mark.parametrize("op", ["stale", "wrong"])
