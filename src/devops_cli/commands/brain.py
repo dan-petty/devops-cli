@@ -1,5 +1,5 @@
-"""The `devops brain` command group: search, show, list, digest, add, update and feedback (#4671,
-#9692).
+"""The `devops brain` command group: search, show, list, digest, add, update, feedback, status and
+export (#4671, #9692, #11657).
 
 `search` reads the ranked entries of the brain index and the durable entries of `valkey-roadmap`,
 `show` reads one entry (`item:<n>`, `entry:<id>` or `proposal:<id>`), `list` pages the durable
@@ -16,6 +16,10 @@ the writes, #11655), and without it they use the store of `roadmap.state.url`. T
 run these commands, so they use the same place. `search` and `show` give the private entries of the
 scope that `--private-scope` names, marked private, and only the endpoint takes that option
 (#11659).
+
+`status` tells if the endpoint is set and answers (`devops_cli.roadmap.brain_status`), and `export`
+prints each readable durable entry as one JSON line with the field names of the store. No MCP tool
+runs these two: a person reads the first one, and the second one is longer than a model can read.
 """
 
 from __future__ import annotations
@@ -87,6 +91,15 @@ _ENDPOINT_UNAVAILABLE: Final[str] = (
 _NOT_CONFIGURED: Final[str] = (
     "The brain is not configured: set roadmap.brain.url to the URL of the brain endpoint. A job "
     "sets roadmap.state.url."
+)
+_NO_PRIVATE_RULES: Final[str] = (
+    "The hook gitleaks-domain finds no private rule file, so no hook refuses the configured domain. "
+    "Write .data/gitleaks/domain.toml with devops devcontainer post-start, or set "
+    "GITLEAKS_DOMAIN_CONFIG."
+)
+_NOTHING_TO_EXPORT: Final[str] = (
+    "The export is empty: the brain gave no entry that this session may read. The endpoint gives "
+    "none for a repository that service.repos of the cluster does not name."
 )
 _STALE_DIGEST: Final[str] = (
     "The brain did not answer: this is the digest that was read at {read_at}."
@@ -177,10 +190,13 @@ def _brain_errors() -> Iterator[None]:
         _refuse(str(exc))
 
 
-def _plan(command: str, action: str, target: str, details: dict[str, Any]) -> None:
-    """Print the plan of a command: the call of the endpoint when its URL is set, else `action`."""
+def _plan(
+    command: str, action: str, target: str, details: dict[str, Any], *, tool: str | None = None
+) -> None:
+    """Print the plan of a command: the call of the endpoint when its URL is set, else `action`. The
+    tool has the name of the command when `tool` names no other one."""
     if (url := _endpoint()) is not None:
-        action = f"call the tool brain_{command} of the brain endpoint"
+        action = f"call the tool brain_{tool or command} of the brain endpoint"
         details = {**details, "requests": [url]}
     render_dry_run_result(command=f"brain {command}", action=action, target=target, details=details)
 
@@ -283,6 +299,15 @@ def _cell(value: object) -> str:
     return str(value)
 
 
+def _page_reader() -> Callable[..., dict[str, Any]]:
+    """The function that reads one page of the durable entries, from the endpoint or the store."""
+    if _endpoint() is None:
+        return list_brain_entries
+    from devops_cli.roadmap import brain_remote
+
+    return brain_remote.list_brain_entries
+
+
 @dry_run_class("request-plan")
 def list_cmd(
     repo: RepoOption = None,
@@ -317,11 +342,7 @@ def list_cmd(
         )
         return
     _refuse_unconfigured()
-    read_page: Callable[..., dict[str, Any]] = list_brain_entries
-    if _endpoint() is not None:
-        from devops_cli.roadmap import brain_remote
-
-        read_page = brain_remote.list_brain_entries
+    read_page = _page_reader()
     with _brain_errors():
         page = read_page(
             target, scope=scope, client_name=client, cursor=cursor, limit=limit, fields=chosen
@@ -535,6 +556,76 @@ def update_cmd(
     _write("update", request, json_output=json_output, dry_run=dry_run)
 
 
+@dry_run_class("request-plan")
+def status_cmd(
+    repo: RepoOption = None,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
+) -> None:
+    """Show if this workstation can use the brain endpoint, and what to do when it cannot."""
+    from devops_cli.roadmap.brain_status import NOT_CONFIGURED, REACHABLE, brain_status
+
+    target = _target(repo) if _endpoint() is not None else ""
+    if dry_run or is_dry_run():
+        _plan("status", "read the settings of this workstation", target, {}, tool="list")
+        return
+    status = brain_status(target)
+    if not status.private_rule_file:
+        print_warning(_NO_PRIVATE_RULES, to_stderr=True)
+    if json_output:
+        write_stdout(json.dumps(status.value()) + "\n")
+    elif status.state == NOT_CONFIGURED:
+        write_stdout(f"{NOT_CONFIGURED}\n{status.command}\n")
+    else:
+        write_stdout(f"url: {status.url}\nendpoint: {status.state}\n")
+        if status.state == REACHABLE:
+            write_stdout(f"contract: {status.contract}\nmax_schema: {status.max_schema}\n")
+    if not status.ok:
+        _refuse(status.cause)
+
+
+@dry_run_class("request-plan")
+def export_cmd(
+    repo: RepoOption = None,
+    scope: Annotated[str, typer.Option("--scope", help=HELP.brain.list_scope)] = "",
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
+) -> None:
+    """Print each durable brain entry that the caller may read, as one JSON line."""
+    target = _target(repo)
+    if dry_run or is_dry_run():
+        action = "read each page of the readable durable entries of valkey-roadmap"
+        _plan("export", action, target, {"scope": scope}, tool="list")
+        return
+    _refuse_unconfigured()
+    with _brain_errors():
+        # Each page is read before the first line is printed, so a part never looks like the whole.
+        records = list(_records(target, scope))
+    if not records:
+        print_warning(_NOTHING_TO_EXPORT, to_stderr=True)
+    for record in records:
+        write_stdout(json.dumps(record) + "\n")
+
+
+def _records(target: str, scope: str) -> Iterator[dict[str, Any]]:
+    """The whole entry of each row of each page, in the order of the pages."""
+    read_page, cursor = _page_reader(), ""
+    while True:
+        page = read_page(
+            target,
+            scope=scope,
+            client_name="",
+            cursor=cursor,
+            limit=LIST_MAX_LIMIT,
+            fields=("record",),
+        )
+        yield from (row["record"] for row in page["entries"])
+        if not page["next_cursor"]:
+            return
+        if page["next_cursor"] == cursor:
+            _refuse("The brain gave the same cursor two times, so the export cannot end.")
+        cursor = page["next_cursor"]
+
+
 @dry_run_class("no-external-request")
 def gate_cmd(
     stdin: Annotated[bool, typer.Option("--stdin", help=HELP.brain.gate_stdin)] = False,
@@ -572,4 +663,6 @@ app.command("digest", help=HELP.brain.digest)(digest_cmd)
 app.command("add", help=HELP.brain.add)(add_cmd)
 app.command("update", help=HELP.brain.update)(update_cmd)
 app.command("feedback", help=HELP.brain.feedback)(feedback_cmd)
+app.command("status", help=HELP.brain.status)(status_cmd)
+app.command("export", help=HELP.brain.export)(export_cmd)
 app.command("gate", help=HELP.brain.gate)(gate_cmd)

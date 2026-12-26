@@ -23,6 +23,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from itertools import accumulate
 from typing import Any, Final
 
 from devops_cli.ai.lexical import bm25_scores, tokenize
@@ -76,6 +77,7 @@ LIST_FIELDS: Final[tuple[str, ...]] = (
     "client",
     "harness",
     "updated_at",
+    "record",
 )
 LIST_DEFAULT_FIELDS: Final[tuple[str, ...]] = (
     "identifier",
@@ -88,6 +90,10 @@ LIST_DEFAULT_FIELDS: Final[tuple[str, ...]] = (
     "visibility",
 )
 LIST_MAX_LIMIT: Final[int] = 200
+# The most characters of the rows of one page, as JSON. The field `record` gives the whole entry, and
+# 200 of the largest entries do not fit in one answer of the brain endpoint
+# (`CONST_MCP_MAX_BRAIN_OUTPUT_CHARS`). The rest of that answer is for the deny records (#11657).
+LIST_MAX_CHARS: Final[int] = 1_000_000
 # The fields of a row of `own_ids`. `repository` is empty for an entry that is no note.
 ID_FIELDS: Final[tuple[str, ...]] = (
     "identifier",
@@ -461,7 +467,9 @@ def list_entries(
     """A page of the durable entries that `reader` may read, sorted by scope and identifier.
 
     `scope` narrows the page to one scope and `client_name` to the entries of one client (`self` is
-    the client of the reader). The cursor is the key of the last row of the page before. With
+    the client of the reader). The cursor is the key of the last row of the page before. A page can
+    hold fewer rows than `limit` and still name a next cursor: it ends before its rows pass
+    `LIST_MAX_CHARS`. The field `record` is the whole entry as the store holds it. With
     `client_name` of `self`, the page also holds the deny records of the readable scopes, so a push
     knows which of its notes the brain refuses. A store that does not answer raises
     `BrainStoreError`."""
@@ -481,6 +489,9 @@ def list_entries(
     rows.sort(key=lambda item: item[0])
     rows = [item for item in rows if item[0] > cursor] if cursor else rows
     page = rows[: max(1, min(limit, LIST_MAX_LIMIT))]
+    # Each row counts with the comma and the space after it. The first row always comes.
+    sizes = accumulate(len(json.dumps(row)) + 2 for _, row in page)
+    page = page[: max(1, sum(size <= LIST_MAX_CHARS for size in sizes))]
     value: dict[str, Any] = {
         "entries": [row for _, row in page],
         "next_cursor": page[-1][0] if len(rows) > len(page) else None,
@@ -603,6 +614,7 @@ def _row(entry: Mapping[str, Any], scope: str, fields: Sequence[str]) -> dict[st
         "scope": scope,
         "client": provenance.get("client", ""),
         "harness": provenance.get("harness", ""),
+        "record": dict(entry),
     }
     return {name: known[name] for name in fields}
 

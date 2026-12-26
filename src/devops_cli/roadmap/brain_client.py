@@ -11,7 +11,8 @@ the only code that sends `roadmap.brain.token`, and it follows these rules:
 - **An outage costs one wait.** A timeout, a 5xx, a failed connection and an answer that is not one
   of the endpoint raise `BrainEndpointUnavailableError` and open a pybreaker circuit breaker for
   `DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS`. Each command is its own process, so the breaker
-  keeps the time of the outage in the state folder of the user, in one file for each URL.
+  keeps the time of the outage in the state folder of the user, in one file for each URL. Only
+  `devops brain status` sends its call while the breaker is open (#11657).
 - **A cut answer is an error.** An endpoint can drop records of an answer that is too long, or cut
   its text. The client gives no shorter answer in its place (#11720).
 - **The older side sets the contract.** The client speaks `BRAIN_CONTRACT`. When the endpoint
@@ -321,9 +322,10 @@ def endpoint_url() -> str | None:
     return settings.load_settings().roadmap.brain.url
 
 
-def ask_brain(tool: str, arguments: dict[str, Any]) -> BrainAnswer:
+def ask_brain(tool: str, arguments: dict[str, Any], *, now: bool = False) -> BrainAnswer:
     """The answer of `tool` of the brain endpoint for `arguments`. A call with no usable answer
-    raises a `BrainEndpointError` that names its cause."""
+    raises a `BrainEndpointError` that names its cause. With `now`, the call goes out while the
+    breaker is open, and its outcome sets the breaker as that of each other call does."""
     url = endpoint_url()
     if url is None:
         raise BrainEndpointError(_NOT_CONFIGURED)
@@ -335,6 +337,8 @@ def ask_brain(tool: str, arguments: dict[str, Any]) -> BrainAnswer:
         state_storage=_FileStorage(state_file("breaker", url)),
         throw_new_error_on_trip=False,
     )
+    if now:
+        breaker.close()
     try:
         return breaker.call(_send, url, token, tool, arguments)
     except CircuitBreakerError:
