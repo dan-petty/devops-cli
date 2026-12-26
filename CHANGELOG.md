@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.437.1](https://github.com/dan-petty/devops-cli/compare/v0.437.0...v0.437.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.19.3 ([#11803](https://github.com/dan-petty/devops-cli/issues/11803)) ([79999c9](https://github.com/dan-petty/devops-cli/commit/79999c97373857770bc52c1248378c65b3e2e722))
+* **monitoring:** leave key-limit refusals out of the gateway SLO ([#11794](https://github.com/dan-petty/devops-cli/issues/11794)) ([24e1ae3](https://github.com/dan-petty/devops-cli/commit/24e1ae32ea61ed2755fe1ab6ebc887ef7cf16210))
+
+
+### Code Refactoring
+
+* **roadmap:** delete the file records of the failure ledger ([#11801](https://github.com/dan-petty/devops-cli/issues/11801)) ([4ab84e7](https://github.com/dan-petty/devops-cli/commit/4ab84e7cb7c49d161ae8a10a47f8c7fd52d3ab6c)), refs [#11758](https://github.com/dan-petty/devops-cli/issues/11758)
+
 ## [0.437.0](https://github.com/dan-petty/devops-cli/compare/v0.436.2...v0.437.0) (2026-12-26)
 
 
