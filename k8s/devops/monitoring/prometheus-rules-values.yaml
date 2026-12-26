@@ -996,6 +996,18 @@ serverFiles:
             annotations:
               summary: 'Repository {{ $labels.repo }} has {{ printf "%.0f" $value }} onboarding rows to change'
               description: "The last nightly drift check found onboarding rows of {{ $labels.repo }} that need a change. Read the rows in the log of the last Job of CronJob repos-drift, or run `devops repos onboard {{ $labels.repo }} --plan`. Then apply them with `--confirm` (k8s/README.md, Alerting)."
+          # CronWorkflow github-settings-drift compares each OpenTofu root of the GitHub settings
+          # with GitHub each night. `devops tf drift` sets the changes that it counts, zero
+          # included (#11630). A check that fails sets nothing and fires GitHubSettingsDriftFailed.
+          - alert: GitHubSettingsDrift
+            expr: >-
+              max by (repo, stack) (last_over_time(devops_cli_tf_drift_changes{job="github-settings-drift"}[2d])) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'GitHub differs from {{ printf "%.0f" $value }} settings of {{ $labels.stack }} in {{ $labels.repo }}'
+              description: "The last nightly check found GitHub settings that differ from the state of the OpenTofu root {{ $labels.stack }} of {{ $labels.repo }}: a change that no apply made. Run `devops tf drift {{ $labels.stack }}` in a checkout of {{ $labels.repo }}. It names each resource and its changed attributes. Then run `devops tf converge {{ $labels.stack }}` to set the declared value again, or change the entry of the root (k8s/README.md, Alerting)."
           - alert: RepositorySettingsUnreadable
             expr: >-
               max by (repo) (last_over_time(devops_cli_repos_drift_rows{job="repos-drift", state="not_readable"}[2d])) > 0

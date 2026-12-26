@@ -1237,6 +1237,15 @@ REPOS_DRIFT_ROWS = Instrument(
     "values of each repository, zero included, and counts no row that informs only",
 )
 
+TF_DRIFT_CHANGES = Instrument(
+    "devops_cli_tf_drift_changes",
+    InstrumentKind.GAUGE,
+    "1",
+    "Changes that the last drift check of an OpenTofu root counts, by repo and stack (the path of "
+    "the root in its repository): the drifted resources and the changed outputs. `devops tf drift` "
+    "sets it for a root that `tf.stacks` names, zero included, and sets nothing when the check fails",
+)
+
 INFRA_DRIFT_HOSTS = Instrument(
     "devops_cli_infra_drift_hosts",
     InstrumentKind.GAUGE,
@@ -1500,6 +1509,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     UPSTREAM_COMPONENT_STATUS,
     RESEARCH_OPEN_FINDINGS,
     REPOS_DRIFT_ROWS,
+    TF_DRIFT_CHANGES,
     INFRA_DRIFT_HOSTS,
     INFRA_RUNS_TOTAL,
     STORE_PENDING_UPLOADS,
@@ -1786,6 +1796,7 @@ __all__ = [
     "SUBCOMMAND_DURATION",
     "SUBPROCESS_DURATION",
     "TELEMETRY_TESTS_TOTAL",
+    "TF_DRIFT_CHANGES",
     "THREAT_INTEL_LOOKUPS_TOTAL",
     "UPSTREAM_COMPONENT_STATUS",
     "UPSTREAM_SERVICE_STATUS",

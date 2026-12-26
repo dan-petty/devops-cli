@@ -125,6 +125,31 @@ def drift_stacks(settings: Settings | None = None) -> list[dict[str, str]]:
     return stacks
 
 
+def record_drift(root: Path, changes: int) -> None:
+    """Set the gauge of the `tf.stacks` entry whose checkout holds the OpenTofu root `root` to the
+    number of counted changes. A root that no entry names sends nothing, so the labels hold a
+    bounded set of values (rule TM3 of docs/SERVICE_PATTERNS.md). The names are compared as text: an
+    origin can be another host than GitHub, and no name may end the check."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core.repo import find_repo_root, get_repo_origin_name
+    from devops_cli.telemetry.instruments import TF_DRIFT_CHANGES, bounded_label, emit
+
+    checkout = find_repo_root(root)
+    origin = get_repo_origin_name(checkout)
+    if origin is None:
+        return
+    repo = origin.casefold()
+    path = normalize_stack_path(root.resolve().relative_to(checkout).as_posix())
+    named = {
+        (entry.repo.casefold(), normalize_stack_path(entry.path))
+        for entry in load_settings().tf.stacks
+        if entry.repo
+    }
+    if (repo, path) in named:
+        labels = {"repo": bounded_label(repo), "stack": bounded_label(path)}
+        emit(TF_DRIFT_CHANGES, float(changes), labels)
+
+
 def _has_flag(args: Sequence[str], flag_name: str) -> bool:
     """Whether `args` sets `-<flag_name>` or `--<flag_name>` (unless explicitly `=false`)."""
     for arg in args:
