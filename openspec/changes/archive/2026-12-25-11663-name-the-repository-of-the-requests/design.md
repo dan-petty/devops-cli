@@ -180,7 +180,7 @@ The step commands write the underscore form (`review`, `fix_checks`, `fix_confli
 
 The test then asserts, over the command set of `k8s/devops/`:
 
-- each command is in exactly one of `_SCOPED_ROW` (17 paths, path to row) and `_NOT_A_ROW_POD` (16 paths, path to reason);
+- each command is in exactly one of `_SCOPED_ROW` (18 paths, path to row) and `_NOT_A_ROW_POD` (15 paths, path to reason);
 - for each command in `_SCOPED_ROW`, `_scoped(path)` is that row;
 - a second test feeds `_manifest_commands` a manifest written in `tmp_path` that starts `devops config show` and asserts it reports the command with its manifest, so the walk itself is shown to catch a command with no scope and no reason.
 
@@ -190,16 +190,16 @@ The test then asserts, over the command set of `k8s/devops/`:
 
 The paragraph of `docs/CLUSTER.md:55` about `devops_cli_github_requests_total` holds today "the `repo` of the worker that sent it and the `row` that sent it (#6012)" and "Only a request outside a worker counts as `other`, and the ast-grep rule `github-request-scope-row` refuses a `request_scope` that names no row." The change writes `the repo whose work sent it` and replaces the second sentence with the rule and the commands:
 
-> A request counts as `other` for a label when the process that sends it enters no scope that names that label: a `devops` command on a workstation, and the pods of the commands that enter no scope: `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`.
+> A request counts as `other` for a label when the process that sends it enters no scope that names that label: most `devops` commands on a workstation, and the pods of the commands that enter no scope: `devops roadmap metrics`, `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve`.
 
-`tests/docs/test_cluster_docs_other_requests.py` reads the paragraph and asserts that it holds the sentence that a value no scope names is `other` and each of the eight command names.
+`tests/docs/test_cluster_docs_other_requests.py` reads the paragraph and asserts that it holds the sentence that a value no scope names is `other` and each of the seven command names.
 
 ## Rejected alternatives
 
 - `with request_scope(repo=target):` in `_sweep_repository`, as the issue writes it. Rejected by `.ast-grep/rules/github-request-scope-row.yml`: the rule reports a `request_scope` call in `src/` with no `row` keyword, and `.ast-grep/rule-tests/github-request-scope-row-test.yml:12-18` holds `with request_scope(repo=self.repo):` as invalid. The scope names `row="sweep"`.
 - Hyphen row labels matching `ServiceRow` (`fix-checks`, `fix-conflict`, `infra-plan`). Rejected because the five step commands that scope today write the underscore form (`src/devops_cli/commands/roadmap_step_docs_audit.py:77`, `roadmap_step_grade_check.py`, `roadmap_step_usage_errors.py`, `roadmap_step_outcome_fit.py`, `roadmap_step_pages_health.py`), and the rows of one step would then have two spellings in one query.
 - Reading the repository of the sending worker in `run_due_jobs` (`src/devops_cli/roadmap/run.py:2029`) and naming the repo there. Rejected because it covers neither the sweep's own reads (`_check_orphans` at `roadmap_jobs.py:1663`) nor `devops roadmap review due` and `devops ai rag ingest`, and the phase pods of `implement` and `resolve` do not call `run_due_jobs` (`_implement_phase` at `roadmap_jobs.py:1269`, `_run_resolve_phase` at `:524`).
-- A dynamic guard that runs each of the 17 commands with a fake GitHub. Rejected because the commands need disjoint doubles (cluster, Valkey, model gateway, clones) and the guard would be slow; the AST walk reads the checkout only and `tests/k8s/test_manifest_cli_options.py` already proves that manifests resolve to Click leaves.
+- A dynamic guard that runs each of the 18 commands with a fake GitHub. Rejected because the commands need disjoint doubles (cluster, Valkey, model gateway, clones) and the guard would be slow; the AST walk reads the checkout only and `tests/k8s/test_manifest_cli_options.py` already proves that manifests resolve to Click leaves.
 
 ## Risks / Trade-offs
 
