@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.436.0](https://github.com/dan-petty/devops-cli/compare/v0.435.0...v0.436.0) (2026-12-26)
+
+
+### Features
+
+* **roadmap:** make parallel proposal runs in a refine unit ([#11749](https://github.com/dan-petty/devops-cli/issues/11749)) ([bf9a3bc](https://github.com/dan-petty/devops-cli/commit/bf9a3bcc37273d390cf7995065afbf45a311362c)), refs [#11390](https://github.com/dan-petty/devops-cli/issues/11390) [#11671](https://github.com/dan-petty/devops-cli/issues/11671)
+* **roadmap:** write to the brain endpoint from a workstation ([#11747](https://github.com/dan-petty/devops-cli/issues/11747)) ([5910a8e](https://github.com/dan-petty/devops-cli/commit/5910a8ec18611802d99439c1baf790c1b6634562)), refs [#11655](https://github.com/dan-petty/devops-cli/issues/11655) [#11720](https://github.com/dan-petty/devops-cli/issues/11720)
+
+
+### Bug Fixes
+
+* **monitoring:** count row pods and request waits in the roadmap alerts ([#11759](https://github.com/dan-petty/devops-cli/issues/11759)) ([4e53118](https://github.com/dan-petty/devops-cli/commit/4e531184641962375414177b202d17f40f3f1273))
+
 ## [0.435.0](https://github.com/dan-petty/devops-cli/compare/v0.434.0...v0.435.0) (2026-12-26)
 
 
