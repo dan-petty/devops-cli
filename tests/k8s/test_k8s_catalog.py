@@ -395,6 +395,9 @@ def test_k8s_catalog_check_json_and_dry_run_modes(
     assert json_res.exit_code == 0
     payload = json.loads(json_res.output)
     assert set(payload) >= {"services", "slos", "workloads", "stores", "cluster_classes"}
+    # Each query can be a sum or a difference, so each has its own parentheses.
+    sli = payload["slos"][0]["sli"]
+    assert (sli[:16], sli.count(") / ("), sli[-1]) == ("(sum(error_total", 1, ")")
     assert [svc["name"] for svc in payload["services"]] == [
         "roadmap-service",
         "worker",
