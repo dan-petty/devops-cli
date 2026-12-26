@@ -13,17 +13,6 @@ The triage premise step SHALL judge only the text outside the job blocks, the de
 - **WHEN** the record holds `premise.verdict` `pass`, the body says that `PullStatus.labels` is absent, and the staging commit defines the field
 - **THEN** the stage job returns the item to New, and its comment quotes the line of the probe
 
-### Requirement: One repair removes each completed dependency
-When no dependency of the item is closed as not planned, the one repair SHALL remove the number of each dependency that is closed as completed from the section `### Dependencies`, and SHALL keep the number of each open one.
-
-#### Scenario: Two completed dependencies and an open one
-- **WHEN** `run_premise` judges an item whose section names two issues closed as completed and one open issue
-- **THEN** the verdict is `pass` after one repair, and the section names only the open issue
-
-#### Scenario: A dependency closed as not planned
-- **WHEN** the section names an issue closed as completed and then an issue closed as not planned
-- **THEN** the verdict is `reject` with the rule `closed_dependency_not_planned`, and the body stays as it is
-
 ### Requirement: The return of a refused item names the reason
 The triage premise step SHALL record the reason of a `reject` in `premise.reason`, and SHALL record none for a `pass`. The comment with which the stage job returns a refused item to New SHALL hold that reason.
 

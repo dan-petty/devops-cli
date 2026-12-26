@@ -10,10 +10,6 @@
 
 The probe takes the class immediately before the phrase and the field after it, and it reads the staging commit. On the 7 items that the old rule refused it finds no false claim. It costs at most `CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS` git commands, which the stage job runs in each case. So the condition on the recorded `pass` goes away, and the triage reads no file of the repository.
 
-### Repair all completed dependencies at once
-
-The rule collects each dependency that is closed as completed, and the repair removes all of them. A dependency that is closed as not planned refuses the item before that, because no repair helps: the item needs a decision.
-
 ### Record the reason
 
 `premise.reason` holds the reason of a `reject`. A `pass` removes it. `FalsePremise.finder` names what found the false premise (`body`, `plan` or `triage`), and each value has its comment. A record of an earlier version holds no reason, so its comment names the rule.
@@ -25,4 +21,4 @@ The rule collects each dependency that is closed as completed, and the repair re
 
 ## Risks / Trade-offs
 
-- **A false absence reaches refine in the mode `on`.** In this mode the old rule held the item before refine. Now the stage job returns it after refine, which costs one refine round. The 330 issues hold no such item. In the default mode `plan`, refine ran before the return in each case.
+- **The stage job is the only reader of a false absence.** The triage does not record a `reject` for it, so in the mode `on` such an item gets no `premise_reject` mark before the stage job returns it. The 330 issues hold no such item.

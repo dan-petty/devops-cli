@@ -15,14 +15,14 @@ The triage premise step SHALL select open non-tracker items holding `status/new`
 
 #### Scenario: An item changes after the listing
 - **WHEN** a person edits the text of a due item, or closes it, after the store read its listing and before `run_premise` judges the item
-- **THEN** a repair keeps the new text of the person, and the closed item gets no verdict and no write
+- **THEN** the verdict judges the new text of the person, and the closed item gets no verdict and no write
 
-### Requirement: Rule priority, shadow Jev, repair, and stage guard
-`premise.verdict` SHALL return the band of a proven deterministic rule before any Jev shadow answer, SHALL attempt one mechanical repair before recording `premise_reject` in `mode="on"`, SHALL keep `premise_reject` unset in `mode="plan"`, SHALL never close an issue, and stage start SHALL read `premise.verdict` as a guard without making a premise model call.
+### Requirement: Rule priority, shadow Jev, and stage guard
+`premise.verdict` SHALL return the band of a proven deterministic rule before any Jev shadow answer, SHALL record `premise_reject` for a `reject` in `mode="on"`, SHALL keep `premise_reject` unset in `mode="plan"`, SHALL never close an issue, and stage start SHALL read `premise.verdict` as a guard without making a premise model call.
 
-#### Scenario: Proven rule overrides Jev shadow and fixable reject clears without cause
-- **WHEN** `evaluate_premise_decision` runs with a matching reject rule and Jev returning `continue`, and `run_premise` processes fixable and unfixable items followed by `guard_recorded_premise` at stage start
-- **THEN** `evaluate_premise_decision` returns `Band.REVIEW` (`Resolver.RULE`) with `shadow_band=Band.CONTINUE`, a fixable self-dependency clears in one repair with no `premise_reject`, no close call occurs, `plan` writes recommendations only, and `guard_recorded_premise` rejects on recorded `reject` without model calls
+#### Scenario: Proven rule overrides Jev shadow
+- **WHEN** `evaluate_premise_decision` runs with a matching reject rule and Jev returning `continue`, and `run_premise` judges an item with an empty text in each mode, followed by `guard_recorded_premise` at stage start
+- **THEN** `evaluate_premise_decision` returns `Band.REVIEW` (`Resolver.RULE`) with `shadow_band=Band.CONTINUE`, `on` records `premise_reject`, no close call occurs, `plan` writes recommendations only, and `guard_recorded_premise` rejects on recorded `reject` without model calls
 
 ### Requirement: The triage judges no claim about the code
 The triage premise step SHALL judge only the text outside the job blocks, the dependencies of the item and the state of each one, and SHALL read no file of the repository. The stage job SHALL return an item with a false claim about a class field to New also when the record holds `premise.verdict` `pass`.
@@ -35,16 +35,16 @@ The triage premise step SHALL judge only the text outside the job blocks, the de
 - **WHEN** the record holds `premise.verdict` `pass`, the body says that `PullStatus.labels` is absent, and the staging commit defines the field
 - **THEN** the stage job returns the item to New, and its comment quotes the line of the probe
 
-### Requirement: One repair removes each completed dependency
-When no dependency of the item is closed as not planned, the one repair SHALL remove the number of each dependency that is closed as completed from the section `### Dependencies`, and SHALL keep the number of each open one.
+### Requirement: Only an unplanned dependency refuses an item
+The triage premise step SHALL read the dependencies with `body_dependencies`, as refine, the stage job and the implement job do. It SHALL refuse an item only for a dependency that is closed as not planned. It SHALL NOT refuse an item for a dependency that is closed as completed or for the own number of the item, because no job waits for them. It SHALL NOT change the text of an item.
 
-#### Scenario: Two completed dependencies and an open one
-- **WHEN** `run_premise` judges an item whose section names two issues closed as completed and one open issue
-- **THEN** the verdict is `pass` after one repair, and the section names only the open issue
+#### Scenario: A completed dependency
+- **WHEN** `run_premise` judges an item whose section names an issue closed as completed, and a job block below the section names the same issue
+- **THEN** the verdict is `pass`, and the text and the job block stay as they are
 
 #### Scenario: A dependency closed as not planned
 - **WHEN** the section names an issue closed as completed and then an issue closed as not planned
-- **THEN** the verdict is `reject` with the rule `closed_dependency_not_planned`, and the body stays as it is
+- **THEN** the verdict is `reject` with the rule `closed_dependency_not_planned`
 
 ### Requirement: The return of a refused item names the reason
 The triage premise step SHALL record the reason of a `reject` in `premise.reason`, and SHALL record none for a `pass`. The comment with which the stage job returns a refused item to New SHALL hold that reason.

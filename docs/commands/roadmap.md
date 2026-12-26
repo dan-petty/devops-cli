@@ -1339,7 +1339,7 @@ devops roadmap step premise [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--confirm` | `boolean` | - | Apply premise verdict marks and repair fixable items. |
+| `--confirm` | `boolean` | - | Record the premise verdict of each item. |
 | `--dry-run` | `boolean` | - | Make no write and print planned premise verdicts. |
 
 ### `devops roadmap step ready`

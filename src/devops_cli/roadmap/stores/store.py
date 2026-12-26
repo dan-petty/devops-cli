@@ -669,7 +669,6 @@ class PremiseRecordKey(StrEnum):
     REASON = "premise.reason"
     AT = "premise.at"
     BODY_HASH = "premise.body_hash"
-    REPAIRED = "premise.repaired"
     CAUSE = "premise.cause"
 
 
