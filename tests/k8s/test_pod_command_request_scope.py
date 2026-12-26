@@ -30,6 +30,7 @@ _SCOPED_ROW = {
     "repos onboard": "onboard",
     "roadmap alternatives": "alternatives",
     "roadmap implement": "implement",
+    "roadmap metrics": "metrics",
     "roadmap refine": "refine",
     "roadmap resolve": "resolve",
     "roadmap review due": "project_review",
@@ -60,7 +61,6 @@ _NOT_A_ROW_POD = {
     "roadmap brain purge": "sends no GitHub request: it drops entries of the brain store",
     "roadmap brain weekly": "sends no GitHub request: it reads signals and files no proposal",
     "roadmap eval funnel": "outside this issue: the funnel job is no row pod",
-    "roadmap metrics": "outside this issue: #11645 is open and corrects it",
     "serve": "the Service deployment, not a row pod",
     "tf drift-stacks": "sends no GitHub request: it reads the settings",
 }
