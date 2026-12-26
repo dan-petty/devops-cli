@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.433.2](https://github.com/dan-petty/devops-cli/compare/v0.433.1...v0.433.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.19.1 ([#11744](https://github.com/dan-petty/devops-cli/issues/11744)) ([54d60e9](https://github.com/dan-petty/devops-cli/commit/54d60e9cff918352e5b4c295cab9e8b9f4df3498))
+* **roadmap:** a job cannot send a brain proposal as sweep ([#11740](https://github.com/dan-petty/devops-cli/issues/11740)) ([6ab7f01](https://github.com/dan-petty/devops-cli/commit/6ab7f0108f704180a243d163ab1b935a9ea6910a))
+* **roadmap:** delete a closed plan branch of a started item ([#11737](https://github.com/dan-petty/devops-cli/issues/11737)) ([c125342](https://github.com/dan-petty/devops-cli/commit/c12534232fc29813708ccf0ed9eaa6990a3ccc24))
+
 ## [0.433.1](https://github.com/dan-petty/devops-cli/compare/v0.433.0...v0.433.1) (2026-12-26)
 
 
