@@ -1474,6 +1474,41 @@ def test_a_quote_mark_that_starts_the_next_name_ends_a_bare_value() -> None:
     assert _VALUE not in redact_text(f'token=42"password": "{_VALUE}"')
 
 
+@pytest.mark.parametrize("syntax", ["code", "data"])
+@pytest.mark.parametrize("mark", ["'", '"'])
+def test_a_bytes_literal_with_white_space_is_masked_to_its_closing_mark(
+    mark: str, syntax: str
+) -> None:
+    """The mark after the prefix opens a string, so the value does not end at a space or comma."""
+    literal = f"b{mark}Tr0ub4dor1Zq, {_VALUE}{mark}"
+
+    assert redact_text(f"password={literal}", syntax) == f"password=b{mark}<masked-password>{mark}"
+    assert _VALUE not in redact_text(f"token=[{literal}, {literal}]", syntax)
+
+
+@pytest.mark.parametrize("prefix", ["b", "f", "u", "N", "rb", "Rb", "fr"])
+@pytest.mark.parametrize(
+    "start", ["password=", "password = ", "password: ", "f(password=", "password=["]
+)
+def test_the_mask_keeps_both_marks_of_a_literal_with_a_prefix(start: str, prefix: str) -> None:
+    """The mark after the prefix is no part of a value with no quote marks."""
+    for mark in "'\"":
+        for syntax in ("code", "data"):
+            masked = redact_text(f"{start}{prefix}{mark}{_VALUE}{mark}", syntax)
+
+            assert masked.count(mark) == 2
+
+
+@pytest.mark.parametrize("line", ["Bearer {}", "--password {}"])
+def test_nested_json_a_credential_at_the_start_of_a_line_is_masked(line: str) -> None:
+    """A credential on the line after another one is read after the decode of the line break."""
+    text = json.dumps({"msg": "token=abc\n" + line.format(_VALUE)})
+
+    for _ in range(3):
+        text = _dumps_with_unicode_quotes({"body": text})
+        assert _VALUE not in redact_text(text)
+
+
 def test_nested_json_with_no_credential_keeps_its_text() -> None:
     """The pass encodes no string that the mask did not change, so each escape stays as it is."""
     text = _dumps_with_unicode_quotes({"body": json.dumps({"user": "Zo\u00eb", "path": "a/b"})})

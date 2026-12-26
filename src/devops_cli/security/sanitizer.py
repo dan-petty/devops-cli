@@ -299,10 +299,12 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # backslashes before the mark, and the value ends before the first of them. The pattern reads such a
 # run of backslashes as a whole, because its length doubles with each string around the document.
 # A quote mark between two word characters is a part of the value, as in `Password=pass'word`.
-# It is no part of the value when it starts the name of the next one, as in `token=42'password': `.
+# It is no part of the value when it starts the name of the next one, as in `token=42'password': `,
+# or when it opens a string with a prefix, as in `token=b'pass word'`.
 _VALUE_CHAR = (
     r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"'])"""
-    r"""|(?<=\w)["'](?=\w)(?![\w.-]*+\\*+["']?[^\S\r\n]*+[:=]))"""
+    r"""|(?<=\w)(?<![\s:=\[({,>][A-Za-z])(?<![\s:=\[({,>][bBfFrRtT]{2})["'](?=\w)"""
+    r"""(?![\w.-]*+\\*+["']?[^\S\r\n]*+[:=]))"""
 )
 
 # The next line of a text in a JSON string: the escape of a line break, and white space or a name
@@ -1129,8 +1131,9 @@ def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
         literal = match.group(0)
         # A string that holds no quote mark at the next depth holds no deeper JSON document, so it
         # needs no decode. This keeps a log with no such escape from a JSON parse for each string.
-        # In a decoded text, each escaped quote mark starts a decode: a value can hold the mark.
-        if not (_has_deep_quote_mark(literal) or (depth and '\\"' in literal)):
+        # In a decoded text, each escape starts a decode: a value can hold a quote mark, and a line
+        # break can stand before the next credential.
+        if not (_has_deep_quote_mark(literal) or (depth and "\\" in literal)):
             continue
         decoded = _decode_json_string(literal)
         if decoded is None:
