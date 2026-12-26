@@ -267,7 +267,7 @@ class SemanticChunker:
     # run embeds an unchanged file again when an earlier version made its points (#11649). Add 1
     # when a change gives the same file other chunks: `tests/ai/rag/test_chunker_version.py` fails
     # until you do. It only goes up, because a run keeps the points of a later version.
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
 
     def __init__(
         self,
@@ -676,8 +676,11 @@ class SemanticChunker:
         language: str = "markdown",
         project_name: str = "default",
     ) -> list[CodeChunk]:
-        """Hierarchical technical documentation parser with breadcrumbs and title tracking."""
-        chunks: list[CodeChunk] = []
+        """Hierarchical technical documentation parser with breadcrumbs and title tracking.
+
+        The text before the first heading of a Markdown file belongs to no section, so it gets
+        line-window chunks (#11692).
+        """
         lines = content.splitlines()
         if not lines:
             return []
@@ -702,6 +705,20 @@ class SemanticChunker:
             )
 
         section_indices = [s[0] for s in section_starts] + [len(lines)]
+        before = "\n".join(lines[: section_indices[0]])
+        chunks: list[CodeChunk] = []
+        if any(char.isalnum() for char in before):
+            chunks = self._chunk_line_window(
+                before,
+                file_path,
+                language=language,
+                category="docs",
+                project_name=project_name,
+            )
+        else:
+            # CommonMark reads short front matter as a rule and a heading. A chunk that holds only
+            # the opening `---` says nothing, so that line goes into the chunk of the heading.
+            section_indices[0] = next(n for n, line in enumerate(lines) if line.strip())
         breadcrumb_stack: list[tuple[int, str]] = []
 
         for i in range(len(section_starts)):

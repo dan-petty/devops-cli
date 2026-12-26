@@ -125,6 +125,7 @@ _SAMPLES: dict[str, tuple[str, str]] = {
     "comment.yaml": ("yaml", "# Only a comment.\n"),
     "broken.yaml": ("yaml", "key: [1, 2\nother: value\n"),
     "guide.md": ("markdown", _MARKDOWN),
+    "SKILL.md": ("markdown", "---\nname: app\n---\n\n# App\n\nUse the app.\n"),
     "note.md": ("markdown", "Text with no heading.\n\nA second paragraph.\n"),
     "manual.rst": ("rst", "Manual\n======\n\nText of the manual.\n"),
     "notes.txt": ("text", "A plain line.\n\nA second line.\n"),
@@ -221,7 +222,7 @@ def _digest(chunks: list[CodeChunk]) -> str:
 
 
 # The version of the chunker, and the digest of the chunks that it makes of each sample.
-_RECORDED_VERSION = 1
+_RECORDED_VERSION = 2
 _RECORDED = {
     "app.py": "211641d30d1185dc",
     "broken.py": "4f7f81cf855666f8",
@@ -229,7 +230,8 @@ _RECORDED = {
     "k8s/app.yaml": "60e07bf5f506ab51",
     "comment.yaml": "b47f80601c0473b1",
     "broken.yaml": "c382eac6de146854",
-    "guide.md": "85e202d02bab624b",
+    "guide.md": "6f56fc361064ffe7",
+    "SKILL.md": "c7afe4ce6e0ae2c9",
     "note.md": "1a5bc40e1a173c9b",
     "manual.rst": "eb734b5c5b6f3e83",
     "notes.txt": "16166e8e07825513",
