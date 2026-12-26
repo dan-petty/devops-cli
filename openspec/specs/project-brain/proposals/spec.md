@@ -67,11 +67,15 @@ A workstation or curator proposal whose scope, identifier and rev are held as a 
 - **THEN** the answer is `pending`, the pending job hash holds the flag, and no command of the call names a key under `roadmap:v1:brain-entries`
 
 ### Requirement: A job proposal names a topic key and adds its run to a variant of the topic
-A job proposal SHALL name a topic key from the closed set `check:<id>`, `test:<node id>`, `tool:<purl>`, `path:<repository path>` or `items:<sorted item numbers>`. A job proposal for a topic that a pending proposal holds SHALL add its run uid to the variant with the same rev, or SHALL add a new variant, and a topic SHALL hold at most 3 variants.
+A job proposal SHALL name a topic key from the closed set `check:<id>`, `test:<node id>`, `tool:<purl>`, `path:<repository path>` or `items:<sorted item numbers>`. A job proposal for a topic that a pending proposal of the same op holds SHALL add its run uid to the variant with the same rev, or SHALL add a new variant, and a topic SHALL hold at most 3 variants.
 
 #### Scenario: Fourth variant
 - **WHEN** a test sends 4 job proposals with 4 different bodies for one topic from 4 runs
 - **THEN** the pending record holds 3 variants, the fourth run joins an existing variant, and the pending hash holds one field for the topic
+
+#### Scenario: A wrong flag of a pending lesson
+- **WHEN** a test sends a job lesson and then a job `wrong` flag with the same identifier and another text, and sends the same two proposals of another identifier in the other order
+- **THEN** each of the 4 answers is `pending`, and the pending job hash holds 4 records with one variant each
 
 ### Requirement: Each origin class writes only its kinds, scopes and ops, into its own pending hash and limits prefix
 Each origin class SHALL write only the kinds, scopes and ops of its row of the rights table, into its own pending hash and under its own limits prefix. A request outside its row SHALL get the refusal `rights`, and the origin class of a record SHALL come from the caller.

@@ -863,6 +863,31 @@ def test_a_store_that_the_settings_do_not_name_raises_an_error() -> None:
 # ── job variants ──────────────────────────────────────────────────────────────────────────
 
 
+def test_a_job_wrong_flag_is_no_variant_of_a_pending_lesson(store: Any, reader: FakeValkey) -> None:
+    """A flag and a lesson of one identifier are two pending records, in both orders."""
+    for number, ops in enumerate((("add", "wrong"), ("wrong", "add"))):
+        for turn, op in enumerate(ops):
+            result = propose(
+                Caller(GateOrigin.JOB, "engine-1", scope=REPO, run=f"run-{number}-{turn}"),
+                _job_request(
+                    op=op,
+                    kind="lesson" if op == "add" else "",
+                    identifier=f"entry-{number}",
+                    body=f"The text of {op}.",
+                ),
+                now=NOW,
+            )
+            assert result.answer == "pending", (ops, op)
+
+    records = [json.loads(raw) for raw in reader.hvals(PENDING_JOB)]
+    assert sorted((r["identifier"], r["op"], len(r["variants"])) for r in records) == [
+        ("entry-0", "add", 1),
+        ("entry-0", "wrong", 1),
+        ("entry-1", "add", 1),
+        ("entry-1", "wrong", 1),
+    ]
+
+
 def test_a_topic_holds_at_most_three_variants(store: Any, reader: FakeValkey) -> None:
     """Four runs send four bodies for one topic. The pending hash keeps one field, the record
     keeps three variants, and the fourth run joins an existing variant."""

@@ -47,7 +47,7 @@ See `proposal.md` - Why for the defect and the probe of 2026-12-26. These are th
 
 ## Risks / Trade-offs
 
-- **A job no longer gets `known:<state>` from a durable entry.** A job `wrong` flag of an accepted entry is written as a new pending proposal. → It is the contract of the job origin: the accept step dedupes, and a job reads no entry hash.
+- **A job no longer gets `known:<state>` from a durable entry.** A job `wrong` flag of an accepted entry is written as a new pending proposal. → It is the contract of the job origin: a job reads no entry hash. A write of an entry with the identifier of a durable one replaces it, so the store holds no duplicate. A `wrong` flag joins no lesson of the same identifier (`_job_topic` compares the op), so the flag stays a record of its own.
 - **The `total` cap of a job measures fewer hashes than before.** → `check_store` bounds the store with `INFO` for each origin, and the kind caps of the job stay exact.
 - **A new record changes the `TIME` and `INFO` exchanges of the file.** → The contract test asserts the template SHA-256 and the scenario names, and reads the returned values, not the bytes of `INFO`; the plan reviewed in the diff holds only those two exchanges of host data.
 - **A later change of `propose` adds a key that `sweep` may not read.** → The unit test of `project-brain/proposals` fails on it and the ACL scenario on the recorded replies would need its record again.

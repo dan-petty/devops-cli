@@ -511,7 +511,8 @@ def _check_confirm(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
 def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     """A job record with a known topic adds its run to the variant of the same rev, or adds a
     variant (at most 3 for each topic); it makes no new proposal. A fourth body joins the variant
-    with the most runs."""
+    with the most runs. Only a record of the same op is the topic: a `wrong` flag is no variant of
+    a lesson, and a lesson is no variant of a flag (#11727)."""
     key = pending_key(GateOrigin.JOB, draft.scope.casefold())
     found: tuple[str, dict[str, Any]] | None = None
     cursor = 0
@@ -519,7 +520,11 @@ def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
         cursor, fields = client.hscan(key, cursor, _SCAN_COUNT)
         for name, raw in fields.items():
             record = _json(raw)
-            if record is not None and record.get("identifier") == draft.identifier:
+            if (
+                record is not None
+                and record.get("identifier") == draft.identifier
+                and record.get("op") == draft.request.op
+            ):
                 found = (name, record)
                 break
         if cursor == 0:
