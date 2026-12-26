@@ -1493,3 +1493,34 @@ def test_a_signal_stop_keeps_the_output_when_a_lost_grandchild_holds_the_pipe(
             os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
 
     assert stopped_child_stdout(stopped.value) == b"written\n"
+
+
+@pytest.mark.process_table
+@pytest.mark.live("sh", "sleep")
+def test_the_watch_accepts_a_child_that_ends_just_before_its_signal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A watched child that is reaped before the SIGKILL of the watch is a stopped child (#11612).
+    The watch then still kills the grandchild that runs, and closes each pidfd."""
+    pidfds: list[int] = []
+    send = signal.pidfd_send_signal
+
+    def after_the_end_of_the_child(pidfd: int, sig: int) -> None:
+        pidfds.append(pidfd)
+        if child.returncode is None:
+            child.kill()
+            child.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        send(pidfd, sig)
+
+    monkeypatch.setattr(signal, "pidfd_send_signal", after_the_end_of_the_child)
+    with watching(tmp_path / "pids") as observer:
+        with watching(tmp_path / "pids") as watch:
+            child = subprocess.Popen(hung_with_grandchild(watch.pid_file), start_new_session=True)
+            assert wait_until(observer.started)
+            assert watch.started()
+
+        assert wait_until(observer.stopped)
+        assert len(pidfds) == 2
+        for pidfd in pidfds:
+            with pytest.raises(OSError, match="Bad file descriptor"):
+                os.fstat(pidfd)
