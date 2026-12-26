@@ -8,10 +8,10 @@ Provides:
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Sequence
 
 from devops_cli.config.settings import ModelTrialConfig, TrialMode
+from devops_cli.roadmap.hash_share import in_hash_share
 
 
 def active_trial(
@@ -44,14 +44,7 @@ def active_shadow_trial(
 
 def is_candidate_item(item: int, share: float, *, trial_name: str = "") -> bool:
     """Stable SHA-256 low-32-bit hash assignment sending `share` of items to candidate (#5177)."""
-    if share <= 0.0:
-        return False
-    if share >= 1.0:
-        return True
-    key = f"{trial_name}:{item}" if trial_name else str(item)
-    digest = hashlib.sha256(key.encode("utf-8")).digest()
-    bucket = int.from_bytes(digest[-4:], "big")
-    return bucket < share * (1 << 32)
+    return in_hash_share(f"{trial_name}:{item}" if trial_name else str(item), share)
 
 
 def resolve_task_model_choice(

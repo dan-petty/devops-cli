@@ -99,6 +99,8 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
+from pydantic import ValidationError
+
 from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
@@ -169,8 +171,10 @@ from devops_cli.roadmap.job_launcher import (
 )
 from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
+    JobBrain,
     RoadmapJob,
     item_effort,
+    job_brain,
     log_job_line,
     log_job_result,
     stop_names,
@@ -662,17 +666,27 @@ def _report_result_line(
     pull = _record(item, ImplementRecordKey.PR) or ""
     if pull.isdecimal():
         counts["pull"] = int(pull)
-    log_job_result(
-        RoadmapJob.IMPLEMENT,
-        repo,
-        item.number,
-        result,
-        failure=failure,
-        counts=counts,
-        names=names or None,
-        effort=item_effort(item),
-        unit=name,
-    )
+    with job_brain(_brain_of(item)):
+        log_job_result(
+            RoadmapJob.IMPLEMENT,
+            repo,
+            item.number,
+            result,
+            failure=failure,
+            counts=counts,
+            names=names or None,
+            effort=item_effort(item),
+            unit=name,
+        )
+
+
+def _brain_of(item: Item) -> JobBrain | None:
+    """What the run got of the project brain, as `publish` recorded it (#9695); None for a run that
+    recorded none and for a text of another form."""
+    try:
+        return JobBrain.model_validate_json(_record(item, ImplementRecordKey.BRAIN) or "")
+    except ValidationError:
+        return None
 
 
 def _attempt_result(item: Item) -> str:
@@ -865,6 +879,7 @@ def _create(
         ImplementRecordKey.JOB_STATE: None,
         ImplementRecordKey.RESULT: None,
         ImplementRecordKey.TOOLS: None,
+        ImplementRecordKey.BRAIN: None,
         ImplementRecordKey.REPAIR_ROUNDS: None,
     }
     if not service_claim(store, number, marks):

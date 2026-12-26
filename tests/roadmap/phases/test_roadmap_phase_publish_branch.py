@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -209,3 +211,58 @@ def test_publish_branch_handles_missing_clone_equal_tree_empty_diff_and_rebase_c
         )
         is None
     )
+
+
+def _commit(clone: Path, message: str) -> None:
+    run_git(clone, "add", "-A")
+    run_git(clone, "commit", "-q", "-m", message)
+
+
+def _brain_kept(clone: Path) -> None:
+    (clone / ".brain").mkdir()
+    (clone / ".brain" / "notes.md").write_text("A text of the agent.\n", encoding="utf-8")
+    _commit(clone, "chore: notes")
+
+
+def _brain_deleted(clone: Path) -> None:
+    _brain_kept(clone)
+    run_git(clone, "rm", "-q", "-r", ".brain")
+    _commit(clone, "chore: no notes")
+
+
+def _brain_on_a_side_branch(clone: Path) -> None:
+    """The merge holds no such file, and the history of its first parent shows none."""
+    run_git(clone, "switch", "-q", "-c", "side", "HEAD^")
+    _brain_deleted(clone)
+    run_git(clone, "switch", "-q", BRANCH)
+    run_git(clone, "merge", "-q", "--no-ff", "-m", "chore: merge my notes", "side")
+
+
+@pytest.mark.parametrize(
+    "hold",
+    [_brain_kept, _brain_deleted, _brain_on_a_side_branch],
+    ids=["kept", "deleted-later", "deleted-before-a-merge"],
+)
+def test_publish_branch_refuses_each_commit_that_touches_the_brain_folder(
+    stage_repo: StageRepo,
+    real_git: ProcessFake,
+    tmp_path: Path,
+    hold: Callable[[Path], None],
+) -> None:
+    """A push gives every commit to each reader of the branch, so a file that a later commit deletes
+    is still public. The reason names the path or the commit, never the text (#9695)."""
+    clone_path, default, base = _setup_branch(stage_repo, tmp_path)
+    (clone_path / "feature.txt").write_text("updated\n", encoding="utf-8")
+    _commit(clone_path, "fix: update feature")
+    hold(clone_path)
+    before = stage_repo.origin_git("rev-parse", BRANCH)
+
+    with pytest.raises(PublishRefusedError, match="project brain") as refused:
+        publish_branch(
+            _target(stage_repo, base, base), clone_path, default_branch=default, before_push=_none
+        )
+
+    cause = r"`\.brain/notes\.md` is a file" if hold is _brain_kept else r"commit [0-9a-f]{7,} "
+    assert re.search(cause, str(refused.value)) is not None
+    assert "A text of the agent" not in str(refused.value)
+    assert stage_repo.origin_git("rev-parse", BRANCH) == before

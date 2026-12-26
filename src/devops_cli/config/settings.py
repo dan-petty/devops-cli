@@ -158,8 +158,12 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_MAX,
     DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES,
     DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
+    DEFAULT_ROADMAP_BRAIN_JOB_DIGEST_MAX_TOKENS,
+    DEFAULT_ROADMAP_BRAIN_JOB_HOLDOUT_PERCENT,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
+    DEFAULT_ROADMAP_BRAIN_JOB_PREPARE_SECONDS,
+    DEFAULT_ROADMAP_BRAIN_JOB_PUBLISH_SECONDS,
     DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
     DEFAULT_ROADMAP_BRAIN_MEMORY_PUSH,
     DEFAULT_ROADMAP_BRAIN_MODE,
@@ -2221,6 +2225,28 @@ class RoadmapBrainConfig(BaseModel):
     job_wrong_per_run: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
         "The most `wrong` flags that one job run sends, apart from its lesson proposal. A flag over the cap is refused with the rule `cap:rate` (#11727)",
+    )
+    job_holdout_percent: Annotated[int, Variable()] = Field(
+        description="The percentage of the stage and implement runs that get no brain digest, so the effect of the digest can be measured. A hash of the run picks them. `0` gives each run a digest, and `100` turns the digest off for all runs (#9695)",
+        default=DEFAULT_ROADMAP_BRAIN_JOB_HOLDOUT_PERCENT,
+        ge=0,
+        le=100,
+    )
+    job_digest_max_tokens: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_JOB_DIGEST_MAX_TOKENS,
+        "The most tokens of the brain digest that `prepare` writes for the agent of a stage or implement run. The digest holds whole entries only (#9695)",
+    )
+    job_prepare_seconds: Annotated[float, Variable()] = Field(
+        description="The most seconds that `prepare` of a stage or implement run waits for the job digest of the brain store. After it the run goes on with an empty digest (#9695)",
+        default=DEFAULT_ROADMAP_BRAIN_JOB_PREPARE_SECONDS,
+        gt=0,
+        le=DEFAULT_ROADMAP_BRAIN_JOB_PREPARE_SECONDS,
+    )
+    job_publish_seconds: Annotated[float, Variable()] = Field(
+        description="The most seconds that `publish` of a stage or implement run takes to send the lesson and the `wrong` flags of the agent to the brain store. After it the run goes on and counts the proposals that it did not send (#9695)",
+        default=DEFAULT_ROADMAP_BRAIN_JOB_PUBLISH_SECONDS,
+        gt=0,
+        le=DEFAULT_ROADMAP_BRAIN_JOB_PUBLISH_SECONDS,
     )
     pending_ws_max: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,

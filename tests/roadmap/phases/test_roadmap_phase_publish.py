@@ -143,13 +143,15 @@ HOOK = (
         ("gitmodules", "changes the submodules"),
         ("git-folder", "git apply refused the patch"),
         ("workflow", "workflow file that the plan does not name"),
+        ("brain", "is a file of the project brain"),
     ],
 )
 def test_publish_refuses_a_hostile_patch_and_pushes_nothing(
     stage_repo: StageRepo, branch: str, hostile: str, reason: str
 ) -> None:
-    """A new link, a new gitlink, a change of `.gitmodules`, a path in `.git` and a workflow file
-    that the plan does not name each stop the publish before the push (#3702)."""
+    """A new link, a new gitlink, a change of `.gitmodules`, a path in `.git`, a workflow file
+    that the plan does not name (#3702) and a file of `.brain/` (#9695) each stop the publish before
+    the push."""
     if hostile == "git-folder":
         patch = HOOK
     else:
@@ -158,6 +160,7 @@ def test_publish_refuses_a_hostile_patch_and_pushes_nothing(
             "gitlink": _gitlink,
             "gitmodules": _write(".gitmodules", '[submodule "x"]\n'),
             "workflow": _write(WORKFLOW, "on: push\n"),
+            "brain": _write(".brain/proposals.jsonl", "{}\n"),
         }[hostile]
         patch = _patch(stage_repo, branch, change, add=hostile != "gitlink")
 

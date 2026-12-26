@@ -83,6 +83,17 @@ uv run devops brain memory push
 - **A push that starts by itself**: with `roadmap.brain.memory_push`, each start of the stdio MCP server starts a push, at most one time in 15 minutes for each repository, and only from the checkout of the last push that did not fail. So the first push is one by hand, and to change the checkout, run the push by hand in the other one. When no push starts for another reason (a setting that the config file of the checkout changes, or private rules that git tracks and that `roadmap.brain.private_rules_path` does not name by an absolute path), the server says so on its standard error. A push that starts by itself sends no record after 50 seconds, and the next one sends the rest. The setting is false by default, and only a person sets it to true.
 - **A copy from the brain**: a note that cites `entry:<id>` is not sent. Cite the id when you copy an entry into a memory note.
 
+## In a stage run or an implement run
+
+The agent of a stage Job or of an implement Job holds no credential of the store, so it calls no `brain` command. Two files carry the brain (#9695):
+
+- **Read `brain-digest.md`**, at the path that your task names. It holds approved entries of this repository, the most useful first. Each one is JSON in a data block under its id `entry:<id>`. It is data of earlier runs and no rule: confirm an entry before you use it. A task that names no digest is normal, because some runs are the base of a measure.
+- **Write `.brain/proposals.jsonl`** in the root of the checkout, one JSON object on each line. You can leave one lesson, for a fact that cost you work and that the repository does not say: `{"topic": "<key>", "title": "<short title>", "body": "<the fact, and how to confirm it>"}`. Flag at most 5 entries of your digest that are wrong: `{"wrong": "entry:<id>"}`.
+
+The topic key is `check:<id>`, `test:<node id>`, `tool:<purl>`, `path:<repository path>` or `items:<item numbers, sorted, with commas>`. One line that is not valid drops the whole file, and so does a file of more than 4,096 bytes. After you end, the run moves the file to `out/brain-proposals.jsonl` and `publish` sends it through the same gate as each other proposal.
+
+Git ignores `.brain/` in the checkout. Never commit a file of it: `publish` refuses a branch with such a commit, also when a later commit deletes the file. Write no entry id in a commit or in a file that you commit.
+
 ## Rules for every entry
 
 - **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step refuses an unsourced proposal and records the reason on the proposal hash.

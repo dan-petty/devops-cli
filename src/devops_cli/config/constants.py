@@ -3211,6 +3211,15 @@ CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
 CONST_ROADMAP_BRAIN_JOB_DIGEST_MAX_ENTRIES: Final[int] = 200
 CONST_ROADMAP_BRAIN_JOB_DIGEST_MAX_BYTES: Final[int] = 65_536
 CONST_ROADMAP_BRAIN_JOB_DIGEST_TTL_SECONDS: Final[int] = 259_200
+# The files of the brain in the run folder of a stage Job and of an implement Job (#9695).
+# `prepare` writes the digest into `work/`. The agent writes its proposals into the folder
+# `.brain/` of its clone, which git ignores there. The wrapper of the agent phase moves a valid
+# file of at most 4,096 bytes, the most of one lesson, to `out/`, which `publish` reads.
+CONST_ROADMAP_BRAIN_DIGEST_FILE: Final[str] = "brain-digest.md"
+CONST_ROADMAP_BRAIN_CLONE_DIR: Final[str] = ".brain"
+CONST_ROADMAP_BRAIN_CLONE_FILE: Final[str] = "proposals.jsonl"
+CONST_ROADMAP_BRAIN_OUT_FILE: Final[str] = "brain-proposals.jsonl"
+CONST_ROADMAP_BRAIN_PROPOSALS_MAX_BYTES: Final[int] = 4_096
 
 
 class BrainStore(StrEnum):

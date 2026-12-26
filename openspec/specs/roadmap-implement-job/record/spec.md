@@ -169,7 +169,7 @@ The implement result line of a stopped Job with no `implement.spend` MUST hold `
 - **THEN** the result line holds `result=stopped`, the failure class and `tokens=0`
 
 ### Requirement: The job record of a run
-The job SHALL keep `implement.sha` (the commit it ended on), `implement.branch`, `implement.pr`, `implement.plan_summary`, `implement.checked_sha`, `implement.published_sha`, `implement.stopped`, `implement.result`, `implement.spend`, `implement.tools` and `implement.repair_rounds` in the job record of the item. The spend SHALL be the sum of the model requests and tokens of every Job of the item that reached `publish`. `publish` SHALL write the record when the run ends (#3702).
+The job SHALL keep `implement.sha` (the commit it ended on), `implement.branch`, `implement.pr`, `implement.plan_summary`, `implement.checked_sha`, `implement.published_sha`, `implement.stopped`, `implement.result`, `implement.spend`, `implement.tools`, `implement.brain` and `implement.repair_rounds` in the job record of the item. The spend SHALL be the sum of the model requests and tokens of every Job of the item that reached `publish`. `publish` SHALL write the record when the run ends.
 
 #### Scenario: Spend
 - **WHEN** an earlier Job spent 3 requests and the run of this Job spends 4
@@ -182,6 +182,10 @@ The job SHALL keep `implement.sha` (the commit it ended on), `implement.branch`,
 #### Scenario: A record of an older version
 - **WHEN** the spend of a record holds keys that this version does not read
 - **THEN** the record loads and the spend adds
+
+#### Scenario: The project brain
+- **WHEN** a run of a public repository got a digest with two entries
+- **THEN** `implement.brain` holds the arm, the ids of the two public entries and the counts, and no text of an entry
 
 ### Requirement: A run has one comment on the pull request
 The job SHALL read the comments of the pull request once and post one comment for its run, with the warnings about the repository, the count of tool calls and errors and the repair rounds. A stopped run SHALL add the line that links the stop comment. It SHALL write no comment when it has nothing to show.

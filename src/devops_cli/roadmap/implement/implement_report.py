@@ -41,6 +41,7 @@ from devops_cli.roadmap.failure import (
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.implement.implement import ImplementTarget
 from devops_cli.roadmap.implement.implement_pull import is_stage_plan_pull
+from devops_cli.roadmap.job_result import JobBrain
 from devops_cli.roadmap.phases.agent import AgentReport, AgentSpend
 from devops_cli.roadmap.pull_labels import (
     add_pull_labels,
@@ -126,7 +127,8 @@ def _check_section(check: str, log: str) -> str:
 @dataclass
 class RunReport:
     """The data of one implement run for its GitHub writes: the item and its branch, the draft, the
-    report of the agent, and the spend of the earlier Jobs of the item."""
+    report of the agent, the spend of the earlier Jobs of the item, and what the run got of the
+    project brain, which the row that reports the Job writes on its result line."""
 
     store: RoadmapStore
     repo: str
@@ -134,6 +136,7 @@ class RunReport:
     pull: int | None
     run: AgentReport = field(default_factory=AgentReport)
     earlier: AgentSpend = field(default_factory=AgentSpend)
+    brain: JobBrain | None = None
     delivered_title: str | None = field(default=None, init=False, repr=False)
 
     def _record_pull(self, item: Item, pull: int) -> bool:
@@ -161,7 +164,12 @@ class RunReport:
             ImplementRecordKey.SPEND: self.spend().model_dump_json(),
             ImplementRecordKey.TOOLS: _json(stats),
             ImplementRecordKey.REPAIR_ROUNDS: self.run.repair_rounds,
+            **self._brain_mark(),
         }
+
+    def _brain_mark(self) -> dict[Any, str | int | None]:
+        held = None if self.brain is None else self.brain.model_dump_json()
+        return {ImplementRecordKey.BRAIN: held}
 
     # ── The comment of the run on the pull request ──
 
@@ -287,7 +295,8 @@ class RunReport:
             ),
         )
         self.store.set_marks(
-            self.fresh(), {ImplementRecordKey.RESULT: ImplementResult.YIELDED.value}
+            self.fresh(),
+            {**self._brain_mark(), ImplementRecordKey.RESULT: ImplementResult.YIELDED.value},
         )
 
     def stop(self, stop: StopFacts) -> None:

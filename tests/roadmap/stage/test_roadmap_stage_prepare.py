@@ -19,6 +19,7 @@ import httpx2
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_BRAIN_DIGEST_FILE,
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
@@ -131,7 +132,12 @@ def test_prepare_commits_only_the_date_file_and_writes_the_state_and_the_inputs(
     ]
     assert (inputs.base, inputs.default, inputs.change) == (base, "main", CHANGE)
     assert sorted(path.name for path in folders.work.iterdir()) == sorted(
-        [CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME, CONST_ROADMAP_PHASE_INPUT_FILE, "github"]
+        [
+            CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
+            CONST_ROADMAP_PHASE_INPUT_FILE,
+            CONST_ROADMAP_BRAIN_DIGEST_FILE,
+            "github",
+        ]
     )
     assert sorted(path.name for path in folders.state.iterdir()) == [CONST_ROADMAP_PHASE_STATE_FILE]
 

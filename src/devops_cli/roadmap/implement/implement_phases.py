@@ -47,7 +47,14 @@ from typing import Any, Final
 
 import yaml
 from markdown_it.tree import SyntaxTreeNode
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    ValidationError,
+    model_validator,
+)
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError
 from devops_cli.config.constants import (
@@ -102,9 +109,16 @@ from devops_cli.roadmap.implement.implement_pull import (
 )
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
-from devops_cli.roadmap.job_result import log_job_line
+from devops_cli.roadmap.job_result import JobBrain, log_job_line
 from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, AgentSpend, run_agent
+from devops_cli.roadmap.phases.brain import (
+    RunBrain,
+    brain_task,
+    hand_over_brain,
+    prepare_brain,
+    publish_brain,
+)
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
     AgentSummary,
@@ -133,6 +147,7 @@ from devops_cli.roadmap.stage.stage_change import (
     plan_summary,
     safe_text,
 )
+from devops_cli.roadmap.stage.stage_engine import StageEngine
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, write_status
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_metrics import observe_implement
@@ -178,9 +193,9 @@ class _Model(BaseModel):
 class ImplementState(_Model):
     """`state/state.json`, which `prepare` writes and a separate `publish` reads: the item, its
     branch and draft, the base of the patch, the lease, the default branch, the summary of the
-    plan from the git log, and whether the target archives a change. `ended` says that `prepare`
-    ended the run and wrote its end, and `reason` says why the plan left the item out, which
-    `publish` prints for the log that the Service reads (#6743)."""
+    plan from the git log, whether the target archives a change, and what the run got of the project
+    brain. `ended` says that `prepare` ended the run and wrote its end, and `reason` says why the
+    plan left the item out, which `publish` prints for the log that the Service reads (#6743)."""
 
     repo: str
     item: int
@@ -195,12 +210,13 @@ class ImplementState(_Model):
     text_hash: str = ""
     ended: bool = False
     reason: str = ""
+    brain: RunBrain | None = None
 
 
 class AgentInput(_Model):
     """`work/input.json`, the inputs of the agent phase: the clone, the base of the patch, the
     tip of the default branch that the rebase goes onto, whether the run rebases, as `prepare`
-    chose it with the base, the item and its comments."""
+    chose it with the base, the item, its comments, and what the run got of the project brain."""
 
     repo: str
     checkout: str
@@ -213,15 +229,18 @@ class AgentInput(_Model):
     body: str = ""
     comments: str = ""
     plan_older: bool = False
+    brain: RunBrain | None = None
 
 
 class ImplementOutcome(_Model):
     """`out/outcome.json` of the implement agent phase: the end of the run, the report of the
-    agent, and the facts of a stop."""
+    agent, the facts of a stop, and the count of proposals files for the project brain that the
+    wrapper refused."""
 
     kind: OutcomeKind
     report: AgentReport = AgentReport()
     stop: StopFacts | None = None
+    brain_dropped: NonNegativeInt = 0
 
     @model_validator(mode="after")
     def _complete(self) -> ImplementOutcome:
@@ -450,6 +469,14 @@ def prepare_implement(
         )
         if summary and not record.get(ImplementRecordKey.PLAN_SUMMARY):
             store.set_marks(current, {ImplementRecordKey.PLAN_SUMMARY: summary})
+        brain = prepare_brain(
+            folders,
+            clone.path,
+            repo=repo,
+            title=current.title,
+            body=current.body,
+            run=current.job_record.get(ImplementRecordKey.JOB) or "",
+        )
         state = ImplementState(
             repo=repo,
             item=number,
@@ -462,6 +489,7 @@ def prepare_implement(
             archive_required=archive,
             plan_older=plan_older,
             text_hash=text_hash,
+            brain=brain,
         )
         write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
         inputs = AgentInput(
@@ -476,6 +504,7 @@ def prepare_implement(
             body=mask_secrets(current.body),
             comments=comments,
             plan_older=plan_older,
+            brain=brain,
         )
         write_json(folders.work / CONST_ROADMAP_PHASE_INPUT_FILE, inputs)
         return state
@@ -501,7 +530,7 @@ def prepare_left_out(plan: ImplementPlan, item: int, folders: RunFolders) -> Non
 
 def _task(inputs: AgentInput, taken: tuple[str, ...]) -> str:
     """The task of the agent: the change of the item, the files of the default branch that the
-    rebase took, and the item and its comments as data."""
+    rebase took, the project brain, and the item and its comments as data."""
     texts = MESSAGES.roadmap
     folder = Path(inputs.checkout) / CONST_OPENSPEC_CHANGES_DIR
     changes = sorted(path.name for path in folder.glob(f"{inputs.item}-*") if path.is_dir())
@@ -518,6 +547,7 @@ def _task(inputs: AgentInput, taken: tuple[str, ...]) -> str:
         parts.append(texts.agent_task_revise_plan)
     if taken:
         parts.append(texts.agent_task_taken.format(files=", ".join(f"`{name}`" for name in taken)))
+    parts.extend(brain_task(inputs.brain))
     parts.append(texts.agent_task_item.format(title=inputs.title, body=inputs.body))
     if inputs.comments:
         parts.append(inputs.comments)
@@ -593,6 +623,8 @@ def agent_implement(folders: RunFolders, tools: AgentTools) -> None:
     inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
     outcome = _agent_outcome(inputs, tools)
     out = folders.make_out()
+    dropped = hand_over_brain(folders, Path(inputs.checkout), inputs.brain)
+    outcome = outcome.model_copy(update={"brain_dropped": dropped})
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
 
@@ -633,7 +665,12 @@ def read_implement_outcome(folders: RunFolders) -> ImplementOutcome:
     return outcome.model_copy(update=update)
 
 
-def _report(store: RoadmapStore, state: ImplementState, outcome: ImplementOutcome) -> RunReport:
+def _report(
+    store: RoadmapStore,
+    state: ImplementState,
+    outcome: ImplementOutcome,
+    brain: JobBrain | None,
+) -> RunReport:
     item = _fresh(store, state.item)
     target = ImplementTarget(item=item, branch=state.branch, pull=state.pull)
     held = item.job_record.get(ImplementRecordKey.SPEND)
@@ -644,6 +681,7 @@ def _report(store: RoadmapStore, state: ImplementState, outcome: ImplementOutcom
         state.pull,
         run=outcome.report,
         earlier=AgentSpend.model_validate_json(held) if held else AgentSpend(),
+        brain=brain,
     )
 
 
@@ -1073,7 +1111,15 @@ def publish_implement(
             # An earlier `publish` of this run opened the draft of the new branch.
             state = state.model_copy(update={"pull": int(recorded)})
         outcome = read_implement_outcome(folders)
-        report = _report(store, state, outcome)
+        brain = publish_brain(
+            folders,
+            state.brain,
+            repo=state.repo,
+            row=_ROW,
+            engine=StageEngine.CODER.value,
+            dropped=outcome.brain_dropped,
+        )
+        report = _report(store, state, outcome, brain)
         try:
             if (owner := claimed_by(item)) is not None:
                 raise _Claimed(owner)
