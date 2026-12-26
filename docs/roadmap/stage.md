@@ -79,7 +79,7 @@ each rule takes and what the rule deletes.
 | An orphan | open, with an old `stage.pending` mark and no pull request; no stage Job holds the item | the branch of the mark |
 | A closed plan branch of a started item | open, not New and not Ready | the recorded plan branch, when the plan pull request is closed with no merge, the head of the pull request is the tip of the branch, only the identity of the clone wrote to it, and no open pull request has it as its head |
 
-The closed plan branch rule deletes the branch only. It changes no Status and posts no comment.
+The closed plan branch rule deletes the branch only. It changes no Status, posts no comment and keeps the record of the plan. Thus, if the item goes back to Ready, the rule of a rejected plan still finds the closed pull request. A branch whose tip is not the head of the pull request stays. The mark `stage.kept_tip` holds that tip, and the row reads the pull request again only when the branch has another tip.
 
 ## The orphan draft of a failed write
 

@@ -16,7 +16,13 @@ from typing import TYPE_CHECKING
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.exceptions import GitOperationError
+from devops_cli.exceptions import (
+    GitHubOperationError,
+    GitHubRateLimitError,
+    GitOperationError,
+    RoadmapStageError,
+    SharedStateUnavailableError,
+)
 from devops_cli.main import app
 from devops_cli.roadmap.stage import stage as stage_module
 from devops_cli.roadmap.steps import cleanup as cleanup_module
@@ -465,8 +471,22 @@ def test_a_closed_plan_branch_of_a_started_item_with_a_tip_past_the_head_stays(
     )
 
     result = _run(store, stage_repo)
+    reads = len(github_api.requested)
+    _run(store, stage_repo)
 
     assert (BRANCH in _branches(stage_repo), _actions(result)) == (True, [])
+    assert (reads, len(github_api.requested)) == (1, 1)
+
+
+def test_a_kept_plan_branch_with_a_new_tip_is_judged_again(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
+) -> None:
+    number, _ = _started_plan(store, stage_repo, github_api)
+    _mark_item(store, number, {StageRecordKey.KEPT_TIP: "an-older-tip"})
+
+    result = _run(store, stage_repo)
+
+    assert _actions(result) == [("deleted", BRANCH)]
 
 
 def test_a_closed_plan_branch_that_changes_before_the_delete_stays(
@@ -488,6 +508,81 @@ def test_a_closed_plan_branch_that_changes_before_the_delete_stays(
     result = _run(store, stage_repo)
 
     assert (BRANCH in _branches(stage_repo), _actions(result)) == (True, [("refused", BRANCH)])
+
+
+@pytest.mark.parametrize("status", ["In Review", "Planned", "Blocked"])
+def test_the_closed_plan_branch_rule_takes_each_started_status(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake, status: str
+) -> None:
+    number, _ = _started_plan(store, stage_repo, github_api, status=status)
+
+    result = _run(store, stage_repo)
+
+    item = store.item(number)
+    assert item is not None
+    assert (_actions(result), item.status) == ([("deleted", BRANCH)], status)
+
+
+def test_a_rejected_plan_is_still_judged_when_the_started_item_returns(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
+) -> None:
+    """The delete keeps the record of the plan, so the rejection of a person is not lost (#3503)."""
+    number, _ = _started_plan(store, stage_repo, github_api)
+    _run(store, stage_repo)
+    started = store.item(number)
+    assert started is not None
+    store.set_field(started, ItemField.STATUS, "Ready")
+
+    _run(store, stage_repo)
+
+    item = store.item(number)
+    assert item is not None
+    assert (item.status, StageRecordKey.REJECTED in item.job_record) == ("New", True)
+    assert len(store.comments_on(number)) == 1
+
+
+def test_a_failed_read_of_a_closed_plan_fails_the_item_and_keeps_the_branch(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    github_api: GitHubApiFake,
+) -> None:
+    number, _ = _started_plan(store, stage_repo, github_api)
+
+    def refuse(*_: object) -> None:
+        raise GitHubOperationError("the read failed")
+
+    monkeypatch.setattr(cleanup_module, "closed_plan_status", refuse)
+
+    with pytest.raises(RoadmapStageError, match=f"#{number}"):
+        _run(store, stage_repo)
+
+    assert BRANCH in _branches(stage_repo)
+
+
+@pytest.mark.parametrize(
+    "error", [GitHubRateLimitError("limit"), SharedStateUnavailableError("down")]
+)
+def test_an_error_that_stops_the_run_is_no_failure_of_the_item(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    github_api: GitHubApiFake,
+    error: Exception,
+) -> None:
+    number, _ = _started_plan(store, stage_repo, github_api)
+
+    def stop(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cleanup_module, "closed_plan_status", stop)
+
+    with pytest.raises(type(error), match=str(error)):
+        _run(store, stage_repo)
+
+    item = store.item(number)
+    assert item is not None
+    assert StageRecordKey.FAILED_AT not in item.job_record
 
 
 @pytest.mark.parametrize("ready", [False, True])

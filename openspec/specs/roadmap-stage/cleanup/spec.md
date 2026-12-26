@@ -90,11 +90,19 @@ The `stage` row of the Service MUST NOT judge a closed item, an orphan or a reje
 - **THEN** `run_cleanup` raises `GitOperationError` and logs no `cleanup_round` record
 
 ### Requirement: Closed plan branch of a started item
-The cleanup step SHALL delete the recorded plan branch of an open item whose Status is neither New nor Ready when the recorded plan pull request is closed with no merge, the head of that pull request is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull request has the branch as its head. It SHALL change no Status, post no comment and write no `stage.rejected` record. It MUST NOT take a New or Ready item.
+The cleanup step SHALL delete the recorded plan branch of an open item whose Status is neither New nor Ready when the recorded plan pull request is closed with no merge, the head of that pull request is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull request has the branch as its head. It SHALL change no Status, post no comment, write no `stage.rejected` record and keep the record of the plan. It MUST NOT take a New or Ready item.
 
 #### Scenario: An In Progress item with an App-only closed plan branch
 - **WHEN** the step reads an open In Progress item whose record names a plan branch and its plan pull request, the pull request is closed with no merge and its head is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull request has the branch as its head
 - **THEN** the step deletes the branch from `origin`, the Status of the item stays In Progress, the step posts no comment and the record of the item holds no `stage.rejected`
+
+#### Scenario: A started item that goes back to Ready
+- **WHEN** the step deleted the closed plan branch of an In Progress item, the item goes back to Ready, and the step runs again
+- **THEN** the rejected plan rule returns the item to New, posts its comment and writes `stage.rejected`
+
+#### Scenario: An error that stops the run
+- **WHEN** the read of the plan pull request of a started item fails with a rate limit, rejected credentials, the stop of the Service or an outage of the shared state
+- **THEN** the step stops with that error and records no failure on the item
 
 #### Scenario: A New or Ready item with a closed plan branch
 - **WHEN** the step reads an open New or Ready item with a recorded plan branch, a closed plan pull request and a branch that only the identity of the clone wrote to
@@ -113,7 +121,7 @@ The cleanup step SHALL keep the recorded plan branch on `origin` when a commit p
 
 #### Scenario: A tip that is not the head of the closed pull request
 - **WHEN** the tip of the plan branch is not the head commit of the closed plan pull request
-- **THEN** the step keeps the branch on `origin`
+- **THEN** the step keeps the branch on `origin`, records the tip in `stage.kept_tip`, and a later round sends no request for the pull request while the branch ends at that tip
 
 ### Requirement: Closed plan branch lease
 The cleanup step SHALL delete the recorded plan branch with the lease on the head commit of the closed plan pull request.

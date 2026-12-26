@@ -19,7 +19,6 @@ The record of an item names a plan as `recorded_plan` (`src/devops_cli/roadmap/s
 **Non-Goals:**
 
 - Change the rejected-plan path of New and Ready items, the orphan rule, the closed-item rule or the App-only rule.
-- Record a new mark in the job record of an item.
 - Change `docs/CLUSTER.md` or the text of the alert.
 
 ## Decisions
@@ -38,9 +37,11 @@ The rule takes an item when each of these holds, in this order:
 6. `closed_plan_status(repo, plan)` gives a `PullStatus`: the pull request has the recorded branch as its head, its state is `closed` and `merged` is false.
 7. `status.head_sha == tips[plan.branch]`: the tip of the branch is the head commit of the pull request.
 
-The rule then gives `Removal(item, plan.branch, None, tip=tips[plan.branch])`. The `tip` is the head commit of the pull request, so `_delete_rejected_branch` leases that commit. `pull=None` keeps `_remove_staged` from closing a pull request. A branch that fails one of these conditions gets no line, as a branch that `_app_only` keeps gets none.
+The rule then gives `Removal(item, plan.branch, None, tip=tips[plan.branch], keep_record=True)`. The `tip` is the head commit of the pull request, so `_delete_rejected_branch` leases that commit. `pull=None` keeps `_remove_staged` from closing a pull request.
 
-The step writes no Status, no comment and no `stage.rejected`. `_remove_staged` clears `STAGE_REMOVAL_KEYS` (`src/devops_cli/roadmap/stores/store.py:395`), as it does for the other two delete rules, and that clearing keeps `STAGE_JOB_KEYS`, the failure ledger and `stage.size`.
+`keep_record` keeps the keys of the plan in the record. The other delete rules clear `STAGE_REMOVAL_KEYS`. For a started item, that clearing would lose the rejection of a person: when the item goes back to Ready, `staged_plans` would find no plan to judge, and the same plan could be staged again (#3503).
+
+A branch that fails only condition 7 stays, and the step writes its tip to `stage.kept_tip`. A later round sends no request while the branch ends at that tip. The step writes no Status, no comment and no `stage.rejected`.
 
 ### One reader of the plan pull request status
 
@@ -48,7 +49,7 @@ The step writes no Status, no comment and no `stage.rejected`. `_remove_staged` 
 
 ### A failed read fails the item, as the rejected-plan rule does
 
-A `DevOpsCLIError` of `get_pull_status` becomes `StageFailure` through `write_failure`, which is `_write_failure` (`src/devops_cli/roadmap/stage/stage.py:1656`) made public and added to `__all__`. The failure goes into `StagePlan.failed`, so the row prints a `failed` line, records the failure mark in the item record, and raises `raise_for_failed` (`src/devops_cli/roadmap/steps/cleanup.py:322`). `read_cleanup_round` does the same with a failed read of a rejection (`src/devops_cli/roadmap/stage/stage.py:1498`).
+An error of `STOP_THE_RUN` and a rate limit stop the run, as in `_rejections`, because each later item would get the same error. Each other `DevOpsCLIError` of `get_pull_status` becomes `StageFailure` through `write_failure`, which is `_write_failure` (`src/devops_cli/roadmap/stage/stage.py:1656`) made public and added to `__all__`. The failure goes into `StagePlan.failed`, so the row prints a `failed` line, records the failure mark in the item record, and raises `raise_for_failed` (`src/devops_cli/roadmap/steps/cleanup.py:322`). `read_cleanup_round` does the same with a failed read of a rejection (`src/devops_cli/roadmap/stage/stage.py:1498`).
 
 ### One read of the open pull requests per round
 
@@ -73,13 +74,11 @@ The section states that the last rule deletes the branch only, and that it chang
 - **Extend `staged_plans`** (`src/devops_cli/roadmap/stage/stage_rejected.py:205`). Its filter takes New and Ready items (`src/devops_cli/roadmap/stage/stage_rejected.py:219`), and its path writes a rejection record, posts the comment of `comment_text` and returns the item to New (`_reject_plan`, `src/devops_cli/roadmap/stage/stage.py:1709`). The issue forbids each of those writes for a started item.
 - **Extend `_app_only`** (`src/devops_cli/roadmap/steps/cleanup.py:185`). It continues on an open item whose branch is not empty (`src/devops_cli/roadmap/steps/cleanup.py:213`), and a plan branch holds the plan commit, so its condition must become a second rule inside it.
 - **Delete with `delete_plan_branch`** (`src/devops_cli/roadmap/stage/stage_phases.py:145`). It calls `delete_branch` (`src/devops_cli/roadmap/phases/publish.py:425`), which makes a temporary repository and pushes to `CONST_GITHUB_CLONE_URL`, not to the `origin` of the clone `source` that the row read. The round could then not tell a refused delete from a deleted one through the read of `origin` after the writes (`src/devops_cli/roadmap/steps/cleanup.py:305`), and the tests of the row, which run against a local `origin`, could not see the delete. `_delete_rejected_branch` leases the same commit in the clone.
-- **A judged mark in the job record**, as the rejected-plan rule has with `stage.rejected`. A new mark needs a store write and a reader, and the branch list that the row reads already answers the question: a branch that the row deleted is not in the tips of the next round.
 - **Read the pull request status each round and skip on a 404.** It sends one request per round for each judged plan.
 
 ## Risks / Trade-offs
 
-- **The rule clears the stage plan marks of a started item** → `_remove_staged` clears `STAGE_REMOVAL_KEYS` (`src/devops_cli/roadmap/stage/stage.py:1688`). The implement job writes its own branch and pull request as `implement.branch` and `implement.pr`, and `recorded_branch` (`src/devops_cli/roadmap/implement/implement.py:233`) reads that pair first, so the implement job keeps its record.
-- **A commit lands on the branch between the read and the delete** → the lease refuses the delete, the line of the branch is `refused`, the branch stays, and the record is cleared so no later round reads the pull request.
+- **A commit lands on the branch between the read and the delete** → the lease refuses the delete, the line of the branch is `refused`, and the branch stays. The next round judges the new tip.
 - **A pull request read fails** → the item gets a `failed` line and the round fails; the branch stays and a later round judges it again.
 
 ## Open Questions

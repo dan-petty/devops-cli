@@ -902,13 +902,16 @@ class Removal:
     closes its draft pull request and deletes it, or, when `gone`, only clears the record. With
     `orphan`, the item is open and holds the intent mark of the job and no pull request (#4051):
     the writer finds the draft by its branch. `tip` is the commit that the read judged: the delete
-    leases it, so a commit that someone pushed since keeps the branch (#5026)."""
+    leases it, so a commit that someone pushed since keeps the branch (#5026). With
+    `keep_record`, the item is open and at work: the writer deletes the branch only, and a later
+    round can still judge the closed plan when the item goes back to Ready (#11716)."""
 
     item: Item
     branch: str
     pull: int | None
     gone: bool = False
     orphan: bool = False
+    keep_record: bool = False
     tip: str = ""
 
     @property
@@ -1673,7 +1676,8 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
     that is gone needs only the record cleared. The draft is the pull request that the writer
     found with the branch as its head (`StageWriter._remove`, #7347). Under #5499 and #6668, an
     App-only branch of an open Ready orphan is kept with its `stage.pending` mark so the stage
-    pipeline can resume on it."""
+    pipeline can resume on it. The branch of a removal with `keep_record` goes, and the record
+    stays (#11716)."""
     kept_orphan = (
         not removal.gone and removal.orphan and removal.item.status == CONST_ROADMAP_STATUS_READY
     )
@@ -1682,6 +1686,8 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
             get_github_session().client.close_pull(repo, removal.pull)
         if not kept_orphan:
             _delete_rejected_branch(source, removal.branch, removal.tip)
+    if removal.keep_record:
+        return
     cleared = (
         tuple(key for key in STAGE_REMOVAL_KEYS if key is not StageRecordKey.PENDING)
         if kept_orphan

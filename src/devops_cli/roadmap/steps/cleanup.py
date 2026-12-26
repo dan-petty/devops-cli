@@ -15,7 +15,9 @@ code. The step calls no model. It makes one read of the branches of `origin`, th
   Ready, when the recorded plan pull request is closed with no merge, the tip of the branch is the
   head of that pull request, only the identity of the clone wrote to the branch, and no open pull
   request has the branch as its head. It deletes the branch only: it changes no Status, posts no
-  comment and writes no `stage.rejected`.
+  comment and keeps the record of the plan. A branch whose tip is not the head of the pull request
+  stays, and `stage.kept_tip` holds the tip, so a later tick reads the pull request only for
+  another tip.
 - **Rejected plan.** A plan pull request that a person closed with no merge. The step judges it
   one time: it writes `stage.rejected` and clears the keys of the plan, so a later tick finds no
   staged plan to read.
@@ -38,14 +40,15 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
-from devops_cli.exceptions import DevOpsCLIError, GitOperationError
+from devops_cli.exceptions import DevOpsCLIError, GitHubRateLimitError, GitOperationError
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.git.worktree_add import read_remote_heads, remote_tips
 from devops_cli.lang import MESSAGES
@@ -53,12 +56,14 @@ from devops_cli.roadmap.clone_git import git, remote_head_exists
 from devops_cli.roadmap.planned import read_planned_changes
 from devops_cli.roadmap.refine.refine import inspect_checkout
 from devops_cli.roadmap.stage.stage import (
+    STOP_THE_RUN,
     Removal,
     StageFailure,
     StageWriter,
     foreign_commits,
     raise_for_failed,
     read_cleanup_round,
+    write_each,
     write_failure,
 )
 from devops_cli.roadmap.stage.stage_pending import recorded_pending
@@ -76,6 +81,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _OPERATION = "roadmap.cleanup"
+# The errors that stop the round and not only an item, as in the rule of a rejected plan.
+_STOPS: Final[tuple[type[DevOpsCLIError], ...]] = (*STOP_THE_RUN, GitHubRateLimitError)
 
 _sent_issue_branches: dict[str, set[int]] = {}
 """The issues that the last round of each repository sent a branch count for, in this process, by
@@ -199,14 +206,18 @@ def _closed_plan_branches(
     items: list[Item],
     claimed: set[str],
     drafts: set[str],
-) -> tuple[list[Removal], list[StageFailure]]:
-    """The recorded plan branches of open items whose Status is neither New nor Ready that the
-    closed plan branch rule deletes: the recorded plan pull request is closed with no merge, its
-    head is the tip of the branch, only the identity of the clone wrote to the branch, and no open
-    pull request has the branch as its head. A branch that is not on origin, or that
-    a person wrote to, costs no request. A failed read of the pull request becomes a failure of
-    the item."""
+) -> tuple[list[Removal], list[tuple[Item, str]], list[StageFailure]]:
+    """Judge the recorded plan branch of each open item whose Status is neither New nor Ready:
+    the branches to delete, the items whose branch stays at a tip that is not the head of the
+    closed pull request, with that tip, and the failed reads.
+
+    A branch goes when its plan pull request is closed with no merge, the head of the pull request
+    is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull
+    request has it as its head. A branch that is not on origin, that a person wrote to, or that
+    stayed at the same tip before costs no request. An error that stops the run goes on to the
+    caller, as in the rule of a rejected plan."""
     removals: list[Removal] = []
+    stay: list[tuple[Item, str]] = []
     failures: list[StageFailure] = []
     for item in items:
         plan = recorded_plan(item)
@@ -217,18 +228,25 @@ def _closed_plan_branches(
             or plan.branch not in tips
             or plan.branch in claimed
             or plan.branch in drafts
+            or item.job_record.get(StageRecordKey.KEPT_TIP) == tips[plan.branch]
             or not _is_app_only_branch(source, plan.branch)
         ):
             continue
+        tip = tips[plan.branch]
         try:
             status = closed_plan_status(repo, plan)
+        except _STOPS:
+            raise
         except DevOpsCLIError as exc:
             failures.append(write_failure(item, exc))
             continue
-        if status is None or status.head_sha != tips[plan.branch]:
+        if status is None:
             continue
-        removals.append(Removal(item, plan.branch, None, tip=tips[plan.branch]))
-    return removals, failures
+        if status.head_sha == tip:
+            removals.append(Removal(item, plan.branch, None, tip=tip, keep_record=True))
+        else:
+            stay.append((item, tip))
+    return removals, stay, failures
 
 
 def _app_only(
@@ -346,7 +364,7 @@ def run_cleanup(
         if any(parse_branch(branch) for branch in tips)
         else set()
     )
-    closed_branches, closed_failures = _closed_plan_branches(
+    closed_branches, stay, closed_failures = _closed_plan_branches(
         store, repo, source, tips, items, claimed, drafts
     )
     claimed |= {r.branch for r in closed_branches}
@@ -361,6 +379,17 @@ def run_cleanup(
     if not confirm:
         lines = _lines(plan, read.live, young, None, ())
         return CleanupResult(repo, "planned", lines)
+    unmarked: list[StageFailure] = []
+    write_each(
+        [
+            (item, partial(store.set_marks, item, {StageRecordKey.KEPT_TIP: tip}))
+            for item, tip in stay
+        ],
+        [],
+        unmarked,
+        also_stop=_STOPS,
+    )
+    plan = replace(plan, failed=(*plan.failed, *unmarked))
     writer = StageWriter(store, source, now=at, repo=repo)
     writer.begin(plan, set())
     applied = writer.applied()
