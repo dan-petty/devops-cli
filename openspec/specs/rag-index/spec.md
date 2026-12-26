@@ -86,14 +86,14 @@ An embedding batch that fails with a permanent error, such as a refused key (401
 - **THEN** the client asks for the same four indexes and does not create the collection again
 
 ### Requirement: Each point holds the hash and the chunk count of its file
-The indexer SHALL write two keys in the payload of each point. The key `file_hash` holds the content hash of the whole file of the chunk. The key `file_chunks` holds the count of the chunks of that version of the file in the collection.
+The indexer SHALL write three keys in the payload of each point. The key `file_hash` holds the content hash of the whole file of the chunk. The key `file_chunks` holds the count of the chunks of that version of the file in the collection. The key `chunker_version` holds the version of the chunker that made the chunk.
 
 #### Scenario: A file of two chunks
 - **WHEN** a run embeds a file whose text gives two chunks
-- **THEN** each of the two points holds the content hash of the file as `file_hash` and `2` as `file_chunks`
+- **THEN** each of the two points holds the content hash of the file as `file_hash`, `2` as `file_chunks` and the version of the chunker as `chunker_version`
 
 ### Requirement: A cache miss reads the file state of the project from the store
-When the cache file does not hold the content hash of a file, the run SHALL read the file state of its project from the store once. It SHALL use one paged scroll of `file_path`, `file_hash` and `file_chunks` of the collection, in pages of 10,000 points. A run whose cache file holds the hash of each file SHALL read nothing from the store. A failed read SHALL stop the run before it embeds a chunk.
+When the cache file does not hold the content hash of a file with a current chunker version, the run SHALL read the file state of its project from the store once. It SHALL use one paged scroll of `file_path`, `file_hash`, `file_chunks` and `chunker_version` of the collection, in pages of 10,000 points. A run whose cache file holds a current state of each file SHALL read nothing from the store. A failed read SHALL stop the run before it embeds a chunk.
 
 #### Scenario: The cache file holds every file
 - **WHEN** a second run with the same cache folder indexes a workspace with no change
@@ -105,17 +105,25 @@ When the cache file does not hold the content hash of a file, the run SHALL read
 
 #### Scenario: The size of a page
 - **WHEN** a run with a new cache folder indexes a workspace whose files the store already holds
-- **THEN** the client records one `scroll_payloads` call with `page_size` 10,000 and the keys `file_path`, `file_hash` and `file_chunks`
+- **THEN** the client records one `scroll_payloads` call with `page_size` 10,000 and the keys `file_path`, `file_hash`, `file_chunks` and `chunker_version`
+
+#### Scenario: A cache file with no version beside a current store
+- **WHEN** the cache file holds only the content hash of a file, and the store holds the file with the current chunker version
+- **THEN** the run embeds no chunk
 
 ### Requirement: A run skips a file that the store holds whole
-The run SHALL skip a file whose points all hold its current content hash as `file_hash` and whose count of points equals `file_chunks`, with no embed and no upsert.
+The run SHALL skip a file whose points all hold its current content hash as `file_hash`, one `chunker_version` that is not older than the version of the chunker, and whose count of points equals `file_chunks`, with no embed and no upsert. A point with no `chunker_version` SHALL count as version 0.
 
 #### Scenario: The store holds every file
 - **WHEN** a run with a new cache folder indexes a workspace whose code file and document the store already holds with their current hashes
 - **THEN** the run embeds no chunk, upserts no point, and returns `skipped_files` 2 and `total_chunks` 0
 
+#### Scenario: Two releases index one collection
+- **WHEN** runs with an earlier and a later chunker version take turns on an unchanged file that the later version indexed
+- **THEN** no run embeds a chunk, and the points of the file stay
+
 ### Requirement: A run embeds again a file that the store does not hold whole
-The run SHALL embed a file whose points hold no `file_hash`, another hash, or fewer points than `file_chunks`, and SHALL delete its old points first. It SHALL delete the points of a stored file that the workspace no longer holds.
+The run SHALL index again a file whose points hold no `file_hash`, another hash, an older `chunker_version`, more than one version, or fewer points than `file_chunks`, and it SHALL embed each chunk of the file whose vector the store does not hold. It SHALL delete the points of a stored file that the workspace no longer holds, and of a file that gives no chunk.
 
 #### Scenario: One file changed
 - **WHEN** a run with a new cache folder indexes a workspace of two files, one of them edited since the store got it
@@ -127,11 +135,15 @@ The run SHALL embed a file whose points hold no `file_hash`, another hash, or fe
 
 #### Scenario: A file that a skipped batch left incomplete
 - **WHEN** a run skipped a batch inside `big.py`, and a run with a new cache folder resumes
-- **THEN** the resume embeds every chunk of `big.py` and no chunk of the other file
+- **THEN** the resume embeds only the chunks of `big.py` that the store lacks, and no chunk of the other file
 
 #### Scenario: A file deleted from the workspace
 - **WHEN** a run with a new cache folder indexes a workspace that no longer holds a file whose points the store holds
 - **THEN** the run deletes the points of that file and returns `removed_files` 1
+
+#### Scenario: A file that became empty
+- **WHEN** a file of two indexed files is now blank and a run indexes the workspace
+- **THEN** the store holds no point of that file, and the points of the other file stay
 
 ### Requirement: The client reads payload keys page by page
 `QdrantClient.scroll_payloads` SHALL read the points of a collection that match a payload filter in pages of `page_size` points, with only the payload keys that the caller names and no vector, and SHALL start each request at the offset that the page before returned. A collection that does not exist SHALL give no payload. A failed request SHALL raise `QdrantClientError` that names the server and holds no URL.
@@ -187,7 +199,7 @@ The line-window chunker MUST clamp its window to `CONST_RAG_MAX_CHUNK_TOKENS`, s
 - **THEN** the command exits 2, names `index-kb` as a command that it does not hold, and writes no point
 
 ### Requirement: A run skips a batch that it cannot embed and indexes the others
-The indexer SHALL skip a batch that fails both attempts with a transient error. It SHALL skip a batch whose reply refuses its input with HTTP 400, 413 or 422 after one attempt. It SHALL mark the files of a skipped batch incomplete in the index cache. It SHALL embed the other batches of the run, code and documents alike. A run that stops because the embedding endpoint is not available SHALL embed no later batch.
+The indexer SHALL skip a batch that fails both attempts with a transient error. It SHALL skip a batch whose reply refuses its input with HTTP 400, 413 or 422 after one attempt. It SHALL mark the files of a skipped batch incomplete in the index cache. It SHALL embed the other batches of the run, code and documents alike. It SHALL store the chunks of a skipped batch that take a stored vector. A run that stops because the embedding endpoint is not available SHALL embed no later batch.
 
 #### Scenario: One batch fails each try
 - **WHEN** three files are indexed one chunk for each batch, and the embedder fails the batch of `file_b.py` on each try with a 504 reply, a 429 reply or a timeout
@@ -200,6 +212,10 @@ The indexer SHALL skip a batch that fails both attempts with a transient error. 
 #### Scenario: A skipped code batch does not stop the documents that follow it
 - **WHEN** the run indexes `file_a.py`, `file_b.py` and `guide.md` with one chunk in each batch, and the batch of `file_b.py` times out on each try
 - **THEN** the run raises `EmbeddingsError` that names `file_b.py`, and the collection holds `file_a.py` as a code point and `guide.md` as a docs point
+
+#### Scenario: A refused chunk in a batch with stored vectors
+- **WHEN** a batch holds a changed chunk of `b.py` that the endpoint refuses, and chunks of `a.py` and `b.py` whose vectors the store holds
+- **THEN** the run names only `b.py`, the store holds the new points of the other chunks and the old points of `b.py`, and the next run embeds only the changed chunk and deletes those old points
 
 ### Requirement: A run reports one name for each count
 `WorkspaceIndexer.index_workspace` SHALL return a mapping with the keys `indexed_files`, `total_chunks`, `removed_files` and `skipped_files`, and no other key, on the first run and on each later run.
@@ -399,3 +415,96 @@ An uncovered span whose lines are blank, or whose non-empty lines hold only the 
 #### Scenario: Blank or closing-bracket span is skipped
 - **WHEN** a test chunks a file with an uncovered span of blank lines or an uncovered span that holds only closing brackets
 - **THEN** the chunker adds no chunk for that span
+
+### Requirement: A new chunker version indexes an unchanged file again
+When the version of the chunker is later than the version of the stored points of a file, a run without `--force` SHALL chunk the file again, store each new point, and embed each chunk whose vector the store does not hold. Points of a release that wrote no version SHALL be embedded once. A run that stops before the last file SHALL leave the stored files current, so the next run embeds only the other files.
+
+#### Scenario: An unchanged file after a new version
+- **WHEN** a run indexes a file, the version of the chunker goes up, and a second run indexes the same file, with the cache file of the first run or with a new cache folder
+- **THEN** the store holds exactly the chunks of the second run, each with the new `chunker_version`
+
+#### Scenario: A run that stopped after the first of two files
+- **WHEN** the version goes up, a run stops at the first chunk of the second file, and a run with a new cache folder follows
+- **THEN** the second file keeps its old points after the stop, and the last run embeds only the chunks of the second file
+
+#### Scenario: Points with no version
+- **WHEN** the points and the cache file of a file hold no chunker version, and two runs follow
+- **THEN** the first run embeds the file once, and the second embeds no chunk
+
+### Requirement: The new points of a file are stored before its old points are deleted
+A run SHALL delete the old points of a file only after it stored all the new points of that file. The delete SHALL keep each point whose id is in the new set of the file, so a chunk with the id of an old chunk stays.
+
+#### Scenario: A search after each write
+- **WHEN** a run replaces the points of a file in two batches, and a search follows each upsert and each delete
+- **THEN** the store gets the two upserts before the one delete, and each search finds the file
+
+#### Scenario: A delete with named points
+- **WHEN** a caller deletes the points of `a.py` with `keep_ids` that names one of its two points
+- **THEN** the collection holds that point and the points of the other files
+
+### Requirement: The chunks of a fixed sample belong to one chunker version
+A test SHALL hold a fixed sample with a text for each path of the chunker: Python, YAML, Markdown, other documents, plain text, a text over the token limit, and each grammar of the symbol chunker. It SHALL fail when the digest of the chunks of a sample is not the digest that is recorded for the version of the chunker, and when a grammar has no sample.
+
+#### Scenario: The chunks change and the version does not
+- **WHEN** a change gives other chunks of a sample and `SemanticChunker.version` stays
+- **THEN** the test fails and names the sample
+
+### Requirement: Each point holds the key of its vector
+The indexer SHALL write `vector_key` in the payload of each point. The key SHALL be the digest of the service that answers, the model name and the text that the embedding request sends, with the prompt of the model. For a direct Ollama request it SHALL also hold the context length.
+
+#### Scenario: A text that holds the prompt of the model
+- **WHEN** a model takes the prompt `search_document: `, and the engine gives the keys of a text with and without that prompt
+- **THEN** the two keys are equal, because the request sends one text
+
+### Requirement: A run embeds only the chunks whose vector the store does not hold
+Before a run embeds a batch, it SHALL read from the store the vectors of the points of the same project and of the files of the batch whose `vector_key` is the key of a chunk of the batch. It SHALL use such a vector for the chunk and SHALL embed only the other chunks. Each payload field SHALL come from the new chunk. A point with no `vector_key` SHALL give no vector. A run with `--force` SHALL embed each chunk.
+
+#### Scenario: A new chunker version and one changed chunk
+- **WHEN** two files of five chunks are stored, the version of the chunker goes up, the text of one chunk changes, and a run with a new cache folder follows
+- **THEN** the run sends one embedding request with one text, and each point holds the new `chunker_version`
+
+#### Scenario: A chunk that moved to other lines
+- **WHEN** a new first line moves each chunk of a file, and a run follows
+- **THEN** the run embeds only the new line, and the points are equal to the points that a new store gets, but for the time of the write
+
+#### Scenario: A vector that the payload does not prove
+- **WHEN** the stored points hold the key of another model, the key of another provider or no key, and two runs with later chunker versions follow
+- **THEN** the first run embeds each chunk once, and the second embeds no chunk
+
+#### Scenario: The same text in another project
+- **WHEN** another project holds the same file with the same key, and the points of the project itself hold no key
+- **THEN** the run embeds the chunk again
+
+#### Scenario: A forced run
+- **WHEN** a run with `--force` follows a run over the same files
+- **THEN** it embeds each chunk
+
+#### Scenario: Three batches
+- **WHEN** the chunks of two stored files fill three batches of two, one batch of them from the second file, and a run with a later chunker version follows
+- **THEN** the run reads one page of two vectors for each batch, and each read names only the file of its batch
+
+### Requirement: The client reads vectors page by page
+`QdrantClient.scroll_vectors` SHALL give one named payload key and the dense vector of each point of a collection that matches a payload filter, in pages of `page_size` points. A collection that does not exist SHALL give no vector. A failed request SHALL raise `QdrantClientError`.
+
+#### Scenario: Two keys of three over pages of one
+- **WHEN** a collection holds three points of project `app` and three of another project, and the caller reads the vectors of two keys of project `app` with `page_size` 1
+- **THEN** the read gives these two keys, each with its vector
+
+### Requirement: Markdown line coverage
+Each line of a Markdown file that is not blank SHALL be in a chunk. The text before the first heading SHALL get line-window chunks with no section path. When that text holds no letter and no digit, it SHALL go into the chunk of the first heading.
+
+#### Scenario: Text before the first heading
+- **WHEN** a test chunks a Markdown file with a sentence, a comment and a badge, or front matter before its first heading
+- **THEN** the first chunk holds that text with its lines, and the section of the heading has its own chunk
+
+#### Scenario: A long text before the first heading
+- **WHEN** the text before the first heading is over the size of a chunk
+- **THEN** the chunker splits it into windows that hold each of its lines
+
+#### Scenario: The opening rule of short front matter
+- **WHEN** a file starts with `---`, two fields, `---` and a heading
+- **THEN** the first chunk holds the two rules and the two fields, and no chunk holds only `---`
+
+#### Scenario: A file that starts with a heading
+- **WHEN** a test chunks a Markdown file whose first line with text is a heading
+- **THEN** the file has one chunk for each section and no other chunk

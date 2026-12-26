@@ -64,7 +64,7 @@ The memory tier of the threat-intel client SHALL hold at most 1,000 records, and
 - **THEN** Radar is asked about the first domain two times
 
 ### Requirement: The Valkey embedding key holds the request identity
-The Valkey embedding cache SHALL key each vector by the provider and the model name that the embedding request sends, as the disk tier does, so a direct OpenAI request and a gateway request for one configured model use different keys.
+The Valkey embedding cache SHALL key each vector by the service that answers, the model name and the text that the embedding request sends, so a direct OpenAI request and a gateway request for one configured model use different keys. The service SHALL be the gateway when `ai.gateway_enabled` sends the request there, and the provider otherwise. The key of a direct Ollama request SHALL also hold the context length of the request.
 
 #### Scenario: A direct OpenAI write and a gateway read
 - **WHEN** a direct OpenAI engine writes the vector of a text and a gateway engine with the same configured model reads that text
@@ -73,6 +73,10 @@ The Valkey embedding cache SHALL key each vector by the provider and the model n
 #### Scenario: A document and a query keep two keys
 - **WHEN** one text is embedded as a document and as a query
 - **THEN** Valkey holds two keys for the text
+
+#### Scenario: Another input of the vector
+- **WHEN** two engines differ only in the model name, the provider, `ai.gateway_enabled` or the context length of a direct Ollama request
+- **THEN** they give two keys for one text
 
 ### Requirement: Unset valkey.url disables the shared Valkey cache tier
 When `valkey.url` is unset or empty, `shared_cache_tier()` SHALL return `None` without opening a connection, logging a warning, or incrementing `devops_cli_valkey_cache_errors_total`, and tiered caches SHALL serve reads and writes from their local tiers.

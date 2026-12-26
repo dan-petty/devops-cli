@@ -47,3 +47,10 @@ The drift check SHALL raise `QdrantClientError` when the count of the points of 
 #### Scenario: A count that fails
 - **WHEN** `count_points` fails with `QdrantClientError` during `detect_drift`
 - **THEN** `detect_drift` raises that error, and `devops ai rag drift` exits 1 with the error
+
+### Requirement: Drift reads the chunker version as the index run does
+The drift check SHALL report a file as stale when its cached state holds an older chunker version, or no version. It SHALL NOT report a file that a later chunker version indexed.
+
+#### Scenario: A file of an earlier chunker version
+- **WHEN** a file is indexed, the version of the chunker goes up, and `detect_and_sync` runs with `auto_sync`
+- **THEN** the report before the sync names the file as stale, the sync indexes it again, and a check with the earlier version reports no drift

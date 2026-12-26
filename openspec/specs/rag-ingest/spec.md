@@ -83,7 +83,7 @@ The checkout and indexer cache SHALL sit under `repos/<owner>/<name>` in `data.r
 - **THEN** each path is under `data.rag_dir/repos/owner/name`, no `state.json` exists there, and a traversal path is refused
 
 ### Requirement: Atomic state write
-The pass SHALL record `head` and `branch` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
+The pass SHALL record `head`, `branch` and `chunker_version` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
 
 #### Scenario: Failed run records no state
 - **WHEN** the indexer raises an error after embedding part of a repository
@@ -91,14 +91,14 @@ The pass SHALL record `head` and `branch` in the metadata of the collection, as 
 
 #### Scenario: A pass records the head in the store
 - **WHEN** `ingest_repository` indexes `owner/name` at head `abc123` with a new empty data folder
-- **THEN** the metadata of the collection holds the key `owner/name` with `head` `abc123`, the keys of the other projects stay, and no `repos/owner/name/state.json` exists
+- **THEN** the metadata of the collection holds the key `owner/name` with `head` `abc123` and the version of the chunker, the keys of the other projects stay, and no `repos/owner/name/state.json` exists
 
 #### Scenario: A refill that fails
 - **WHEN** the points of a repository are gone, and the pass that indexes them again fails after one file
 - **THEN** no `head` is recorded, and the next pass indexes the other files
 
 #### Scenario: A head that comes back after a failed pass
-- **WHEN** a pass for a new head deletes the points of a changed file and fails, the remote branch goes back to the head before it, and the next pass runs in a new empty data folder
+- **WHEN** a pass for a new head stores the new points of a changed file and fails at the delete of the old ones, the remote branch goes back to the head before it, and the next pass runs in a new empty data folder
 - **THEN** the next pass indexes the changed file again
 
 ### Requirement: Qdrant URL required
@@ -127,7 +127,7 @@ Each repository's run SHALL be one `trace_span` and MUST count `devops_cli_rag_i
 - **THEN** Two spans exist and `devops_cli_rag_ingest_runs_total` has `repo` and `result` labels with `success` and `error`
 
 ### Requirement: Head check with ls-remote
-The pass SHALL read the default branch and head with `git ls-remote --symref <remote> HEAD`, and MUST skip cloning and indexing when the stored head equals the remote head and `points_intact` is true. `points_intact` SHALL be false when a `head` is recorded, the data folder holds no count of the project and the store holds no point of it.
+The pass SHALL read the default branch and head with `git ls-remote --symref <remote> HEAD`, and MUST skip cloning and indexing when the stored head equals the remote head, the stored `chunker_version` is not older than the version of the chunker and `points_intact` is true. A stored state with no `chunker_version` SHALL count as version 0. `points_intact` SHALL be false when a `head` is recorded, the data folder holds no count of the project and the store holds no point of it.
 
 #### Scenario: Second run at the same head
 - **WHEN** a second pass runs in a new empty data folder at the head recorded in the vector store and `points_intact` returns true
@@ -140,6 +140,14 @@ The pass SHALL read the default branch and head with `git ls-remote --symref <re
 #### Scenario: Points that are gone in a new data folder
 - **WHEN** a pass runs in a new empty data folder at the recorded head, and the store holds no point of the repository
 - **THEN** the pass indexes the repository again
+
+#### Scenario: The same head after a new chunker version
+- **WHEN** the version of the chunker goes up, or the stored state holds no version, and two passes run at the recorded head
+- **THEN** the first pass embeds each file once, and the second returns `IngestResult.skipped` as `True`
+
+#### Scenario: The same head in an earlier release
+- **WHEN** a pass of a release with an earlier chunker version runs at the head that a later version recorded
+- **THEN** the pass returns `IngestResult.skipped` as `True`
 
 ### Requirement: Shallow single-branch checkout
 The pass SHALL keep a shallow, single-branch checkout at `repos/<owner>/<name>/tree` and MUST use `git clone --depth 1 --single-branch --no-tags` on the first run and `git fetch --depth 1 origin <branch>` then `git checkout --detach FETCH_HEAD` later.

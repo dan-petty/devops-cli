@@ -554,12 +554,23 @@ class QdrantProtocol(Protocol):
         page_size: int,
     ) -> Iterator[dict[str, Any]]: ...
 
+    def scroll_vectors(
+        self,
+        name: str,
+        filter_payload: dict[str, Any] | None = None,
+        *,
+        key: str,
+        page_size: int,
+    ) -> Iterator[tuple[Any, list[float]]]: ...
+
     def delete_points_by_files(
         self,
         name: str,
         file_paths: list[str],
         project_name: str | None = None,
         batch_size: int = 500,
+        *,
+        keep_ids: Sequence[str] = (),
     ) -> bool: ...
 
     def delete_points_by_project(
@@ -1316,13 +1327,59 @@ class QdrantClient:
     ) -> Iterator[dict[str, Any]]:
         """Yield the payload `keys` of each point of a collection that matches the filter.
 
-        Each request reads one page of at most `page_size` points, with no vector, and waits at
-        most the timeout of the client. The next request starts at the offset that Qdrant returns
-        with the page, so the read ends at the page with no next offset and holds one page in
-        memory. A collection that does not exist holds no point.
+        Each request reads one page of at most `page_size` points, with no vector. A collection
+        that does not exist holds no point.
+        """
+        for record in self._scroll_pages(
+            "scroll_payloads",
+            name,
+            filter_payload,
+            page_size,
+            with_payload=list(keys),
+            with_vectors=False,
+        ):
+            yield getattr(record, "payload", None) or {}
+
+    def scroll_vectors(
+        self,
+        name: str,
+        filter_payload: dict[str, Any] | None = None,
+        *,
+        key: str,
+        page_size: int,
+    ) -> Iterator[tuple[Any, list[float]]]:
+        """Yield the payload `key` and the dense vector of each point that matches the filter.
+
+        A page holds each vector whole, so `page_size` bounds the memory of the read. A collection
+        that does not exist holds no point.
+        """
+        for record in self._scroll_pages(
+            "scroll_vectors",
+            name,
+            filter_payload,
+            page_size,
+            with_payload=[key],
+            with_vectors=["dense"],
+        ):
+            yield (record.payload or {}).get(key), record.vector["dense"]
+
+    def _scroll_pages(
+        self,
+        operation: str,
+        name: str,
+        filter_payload: dict[str, Any] | None,
+        page_size: int,
+        *,
+        with_payload: list[str],
+        with_vectors: bool | list[str],
+    ) -> Iterator[Any]:
+        """Yield each record of a collection that matches the filter, one request for each page.
+
+        Each request waits at most the timeout of the client. The next request starts at the offset
+        that Qdrant returns with the page, so the read ends at the page with no next offset and
+        holds one page in memory.
         """
         query_filter = build_payload_filter(filter_payload)
-        selected = list(keys)
         offset: Any = None
         while True:
 
@@ -1332,19 +1389,18 @@ class QdrantClient:
                     scroll_filter=query_filter,
                     limit=page_size,
                     offset=start,
-                    with_payload=selected,
-                    with_vectors=False,
+                    with_payload=with_payload,
+                    with_vectors=with_vectors,
                 )
 
             try:
-                records, offset = self._execute_with_retry(_page_op, "scroll_payloads", name)
+                records, offset = self._execute_with_retry(_page_op, operation, name)
             except Exception as exc:
                 error = _scroll_error(name, exc)
                 if error is None:
                     return
                 raise error from exc
-            for record in records:
-                yield getattr(record, "payload", None) or {}
+            yield from records
             if offset is None:
                 return
 
@@ -1354,11 +1410,14 @@ class QdrantClient:
         file_paths: Sequence[str],
         *,
         project_name: str | None = None,
+        keep_ids: Sequence[str] = (),
         wait: bool = True,
     ) -> bool:
-        """Delete all indexed chunks for multiple file paths in batches, optionally scoped to a project."""
+        """Delete the indexed chunks of multiple file paths in batches, optionally scoped to a
+        project. The points of `keep_ids` stay."""
         if not file_paths:
             return True
+        kept = [_coerce_point_id(point_id) for point_id in keep_ids]
         batch_size = 100
         for i in range(0, len(file_paths), batch_size):
             batch = list(file_paths[i : i + batch_size])
@@ -1377,7 +1436,10 @@ class QdrantClient:
                         match=qmodels.MatchValue(value=project_name),
                     )
                 )
-            file_filter = qmodels.Filter(must=must_conditions)
+            file_filter = qmodels.Filter(
+                must=must_conditions,
+                must_not=[qmodels.HasIdCondition(has_id=kept)] if kept else None,
+            )
 
             def _delete_batch(
                 client: NativeQdrantClient, current_filter: qmodels.Filter = file_filter

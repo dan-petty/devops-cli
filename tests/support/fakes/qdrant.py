@@ -454,8 +454,33 @@ class FakeQdrantClient(QdrantProtocol):
         keys: Sequence[str],
         page_size: int,
     ) -> Iterator[dict[str, Any]]:
-        """Yield the named payload keys of each matching point, one recorded call per page, as
-        the native client reads one page for each request."""
+        """Yield the named payload keys of each matching point."""
+        for p in self._pages("scroll_payloads", name, filter_payload, page_size, keys=list(keys)):
+            payload = p.get("payload", {})
+            yield {key: payload[key] for key in keys if key in payload}
+
+    def scroll_vectors(
+        self,
+        name: str,
+        filter_payload: dict[str, Any] | None = None,
+        *,
+        key: str,
+        page_size: int,
+    ) -> Iterator[tuple[Any, list[float]]]:
+        """Yield the payload `key` and the dense vector of each matching point."""
+        for p in self._pages("scroll_vectors", name, filter_payload, page_size, key=key):
+            yield p.get("payload", {}).get(key), list(p["vector"]["dense"])
+
+    def _pages(
+        self,
+        operation: str,
+        name: str,
+        filter_payload: dict[str, Any] | None,
+        page_size: int,
+        **selected: Any,
+    ) -> Iterator[dict[str, Any]]:
+        """Yield each matching point, one recorded call per page, as the native client reads one
+        page for each request."""
         _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
@@ -467,16 +492,14 @@ class FakeQdrantClient(QdrantProtocol):
         start = 0
         while True:
             self._record(
-                "scroll_payloads",
+                operation,
                 name,
                 filter_payload=filter_payload,
-                keys=list(keys),
+                **selected,
                 page_size=page_size,
                 offset=start,
             )
-            for p in pts[start : start + page_size]:
-                payload = p.get("payload", {})
-                yield {key: payload[key] for key in keys if key in payload}
+            yield from pts[start : start + page_size]
             start += page_size
             if start >= len(pts):
                 return
@@ -514,6 +537,8 @@ class FakeQdrantClient(QdrantProtocol):
         project_name: str | None = None,
         batch_size: int = 500,
         wait: bool = True,
+        *,
+        keep_ids: Sequence[str] = (),
     ) -> bool:
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
@@ -524,14 +549,17 @@ class FakeQdrantClient(QdrantProtocol):
             project_name=project_name,
             batch_size=batch_size,
             wait=wait,
+            keep_ids=list(keep_ids),
         )
         if name in self.collections:
             path_set = set(file_paths)
+            kept = set(keep_ids)
             self.collections[name] = [
                 p
                 for p in self.collections[name]
                 if not (
-                    p.get("payload", {}).get("file_path") in path_set
+                    p.get("id") not in kept
+                    and p.get("payload", {}).get("file_path") in path_set
                     and (
                         project_name is None
                         or p.get("payload", {}).get("project_name") == project_name

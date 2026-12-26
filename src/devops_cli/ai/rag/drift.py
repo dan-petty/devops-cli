@@ -15,7 +15,12 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from devops_cli.ai.rag.chunker import SemanticChunker
-from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name, rag_collection_name
+from devops_cli.ai.rag.indexer import (
+    WorkspaceIndexer,
+    detect_project_name,
+    is_current_state,
+    rag_collection_name,
+)
 from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.defaults import (
@@ -123,10 +128,10 @@ def _scan_file_drift(
         logger.debug("Failed reading file %s: %s", resolved_fpath, exc)
         return
 
-    cached_hash = cache.get(cache_key)
-    if cached_hash is None:
+    state = cache.get(cache_key)
+    if state is None:
         new.append(rel_str)
-    elif cached_hash != cur_hash:
+    elif not is_current_state(state, cur_hash):
         stale.append(rel_str)
 
 

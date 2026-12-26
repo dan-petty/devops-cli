@@ -13,7 +13,7 @@ The embedder of intake SHALL keep each vector from the model in a SQLite file un
 - **THEN** the first run sends one `/v1/embeddings` request and the second run sends none
 
 ### Requirement: The disk cache key holds the provider, the model and the text
-The disk cache SHALL key each vector by the provider, the model name that the embedding request sends, and the SHA-256 of the text that the model gets. A changed text, another model or another provider SHALL be a miss. Only the texts that miss SHALL go to the model, and a hit SHALL give the floats that the model sent.
+The disk cache SHALL key each vector by the provider, the model name that the embedding request sends, and the SHA-256 of the text that the model gets. The provider SHALL be the gateway when `ai.gateway_enabled` sends the request there. A changed text, another model or another provider SHALL be a miss. Only the texts that miss SHALL go to the model, and a hit SHALL give the floats that the model sent.
 
 #### Scenario: Two of five texts changed
 - **WHEN** a run embeds five texts and a second run embeds the same five texts with two of them changed
@@ -30,6 +30,10 @@ The disk cache SHALL key each vector by the provider, the model name that the em
 #### Scenario: A second run gets the same vectors
 - **WHEN** a run embeds two texts and a second run embeds the same two texts
 - **THEN** the second run sends no request and gets the vectors of the first run
+
+#### Scenario: The gateway switch
+- **WHEN** a run with the provider `openai` embeds a text, and a second run with the same provider and `ai.gateway_enabled` embeds it again
+- **THEN** the second run sends the text to the model
 
 ### Requirement: The disk cache is a cache only
 The disk cache SHALL record one vector length for each model key. A stored value that is not a vector of that length SHALL be a miss, and the vector that the model then gives SHALL replace it. A write of vectors of a new length SHALL remove the vectors of the old length. When the file cannot be opened, read or written, the disk cache SHALL log a warning that names the file, and each text SHALL go to the model with no error.

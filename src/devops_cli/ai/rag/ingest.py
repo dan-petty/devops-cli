@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
 from devops_cli.ai.rag.qdrant import QdrantClientError, is_transient_qdrant_failure
@@ -313,9 +314,13 @@ def ingest_repository(
             skipped=True,
         )
 
-    recorded_head = state.get("head")
+    # A state with no version is of a release before #11649. The files that a later version
+    # indexed are current, as in the skip of one file.
+    recorded = state.get("head") == head and state.get("chunker_version", 0) >= (
+        SemanticChunker.version
+    )
     intact = repo_indexer.points_intact(repo)
-    if recorded_head == head and intact:
+    if recorded and intact:
         return IngestResult(
             repo=repo,
             head=head,
@@ -335,7 +340,9 @@ def ingest_repository(
         commit=head,
     )
 
-    repo_indexer.write_project_state(repo, {"head": head, "branch": branch})
+    repo_indexer.write_project_state(
+        repo, {"head": head, "branch": branch, "chunker_version": SemanticChunker.version}
+    )
     return IngestResult(
         repo=repo, head=head, branch=branch, visibility=resolved_visibility, success=True
     )

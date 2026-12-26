@@ -571,3 +571,73 @@ def test_line_window_clamps_to_max_chunk_tokens(tmp_path: Path) -> None:
     assert len(chunks) >= 2
     assert all(count_chunk_tokens(c.content) <= CONST_RAG_MAX_CHUNK_TOKENS for c in chunks)
     assert chunks[1].start_line <= chunks[0].end_line
+
+
+def _spans(path: Path, text: str, **sizes: int) -> list[tuple[int, int, str]]:
+    path.write_text(text, encoding="utf-8")
+    chunks = SemanticChunker(**sizes).chunk_file(path, relative_to=path.parent)
+    return [(chunk.start_line, chunk.end_line, chunk.content) for chunk in chunks]
+
+
+_FRONT_MATTER = "---\nsources:\n  - https://example.com/\nowner: docs\n\n---"
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "Text before the first heading.",
+        "<!-- A comment -->\n\n[![A badge](badge.svg)](https://example.com/)",
+        _FRONT_MATTER,
+    ],
+    ids=["text", "comment-and-badge", "front-matter"],
+)
+def test_the_text_before_the_first_markdown_heading_is_one_chunk(
+    tmp_path: Path, before: str
+) -> None:
+    """The chunk belongs to no section, and each section keeps its own chunk (#11692)."""
+    path = tmp_path / "guide.md"
+    path.write_text(f"\n{before}\n\n# Guide\n\nIntro.\n", encoding="utf-8")
+    end = 1 + len(before.splitlines())
+
+    chunks = SemanticChunker().chunk_file(path, relative_to=tmp_path)
+
+    assert [(c.start_line, c.end_line, c.content, c.section_path, c.doc_type) for c in chunks] == [
+        (2, end, before, [], "doc"),
+        (end + 2, end + 4, "# Guide\n\nIntro.", ["Guide"], "doc"),
+    ]
+
+
+def test_a_long_text_before_the_first_heading_is_split_into_windows(tmp_path: Path) -> None:
+    lines = [f"Line {n} of the introduction." for n in range(60)]
+
+    spans = _spans(
+        tmp_path / "guide.md",
+        "\n".join([*lines, "", "# Guide", "", "Intro.", ""]),
+        chunk_size=100,
+        chunk_overlap=0,
+    )
+
+    assert spans[-1] == (62, 64, "# Guide\n\nIntro.")
+    assert len(spans) > 2
+    assert "\n".join(content for _, _, content in spans[:-1]).splitlines() == lines
+
+
+def test_the_opening_rule_of_front_matter_is_in_the_chunk_of_its_text(tmp_path: Path) -> None:
+    """CommonMark reads short front matter as a rule and a heading. A chunk that holds only `---`
+    says nothing, and each such file would give one."""
+    spans = _spans(
+        tmp_path / "SKILL.md", "---\nname: ask\nowner: docs\n---\n\n# Ask\n\nAsk a question.\n"
+    )
+
+    assert spans == [
+        (1, 5, "---\nname: ask\nowner: docs\n---"),
+        (6, 8, "# Ask\n\nAsk a question."),
+    ]
+
+
+def test_a_markdown_file_that_starts_with_a_heading_has_one_chunk_for_each_section(
+    tmp_path: Path,
+) -> None:
+    spans = _spans(tmp_path / "guide.md", "\n\n# Guide\n\nIntro.\n\n## Use\n\nRun it.\n")
+
+    assert spans == [(3, 6, "# Guide\n\nIntro."), (7, 9, "## Use\n\nRun it.")]
