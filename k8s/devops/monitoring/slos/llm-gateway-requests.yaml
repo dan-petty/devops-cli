@@ -10,10 +10,17 @@ slos:
     objective: 99.5
     description: >-
       A request of the LLM gateway that ends with no failure, over the 28-day window. A request that
-      fails is an error event, and each request is a valid event.
+      fails is an error event, and each request is a valid event. A request that the gateway refuses
+      with HTTP 429 because a key reached its request limit is no error event and no valid event.
     sli:
       events:
-        error_query: sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0)
-        total_query: sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}]))
+        error_query: >-
+          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0))
+          -
+          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429"}[{{.window}}])) or vector(0))
+        total_query: >-
+          (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0))
+          -
+          (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429"}[{{.window}}])) or vector(0))
     alerting:
       name: LlmGatewayRequests
