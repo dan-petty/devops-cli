@@ -1001,7 +1001,7 @@ dev = [
     { name = "time-machine", specifier = "==3.6.0" },
     { name = "ty", specifier = "==1.4.0" },
     { name = "types-docker", specifier = "==7.2.0.20261219" },
-    { name = "types-grpcio", specifier = "==1.86.1.20261217" },
+    { name = "types-grpcio", specifier = "==1.86.1.20261226" },
     { name = "types-grpcio-health-checking", specifier = "==1.86.0.20261217" },
     { name = "types-psutil", specifier = "==7.2.2.20261223" },
     { name = "types-pyyaml", specifier = "==6.0.12.20261223" },
@@ -4452,11 +4452,11 @@ wheels = [
 
 [[package]]
 name = "types-grpcio"
-version = "1.86.1.20261217"
+version = "1.86.1.20261226"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e3/99/e09078691f70e52731194ecd4356da0265a59f39cea54ca0688d44d5108a/types_grpcio-1.86.1.20261217.tar.gz", hash = "sha256:7b3a2e1bbaacb8793574d180e0667739c882066101347c181d13ea9524d3f982", size = 16272, upload-time = "2026-12-17T07:52:12.377Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/fa/de8040eea292b4f2a41d7b6056ce8937df3a0b2ca6990bd63af911704978/types_grpcio-1.86.1.20261226.tar.gz", hash = "sha256:626900bea9a42dfa721232d623379582dda1bdb494c8f82426763ce7adba3019", size = 16290, upload-time = "2026-12-26T07:55:26.122Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3d/76/43a975ff2115768303591bfde188a457a50b116cb9ec862f517c8b4b0aad/types_grpcio-1.86.1.20261217-py3-none-any.whl", hash = "sha256:b46fe080023aa8af2eff1b92fe652bc29b7e462bc7df98b2433c31d7fa9ae660", size = 16130, upload-time = "2026-12-17T07:52:11.41Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/70/c83a5fda18832be83be28d99c14d8200c6006ecad5fe79ceb5544c603c3e/types_grpcio-1.86.1.20261226-py3-none-any.whl", hash = "sha256:fc4a97d6c7e1716f2373b38d1c17c6c71d40520f44b5f0a9bcb12bb772571a39", size = 16111, upload-time = "2026-12-26T07:55:25.392Z" },
 ]
 
 [[package]]
