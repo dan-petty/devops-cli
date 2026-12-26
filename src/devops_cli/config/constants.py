@@ -4523,11 +4523,16 @@ CONST_GITHUB_CLONE_URL: Final[str] = "https://github.com/{repo}.git"
 CONST_ROADMAP_PHASE_JSON_MAX_BYTES: Final[int] = 1024 * 1024
 # The files of the refine unit on its five phases (#10265). `prepare` and `read` each write one file
 # in `state/` for `publish`, and one in `work/` for the model phase after it. `agent` writes
-# `out/draft.json` and `judge` writes `verdict/review.json`.
+# `out/draft.json`, with `out/draft-<run>.json` for each proposal run after the first one (#11390),
+# and `judge` writes `verdict/review.json`.
 CONST_ROADMAP_REFINE_DECISION_FILE: Final[str] = "decision.json"
 CONST_ROADMAP_REFINE_DRAFT_FILE: Final[str] = "draft.json"
 CONST_ROADMAP_REFINE_REVIEW_FILE: Final[str] = "review.json"
 CONST_ROADMAP_REFINE_VERDICT_DIR: Final[str] = "verdict"
+# How long the container `agent` waits for the proposal runs of a refine unit with more than one
+# (#11390). The Workflow ends after 3,600 s, so half of that is left for the other phases. 99% of
+# the refine units of 2026-12-22 to 2026-12-25 took 842 s or less in all.
+CONST_ROADMAP_REFINE_RUN_SECONDS: Final[int] = 1800
 # The most bytes that a phase of refine reads of a file that a phase with the App key wrote. For a
 # deferred part it holds each issue that intake compares: devops-cli had 5062 issues with a mean
 # body of 7.5 KB on 2026-12-25, about 45 MB. The outputs of the model phases keep the limit of

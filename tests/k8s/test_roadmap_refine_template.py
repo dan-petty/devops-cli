@@ -9,12 +9,14 @@ import pytest
 import yaml
 
 from devops_cli.config.constants import CONST_GITHUB_AGENT_REFUSED_ENV
+from devops_cli.config.defaults import DEFAULT_ROADMAP_BRANCH_RUNS
 from devops_cli.roadmap.phases.names import RefinePhase
 from tests.support.paths import REPO_ROOT
 
 DEVOPS_K8S = REPO_ROOT / "k8s" / "devops"
 LARGEST_NODE_ALLOCATABLE_MI = 11 * 1024  # smallest node: 11Gi allocatable (docs/CLUSTER.md)
 RUN, WORK, STATE = "/run/roadmap", "/run/roadmap/work", "/run/roadmap/state"
+MOST_REFINE_MODEL_CALLS = 2  # the refine Workflows of the lane x the proposal runs of each (#4568)
 MODEL_PHASES = ("agent", "judge")
 APP_PHASES = ("prepare", "read", "publish")
 
@@ -196,3 +198,18 @@ def test_the_refine_policy_the_lane_and_the_kustomization() -> None:
         "2",
         True,
     )
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_the_lane_and_the_proposal_runs_make_no_more_model_calls_together(name: str) -> None:
+    """The slots of the lane `refine` times `roadmap.refine.branch_runs` (#11390).
+
+    The runs of one Workflow hold one slot together, so a change that sets more runs also sets
+    fewer slots of the lane.
+    """
+    slots = int(_load("configmap-roadmap-limits.yaml")["data"]["refine"])
+    refine: dict[str, Any] = {}
+    for file, key in ((name, "devops-cli.yaml"), ("configmap-overrides.yaml", "overrides.yaml")):
+        refine |= yaml.safe_load(_load(file)["data"][key]).get("roadmap", {}).get("refine", {})
+    runs = refine.get("branch_runs", DEFAULT_ROADMAP_BRANCH_RUNS)
+    assert slots * runs <= MOST_REFINE_MODEL_CALLS, f"{slots} slots x {runs} runs"

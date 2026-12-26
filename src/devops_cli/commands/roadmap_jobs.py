@@ -267,6 +267,7 @@ def _run_refine_phase(
     phases open no store and refuse to start with a GitHub credential in the environment."""
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.phases.parallel import end_with_late_runs
     from devops_cli.roadmap.refine import refine_phases as phases
     from devops_cli.roadmap.refine.refine import render_refine_plan
     from devops_cli.roadmap.run import _current_actor, status_clone
@@ -300,6 +301,8 @@ def _run_refine_phase(
                 )
     result = "nothing to do" if report is None else report.result
     print_info(MESSAGES.roadmap.refine_phase_done.format(phase=phase, item=job_item, result=result))
+    if report is not None and report.late_runs:
+        end_with_late_runs()
 
 
 def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, confirm: bool) -> None:

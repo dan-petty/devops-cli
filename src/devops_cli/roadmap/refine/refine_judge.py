@@ -16,6 +16,9 @@ alternatives job take the item only with it.
 
 The review is a model, so text in the item can mislead it: it is no security control. The login of
 the author is (`trust`).
+
+A unit with more than one usable proposal takes one of them first, by one model call with no tool
+(`choose_proposal`, #11390). The review then judges that one.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from pydantic import Field
 from pydantic_ai import UsageLimits
 from pydantic_ai.models import Model
 
@@ -35,8 +39,11 @@ from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
     OutputTokenLimitError,
+    ReplyRejectedError,
     StructuredOutputValidationError,
 )
+from devops_cli.ai.client.structured import StructuredReply
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
@@ -48,6 +55,7 @@ from devops_cli.roadmap.agent_run import RunTrace, StopReason
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
 from devops_cli.roadmap.failure import StepName, failure_class_of
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
+from devops_cli.roadmap.pull_form import ReplyText
 from devops_cli.roadmap.refine.refine_investigation import (
     InvestigationStopped,
     InvestigationTools,
@@ -73,8 +81,14 @@ from devops_cli.roadmap.stage.stage_verify import (
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict, RefineRecordKey
 
 if TYPE_CHECKING:
+    from devops_cli.ai.client import LLMClient
     from devops_cli.roadmap.git_blob import BlobReader
-    from devops_cli.roadmap.refine.refine import CannotBuild, RefinementProposal
+    from devops_cli.roadmap.refine.refine import (
+        CannotBuild,
+        RefinementProposal,
+        RoundDecision,
+        RoundInput,
+    )
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
 
@@ -334,6 +348,50 @@ def judge_pull_files(
     if not numbers:
         return {}
     return pull_request_files(source, repo, numbers, pull_reads, operation="roadmap.refine.judge")
+
+
+class ProposalChoice(StructuredReply):
+    """The reply of the comparison of proposals: the reason, which the model gives first so that it
+    decides after it, and the number of the proposal run (#11390)."""
+
+    reason: ReplyText
+    run: int = Field(ge=1)
+
+
+def choose_proposal(
+    client: LLMClient | Any, round_: RoundInput, decisions: Mapping[int, RoundDecision]
+) -> int:
+    """The proposal run of `decisions` that answers the item best, by one model call (#11390). The
+    model reads the issue as the review reads it, and each proposal as the checks of code left it,
+    with what holds it back. A failure is of the step `judge`, so it says nothing about the item."""
+    request = {
+        "number": round_.item.number,
+        "title": round_.item.title,
+        "body": _judge_body(round_.body, round_.alert, round_.comments, None),
+        "proposals": [
+            {
+                "run": run,
+                "proposal": _plan_data(
+                    None if decision.cannot_build else decision.proposal, decision.cannot_build
+                ),
+                "open_questions": decision.open_questions,
+                "blocked_by": list(decision.blockers),
+            }
+            for run, decision in decisions.items()
+        ],
+    }
+    try:
+        choice = client.chat_structured(
+            load_task_prompt("roadmap_refine_compare.md"),
+            json.dumps(request, ensure_ascii=False, indent=1),
+            ProposalChoice,
+        )
+        if choice.run not in decisions:
+            raise ReplyRejectedError(MESSAGES.roadmap.refine_choice_refused)
+    except AIClientError as exc:
+        exc.step = StepName.JUDGE.value
+        raise
+    return int(choice.run)
 
 
 def judge(

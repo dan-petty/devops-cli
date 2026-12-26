@@ -157,6 +157,14 @@ class EffortQueryKind(StrEnum):
     COUNTS = "effort_counts"
 
 
+class BranchRunQueryKind(StrEnum):
+    """Metric instant queries for each value of `branch_runs`, enabled by `--by branch_runs`
+    (#11390)."""
+
+    COUNTS = "branch_run_counts"
+    COST_SUM = "branch_run_cost_sum"
+
+
 class EngineQueryKind(StrEnum):
     """Per-engine metric instant queries for comparing stage harnesses (#7269)."""
 
@@ -170,6 +178,7 @@ class GradeBy(StrEnum):
     """Grouping dimension for `devops roadmap eval grades --by` (#6008)."""
 
     EFFORT = "effort"
+    BRANCH_RUNS = "branch_runs"
 
 
 class GradeSignal(StrEnum):
@@ -278,7 +287,7 @@ class HistoryBaseline(BaseModel):
 class GradeQuery:
     """One LogQL instant query of the report and the window that it counts."""
 
-    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind | EngineQueryKind
+    kind: GradeQueryKind | ModelQueryKind | EffortQueryKind | BranchRunQueryKind | EngineQueryKind
     window: GradeWindow
     expr: str
 
@@ -291,6 +300,8 @@ class GradeQuery:
 TREND_WINDOWS: Final = (GradeWindow.H24, GradeWindow.H6)
 _EFFORT_ORDER: Final[tuple[str, ...]] = ("low", "medium", "high", "none")
 _VALID_EFFORTS: Final[frozenset[str]] = frozenset(_EFFORT_ORDER)
+# The job that reads its setting `branch_runs` (#11390).
+_BRANCH_RUNS_JOB: Final = RoadmapJob.REFINE
 TOP_CLASSES: Final = 3
 MIN_VERSION_ATTEMPTS: Final = 10
 BROKEN_ATTEMPTS: Final = 5
@@ -498,6 +509,19 @@ class EffortGrade(BaseModel):
     infra_share: float | None = Field(description="Infrastructure cuts / all attempts")
 
 
+class BranchRunGrade(BaseModel):
+    """The measure of one value of `branch_runs` of a workflow and repository (#11390)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    branch_runs: int = Field(description="The proposal runs of each attempt")
+    measure: GradeMeasure = Field(description="Ratio, interval and grades of the value")
+    all_attempts: int = Field(description="All attempts, infrastructure cuts included")
+    infra_attempts: int = Field(description="Attempts that an infrastructure cut ended")
+    cost_usd: float = Field(description="USD cost of all attempts, each with all of its runs")
+    cost_per_success: float | None = Field(description="Total USD cost / successes")
+
+
 class EngineGrade(BaseModel):
     """Per-engine grade and efficiency measures for stage harness comparisons (#7269)."""
 
@@ -614,6 +638,10 @@ class WorkflowGrade(BaseModel):
     efforts: list[EffortGrade] = Field(
         default_factory=list,
         description="Per-effort rows for this workflow and repository when `--by effort` is set",
+    )
+    branch_runs: list[BranchRunGrade] = Field(
+        default_factory=list,
+        description="One row for each value of `branch_runs` when `--by branch_runs` is set",
     )
     engines: list[EngineGrade] = Field(
         default_factory=list,
@@ -954,6 +982,21 @@ def _effort_query_expr(duration: str, repo: RepoRef | None) -> str:
     return f"sum by ({keep}) (count_over_time({lines} | keep {keep} [{duration}]))"
 
 
+def _branch_run_query_expr(kind: BranchRunQueryKind, duration: str, repo: RepoRef | None) -> str:
+    """Build LogQL expression for `kind`, grouped by the optional field `branch_runs` (#11390)."""
+    lines = f'{_lines(repo)} | roadmap_job="{_BRANCH_RUNS_JOB}"'
+    key = f"{_KEY}, branch_runs"
+    if kind is BranchRunQueryKind.COUNTS:
+        keep = f"{key}, success, infra"
+        counted = f"{lines} {_count_label('branch_runs')} | keep {keep}"
+        return f"sum by ({keep}) (count_over_time({counted} [{duration}]))"
+    unwrapped = (
+        f'{lines} |~ " cost_usd_micros=[0-9]+ " {_count_label("branch_runs")} '
+        f"{_count_label('cost_usd_micros')} | keep {key}, cost_usd_micros | unwrap cost_usd_micros"
+    )
+    return f"sum by ({key}) (sum_over_time({unwrapped} [{duration}]))"
+
+
 def _engine_lines(repo: RepoRef | None) -> str:
     """LogQL pipeline selecting lines with a recorded `engine=` field (#7269)."""
     return f'{_lines(repo)} |~ " engine=\\\\S+" | regexp ` engine=(?P<engine>\\S+)`'
@@ -990,10 +1033,14 @@ def _engine_query_expr(kind: EngineQueryKind, duration: str, repo: RepoRef | Non
 
 
 def _query_expr_for(
-    kind: GradeQueryKind | EffortQueryKind | EngineQueryKind, duration: str, repo: RepoRef | None
+    kind: GradeQueryKind | EffortQueryKind | BranchRunQueryKind | EngineQueryKind,
+    duration: str,
+    repo: RepoRef | None,
 ) -> str:
     if isinstance(kind, EffortQueryKind):
         return _effort_query_expr(duration, repo)
+    if isinstance(kind, BranchRunQueryKind):
+        return _branch_run_query_expr(kind, duration, repo)
     if isinstance(kind, EngineQueryKind):
         return _engine_query_expr(kind, duration, repo)
     return _query_expr(kind, duration, repo)
@@ -1009,10 +1056,12 @@ def plan_grade_queries(
     *,
     by_model: bool = False,
     by_effort: bool = False,
+    by_branch_runs: bool = False,
     window_range: str | None = None,
 ) -> tuple[GradeQuery, ...]:
-    """The queries of the report of `window`: each measure in `window`, the trend counts, and
-    per-model or per-effort queries when enabled (#5165, #5176, #6008, #7269)."""
+    """The queries of the report of `window`: each measure in `window`, the trend counts, and the
+    queries of each model, effort or `branch_runs` value when enabled (#5165, #5176, #6008, #7269,
+    #11390)."""
     duration = window_range or window.value
     queries: list[GradeQuery] = [
         GradeQuery(kind, window, _query_expr(kind, duration, repo)) for kind in GradeQueryKind
@@ -1033,6 +1082,11 @@ def plan_grade_queries(
         queries.append(
             GradeQuery(EffortQueryKind.COUNTS, window, _effort_query_expr(duration, repo))
         )
+    if by_branch_runs:
+        queries += [
+            GradeQuery(kind, window, _branch_run_query_expr(kind, duration, repo))
+            for kind in BranchRunQueryKind
+        ]
     return tuple(queries)
 
 
@@ -1635,6 +1689,7 @@ def _workflow(
     judge_outcomes: JudgeOutcomeRead | None = None,
     plan_outcomes: Mapping[str, PlanOutcomeSummary] | None = None,
     efforts: Sequence[EffortGrade] = (),
+    branch_runs: Sequence[BranchRunGrade] = (),
     engines: Sequence[EngineGrade] = (),
     baseline: HistoryBaseline | None = None,
     jev_score: float | None = None,
@@ -1719,6 +1774,7 @@ def _workflow(
             else None
         ),
         efforts=list(efforts),
+        branch_runs=list(branch_runs),
         engines=list(engines),
         cause_shares=parsed.evaluation_causes.get(key, []),
     )
@@ -1974,6 +2030,47 @@ def _build_effort_grades(counts_by_effort: Mapping[str, _Counts]) -> list[Effort
     return rows
 
 
+def _branch_runs_of(labels: Mapping[str, str]) -> int:
+    """The value of `branch_runs` of a series. A line without the field had one run (#11390)."""
+    return int(labels.get("branch_runs") or 1)
+
+
+def _branch_run_grade(runs: int, counts: _Counts, cost_usd: float) -> BranchRunGrade:
+    successes = counts.all_successes
+    return BranchRunGrade(
+        branch_runs=runs,
+        measure=measure_grade(
+            attempts=counts.attempts, successes=counts.successes, first_pass=None
+        ),
+        all_attempts=counts.all_attempts,
+        infra_attempts=counts.infra,
+        cost_usd=cost_usd,
+        cost_per_success=cost_usd / successes if successes else None,
+    )
+
+
+def _branch_run_grades(
+    window: GradeWindow, answers: Mapping[str, PrometheusQueryResult]
+) -> dict[_Key, list[BranchRunGrade]]:
+    """The grade of each value of `branch_runs`, or no grade when no query asked for it."""
+    counts: dict[_Key, dict[int, _Counts]] = defaultdict(lambda: defaultdict(_Counts))
+    costs: dict[_Key, Counter[int]] = defaultdict(Counter)
+    empty = PrometheusQueryResult(status="success", series=[])
+    for series in answers.get(f"{BranchRunQueryKind.COUNTS}@{window}", empty).series:
+        runs = _branch_runs_of(series.labels)
+        counts[_key(series.labels)][runs].add(series.labels, round(_number(series.value)))
+    for series in answers.get(f"{BranchRunQueryKind.COST_SUM}@{window}", empty).series:
+        costs[_key(series.labels)][_branch_runs_of(series.labels)] += round(_number(series.value))
+    return {
+        key: [
+            _branch_run_grade(runs, of_runs, costs[key][runs] / 1_000_000)
+            for runs, of_runs in sorted(by_runs.items())
+            if of_runs.all_attempts
+        ]
+        for key, by_runs in counts.items()
+    }
+
+
 def _engine_counts(answer: PrometheusQueryResult) -> dict[_Key, dict[str, _Counts]]:
     grouped: dict[_Key, dict[str, _Counts]] = defaultdict(lambda: defaultdict(_Counts))
     for series in answer.series:
@@ -2082,6 +2179,7 @@ def build_grade_report(
         if by_effort
         else {}
     )
+    branch_runs_by_key = _branch_run_grades(window, answers)
     engines_by_key = _engine_counts(
         answers.get(f"{EngineQueryKind.COUNTS}@{window}")
         or PrometheusQueryResult(status="success", series=[])
@@ -2108,6 +2206,7 @@ def build_grade_report(
             judge_outcomes,
             folded_plan_outcomes,
             efforts=_build_effort_grades(efforts_by_key.get(key, {})),
+            branch_runs=branch_runs_by_key.get(key, ()),
             engines=_build_engine_grades(
                 engines_by_key.get(key, {}),
                 engine_fp.get(key, {}),
@@ -2293,12 +2392,15 @@ def grade_report(
     reads: GraphQLReads | None = None,
     by_model: bool = False,
     by_effort: bool = False,
+    by_branch_runs: bool = False,
     prometheus_url: str | None = None,
 ) -> GradeReport:
     """Send the planned queries to Loki, read the verdicts of the bot pull requests from GitHub
     when a bot is set, and build the report."""
     at = now or datetime.now(UTC)
-    queries = plan_grade_queries(window, repo, by_model=by_model, by_effort=by_effort)
+    queries = plan_grade_queries(
+        window, repo, by_model=by_model, by_effort=by_effort, by_branch_runs=by_branch_runs
+    )
     answers = _query_all(queries, repo, loki_url, end=at)
     search = plan_verdict_search(window, repo, at)
     verdicts: VerdictRead | None = None
@@ -2663,6 +2765,42 @@ def _effort_section(report: GradeReport) -> list[str]:
     return ["", title, "", *_table([header, *table_rows])]
 
 
+def _branch_runs_section(report: GradeReport) -> list[str]:
+    rows = [(row.job, row.repo, entry) for row in report.workflows for entry in row.branch_runs]
+    if not rows:
+        return []
+    texts = MESSAGES.roadmap
+    header = [
+        texts.grades_column_job,
+        texts.grades_column_repo,
+        texts.grades_column_branch_runs,
+        texts.grades_column_attempts,
+        texts.grades_column_successes,
+        texts.grades_column_ratio,
+        texts.grades_column_interval,
+        texts.grades_column_cost,
+        texts.grades_column_cost_success,
+    ]
+    table_rows = [
+        [
+            job,
+            repo or texts.grades_none,
+            str(entry.branch_runs),
+            str(entry.measure.attempts),
+            str(entry.measure.successes),
+            _ratio_text(entry.measure.ratio),
+            _interval_text(entry.measure),
+            f"${entry.cost_usd:.4f}",
+            texts.grades_none
+            if entry.cost_per_success is None
+            else f"${entry.cost_per_success:.4f}",
+        ]
+        for job, repo, entry in rows
+    ]
+    title = texts.grades_branch_runs_title.format(window=report.window)
+    return ["", title, "", *_table([header, *table_rows])]
+
+
 def _engine_section(report: GradeReport) -> list[str]:
     engine_rows = [(row.job, row.repo, entry) for row in report.workflows for entry in row.engines]
     if not engine_rows:
@@ -2746,6 +2884,7 @@ def render_grade_report(report: GradeReport) -> str:
         ):
             lines += ["", *_details(row)]
     lines += _effort_section(report)
+    lines += _branch_runs_section(report)
     lines += _engine_section(report)
     lines += _model_section(report)
     lines += _verdict_lines(report)
@@ -2808,6 +2947,8 @@ __all__ = [
     "RESULT_LINE_SELECTOR",
     "TOP_CLASSES",
     "TREND_WINDOWS",
+    "BranchRunGrade",
+    "BranchRunQueryKind",
     "CauseShare",
     "ClassCount",
     "Efficiency",

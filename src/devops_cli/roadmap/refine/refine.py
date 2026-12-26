@@ -153,6 +153,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache, cached_property, partial
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
 from markdown_it import MarkdownIt
@@ -7243,7 +7244,7 @@ def _refine_candidate_safe(
         if writer is not None:
             writer.refuse_key(failure)
         else:
-            _log_attempt(repo, failure)
+            _log_attempt(repo, failure, runs=_ONE_RUN)
         raise
     except GitHubNotAnIssueError as gone:
         gone.require_issue(cand.number)
@@ -7916,6 +7917,8 @@ def apply_refine(store: RoadmapStore, plan: RefinePlan) -> RefineApplied:
     return applied + RefineApplied(comments_posted=_apply_waiting(store, plan))
 
 
+# The count of the proposal runs in the result line of a round in one process (#11390).
+_ONE_RUN: Final[Mapping[str, int]] = MappingProxyType({"branch_runs": 1})
 # The result of a refine attempt whose model call or write failed (#4845).
 _ATTEMPT_ERROR: Final = "error"
 # The result of a refine attempt whose model reported cannot_build (#7266).
@@ -7965,12 +7968,14 @@ def _log_attempt(
     result: RefinedItem | RefineFailure,
     write_failure: FailureClass | None = None,
     *,
+    runs: Mapping[str, int],
     attempt: int | None = None,
 ) -> None:
     """Log the result line of one item of a round: the next step that the item waits on, or
     `error` with the class of the failed model call or of the failed write (#4845). A round whose
     job failed writes the name of each failed check, and the class `form_check` when one of them
-    is a form check (`_failed_check_line`, #6327, #8176)."""
+    is a form check (`_failed_check_line`, #6327, #8176). `runs` are the counts of its proposal
+    runs (#11390)."""
     from devops_cli.roadmap.checkout import attempt_count
 
     failure: FailureClass | None
@@ -7990,7 +7995,7 @@ def _log_attempt(
         if isinstance(result, RefinedItem) and result.tries > 0
         else ((int(prior) if prior.isdecimal() else 0) + 1)
     )
-    counts: dict[str, int] = {**attempt_count(attempt), "tries": tries}
+    counts: dict[str, int] = {**attempt_count(attempt), "tries": tries, **runs}
     if isinstance(result, RefinedItem):
         counts["context_before"] = result.context_before
         counts["context_after"] = result.context_after
@@ -8018,11 +8023,17 @@ class RefineWriter:
     item still runs. An item that changed since the read is no failure: refine does not write it
     (ADR 0042), logs no result line for it, as an alternatives check does, and the next round
     reads it again (#5299). Rejected GitHub credentials and the stop of the Service end the round.
+
+    `runs` are the counts of the proposal runs of each item, for its result line. A round makes one
+    run, and a unit on its phases makes `roadmap.refine.branch_runs` of them (#11390).
     """
 
-    def __init__(self, store: RoadmapStore, repo: str) -> None:
+    def __init__(
+        self, store: RoadmapStore, repo: str, *, runs: Mapping[str, int] | None = None
+    ) -> None:
         self._store = store
         self._repo = repo
+        self._runs = runs or _ONE_RUN
         self._taken = 0
         self._written = 0
         self._failures: list[RefineFailure] = []
@@ -8060,7 +8071,8 @@ class RefineWriter:
         """Log the result line of an item whose model key the provider refused, and check the item
         in. A refused key says nothing about the item, so nothing else is written (#8184)."""
         number = failure.item.number
-        _log_attempt(self._repo, failure, attempt=self.current_item_attempt(number))
+        attempt = self.current_item_attempt(number)
+        _log_attempt(self._repo, failure, runs=self._runs, attempt=attempt)
         self.finish_item(number, _ATTEMPT_ERROR)
 
     def current_item_attempt(self, number: int) -> int | None:
@@ -8105,11 +8117,11 @@ class RefineWriter:
             return None
         attempt = attempt_out[-1] if attempt_out else None
         if isinstance(result, RefineFailure):
-            _log_attempt(self._repo, result, attempt=attempt)
+            _log_attempt(self._repo, result, runs=self._runs, attempt=attempt)
         elif not applied.changed_count:
             self._written += 1
             self.readied_count += applied.readied_count
-            _log_attempt(self._repo, result, attempt=attempt)
+            _log_attempt(self._repo, result, runs=self._runs, attempt=attempt)
         return None
 
     def _apply_or_record(
@@ -8156,7 +8168,9 @@ class RefineWriter:
             if isinstance(result, RefinedItem):
                 self._unwritten.append(number)
             attempt = attempt_out[-1] if attempt_out else tracked_attempt
-            _log_attempt(self._repo, result, failure_class_of(exc), attempt=attempt)
+            _log_attempt(
+                self._repo, result, failure_class_of(exc), runs=self._runs, attempt=attempt
+            )
             return exc
 
     def write_waiting(self, plan: RefinePlan) -> None:

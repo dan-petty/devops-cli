@@ -51,6 +51,7 @@ from tests.support.roadmap_refine import (
     require_item,
     seed_item,
 )
+from tests.support.roadmap_refine_phases import RefineUnit
 
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
@@ -87,28 +88,11 @@ def _rounds_exchange_files() -> None:
     phases themselves, so no write goes through a capped store that the tests made."""
 
 
-class _Unit:
-    """The unit of one item: `run` runs the command of a phase on the run folder of the unit."""
-
-    def __init__(self, cli: Callable[..., Any], source: Path, folder: Path, item: int) -> None:
-        self._cli, self._source, self.folder, self.item = cli, source, folder, item
-
-    def command(self, *extra: str) -> list[str]:
-        argv = ["roadmap", "refine", "--repo", REPO, "--source", str(self._source)]
-        return [*argv, "--job-item", str(self.item), "--confirm", *extra]
-
-    def run(self, phase: RefinePhase) -> Any:
-        return self._cli(self.command("--phase", phase, "--work", str(self.folder)))
-
-    def run_all(self, phases: Sequence[RefinePhase] = tuple(RefinePhase)) -> list[int]:
-        return [self.run(phase).exit_code for phase in phases]
-
-
 @pytest.fixture
-def unit_of(cli: Callable[..., Any], git_repo: Path, tmp_path: Path) -> Callable[[int], _Unit]:
+def unit_of(cli: Callable[..., Any], git_repo: Path, tmp_path: Path) -> Callable[[int], RefineUnit]:
     """Each unit has a run folder of its own, as each pod has."""
     folders = (tmp_path / f"run-{number}" for number in count(1))
-    return lambda item: _Unit(cli, git_repo, next(folders), item)
+    return lambda item: RefineUnit(cli, git_repo, next(folders), item)
 
 
 @pytest.fixture
@@ -164,7 +148,7 @@ def test_a_model_phase_stops_before_its_model_call_when_it_holds_a_github_creden
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
     phase: RefinePhase,
     name: str,
@@ -188,7 +172,7 @@ def test_only_the_model_phases_ask_a_model_and_only_the_other_phases_open_github
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
     intake_model: _IntakeModel,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A round with a proposal, a review and a deferred part: its model calls are all in `agent`
@@ -225,7 +209,7 @@ def test_only_the_model_phases_ask_a_model_and_only_the_other_phases_open_github
 
 
 def test_the_phases_after_prepare_do_nothing_for_an_item_that_the_rules_make_wait(
-    store: InMemoryRoadmapStore, model_fake: ModelFake, unit_of: Callable[[int], _Unit]
+    store: InMemoryRoadmapStore, model_fake: ModelFake, unit_of: Callable[[int], RefineUnit]
 ) -> None:
     store.seed_visibility(is_private=True)
     outside = store.seed_issue(
@@ -247,7 +231,7 @@ def test_an_issue_that_is_gone_during_the_unit_ends_it_with_no_write(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
     stage: str,
 ) -> None:
@@ -309,7 +293,7 @@ def test_the_phases_leave_the_roadmap_as_one_process_leaves_it(
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
     intake_model: _IntakeModel,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     cli: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
     proposal: Any,
@@ -350,7 +334,7 @@ def test_publish_refuses_the_state_of_another_item(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     name: str,
 ) -> None:
     unit = unit_of(item)
@@ -366,7 +350,7 @@ def test_the_result_line_of_publish_holds_the_spend_of_the_model_phases(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
 ) -> None:
     model_fake.answer(
         ModelAnswer(content=READY.model_dump_json(), input_tokens=100, output_tokens=23)
@@ -421,7 +405,7 @@ def test_an_output_that_is_not_the_answer_for_the_item_makes_no_write(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     output: Path,
     change: Callable[[Path], None],
 ) -> None:
@@ -452,7 +436,7 @@ def test_publish_refuses_a_verdict_that_does_not_agree_with_its_findings(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     verdict: str | None,
     findings: list[str],
 ) -> None:
@@ -480,7 +464,7 @@ def test_a_phase_with_the_app_key_refuses_a_write_of_its_stage_to_another_item(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
     phase: RefinePhase,
     stage: str,
@@ -507,7 +491,7 @@ def test_a_phase_with_the_app_key_refuses_a_kind_of_write_above_its_cap(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
     phase: RefinePhase,
     kind: str,
@@ -537,7 +521,7 @@ def test_the_parts_of_each_repository_share_the_caps_of_the_unit(
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
     intake_model: _IntakeModel,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
     cap: int,
     result: tuple[int, int, int, str],
@@ -572,7 +556,7 @@ def test_the_next_unit_writes_to_the_issue_that_a_stopped_unit_filed(
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
     intake_model: _IntakeModel,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A unit stops after GitHub made the issue of its deferred part and before the item records
@@ -689,7 +673,7 @@ def test_prepare_gives_the_other_phases_the_same_proposal_input(
     item: int,
     store: InMemoryRoadmapStore,
     model_fake: ModelFake,
-    unit_of: Callable[[int], _Unit],
+    unit_of: Callable[[int], RefineUnit],
 ) -> None:
     """A change of the item after `prepare` does not change the prompt of `agent`."""
     unit = unit_of(item)

@@ -138,6 +138,20 @@ If the rules no longer take the item, the phases after `prepare` do nothing but 
 
 The token of the research index is not in the pod, so an investigation there gets no stored page. A `devops roadmap refine` without `--phase` runs the same stages in one process.
 
+### The proposal runs of one item
+
+`roadmap.refine.branch_runs` is the number of proposals that one unit drafts at the same time, from 1 to 4 (#11390). The default 1 makes one draft and no comparison. A round in one process always makes one draft. With a higher value, the Workflow, the pod and its keys stay the same, and three phases do more:
+
+- `agent` makes the drafts at the same time, one file in `out/` for each. Each run has its own model client, tool state and limits. No run reads a cached model reply, because the runs send the same prompt. No run writes to GitHub.
+- `read` checks each draft with code. A proposal that fails a check gets no comparison. When no proposal passes, the unit ends as a unit with one failed draft does.
+- `judge` compares the proposals that passed, with one call of the task `refine_review`, and takes one. Then the review of a Ready proposal follows. When only one proposal passed, `judge` takes it with no comparison.
+
+A run that is open after 30 minutes (`CONST_ROADMAP_REFINE_RUN_SECONDS`) counts as a failed run of the class `timeout`, and the unit goes on with the others. The container ends at most 30 seconds later, also when the call of that run still hangs.
+
+The `job=refine` line has `branch_runs`. Above 1, it also has `usable_runs` and `late_runs`. It holds the tokens and the cost of all runs and of the comparison, and it counts as one attempt. For a late run, it holds the tokens of the calls that ended before the limit. `devops roadmap eval grades --by branch_runs` compares the values ([the grades](job-success.md)).
+
+The runs of one Workflow hold one slot of the lane `refine` together. So a change that sets a value above 1 also sets fewer slots in `k8s/devops/configmap-roadmap-limits.yaml`: the slots times the runs stay at 2 or less. `tests/k8s/test_roadmap_refine_template.py` checks this for the ConfigMaps of this repository. It does not see a value that an environment repository sets in `devops-cli-config-overrides`, so change that value and the slots together.
+
 ## Items that are trackers
 
 An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issues deliver it, so refine leaves it alone. The item waits with the text of `refine_left_tracker`, also under `--item`. The round makes no model call and writes nothing for it. An agent or a person closes the parent. An item with the label `type/task` gets no refine round either (`refine_left_task`): no code is written for it (#10722). A tracker holds back no item of its own: a dependency on a tracker waits on its open sub-issues (see the dependency rule above).
