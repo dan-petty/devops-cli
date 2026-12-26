@@ -1077,7 +1077,6 @@ _NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'(?<!\\)(?:\\\\\\\
 _JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(
     r'"(?:[^"\\]++|\\.)*+(?:"|\\?\Z)', re.DOTALL
 )
-_CREDENTIAL_WORD_RE: Final[re.Pattern[str]] = re.compile(_CREDENTIAL_WORDS)
 
 
 def _redact_flat(text: str, is_code: bool) -> str:
@@ -1104,15 +1103,8 @@ def _decode_json_string(literal: str) -> str | None:
     return decoded if isinstance(decoded, str) else None
 
 
-def _mask_decoded_json_string(decoded: str, is_code: bool, depth: int) -> str:
-    """Mask the keys of `decoded` and of each JSON string that it holds, `depth` strings deep."""
-    if not _CREDENTIAL_WORD_RE.search(decoded):
-        return decoded
-    return _mask_nested_json_strings(_redact_flat(decoded, is_code), is_code, depth + 1)
-
-
 def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
-    """Decode each JSON string that holds a credential word, mask it, and encode it again.
+    """Decode each JSON string that can hold a deeper document, mask it, and encode it again.
 
     A string that the mask changed goes back as valid JSON between its quote marks. A string that
     the mask leaves as it was keeps its text. The pass stops at `_NESTED_JSON_MAX_DEPTH`.
@@ -1130,7 +1122,7 @@ def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
         decoded = _decode_json_string(literal)
         if decoded is None:
             continue
-        masked = _mask_decoded_json_string(decoded, is_code, depth)
+        masked = _mask_nested_json_strings(_redact_flat(decoded, is_code), is_code, depth + 1)
         if masked == decoded:
             continue
         parts.append(text[last : match.start()])

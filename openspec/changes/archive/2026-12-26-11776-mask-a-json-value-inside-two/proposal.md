@@ -7,7 +7,7 @@
 ## What Changes
 
 - `redact_text` reads the keys of a JSON document that two or more strings hold. It decodes a string that holds a JSON document, masks the decoded text with the rules it already uses, and encodes the result as a JSON string only when the mask changed it. The pass stops at eight nested strings.
-- The pass runs only on a text that holds three or more backslashes in a row before a quote mark, which is depth 2 and deeper, and it decodes only a string whose text holds a credential word. A log whose documents are at depth 0 and 1 pays one regular-expression search and no JSON parse.
+- The pass runs only on a text with a quote mark that has 3, 7, 11 or more backslashes before it, which is depth 2 and deeper. A log whose documents are at depth 0 and 1 pays one search and no JSON parse.
 - The requirement "The value of a key in quote marks is masked and JSON stays valid" of `secret-masking` loses the sentence that states the limit, and the capability gains the requirement "A JSON document inside two or more strings is masked" with its scenarios.
 
 ## Capabilities

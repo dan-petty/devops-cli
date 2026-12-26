@@ -28,7 +28,7 @@ The secret masking system SHALL apply the rule above to a key in quote marks, al
 ## ADDED Requirements
 
 ### Requirement: A JSON document inside two or more strings is masked
-The secret masking system SHALL read the keys of a JSON document that two or more strings hold. It SHALL decode the string that holds the document, mask the decoded text with the rules above, and encode the masked text as a JSON string again when the mask changed it. It SHALL make that step at most eight strings deep. It SHALL decode no string of a text that holds no three backslashes in a row before a quote mark, and no string whose text holds no credential word.
+The secret masking system SHALL read the keys of a JSON document that two or more strings hold. It SHALL decode the string that holds the document, mask the decoded text with the rules above, and encode the masked text as a JSON string again when the mask changed it. It SHALL make that step at most eight strings deep. It SHALL decode no string of a text that holds no quote mark with 3, 7, 11 or more backslashes before it.
 
 #### Scenario: A credential at each depth from 0 through 4
 - **WHEN** secret masking processes, for each of the four names, a JSON document that holds that name with a value and the member `user` with `alice`, inside the member `body` of another JSON document zero through four times deep

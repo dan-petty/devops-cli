@@ -1338,6 +1338,10 @@ _NESTED_JSON_LABELS = {
     "token": "<masked-token>",
     "api_key": "<masked-api-key>",
     "client_secret": "<masked-secret>",
+    "DB_PASSWORD": "<masked-password>",
+    "accessToken": "<masked-token>",
+    "apiKey": "<masked-api-key>",
+    "clientSecret": "<masked-secret>",
 }
 
 
@@ -1371,6 +1375,12 @@ def test_nested_json_a_second_mask_changes_nothing(name: str, depth: int) -> Non
     masked = redact_text(_document_at_depth(name, depth))
 
     assert redact_text(masked) == masked
+
+
+def test_nested_json_is_read_through_nine_strings_and_no_more() -> None:
+    """The rules read one string, and the pass decodes eight more."""
+    assert _VALUE not in redact_text(_document_at_depth("password", 9))
+    assert _VALUE in redact_text(_document_at_depth("password", 10))
 
 
 def test_nested_json_a_log_with_no_deep_escape_parses_no_json(
