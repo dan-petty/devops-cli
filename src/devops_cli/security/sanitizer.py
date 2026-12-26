@@ -1115,7 +1115,7 @@ def _is_json_document(text: str) -> bool:
         return False
     try:
         json.loads(text)
-    except json.JSONDecodeError, RecursionError:
+    except ValueError, RecursionError:
         return False
     return True
 

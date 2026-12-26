@@ -1477,15 +1477,28 @@ def test_a_quote_mark_in_a_password_of_a_nested_document_shows_no_part_of_it(
     assert masked.endswith(";Timeout=5")
 
 
-def test_nested_json_array_beside_an_export_line_is_masked() -> None:
-    """A JSON array is a document too, so its quote marks are read before the mask of the text."""
+@pytest.mark.parametrize("space", ["", "\n  "])
+def test_nested_json_array_beside_an_export_line_is_masked(space: str) -> None:
+    """A JSON array is a document too, also after white space."""
     text = _dumps_with_unicode_quotes(['export TOKEN="abc"', {"password": _VALUE}])
-    text = _dumps_with_unicode_quotes({"body": text})
+    text = _dumps_with_unicode_quotes({"body": space + text})
 
     masked = redact_text(text)
 
     assert _VALUE not in masked
     assert json.loads(json.loads(masked)["body"])[1] == {"password": "<masked-password>"}
+
+
+@pytest.mark.parametrize("dumps", [json.dumps, _dumps_with_unicode_quotes])
+@pytest.mark.parametrize("first", ["1" * 4301, "[" * 100_000])
+def test_nested_json_that_the_parser_refuses_raises_nothing(
+    first: str, dumps: Callable[[object], str]
+) -> None:
+    """`json.loads` refuses an integer of more than 4300 digits and a very deep array."""
+    reply = _dumps_with_unicode_quotes({"password": _VALUE})
+    text = _dumps_with_unicode_quotes({"body": f'{{"n": {first}, "log": {dumps(reply)}}}'})
+
+    assert _VALUE not in redact_text(text)
 
 
 def test_nested_json_with_no_credential_keeps_its_text() -> None:
