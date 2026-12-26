@@ -25,7 +25,7 @@ dependencies = [
     "py-key-value-aio[memory]==0.5.0",
     "qdrant-client==1.21.0",
     "pydantic-settings==2.16.4",
-    "json-repair==0.64.10",
+    "json-repair==0.64.11",
     "jsonschema==4.26.0",
     "tldextract==5.4.0",
     "pathspec==1.1.1",
