@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.433.1](https://github.com/dan-petty/devops-cli/compare/v0.433.0...v0.433.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** retry a due check fix that started no Job ([#11729](https://github.com/dan-petty/devops-cli/issues/11729)) ([7d6eb75](https://github.com/dan-petty/devops-cli/commit/7d6eb754c4ee4404920e9ec01317cad1a39a37b9)), refs [#11665](https://github.com/dan-petty/devops-cli/issues/11665) [#11681](https://github.com/dan-petty/devops-cli/issues/11681)
+
 ## [0.433.0](https://github.com/dan-petty/devops-cli/compare/v0.432.0...v0.433.0) (2026-12-26)
 
 
