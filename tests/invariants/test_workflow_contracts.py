@@ -74,6 +74,22 @@ def _extract_steps_with_action(
     return steps_found
 
 
+def test_each_job_in_the_devtools_image_runs_the_pin_of_the_dev_container() -> None:
+    """A branch that adds such a job keeps its old pin with no merge conflict when `main` moves the
+    other pins, and its tools then differ from the tools of the dev container (#9839)."""
+    pin = re.compile(r"ghcr\.io/dan-petty/devtools:\S+")
+    expected = pin.findall(Path(".devcontainer/Dockerfile").read_text(encoding="utf-8"))
+    pins = {
+        path.name: found
+        for path in sorted(WORKFLOWS_DIR.glob("*.yml"))
+        if (found := set(pin.findall(path.read_text(encoding="utf-8"))))
+    }
+
+    assert len(expected) == 1
+    assert "pr-checks.yml" in pins
+    assert pins == {name: set(expected) for name in pins}
+
+
 # Git ends a transfer that stays below 1000 bytes a second for 30 seconds. The longest usual checkout
 # step took 20 s, and the hung ones took 110 s and more (#11615).
 _STALLED_FETCH_ENV = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "30"}
@@ -576,9 +592,8 @@ def test_the_required_title_job_checks_the_ui_bundle_on_each_pull_request() -> N
 def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
     mutation: str, problem: str
 ) -> None:
-    """Each way to lose the rule gives its problem: no install of the lock file packages (#9839
-    removes the Node setup of the job), no check, a shell
-    form that hides the exit code, a condition, a soft failure or a path filter."""
+    """Each way to lose the rule gives its problem: no install of the lock file packages, no check,
+    a shell form that hides the exit code, a condition, a soft failure or a path filter."""
     workflow = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
     steps = workflow["jobs"]["semantic-title"]["steps"]
     check = next(step for step in steps if step.get("run") == BUNDLE_CHECK)

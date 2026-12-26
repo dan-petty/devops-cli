@@ -139,8 +139,8 @@ dev = [
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
     "lizard==1.26.2",
     "pytest-testmon==2.4.2",
-    # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
-    # .pre-commit-config.yaml run the same release.
+    # `cz check` in the hook `commitizen-branch`, with `[tool.commitizen]`. The hook `commitizen` of
+    # .pre-commit-config.yaml runs the same release.
     "commitizen==4.21.1",
     "types-psutil==7.2.2.20261223",
     "pytest-env==1.11.2",
