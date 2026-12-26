@@ -243,6 +243,20 @@ def test_a_vector_of_a_direct_openai_request_is_a_miss_at_the_gateway(
     ]
 
 
+@pytest.mark.parametrize("provider", ["gateway", "litellm"])
+def test_a_gateway_provider_reads_the_rows_under_its_own_name(
+    tmp_path: Path, web: WebFake, provider: str
+) -> None:
+    """An earlier release wrote each row under the name of the provider, so an update of
+    devops-cli sends no text again."""
+    sent = serve(web, _distinct_reply)
+    config = gateway_config().model_copy(update={"provider": provider})
+    path = tmp_path / "embeddings.db"
+    EmbeddingDiskCache(path).put_many(f"{provider}/bge-m3:latest", [("a text", [0.25, 0.5])])
+
+    assert (_run(path, ["a text"], config), sent) == ([[0.25, 0.5]], [])
+
+
 def test_a_cache_file_that_is_not_a_database_leaves_each_text_to_the_model(
     tmp_path: Path, web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:

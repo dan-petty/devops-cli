@@ -12,6 +12,7 @@ from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from tests.support.fakes.embeddings import FakeEmbedder
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.qdrant import FakeQdrantClient
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
@@ -62,8 +63,13 @@ def _points(qdrant: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_a_new_version_and_one_changed_chunk_embed_one_chunk(
-    tmp_path: Path, qdrant: Any, embedder: Any, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    otlp: FakeCollector,
 ) -> None:
+    """The span of each run counts the chunks that took a stored vector."""
     repo = tmp_path / "repo"
     _write(repo, "a", 1, 2, 3)
     _write(repo, "b", 4, 5)
@@ -76,6 +82,8 @@ def test_a_new_version_and_one_changed_chunk_embed_one_chunk(
 
     assert _requests_since(embedder, requests) == [["def a_1():\n    return 20"]]
     assert (second["indexed_files"], second["total_chunks"]) == (2, 5)
+    runs = [span for span in otlp.spans if span.name == "ai.rag.index_workspace"]
+    assert [span.attributes["rag.reused_vectors"] for span in runs] == ["0", "4"]
     assert {p["payload"]["chunker_version"] for p in qdrant.collections[_COLLECTION]} == {version}
 
 
