@@ -6,7 +6,7 @@ A long `rag-ingest` pass writes every span of the pass into one trace, so the tr
 
 ## What Changes
 
-- `WorkspaceIndexer._upsert_chunks` (`src/devops_cli/ai/rag/indexer.py`) writes the batch spans in groups of at most 200 batches. Each group is one `ai.rag.upsert_chunk_batch_group` span. The group that continues the active trace writes a child span of it; each later group starts a new trace with `trace_span(..., new_trace=True)`, so its group span holds one link to the span that was active before the group. This is observable behavior of the OTel spans that the ingest pass exports: the traces, their size and their links change, so the change has a spec delta.
+- `WorkspaceIndexer._upsert_chunks` (`src/devops_cli/ai/rag/indexer.py`) writes the batch spans in groups of at most 200 batches. Each group is one `ai.rag.upsert_chunk_batch_group` span. Each group starts a new trace with `trace_span(..., new_trace=True)`, so its group span holds one link to the span that was active before the group. This is observable behavior of the OTel spans that the ingest pass exports: the traces, their size and their links change, so the change has a spec delta.
 - Each batch keeps its `ai.rag.upsert_chunk_batch` span with the attributes `rag.collection_name`, `rag.batch_chunks_count`, `rag.batch_index` and `rag.total_chunks`, and its `qdrant.upsert_points` and `ai.rag.embed_texts` spans keep their names and attributes.
 - The Tempo limit, the k8s manifests and the threshold of the alert of #11236 do not change: a larger repository would then pass the limit again.
 - Fits one pull request.
@@ -19,7 +19,7 @@ None.
 
 ### Modified Capabilities
 
-- `rag-index`: the indexer holds the batch spans of at most 200 batches in one trace, and each later group of batches starts a new trace whose group span links to the span that was active before the group.
+- `rag-index`: the indexer holds the batch spans of at most 200 batches in one trace, and each group of batches starts a new trace whose group span links to the span that was active before the group.
 
 ## Impact
 

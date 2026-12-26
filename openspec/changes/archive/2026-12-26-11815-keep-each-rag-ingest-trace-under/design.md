@@ -23,12 +23,12 @@ See `proposal.md` - Why. The batch spans of one index pass are opened in the loo
 ## Decisions
 
 1. **One group span roots each group of batches.** Inside the loop of `_upsert_chunks`, iterate over the batches in groups of at most 200 and wrap each group in
-   `trace_span("ai.rag.upsert_chunk_batch_group", attributes={...}, new_trace=group_index > 0)`.
+   `trace_span("ai.rag.upsert_chunk_batch_group", attributes={...}, new_trace=True)`.
    The batch spans of the group are then children of the group span and share its trace, because they run inside its block. `new_trace` on the group span gives the whole group the new trace; the group span stays open for the whole group, which a `new_trace` span on one batch cannot do.
 
    The group span holds `rag.collection_name`, `rag.group_index` and `rag.total_chunks`. The attributes of a batch span, `rag.collection_name`, `rag.batch_chunks_count`, `rag.batch_index` and `rag.total_chunks`, keep their names and their meaning: `rag.batch_index` stays the index of the batch in the whole run, not in the group.
 
-2. **The first group continues the active trace.** Group 0 is a child of `ai.rag.index_workspace` and adds no link. Each later group starts a new trace and links to `ai.rag.index_workspace`, the span that the indexer opened and that is active before the group. A caller with no active span gets a group span that is a root with no link: `new_trace` adds a link only when a span is active (`src/devops_cli/telemetry/tracer.py:1355-1357`).
+2. **Each group starts a new trace, the first one too.** Each group span links to `ai.rag.index_workspace`, the span that is active before the group. The span of the command (`src/devops_cli/main.py:340`) holds all repositories of a pass, so a first group in the active trace adds up over the repositories. In the pass of the issue, the nine repositories had about 440 batches in their first groups. A caller with no active span gets a root span with no link.
 
 3. **The group size is one module constant, `_TRACE_BATCH_GROUP_SIZE = 200`, in `src/devops_cli/ai/rag/indexer.py`.** The issue estimates 600 spans for 200 batches, approximately 0.6 MB as JSON, under the Tempo limit of 1,000,000 bytes, and notes that the measured size is smaller than the size as JSON. The constant sits beside the other module constants of the indexer (`_BATCH_ATTEMPTS`, `_EMBED_PROGRESS_TITLE`) and is not a setting.
 

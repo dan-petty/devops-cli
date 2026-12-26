@@ -55,13 +55,8 @@ def _chunks(count: int) -> list[CodeChunk]:
     ]
 
 
-def _upsert(
-    otlp: FakeCollector, tmp_path: Path, chunks: list[CodeChunk], embedder: Any, qdrant: Any
-) -> tuple[ExportedSpan, list[ExportedSpan]]:
-    """Run one `_upsert_chunks` inside an `ai.rag.index_workspace` span.
-
-    Returns the `ai.rag.index_workspace` span and the exported spans after the call.
-    """
+def _index_in_span(tmp_path: Path, chunks: list[CodeChunk], embedder: Any, qdrant: Any) -> None:
+    """Run one `_upsert_chunks` inside an `ai.rag.index_workspace` span."""
     indexer = WorkspaceIndexer(
         qdrant=qdrant,
         embedder=embedder,
@@ -79,6 +74,13 @@ def _upsert(
             new_ids={},
             run=_BatchRun(),
         )
+
+
+def _upsert(
+    otlp: FakeCollector, tmp_path: Path, chunks: list[CodeChunk], embedder: Any, qdrant: Any
+) -> tuple[ExportedSpan, list[ExportedSpan]]:
+    """Return the `ai.rag.index_workspace` span of one index run, and all exported spans."""
+    _index_in_span(tmp_path, chunks, embedder, qdrant)
     spans = otlp.spans
     (workspace_span,) = [span for span in spans if span.name == "ai.rag.index_workspace"]
     return workspace_span, spans
@@ -112,22 +114,34 @@ def test_201_batches_are_split_into_two_linked_traces(tmp_path: Path, otlp: Fake
     )
 
 
-def test_200_batches_stay_in_the_trace_of_the_workspace_span(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
-    chunks = _chunks(200)
+def test_200_batches_are_one_linked_trace(tmp_path: Path, otlp: FakeCollector) -> None:
     workspace_span, spans = _upsert(
-        otlp, tmp_path, chunks, FixedVectorEngine(), cast(Any, FakeQdrantClient())
+        otlp, tmp_path, _chunks(200), FixedVectorEngine(), cast(Any, FakeQdrantClient())
     )
 
-    groups = _named(spans, "ai.rag.upsert_chunk_batch_group")
+    (group,) = _named(spans, "ai.rag.upsert_chunk_batch_group")
     batches = _named(spans, "ai.rag.upsert_chunk_batch")
 
-    assert len(groups) == 1
-    assert groups[0].links == ()
-    assert groups[0].parent_span_id == workspace_span.span_id
+    assert group.parent_span_id is None
+    assert group.links == ((workspace_span.trace_id, workspace_span.span_id),)
     assert len(batches) == 200
-    assert {batch.trace_id for batch in batches} == {workspace_span.trace_id}
+    assert {batch.trace_id for batch in batches} == {group.trace_id}
+    assert group.trace_id != workspace_span.trace_id
+
+
+def test_the_repositories_of_one_pass_do_not_share_a_trace_of_batches(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """One command span holds each repository of a pass, so no batch can stay in its trace."""
+    with trace_span("cli.rag"):
+        for _ in range(3):
+            _index_in_span(
+                tmp_path, _chunks(150), FixedVectorEngine(), cast(Any, FakeQdrantClient())
+            )
+
+    by_trace = Counter(span.trace_id for span in _named(otlp.spans, "ai.rag.upsert_chunk_batch"))
+
+    assert sorted(by_trace.values()) == [150, 150, 150]
 
 
 @pytest.mark.filterwarnings("ignore:Payload indexes have no effect in the local Qdrant")

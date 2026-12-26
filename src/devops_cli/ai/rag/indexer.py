@@ -80,7 +80,8 @@ _BATCH_ATTEMPTS: Final = 2
 _BATCH_RETRY_WAIT_SECONDS: Final = 10.0
 _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0
 
-# Each group of this many `ai.rag.upsert_chunk_batch` batches writes its spans in one trace. A
+# Each group of this many `ai.rag.upsert_chunk_batch` batches writes its spans in a trace of its own.
+# One command span holds all repositories of a pass, so no group stays in the active trace. A
 # group writes about 600 spans, approximately 0.6 MB as JSON, below the Tempo limit of 1,000,000
 # bytes for one trace (#11815).
 _TRACE_BATCH_GROUP_SIZE: Final = 200
@@ -1462,7 +1463,7 @@ class WorkspaceIndexer:
                     "rag.group_index": group_index,
                     "rag.total_chunks": total,
                 },
-                new_trace=group_index > 0,
+                new_trace=True,
             ):
                 for i in range(group_start, group_end, effective_batch_size):
                     batch = chunks[i : i + effective_batch_size]
