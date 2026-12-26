@@ -6,6 +6,7 @@ import DocsSiteSearch from "./components/DocsSiteSearch.vue";
 import StoreIndexApp, { type StoreIndexPayload } from "./components/StoreIndexApp.vue";
 import ThemeSwitcher from "./components/ThemeSwitcher.vue";
 import WorkBreakdownTabs from "./components/WorkBreakdownTabs.vue";
+import { hydrateDiagrams } from "./diagrams";
 import { buildOpenUiSystemPrompt, devopsUiLibrary } from "./openui/library";
 import { applyTheme, initTheme, themeRevision } from "./theme";
 
@@ -139,6 +140,8 @@ function hydrateDocsPage(): void {
       console.error("Failed to mount docs search:", err);
     }
   }
+
+  hydrateDiagrams();
 }
 
 export function boot(): void {

@@ -21,6 +21,7 @@ on:
       - "src/devops_cli/docs/site.py"
       - "src/devops_cli/docs/vue_pages.py"
       - "src/devops_cli/roadmap/project_review/assets/ui/**"
+      - "web/docs-site/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

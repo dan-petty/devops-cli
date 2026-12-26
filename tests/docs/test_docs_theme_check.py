@@ -10,6 +10,8 @@ from typing import Any
 from tests.support.docs_site import write_files
 from tests.support.paths import REPO_ROOT
 
+SITE = "http://127.0.0.1:8080/"
+
 
 def _load_theme_check() -> ModuleType:
     script = REPO_ROOT / ".github/scripts/docs_theme_check.py"
@@ -111,6 +113,99 @@ def test_check_mermaid_theme_switch_verifies_dark_fill() -> None:
         },
     )
     assert module.check_mermaid_theme_switch(page, "http://127.0.0.1/", "ARCHITECTURE/", 1) == []
+
+
+_DRAWN = {
+    "remainingPre": 0,
+    "svgCount": 1,
+    "surface": "rgb(246, 246, 243)",
+    "nodeFills": ["rgb(246, 246, 243)"],
+}
+
+
+class _FakeVuePage(_FakeMermaidPage):
+    """A page of the Vue site whose diagrams give one state for each color scheme."""
+
+    def __init__(self, eval_result: dict[str, Any], switched_result: dict[str, Any] | None = None):
+        super().__init__(eval_result, switched_result)
+        self.schemes: list[str] = []
+
+    def emulate_media(self, *, color_scheme: str) -> None:
+        self.schemes.append(color_scheme)
+
+    def evaluate(self, _script: str, _arg: Any = None) -> Any:
+        return self._results[self.schemes[-1] == "dark"]
+
+
+class _FakeVueBrowser:
+    """A browser with one context, which holds `page`."""
+
+    def __init__(self, page: _FakeVuePage) -> None:
+        self._page = page
+        self.closed = False
+
+    def new_context(self) -> _FakeVueBrowser:
+        return self
+
+    def new_page(self) -> _FakeVuePage:
+        return self._page
+
+    def route(self, _pattern: str, _handler: Any) -> None:
+        return None
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_the_vue_check_opens_each_diagram_page_in_the_two_schemes() -> None:
+    """Each page is drawn in the light scheme, and again after a change to the dark one (#11807)."""
+    module = _load_theme_check()
+    page = _FakeVuePage(_DRAWN)
+    browser = _FakeVueBrowser(page)
+
+    failures = module.check_vue_diagrams(browser, SITE, [("", 1), ("docs/SDLC/", 1)])
+
+    assert failures == []
+    assert page.gotos == [SITE, f"{SITE}docs/SDLC/"]
+    assert page.schemes == ["light", "dark", "light", "dark"]
+    assert browser.closed
+
+
+def test_the_vue_check_fails_for_a_diagram_that_is_not_drawn_or_keeps_the_old_colors() -> None:
+    """A code block that stays, and a diagram in the light colors after the change to the dark
+    scheme, each fail the page. The check opens no page after it, because a fault of the library
+    fails each page (#11807)."""
+    module = _load_theme_check()
+    old_colors = {**_DRAWN, "surface": "rgb(31, 31, 29)"}
+    page = _FakeVuePage({**_DRAWN, "remainingPre": 1}, old_colors)
+
+    failures = module.check_vue_diagrams(
+        _FakeVueBrowser(page), SITE, [("ARCHITECTURE/", 2), ("docs/SDLC/", 1)]
+    )
+
+    assert failures == [
+        "ARCHITECTURE/ light: 1 Mermaid block(s) remained as <pre> text",
+        "ARCHITECTURE/ light: found 1 Mermaid SVG(s), expected 2",
+        "ARCHITECTURE/ change to dark: found 1 Mermaid SVG(s), expected 2",
+        "ARCHITECTURE/ change to dark: node fill(s) ['rgb(246, 246, 243)'] do not match "
+        "--color-surface rgb(31, 31, 29)",
+    ]
+    assert page.gotos == [f"{SITE}ARCHITECTURE/"]
+
+
+def test_the_vue_check_fails_for_a_site_with_no_mermaid_fence(tmp_path: Path, capsys: Any) -> None:
+    """The option `--vue` finds the fences of the Vue renderer. A site with none of them fails, so a
+    change of the markup cannot make the check pass with nothing to check (#11807)."""
+    module = _load_theme_check()
+    write_files(tmp_path, {"index.html": '<pre class="mermaid"><code>flowchart TD</code></pre>'})
+
+    assert module.main(["docs_theme_check.py", "--vue", str(tmp_path)]) == 1
+    assert "no Mermaid pages found" in capsys.readouterr().err
+    assert module.main(["docs_theme_check.py", "--vue"]) == 2
+
+    fence = '<pre><code class="language-mermaid" tabindex="0">flowchart LR</code></pre>'
+    write_files(tmp_path, {"docs/SDLC/index.html": f"{fence}{fence}"})
+    assert module.discover_mermaid_pages(tmp_path, module._VUE_MERMAID_RE) == [("docs/SDLC/", 2)]
 
 
 def test_theme_check_imports_without_playwright_and_reports_timeout(
@@ -247,9 +342,6 @@ class _FakeContext:
         route = _FakeRoute(url, resource_type)
         self.handler(route)
         return route.decision
-
-
-SITE = "http://127.0.0.1:8080/"
 
 
 def test_a_diagram_page_gets_no_answer_from_another_host() -> None:

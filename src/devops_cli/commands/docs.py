@@ -234,8 +234,7 @@ def site_build(
     if dry_run or is_dry_run():
         from devops_cli.docs.site import library_install
 
-        zensical = renderer == DocsSiteRenderer.ZENSICAL
-        install = library_install(root.resolve()) if zensical else None
+        install = library_install(root.resolve())
         render_dry_run_result(
             command="docs site build",
             action=f"stage and build the docs site with the {renderer.value} renderer",

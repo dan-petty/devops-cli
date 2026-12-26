@@ -14,7 +14,13 @@ from typer.testing import CliRunner
 
 from devops_cli.design import docs_site_css
 from devops_cli.docs.vue_pages import FONTS_HREF, build_vue_docs_site
-from tests.support.docs_site import SITE_SHA, write_site_repository
+from devops_cli.exceptions.tools import SubprocessError
+from tests.support.docs_site import (
+    SITE_SHA,
+    pin_mermaid,
+    write_files,
+    write_site_repository,
+)
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
@@ -251,6 +257,87 @@ def test_each_code_block_is_a_screen_panel_and_each_table_has_a_scroll_box(
         '<div class="docs-site__table" tabindex="0" role="region" aria-label="Table 1">',
         '<code class="language-text" tabindex="0" role="region" aria-label="Code block 2">',
     ]
+
+
+_DIAGRAM = "```mermaid\nflowchart LR\n    a --> b\n```\n"
+_PAGES_WITH_A_DIAGRAM = {
+    "README.md": f"# Home\n\n{_DIAGRAM}",
+    "docs/guide.md": f"# Guide\n\n{_DIAGRAM}",
+    "docs/plain.md": "# Plain\n\nThe word `mermaid`.\n\n```text\nmermaid\n```\n",
+}
+
+
+def _scripts(site: Path) -> dict[str, list[str]]:
+    """The address of each script that each page of `site` loads, in the order of the page."""
+    return {
+        page.relative_to(site).as_posix(): re.findall(
+            r'<script defer[^>]* src="([^"]+)"></script>', page.read_text(encoding="utf-8")
+        )
+        for page in sorted(site.rglob("*.html"))
+    }
+
+
+def test_a_page_with_a_diagram_loads_the_pinned_mermaid_after_the_bundle(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The site serves the library itself. The script comes after the bundle, so the theme and the
+    search field do not wait for its 5.8 MB, and no other page loads it. The page keeps the source
+    of the diagram as a code block, which a reader without scripts sees (#11807)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "demo"
+    write_files(repo, _PAGES_WITH_A_DIAGRAM)
+    pin_mermaid(process_fake, repo)
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    library = (out_dir / "docs/assets/js/mermaid.min.js").read_text(encoding="utf-8")
+    assert library == "mermaid 1.2.3\n"
+    assert _scripts(out_dir) == {
+        "docs/guide/index.html": [
+            "../../assets/ui/devops-ui.iife.js",
+            "../../docs/assets/js/mermaid.min.js",
+        ],
+        "docs/plain/index.html": ["../../assets/ui/devops-ui.iife.js"],
+        "index.html": ["assets/ui/devops-ui.iife.js", "docs/assets/js/mermaid.min.js"],
+    }
+    assert (
+        '<pre class="phosphor-screen docs-site__code"><code class="language-mermaid" tabindex="0" '
+        'role="region" aria-label="Code block 1">flowchart LR\n    a --&gt; b\n</code></pre>'
+    ) in (out_dir / "index.html").read_text(encoding="utf-8")
+
+
+def test_a_site_with_no_npm_pins_shows_the_source_of_a_diagram_and_starts_no_npm(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Each repository of the shared Pages workflow gets this renderer. One that pins no library
+    needs no npm, and its pages load the bundle only (#11807)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "demo"
+    write_files(repo, _PAGES_WITH_A_DIAGRAM)
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    assert [call.argv[0] for call in process_fake.calls if "git" not in call.argv[0]] == []
+    assert not (out_dir / "docs/assets").exists()
+    assert {len(scripts) for scripts in _scripts(out_dir).values()} == {1}
+
+
+def test_a_failed_install_of_mermaid_stops_the_vue_site_build(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A package whose hash differs from the pin stops the build of the published site (#11807)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "demo"
+    write_files(repo, _PAGES_WITH_A_DIAGRAM)
+    write_files(repo / "web/docs-site", {"package.json": "{}\n", "package-lock.json": "{}\n"})
+    process_fake.answer(
+        ["npm", "ci"], ProcessAnswer(returncode=1, stderr="npm error code EINTEGRITY\n")
+    )
+
+    with pytest.raises(SubprocessError, match="EINTEGRITY"):
+        build_vue_docs_site(repo, output_dir=tmp_path / "built-site", built_at=_BUILT_AT)
 
 
 def test_the_home_page_is_the_first_entry_of_the_default_navigation(

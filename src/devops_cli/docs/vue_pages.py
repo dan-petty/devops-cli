@@ -26,6 +26,8 @@ from devops_cli.core.repo import resolve_store_path
 from devops_cli.design import docs_site_css
 from devops_cli.design.export import FONT_CSS_FILE, FONT_DIR, FONT_FILES, export_bytes, export_text
 from devops_cli.docs.site import (
+    _MERMAID_JS,
+    _STAGED_LIBRARIES,
     BUILD_COMMIT_META,
     BuildData,
     RawHtmlTag,
@@ -35,6 +37,7 @@ from devops_cli.docs.site import (
     _GitHubLinks,
     _LinkFinder,
     _rewrite_page,
+    _write_mermaid,
     built_pages,
     published_root_documents,
 )
@@ -90,6 +93,10 @@ _CODE_BLOCK_OPEN: Final = (
     '<pre class="phosphor-screen docs-site__code">'
     '<code{language} tabindex="0" role="region" aria-label="Code block {number}">'
 )
+# A Mermaid fence is a code block too. The UI bundle draws it when the page holds the script of the
+# library, which it finds by this id (`web/src/diagrams.ts`, #11807).
+_MERMAID_CODE: Final = '<code class="language-mermaid"'
+_MERMAID_SCRIPT_ID: Final = "docs-site-mermaid"
 _TABLE_RE: Final = re.compile(r"<table>")
 _TABLE_OPEN: Final = (
     '<div class="docs-site__table" tabindex="0" role="region" aria-label="Table {number}"><table>'
@@ -538,6 +545,7 @@ def _render_page_html(
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
+    with_mermaid: bool,
 ) -> str:
     depth = len([seg for seg in page.url_key.split("/") if seg])
     root_prefix = "../" * depth
@@ -565,6 +573,13 @@ def _render_page_html(
         else ""
     )
     page_class = "docs-site__page" if with_navigation else "docs-site__page docs-site__page--single"
+    # The library comes after the bundle, so the theme and the search field do not wait for it.
+    mermaid_script = (
+        f'  <script defer id="{_MERMAID_SCRIPT_ID}" '
+        f'src="{html.escape(f"{root_prefix}{_MERMAID_JS}")}"></script>\n'
+        if with_mermaid and _MERMAID_CODE in page.body_html
+        else ""
+    )
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
@@ -599,6 +614,7 @@ def _render_page_html(
         "    </div>\n"
         "  </div>\n"
         f'  <script defer src="{js_src}"></script>\n'
+        f"{mermaid_script}"
         "</body>\n"
         "</html>\n"
     )
@@ -615,6 +631,7 @@ def _write_site_outputs(
     nav_tree: Sequence[Mapping[str, Any]],
 ) -> None:
     """Copy shared Vue/Hummingbird assets and emit HTML pages, search index, and .nojekyll."""
+    with_mermaid = (site_dir / _MERMAID_JS).is_file()
     for asset in shared_assets():
         if asset.rel_key in {UI_CSS_REL_PATH, UI_JS_REL_PATH}:
             dest = site_dir / "assets" / asset.rel_key
@@ -654,6 +671,7 @@ def _write_site_outputs(
                 preview=preview,
                 build=build,
                 nav_tree=nav_tree,
+                with_mermaid=with_mermaid,
             ),
             encoding="utf-8",
         )
@@ -689,6 +707,7 @@ def _write_site_outputs(
                 preview=preview,
                 build=build,
                 nav_tree=nav_tree,
+                with_mermaid=with_mermaid,
             ),
             encoding="utf-8",
         )
@@ -880,6 +899,7 @@ def build_vue_docs_site(
     if strict:
         _raise_on_raw_html(raw_html)
 
+    _write_mermaid(repo_root, stage_root / _STAGED_LIBRARIES, site_dir)
     pages_by_md = _render_markdown_pages(pages_dir, md_files, site_title=resolved_title)
     nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
     _write_site_outputs(

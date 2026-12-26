@@ -2,8 +2,8 @@
 (#10937).
 
 The first tests read `src/devops_cli/design/css/docs-site.css`. The tests with the mark `browser`
-build a site with four pages and a site with one page, serve them on the loopback interface, and
-open them at 400 px and 1280 px in the light and the dark scheme. `chrome_page`
+build a site with four pages, a site with one page and a site with diagrams, serve them on the
+loopback interface, and open them at 400 px and 1280 px in the light and the dark scheme. `chrome_page`
 (`tests/support/chrome.py`) opens a page in the Google Chrome of the runner image; the test skips
 where Chrome is absent.
 """
@@ -21,12 +21,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from coloraide import Color
-from playwright.sync_api import Page, Route
+from playwright.sync_api import Browser, Page, Route
 
 from devops_cli.design import THEME_MODES, ThemeMode, tokens
 from devops_cli.docs.vue_pages import build_vue_docs_site
 from tests.support.design_tokens import package_css, style_rules
-from tests.support.docs_site import SITE_SHA
+from tests.support.docs_site import SITE_SHA, pin_mermaid, write_files
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.waits import POLL_INTERVAL_SECONDS
 
@@ -77,6 +77,45 @@ _WIDE: Final[int] = 1280
 # A window lower than the text after the heading `Install`, so a jump to the heading scrolls.
 _LOW_VIEWPORT_HEIGHT: Final[int] = 240
 _LONG_LINE: Final[str] = "sample --version  # " + "a long line of a code block " * 8
+
+# The library of the site with diagrams. It has the two functions of Mermaid that the bundle calls,
+# and it draws one node of 900 px in the fill of the theme variables. The source `broken` is a
+# syntax error. `.github/scripts/docs_theme_check.py` opens the real pages with the real library.
+_LIBRARY: Final[str] = """window.mermaid = {
+    configs: [],
+    initialize(config) { this.configs.push(config); },
+    async render(id, source) {
+        if (source.includes('broken')) throw new Error('Parse error');
+        const fill = this.configs.at(-1).themeVariables.primaryColor;
+        return {svg: `<svg id="${id}" width="100%" viewBox="0 0 900 200" style="max-width: 900px">` +
+            `<rect width="900" height="200" fill="${fill}"></rect></svg>`};
+    },
+};
+"""
+_DIAGRAM_WIDTH: Final[int] = 900
+_DIAGRAM_PAGE: Final[str] = (
+    "# Diagrams\n\n```mermaid\nflowchart LR\n    a --> b\n```\n\n"
+    "```mermaid\nbroken\n```\n\n```mermaid\nflowchart TD\n    c --> d\n```\n"
+)
+_DIAGRAMS_JS: Final[str] = """() => {
+    const root = document.documentElement;
+    return {
+        sideways: root.scrollWidth - root.clientWidth,
+        views: [...document.querySelectorAll('.docs-site__diagram [role="region"][tabindex="0"] > svg')]
+            .map((svg) => ({
+                name: svg.parentElement.getAttribute('aria-label'),
+                width: svg.getBoundingClientRect().width,
+                scrolls: svg.parentElement.scrollWidth > svg.parentElement.clientWidth,
+                fill: svg.querySelector('rect').getAttribute('fill'),
+            })),
+        sources: [...document.querySelectorAll('code.language-mermaid')].map((code) => ({
+            text: code.textContent,
+            summary: code.closest('details')?.querySelector('summary').textContent ?? null,
+            shown: code.checkVisibility(),
+        })),
+        configs: window.mermaid?.configs ?? [],
+    };
+}"""
 
 # Each text of the frame, with the box it stands in. `ground` goes up from the element to the
 # first box that has a background color.
@@ -335,8 +374,8 @@ class _QuietHandler(SimpleHTTPRequestHandler):
 
 @pytest.fixture
 def site_url(tmp_path: Path, process_fake: ProcessFake) -> Iterator[str]:
-    """The URL of a directory that holds the site `pages/` with four pages and the site `single/`
-    with one page."""
+    """The URL of a directory that holds the site `pages/` with four pages, the site `single/` with
+    one page and the site `diagrams/` with one page of diagrams."""
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "show" in call.argv,
         ProcessAnswer(stdout=f"{SITE_SHA}\n0123456\n2026-12-15\n"),
@@ -349,6 +388,10 @@ def site_url(tmp_path: Path, process_fake: ProcessFake) -> Iterator[str]:
     for name, pages in (("pages", True), ("single", False)):
         repo = _write_repository(tmp_path / name / "frame-demo", pages=pages)
         build_vue_docs_site(repo, output_dir=built / name, strict=True, built_at=_BUILT_AT)
+    repo = tmp_path / "diagrams" / "frame-demo"
+    write_files(repo, {"README.md": _DIAGRAM_PAGE})
+    pin_mermaid(process_fake, repo, _LIBRARY)
+    build_vue_docs_site(repo, output_dir=built / "diagrams", strict=True, built_at=_BUILT_AT)
     server = _serve(built)
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -625,3 +668,91 @@ def test_the_menu_bar_keeps_its_height_when_the_script_mounts_the_search_field(
         )
         <= _EDGE_TOLERANCE_PX
     )
+
+
+def _wait_for_diagrams(page: Page, theme: ThemeMode) -> dict[str, Any]:
+    """Wait until the two good diagrams of the page have the surface color of `theme`."""
+    fill = tokens(theme)["color-surface"]
+    page.wait_for_function(
+        'fill => document.querySelectorAll(`.docs-site__diagram rect[fill="${fill}"]`).length === 2',
+        arg=fill,
+    )
+    drawn: dict[str, Any] = page.evaluate(_DIAGRAMS_JS)
+    return drawn
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_a_diagram_is_drawn_in_its_own_scroll_box_with_its_source(
+    chrome_page: Page, site_url: str, theme: ThemeMode, width: int
+) -> None:
+    """The bundle draws each Mermaid fence in the colors of the tokens (#11807). A diagram keeps its
+    size, so its text does not shrink at 400 px: it scrolls in a box with a name, and the page does
+    not. Its source is in a closed box after it. A diagram that Mermaid refuses stays a code block."""
+    errors = _watch(chrome_page)
+    _open(chrome_page, f"{site_url}/diagrams/", width=width, theme=theme)
+
+    drawn = _wait_for_diagrams(chrome_page, theme)
+
+    view = {
+        "width": _DIAGRAM_WIDTH,
+        "scrolls": width == _NARROW,
+        "fill": tokens(theme)["color-surface"],
+    }
+    assert drawn["views"] == [{"name": "Diagram 1", **view}, {"name": "Diagram 3", **view}]
+    assert drawn["sideways"] == 0
+    assert drawn["sources"] == [
+        {
+            "text": "flowchart LR\n    a --> b\n",
+            "summary": "Source of diagram 1",
+            "shown": False,
+        },
+        {"text": "broken\n", "summary": None, "shown": True},
+        {
+            "text": "flowchart TD\n    c --> d\n",
+            "summary": "Source of diagram 3",
+            "shown": False,
+        },
+    ]
+    assert [(config["securityLevel"], config["theme"]) for config in drawn["configs"]] == [
+        ("strict", "base")
+    ]
+    assert len(errors) == 1
+    assert "diagram 2" in errors[0]
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_a_change_of_the_theme_draws_each_diagram_again(chrome_page: Page, site_url: str) -> None:
+    """The colors of a drawn diagram are fixed, so the bundle draws it again for the new theme
+    (#11807). A key of the theme switch that keeps the colors draws nothing."""
+    _watch(chrome_page)
+    _open(chrome_page, f"{site_url}/diagrams/", width=_WIDE, theme="light")
+    _wait_for_diagrams(chrome_page, "light")
+
+    chrome_page.click('[data-theme-choice="light"]')
+    chrome_page.click('[data-theme-choice="dark"]')
+
+    drawn = _wait_for_diagrams(chrome_page, "dark")
+    assert (len(drawn["views"]), len(drawn["configs"])) == (2, 2)
+    assert [source["shown"] for source in drawn["sources"]] == [False, True, False]
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_a_reader_without_scripts_sees_the_source_of_each_diagram(
+    chrome: Browser, site_url: str
+) -> None:
+    """With no script the code block of a diagram stays on the page (#11807)."""
+    context = chrome.new_context(java_script_enabled=False)
+    try:
+        page = context.new_page()
+        page.goto(f"{site_url}/diagrams/")
+        blocks = page.locator("pre.docs-site__code > code.language-mermaid")
+        shown = [blocks.nth(index).is_visible() for index in range(blocks.count())]
+    finally:
+        context.close()
+
+    assert shown == [True, True, True]
