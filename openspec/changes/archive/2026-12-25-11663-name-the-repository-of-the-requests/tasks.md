@@ -7,7 +7,7 @@
 - [x] 1.2 Wrap the body of `_sweep_repository` in `src/devops_cli/commands/roadmap_jobs.py:1644`, from the store to the return, in `request_scope(repo=target, row="sweep")`, as `src/devops_cli/commands/roadmap_step_docs_audit.py:77` enters its scope, and leave the row scope of `src/devops_cli/roadmap/run.py:2029` inside it.
   Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_request_scope.py tests/commands/test_roadmap_sweep_clone.py`
 - [x] 1.3 Confirm that no `request_scope` call in this group names no row.
-  Verification: `$ uv run pre-commit run ast-grep --all-files`
+  Verification: `$ uv run pre-commit run ast-grep-scan --all-files`
 
 ## 2. Implement, resolve and split name their repository and row
 

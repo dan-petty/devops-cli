@@ -312,7 +312,7 @@ def test_each_pod_command_names_its_scope() -> None:
     known = set(_SCOPED_ROW) | set(_NOT_A_ROW_POD)
 
     assert not set(_SCOPED_ROW) & set(_NOT_A_ROW_POD)
-    assert set(commands) == known, sorted(set(commands) ^ known)
+    assert set(commands) == known, {path: commands.get(path) for path in set(commands) ^ known}
     sources = _Sources()
     found = {path: _row_of_command(path, sources) for path in _SCOPED_ROW}
     assert found == _SCOPED_ROW

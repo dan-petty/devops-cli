@@ -163,6 +163,22 @@ def test_the_prepare_pod_of_resolve_names_each_repository(
     ]
 
 
+def test_the_agent_pod_of_resolve_names_its_row(
+    resolve_pod: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The agent pod sends no GitHub request. The row names the AI spend of its model calls."""
+    seen: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.resolve_phases.agent_resolve",
+        lambda **_: seen.append(request_labels()["row"]),
+    )
+
+    result = resolve_pod("agent")
+
+    assert result.exit_code == 0, result.output
+    assert seen == ["resolve"]
+
+
 def test_the_publish_pod_of_resolve_names_each_repository(
     resolve_pod: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
