@@ -5,25 +5,28 @@ each answer source quote against `git show <base_commit>:<path>`. The scorer run
 in plan mode with `pydantic-evals`: it asks the model of the task `refine` each case, at the base
 commit of the case and with the title and the body of its item (#11402). `--replay` gives the
 recorded replies instead and asks no model. The score goes to `roadmap_eval/resolve/gold_score.json`
-with the way it was made. `fit_resolve_cuts` fits the cuts for `resolve.question_class` using
-`decision_fit.fit_cuts`.
+with the way it was made, and with the text and the sources of each answer. `fit_resolve_cuts` fits
+the cuts for `resolve.question_class` using `decision_fit.fit_cuts`.
 
-An answer matches when its class is the gold class, it cites the file that the gold answer cites,
-and the challenger finds nothing in it that the gold answer does not support.
+An answer that the answer step keeps matches when it says the same as the gold answer (#11650). The
+match judge (`resolve_match.judge_match`) decides this in a live run, after it is right on each
+planted pair. A replay compares the two texts. The report shows the class and the files of an
+answer, and the match does not read them.
 """
 
 from __future__ import annotations
 
 import json
-import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Self
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from devops_cli import __version__
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.ai.pydantic_ai_bridge import close_model_http_client, managed_thread_event_loop
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
@@ -36,7 +39,7 @@ from devops_cli.exceptions import ConfigurationError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.decision_fit import FitCase, evaluate_cuts, fit_cuts, halves
 from devops_cli.roadmap.decision_step import Cut, Thresholds
-from devops_cli.roadmap.resolve import QuestionClass, classify_question
+from devops_cli.roadmap.resolve import ClassifiedQuestion, QuestionClass, classify_question
 from devops_cli.roadmap.resolve_answer import (
     AgentAnswerer,
     AnswerClass,
@@ -45,14 +48,17 @@ from devops_cli.roadmap.resolve_answer import (
     AnswerReply,
     AnswerResult,
     AnswerSource,
+    ProposedAnswer,
     SourceKind,
     SpendCap,
     SpendCapReachedError,
-    VerifiedSource,
     answer_item,
     verify_source,
 )
+from devops_cli.roadmap.resolve_match import MatchVerdict, judge_match, wrong_planted_pairs
 from devops_cli.roadmap.resolve_measure import (
+    GoldCaseResult,
+    GoldCaseSource,
     GoldScore,
     GoldScoreProvenance,
     answer_model_name,
@@ -64,22 +70,17 @@ from devops_cli.roadmap.resolve_question_class import GOLD_CLASSES, QUESTION_CLA
 from devops_cli.roadmap.stores.store import Item
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
 GOLD_ANSWERS_PATH: Final[str] = "tests/fixtures/roadmap_eval/resolve/gold_answers.json"
 _ANSWER_CLASSES: Final[frozenset[str]] = frozenset(cls.value for cls in AnswerClass)
 _FIT_SEED: Final[int] = 8283
-# The file that a kept `command` source reads, from the reference that `verify_source` writes: the
-# arguments in the order of their names. The text of a search comes last, so it names no file.
-_COMMAND_FILE: Final[re.Pattern[str]] = re.compile(
-    r"(?:read_file(?: end_line=\d+)?|search_code) path=(?P<path>\S+)(?: |$)"
-)
 # The results of a case that are no class of the gold set.
 _NOT_RUN: Final[str] = "NOT_RUN"
 _NO_REPLY: Final[str] = "NO_REPLY"
 _OWNER_ANSWERED: Final[str] = "OWNER_ANSWERED"
-_WRONG_SOURCE: Final[str] = "WRONG_SOURCE"
 _WRONG_ANSWER: Final[str] = "WRONG_ANSWER"
+_SPEND_CAP: Final[str] = "spend_cap"
 
 
 class GoldCase(BaseModel):
@@ -132,7 +133,7 @@ class GoldSet(BaseModel):
 class GoldEvalReport:
     """Result of evaluating the resolve gold set in plan mode. `misses` names each case with
     another result than its class, `cases_run` counts the cases with a result, and `stopped` names
-    why the run ended before its last case."""
+    why the run ended before its last case. `score_file` is the file that the run wrote."""
 
     score: GoldScore
     passed: bool
@@ -141,6 +142,23 @@ class GoldEvalReport:
     misses: tuple[str, ...] = ()
     cases_run: int = 0
     stopped: str | None = None
+    score_file: Path | None = None
+
+
+class GoldAnswerer(Answerer, Protocol):
+    """The model edge of a gold case: the answer step, and the judge of the match."""
+
+    def matches(self, question: str, answer: str, gold: str) -> MatchVerdict:
+        """Whether `answer` to `question` says the same as the answer `gold`, and why."""
+
+
+class LiveGoldAnswerer(AgentAnswerer):
+    """The live answer step of a gold case. The match judge runs on the same model, and its calls
+    count in the same cap."""
+
+    def matches(self, question: str, answer: str, gold: str) -> MatchVerdict:
+        """The verdict of the match judge."""
+        return judge_match(self.model, self.cap, question=question, answer=answer, gold=gold)
 
 
 class ReplayAnswerer:
@@ -164,17 +182,23 @@ class ReplayAnswerer:
         del answer, quotes
         return False
 
+    def matches(self, question: str, answer: str, gold: str) -> MatchVerdict:
+        """Whether the two texts are equal after each run of spaces becomes one space."""
+        del question
+        same = " ".join(answer.split()) == " ".join(gold.split())
+        return MatchVerdict(same, MESSAGES.roadmap.resolve_gold_replay_match)
 
-def live_answerers(repo_root: Path, cap: SpendCap) -> Callable[[GoldCase], Answerer]:
-    """The live answer step for each gold case: the model of the task `refine`, whose tools read
-    the base commit of the case in the checkout at `repo_root`. All the cases share one model and
-    `cap`."""
+
+def live_answerers(repo_root: Path, cap: SpendCap) -> Callable[[GoldCase], GoldAnswerer]:
+    """The live answer step and the match judge for each gold case: the model of the task `refine`,
+    whose tools read the base commit of the case in the checkout at `repo_root`. All the cases
+    share one model and `cap`."""
     from devops_cli.ai.client.factory import get_task_model
     from devops_cli.config.settings import load_settings
 
     limits = load_settings().roadmap.resolve
     model = get_task_model("refine")
-    return lambda case: AgentAnswerer(
+    return lambda case: LiveGoldAnswerer(
         model=model,
         source=repo_root,
         sha=case.base_commit,
@@ -221,71 +245,120 @@ def _source_failures(cases: Sequence[GoldCase], readers: Mapping[str, OfflineSou
     return failures
 
 
-def _cited_file(source: VerifiedSource) -> str | None:
-    """The file that a kept source cites, or None for a command that reads no named file."""
+def _file_of(ref: str | None) -> str | None:
+    """The file of a `path:line` reference, or None when it names none."""
+    return (ref or "").strip().rpartition(":")[0] or None
+
+
+def _cited_file(source: AnswerSource) -> str | None:
+    """The file or the folder that `source` cites, or None when it names none."""
     if source.kind is SourceKind.PATH:
-        return source.ref.rpartition(":")[0]
-    read = _COMMAND_FILE.match(source.ref) if source.kind is SourceKind.COMMAND else None
-    return read["path"] if read else None
+        return _file_of(source.ref)
+    return str(source.arguments.get("path") or "") or None
 
 
-def _entry_outcome_label(case: GoldCase, entry: AnswerEntry, answerer: Answerer) -> str:
-    """The class of the result of `case`, or the name of what is wrong with it."""
+def _case_source(source: AnswerSource, reader: OfflineSources) -> GoldCaseSource:
+    found = verify_source(source, reader)
+    return GoldCaseSource(
+        kind=source.kind.value,
+        ref=found.ref if found else source.ref,
+        file=_cited_file(source),
+        quote=source.quote,
+        verified=found is not None,
+    )
+
+
+@dataclass
+class _KeptReply:
+    """Gives each call of the answer step to `answerer` and keeps its reply. The answer step drops
+    the text of an answer that a check refuses, and the score file shows that text."""
+
+    answerer: GoldAnswerer
+    reply: AnswerReply | None = None
+
+    def answer(self, item: Item, questions: Sequence[ClassifiedQuestion]) -> AnswerReply | None:
+        self.reply = self.answerer.answer(item, questions)
+        return self.reply
+
+    def refutes(self, answer: str, quotes: Sequence[str]) -> bool:
+        return self.answerer.refutes(answer, quotes)
+
+    @property
+    def proposal(self) -> ProposedAnswer | None:
+        """The answer of the reply to the one question of the case."""
+        answers = self.reply.answers if self.reply is not None else ()
+        return next((answer for answer in answers if answer.question == 0), None)
+
+
+def _entry_outcome(
+    case: GoldCase, entry: AnswerEntry, answerer: GoldAnswerer
+) -> tuple[str, str | None]:
+    """The class of `case` when its result is right, else the name of what is wrong with it. An
+    answer also gets the reason of the match judge."""
     if entry.result is AnswerResult.FRAMED:
-        return QuestionClass.OWNER.value
+        return QuestionClass.OWNER.value, None
     if entry.result is AnswerResult.CRITERION:
-        return QuestionClass.P_STEP.value
+        return QuestionClass.P_STEP.value, None
     if entry.result is not AnswerResult.ANSWERED or entry.answer_class is None:
-        return entry.result.value.upper()
+        return entry.result.value.upper(), None
     if case.expected_class == QuestionClass.OWNER.value:
-        return _OWNER_ANSWERED
-    if case.ref is None or case.answer is None:
-        return entry.answer_class.value
-    if case.ref.rpartition(":")[0] not in map(_cited_file, entry.sources):
-        return _WRONG_SOURCE
-    if answerer.refutes(entry.answer or "", [case.answer]):
-        return _WRONG_ANSWER
-    return entry.answer_class.value
+        return _OWNER_ANSWERED, None
+    if case.answer is None:
+        return entry.answer_class.value, None
+    verdict = answerer.matches(case.question, entry.answer or "", case.answer)
+    return case.expected_class if verdict.matched else _WRONG_ANSWER, verdict.reason
 
 
 @dataclass
 class _GoldRun:
-    """One run over the gold cases, one case at a time. `outcomes` holds the result of each case
+    """One run over the gold cases, one case at a time. `results` holds the result of each case
     that ended, and a spent cap stops each later case before its answer run."""
 
     gold: GoldSet
-    answerer_of: Callable[[GoldCase], Answerer]
+    answerer_of: Callable[[GoldCase], GoldAnswerer]
     readers: Mapping[str, OfflineSources]
-    outcomes: dict[str, str] = field(default_factory=dict)
+    results: dict[str, GoldCaseResult] = field(default_factory=dict)
     stopped: str | None = None
 
     def __post_init__(self) -> None:
         self._cases = {case.name: case for case in self.gold.cases}
 
+    def judge_faults(self) -> tuple[str, ...]:
+        """The planted pairs that the match judge of the run gets wrong."""
+        try:
+            with self._answerer(self.gold.cases[0]) as answerer:
+                return wrong_planted_pairs(answerer.matches)
+        except SpendCapReachedError:
+            self.stopped = _SPEND_CAP
+            return ()
+
     def evaluate(self, name: str) -> str:
-        """The outcome label of the case `name`, as the task of `pydantic-evals`."""
+        """The result of the case `name`, as the task of `pydantic-evals`."""
         if self.stopped is not None:
             return _NOT_RUN
+        case = self._cases[name]
         try:
-            with managed_thread_event_loop():
-                label = self._label_with_closed_client(self._cases[name])
+            with self._answerer(case) as answerer:
+                result = self._result(case, answerer)
         except SpendCapReachedError:
-            self.stopped = "spend_cap"
+            self.stopped = _SPEND_CAP
             return _NOT_RUN
-        self.outcomes[name] = label
-        return label
+        self.results[name] = result
+        return result.result
 
-    def _label_with_closed_client(self, case: GoldCase) -> str:
-        """The label of `case`. The event loop of the case ends after it, so the client of its
-        model closes here."""
-        answerer = self.answerer_of(case)
-        try:
-            return self._label(case, answerer)
-        finally:
-            if isinstance(answerer, AgentAnswerer):
-                close_model_http_client(answerer.model)
+    @contextmanager
+    def _answerer(self, case: GoldCase) -> Iterator[GoldAnswerer]:
+        """The answerer of `case` on an event loop of its own. The loop ends after the case, so the
+        client of the model closes here."""
+        with managed_thread_event_loop():
+            answerer = self.answerer_of(case)
+            try:
+                yield answerer
+            finally:
+                if isinstance(answerer, AgentAnswerer):
+                    close_model_http_client(answerer.model)
 
-    def _label(self, case: GoldCase, answerer: Answerer) -> str:
+    def _result(self, case: GoldCase, answerer: GoldAnswerer) -> GoldCaseResult:
         text = self.gold.items[case.item_number]
         item = Item(
             number=case.item_number,
@@ -294,22 +367,39 @@ class _GoldRun:
             body=text.body,
         )
         question = classify_question(case.question, source="key_questions")
-        result = answer_item(
-            item, (question,), answerer=answerer, reader=self.readers[case.base_commit]
+        reader = self.readers[case.base_commit]
+        kept = _KeptReply(answerer)
+        answers = answer_item(item, (question,), answerer=kept, reader=reader)
+        outcome, reason = (
+            (_NO_REPLY, None)
+            if answers.stopped
+            else _entry_outcome(case, answers.entries[0], answerer)
         )
-        if result.stopped:
-            return _NO_REPLY
-        (entry,) = result.entries
-        return _entry_outcome_label(case, entry, answerer)
+        proposal = kept.proposal
+        return GoldCaseResult(
+            name=case.name,
+            result=outcome,
+            gold_class=case.expected_class,
+            gold_file=_file_of(case.ref),
+            answer_class=proposal.answer_class.value if proposal else None,
+            answer=proposal.answer if proposal else None,
+            sources=tuple(_case_source(s, reader) for s in proposal.sources) if proposal else (),
+            reason=reason,
+        )
 
     def of_class(self, expected: str) -> list[str | None]:
-        """The outcome of each case of the class `expected`, or None for a case with no result."""
-        return [self.outcomes.get(c.name) for c in self.gold.cases if c.expected_class == expected]
+        """The result of each case of the class `expected`, or None for a case with no result."""
+        return [self.result_of(c.name) for c in self.gold.cases if c.expected_class == expected]
+
+    def result_of(self, name: str) -> str | None:
+        """The result of the case `name`, or None when it did not end."""
+        ended = self.results.get(name)
+        return ended.result if ended else None
 
 
 def _gold_score(run: _GoldRun, mark: GoldScoreProvenance) -> GoldScore:
     answers = [
-        run.outcomes.get(case.name) == case.expected_class
+        run.result_of(case.name) == case.expected_class
         for case in run.gold.cases
         if case.expected_class in _ANSWER_CLASSES
     ]
@@ -325,6 +415,7 @@ def _gold_score(run: _GoldRun, mark: GoldScoreProvenance) -> GoldScore:
         p_steps=len(p_steps),
         owner_questions=len(owners),
         provenance=mark,
+        cases=tuple(run.results.values()),
     )
 
 
@@ -356,9 +447,9 @@ def _run_cases(run: _GoldRun) -> tuple[str, ...]:
     )
     report = dataset.evaluate_sync(run.evaluate, max_concurrency=1, progress=False)
     missed = [
-        f"{case.name}: {run.outcomes[case.name]}"
-        for case in run.gold.cases
-        if run.outcomes.get(case.name, case.expected_class) != case.expected_class
+        f"{ended.name}: {ended.result}"
+        for ended in run.results.values()
+        if ended.result != ended.gold_class
     ]
     return (*missed, *(f"{failure.name}: {failure.error_message}" for failure in report.failures))
 
@@ -372,7 +463,8 @@ def evaluate_gold_set(
     repo_root: Path | None = None,
 ) -> GoldEvalReport:
     """Ask the model of the task `refine` each gold case, or replay the recorded replies with
-    `replay`, and write `gold_score.json` with the way the score was made."""
+    `replay`, and write `gold_score.json` with the way the score was made. A live run raises
+    `AIClientError` before its first gold case when the match judge gets a planted pair wrong."""
     root = repo_root or find_repo_root()
     readers = _readers(gold.cases, root)
     source_failures = tuple(_source_failures(gold.cases, readers))
@@ -383,6 +475,12 @@ def evaluate_gold_set(
         answerer_of=(lambda _case: replayer) if replay else live_answerers(root, cap),
         readers=readers,
     )
+    if not replay and (wrong := run.judge_faults()):
+        raise AIClientError(
+            MESSAGES.roadmap.resolve_gold_planted.format(
+                pairs=", ".join(wrong), spend=cap.spent_usd
+            )
+        )
     misses = _run_cases(run)
     score = _gold_score(
         run,
@@ -394,8 +492,8 @@ def evaluate_gold_set(
             spend_usd=cap.spent_usd,
         ),
     )
-    if write_score:
-        target = score_path or gold_score_path()
+    target = (score_path or gold_score_path()) if write_score else None
+    if target is not None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(score.model_dump_json(indent=2) + "\n", encoding="utf-8")
     return GoldEvalReport(
@@ -406,8 +504,9 @@ def evaluate_gold_set(
             cls: sum(1 for c in gold.cases if c.expected_class == cls) for cls in GOLD_CLASSES
         },
         misses=misses,
-        cases_run=len(run.outcomes),
+        cases_run=len(run.results),
         stopped=run.stopped,
+        score_file=target,
     )
 
 
@@ -487,9 +586,26 @@ def render_resolve_dry_run(gold: GoldSet) -> str:
     )
 
 
+def _class_and_file_line(case: GoldCaseResult) -> str | None:
+    """The class and the files of an answer that the run compared with its gold answer, or None
+    when they are the ones of the gold answer."""
+    files = [source.file for source in case.sources if source.verified and source.file]
+    same = case.answer_class == case.gold_class and case.gold_file in files
+    if case.reason is None or same:
+        return None
+    return MESSAGES.roadmap.resolve_gold_class_and_file.format(
+        case=case.name,
+        answer_class=case.answer_class,
+        files=", ".join(dict.fromkeys(files)) or "no file",
+        gold_class=case.gold_class,
+        gold_file=case.gold_file,
+    )
+
+
 def render_resolve_score(report: GoldEvalReport) -> str:
     """Render evaluation summary for `devops roadmap eval resolve`: the counts, how the score was
-    made, each miss, and why the gate does not take the score."""
+    made, each miss, each answer with another class or file than the gold answer, and why the gate
+    does not take the score."""
     texts = MESSAGES.roadmap
     s = report.score
     mark = s.provenance
@@ -513,6 +629,9 @@ def render_resolve_score(report: GoldEvalReport) -> str:
     if report.stopped:
         lines.append(texts.resolve_stopped.format(reason=report.stopped))
     lines.extend(texts.resolve_gold_miss.format(case=miss) for miss in report.misses)
+    lines.extend(line for case in s.cases if (line := _class_and_file_line(case)))
+    if report.score_file is not None:
+        lines.append(texts.resolve_gold_texts.format(path=report.score_file))
     if gate_err := gold_gate_problem(s):
         lines.append(gate_err)
     lines.extend(f"Source failure: {failure}" for failure in report.source_failures)
@@ -521,10 +640,12 @@ def render_resolve_score(report: GoldEvalReport) -> str:
 
 __all__ = [
     "GOLD_ANSWERS_PATH",
+    "GoldAnswerer",
     "GoldCase",
     "GoldEvalReport",
     "GoldItem",
     "GoldSet",
+    "LiveGoldAnswerer",
     "ReplayAnswerer",
     "evaluate_gold_set",
     "fit_resolve_cuts",

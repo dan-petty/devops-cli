@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.config.constants import (
     CONST_ROADMAP_RESOLVE_GOLD_ANSWERS,
     CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES,
@@ -25,9 +26,9 @@ from devops_cli.roadmap.resolve_answer import (
     AnswerReply,
     AnswerSource,
     ProposedAnswer,
-    Refutation,
     SourceKind,
     SpendCap,
+    SpendCapReachedError,
     answer_item,
 )
 from devops_cli.roadmap.resolve_eval import (
@@ -41,7 +42,11 @@ from devops_cli.roadmap.resolve_eval import (
     render_resolve_score,
     verify_gold_sources,
 )
+from devops_cli.roadmap.resolve_match import PLANTED_PAIRS
 from devops_cli.roadmap.resolve_measure import (
+    GoldCaseResult,
+    GoldCaseSource,
+    GoldScore,
     answer_model_name,
     gold_gate_problem,
     gold_score_path,
@@ -53,7 +58,7 @@ from devops_cli.roadmap.resolve_question_class import (
 from devops_cli.roadmap.stores.store import Item
 from tests.support.fakes.jev import JevFake
 from tests.support.fakes.model import ModelFake
-from tests.support.resolve_gold import LiveGoldFake, recorded
+from tests.support.resolve_gold import LiveGoldFake, judge_reply, recorded, right_verdict
 
 pytestmark = pytest.mark.live("git")
 
@@ -300,7 +305,7 @@ def test_a_live_case_asks_the_refine_model_at_its_base_commit(
 ) -> None:
     case = _case()
     model_fake.answer(recorded(case))
-    model_fake.answer(Refutation(refuted=False))
+    model_fake.route("<Rubric>", judge_reply)
     cap = SpendCap(limit_usd=1.0)
 
     answerer = live_answerers(tmp_path, cap)(case)
@@ -311,72 +316,246 @@ def test_a_live_case_asks_the_refine_model_at_its_base_commit(
     assert (answerer.max_tool_calls, answerer.max_tokens) == (60, 400_000)
     assert report.score.matched == 1
     assert report.score.provenance.model == answer_model_name()
-    asked, compared = (call.prompt for call in model_fake.calls)
+    *planted, asked, compared = (call.prompt for call in model_fake.calls)
+    assert [pair.answer in prompt for pair, prompt in zip(PLANTED_PAIRS, planted, strict=True)] == [
+        True
+    ] * len(PLANTED_PAIRS)
     assert "Title of the item" in asked
     assert "Body of the item" in asked
-    assert str(case.answer)[:30] in compared
+    assert f"<ExpectedOutput>\n{case.answer}\n</ExpectedOutput>" in compared
     # An event loop that a case leaves open in its worker thread fails the test here.
     gc.collect()
 
 
-@pytest.mark.mutation_skip
-def test_a_line_range_of_the_gold_file_matches_and_another_file_does_not(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    case = _case()
-    path, _, line = str(case.ref).rpartition(":")
-    start = int(line.split("-")[0])
-    LiveGoldFake(lambda c: _cites(c, ref=f"{path}:{start}-{start + 1}")).install(monkeypatch)
-    assert _run(_set_of(case)).score.matched == 1
+def _says(case: GoldCase, text: str, **source: Any) -> AnswerReply:
+    """The gold reply of `case` with the text `text` and another source."""
+    (answer,) = _cites(case, **source).answers
+    return AnswerReply(answers=(answer.model_copy(update={"answer": text}),))
 
-    LiveGoldFake(lambda c: _cites(c, ref="AGENTS.md:1", quote="AGENTS.md")).install(monkeypatch)
-    other = _run(_set_of(case))
-    assert other.score.matched == 0
-    assert other.misses == (f"{case.name}: WRONG_SOURCE",)
+
+def _file(ref: str | None) -> str:
+    return str(ref).rpartition(":")[0]
 
 
 @pytest.mark.mutation_skip
-def test_a_command_source_runs_at_the_base_commit_and_names_its_file(
+def test_an_answer_with_more_detail_than_the_gold_answer_matches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     case = _case()
-    path, _, lines = str(case.ref).rpartition(":")
-    start = int(lines.split("-")[0])
+    text = f"{case.answer} It has one more detail."
+
+    def _verdict(question: str, answer: str, gold: str) -> bool:
+        return answer == text or right_verdict(question, answer, gold)
+
+    live = LiveGoldFake(lambda c: _says(c, text), verdict=_verdict).install(monkeypatch)
+
+    report = _run(_set_of(case))
+
+    assert report.score.matched == 1
+    assert report.misses == ()
+    assert live.judged[-1] == (case.question, text, case.answer)
+    # The challenger tests a best-practice answer in the answer step, and it decides no match.
+    assert live.refuted == []
+
+
+@pytest.mark.mutation_skip
+def test_another_class_and_another_file_match_and_the_report_names_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _case("K_TOOL")
+    source = {"ref": "AGENTS.md:1", "quote": "AGENTS.md"}
+
+    def _reply(c: GoldCase) -> AnswerReply:
+        (answer,) = _cites(c, **source).answers
+        return AnswerReply(answers=(answer.model_copy(update={"answer_class": AnswerClass.K_DOC}),))
+
+    LiveGoldFake(_reply).install(monkeypatch)
+    report = _run(_set_of(case))
+
+    assert report.score.matched == 1
+    assert report.misses == ()
+    assert (
+        f"Class and file: {case.name}: K_DOC in AGENTS.md, gold K_TOOL in {_file(case.ref)}"
+        in render_resolve_score(report).splitlines()
+    )
+
+    def _gold_quote_that_no_line_holds(c: GoldCase) -> AnswerReply:
+        reply = _reply(c)
+        (answer,) = reply.answers
+        (gold,) = _cites(c, quote="This text is in no file of the base commit 11650.").answers
+        sources = (*answer.sources, *gold.sources)
+        return AnswerReply(answers=(answer.model_copy(update={"sources": sources}),))
+
+    LiveGoldFake(_gold_quote_that_no_line_holds).install(monkeypatch)
+    shown = render_resolve_score(_run(_set_of(case)))
+    assert f"K_DOC in AGENTS.md, gold K_TOOL in {_file(case.ref)}" in shown
+
+    LiveGoldFake().install(monkeypatch)
+    assert "Class and file:" not in render_resolve_score(_run(_set_of(case)))
+
+
+@pytest.mark.mutation_skip
+def test_the_score_names_the_file_of_a_command_source_at_the_base_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _case()
+    start = int(str(case.ref).rpartition(":")[2].split("-")[0])
     read = {
         "kind": "command",
         "ref": "read_file",
-        "arguments": {"path": path, "start_line": start, "end_line": start + 5},
+        "arguments": {"path": _file(case.ref), "start_line": start, "end_line": start + 5},
     }
     LiveGoldFake(lambda c: _cites(c, **read)).install(monkeypatch)
-    assert _run(_set_of(case)).score.matched == 1
+    (kept,) = _run(_set_of(case)).score.cases
 
     # A search over the whole repository names no file.
     text = "Canonical Source"
     search = {"kind": "command", "ref": "search_code", "quote": text, "arguments": {"text": text}}
     LiveGoldFake(lambda c: _cites(c, **search)).install(monkeypatch)
-    assert _run(_set_of(case)).misses == (f"{case.name}: WRONG_SOURCE",)
+    (searched,) = _run(_set_of(case)).score.cases
+
+    assert [(s.file, s.verified) for s in kept.sources] == [(_file(case.ref), True)]
+    assert kept.sources[0].ref.startswith("read_file end_line=")
+    assert [(s.file, s.verified) for s in searched.sources] == [(None, True)]
 
 
 @pytest.mark.mutation_skip
-def test_an_answer_that_the_gold_answer_refutes_does_not_match(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_an_answer_that_says_another_thing_does_not_match(monkeypatch: pytest.MonkeyPatch) -> None:
     case = _case()
-
-    def _empty(c: GoldCase) -> AnswerReply:
-        reply = recorded(c)
-        assert reply is not None
-        (answer,) = reply.answers
-        text = "Nothing is known about this."
-        return AnswerReply(answers=(answer.model_copy(update={"answer": text}),))
-
-    live = LiveGoldFake(_empty, refuted=True).install(monkeypatch)
+    text = "Nothing is known about this."
+    live = LiveGoldFake(lambda c: _says(c, text)).install(monkeypatch)
 
     report = _run(_set_of(case))
 
-    assert live.compared == [("Nothing is known about this.", (case.answer,))]
+    assert live.judged[-1] == (case.question, text, case.answer)
     assert report.score.matched == 0
     assert report.misses == (f"{case.name}: WRONG_ANSWER",)
+
+
+@pytest.mark.mutation_skip
+def test_an_answer_with_a_quote_that_the_base_commit_does_not_hold_does_not_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _case()
+    quote = "This text is in no file of the base commit 11650."
+    live = LiveGoldFake(lambda c: _cites(c, quote=quote)).install(monkeypatch)
+
+    report = _run(_set_of(case))
+
+    assert report.score.matched == 0
+    assert report.misses == (f"{case.name}: NO_SOURCE",)
+    # The judge got the planted pairs only.
+    assert len(live.judged) == len(PLANTED_PAIRS)
+    # A person reads the dropped text and the source that does not hold its quote.
+    (result,) = report.score.cases
+    assert (result.answer, result.reason) == (case.answer, None)
+    assert [(s.quote, s.verified) for s in result.sources] == [(quote, False)]
+
+
+@pytest.mark.mutation_skip
+def test_the_score_file_holds_the_text_and_the_sources_of_each_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    case, step = _case(), _case("P_STEP")
+    LiveGoldFake().install(monkeypatch)
+    target = tmp_path / "score" / "gold_score.json"
+
+    report = evaluate_gold_set(_set_of(case, step), score_path=target)
+
+    written = GoldScore.model_validate_json(target.read_text(encoding="utf-8"))
+    assert written == report.score
+    assert written.cases == (
+        GoldCaseResult(
+            name=case.name,
+            result="K_DOC",
+            gold_class="K_DOC",
+            gold_file=_file(case.ref),
+            answer_class="K_DOC",
+            answer=case.answer,
+            sources=(
+                GoldCaseSource(
+                    kind="path",
+                    ref=str(case.ref),
+                    file=_file(case.ref),
+                    quote=str(case.quote),
+                    verified=True,
+                ),
+            ),
+            reason="The texts.",
+        ),
+        GoldCaseResult(name=step.name, result="P_STEP", gold_class="P_STEP"),
+    )
+    assert f"Text, class and sources of each answer: {target}" in render_resolve_score(report)
+
+
+@pytest.mark.mutation_skip
+def test_a_wrong_planted_pair_stops_the_run_before_the_gold_cases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A judge that marks the opposite pair as a match scores no gold case."""
+    opposite = next(pair for pair in PLANTED_PAIRS if pair.kind == "opposite")
+    live = LiveGoldFake(
+        verdict=lambda q, a, g: a == opposite.answer or right_verdict(q, a, g)
+    ).install(monkeypatch)
+    target = tmp_path / "gold_score.json"
+
+    with pytest.raises(AIClientError, match=r"planted pair: opposite \(The texts\.\)\."):
+        evaluate_gold_set(_set_of(_case()), score_path=target)
+
+    assert live.asked == []
+    assert not target.exists()
+
+
+@pytest.mark.mutation_skip
+def test_a_case_whose_verdict_fails_does_not_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call of the judge that fails in a gold case is a miss, and the output names the error."""
+    case = _case()
+
+    def _verdict(question: str, answer: str, gold: str) -> bool:
+        if question == case.question:
+            raise AIClientError("the match judge did not answer")
+        return right_verdict(question, answer, gold)
+
+    LiveGoldFake(verdict=_verdict).install(monkeypatch)
+
+    report = _run(_set_of(case))
+
+    assert (report.score.matched, report.cases_run, report.passed) == (0, 0, False)
+    (miss,) = report.misses
+    assert miss.startswith(f"{case.name}: ")
+    assert "the match judge did not answer" in miss
+
+
+@pytest.mark.mutation_skip
+def test_a_spent_cap_in_the_planted_pairs_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _spent(*_texts: str) -> bool:
+        raise SpendCapReachedError(spent_usd=1.0, limit_usd=1.0)
+
+    live = LiveGoldFake(verdict=_spent).install(monkeypatch)
+
+    report = _run(_set_of(_case()))
+
+    assert report.stopped == "spend_cap"
+    assert (report.cases_run, report.score.matched, report.passed) == (0, 0, False)
+    assert live.asked == []
+
+
+@pytest.mark.mutation_skip
+def test_a_replay_compares_the_two_texts_and_asks_no_judge(model_fake: ModelFake) -> None:
+    case = _case()
+
+    def _replay(text: str) -> GoldEvalReport:
+        reply = _says(case, text).model_dump(mode="json")
+        gold = _set_of(case.model_copy(update={"recorded_reply": reply}))
+        return evaluate_gold_set(gold, replay=True, write_score=False)
+
+    same = _replay("\n  ".join(str(case.answer).split(" ")))
+    other = _replay(f"{case.answer} It has one more detail.")
+
+    assert same.score.matched == 1
+    assert other.score.matched == 0
+    assert other.misses == (f"{case.name}: WRONG_ANSWER",)
+    assert model_fake.calls == []
 
 
 @pytest.mark.mutation_skip

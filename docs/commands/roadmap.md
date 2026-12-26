@@ -824,7 +824,7 @@ devops roadmap eval funnel [OPTIONS]
 
 ### `devops roadmap eval resolve`
 
-**Ask the model of the task refine the questions of the resolve gold set, and write the score to gold_score.json in the data directory. Each case runs at its base commit. The run stops at its spend cap of 1.00 USD. It can fit the threshold cuts of resolve.question_class too.**
+**Ask the model of the task refine the questions of the resolve gold set, and write the score to gold_score.json in the data directory. Each case runs at its base commit. A judge of the same model decides whether an answer says the same as its gold answer. Before the first case, the judge must be right on four known pairs. The score file holds the text and the sources of each answer. The run stops at its spend cap of 1.00 USD. It can fit the threshold cuts of resolve.question_class too.**
 
 ```bash
 devops roadmap eval resolve [OPTIONS]

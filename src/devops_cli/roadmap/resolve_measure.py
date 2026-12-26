@@ -2,12 +2,13 @@
 live `resolve` run, and the useful share of the items that a row acted on.
 
 **Gold-set gate.** A live run writes answers to GitHub, so it starts only when the score of the
-last gold-set run passes: at least 52 of the 58 gold answers match in class, file and content, each
-of the 19 person steps becomes a criterion, and each of the 10 owner questions gets a frame and no
-answer.
+last gold-set run passes: at least 52 of the 58 gold answers match, each of the 19 person steps
+becomes a criterion, and each of the 10 owner questions gets a frame and no answer.
 The score records how it was made, and the gate takes only the score of a live run of the model that
 the task `refine` uses now (#11402). The score is a file of the data directory, or the packaged file
-when there is none. With no file, 0 answers match and the gate refuses.
+when there is none. With no file, 0 answers match and the gate refuses. The file also holds the
+result of each case with the text and the sources of its answer, which the gate does not read
+(#11650).
 
 **Useful share.** An answered item is useful when its status changes or it closes within 7 days of
 the answer. A split item is useful when a part gets a Status label other than `status/new`, or
@@ -72,10 +73,41 @@ class GoldScoreProvenance(BaseModel):
     spend_usd: float = 0.0
 
 
+class GoldCaseSource(BaseModel):
+    """One source that an answer cites. `file` is the file that it reads, or None when it names
+    none. `verified` tells if the source holds its quote at the base commit of the case."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    ref: str
+    file: str | None
+    quote: str
+    verified: bool
+
+
+class GoldCaseResult(BaseModel):
+    """What a gold-set run did with one case. The case passes when `result` is `gold_class`, else
+    `result` names what is wrong. `answer` is the text that the model gave, also when a check
+    dropped it. `reason` is the reason of the match judge, or None when it did not compare the
+    answer."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    result: str
+    gold_class: str
+    gold_file: str | None = None
+    answer_class: str | None = None
+    answer: str | None = None
+    sources: tuple[GoldCaseSource, ...] = ()
+    reason: str | None = None
+
+
 class GoldScore(BaseModel):
-    """The score of one gold-set run: the matches and the size of each part of the gold set, and
-    how the run made it. `owner_failed` counts the owner questions that got no frame and no
-    answer, because their answer run stopped or failed."""
+    """The score of one gold-set run: the matches and the size of each part of the gold set, how
+    the run made it, and the result of each case that ended. `owner_failed` counts the owner
+    questions that got no frame and no answer, because their answer run stopped or failed."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -87,6 +119,7 @@ class GoldScore(BaseModel):
     p_steps: int = CONST_ROADMAP_RESOLVE_GOLD_P_STEPS
     owner_questions: int = CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS
     provenance: GoldScoreProvenance = GoldScoreProvenance()
+    cases: tuple[GoldCaseResult, ...] = ()
 
 
 def answer_model_name() -> str:
@@ -314,6 +347,8 @@ def measure_useful(
 
 
 __all__ = [
+    "GoldCaseResult",
+    "GoldCaseSource",
     "GoldScore",
     "GoldScoreProvenance",
     "UsefulRow",

@@ -310,6 +310,17 @@ def spend_capability(request_type: str, stage: str | None) -> Any:
     )
 
 
+def request_capabilities(
+    model: Any, *, request_type: str = "chat", stage: str | None = None
+) -> list[Any]:
+    """What each model request of the project carries: its spend record, and the retries of a
+    gateway model. `build_agent` gives them to its agent. An agent that a library builds takes them
+    with `Agent.override`, else its requests write no spend record (#11650)."""
+    from devops_cli.ai.models.gateway import gateway_retry_capabilities
+
+    return [spend_capability(request_type, stage), *gateway_retry_capabilities(model)]
+
+
 def _is_decision_model(model: Any) -> bool:
     """Return True when `model` (or its wrapped delegate) is a System One `DecisionModel`."""
     from pydantic_ai.models.decision import DecisionModel
@@ -373,14 +384,6 @@ def build_agent(
 
             model = resolve_pydantic_ai_model(model, settings=settings)
 
-    from devops_cli.ai.models.gateway import gateway_retry_capabilities
-
-    all_capabilities = [
-        spend_capability(request_type, stage),
-        *gateway_retry_capabilities(model),
-        *(capabilities or ()),
-    ]
-
     agent_kwargs: dict[str, Any] = {
         "name": name,
         "output_type": output_type,
@@ -388,7 +391,10 @@ def build_agent(
         if _is_decision_model(model)
         else _styled_instructions(instructions),
         "tools": tools,
-        "capabilities": all_capabilities,
+        "capabilities": [
+            *request_capabilities(model, request_type=request_type, stage=stage),
+            *(capabilities or ()),
+        ],
         **kwargs,
     }
     if system_prompt:

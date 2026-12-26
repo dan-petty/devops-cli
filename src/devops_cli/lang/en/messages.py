@@ -3233,9 +3233,9 @@ class RoadmapMessages:
         "would take it above its cap of {limit:.2f} USD."
     )
     resolve_gold_bar: str = (
-        "a live run needs {min_matches} of {answers} gold answers that match in class, file and "
-        "content, {p_steps} of {p_steps} person steps as criteria, and a frame with no answer for "
-        "each of the {owner_questions} owner questions"
+        "a live run needs {min_matches} of {answers} gold answers that match, {p_steps} of "
+        "{p_steps} person steps as criteria, and a frame with no answer for each of the "
+        "{owner_questions} owner questions"
     )
     resolve_gold_gate: str = (
         "No gold-set score is stored, so {matched} of {answers} gold answers match: {bar}. Run "
@@ -3263,6 +3263,16 @@ class RoadmapMessages:
         "{cap:.2f} USD, {run} of {total} cases with a result."
     )
     resolve_gold_miss: str = "Miss: {case}"
+    resolve_gold_replay_match: str = "A replay compares the two texts and asks no judge."
+    resolve_gold_no_verdict: str = "The match judge gave no valid verdict."
+    resolve_gold_planted: str = (
+        "The match judge gives a wrong verdict for a planted pair: {pairs}. The run stops before "
+        "the gold cases and writes no score. Spend {spend:.4f} USD."
+    )
+    resolve_gold_class_and_file: str = (
+        "Class and file: {case}: {answer_class} in {files}, gold {gold_class} in {gold_file}"
+    )
+    resolve_gold_texts: str = "Text, class and sources of each answer: {path}"
     resolve_gold_dry_run: str = (
         "A run with no --replay asks the model for {asked} cases and spends at most {cap:.2f} USD."
     )
