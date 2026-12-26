@@ -259,6 +259,8 @@ repos:
       # the same time (#11574). Both write to one pipe, and the push passes only when that text is
       # exactly two exit codes of 0 and an empty report. A temporary file is not safe here: on a full
       # disk it stays empty, as after a scan with no finding.
+      # The last line of the texts shows that each `git log` before it exited 0. The push passes only
+      # with that line (#11594). `git cat-file tag` also fails for a ref that is no annotated tag.
       # pre-commit runs the hook for the first ref of a push that has new commits, and for no other.
       - id: gitleaks-domain
         name: gitleaks-domain (scan staged changes or pushed commits for the configured domain)
@@ -295,9 +297,12 @@ repos:
             texts="$(
               printf '%s\n' "name of the ref" "$PRE_COMMIT_REMOTE_BRANCH" "message of the tag"
               git cat-file tag "$to" 2>/dev/null | sed '1,/^$/d'
-              git log --format='message of commit %H%n%B' $range
-              git log -z --format='file name of commit %H' --name-only --diff-filter=ACR --diff-merges=remerge $range | tr '\0' '\n'
-              git log -U0 --no-color --cc --min-parents=3 --format='resolution of commit %H' $range
+              {
+                git log --format='message of commit %H%n%B' $range &&
+                  git log -z --format='file name of commit %H' --name-only --diff-filter=ACR --diff-merges=remerge $range &&
+                  git log -U0 --no-color --cc --min-parents=3 --format='resolution of commit %H' $range &&
+                  echo "end of the texts"
+              } | tr '\0' '\n'
             )"
 
             scans="$(
@@ -307,7 +312,8 @@ repos:
               wait "$!"
               printf 'exit codes: %s %s\n%s\n' "$?" "$status" "$report"
             )"
-            [ "$scans" = "$(printf 'exit codes: 0 0\n[]')" ] && exit 0
+            last="$(printf '%s\n' "$texts" | tail -n 1)"
+            [ "$scans" = "$(printf 'exit codes: 0 0\n[]')" ] && [ "$last" = "end of the texts" ] && exit 0
 
             diffs="$(printf '%s\n' "$scans" | sed '/^exit codes: /,$d' | grep -E '^(RuleID|File|Commit): | (ERR|FTL) ')"
             printf '%s\n' "$diffs" | scan stdin >/dev/null || diffs="$(printf '%s\n' "$diffs" | grep -E '^(RuleID|Commit): ')"
