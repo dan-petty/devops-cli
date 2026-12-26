@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 _ORIGIN = "https://github.com/example/repo"
+_LABELS = {"roadmap.devops-cli/owner": "example", "roadmap.devops-cli/repo": "repo"}
 
 
 def _kustomize(call: ProcessCall) -> ProcessAnswer:
@@ -42,13 +43,22 @@ def _render_answers(process_fake: ProcessFake) -> Iterator[None]:
     yield
 
 
-def _write_app(apps_dir: Path, name: str, namespace: str, *, path: str | None = None) -> None:
-    """Write a kustomize path Application or Helm chart Application under `argocd/apps/`."""
+def _write_app(
+    apps_dir: Path,
+    name: str,
+    namespace: str,
+    *,
+    path: str | None = None,
+    labels: Mapping[str, str] = _LABELS,
+) -> None:
+    """Write a kustomize path Application or Helm chart Application under `argocd/apps/`, with the
+    repository labels `labels`."""
+    metadata = {"name": name, "namespace": "argocd", "labels": dict(labels)}
     if path is not None:
         doc = {
             "apiVersion": "argoproj.io/v1alpha1",
             "kind": "Application",
-            "metadata": {"name": name, "namespace": "argocd"},
+            "metadata": metadata,
             "spec": {
                 "project": "default",
                 "source": {"repoURL": _ORIGIN, "path": path},
@@ -59,7 +69,7 @@ def _write_app(apps_dir: Path, name: str, namespace: str, *, path: str | None = 
         doc = {
             "apiVersion": "argoproj.io/v1alpha1",
             "kind": "Application",
-            "metadata": {"name": name, "namespace": "argocd"},
+            "metadata": metadata,
             "spec": {
                 "project": "default",
                 "sources": [
@@ -968,3 +978,101 @@ def test_a_gateway_counts_as_the_workload_that_its_controller_makes(
     result = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
 
     assert result.exit_code == code, result.output
+
+
+def _catalog_of(cli: Callable[..., Any], k8s_dir: Path) -> dict[str, dict[str, Any]]:
+    """The services of the JSON catalog, by their name."""
+    result = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+    assert result.exit_code == 0, result.output
+    return {service["name"]: service for service in json.loads(result.output)["services"]}
+
+
+def _repository_cells(cli: Callable[..., Any], k8s_dir: Path) -> dict[str, str]:
+    """The cell `Repository` of each service of `CATALOG.md`, by the name of the service."""
+    result = cli("k8s", "catalog", "--k8s-dir", str(k8s_dir))
+    assert result.exit_code == 0, result.output
+    text = (k8s_dir / "CATALOG.md").read_text(encoding="utf-8")
+    table = text.partition("## Services")[2].partition("## SLOs")[0]
+    rows = [
+        [cell.strip() for cell in line.split("|")[1:-1]]
+        for line in table.splitlines()
+        if line.startswith("|")
+    ]
+    column = rows[0].index("Repository")
+    return {row[0]: row[column] for row in rows[2:]}
+
+
+def test_the_catalog_shows_the_repositories_of_the_applications_of_each_service(
+    tmp_path: Path, process_fake: ProcessFake, cli: Callable[..., Any]
+) -> None:
+    """Scenario: The labels of the Applications give the repositories. A service with two
+    repositories lists both in order, one time each, and a service with no Application has none and
+    passes the check (#11567)."""
+    catalog = (
+        '[[service]]\nname = "roadmap-service"\napplications = ["devops", "ingress"]\n'
+        'tier = 1\ndata_class = "owned"\n\n'
+        '[[service]]\nname = "metrics-store"\napplications = ["metrics-store"]\n'
+        'tier = 3\ndata_class = "telemetry"\n\n'
+        '[[service]]\nname = "router"\napplications = []\n'
+        'tier = 3\ndata_class = "none"\n'
+    )
+    k8s_dir = _seed_base_fixture(tmp_path, process_fake, catalog_toml=catalog)
+    apps = k8s_dir / "argocd" / "apps"
+    owner = {"roadmap.devops-cli/owner": "dan-petty"}
+    _write_app(
+        apps,
+        "devops",
+        "devops",
+        path="k8s/devops",
+        labels=owner | {"roadmap.devops-cli/repo": "other"},
+    )
+    homelab = owner | {"roadmap.devops-cli/repo": "homelab"}
+    _write_app(apps, "ingress", "devops", path="k8s/ingress", labels=homelab)
+    _write_app(apps, "metrics-store", "monitoring", labels=homelab)
+
+    services = _catalog_of(cli, k8s_dir)
+    assert {name: service["repositories"] for name, service in services.items()} == {
+        "roadmap-service": ["dan-petty/homelab", "dan-petty/other"],
+        "metrics-store": ["dan-petty/homelab"],
+        "router": [],
+    }
+    assert _repository_cells(cli, k8s_dir) == {
+        "roadmap-service": "dan-petty/homelab, dan-petty/other",
+        "metrics-store": "dan-petty/homelab",
+        "router": "",
+    }
+    check = cli("k8s", "catalog", "--check", "--k8s-dir", str(k8s_dir))
+    assert check.exit_code == 0, check.output
+
+
+@pytest.mark.parametrize("output_format", ["markdown", "json"])
+@pytest.mark.parametrize(
+    "labels",
+    [
+        {},
+        {"roadmap.devops-cli/owner": "example"},
+        {"roadmap.devops-cli/repo": "repo"},
+        {"roadmap.devops-cli/owner": "example", "roadmap.devops-cli/repo": ""},
+    ],
+    ids=["no-label", "no-repo", "no-owner", "empty-repo"],
+)
+def test_the_check_refuses_an_application_with_no_repository_label(
+    labels: dict[str, str],
+    output_format: str,
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+) -> None:
+    """Scenario: An Application of a service has no repository label. The check exits 1 and names the
+    service and the Application, also for a file that is current, and names no other (#11567)."""
+    k8s_dir = _seed_base_fixture(tmp_path, process_fake)
+    _write_app(k8s_dir / "argocd" / "apps", "metrics-store", "monitoring", labels=labels)
+    assert _repository_cells(cli, k8s_dir)["metrics-store"] == ""
+
+    args = ("--check", "--format", output_format, "--k8s-dir", str(k8s_dir))
+    result = cli("k8s", "catalog", *args)
+
+    text = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "service 'metrics-store': Application 'metrics-store'" in text
+    assert "roadmap-service" not in text

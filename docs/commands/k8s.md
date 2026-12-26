@@ -578,7 +578,7 @@ devops k8s catalog [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
-| `--check` | `boolean` | - | Compare the generated Markdown catalog against CATALOG.md without writing it, and exit 1 when missing or out of date. |
+| `--check` | `boolean` | - | Compare the generated Markdown catalog against CATALOG.md without writing it, and exit 1 when it is missing or out of date, or when an Application of a service does not have the labels roadmap.devops-cli/owner and roadmap.devops-cli/repo. |
 | `--format` | `choice (markdown|json)` | `markdown` | Output format for `devops k8s catalog`: markdown or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
