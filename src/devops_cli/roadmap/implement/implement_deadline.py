@@ -29,15 +29,16 @@ it keeps its deadline. A restart of the Service loses nothing.
 the pod holds the slot of the lane `implement` and writes no log. The report counts the run like a
 stall, so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so
 the report gives the run the class `unschedulable`, not `timeout` (#10639). A Workflow that waits
-for another implement Workflow has no pod: the semaphore `implement` queues it, so this rule does
-not end it (#11248).
+for a slot of the semaphore `implement` has no pod, so this rule does not end it (#11248).
 
 **Wait for the memory of another job.** The volume of a Workflow is on one node, the node of its
 earlier pods. While that node holds a live pod of a stage, a fix-checks or another implement unit,
-an unschedulable pod can start when that unit ends. So each round counts the wait as progress, and
+an unschedulable pod can start when that unit ends. The first pod of a Workflow has no node yet, so
+it can start when such a unit ends on any node: two implement Workflows run at one time, and the
+first pod of one can wait for the other (#11536). So each round counts the wait as progress, and
 the limit above counts from the last such round (#11248). After the stall time, a wait is no
-progress any more. So a pod that can never start on that node ends too, and
-`continuations_per_item` bounds the tries.
+progress any more. So a pod that can never start ends too, and `continuations_per_item` bounds the
+tries.
 
 **Refused patch.** ValidatingAdmissionPolicy `roadmap-service-workflows` names each annotation of
 this module. When the API refuses the patch of one Job, the Service logs a warning with the item
@@ -197,14 +198,16 @@ def _stall(
 def _unschedulable_for(api: ClusterJobs, job: ClusterJob, moment: float) -> tuple[int, bool]:
     """The seconds that a pod of Workflow `job` has been unschedulable, and whether it is beside
     another roadmap job: a large pod of one is on the node that holds the volume of the Workflow,
-    which is the node of its earlier pods (#11248). 0 when no pod is unschedulable, or when the API
-    refuses a read: the stall still ends a Workflow that this read cannot judge."""
+    which is the node of its earlier pods (#11248). The first pod can go to any node, so a large pod
+    on any node counts for it (#11536). 0 when no pod is unschedulable, or when the API refuses a
+    read: the stall still ends a Workflow that this read cannot judge."""
     try:
         pods = api.job_pods(job.name, workflow=True)
         since = [p.unschedulable_since for p in pods if p.unschedulable_since is not None]
         if not since:
             return 0, False
-        beside_job = not api.large_model_pod_nodes().isdisjoint(p.node for p in pods)
+        own, busy = {p.node for p in pods if p.node}, api.large_model_pod_nodes()
+        beside_job = bool(busy & own if own else busy)
     except ClusterJobError:
         return 0, False
     return int(moment - min(since).timestamp()), beside_job

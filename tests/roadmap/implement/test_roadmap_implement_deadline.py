@@ -741,25 +741,46 @@ def _placed_pod(component: str, *, node: str, phase: str = "Running") -> Any:
     return held
 
 
+def _answer_pods(
+    kube: FakeCluster, monkeypatch: pytest.MonkeyPatch, own: list[Any], others: list[Any]
+) -> None:
+    """The cluster holds the pods `own` of the Workflow and the pods `others` of the other roadmap
+    jobs. The answer follows the label selector, as the answer of the API does."""
+    for held in own:
+        held.metadata.labels[WORKFLOW_POD_SELECTOR_LABEL] = _created(kube)["metadata"]["name"]
+
+    def _selected(namespace: str, *, label_selector: str, **_: Any) -> Any:
+        key, _equals, value = label_selector.partition("=")
+        pods = (*own, *others)
+        return SimpleNamespace(items=[p for p in pods if p.metadata.labels.get(key) == value])
+
+    monkeypatch.setattr(kube.core, "list_namespaced_pod", _selected)
+
+
+def _first_pod_waits_beside(
+    kube: FakeCluster, monkeypatch: pytest.MonkeyPatch, others: list[Any]
+) -> None:
+    """The first pod of the Workflow, `prepare`, has been unschedulable since `START`. No node holds
+    a pod or the volume of the Workflow. `others` are the pods of the other roadmap jobs."""
+    prepare = _unschedulable_pod(START)
+    _pending_pod(kube, prepare)
+    prepare.metadata.labels = {
+        JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
+        COMPONENT_LABEL: "roadmap-implement",
+    }
+    _answer_pods(kube, monkeypatch, [prepare], others)
+
+
 def _agent_waits_beside(
     kube: FakeCluster, monkeypatch: pytest.MonkeyPatch, others: list[Any]
 ) -> None:
     """The `prepare` pod of the Workflow bound its volume to `node-a`, and its `agent` pod has been
-    unschedulable since `START`. `others` are the pods of the other roadmap jobs. The answer
-    follows the label selector, as the answer of the API does."""
+    unschedulable since `START`. `others` are the pods of the other roadmap jobs."""
     waiting_pod = _unschedulable_pod(START)
     _pending_pod(kube, waiting_pod)
     prepare = _placed_pod("roadmap-implement", node="node-a", phase="Succeeded")
     waiting_pod.metadata.labels = dict(prepare.metadata.labels)
-    for own in (prepare, waiting_pod):
-        own.metadata.labels[WORKFLOW_POD_SELECTOR_LABEL] = _created(kube)["metadata"]["name"]
-
-    def _selected(namespace: str, *, label_selector: str, **_: Any) -> Any:
-        key, _equals, value = label_selector.partition("=")
-        pods = (prepare, waiting_pod, *others)
-        return SimpleNamespace(items=[p for p in pods if p.metadata.labels.get(key) == value])
-
-    monkeypatch.setattr(kube.core, "list_namespaced_pod", _selected)
+    _answer_pods(kube, monkeypatch, [prepare, waiting_pod], others)
 
 
 @pytest.mark.parametrize(
@@ -779,6 +800,28 @@ def test_a_wait_for_the_memory_of_another_roadmap_job_keeps_the_workflow(
     seed_staged(store)
     _round(store, staged_repo)
     _agent_waits_beside(kube, monkeypatch, [_placed_pod(component, node="node-a")])
+    now.shift(STALL - 1)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), STALLED in wf["metadata"]["annotations"]) == (None, False)
+
+
+def test_the_first_pod_waits_for_the_memory_of_the_other_implement_workflow(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two implement Workflows run at one time. The first pod of the second one has no node yet, so
+    the end of the other implement pod gives it room on any node, and its wait uses no continuation
+    (#11536)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _first_pod_waits_beside(kube, monkeypatch, [_placed_pod("roadmap-implement", node="node-a")])
     now.shift(STALL - 1)
 
     _round(store, staged_repo)
@@ -815,13 +858,15 @@ def test_the_ten_minutes_count_from_the_end_of_the_wait_for_another_roadmap_job(
 
 
 @pytest.mark.parametrize(
-    "other",
+    ("waits_beside", "other"),
     [
-        _placed_pod("roadmap-stage", node="node-b"),
-        _placed_pod("roadmap-stage", node="node-a", phase="Succeeded"),
-        _placed_pod("roadmap-review", node="node-a"),
+        (_agent_waits_beside, _placed_pod("roadmap-stage", node="node-b")),
+        (_agent_waits_beside, _placed_pod("roadmap-stage", node="node-a", phase="Succeeded")),
+        (_agent_waits_beside, _placed_pod("roadmap-review", node="node-a")),
+        (_first_pod_waits_beside, _placed_pod("roadmap-implement", node="node-a", phase="Failed")),
+        (_first_pod_waits_beside, _placed_pod("roadmap-review", node="node-a")),
     ],
-    ids=["another-node", "ended", "small-job"],
+    ids=["another-node", "ended", "small-job", "first-pod-ended", "first-pod-small-job"],
 )
 def test_a_pod_that_no_roadmap_job_holds_back_ends_its_workflow(
     store: InMemoryRoadmapStore,
@@ -830,13 +875,14 @@ def test_a_pod_that_no_roadmap_job_holds_back_ends_its_workflow(
     kube: FakeCluster,
     now: ClockFake,
     monkeypatch: pytest.MonkeyPatch,
+    waits_beside: Callable[..., None],
     other: Any,
 ) -> None:
-    """No live pod of a stage, implement or fix-checks job is on the node of the volume, so the end
-    of such a job does not give the pod its memory (#11248)."""
+    """No live pod of a stage, implement or fix-checks job is on the node of the volume, or on any
+    node for the first pod, so the end of such a job does not give the pod its memory (#11248)."""
     seed_staged(store)
     _round(store, staged_repo)
-    _agent_waits_beside(kube, monkeypatch, [other])
+    waits_beside(kube, monkeypatch, [other])
     now.shift(11 * 60)
 
     _round(store, staged_repo)
@@ -848,6 +894,7 @@ def test_a_pod_that_no_roadmap_job_holds_back_ends_its_workflow(
     )
 
 
+@pytest.mark.parametrize("waits_beside", [_agent_waits_beside, _first_pod_waits_beside])
 def test_a_pod_that_can_never_start_ends_while_other_roadmap_jobs_run_on_its_node(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
@@ -855,13 +902,14 @@ def test_a_pod_that_can_never_start_ends_while_other_roadmap_jobs_run_on_its_nod
     kube: FakeCluster,
     now: ClockFake,
     monkeypatch: pytest.MonkeyPatch,
+    waits_beside: Callable[..., None],
 ) -> None:
     """The node is too small for the pod, and a pod of another job is on it in each round. The wait
     counts as progress only up to the stall time, so the Workflow does not hold its lane for good
     (#11248)."""
     seed_staged(store)
     _round(store, staged_repo)
-    _agent_waits_beside(kube, monkeypatch, [_placed_pod("roadmap-stage", node="node-a")])
+    waits_beside(kube, monkeypatch, [_placed_pod("roadmap-stage", node="node-a")])
     jobs = ClusterJobs()
     waited = 0
 
