@@ -11,7 +11,7 @@
 #
 # The mutex `item-<owner>.<name>-shard-<k>` (ADR 0022 section 4) holds one unit per item, with
 # `<k>` the item number modulo 16, so the lock set stays bounded. Semaphore `implement` of
-# ConfigMap `roadmap-limits` runs one implement Workflow at one time, and a queued Workflow has no
+# ConfigMap `roadmap-limits` runs 2 implement Workflows at one time (#11536), and a queued one has no
 # pod (#11248). The Workflow sets `automountServiceAccountToken: false` and
 # `executor.serviceAccountName: argo-executor`; each step pod runs as ServiceAccount `devops-cli`.
 apiVersion: argoproj.io/v1alpha1

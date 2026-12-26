@@ -1244,7 +1244,7 @@ DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES: int = 360
 DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS: int = 3
 # The model Jobs that run at once in the cluster, for every repository together: implement, stage
 # and fix-checks Jobs (#5027). The semaphores `implement` and `agent` (stage) of ConfigMap
-# `roadmap-limits` each run 1 Workflow at one time, and a fix-checks Job holds none (#11248).
+# `roadmap-limits` run 2 and 1 Workflows at one time, and a fix-checks Job holds none (#11248).
 DEFAULT_ROADMAP_MODEL_JOBS: int = 2
 # The bots whose issues no roadmap row takes (#6038): the bot of the Renovate App, whose Dependency
 # Dashboard is a tracking issue that Renovate owns and writes again each run, so it is no work item.

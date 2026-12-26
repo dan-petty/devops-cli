@@ -234,6 +234,7 @@ def route_pull_status(
     pull: int = PULL,
     *,
     branch: str | None = None,
+    repo: str = STAGE_REPO,
 ) -> None:
     """GitHub's answer to the read of the state of pull request `pull`. The answer names the head
     branch `branch`. With no `branch`, a status that names no head branch gets `BRANCH`, the
@@ -243,7 +244,7 @@ def route_pull_status(
     head: dict[str, object] = {"ref": BRANCH, **(given if isinstance(given, dict) else {})}
     if branch is not None:
         head["ref"] = branch
-    api.route("GET", f"/repos/{STAGE_REPO}/pulls/{pull}", github_json({**status, "head": head}))
+    api.route("GET", f"/repos/{repo}/pulls/{pull}", github_json({**status, "head": head}))
 
 
 @pytest.fixture
