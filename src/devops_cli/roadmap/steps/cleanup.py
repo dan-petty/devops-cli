@@ -11,6 +11,13 @@ code. The step calls no model. It makes one read of the branches of `origin`, th
   of the form `type/number-slug` of a closed item that only the identity of the clone wrote to.
 - **Not Ready.** An empty branch (no commit past the default branch) of an open item that is not
   Ready.
+- **Closed plan branch.** The recorded plan branch of an open item whose Status is neither New nor
+  Ready, when the recorded plan pull request is closed with no merge, the tip of the branch is the
+  head of that pull request, only the identity of the clone wrote to the branch, and no open pull
+  request has the branch as its head. It deletes the branch only: it changes no Status, posts no
+  comment and keeps the record of the plan. A branch whose tip is not the head of the pull request
+  stays, and `stage.kept_tip` holds the tip, so a later tick reads the pull request only for
+  another tip.
 - **Rejected plan.** A plan pull request that a person closed with no merge. The step judges it
   one time: it writes `stage.rejected` and clears the keys of the plan, so a later tick finds no
   staged plan to read.
@@ -33,13 +40,15 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS,
+    CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
-from devops_cli.exceptions import GitOperationError
+from devops_cli.exceptions import DevOpsCLIError, GitHubRateLimitError, GitOperationError
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.git.worktree_add import read_remote_heads, remote_tips
 from devops_cli.lang import MESSAGES
@@ -47,14 +56,24 @@ from devops_cli.roadmap.clone_git import git, remote_head_exists
 from devops_cli.roadmap.planned import read_planned_changes
 from devops_cli.roadmap.refine.refine import inspect_checkout
 from devops_cli.roadmap.stage.stage import (
+    STOP_THE_RUN,
     Removal,
+    StageFailure,
     StageWriter,
     foreign_commits,
     raise_for_failed,
     read_cleanup_round,
+    write_each,
+    write_failure,
 )
 from devops_cli.roadmap.stage.stage_pending import recorded_pending
-from devops_cli.roadmap.stores.store import GitHubState, StageRecordKey
+from devops_cli.roadmap.stage.stage_rejected import closed_plan_status
+from devops_cli.roadmap.stores.store import (
+    GitHubState,
+    ImplementRecordKey,
+    StageRecordKey,
+    recorded_plan,
+)
 from devops_cli.telemetry.instruments import ROADMAP_ISSUE_BRANCHES, emit
 
 if TYPE_CHECKING:
@@ -67,6 +86,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _OPERATION = "roadmap.cleanup"
+# The errors that stop the round and not only an item, as in the rule of a rejected plan.
+_STOPS: Final[tuple[type[DevOpsCLIError], ...]] = (*STOP_THE_RUN, GitHubRateLimitError)
 
 _sent_issue_branches: dict[str, set[int]] = {}
 """The issues that the last round of each repository sent a branch count for, in this process, by
@@ -182,13 +203,66 @@ def _is_app_only_branch(source: Path, branch: str) -> bool:
         raise
 
 
-def _app_only(
+def _closed_plan_branches(
     store: RoadmapStore,
+    repo: str,
+    source: Path,
+    tips: dict[str, str],
+    items: list[Item],
+    claimed: set[str],
+    drafts: set[str],
+) -> tuple[list[Removal], list[tuple[Item, str]], list[StageFailure]]:
+    """Judge the recorded plan branch of each open item whose Status is neither New nor Ready:
+    the branches to delete, the items whose branch stays at a tip that is not the head of the
+    closed pull request, with that tip, and the failed reads.
+
+    A branch goes when its plan pull request is closed with no merge, the head of the pull request
+    is the tip of the branch, only the identity of the clone wrote to the branch, and no open pull
+    request has it as its head. A branch that also holds the delivery of the item stays, because a
+    delete would lose that work (#6024). A branch that is not on origin, that a person wrote to, or
+    that stayed at the same tip before costs no request. An error that stops the run goes on to the
+    caller, as in the rule of a rejected plan."""
+    removals: list[Removal] = []
+    stay: list[tuple[Item, str]] = []
+    failures: list[StageFailure] = []
+    for item in items:
+        plan = recorded_plan(item)
+        if (
+            item.state is not GitHubState.OPEN
+            or item.status in (CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY)
+            or plan is None
+            or plan.branch not in tips
+            or plan.branch in claimed
+            or plan.branch in drafts
+            or item.job_record.get(ImplementRecordKey.BRANCH) == plan.branch
+            or item.job_record.get(StageRecordKey.KEPT_TIP) == tips[plan.branch]
+            or not _is_app_only_branch(source, plan.branch)
+        ):
+            continue
+        tip = tips[plan.branch]
+        try:
+            status = closed_plan_status(repo, plan)
+        except _STOPS:
+            raise
+        except DevOpsCLIError as exc:
+            failures.append(write_failure(item, exc))
+            continue
+        if status is None:
+            continue
+        if status.head_sha == tip:
+            removals.append(Removal(item, plan.branch, None, tip=tip, keep_record=True))
+        else:
+            stay.append((item, tip))
+    return removals, stay, failures
+
+
+def _app_only(
     source: Path,
     planned: PlannedChanges,
     tips: dict[str, str],
     items: list[Item],
     claimed: set[str],
+    drafts: set[str],
 ) -> list[Removal]:
     """The branches of the form `type/number-slug` that only the identity of the clone wrote to,
     and that no other rule judged: a branch of a closed item, and an empty branch of an open item
@@ -203,7 +277,6 @@ def _app_only(
         candidates.append((by_number[parts.issue], branch))
     if not candidates:
         return []
-    drafts = {pull.head_ref for pull in store.open_pulls()}
     removals: list[Removal] = []
     for item, branch in candidates:
         if branch in drafts or not _is_app_only_branch(source, branch):
@@ -292,13 +365,38 @@ def run_cleanup(
         *(r.branch for r in read.live),
         *(found.branch for found in plan.rejections if found.branch is not None),
     }
-    extra = _app_only(store, source, planned, tips, items, claimed)
-    plan = replace(plan, removals=(*plan.removals, *extra))
+    # Both rules judge only a branch that names an issue, so a repository with none sends no request.
+    drafts = (
+        {pull.head_ref for pull in store.open_pulls()}
+        if any(parse_branch(branch) for branch in tips)
+        else set()
+    )
+    closed_branches, stay, closed_failures = _closed_plan_branches(
+        store, repo, source, tips, items, claimed, drafts
+    )
+    claimed |= {r.branch for r in closed_branches}
+    extra = _app_only(source, planned, tips, items, claimed, drafts)
+    plan = replace(
+        plan,
+        removals=(*plan.removals, *closed_branches, *extra),
+        failed=(*plan.failed, *closed_failures),
+    )
     _emit_issue_branches(repo, tips)
     young = _young_marks(items, tips, at)
     if not confirm:
         lines = _lines(plan, read.live, young, None, ())
         return CleanupResult(repo, "planned", lines)
+    unmarked: list[StageFailure] = []
+    write_each(
+        [
+            (item, partial(store.set_marks, item, {StageRecordKey.KEPT_TIP: tip}))
+            for item, tip in stay
+        ],
+        [],
+        unmarked,
+        also_stop=_STOPS,
+    )
+    plan = replace(plan, failed=(*plan.failed, *unmarked))
     writer = StageWriter(store, source, now=at, repo=repo)
     writer.begin(plan, set())
     applied = writer.applied()

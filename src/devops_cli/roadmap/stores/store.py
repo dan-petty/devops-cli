@@ -331,7 +331,10 @@ class StageRecordKey(StrEnum):
     implement round reads the effort that a planned bug item lacks from it (#11289). The
     stage row of the Service checks in
     for a Job that ended with no check-in (#4559), and records each eviction that it frees in
-    `stage.evictions`, the hash of the body and the count as JSON."""
+    `stage.evictions`, the hash of the body and the count as JSON. `stage.kept_tip` is the commit
+    at which the row `cleanup` kept the branch of a closed plan, because the commit is not the
+    head of the pull request: the row reads the pull request again only for another commit
+    (#11716)."""
 
     BRANCH = "stage.branch"
     PR = "stage.pr"
@@ -357,6 +360,7 @@ class StageRecordKey(StrEnum):
     ATTEMPTS = "stage.attempts"
     EVICTIONS = "stage.evictions"
     SIZE = "stage.size"
+    KEPT_TIP = "stage.kept_tip"
 
 
 # The keys of the check-out and the check-in of a stage Job (#5483).

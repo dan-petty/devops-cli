@@ -902,13 +902,16 @@ class Removal:
     closes its draft pull request and deletes it, or, when `gone`, only clears the record. With
     `orphan`, the item is open and holds the intent mark of the job and no pull request (#4051):
     the writer finds the draft by its branch. `tip` is the commit that the read judged: the delete
-    leases it, so a commit that someone pushed since keeps the branch (#5026)."""
+    leases it, so a commit that someone pushed since keeps the branch (#5026). With
+    `keep_record`, the item is open and at work: the writer deletes the branch only, and a later
+    round can still judge the closed plan when the item goes back to Ready (#11716)."""
 
     item: Item
     branch: str
     pull: int | None
     gone: bool = False
     orphan: bool = False
+    keep_record: bool = False
     tip: str = ""
 
     @property
@@ -1453,7 +1456,7 @@ def read_stage_round(
         kept=(*kept, *orphans_kept, *rejections.kept),
         planned=planned,
         unmatched=unmatched,
-        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        failed=tuple(write_failure(f.item, f.error) for f in rejections.failures),
         rejections=rejections.found,
         missing=missing,
         queue=selection.queue,
@@ -1495,7 +1498,7 @@ def read_cleanup_round(
         removals=(*removals, *(o for o in orphans if o not in live)),
         kept=(*kept, *orphans_kept, *rejections.kept),
         planned=planned,
-        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        failed=tuple(write_failure(f.item, f.error) for f in rejections.failures),
         rejections=rejections.found,
     )
     return CleanupRead(plan, live)
@@ -1653,7 +1656,7 @@ def _stage_one(
     return pull.number
 
 
-def _write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
+def write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
     """The failure of a write: the error's class and its message, credentials masked."""
     return StageFailure(
         item.number,
@@ -1673,7 +1676,8 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
     that is gone needs only the record cleared. The draft is the pull request that the writer
     found with the branch as its head (`StageWriter._remove`, #7347). Under #5499 and #6668, an
     App-only branch of an open Ready orphan is kept with its `stage.pending` mark so the stage
-    pipeline can resume on it."""
+    pipeline can resume on it. The branch of a removal with `keep_record` goes, and the record
+    stays (#11716)."""
     kept_orphan = (
         not removal.gone and removal.orphan and removal.item.status == CONST_ROADMAP_STATUS_READY
     )
@@ -1682,6 +1686,8 @@ def _remove_staged(store: RoadmapStore, repo: str, source: Path, removal: Remova
             get_github_session().client.close_pull(repo, removal.pull)
         if not kept_orphan:
             _delete_rejected_branch(source, removal.branch, removal.tip)
+    if removal.keep_record:
+        return
     cleared = (
         tuple(key for key in STAGE_REMOVAL_KEYS if key is not StageRecordKey.PENDING)
         if kept_orphan
@@ -1781,9 +1787,9 @@ def write_each(
             raise
         except GitHubNotAnIssueError as gone:
             if gone.number != item.number:
-                failed.append(_write_failure(item, gone))
+                failed.append(write_failure(item, gone))
         except DevOpsCLIError as exc:
-            failed.append(_write_failure(item, exc))
+            failed.append(write_failure(item, exc))
         else:
             done.append(item.number)
 
@@ -2603,4 +2609,5 @@ __all__ = [
     "unmatched_items",
     "walk_named",
     "write_each",
+    "write_failure",
 ]

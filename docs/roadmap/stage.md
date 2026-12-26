@@ -66,6 +66,21 @@ A run takes a recorded name as the name of an item only with proof (#7347). A re
 
 Each run first replaces the job record of an item whose body holds a record that was written for another issue, with one write ([The issue of a record](../ROADMAP_WORKFLOW.md#the-issue-of-a-record)). A person can transfer an issue to another repository, and the issue then holds the record of the repository that it left. The plan of a run lists these items under `## Records to replace`.
 
+## The branches that the cleanup row deletes
+
+The `cleanup` row deletes a branch under one of five rules. The table names the item Status that
+each rule takes and what the rule deletes.
+
+| The rule | The item Status | What it deletes |
+| :--- | :--- | :--- |
+| A rejected plan | open, New or Ready | the plan branch of a plan pull request that a person closed with no merge |
+| A closed item | closed | its recorded branch, or its other App-only branch |
+| An App-only branch | closed, or open and not Ready | a branch that holds no commit past the default branch |
+| An orphan | open, with an old `stage.pending` mark and no pull request; no stage Job holds the item | the branch of the mark |
+| A closed plan branch of a started item | open, not New and not Ready | the recorded plan branch, when the plan pull request is closed with no merge, the head of the pull request is the tip of the branch, only the identity of the clone wrote to it, no open pull request has it as its head, and it does not hold the delivery of the item |
+
+The closed plan branch rule deletes the branch only. It changes no Status, posts no comment and keeps the record of the plan. Thus, if the item goes back to Ready, the rule of a rejected plan still finds the closed pull request. A branch whose tip is not the head of the pull request stays. The mark `stage.kept_tip` holds that tip, and the row reads the pull request again only when the branch has another tip.
+
 ## The orphan draft of a failed write
 
 The job writes the intent mark `stage.pending` before it pushes the branch of an item. The mark is JSON with the branch name and the time. The write of the record after the draft clears it. When that write fails, or the worker dies between the push and the record, the item keeps the mark and has a pushed branch and a draft but no `stage.pr`. This is an orphan.
@@ -78,7 +93,7 @@ The `cleanup` row of `NO_MODEL_ROWS` judges an open item that holds the mark and
 
 A pushed branch with no mark is never an orphan, because a person or another agent can own it. A retitle between the failure and the next round does not matter, because the job uses the branch of the mark and not the slug of the title. A closed item that holds the mark is not judged. A bad value of the mark counts as no mark.
 
-The step deletes each branch with `git push --force-with-lease=refs/heads/<branch>:<sha>` against the commit that it judged, so a commit that someone pushed since keeps the branch. It also deletes the other App-only branches of a closed item, and the empty App-only branch of an open item that is not Ready, when no open pull request has the branch as its head. It sends the gauge `devops_cli_roadmap_issue_branches`, and the alert `RoadmapIssueTwoBranches` fires when one issue has two branches for 1 hour. It judges a closed plan pull request one time: the rejection record that it writes removes the plan from the next read.
+The step deletes each branch with `git push --force-with-lease=refs/heads/<branch>:<sha>` against the commit that it judged, so a commit that someone pushed since keeps the branch. It also deletes the other App-only branches of a closed item, and the empty App-only branch of an open item that is not Ready, when no open pull request has the branch as its head. It sends the gauge `devops_cli_roadmap_issue_branches`, and the alert `RoadmapIssueTwoBranches` fires when one issue has two branches for 1 hour. It judges a closed plan pull request of a New or Ready item one time: the rejection record that it writes removes the plan from the next read. The closed plan branch of a started item goes by the rule of [The branches that the cleanup row deletes](#the-branches-that-the-cleanup-row-deletes).
 
 A stage Job judges the mark of its own item at any age when the check-out of the item (`stage.job`) names the Job: no other run publishes that item. So the pod that the Job controller runs again after an eviction removes the branch of the pod before it, and plans and stages the item in the same run ([The stage Job](#the-stage-job)).
 
