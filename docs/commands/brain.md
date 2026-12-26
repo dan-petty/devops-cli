@@ -25,6 +25,7 @@ devops brain search [OPTIONS] <text>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--private-scope` | `string` | `` | Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`). |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
@@ -49,6 +50,7 @@ devops brain show [OPTIONS] <entry_id>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--private-scope` | `string` | `` | Read the private entries of this scope too: a repository (owner/name) or `owner`. Each one is marked private. It needs the brain endpoint (`roadmap.brain.url`). |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 

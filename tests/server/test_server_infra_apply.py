@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +17,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
@@ -48,24 +48,16 @@ def fake_cluster(cluster: FakeCluster) -> FakeCluster:
     return cluster
 
 
-class _ServiceConfig:
-    def __init__(self) -> None:
-        self.lanes: dict[str, tuple[str, ...]] = {}
-
-
 class _FakeServiceManager:
     def __init__(self) -> None:
         self.bot_login = None
         self.managed_repos = {REPO}
         self.webhook_secret = SECRET
         self.delivery_cache = DeliveryMarks(None)
-        self.config = _ServiceConfig()
+        self.config = ServiceConfig()
 
     def is_draining(self) -> bool:
         return False
-
-    def enqueue_trigger(self, *args: Any, **kwargs: Any) -> bool:
-        return True
 
 
 def test_two_merged_deliveries_create_one_job(

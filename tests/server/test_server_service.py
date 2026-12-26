@@ -1,4 +1,4 @@
-"""Unit tests for service mode, webhook verification, and each repository's lane queues."""
+"""Unit tests for service mode and webhook verification."""
 
 from __future__ import annotations
 
@@ -8,30 +8,22 @@ import hmac
 import io
 import json
 import logging
-import queue
 import sys
-import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
-from functools import partial
+from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fakeredis import FakeServer
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prometheus_client.parser import text_string_to_metric_families
 from pydantic import ValidationError, create_model
 
 from devops_cli.config.constants import (
-    CONST_GH_RATE_LIMIT_CLOCK_SKEW_BOUND_SECONDS,
     CONST_GH_WEBHOOK_DELIVERY_HEADER,
     CONST_GH_WEBHOOK_EVENT_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
-    CONST_GRAPHQL_REFUSAL_RESET_KEY,
     CONST_MAX_ERROR_DETAIL_LENGTH,
     CONST_ROADMAP_WEBHOOK_EVENTS,
-    CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_MAX_BODY_BYTES,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
@@ -39,10 +31,7 @@ from devops_cli.config.constants import (
     WebhookProviderName,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
-from devops_cli.exceptions.git import GitHubRateLimitError
-from devops_cli.github.project_read import GraphQLBudget, require_budget
 from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
-from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.server.routes.webhooks import (
     HmacSha256,
@@ -51,9 +40,7 @@ from devops_cli.server.routes.webhooks import (
     service_consumers,
 )
 from devops_cli.server.service import (
-    PauseReader,
     ServiceManager,
-    TriggerBatch,
     create_service_app,
 )
 from devops_cli.telemetry.exporter import OtlpSignal
@@ -64,11 +51,6 @@ from devops_cli.telemetry.tracer import (
     reset_tracer,
 )
 from tests.support.fakes.otlp import decode_export
-from tests.support.fakes.valkey import valkey_client_on
-from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
-
-LANE = CONST_SERVICE_LANE_DEFAULT
-"""The one lane of the tests that run one job per repository."""
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -93,16 +75,13 @@ def _sign(payload: bytes, secret: str) -> str:
 def _make_settings(
     repos: list[str] | None = None,
     app_slug: str | None = "bot-account",
-    lanes: dict[str, list[str]] | None = None,
 ) -> Settings:
-    """Helper creating Settings with configured ServiceConfig; the App's bot is `<slug>[bot]`.
-    `lanes` is the setting `service.lanes`."""
+    """Helper creating Settings with configured ServiceConfig; the App's bot is `<slug>[bot]`."""
     target_repos = repos or ["example-org/repo1", "example-org/repo2"]
     owners = {repo.partition("/")[0].casefold(): 42 for repo in target_repos}
     service_conf = ServiceConfig(
         repos=target_repos,
         github_app=GitHubAppConfig(app_id=1001, installation_ids=owners, slug=app_slug),
-        lanes=lanes or {},
     )
     return Settings(service=service_conf)
 
@@ -261,19 +240,10 @@ def test_an_unmanaged_repository_record_names_the_repository_only_after_a_valid_
     assert unsigned_repos == [None, None]
 
 
-def test_app_level_webhook_events_without_repository() -> None:
-    """Validly signed ping and installation events without repository return 200 and start no round."""
+def test_app_level_webhook_events_without_repository(_stub_sweep_submit: list[str]) -> None:
+    """Validly signed ping and installation events without repository return 200 and start no sweep."""
     settings = _make_settings(repos=["example-org/repo1"])
-    received_batches: list[TriggerBatch] = []
-
-    def _record_webhook_batch(batch: TriggerBatch) -> None:
-        if ("poll", "", "") in batch.counts and len(batch.counts) == 1:
-            return
-        received_batches.append(batch)
-
-    app = create_service_app(
-        jobs={LANE: _record_webhook_batch}, settings=settings, webhook_secret="secret-1"
-    )
+    app = create_service_app(settings=settings, webhook_secret="secret-1")
 
     with TestClient(app) as client:
         ping_body = json.dumps({"zen": "Keep it logically awesome."}).encode("utf-8")
@@ -306,7 +276,7 @@ def test_app_level_webhook_events_without_repository() -> None:
         ping_res.json(),
         install_res.status_code,
         install_res.json(),
-        received_batches,
+        _stub_sweep_submit,
     ) == (200, {"status": "pong"}, 200, {"status": "no_subscriber"}, [])
 
 
@@ -314,11 +284,7 @@ def test_webhook_duplicate_and_ignored_deliveries() -> None:
     """Test 200 responses for duplicate deliveries, ping events, and the App bot's own writes."""
     settings = _make_settings(repos=["example-org/repo1"], app_slug="bot-account")
     webhook_secret = "secret-1"
-    received_batches: list[TriggerBatch] = []
-
-    app = create_service_app(
-        jobs={LANE: received_batches.append}, settings=settings, webhook_secret=webhook_secret
-    )
+    app = create_service_app(settings=settings, webhook_secret=webhook_secret)
 
     with TestClient(app) as client:
         # Normal delivery
@@ -407,7 +373,6 @@ def test_webhook_router_marks_delivery_per_consumer_and_answers_500_when_consume
         ),
     )
     app = create_service_app(
-        jobs={},
         settings=settings,
         webhook_secret=webhook_secret,
         consumers=consumers,
@@ -576,10 +541,6 @@ def test_prometheus_metrics_export() -> None:
             CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-1"),
         }
         client.post("/webhooks/github", content=payload, headers=headers)
-        # The delivery's round has run once every worker is idle, not after a fixed pause.
-        workers = app.state.service_manager.workers.values()
-        assert all(worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS) for worker in workers)
-
         res = client.get("/metrics")
         assert (res.status_code, res.headers["content-type"].startswith("text/plain")) == (
             200,
@@ -617,7 +578,6 @@ def test_json_log_formatter_zero_leakage() -> None:
     record.outcome = "accepted"
     record.duration_s = 0.045
     record.result = "success"
-    record.lane = "model"
     # Unallowed/secret fields that must never appear in log output:
     record.secret = "SUPER_SECRET_KEY"
     record.signature = "sha256=abcdef123456"
@@ -634,7 +594,6 @@ def test_json_log_formatter_zero_leakage() -> None:
         "gcp_abcdefghijklmnopqrstuvwxyz" in data["exception"],
         "<masked-gcp-service-account>" in data["exception"],
         data["repo"],
-        data["lane"],
         "secret" in data,
         "signature" in data,
     ) == (
@@ -645,7 +604,6 @@ def test_json_log_formatter_zero_leakage() -> None:
         False,
         True,
         "example-org/repo1",
-        "model",
         False,
         False,
     )
@@ -807,220 +765,7 @@ def test_service_creates_single_server_span_and_no_probe_spans(
         )
 
 
-# ── A GraphQL budget refusal holds every repository's rounds (#1400) ──────────
-# The Service takes the reader of the time a failed round names. No roadmap job reads a board
-# any more, so no product reader names one (ADR 0042); these cases give the Service the reader
-# of a GraphQL budget refusal's reset, and test the pause itself.
-
-REPO_A, REPO_B = "example-org/repo1", "example-org/repo2"
-RESET = datetime(2026, 10, 8, 13, tzinfo=UTC)
-RESUME = RESET + timedelta(seconds=CONST_GH_RATE_LIMIT_CLOCK_SKEW_BOUND_SECONDS)
-"""The reset plus the bound on how late GitHub still reports the window that ended (#1364): when
-rounds start again."""
-WAIT_LINE = (
-    "No repository starts a Service round before 2026-10-08T13:00:05+00:00, the time the failed "
-    "round for {repo} named; the triggers that arrive until then run as one round per lane of "
-    "each repository."
-)
-
-
-class _Clock:
-    """The Service's clock, set by the test, advancing time_machine when active."""
-
-    def __init__(self, now: datetime, traveller: Any = None) -> None:
-        self._now = now
-        self._traveller = traveller
-
-    @property
-    def now(self) -> datetime:
-        return self._now
-
-    @now.setter
-    def now(self, value: datetime) -> None:
-        self._now = value
-        if self._traveller is not None:
-            self._traveller.move_to(value, tick=False)
-
-    def __call__(self) -> datetime:
-        return self._now
-
-
-def _low_budget(reset: datetime = RESET) -> GraphQLBudget:
-    return GraphQLBudget(cost=1, limit=5000, remaining=40, used=4960, reset_at=reset)
-
-
-def _refuse_read(reset: datetime = RESET) -> None:
-    """What a refused GraphQL read raises: the refusal names the budget's reset."""
-    require_budget(_low_budget(reset), 12, "board #1 items")
-
-
-def _budget_pause_until(exc: Exception) -> datetime | None:
-    """The time before which no round starts after `exc`: the reset a budget refusal names,
-    plus the bound on how late GitHub still reports the window that ended; None for any other
-    error."""
-    reset = (
-        exc.details.get(CONST_GRAPHQL_REFUSAL_RESET_KEY)
-        if isinstance(exc, GitHubRateLimitError)
-        else None
-    )
-    if reset is None:
-        return None
-    return datetime.fromisoformat(reset) + timedelta(
-        seconds=CONST_GH_RATE_LIMIT_CLOCK_SKEW_BOUND_SECONDS
-    )
-
-
-class _Rounds:
-    """The jobs each repository's worker ran, the first `refusing` rounds raising `refusal`."""
-
-    def __init__(self, refusal: Callable[[], None], refusing: dict[str, int]) -> None:
-        self.refusal = refusal
-        self.refusing = dict(refusing)
-        self.batches: dict[str, list[TriggerBatch]] = {REPO_A: [], REPO_B: []}
-        self.done: queue.Queue[str] = queue.Queue()
-
-    def __call__(self, batch: TriggerBatch) -> None:
-        self.batches[batch.repo].append(batch)
-        try:
-            if self.refusing.get(batch.repo, 0) >= len(self.batches[batch.repo]):
-                self.refusal()
-        finally:
-            self.done.put(batch.repo)
-
-    def wait(self, count: int, manager: ServiceManager) -> list[str]:
-        """The repositories of the next `count` rounds to finish, once every worker is idle, so
-        a failed round's pause is in place."""
-        finished = sorted(self.done.get(timeout=THREAD_HANDOFF_BOUND_SECONDS) for _ in range(count))
-        assert all(
-            worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS) for worker in manager.workers.values()
-        )
-        return finished
-
-    def held(self, manager: ServiceManager) -> bool:
-        """Whether no round started for the triggers just enqueued: a worker whose batch may run
-        is waited for until it has run, so an idle worker and no finished round mean the pause
-        held every batch."""
-        assert all(
-            worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS) for worker in manager.workers.values()
-        )
-        return self.done.empty()
-
-    def triggers(self) -> dict[str, list[int]]:
-        return {repo: [sum(b.counts.values()) for b in done] for repo, done in self.batches.items()}
-
-
-def _service(
-    jobs: Mapping[str, Callable[[TriggerBatch], None]],
-    clock: _Clock,
-    reader: PauseReader = _budget_pause_until,
-    *,
-    drain_seconds: float = THREAD_HANDOFF_BOUND_SECONDS,
-    cut_seconds: float = THREAD_HANDOFF_BOUND_SECONDS,
-) -> ServiceManager:
-    """The Service over both repositories, one worker per lane each, the workers started, with no
-    poll loop."""
-    server = FakeServer(server_type="valkey")
-    client = valkey_client_on(server)
-    state = SharedState(client, "42", clock=lambda: clock().timestamp())
-    assert state.write_sentinel()
-    windows = RequestWindows(client, "42", RequestLimits(500, 60, 400))
-    manager = ServiceManager(
-        config=_make_settings(repos=[REPO_A, REPO_B]).service,
-        webhook_secret="",
-        jobs=jobs,
-        clock=clock,
-        sleep_func=asyncio.sleep,
-        pause_until=reader,
-        drain_seconds=drain_seconds,
-        cut_seconds=cut_seconds,
-        shared_state=state,
-        windows=windows,
-    )
-    for worker in manager.workers.values():
-        worker.start()
-    return manager
-
-
-def _trigger(manager: ServiceManager, *repos: str) -> None:
-    for repo in repos:
-        manager.enqueue_trigger(repo, "webhook", "issues", "labeled")
-
-
-def _wait_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == "devops_cli.server.service" and r.getMessage().startswith("No repository")
-    ]
-
-
-def _drain_in_thread(manager: ServiceManager) -> tuple[threading.Thread, list[bool]]:
-    """Start the stop of `manager` in a thread of its own, as SIGTERM starts it in the pod; the
-    list gets its result."""
-    drained: list[bool] = []
-    thread = threading.Thread(
-        target=lambda: drained.append(asyncio.run(manager.drain_and_stop())), daemon=True
-    )
-    thread.start()
-    return thread, drained
-
-
-# ── A round of one lane never waits for a round of another lane (#1532, #5553) ──
-
-STATUS_LANE, TRIAGE_LANE, MODEL_LANE = ("metrics", "retitle", "refine")
-"""Three default lanes: one of a row that calls no model, the `retitle` lane (which runs the
-intake row after #4567 removed the Service intake lane), and one of a row that calls the model."""
-
-
-class _Lanes:
-    """One repository's lane jobs: the model lane's first round blocks, as on a slow model,
-    until the test lets it go; every round is recorded by lane."""
-
-    def __init__(self, lane_names: Sequence[str] = (STATUS_LANE, MODEL_LANE)) -> None:
-        self.model_started = threading.Event()
-        self.model_answers = threading.Event()
-        self.model_released: bool | None = None
-        self.batches: dict[str, list[TriggerBatch]] = {lane: [] for lane in lane_names}
-        self.most_at_once = dict.fromkeys(self.batches, 0)
-        self._running = dict.fromkeys(self.batches, 0)
-        self._lock = threading.Lock()
-
-    def jobs(self) -> dict[str, Callable[[TriggerBatch], None]]:
-        return {lane: partial(self._round, lane) for lane in self.batches}
-
-    def _round(self, lane: str, batch: TriggerBatch) -> None:
-        with self._lock:
-            self.batches[lane].append(batch)
-            self._running[lane] += 1
-            self.most_at_once[lane] = max(self.most_at_once[lane], self._running[lane])
-        try:
-            if lane == MODEL_LANE and len(self.batches[lane]) == 1:
-                self.model_started.set()
-                self.model_released = self.model_answers.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
-        finally:
-            with self._lock:
-                self._running[lane] -= 1
-
-
-def _lanes_app(lanes: _Lanes) -> FastAPI:
-    """The Service over one repository with the two lanes' jobs."""
-    return create_service_app(
-        jobs=lanes.jobs(), settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1"
-    )
-
-
-def _post(client: TestClient, event: str, action: str, delivery: str) -> int:
-    """Deliver a signed webhook for repository A; the response's status."""
-    payload = json.dumps(
-        {"repository": {"full_name": REPO_A}, "action": action, "sender": {"login": "alice"}}
-    ).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json",
-        CONST_GH_WEBHOOK_EVENT_HEADER: event,
-        CONST_GH_WEBHOOK_DELIVERY_HEADER: delivery,
-        CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-1"),
-    }
-    return client.post("/webhooks/github", content=payload, headers=headers).status_code
+REPO_A = "example-org/repo1"
 
 
 def test_service_app_quiets_httpx_loggers() -> None:
@@ -1082,37 +827,6 @@ def _github_post(
     return client.post(f"/webhooks/{route}", content=body, headers=sent)
 
 
-def _lanes_settled(app: FastAPI) -> bool:
-    """Whether every worker has run what was enqueued for it."""
-    workers = app.state.service_manager.workers.values()
-    return all(worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS) for worker in workers)
-
-
-def _webhook_keys(lanes: _Lanes) -> dict[str, list[tuple[str, str, str]]]:
-    """The webhook trigger keys each lane's rounds ran, the start-up poll left out."""
-    return {
-        lane: [key for batch in batches for key in batch.counts if key[0] == "webhook"]
-        for lane, batches in lanes.batches.items()
-    }
-
-
-def _subjects(lanes: _Lanes) -> dict[str, set[int]]:
-    """The subjects of the triggers of each lane's rounds (#5553)."""
-    return {
-        lane: {subject for batch in batches for subject in batch.subjects}
-        for lane, batches in lanes.batches.items()
-    }
-
-
-def _unblocked_lanes(
-    lane_names: Sequence[str] = (STATUS_LANE, TRIAGE_LANE, MODEL_LANE),
-) -> _Lanes:
-    """Lane jobs that record their rounds, the model lane's start-up round answering at once."""
-    lanes = _Lanes(lane_names)
-    lanes.model_answers.set()
-    return lanes
-
-
 def _delivery_series(client: TestClient) -> dict[tuple[str, str, str], float]:
     """The deliveries counter as /metrics exports it: {(provider, event, outcome): count}."""
     return {
@@ -1132,57 +846,41 @@ def _delivery_series(client: TestClient) -> dict[tuple[str, str, str], float]:
         ("milestone", _event_payload("closed")),
     ],
 )
-def test_an_event_no_consumer_subscribes_to_gets_no_subscriber_and_starts_no_round(
-    event: str, payload: dict[str, Any]
+def test_an_event_no_consumer_subscribes_to_gets_no_subscriber_and_starts_no_sweep(
+    event: str, payload: dict[str, Any], _stub_sweep_submit: list[str]
 ) -> None:
     """Branch and tag creations/deletions, milestones and every other event the roadmap's jobs
     read nothing from are acknowledged and run nothing. A repeat of such a delivery is
     acknowledged again, since the delivery cache holds only deliveries a consumer took."""
-    lanes = _unblocked_lanes()
-    app = _lanes_app(lanes)
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         responses = [_github_post(client, event, payload, "unsubscribed-1") for _ in range(2)]
-        settled = _lanes_settled(app)
-    assert ([(r.status_code, r.json()) for r in responses], settled, _webhook_keys(lanes)) == (
+    assert ([(r.status_code, r.json()) for r in responses], _stub_sweep_submit) == (
         [(200, {"status": "no_subscriber"})] * 2,
-        True,
-        {STATUS_LANE: [], TRIAGE_LANE: [], MODEL_LANE: []},
+        [],
     )
 
 
 @pytest.mark.parametrize("action", ["opened", "edited", "reopened"])
-def test_a_subscribed_issues_delivery_creates_its_intake_unit_and_queues_no_full_round(
-    action: str, cluster: Any
+def test_a_subscribed_issues_delivery_creates_its_intake_unit_and_starts_no_sweep(
+    action: str, cluster: Any, _stub_sweep_submit: list[str]
 ) -> None:
     """A delivery of `issues` opened, edited or reopened with an issue number submits a
-    `roadmap-intake` Workflow directly and queues no full round on any lane (#4567)."""
-    lanes = _unblocked_lanes()
-    app = _lanes_app(lanes)
+    `roadmap-intake` Workflow directly and starts no sweep (#4567)."""
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         payload = _event_payload(action, issue={"number": 42})
         response = _github_post(client, "issues", payload, f"scoped-{action}")
-        settled = _lanes_settled(app)
 
     created = [
         call[1]["body"]
         for call in cluster.custom_objects.calls
         if call[0] == "create_namespaced_custom_object" and call[1]["plural"] == "workflows"
     ]
-    assert (
-        response.status_code,
-        response.json(),
-        settled,
-        _webhook_keys(lanes),
-        len(created),
-    ) == (
+    assert (response.status_code, response.json(), _stub_sweep_submit, len(created)) == (
         202,
         {"status": "accepted"},
-        True,
-        {
-            STATUS_LANE: [],
-            TRIAGE_LANE: [],
-            MODEL_LANE: [],
-        },
+        [],
         1,
     )
     assert created[0]["spec"]["workflowTemplateRef"] == {"name": "roadmap-intake"}
@@ -1190,21 +888,18 @@ def test_a_subscribed_issues_delivery_creates_its_intake_unit_and_queues_no_full
     assert (params["repo_path"], params["item"]) == (REPO_A.casefold(), "42")
 
 
-def test_the_app_bots_own_event_reaches_neither_lane() -> None:
+def test_the_app_bots_own_event_starts_no_sweep(_stub_sweep_submit: list[str]) -> None:
     """The roadmap's own writes come back as webhooks from the GitHub App's bot. The roadmap
     consumer refuses them, and answers with the reason."""
-    lanes = _unblocked_lanes()
-    app = _lanes_app(lanes)
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
     with TestClient(app) as client:
         response = _github_post(
             client, "issues", _event_payload("opened", sender="BOT-ACCOUNT[bot]"), "own-write-1"
         )
-        settled = _lanes_settled(app)
-    assert (response.status_code, response.json(), settled, _webhook_keys(lanes)) == (
+    assert (response.status_code, response.json(), _stub_sweep_submit) == (
         200,
         {"status": "ignored_own_write"},
-        True,
-        {STATUS_LANE: [], TRIAGE_LANE: [], MODEL_LANE: []},
+        [],
     )
 
 
@@ -1238,7 +933,6 @@ def test_each_event_that_the_service_takes_is_an_event_that_the_hook_must_send()
     manager = ServiceManager(
         config=_make_settings(repos=[REPO_A]).service,
         webhook_secret="",
-        jobs={"lane": lambda _batch: None},
         clock=lambda: datetime(2026, 11, 16, tzinfo=UTC),
         sleep_func=asyncio.sleep,
     )
@@ -1673,7 +1367,6 @@ def _post_issues(client: TestClient, payload: bytes, delivery: str) -> int:
 def _closed_app() -> Any:
     settings = _make_settings(repos=["example-org/repo1"])
     return create_service_app(
-        jobs={LANE: lambda batch: None},
         settings=settings,
         webhook_secret="secret-1",
     )
@@ -1748,7 +1441,6 @@ def test_a_router_delivery_record_names_the_casefolded_repository_key() -> None:
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
     app = create_service_app(
-        jobs={LANE: lambda _batch: None},
         settings=_make_settings(repos=["Example-Org/Repo1"]),
         webhook_secret="secret-1",
     )

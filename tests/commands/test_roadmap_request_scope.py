@@ -67,7 +67,8 @@ def two_repositories(
 
 @pytest.fixture
 def due_row(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """One due row of each repository whose runner sends a GitHub request."""
+    """One due row of each repository whose runner sends a GitHub request. Its due rule makes the
+    pass read the changes of the repository, outside the row."""
     asked: list[str] = []
 
     def read(*, repo: str, **_: Any) -> JobOutcome:
@@ -76,38 +77,13 @@ def due_row(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return JobOutcome()
 
     row = JobRow(
-        name="cleanup", interval=timedelta(0), runner=read, first_run_due=True, needs_clone=False
+        name="cleanup",
+        interval=timedelta(0),
+        runner=read,
+        first_run_due=True,
+        due_rule=lambda _check: False,
     )
     monkeypatch.setattr(sweep, "SWEEP_ROWS", (row,))
-    return asked
-
-
-@pytest.fixture
-def pass_requests(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The store read of each pass sends one GitHub request outside any due row."""
-    from devops_cli.roadmap.stores import store as stores
-
-    asked: list[str] = []
-    real = stores.get_roadmap_store
-
-    class _Store:
-        def __init__(self, target: str, inner: Any) -> None:
-            self._target = target
-            self._inner = inner
-
-        def open_items(self, *args: Any, **kwargs: Any) -> Any:
-            if self._target not in asked:
-                get_github_session().rest("GET", f"/repos/{self._target}/issues")
-                asked.append(self._target)
-            return self._inner.open_items(*args, **kwargs)
-
-        def __getattr__(self, name: str) -> Any:
-            return getattr(self._inner, name)
-
-    def get_store(target: str, **kwargs: Any) -> Any:
-        return _Store(target, real(target, **kwargs))
-
-    monkeypatch.setattr(stores, "get_roadmap_store", get_store)
     return asked
 
 
@@ -115,14 +91,12 @@ def test_the_sweep_names_the_repository_of_each_request(
     cli: Callable[..., Any],
     two_repositories: None,
     due_row: list[str],
-    pass_requests: list[str],
     otlp: FakeCollector,
 ) -> None:
     result = cli("roadmap", "sweep")
 
     assert result.exit_code == 0, result.output
     assert sorted(due_row) == sorted(REPOS)
-    assert sorted(pass_requests) == sorted(REPOS)
     counted = {
         (labels["repo"], labels["row"]) for labels, _ in otlp.points(GITHUB_REQUESTS_TOTAL.name)
     }

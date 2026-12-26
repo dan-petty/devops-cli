@@ -124,8 +124,6 @@ def test_run_due_jobs_processes_trigger_batch_subjects_before_poll_rows(
     batch = TriggerBatch(
         repo="example/roadmap",
         counts={("webhook", "issues", "labeled"): 1},
-        first_at=NOW,
-        last_at=NOW,
         subjects=frozenset({42}),
     )
     table = build_stub_table({"metrics": record_metrics, "stage": record_stage})

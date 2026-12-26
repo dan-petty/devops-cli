@@ -56,16 +56,12 @@ After a row with a cadence succeeds and gives its queue, the round SHALL log one
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs.
 - **THEN** Both list `devops_cli_roadmap_row_queue_items` and `devops_cli_roadmap_row_interval_seconds` as gauges.
 
-### Requirement: The metrics row reads its interval from its settings
-The row `metrics` SHALL be due by `roadmap.metrics.interval_minutes`, which a round SHALL read from the settings at its start. The default SHALL be 13 minutes. The variable `DEVOPS_CLI_ROADMAP_METRICS_INTERVAL_MINUTES` SHALL set it, and a value below 1 SHALL stop the settings from loading. The row counts no queue, so the section SHALL hold no backlog setting.
+### Requirement: The metrics row has a fixed interval
+The row `metrics` of `DEFAULT_DUE_TABLE` SHALL be due 13 minutes after its last success, and no setting SHALL change this time. A sweep SHALL NOT run the row: CronWorkflow `roadmap-metrics` starts the metrics job by its schedule. The row counts no queue.
 
-#### Scenario: The default interval
-- **WHEN** A test loads the settings with no source that sets `roadmap.metrics`.
-- **THEN** `roadmap.metrics.interval_minutes` is 13, and `interval_minutes` is the only field of the section.
-
-#### Scenario: A variable slows the metrics row
-- **WHEN** A test sets `DEVOPS_CLI_ROADMAP_METRICS_INTERVAL_MINUTES` to 26 and runs a dry round 26 minutes and 25 minutes after the last success of metrics.
-- **THEN** The round at 26 minutes lists metrics, and the round at 25 minutes does not.
+#### Scenario: The row is due after 13 minutes
+- **WHEN** a test runs a dry round 13 minutes and 12 minutes after the last success of metrics
+- **THEN** the round at 13 minutes lists metrics, and the round at 12 minutes does not
 
 ### Requirement: Each runner gives its queue from the round listing
 The runner of each of the four rows SHALL give the size of its queue in `JobOutcome.queue`, counted from the listings that its round reads, and SHALL send no request for the count. A runner that reads no listing, such as `fix_checks` in the mode `off`, SHALL give None.

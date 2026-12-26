@@ -13,13 +13,9 @@ that has no pull request (`open_row.py`, #5974).
 The row `incident` evaluates the required-check, revert-commit and SLO-budget triggers of its
 repository. CronJob `roadmap-incident` evaluates the Alertmanager alerts of the cluster outside the
 rounds, so an outage of `valkey-roadmap` or of the Service cannot stop them (#9469, ADR 0069).
-`devops roadmap run` runs the whole table in one round. The Service runs each row in a lane of its
-own (`service_lanes`, #5553): a lane is one worker with its trigger queue for each repository, its
-own clone `lanes/<lane>` and its own listing snapshot, so a round of one lane never waits for a
-round of another (#1532). The setting `service.lanes` puts rows into a shared lane, whose rows run
-in the order of the table. The lanes read and write the repository's one `schedule.json`. The
-Service's ledger of failed rounds is kept beside the repositories' schedules
-(`service_state_dir`), so a restart keeps it (#2474).
+`devops roadmap run` runs the whole table in one round. In the cluster, the Workflow
+`roadmap-sweep` runs each row in the order of the table under one lock for each repository
+(`sweep.py`, #4574), and the Workflow `roadmap-metrics` runs the metrics and the two status pages.
 Each row is due by its interval, by a hint in the batch (a webhook key, or an internal key), or by
 its due rule, which judges the changes made since the row last succeeded: intake's is an issue
 reopened, or a fresh candidate its last round left (`IntakeRecord`, kept beside `schedule.json`).
@@ -173,12 +169,7 @@ from devops_cli.roadmap.work_span import (
     work_span,
 )
 from devops_cli.security.sanitizer import mask_secrets
-from devops_cli.server.service import (
-    StateRecord,
-    TriggerBatch,
-    keep_state_record,
-    read_state_record,
-)
+from devops_cli.server.service import TriggerBatch
 from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_ROW_QUEUE_ITEMS,
@@ -194,17 +185,14 @@ from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity, run_severity
 from devops_cli.telemetry.tracer import trace_span
 
 if TYPE_CHECKING:
-    from devops_cli.config.settings import RoadmapConfig, RowIntervalConfig
+    from devops_cli.config.settings import RoadmapConfig
     from devops_cli.k8s.cluster_job_api import ClusterJobs
     from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger(__name__)
 
 _QUEUES_LOCK = threading.Lock()
-"""Held while a row's queue size is written to `queues.json`, which the Service's lanes share."""
-
-_LANES_KEY = "service.lanes"
-"""The setting that puts rows into a shared lane of the Service (#5553)."""
+"""Held while a row's queue size is written to `queues.json`."""
 
 _ALTERNATIVES_ROW = "alternatives"
 """The row whose queue a round counts again from the open items that it reads (#11697)."""
@@ -257,7 +245,7 @@ class JobRow:
 
     name: str
     interval: timedelta | None = None
-    cadence: Callable[[RoadmapConfig], RowIntervalConfig] | None = None
+    cadence: Callable[[RoadmapConfig], RowCadenceConfig] | None = None
     batch_keys: tuple[tuple[str, str, str], ...] = ()
     runner: Callable[..., JobOutcome] = field(default_factory=lambda: lambda **_: JobOutcome())
     needs_clone: bool = False
@@ -318,7 +306,7 @@ def _read_queues(record: Path) -> dict[str, int]:
 
 def _record_queue(record: Path, row: str, queue: int) -> None:
     """Record `queue` as the queue of `row` in `queues.json`, and keep the queue of each other row
-    as the file holds it now: the lanes of the Service write the same file."""
+    as the file holds it now."""
     from devops_cli.output.file_writer import write_json_file
 
     with _QUEUES_LOCK:
@@ -334,13 +322,13 @@ class _Cadences:
     the queue that the last round of each row recorded in `record`."""
 
     record: Path
-    sections: Mapping[str, RowIntervalConfig] = field(default_factory=dict)
+    sections: Mapping[str, RowCadenceConfig] = field(default_factory=dict)
     queues: Mapping[str, int] = field(default_factory=dict)
 
     @classmethod
     def read(cls, rows: Sequence[JobRow], repo_dir: Path) -> _Cadences:
-        """The cadences of `rows`. A table with no row that has a cadence, such as the lane of
-        `watch`, reads no settings and no record."""
+        """The cadences of `rows`. A table with no row that has a cadence, such as `watch`, reads no
+        settings and no record."""
         record = repo_dir / CONST_ROADMAP_ROW_QUEUES_FILENAME
         cadenced = [(row.name, row.cadence) for row in rows if row.cadence is not None]
         if not cadenced:
@@ -389,7 +377,7 @@ class _Cadences:
                 threshold=section.backlog_threshold,
                 minutes=minutes,
             )
-            if isinstance(section, RowCadenceConfig) and section.in_backlog(queue)
+            if section.in_backlog(queue)
             else texts.run_row_queue.format(row=row, repo=repo, queue=queue, minutes=minutes)
         )
         logger.info(line, extra={"repo": repo})
@@ -511,9 +499,9 @@ def ensure_checkout(
 ) -> Path:
     """Clone the repository to its folder `repo_clone_path`, update it, return its path.
 
-    `clone` is the clone of the sweep and of `devops roadmap run`, `model-clone` the one of the
-    commands of the model rows, and `lanes/<lane>` the one of each lane, so the update of one
-    never touches the checkout of another (#1532, #5553). With `blobless`, a new clone
+    `clone` is the clone of the sweep and of `devops roadmap run`, and `model-clone` the one of
+    the commands of the model rows, so the update of one never touches the checkout of the other
+    (#1532). With `blobless`, a new clone
     takes no blob of the history (`--filter=blob:none`, ADR 0049): the checkout of the
     default branch fetches the blobs of its commit in one batch, and git fetches an older blob when
     a command reads it. A stage Job reads only the staged commit, so its clone is blobless (#5483).
@@ -577,7 +565,7 @@ def model_clone(repo: str) -> Path:
 def status_clone(repo: str, *, blobless: bool = False, data_dir: Path | None = None) -> Path:
     """The clone `clone` of `repo`, cloned or updated: the clone that `devops roadmap stage`
     works in when a person gives no `--source` (#4559). A stage Job asks for a `blobless` clone
-    in its own pod (#5483). The stage row of the Service works in the clone of its lane (#5553).
+    in its own pod (#5483).
     A unit on phases gives its run folder as `data_dir`, which its containers share (#10265)."""
     return ensure_checkout(repo, data_dir or _resolve_data_dir(), blobless=blobless)
 
@@ -1138,7 +1126,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
     ),
     JobRow(
         name="metrics",
-        cadence=attrgetter("metrics"),
+        interval=timedelta(minutes=DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES),
         runner=_run_metrics_adapter,
         needs_clone=True,
         first_run_due=True,
@@ -1260,7 +1248,7 @@ INTAKE_ROWS: tuple[JobRow, ...] = (
         due_rule=_intake_due,
     ),
 )
-"""The row that runs intake, in a lane of its own in the Service (#1534, #5553)."""
+"""The row that runs intake (#1534)."""
 
 MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
@@ -1286,8 +1274,7 @@ Workflows since #4573). A stage Job plans in a pod of its own, so stage holds no
 `plan` mode, so it holds no place either (#8884)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
-"""Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
-the Service, each row runs in a lane of its own by default (`service_lanes`, #5553)."""
+"""Every row, the rows that call no model first: what `devops roadmap run` runs in one round."""
 
 
 def build_stub_table(
@@ -1417,90 +1404,24 @@ class _Poll:
         )
 
 
-def _lane_reads_changes(rows: Sequence[JobRow]) -> bool:
-    """Whether a row of the lane has a due rule: only a due rule judges changes."""
-    return any(row.due_rule is not None for row in rows)
-
-
-class PollCache:
-    """The issue changes that one poll of a repository reads, shared by every lane of that poll
-    (#3942).
-
-    The lanes of a repository run on separate workers and each opens its own store, so only an
-    object that the lane partials share can serve all lanes one request. The cache holds one
-    entry for each repository, keyed by the time of the poll. A round of the next poll replaces
-    the entry, so no event is hidden from the next poll. A lane whose cutoff is earlier than the
-    cached cutoff sends a new read and replaces the entry: the one listing must hold every event
-    at or after each lane's cutoff. The lock covers the read, so two lanes of one poll never
-    send the same request.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._entries: dict[str, tuple[datetime, datetime, list[Change]]] = {}
-
-    def changes_since(
-        self,
-        repo: str,
-        poll: datetime,
-        cutoff: datetime,
-        read: Callable[[datetime], list[Change]],
-    ) -> list[Change]:
-        """The changes at or after `cutoff` for the poll at `poll`, from the cached listing of
-        `repo` when it covers `cutoff`, else from `read(cutoff)`."""
-        with self._lock:
-            entry = self._entries.get(repo)
-            if entry is not None and entry[0] == poll and entry[1] <= cutoff:
-                return [change for change in entry[2] if change.at >= cutoff]
-            changes = read(cutoff)
-            self._entries[repo] = (poll, cutoff, changes)
-            return changes
-
-
 def _fetch_filtered_changes(
     rows: Sequence[JobRow],
     schedule: Mapping[str, datetime],
     store: RoadmapStore,
     current_time: datetime,
-    *,
-    repo: str,
-    poll: datetime,
-    cache: PollCache | None,
 ) -> list[Change]:
     """Fetch recent store changes excluding writes authored by the current session, which the
     store leaves out before it reads any job record (#1361). Only a due rule judges changes, so
-    a lane with no row that has one, such as the lane of `metrics`, reads none. The lanes of one
-    poll share the read through `cache` (#3942)."""
-    if not _lane_reads_changes(rows):
+    a round with no row that has one reads none."""
+    if not any(row.due_rule is not None for row in rows):
         return []
     cutoff = _oldest_cutoff(rows, schedule, current_time)
-    actor = _current_actor(store)
-    if cache is None:
-        return store.changes_since(cutoff, except_actor=actor)
-    return cache.changes_since(
-        repo, poll, cutoff, lambda since: store.changes_since(since, except_actor=actor)
-    )
+    return store.changes_since(cutoff, except_actor=_current_actor(store))
 
 
 def _simulate_dry_run(rows: Sequence[JobRow], initially_due: Mapping[str, bool]) -> tuple[str, ...]:
     """Simulate due jobs without executing them."""
     return tuple(row.name for row in rows if initially_due[row.name])
-
-
-_FailedRounds = TypeAdapter(
-    list[
-        tuple[str, str, int, str, list[str], datetime | None]
-        | tuple[str, str, int, str, list[str]]
-        | tuple[str, str, int, str]
-    ]
-)
-"""A ledger record: each repository and job with the rounds it failed in a row, the input of the
-last, the class of each round's error and the time of the next probe round (#4065). A record
-written before the retry time holds entries of five fields, and one written before the causes
-(#3493) holds entries of four; both load with no retry time, so they keep the rule of the input
-digest, and the causes of the second read as `unknown`."""
-_KeptRounds = TypeAdapter(list[tuple[str, str, int, str, list[str], datetime | None]])
-"""The record that the ledger writes: each entry holds its causes and its retry time."""
 
 
 def class_of_causes(causes: Sequence[str]) -> str:
@@ -1523,61 +1444,35 @@ class FailureLedger:
     `RETRY_AFTER` of the failure class of that round: after it, the job runs one probe round. A
     failed probe round sets a new retry time, and a success clears the job's record. A poll or a
     webhook alone brings no new input, so a failing job costs one round for each wait and not one
-    for each round (#11132). With a `record`, the ledger is kept in that file at each change and
-    read back when the ledger is made, so a restart of the Service keeps it (#2474). The row pod
-    sends a gauge over OTLP for each job that failed its limit of rounds in a row, with the class
-    of its last failure (#2475, #11126).
+    for each round (#11132). The entries are in `valkey-roadmap`, so a new pod reads them (#4565).
+    With no `roadmap.state.url`, the ledger keeps them in memory and writes no file (#11758). The
+    row pod sends a gauge over OTLP for each job that failed its limit of rounds in a row, with
+    the class of its last failure (#2475, #11126).
 
     The ledger also holds the cause of each failed round: the value of its failure class, for the
-    log line that suspends a job. The record keeps the causes, so a restart does not make them
-    `unknown` (#3493). A record from before the causes or before the retry time loads, and its
-    entry keeps the rule of the input digest alone.
+    log line that suspends a job (#3493). An entry with no retry time keeps the rule of the input
+    digest alone.
     """
 
     def __init__(
         self,
         limit: int | None = None,
-        record: Path | None = None,
         *,
         client: ValkeyClient | None = None,
     ) -> None:
         if limit is None:
             limit = load_settings().service.max_failed_rounds
         self._limit = limit
-        self._record: Path | None = None
         self._client = client
         self._lock = threading.Lock()
         self._failed: dict[tuple[str, str], tuple[int, str, datetime | None]] = {}
         self._causes: dict[tuple[str, str], deque[str]] = {}
         self._labels: dict[tuple[str, str], str] = {}
-        if record is not None:
-            self.keep_in(record)
 
     def _active_client(self) -> ValkeyClient | None:
         from devops_cli.roadmap.state_stores import active_state_client
 
         return active_state_client(self._client)
-
-    def keep_in(self, record: Path) -> None:
-        """Read the failed rounds that `record` kept, and keep each later change there when
-        `valkey-roadmap` is not configured. A Service pod calls it when it takes the rows (#6058,
-        #4565)."""
-        if self._active_client() is not None:
-            with self._lock:
-                self._record = record
-            return
-        kept = read_state_record(record, _FailedRounds, [])
-        limit = self._limit
-        with self._lock:
-            self._record = record
-            for entry in kept:
-                repo, job, rounds, failed_on = entry[:4]
-                retry_at = entry[5] if len(entry) == 6 else None
-                self._failed[(repo, job)] = (rounds, failed_on, retry_at)
-                if len(entry) >= 5:
-                    self._causes[(repo, job)] = deque(entry[4][-limit:], maxlen=limit)
-            for repo, job in self._failed:
-                self._report_locked(repo, job)
 
     @property
     def limit(self) -> int:
@@ -1695,14 +1590,13 @@ class FailureLedger:
                 causes.clear()
             causes.append(cause)
             self._causes[(repo, entry_name)] = causes
-            self._keep_locked()
             if item is None:
                 self._report_locked(repo, job, now)
             return rounds
 
     def causes(self, repo: str, job: str, *, item: int | None = None) -> tuple[str, ...]:
         """The cause of each of the last rounds in a row that `job` failed, oldest first. A round
-        that a process before the last restart counted has the cause `unknown`."""
+        whose entry holds no cause has the cause `unknown`."""
         from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
 
         client = self._active_client()
@@ -1737,10 +1631,8 @@ class FailureLedger:
                 if (existed or local_existed) and item is None:
                     self._report_locked(repo, job, before=before)
                 return
-            if self._failed.pop((repo, entry_name), None) is not None:
-                self._keep_locked()
-                if item is None:
-                    self._report_locked(repo, job)
+            if self._failed.pop((repo, entry_name), None) is not None and item is None:
+                self._report_locked(repo, job)
 
     def _class_label_locked(self, repo: str, job: str) -> str:
         """The failure class of the last round of `job` as the `class` label of its gauges: the
@@ -1755,7 +1647,7 @@ class FailureLedger:
         (0 without `now`, or without a retry time). The series of the class that the job had
         before is set to 0, as the metrics hold no call that removes a series. `before` is the
         class that the entry of the store had, which a new pod cannot read from its memory. The
-        caller holds the lock, or the ledger is still being made."""
+        caller holds the lock."""
         key = (repo, job)
         entry = self._failed.get(key)
         previous = before if before is not None else self._labels.get(key)
@@ -1776,21 +1668,10 @@ class FailureLedger:
         emit(SERVICE_JOB_SUSPENDED, suspended, labels)
         emit(SERVICE_JOB_RETRY_AFTER_SECONDS, seconds, labels)
 
-    def _keep_locked(self) -> None:
-        """Write the ledger to its record, if it has one; the caller holds the lock."""
-        if self._record is not None:
-            kept = [
-                (repo, job, rounds, failed_on, list(self._causes.get((repo, job), ())), retry_at)
-                for (repo, job), (rounds, failed_on, retry_at) in self._failed.items()
-            ]
-            keep_state_record(
-                self._record, StateRecord.LEDGER, _KeptRounds.dump_python(kept, mode="json")
-            )
-
 
 def service_state_dir(data_dir: Path | str | None = None) -> Path:
-    """Where the Service keeps what a restart must not clear (#2474): the `roadmap` directory of
-    the data directory, which holds each repository's `schedule.json`, on the Service's volume."""
+    """The `roadmap` directory of the data directory, which holds the local files of each
+    repository, such as `schedule.json` (#2474)."""
     return _resolve_data_dir(data_dir) / "roadmap"
 
 
@@ -1927,14 +1808,12 @@ def _format_error_line(exc: BaseException) -> str:
 
 
 @contextlib.contextmanager
-def _round_step(repo: str, lane: str | None, step: StepName) -> Iterator[None]:
+def _round_step(repo: str, step: StepName) -> Iterator[None]:
     """Open a child span `service.step <step>` and emit `devops_cli_roadmap_step_seconds` under
-    row `round` and `lane` for a step that runs outside the rows of a lane round (#9199)."""
+    row `round` for a step that runs outside the rows of a round (#9199)."""
     attrs: dict[str, Any] = {"service.repo": repo, "service.step": step.value}
-    if lane is not None:
-        attrs["service.lane"] = lane
     with (
-        observe_step(repo, ROUND_ROW, step, lane=lane),
+        observe_step(repo, ROUND_ROW, step),
         trace_span(f"service.step {step.value}", attrs),
     ):
         yield
@@ -1976,17 +1855,17 @@ def _count_job(
     )
 
 
-def _observe_row(repo: str, lane: str | None, row: str, started: float | None, result: str) -> None:
+def _observe_row(repo: str, row: str, started: float | None, result: str) -> None:
     """Send the seconds that a row ran, since `started` on the monotonic clock, under its
-    repository, row and result, and its lane in a round of the Service (#4058, #5553). The run of
-    the command line sends it too, with no lane. A row that failed before its runner started,
-    such as in its clone, has no `started` and sends nothing."""
+    repository, row and result (#4058). A row that failed before its runner started, such as in
+    its clone, has no `started` and sends nothing."""
     if started is None:
         return
-    labels = {"repo": repo, "row": row, "result": result}
-    if lane is not None:
-        labels["lane"] = lane
-    emit(ROADMAP_ROW_SECONDS, clock.monotonic() - started, labels)
+    emit(
+        ROADMAP_ROW_SECONDS,
+        clock.monotonic() - started,
+        {"repo": repo, "row": row, "result": result},
+    )
 
 
 def _execute_due_rows(
@@ -2002,7 +1881,6 @@ def _execute_due_rows(
     current_time: datetime,
     clone_dirname: str,
     failures: FailureLedger,
-    lane: str | None,
     comment_stamps: Mapping[str, datetime],
     cadences: _Cadences,
     subjects: Sequence[int] = (),
@@ -2086,12 +1964,12 @@ def _execute_due_rows(
                 CONST_SERVICE_JOB_RESULT_SUCCESS,
                 run_severity(warnings=warnings),
             )
-            _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
+            _observe_row(repo, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
         except Exception as exc:  # noqa: BLE001
             raise_if_killed()
             failed_jobs.append(row.name)
             _count_job(repo, row.name, failed_result(exc), failed_severity(exc), failed_class(exc))
-            _observe_row(repo, lane, row.name, started, failed_result(exc))
+            _observe_row(repo, row.name, started, failed_result(exc))
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)
             if row.needs_clone and clone_path is None:
                 clone_error = exc
@@ -2176,8 +2054,6 @@ def run_due_jobs(
     now: datetime | None = None,
     clone_dirname: str = CONST_ROADMAP_RUN_CLONE_DIRNAME,
     failures: FailureLedger | None = None,
-    lane: str | None = None,
-    polls: PollCache | None = None,
 ) -> tuple[str, ...]:
     """Evaluate and execute due roadmap jobs, the clone rows in `clone_dirname`.
 
@@ -2202,7 +2078,7 @@ def run_due_jobs(
 
     batch_counts = batch.counts if isinstance(batch, TriggerBatch) else dict(batch or {})
     active_batch = {k: v for k, v in batch_counts.items() if v > 0}
-    with step_scope(row=ROUND_ROW, lane=lane):
+    with step_scope(row=ROUND_ROW):
         open_items = cache(store.open_items)
         active_batch.update(_urgent_batch(rows, store, open_items, current_time, schedule))
         cadences = cadences.with_unchecked(open_items, current_time)
@@ -2219,16 +2095,13 @@ def run_due_jobs(
     if not active_batch and not any(quiet.is_due(row) for row in rows):
         return ()
 
-    poll = batch.first_at if isinstance(batch, TriggerBatch) else current_time
     subjects = tuple(sorted(batch.subjects)) if isinstance(batch, TriggerBatch) else ()
-    with step_scope(row=ROUND_ROW, lane=lane):
-        with _round_step(repo, lane, StepName.CHANGES):
-            changes = _fetch_filtered_changes(
-                rows, schedule, store, current_time, repo=repo, poll=poll, cache=polls
-            )
+    with step_scope(row=ROUND_ROW):
+        with _round_step(repo, StepName.CHANGES):
+            changes = _fetch_filtered_changes(rows, schedule, store, current_time)
 
         def _read_newest_issue() -> int | None:
-            with _round_step(repo, lane, StepName.NEWEST_ISSUE):
+            with _round_step(repo, StepName.NEWEST_ISSUE):
                 return store.newest_issue_number()
 
         polled = replace(quiet, changes=changes, newest_issue=cache(_read_newest_issue))
@@ -2240,7 +2113,7 @@ def run_due_jobs(
             return _simulate_dry_run(rows, initially_due)
 
         ledger = failures or FailureLedger()
-        with _round_step(repo, lane, StepName.COMMENT_STAMPS):
+        with _round_step(repo, StepName.COMMENT_STAMPS):
             comment_stamps = _person_comment_stamps(
                 rows, initially_due, schedule, ledger, repo, store
             )
@@ -2257,16 +2130,10 @@ def run_due_jobs(
             current_time,
             clone_dirname,
             ledger,
-            lane,
             comment_stamps,
             cadences,
             subjects=subjects,
         )
-
-
-def repository_is_idle(store: RoadmapStore) -> bool:
-    """Whether `store` holds no open issue and no open pull request (#3672)."""
-    return not store.open_items() and not store.open_pulls()
 
 
 __all__ = [

@@ -1,10 +1,9 @@
-"""The ledger of failed rounds: what a record holds, how a restart loads it and when a suspended
-row runs again (#981).
+"""The ledger of failed rounds: what an entry of `valkey-roadmap` holds, how a new pod reads it and
+when a suspended row runs again (#981).
 """
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,11 +11,12 @@ from typing import Any
 import pytest
 from fakeredis import FakeServer
 
-from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
 from devops_cli.exceptions import (
     GitOperationError,
     RoadmapRunError,
+    SharedStateUnavailableError,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import FailureClass, retry_after
 from devops_cli.roadmap.run import (
     NO_MODEL_ROWS,
@@ -24,6 +24,7 @@ from devops_cli.roadmap.run import (
     JobOutcome,
     run_due_jobs,
 )
+from devops_cli.roadmap.state_stores import read_failure_entry
 from devops_cli.telemetry.instruments import (
     SERVICE_JOB_RETRY_AFTER_SECONDS,
     SERVICE_JOB_SUSPENDED,
@@ -36,13 +37,13 @@ from tests.support.roadmap_run import NOW, POLL_KEY, REPO, lane_table
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
-def test_a_ledger_record_with_an_implement_entry_loads_and_keeps_the_row_suspended_on_its_lane(
+def test_an_implement_entry_keeps_the_row_suspended_for_a_new_pod(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path, otlp: FakeCollector
 ) -> None:
-    """The ledger keys an entry by the repository and the job, so a record has no lane to move.
-    A record whose `implement` entry reached the limit loads, shows the row suspended, and keeps
-    the row from running in a status-lane round of the same input (#2757)."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
+    """Each round has the ledger of a new pod over one store. The entry of `implement` that reached
+    the limit shows the row suspended, and keeps the row from running in a round of the same input
+    (#2757)."""
+    client = valkey_client_on(FakeServer())
     calls: list[str] = []
 
     def failing(**_: Any) -> JobOutcome:
@@ -57,60 +58,80 @@ def test_a_ledger_record_with_an_implement_entry_loads_and_keeps_the_row_suspend
             table=lane_table(NO_MODEL_ROWS, implement=failing),
             data_dir=tmp_path,
             now=at,
-            failures=FailureLedger(record=record),
+            failures=FailureLedger(client=client),
         )
 
     for step in range(FailureLedger().limit):
         with pytest.raises(RoadmapRunError) as raised:
             round_of(NOW + timedelta(minutes=step))
         assert raised.value.error_code == "DEVOPS_CLI_ERROR"
-    kept = json.loads(record.read_text(encoding="utf-8"))
+    rounds, *_ = read_failure_entry(client, REPO, "implement")
     suspended_labels = {"repo": REPO, "row": "implement", "class": "ci_infra"}
     otlp.clear()
 
-    # A restart: a new ledger reads the record, and the round of the same input runs no row.
+    # A new pod reads the entry, and the round of the same input runs no row.
     round_of(NOW + timedelta(minutes=10))
     loaded = gauge_value(otlp, SERVICE_JOB_SUSPENDED.name, suspended_labels)
 
     assert (
-        [entry[:3] for entry in kept],
+        rounds,
         calls,
         loaded,
-    ) == ([[REPO, "implement", FailureLedger().limit]], ["implement"] * FailureLedger().limit, 1.0)
+    ) == (FailureLedger().limit, ["implement"] * FailureLedger().limit, 1.0)
 
 
-def test_the_ledger_record_holds_the_causes_and_a_restart_loads_them(tmp_path: Path) -> None:
-    """The causes of the failed rounds survive a restart of the Service (#3493)."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    ledger = FailureLedger(record=record)
+@pytest.mark.parametrize("fails", [True, False], ids=["failed_row", "successful_row"])
+def test_a_ledger_write_that_fails_ends_the_round_with_status_75(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path, fails: bool
+) -> None:
+    """A write of the ledger that the store does not answer is not silent: the round ends with the
+    error that names the ledger, and the engine starts the sweep again (#11758)."""
+    server = FakeServer()
+
+    def lose_the_store(**_: Any) -> JobOutcome:
+        server.connected = False
+        if fails:
+            raise GitOperationError("The Kubernetes API refused the call.")
+        return JobOutcome()
+
+    with pytest.raises(SharedStateUnavailableError, match="the failure ledger") as raised:
+        run_due_jobs(
+            REPO,
+            seeded_store,
+            batch={POLL_KEY: 1},
+            table=lane_table(NO_MODEL_ROWS, recover=lose_the_store),
+            data_dir=tmp_path,
+            now=NOW,
+            failures=FailureLedger(client=valkey_client_on(server)),
+        )
+
+    assert raised.value.exit_code == 75
+
+
+def test_a_new_pod_reads_the_causes_of_the_failed_rounds() -> None:
+    """The causes of the failed rounds survive the end of a pod (#3493), in their order."""
+    server = FakeServer()
+    ledger = FailureLedger(client=valkey_client_on(server))
     ledger.failed(REPO, "stage", "input", "provider", NOW)
     ledger.failed(REPO, "stage", "input", "plan_defect", NOW)
 
-    reloaded = FailureLedger(record=record)
+    later = FailureLedger(client=valkey_client_on(server))
 
-    assert (
-        json.loads(record.read_text(encoding="utf-8")),
-        reloaded.causes(REPO, "stage"),
-    ) == (
-        [[REPO, "stage", 2, "input", ["provider", "plan_defect"], None]],
-        ("provider", "plan_defect"),
-    )
+    assert later.causes(REPO, "stage") == ("provider", "plan_defect")
 
 
-def test_a_ledger_record_in_the_old_format_loads_with_unknown_causes(tmp_path: Path) -> None:
-    """A record that an earlier version wrote has no causes: each failed round reads `unknown`
-    (#3493)."""
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(json.dumps([[REPO, "stage", 3, "input"]]), encoding="utf-8")
+def test_an_entry_with_no_causes_reads_unknown_for_each_failed_round() -> None:
+    """An entry can hold a count and no cause: each failed round then reads `unknown` (#3493)."""
+    client = valkey_client_on(FakeServer())
+    key = RepoRef(REPO).valkey_key("failures")
+    client.execute("HSET", key, "stage", "3", "stage:key", "input")
 
-    ledger = FailureLedger(limit=3, record=record)
+    ledger = FailureLedger(limit=3, client=client)
 
     assert (ledger.suspended(REPO, "stage", "input", NOW), ledger.causes(REPO, "stage")) == (
         True,
         ("unknown",) * 3,
     )
-    ledger.failed(REPO, "stage", "other", "provider", NOW)
-    assert FailureLedger(record=record).causes(REPO, "stage") == ("provider",)
 
 
 def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fault_is_fixed(
@@ -172,13 +193,12 @@ def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fau
 
 
 @pytest.fixture
-def two_pods(tmp_path: Path, otlp: FakeCollector) -> tuple[FailureLedger, FailureLedger]:
+def two_pods(otlp: FakeCollector) -> tuple[FailureLedger, FailureLedger]:
     """The ledgers of two row pods over one store. The first suspended the row `implement` with the
     class `ci_infra`, and the second has empty memory."""
     server = FakeServer()
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    first = FailureLedger(limit=2, record=record, client=valkey_client_on(server))
-    second = FailureLedger(limit=2, record=record, client=valkey_client_on(server))
+    first = FailureLedger(limit=2, client=valkey_client_on(server))
+    second = FailureLedger(limit=2, client=valkey_client_on(server))
     for _ in range(2):
         first.failed(REPO, "implement", "input", FailureClass.CI_INFRA.value, NOW)
     return first, second

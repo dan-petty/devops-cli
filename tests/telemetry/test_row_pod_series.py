@@ -132,7 +132,7 @@ def test_a_row_pod_module_writes_only_a_series_of_the_service_to_the_registry() 
 
 
 def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> None:
-    """`SERVICE_SERIES_NAMES` holds 7 names, none of a row pod, and the code of the Service
+    """`SERVICE_SERIES_NAMES` holds 6 names, none of a row pod, and the code of the Service
     process has a write of each one."""
     modules = _modules("server") | {
         path: text
@@ -141,7 +141,7 @@ def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> 
     }
     written = {write.series for text in modules.values() for write in _writes(text)}
 
-    assert len(SERVICE_SERIES_NAMES) == 7
+    assert len(SERVICE_SERIES_NAMES) == 6
     assert SERVICE_SERIES_NAMES - written == set()
     assert (
         SERVICE_SERIES_NAMES & {series.name for series in (*ROW_POD_COUNTERS, *ROW_POD_GAUGES)}
@@ -228,11 +228,9 @@ def test_a_count_with_no_label_gets_its_zero_sample(
 # ── The gauges ────────────────────────────────────────────────────────────────
 
 
-def test_the_ledger_sends_the_suspension_and_the_wait_of_a_row(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
+def test_the_ledger_sends_the_suspension_and_the_wait_of_a_row(otlp: FakeCollector) -> None:
     """The round that reaches the limit sends 1 and the seconds before the next probe round."""
-    ledger = FailureLedger(limit=1, record=tmp_path / "failures.json")
+    ledger = FailureLedger(limit=1)
 
     ledger.failed(REPO, "implement", "input", FailureClass.PROVIDER.value, NOW)
 

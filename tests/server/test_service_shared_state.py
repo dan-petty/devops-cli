@@ -3,8 +3,7 @@
 Two ServiceManagers on one FakeServer stand for two pods of one GitHub App installation. Each
 request goes through RequestWindows (with no 304 refund), round start reads SharedState.round_hold
 and records the halt and clock skew gauges, delivery marks go through DeliveryMarks, and a store
-outage stops normal rounds with exit 75 after at most 60 seconds while the router answers 202 and
-the implement deadline lane runs.
+outage stops normal rounds with exit 75 after at most 60 seconds while the router answers 202.
 """
 
 from __future__ import annotations
@@ -120,7 +119,6 @@ def test_service_admits_requests_through_shared_windows_without_304_refund(
     state = SharedState(client, INSTALLATION, clock=lambda: datetime.now(UTC).timestamp())
     manager = ServiceManager(
         config=_config(per_hour=3, content_per_minute=2, content_per_hour=4),
-        jobs={"intake": lambda _batch: None},
         shared_state=state,
         windows=windows,
         delivery_marks=DeliveryMarks(ValkeyCacheTier(client)),
@@ -209,7 +207,6 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
     )
     settings = Settings(service=_config())
     app_one = create_service_app(
-        jobs={"intake": lambda _batch: None},
         settings=settings,
         webhook_secret=WEBHOOK_SECRET,
         consumers=(consumer,),
@@ -218,7 +215,6 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
         delivery_marks=DeliveryMarks(ValkeyCacheTier(valkey_client_on(server))),
     )
     app_two = create_service_app(
-        jobs={"intake": lambda _batch: None},
         settings=settings,
         webhook_secret=WEBHOOK_SECRET,
         consumers=(consumer,),
@@ -267,8 +263,6 @@ def test_drain_and_stop_closes_shared_windows(server: FakeServer) -> None:
         shared_state=SharedState(client, INSTALLATION),
         windows=windows,
         delivery_marks=DeliveryMarks(ValkeyCacheTier(client)),
-        drain_seconds=0.05,
-        cut_seconds=1.0,
     )
     with asyncio.Runner() as runner:
         runner.run(manager.start())

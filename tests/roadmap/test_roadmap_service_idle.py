@@ -1,4 +1,4 @@
-"""The Service's idle repository (#3672) and lane round step timings (#9199)."""
+"""The listing read and the step timings of a round (#9199)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from devops_cli.roadmap.failure import StepName
-from devops_cli.roadmap.run import (
-    repository_is_idle,
-)
 from devops_cli.roadmap.step_metrics import ROUND_ROW, step_scope
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import (
@@ -26,8 +23,6 @@ from devops_cli.telemetry.instruments import ROADMAP_STEP_SECONDS
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.otlp import FakeCollector, metric_points
-from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import seed_item
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -43,16 +38,6 @@ def _reset_listings() -> Iterator[None]:
     reset_held_listings()
     yield
     reset_held_listings()
-
-
-def test_a_repository_with_no_open_work_is_idle(store: InMemoryRoadmapStore) -> None:
-    assert repository_is_idle(store) is True
-
-
-def test_a_repository_with_an_open_item_is_busy(store: InMemoryRoadmapStore) -> None:
-    seed_item(store, "New", "P1-High")
-
-    assert repository_is_idle(store) is False
 
 
 def test_incremental_listing_read_exports_span_attributes_and_row_scope(
@@ -73,9 +58,9 @@ def test_incremental_listing_read_exports_span_attributes_and_row_scope(
         updated_at="2026-12-14T12:00:00Z",
     )
 
-    with step_scope(row=ROUND_ROW, lane="intake"):
+    with step_scope(row=ROUND_ROW):
         listing.read(_REPO, lambda _query: [issue])
-    with step_scope(row="intake", lane="intake"):
+    with step_scope(row="intake"):
         listing.read(_REPO, lambda query: [issue] if query == OPEN_LISTING else [])
 
     listing_spans = [s for s in otlp.spans if s.name == "roadmap.listing read"]
@@ -92,13 +77,13 @@ def test_incremental_listing_read_exports_span_attributes_and_row_scope(
 
     points = metric_points(otlp.payloads(OtlpSignal.METRICS), ROADMAP_STEP_SECONDS.name)
     listing_rows = [
-        (labels.get("row"), labels.get("lane"), labels.get("step"))
+        (labels.get("row"), labels.get("step"))
         for labels, _val in points
         if labels.get("step") == "listing"
     ]
     assert listing_rows == [
-        ("round", "intake", "listing"),
-        ("intake", "intake", "listing"),
+        ("round", "listing"),
+        ("intake", "listing"),
     ]
 
 
@@ -132,10 +117,10 @@ def test_open_items_from_listing_matches_state_open_read_without_extra_request(
     assert any("state=open" in " ".join(cmd) for cmd in github_without.calls)
 
 
-def test_step_name_and_instrument_description_include_round_steps_and_lane() -> None:
-    """`StepName` holds the five round step names and `ROADMAP_STEP_SECONDS` names `lane` and a
+def test_step_name_and_instrument_description_include_the_round_steps() -> None:
+    """`StepName` holds the four round step names and `ROADMAP_STEP_SECONDS` names each and a
     series count (#9199)."""
-    required = {"changes", "newest_issue", "comment_stamps", "idle_check", "listing"}
+    required = {"changes", "newest_issue", "comment_stamps", "listing"}
     values = [step.value for step in StepName]
 
     assert required <= set(values)
@@ -143,5 +128,5 @@ def test_step_name_and_instrument_description_include_round_steps_and_lane() -> 
     assert all(
         " " not in value and value.isidentifier() and value == value.lower() for value in values
     )
-    assert "lane" in ROADMAP_STEP_SECONDS.description
-    assert "218" in ROADMAP_STEP_SECONDS.description
+    assert all(step in ROADMAP_STEP_SECONDS.description for step in required)
+    assert "64" in ROADMAP_STEP_SECONDS.description

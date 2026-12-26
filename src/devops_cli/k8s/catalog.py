@@ -957,7 +957,7 @@ def _slo_summary(spec: SloSpec, source: str) -> SloSummary:
         objective=objective,
         error_budget=budget,
         window=f"{SLO_WINDOW_DAYS}d",
-        sli=f"{spec.error_query} / {spec.total_query}",
+        sli=f"({spec.error_query}) / ({spec.total_query})",
         description=spec.description,
         source=source,
     )

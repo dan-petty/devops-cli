@@ -45,7 +45,7 @@ _COPIER_INSTALL: Final[str] = "uv tool install copier"
 # A clone of the template and a render took a few seconds on 2026-11-22; the bound stops a hang.
 _COPIER_TIMEOUT_SECONDS: Final[float] = 300.0
 # Copier keeps one mirror of the template for all renders, and refreshes it with no lock. Renders at
-# once, for example the lanes of the Service, then fail on a ref that another render moved (#10890).
+# once, for example of two threads, then fail on a ref that another render moved (#10890).
 _COPIER_LOCK: Final[threading.Lock] = threading.Lock()
 # The start of a line of a plumbum error: the indent, an optional label and the `| ` marker that
 # comes before the text of the child process. Only this start goes, never a `| ` in the text.

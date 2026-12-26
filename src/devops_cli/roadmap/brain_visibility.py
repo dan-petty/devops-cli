@@ -12,7 +12,7 @@ The rows of the caller table:
 | Reader | Scopes | Entries |
 | --- | --- | --- |
 | workstation search, private repository | repository, owner | each |
-| workstation search, public repository | repository, owner | public; private only in a scope that the call names |
+| workstation search, public repository | repository, owner, the named scope | public; private only in the scope that the call names |
 | start digest | repository, owner | the own client from other harnesses, `gate_private` false for a public repository |
 | job digest, public repository | repository, owner | approved public |
 | job digest, private repository | repository | approved, of job or curator origin, or public |
@@ -21,6 +21,11 @@ The rows of the caller table:
 
 A marked entry (`injection`, `action`) stays out of each digest. A repository name in the text of
 an entry never makes it private: only the gate sets `gate_private` and `visibility`.
+
+The brain endpoint takes the repository of a call as the session repository, because it does not
+know the session. So the client applies the function again to each private hit, with the repository
+of the working folder (`devops_cli.roadmap.brain_remote`). A process that reads the store itself
+takes no named scope (`devops_cli.roadmap.brain_service`, #11659).
 """
 
 from __future__ import annotations

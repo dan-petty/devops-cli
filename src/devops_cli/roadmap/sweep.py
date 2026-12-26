@@ -7,8 +7,6 @@ Replaces the in-process Service poll and lane workers:
   not wait for it.
 - `SWEEP_ROWS` holds every deterministic row of `NO_MODEL_ROWS` except `metrics`, `github_status`
   and `cloudflare_status`, plus the unit-submit rows (`intake`, `refine`, `alternatives`, `task`).
-- `round_interval_minutes` and `repo_tick_due` round intervals up to 5-minute ticks with a
-  per-repository `index % 5` minute offset.
 - `should_skip_near_cap` skips non-urgent rows (`metrics` and status pages first) near the shared
   GitHub request cap without waiting; `implement` and `recover` still run.
 - `submit_sweep_workflow` creates a stateless `roadmap-sweep` Workflow, ignoring HTTP 409 and
@@ -28,7 +26,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import shutil
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -86,7 +83,6 @@ ROW_METRICS: Final[str] = "metrics"
 """The name of the row that `run_metrics_sweep` counts for each repository."""
 ABSENT_REPO_PREFIX: Final[str] = "roadmap:v1:absent:"
 ABSENT_REPO_WAIT_DAYS: Final[int] = 7
-SWEEP_TICK_MINUTES: Final[int] = 5
 SWEEP_LOCK_TIMEOUT_SECONDS: Final[int] = 300
 SWEEP_LOCK_RENEW_INTERVAL_SECONDS: Final[float] = 60.0
 # How long the sweep of an event waits for the lock of another sweep: the time that a killed sweep
@@ -260,20 +256,6 @@ def sweep_lock_key(repo: str | RepoRef) -> str:
     return ref.valkey_key(SWEEP_LOCK_KIND)
 
 
-def round_interval_minutes(minutes: int) -> int:
-    """Round an interval in minutes up to the next 5-minute tick (minimum 5)."""
-    if minutes <= SWEEP_TICK_MINUTES:
-        return SWEEP_TICK_MINUTES
-    return math.ceil(minutes / SWEEP_TICK_MINUTES) * SWEEP_TICK_MINUTES
-
-
-def repo_tick_due(now_minute: int, interval_minutes: int, *, repo_index: int) -> bool:
-    """Return whether `now_minute` matches `interval_minutes` offset by `repo_index % 5`."""
-    rounded = round_interval_minutes(interval_minutes)
-    offset = repo_index % SWEEP_TICK_MINUTES
-    return ((now_minute - offset) % rounded) == 0
-
-
 def should_skip_near_cap(
     row_name: str,
     *,
@@ -362,9 +344,7 @@ def run_sweep_for_repo(
     client: ValkeyClient | None = None,
     due_names: Sequence[str] | None = None,
     remaining_ratio: Callable[[], float | None] | None = None,
-    orphan_check: Callable[[], object] | None = None,
     step_runner: Callable[[str], object] | None = None,
-    reread_item: Callable[[str], object] | None = None,
     event: str = "",
 ) -> SweepResult:
     """Execute one locked reconcile sweep pass for `repo` in pipeline order.
@@ -396,10 +376,6 @@ def run_sweep_for_repo(
 
         free_ratio = remaining_ratio() if remaining_ratio is not None else None
         failed: list[str] = []
-        if orphan_check is not None:
-            with keep_going(failed, "orphan check", repo):
-                orphan_check()
-
         names = tuple(due_names) if due_names is not None else tuple(row.name for row in SWEEP_ROWS)
         ran: list[str] = []
         skipped_budget: list[str] = []
@@ -417,8 +393,6 @@ def run_sweep_for_repo(
             with keep_going(failed, f"row {name}", repo):
                 if step_runner is not None:
                     step_runner(name)
-                if reread_item is not None:
-                    reread_item(name)
                 ran.append(name)
         if not failed:
             emit(
@@ -769,7 +743,6 @@ __all__ = [
     "SWEEP_LOCK_KIND",
     "SWEEP_NEAR_CAP_RATIO",
     "SWEEP_ROWS",
-    "SWEEP_TICK_MINUTES",
     "AbsentRepoCleanupResult",
     "MetricsSweepResult",
     "SweepLock",
@@ -782,8 +755,6 @@ __all__ = [
     "halted",
     "keep_going",
     "known_sweep_event",
-    "repo_tick_due",
-    "round_interval_minutes",
     "row_batch",
     "rows_of_event_first",
     "run_metrics_sweep",

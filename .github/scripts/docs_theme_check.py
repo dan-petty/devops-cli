@@ -16,8 +16,13 @@ the dark color scheme of the browser. That gives 16 views. A view fails when:
 - the open page of the navigation is not in `color.phosphor` on no background,
 - the token `space.6` is not 24 px in the page.
 
-The 404 page loads its files from the path of the published site, so the script reads its HTML
-and does not open it.
+The script then opens each page with a Mermaid diagram in the two schemes, and the browser refuses
+each request to another host. A page fails when a diagram is not drawn. A script that any opened
+page requests from another host is a failure too (#11763).
+
+The script reads the HTML of each page of the site, and a script element with an address on another
+host is a failure. The 404 page loads its files from the path of the published site, so the script
+reads its HTML and does not open it.
 
 axe-core computes each text pair (rule `color-contrast`), so this script holds no contrast code. An
 element that the rule cannot compute is printed and does not fail the view. The script starts the
@@ -37,7 +42,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page, Playwright
+    from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Route
 
 PAGES: Final[tuple[str, ...]] = ("", "docs/", "docs/DESIGN/", "docs/CLI_REFERENCE/")
 WIDTHS: Final[tuple[int, ...]] = (400, 1280)
@@ -61,6 +66,9 @@ NOT_FOUND_PAGE: Final[str] = "404.html"
 NOT_FOUND_PARTS: Final[tuple[str, ...]] = ("phosphor-not-found", "phosphor-screen")
 _KICKER_RE: Final[re.Pattern[str]] = re.compile(r"\$ cat \S+\.md")
 _CLASS_RE: Final[re.Pattern[str]] = re.compile(r'class="([^"]*)"')
+_OUTSIDE_SCRIPT_RE: Final[re.Pattern[str]] = re.compile(
+    r"""<script\b[^>]*?\ssrc\s*=\s*["']?((?:https?:)?//[^"'\s>]+)""", re.IGNORECASE
+)
 _FRAME_SCRIPT: Final[str] = """parts => {
   const style = (selector, property) => {
     const element = document.querySelector(selector);
@@ -89,6 +97,8 @@ _FRAME_SCRIPT: Final[str] = """parts => {
   };
 }"""
 TIMEOUT_MS: Final[int] = 20_000
+# The site loads its three text faces from Google Fonts. The layout views need the real faces.
+FONT_RESOURCES: Final[frozenset[str]] = frozenset({"stylesheet", "font"})
 MERMAID_TIMEOUT_MS: Final[int] = 45_000
 # The theme script sets the scheme from the system preference after the page loads.
 SCHEME_WAIT_MS: Final[int] = 5_000
@@ -347,6 +357,47 @@ def _attach_error_listeners(page: Page) -> list[str]:
     return events
 
 
+def guard_requests(
+    context: BrowserContext, base: str, allowed: frozenset[str] = frozenset()
+) -> list[str]:
+    """Refuse each request of `context` to another host than `base`, but keep the resource types
+    of `allowed`. The returned list gets the address of each refused script."""
+    outside: list[str] = []
+
+    def decide(route: Route) -> None:
+        request = route.request
+        if request.url.startswith(base) or request.resource_type in allowed:
+            route.continue_()
+            return
+        if request.resource_type == "script":
+            outside.append(request.url)
+        route.abort()
+
+    context.route("**/*", decide)
+    return outside
+
+
+def outside_script_failures(label: str, outside: list[str]) -> list[str]:
+    """One failure for each script address that `guard_requests` refused."""
+    return [
+        f"{label}: a page requests a script from another host: {url}"
+        for url in sorted(set(outside))
+    ]
+
+
+def outside_script_elements(site: Path) -> list[str]:
+    """One failure for each script element with an address on another host, on any page of
+    `site`."""
+    return [
+        failure
+        for html_path in sorted(site.rglob("*.html"))
+        for failure in outside_script_failures(
+            html_path.relative_to(site).as_posix(),
+            _OUTSIDE_SCRIPT_RE.findall(html_path.read_text(encoding="utf-8")),
+        )
+    ]
+
+
 def _evaluate_mermaid(page: Page, expected_count: int) -> dict[str, Any]:
     """Wait for Mermaid rendering on the active page and return rendered DOM state."""
     playwright_error = _playwright_error()
@@ -424,12 +475,10 @@ def check_mermaid_theme_switch(page: Page, base: str, path: str, expected_count:
     ]
 
 
-def check_scheme(
-    browser: Browser, base: str, scheme: str, mermaid_pages: list[tuple[str, int]]
-) -> list[str]:
-    """Check each page at each width with the browser color scheme `scheme`."""
+def check_views(browser: Browser, base: str, scheme: str) -> list[str]:
+    """Check the layout of each page at each width with the browser color scheme `scheme`."""
     context = browser.new_context(color_scheme=scheme)  # type: ignore[arg-type]
-    context.add_init_script(_SHADOW_CAPTURE_SCRIPT)
+    outside = guard_requests(context, base, allowed=FONT_RESOURCES)
     page = context.new_page()
     try:
         failures = [
@@ -438,12 +487,31 @@ def check_scheme(
             for path in PAGES
             for failure in check_view(page, base + path, width, scheme)
         ]
+        return [*failures, *outside_script_failures(f"{scheme} views", outside)]
+    finally:
+        context.close()
+
+
+def check_diagrams(
+    browser: Browser, base: str, scheme: str, mermaid_pages: list[tuple[str, int]]
+) -> list[str]:
+    """Check the diagrams of each page with the browser color scheme `scheme`, and with a change
+    from light to dark on the first page. The browser gets no answer from another host."""
+    context = browser.new_context(color_scheme=scheme)  # type: ignore[arg-type]
+    context.add_init_script(_SHADOW_CAPTURE_SCRIPT)
+    outside = guard_requests(context, base)
+    page = context.new_page()
+    failures: list[str] = []
+    try:
         for path, count in mermaid_pages:
             page_failures = check_mermaid_page(page, base, path, count, scheme)
             failures.extend(page_failures)
             if any("timed out" in item for item in page_failures):
                 break
-        return failures
+        if scheme == "light":
+            first_path, first_count = mermaid_pages[0]
+            failures.extend(check_mermaid_theme_switch(page, base, first_path, first_count))
+        return [*failures, *outside_script_failures(f"{scheme} diagrams", outside)]
     finally:
         context.close()
 
@@ -458,22 +526,15 @@ def main(argv: list[str]) -> int:
     if not mermaid_pages:
         print("FAIL no Mermaid pages found in built site", file=sys.stderr)
         return 1
-    failures: list[str] = not_found_failures(site)
+    failures: list[str] = [*not_found_failures(site), *outside_script_elements(site)]
     from playwright.sync_api import sync_playwright
 
     with serve(site) as base, sync_playwright() as playwright:
         browser = launch_chrome(playwright)
         try:
             for scheme in SCHEMES:
-                failures.extend(check_scheme(browser, base, scheme, mermaid_pages))
-            context = browser.new_context(color_scheme="light")
-            context.add_init_script(_SHADOW_CAPTURE_SCRIPT)
-            page = context.new_page()
-            try:
-                first_path, first_count = mermaid_pages[0]
-                failures.extend(check_mermaid_theme_switch(page, base, first_path, first_count))
-            finally:
-                context.close()
+                failures.extend(check_views(browser, base, scheme))
+                failures.extend(check_diagrams(browser, base, scheme, mermaid_pages))
         finally:
             browser.close()
     for failure in failures:

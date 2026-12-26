@@ -119,23 +119,15 @@ The round SHALL record the name of the Workflow in `implement.job` and the diges
 - **WHEN** a round creates the Workflow for item 1 and CronJob `devops-cli-runner` names a digest
 - **THEN** `implement.job_digest` of item 1 holds that digest
 
-### Requirement: A round of another lane that has not ended does not delay the implement row
-The row `implement` SHALL run in a lane that holds no row that calls a model. A poll SHALL make it due by its interval, whether or not a round of another lane of the same repository is running. A suspended `implement` row in the ledger of failed rounds SHALL stay suspended until its retry time, and a ledger record that holds an entry of the row SHALL load.
-
-#### Scenario: The refine lane is in a long refine round
-- **WHEN** the lane of `refine`, a row of `MODEL_ROWS`, runs a refine round that has not ended, and a poll reaches each lane of the repository
-- **THEN** the lanes of `metrics` and `implement` run their rows while the refine round is still running
-
-#### Scenario: The rows of each lane
-- **WHEN** the default lanes are read
-- **THEN** the lane `implement` holds the row `implement` alone
+### Requirement: A suspended implement row waits for its retry time
+A suspended `implement` row in the ledger of failed rounds SHALL stay suspended until its retry time, and a ledger record that holds an entry of the row SHALL load.
 
 #### Scenario: A suspended row keeps its suspension
-- **WHEN** the record of failed rounds holds an entry of the row `implement` at the limit of rounds, and the lane of the row runs a round on the same input
+- **WHEN** the record of failed rounds holds an entry of the row `implement` at the limit of rounds, and a round runs on the same input
 - **THEN** the record loads, the row does not run, and the gauge `devops_cli_service_job_suspended` for the row is 1
 
 #### Scenario: A suspended row runs again in a later hour
-- **WHEN** the row `implement` failed its limit of rounds in a row, its fault is fixed, and a poll round after its retry time runs on the lane of the row
+- **WHEN** the row `implement` failed its limit of rounds in a row, its fault is fixed, and a round runs after its retry time
 - **THEN** the row runs, with no new input
 
 ### Requirement: A workstation starts the runner Job for one Item

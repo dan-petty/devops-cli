@@ -92,7 +92,6 @@ SERVICE_SERIES: dict[str, InstrumentKind] = {
     CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_STAGE_JOBS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS: InstrumentKind.COUNTER,
-    "devops_cli_service_state_unkept": InstrumentKind.GAUGE,
     CONST_SERVICE_METRIC_TRIGGERS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: InstrumentKind.GAUGE,
@@ -471,7 +470,7 @@ def test_flushes_from_two_threads_send_their_deltas_in_the_order_they_collected_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The collector's `delta_to_cumulative` drops a delta that is not later than the last delta it
-    added to the series. The Service's lane workers flush at the same time, so a flush collects
+    added to the series. Two threads can flush at the same time, so a flush collects
     only when the export of the flush before it is done (#1629)."""
     from devops_cli.telemetry.exporter import OtlpSignal
     from tests.support.fakes.otlp import decode_export

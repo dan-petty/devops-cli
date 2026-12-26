@@ -1,5 +1,5 @@
 """The roadmap consumer refuses an `issue_comment` delivery that it does not trust, before it
-reaches a lane and before it spends a GitHub request (#4415).
+creates a sweep and before it spends a GitHub request (#4415).
 
 Verifies:
 1. A comment whose action is not `created` is refused.
@@ -7,7 +7,7 @@ Verifies:
 3. A comment on a pull request is refused.
 4. A comment of an author outside `CONST_ROADMAP_TRUSTED_AUTHORS` is refused and counts as
    ignored.
-5. Each refusal answers its status, reaches no lane and records no GitHub request.
+5. Each refusal answers its status, creates no sweep and records no GitHub request.
 6. A trusted comment creates a sweep. `test_roadmap_sweep_webhook_events.py` holds the rows that
    the sweep runs.
 """
@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -37,6 +36,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_STATUS_COMMENT_REFUSED,
     CONST_SERVICE_STATUS_UNTRUSTED_COMMENT,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
@@ -59,12 +59,6 @@ BOT = "devops-cli-service[bot]"
 COMMENT_EVENT = "issue_comment"
 """The event that GitHub sends for a comment on an issue."""
 
-IMPLEMENT_LANE = "code"
-"""The lane of the `implement` row, as the setting `service.lanes` of the fake Service puts it."""
-
-REFINE_LANE = "model"
-"""The lane of the `refine` row, which calls the model."""
-
 RETRY = "implement: retry"
 """The comment that asks the `implement` row to clear the stop of an item."""
 
@@ -76,25 +70,15 @@ COMMENTED_AT = datetime(2026, 11, 23, 22, 18, tzinfo=UTC)
 
 
 @dataclass
-class _ServiceConfig:
-    """The setting `service.lanes` of the fake Service: the `implement` row runs in the code lane
-    and the `refine` row in the model lane."""
-
-    lanes: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {IMPLEMENT_LANE: ("implement",), REFINE_LANE: ("refine",)}
-    )
-
-
-@dataclass
 class _Service:
     """The Service as the webhook route reaches it: the repository, its secret, the login of the
-    App's own bot, the lanes of its rows and the delivery cache."""
+    App's own bot and the delivery cache."""
 
     bot_login: str | None = BOT
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
-    config: _ServiceConfig = field(default_factory=_ServiceConfig)
+    config: ServiceConfig = field(default_factory=ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
 
     def is_draining(self) -> bool:

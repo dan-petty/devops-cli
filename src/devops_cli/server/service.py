@@ -10,15 +10,11 @@ import time
 from collections.abc import (
     AsyncIterator,
     Callable,
-    Collection,
     Coroutine,
-    Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from enum import StrEnum
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request, Response
@@ -35,8 +31,7 @@ from prometheus_client import (
     generate_latest,
     start_http_server,
 )
-from pydantic import BaseModel, ConfigDict, TypeAdapter
-from pydantic import ValidationError as MalformedRecordError
+from pydantic import BaseModel, ConfigDict
 
 from devops_cli import __version__
 from devops_cli.ai.client import network
@@ -44,18 +39,10 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_API_OPENAPI_PATH,
     CONST_SERVICE_BUDGET_READ_SECONDS,
     CONST_SERVICE_JOB_PROBE_SECONDS,
-    CONST_SERVICE_LANE_DEFAULT,
-    CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
-    CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_PROBE_PATHS,
     CONST_SERVICE_RESEARCH_EXPIRY_SECONDS,
     CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
     CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS,
-    CONST_SERVICE_SOURCE_POLL,
-    CONST_SERVICE_SOURCE_WEBHOOK,
-    CONST_SERVICE_START_GATE_RETRY_SECONDS,
-    CONST_SERVICE_STOP_CUT_SECONDS,
-    CONST_SERVICE_STOP_DRAIN_SECONDS,
     CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS,
 )
 from devops_cli.config.defaults import DEFAULT_REST_HOST
@@ -67,14 +54,11 @@ from devops_cli.config.settings import (
 )
 from devops_cli.core import clock
 from devops_cli.exceptions import (
-    DevOpsCLIError,
-    RoadmapRunError,
     SharedStateUnavailableError,
 )
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.github.repo_ref import RepoRef, repo_ref_or_none
-from devops_cli.k8s.lease import LeaseHolder
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.service_stop import begin_service_stop
 from devops_cli.roadmap.shared_state import (
@@ -104,40 +88,13 @@ logger = logging.getLogger(__name__)
 
 class TriggerBatch(BaseModel):
     """Immutable batch of coalesced repository trigger events, with the subjects that the
-    triggers name: the numbers of the issues that their events are about (#5553). `left` holds
-    the subjects of the deliveries that say that their issue left the repository (`issue_left`),
-    so the round of the lane drops the records of those numbers (#7337)."""
+    triggers name: the numbers of the issues that their events are about (#5553)."""
 
     model_config = ConfigDict(frozen=True)
 
     repo: str
     counts: dict[tuple[str, str, str], int]
-    first_at: datetime
-    last_at: datetime
     subjects: frozenset[int] = frozenset()
-    left: frozenset[int] = frozenset()
-
-
-class WorkerRound(BaseModel):
-    """The execution window and outcome of one round run by a worker (#1395)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    start: datetime
-    end: datetime
-    result: str
-
-
-class LaneStatus(BaseModel):
-    """The live execution state of one repository lane (#1395)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    repo: str
-    lane: str
-    active: bool
-    pending_triggers: int
-    last_round: WorkerRound | None = None
 
 
 PauseReader = Callable[[Exception], datetime | None]
@@ -145,30 +102,6 @@ PauseReader = Callable[[Exception], datetime | None]
 
 IdentityReader = Callable[[Exception], bool]
 """Reads whether a failed round's error says GitHub refused the Service's identity."""
-
-LaneJob = Callable[[TriggerBatch], None]
-"""What one lane of a repository runs for each batch of its triggers. A lane is one worker with
-its trigger queue for each repository; the roadmap Service runs one lane for each row of its due
-table by default (#5553)."""
-
-
-def round_loop(counts: Mapping[tuple[str, str, str], int]) -> str:
-    """The loop that the round of a batch with the trigger `counts` sends its own GitHub requests
-    for, the `row` that they count under (#6012): `webhook` when a trigger is a webhook delivery,
-    else `poll`. Each job row of the round names its own row."""
-    if all(source == CONST_SERVICE_SOURCE_POLL for source, _, _ in counts):
-        return CONST_SERVICE_SOURCE_POLL
-    return CONST_SERVICE_SOURCE_WEBHOOK
-
-
-def default_service_job(batch: TriggerBatch) -> None:
-    """Default fallback job executing for repository events when no custom handler is given."""
-    logger.info(
-        "Service job triggered for repository: %s with %d trigger types",
-        batch.repo,
-        len(batch.counts),
-        extra={"repo": batch.repo},
-    )
 
 
 def no_round_pause(_exc: Exception) -> datetime | None:
@@ -181,59 +114,6 @@ def no_identity_refusal(_exc: Exception) -> bool:
     """A failed round never says GitHub refused the identity: how the engine reads an error when
     the service gives no other reader."""
     return False
-
-
-def read_state_record[T](record: Path, adapter: TypeAdapter[T], empty: T) -> T:
-    """What the Service kept in `record` before it last stopped, or `empty` when there is no
-    record. A record that cannot be read raises, naming it and the remedy, rather than reading as
-    empty: an empty one would let the Service send what the record holds back (#2474)."""
-    if not record.exists():
-        return empty
-    try:
-        return adapter.validate_json(record.read_bytes())
-    except (OSError, MalformedRecordError) as exc:
-        reason = str(exc).splitlines()[0][:200]
-        raise RoadmapRunError(
-            MESSAGES.serve.state_unreadable.format(record=record, reason=reason),
-            details={"path": str(record)},
-        ) from exc
-
-
-class StateRecord(StrEnum):
-    """The state records that the Service keeps on its volume: the value is the label `record` of
-    the gauge `devops_cli_service_state_unkept` (#4048, #4563). The Service sets the gauge to 0 for
-    each record when it starts, so each series exists before the first write of its record
-    (#10698)."""
-
-    LEDGER = "ledger"
-
-
-def prime_state_gauges() -> None:
-    """Set the gauge `devops_cli_service_state_unkept` to 0 for each `StateRecord` when the Service
-    starts, so each series exists before the first write of its record (#10698)."""
-    for kind in StateRecord:
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_STATE_UNKEPT, 0.0, labels={"record": kind})
-
-
-def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
-    """Write `payload` to `record` atomically. A record that cannot be written is one error log
-    line: the Service goes on with what it holds in memory, which a restart does not keep. The
-    gauge `devops_cli_service_state_unkept` of `kind` is 1 after a write error and 0 after the
-    next write that works (#4048). The Service sets the gauge to 0 for each record when it starts,
-    so the series exists before the first write of a record (#10698)."""
-    from devops_cli.output.file_writer import write_json_file
-
-    try:
-        write_json_file(record, payload, indent=2, atomic=True)
-    except OSError as exc:
-        logger.error(
-            MESSAGES.serve.state_unkept.format(record=record, kind=type(exc).__name__, error=exc),
-            exc_info=True,
-        )
-        unkept = 1.0
-    else:
-        unkept = 0.0
-    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_STATE_UNKEPT, unkept, labels={"record": kind})
 
 
 class RoundPause:
@@ -402,84 +282,31 @@ def _repo_span_attributes(repo: str) -> dict[str, str]:
     return {} if ref is None else ref.span_attributes
 
 
-class IdleRepos:
-    """Which repositories have no open work, by the last round of a lane (#3672). A webhook
-    clears the state of its repository, so its update starts at once."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._idle: set[str] = set()
-
-    def update(self, repo: str, idle: bool) -> None:
-        with self._lock:
-            if idle:
-                self._idle.add(repo)
-            else:
-                self._idle.discard(repo)
-
-    def is_idle(self, repo: str) -> bool:
-        with self._lock:
-            return repo in self._idle
-
-    def clear(self, repo: str) -> None:
-        with self._lock:
-            self._idle.discard(repo)
-
-
 class ServiceManager:
-    """Coordinates the background workers, one per lane of each repository, the polling loop,
-    and the lifecycle. Every trigger goes to each lane of its repository, so a round in one lane
-    never waits for another lane's (#1532, #5553). With a `state_dir`, the halt and the budget window
-    are kept there, and a restart reads them back (#2474). A stop waits up to `drain_seconds` for
-    the rounds in flight, then up to `cut_seconds` once the budget refuses their requests
-    (#4485).
-
-    The rows are the state files, the workers and the poll. With a `rows_lease`, the manager runs
-    the rows only while it holds that Kubernetes Lease, so two pods of a surge release do not run
-    a row at the same time (#6058). It reports ready before it takes the Lease, when its start gate
-    opens (`start`, #9468), and the queue of each lane keeps the deliveries until it takes the
-    Lease. Then it reads the state files, runs `read_row_state`
-    for the state that the jobs keep, and starts the workers and the poll. When it cannot renew
-    the Lease, it stops the rows and reports unhealthy. At the end of the stop, it gives the
-    Lease back. With no `rows_lease`, the manager is the one process, and it reads the state files
-    when it is made. With a `job_probe`, the manager runs it when it starts the rows and every
-    hour, and it sets the gauge of the refused Job creates (#9493). With a `research_expiry`, the
-    manager runs it when it starts the rows and every day, and it deletes the expired pages of the
-    research index (#11227)."""
+    """Holds the state that the webhook routes share, runs the periodic tasks, and reports the
+    lifecycle. With a `job_probe`, the manager runs it at the start and every hour, and it sets the
+    gauge of the refused Job creates (#9493). With a `research_expiry`, the manager runs it at the
+    start and every day, and it deletes the expired pages of the research index (#11227)."""
 
     def __init__(
         self,
         config: ServiceConfig,
         webhook_secret: str | None = None,
-        jobs: Mapping[str, LaneJob] | None = None,
         clock: Callable[[], datetime] | None = None,
         sleep_func: Callable[[float], Coroutine[Any, Any, None]] = asyncio.sleep,
         pause_until: PauseReader = no_round_pause,
         identity_refused: IdentityReader = no_identity_refusal,
-        state_dir: Path | None = None,
-        drain_seconds: float = CONST_SERVICE_STOP_DRAIN_SECONDS,
-        cut_seconds: float = CONST_SERVICE_STOP_CUT_SECONDS,
-        idle: IdleRepos | None = None,
-        rows_lease: LeaseHolder | None = None,
-        read_row_state: Callable[[], None] | None = None,
         *,
         shared_state: SharedState | None = None,
         windows: RequestWindows | None = None,
         delivery_marks: DeliveryMarks | None = None,
-        valkey_free_lanes: Collection[str] = (CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,),
         shared_state_wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
         shared_state_sleep: Callable[[float], None] | None = None,
-        start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
         job_probe: Callable[[], object] | None = None,
         research_expiry: Callable[[], object] | None = None,
     ) -> None:
         self.config = config
-        self.idle = idle or IdleRepos()
-        self._last_poll: dict[str, datetime] = {}
-        self._drain_seconds = drain_seconds
-        self._cut_seconds = cut_seconds
         self.webhook_secret = webhook_secret or ""
-        self.jobs = dict(jobs or {})
         network.set_model_call_limit(
             config.model_call_concurrency,
             config.model_call_concurrency_hosted,
@@ -493,7 +320,6 @@ class ServiceManager:
         self.managed_repos: set[str] = set(config.repos) | {
             r.repo for r in active_settings.infra.repos
         }
-        self.state_dir: Path | None = state_dir
         self.bot_login: str | None = config.github_app.bot_login
         self.owner_installation_ids: dict[str, int] = dict(config.github_app.installation_ids)
         self.configured_installation_ids: frozenset[int] = frozenset(
@@ -518,10 +344,7 @@ class ServiceManager:
         self.configured_repos: frozenset[RepoRef] = frozenset(
             ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
         )
-        self.workers: dict[tuple[str, str], Any] = {}
-        _ = valkey_free_lanes
         prime_service_counters(sorted(ref.key for ref in self.configured_repos))
-        prime_state_gauges()
         # The catalogue loads every decision point, so it loads here, not at module import.
         from devops_cli.roadmap.decision_point import prime_decision_point_counters
         from devops_cli.roadmap.decision_registry import REGISTRY
@@ -530,18 +353,9 @@ class ServiceManager:
         self._stop_event = threading.Event()
         self._ready = False
         self._draining = False
-        self._tick_task: asyncio.Task[None] | None = None
-        self.rows_lease = rows_lease
-        self._read_row_state = read_row_state
-        self._rows_task: asyncio.Task[None] | None = None
-        self._rows_started = False
-        self._start_gate_seconds = start_gate_seconds
-        self._gate_task: asyncio.Task[None] | None = None
         self._job_probe = job_probe
         self._research_expiry = research_expiry
         self.periodic_tasks: list[asyncio.Task[None]] = []
-        if rows_lease is None:
-            self._read_state()
 
     def _init_shared_state(
         self,
@@ -569,68 +383,14 @@ class ServiceManager:
             DeliveryMarks(tier),
         )
 
-    def _read_state(self) -> None:
-        """Read the state of the jobs (the halt and request windows live in `valkey-roadmap`)."""
-        if self._read_row_state is not None:
-            self._read_row_state()
-
     async def start(self) -> None:
-        """Start the rows, and report ready when the start gate opens. With no Lease, start the
-        rows and report ready at once. With a Lease, start the rows when this pod takes the Lease
-        (#6058). Readiness does not wait for the Lease, so the new pod of a surge release gets the
-        webhooks and the old pod can stop. With a Lease and a store, report ready only after
-        `EXISTS roadmap:v1:sentinel` gives 1 or this pod holds the Lease (#9468, ADR 0068). So a
-        new pod that reads no sentinel keeps the old pod, which holds the Lease and its rounds.
-        The gate opens one time only, so a later loss of the store does not make the pod unready
-        (ADR 0047). With a Lease and no store, report ready at once."""
-        if self.config.preview:
-            self._ready = True
-            return
-        if self.rows_lease is None:
-            self._ready = True
-            self._start_rows()
-            return
-        self._rows_task = asyncio.create_task(
-            self._hold_rows(self.rows_lease), name="service-rows-lease"
-        )
-        if self.shared_state is None:
-            self._ready = True
-            return
-        self._gate_task = asyncio.create_task(
-            self._open_start_gate(self.shared_state, self.rows_lease), name="service-start-gate"
-        )
-
-    async def _open_start_gate(self, state: SharedState, lease: LeaseHolder) -> None:
-        """Report ready when this pod holds the Lease or the store holds the sentinel. Until then,
-        read the sentinel again each `start_gate_seconds`, and log each new reason to wait."""
-        reason = ""
-        while not self._stop_event.is_set():
-            if lease.held:
-                self._open_gate(MESSAGES.serve.start_gate_opened_by_lease.format(lease=lease.name))
-                return
-            try:
-                await asyncio.to_thread(state.require_sentinel)
-            except SharedStateUnavailableError as error:
-                if str(error) != reason:
-                    reason = str(error)
-                    logger.warning(
-                        MESSAGES.serve.start_gate_waits.format(lease=lease.name, error=error)
-                    )
-            except Exception:
-                logger.exception(MESSAGES.serve.start_gate_failed)
-                raise
-            else:
-                self._open_gate(MESSAGES.serve.start_gate_opened_by_sentinel)
-                return
-            await self.sleep_func(self._start_gate_seconds)
-
-    def _open_gate(self, message: str) -> None:
-        """Report ready, and log the one condition that opened the start gate."""
+        """Report ready, and start the periodic tasks. A pod in preview mode starts none."""
         self._ready = True
-        logger.info(message)
+        if not self.config.preview:
+            self._start_periodic_tasks()
 
-    def _start_rows(self) -> None:
-        """Start the worker threads and the polling loop."""
+    def _start_periodic_tasks(self) -> None:
+        """Bound the GitHub requests of the process by the shared windows, and start each task."""
         if self.windows is not None:
             set_request_gate(self.windows.admit)
         for name, step, seconds, failed in (
@@ -657,14 +417,13 @@ class ServiceManager:
                 self.periodic_tasks.append(
                     asyncio.create_task(self._repeat(step, seconds, failed), name=name)
                 )
-        self._rows_started = True
 
     async def _repeat(self, step: Callable[[], object], seconds: float, failed: str) -> None:
-        """Run `step` when the rows start, before a worker starts, and then every `seconds` until
-        the stop (#9493, #11227). It runs in a thread, so a slow server delays no row and no
-        renewal of the Lease. It reads no round hold, so a round that fails closed does not stop
-        it. A step that raises any error logs `failed` with the trace and runs again after
-        `seconds`: the task does not end for an error of one run, and no other task sees it."""
+        """Run `step` at the start of the pod, and then every `seconds` until the stop (#9493,
+        #11227). It runs in a thread, so a slow server delays no request. It reads no round hold,
+        so a round that fails closed does not stop it. A step that raises any error logs `failed`
+        with the trace and runs again after `seconds`: the task does not end for an error of one
+        run, and no other task sees it."""
         while not self._stop_event.is_set():
             try:
                 await asyncio.to_thread(step)
@@ -675,123 +434,6 @@ class ServiceManager:
                 )
             await self.sleep_func(seconds)
 
-    async def _read_state_for_rows(self, lease: LeaseHolder, keeper: asyncio.Task[None]) -> bool:
-        """Read row state while renewing `lease`, retrying unexpected errors at `lease.timing.retry` (#9602)."""
-        while not keeper.done() and not self._stop_event.is_set():
-            try:
-                # The read runs in a thread. A slow read on the loop would fail the probes, and the
-                # kubelet would restart the pod (#9422).
-                await asyncio.to_thread(self._read_state)
-                return not keeper.done()
-            except DevOpsCLIError as error:
-                logger.error(
-                    MESSAGES.serve.rows_start_failed.format(
-                        lease=lease.name, kind=type(error).__name__, error=error
-                    ),
-                    exc_info=True,
-                )
-                return False
-            except Exception as error:
-                logger.error(
-                    MESSAGES.serve.rows_read_failed.format(
-                        lease=lease.name,
-                        kind=type(error).__name__,
-                        error=error,
-                        seconds=f"{lease.timing.retry:g}",
-                    ),
-                    exc_info=True,
-                )
-            await self.sleep_func(lease.timing.retry)
-        return False
-
-    async def _hold_rows(self, lease: LeaseHolder) -> None:
-        """Wait for the Lease, renew it while reading row state and retrying unexpected read
-        errors (#9602), start the rows, and renew the Lease until the stop or a loss. The task
-        ends when a DevOpsCLIError stops the read or the Lease is lost, and /healthz then reports
-        unhealthy."""
-        await lease.acquire()
-        if self._stop_event.is_set():
-            return
-        keeper: asyncio.Task[None] = asyncio.create_task(
-            lease.keep(), name="service-rows-lease-keep"
-        )
-        lease_lost = False
-        try:
-            if await self._read_state_for_rows(lease, keeper) and not self._stop_event.is_set():
-                self._start_rows()
-                await keeper
-            lease_lost = keeper.done()
-        finally:
-            if not keeper.done():
-                keeper.cancel()
-                with suppress(asyncio.CancelledError):
-                    await keeper
-        if lease_lost:
-            await keeper
-            logger.error(
-                MESSAGES.serve.rows_lease_lost.format(
-                    lease=lease.name, seconds=f"{lease.timing.renew_deadline:g}"
-                )
-            )
-            self._stop_rows()
-
-    def _stop_rows(self) -> None:
-        """Stop the rows at once, after a loss of the Lease: no round starts, and each round in
-        flight ends at its next GitHub request."""
-        self._stop_event.set()
-        if self.windows is not None:
-            self.windows.cut()
-        for worker in self.workers.values():
-            worker.stop()
-        if self._tick_task is not None:
-            self._tick_task.cancel()
-        for task in self.periodic_tasks:
-            task.cancel()
-
-    def enqueue_trigger(
-        self,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        """Enqueue a trigger on every lane of the repository, or on `lane` alone; False for an
-        unmanaged repository or an unknown lane. `subject` is the number of the issue that the
-        event is about, which the batch of the lane keeps (#5553)."""
-        if repo not in self.config.repos or (lane is not None and lane not in self.jobs):
-            return False
-        if source != CONST_SERVICE_SOURCE_POLL:
-            # A webhook starts the update at once and ends the idle state (#3672).
-            self.idle.clear(repo)
-        for name in self.jobs if lane is None else (lane,):
-            self.workers[(repo, name)].enqueue(
-                source=source, event=event, action=action, subject=subject
-            )
-        return True
-
-    def lane_statuses(self, repo: str | None = None) -> list[LaneStatus]:
-        """Return the current execution status of each lane, for `repo` or for every configured
-        repository and lane (#1395)."""
-        repos = [repo] if repo is not None else list(self.config.repos)
-        statuses: list[LaneStatus] = []
-        for r in repos:
-            for lane in self.jobs:
-                worker = self.workers.get((r, lane))
-                if worker is not None:
-                    statuses.append(
-                        LaneStatus(
-                            repo=r,
-                            lane=lane,
-                            active=worker.is_active(),
-                            pending_triggers=worker.pending_triggers,
-                            last_round=worker.last_round,
-                        )
-                    )
-        return statuses
-
     def is_ready(self) -> bool:
         """Return True when service startup is complete and service is not draining."""
         return self._ready and not self._draining and not self._stop_event.is_set()
@@ -801,85 +443,26 @@ class ServiceManager:
         return self._draining
 
     def is_healthy(self) -> bool:
-        """Return True when all worker threads and the polling loop are operating normally, or
-        while the pod waits for the Lease of the rows. The task of the Lease ends only when the
-        rows cannot start or the Lease is lost. The start gate ends with the pod unready only
-        after an error that is not a refusal of the store (#9468)."""
-        if self._stop_event.is_set():
-            return False
-        if self._rows_task is not None and self._rows_task.done():
-            return False
-        if self._gate_task is not None and self._gate_task.done() and not self._ready:
-            return False
-        if not self._rows_started:
-            return True
-        for worker in self.workers.values():
-            if not worker.is_alive():
-                return False
-        if self._tick_task is not None and self._tick_task.done():
-            return False
-        return True
+        """Return True until the stop."""
+        return not self._stop_event.is_set()
 
     async def drain_and_stop(self) -> bool:
         """Stop the stateless webhook router immediately (#4575).
 
         `uvicorn.Server.shutdown` waits for open HTTP requests before the lifespan shutdown calls
-        this method. The router runs no lane round and holds no Lease, so this closes the shared
-        window state, cancels background tasks, and returns without waiting."""
+        this method. The router runs no row, so this closes the shared window state, cancels
+        background tasks, and returns without waiting."""
         self._draining = True
         self._stop_event.set()
         begin_service_stop()
         if self.windows is not None:
             self.windows.close()
-        if self._tick_task is not None and not self._tick_task.done():
-            self._tick_task.cancel()
-            try:
-                await self._tick_task
-            except asyncio.CancelledError, Exception:  # noqa: BLE001, S110
-                pass
         for task in self.periodic_tasks:
             task.cancel()
         await asyncio.gather(*self.periodic_tasks, return_exceptions=True)
 
-        for worker in self.workers.values():
-            worker.stop()
         set_request_gate(None)
-        await self._end_start_gate()
-        if self._rows_task is not None:
-            self._rows_task.cancel()
-            await asyncio.gather(self._rows_task, return_exceptions=True)
         return True
-
-    async def _end_start_gate(self) -> None:
-        """Stop the reads of the start gate."""
-        if self._gate_task is None:
-            return
-        self._gate_task.cancel()
-        await asyncio.gather(self._gate_task, return_exceptions=True)
-
-    async def _end_rows_lease(self, stopped: bool) -> None:
-        """Stop the wait for the Lease or its renewal, and give the Lease back when `stopped`."""
-        lease = self.rows_lease
-        if self._rows_task is None or lease is None:
-            return
-        self._rows_task.cancel()
-        await asyncio.gather(self._rows_task, return_exceptions=True)
-        if stopped:
-            await lease.release()
-        elif lease.held:
-            logger.warning(
-                MESSAGES.serve.rows_lease_kept.format(
-                    lease=lease.name, seconds=lease.timing.duration
-                )
-            )
-
-    def _join_workers(self, seconds: float) -> bool:
-        """Wait up to `seconds` in all for the worker threads to end; whether every one has."""
-        deadline = time.perf_counter() + seconds
-        stopped = True
-        for worker in self.workers.values():
-            stopped = worker.join(max(0.0, deadline - time.perf_counter())) and stopped
-        return stopped
 
 
 def _resolve_webhook_secret(settings: Settings, explicit_secret: str | None) -> str:
@@ -969,7 +552,6 @@ def _prepare_service_startup(
 
 
 def create_service_app(
-    jobs: Mapping[str, LaneJob] | None = None,
     settings: Settings | None = None,
     webhook_secret: str | None = None,
     clock: Callable[[], datetime] | None = None,
@@ -977,11 +559,6 @@ def create_service_app(
     pause_until: PauseReader | None = None,
     identity_refused: IdentityReader | None = None,
     consumers: Sequence[WebhookConsumer] | None = None,
-    state_dir: Path | None = None,
-    idle: IdleRepos | None = None,
-    rows_lease: LeaseHolder | None = None,
-    read_row_state: Callable[[], None] | None = None,
-    lanes: Mapping[str, Any] | None = None,
     tracer_provider: TracerProvider | None = None,
     metrics_host: str = DEFAULT_REST_HOST,
     metrics_port: int | None = None,
@@ -990,24 +567,16 @@ def create_service_app(
     shared_state: SharedState | None = None,
     windows: RequestWindows | None = None,
     delivery_marks: DeliveryMarks | None = None,
-    valkey_free_lanes: Collection[str] = (CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,),
     shared_state_wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
     shared_state_sleep: Callable[[float], None] | None = None,
-    start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
     job_probe: Callable[[], object] | None = None,
     research_expiry: Callable[[], object] | None = None,
     roadmap_reader: Any = None,
 ) -> FastAPI:
-    """Construct production FastAPI service application. `jobs` is each lane's job, run by one
-    worker per lane of each repository, the default logging job in one lane when none is given;
-    `lanes` is the `LaneSpec` of each lane, kept on `app.state.lanes` beside the jobs (#3885);
-    `pause_until` reads the time a failed round's error names, before which no lane of any
-    repository starts a round; `identity_refused` reads whether that error says GitHub refused
-    the Service's identity, which stops every round for good; `consumers` take the webhook
-    events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
-    window across a restart, which then keeps the halt until a person removes its record.
-    `rows_lease`, `read_row_state`, `start_gate_seconds`, `job_probe` and `research_expiry` go to
-    `ServiceManager` (#6058, #9468, #9493, #11227).
+    """Construct production FastAPI service application. `pause_until` and `identity_refused` read
+    the error of a failed round for `RoundPause`; `consumers` take the webhook events, the roadmap
+    consumer when none are given. `job_probe` and `research_expiry` go to `ServiceManager` (#9493,
+    #11227).
     With a `metrics_port`, the start calls `start_metrics` to serve `GLOBAL_METRICS` on
     `metrics_host` and that port until the process exits, and the stop waits
     `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain, so a scrape reads the counts of the
@@ -1016,7 +585,6 @@ def create_service_app(
     resolved_secret = _resolve_webhook_secret(active_settings, webhook_secret)
     service_clock = clock or (lambda: datetime.now(UTC))
     service_sleep = sleep_func or asyncio.sleep
-    lane_jobs = jobs or {CONST_SERVICE_LANE_DEFAULT: default_service_job}
     pause_reader = pause_until or no_round_pause
 
     _prepare_service_startup(resolved_secret, check_grant, preview=active_settings.service.preview)
@@ -1024,22 +592,15 @@ def create_service_app(
     manager = ServiceManager(
         config=active_settings.service,
         webhook_secret=resolved_secret,
-        jobs=lane_jobs,
         clock=service_clock,
         sleep_func=service_sleep,
         pause_until=pause_reader,
         identity_refused=identity_refused or no_identity_refusal,
-        state_dir=state_dir,
-        idle=idle,
-        rows_lease=rows_lease,
-        read_row_state=read_row_state,
         shared_state=shared_state,
         windows=windows,
         delivery_marks=delivery_marks,
-        valkey_free_lanes=valkey_free_lanes,
         shared_state_wait_seconds=shared_state_wait_seconds,
         shared_state_sleep=shared_state_sleep,
-        start_gate_seconds=start_gate_seconds,
         job_probe=job_probe,
         research_expiry=research_expiry,
     )
@@ -1071,8 +632,6 @@ def create_service_app(
         telemetry=_service_telemetry_config(tracer_provider),
     )
     app.state.service_manager = manager
-    app.state.jobs = lane_jobs
-    app.state.lanes = dict(lanes or {})
     app.state.pause_until = pause_reader
 
     from devops_cli.server.roadmap_reader import ValkeyReader

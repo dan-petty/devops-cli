@@ -9,7 +9,8 @@ classified per ADR 0047:
   a workstation `devops roadmap run`), local files are used directly.
 - Coordination key (`failures`): when `valkey-roadmap` is configured, reads and writes fail closed
   with `SharedStateUnavailableError` (exit 75) and never fall back to local files. With no
-  `roadmap.state.url`, local files are used and nothing exits 75.
+  `roadmap.state.url`, `FailureLedger` keeps its entries in memory, `ConsecutiveFailures` uses its
+  local file, and nothing exits 75.
 """
 
 from __future__ import annotations

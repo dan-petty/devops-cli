@@ -1142,57 +1142,6 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of unkept state records in the Service, defaulting to 0 when none exist.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "unit": "short",
-          "noValue": "No data in the selected range."
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 41
-      },
-      "id": 53,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "title": "State: unkept state records in the range",
-      "type": "stat",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max by (record) (last_over_time(devops_cli_service_state_unkept{job=~\"$job\"}[5m])) or vector(0)",
-          "instant": true,
-          "legendFormat": "{{record}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
       "description": "Retry-after delay in seconds for failed jobs grouped by repository, row, and class. Each value comes from the pod that reported last in the hour before it (#11126).",
       "fieldConfig": {
         "defaults": {
@@ -1207,8 +1156,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 0,
         "y": 41
       },
       "id": 54,
@@ -1346,8 +1295,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
+        "w": 12,
+        "x": 12,
         "y": 41
       },
       "id": 60,

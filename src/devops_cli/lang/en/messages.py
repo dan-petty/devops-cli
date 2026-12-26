@@ -1104,16 +1104,6 @@ class K8sMessages:
     )
     job_created: str = "Created Job {name}. Follow it with: kubectl -n devops logs -f job/{name}"
     job_exists: str = "Job devops/{name} exists already. No second Job was created."
-    # The Kubernetes Lease that one process holds at a time (#6058).
-    lease_taken: str = "{identity} holds the Lease {namespace}/{name} now."
-    lease_held_by_other: str = (
-        "The Lease {namespace}/{name} has the holder {holder}, so {identity} waits for it."
-    )
-    lease_given_back: str = "{identity} gave back the Lease {namespace}/{name}."
-    lease_call_failed: str = (
-        "The {call} of the Lease {namespace}/{name} by {identity} failed, and the next try comes "
-        "in {seconds} s: {kind}: {error}"
-    )
     job_dry_run_heading: str = (
         "Dry run: no request was made. run-job would make these Kubernetes API calls, in order:"
     )
@@ -1491,6 +1481,9 @@ class DocsMessages:
     site_unpublished_invalid: str = (
         "The key docs.unpublished of the project file {file} names {names}. The docs site can "
         "leave out only these root documents: {allowed}."
+    )
+    site_libraries_failed: str = (
+        "npm could not install the libraries of the docs site (`web/docs-site/`):\n{output}"
     )
     site_build_failed: str = (
         "Zensical stopped with exit code {code}. Its output above names each problem."
@@ -2779,8 +2772,7 @@ class ServeMessages:
     # Logged once for each new time a failed Service round names (#1400).
     rounds_paused: str = (
         "No repository starts a Service round before {until}, the time the failed round for "
-        "{repo} named; the triggers that arrive until then run as one round per lane of each "
-        "repository."
+        "{repo} named."
     )
     # Logged when the time a failed round names can't be read: no round waits, and the worker
     # carries on (#1400).
@@ -2796,32 +2788,6 @@ class ServeMessages:
         "Service stops every job for every repository and sends no GitHub request, also after a "
         "restart, until a person removes its halt record and restarts it."
     )
-    # Logged once, at the error level, when the Service starts and finds its halt record (#2474).
-    identity_refused_kept: str = (
-        "The Service stays halted: {record} records that GitHub refused the identity "
-        "{identity}, so no round starts. When the cause is fixed, remove the file and restart "
-        "the Service."
-    )
-    # Logged at the error level when the Service cannot write what a restart must keep (#2474).
-    state_unkept: str = (
-        "Could not write {record}, so a restart of the Service does not keep what it holds: "
-        "{kind}: {error}"
-    )
-    # Raised when the Service starts and cannot read what it kept before it stopped (#2474).
-    state_unreadable: str = (
-        "The Service cannot read {record}, which it keeps across a restart: {reason}. Repair or "
-        "remove the file, then start the Service again."
-    )
-    # Logged once each time the hourly GitHub request budget holds the rounds (#2161).
-    budget_spent: str = (
-        "The Service sent {spent} GitHub requests in the last hour, and its budget is {limit}: "
-        "no round starts until the window has room."
-    )
-    # Raised when a request needs a place in the full window and the Service is stopping (#2547).
-    budget_closed: str = (
-        "The Service sent {spent} GitHub requests in the last hour, and its budget is {limit}: "
-        "the request does not wait for the window, because the Service is stopping."
-    )
     # Logged once, when a roadmap job reaches its limit of failed rounds (#2161).
     job_suspended: str = (
         "The roadmap job {job} of {repo} failed {rounds} rounds in a row (causes: {causes}). "
@@ -2829,16 +2795,8 @@ class ServeMessages:
         "{retry_at}. New input runs it at once. New input is a change of an issue that the job "
         "reads, or a comment of a person."
     )
-    # Logged once, at the info level, when the stop of the Service ends a round (#3493).
-    round_stopped: str = (
-        "The Service is stopping, so the round for {repo} ended before it was done."
-    )
     # Raised at a row or an item that does not start because the Service is stopping (#4485).
     stop_before_work: str = "The Service is stopping, so {work} does not start."
-    # Raised when the drain wait is over and the budget refuses each request (#4485).
-    budget_cut: str = (
-        "The Service is stopping and its drain wait is over, so the request does not go to GitHub."
-    )
     # Raised when a request would wait for a full shared request window and the process stops
     # (#4563).
     shared_windows_closed: str = (
@@ -2875,47 +2833,10 @@ class ServeMessages:
         "valkey-roadmap holds no {key}: the store lost its data, or nobody set it up. Each "
         "coordination key fails closed until the sentinel is written again."
     )
-    # Logged once, at the info level, when the drain wait ends with rounds in flight (#4485).
-    drain_cut: str = (
-        "The drain wait of {seconds} s is over and {active} round(s) are still in flight: the "
-        "budget refuses each GitHub request now, so each round ends at its next request."
-    )
     # Logged once, at the info level, after the drain, before the wait for the last scrape (#4876).
     scrape_wait: str = (
         "The drain is over. The Service waits {seconds} s before it exits, so that a scrape of "
         "port {port} reads its last counts."
-    )
-    # Logged once, at the info level, when the Service runs its rows with no Lease (#6058).
-    rows_without_lease: str = (
-        "No {env} names this pod, so the Service runs its rows with no Lease, as the one process."
-    )
-    # Logged at the error level when the holder of the Lease of the rows cannot renew it (#6058).
-    rows_lease_lost: str = (
-        "No renewal of the Lease {lease} worked for {seconds} s, so another pod can take it. The "
-        "rows stop now, and /healthz reports unhealthy until the container starts again."
-    )
-    # Logged at the warning level for each new reason that the start gate holds the pod (#9468).
-    start_gate_waits: str = (
-        "The start gate of the Service waits: the pod reports ready after it reads "
-        "roadmap:v1:sentinel or takes the Lease {lease}, so a surge release keeps the old pod. "
-        "{error}"
-    )
-    # Logged at the error level when a read of the start gate raises an error that is not a refusal
-    # of the store (#9468).
-    start_gate_failed: str = (
-        "The start gate of the Service stopped with an error, so the pod stays unready, and "
-        "/healthz reports unhealthy until the container starts again."
-    )
-    # Logged at the info level when the sentinel opens the start gate of the pod (#9468, #9561).
-    start_gate_opened_by_sentinel: str = (
-        "The start gate of the Service opened, and the pod reports ready: the pod read "
-        "roadmap:v1:sentinel, and EXISTS gave 1 for the key."
-    )
-    # Logged at the info level when the Lease of the rows opens the start gate of the pod (#9468,
-    # #9561).
-    start_gate_opened_by_lease: str = (
-        "The start gate of the Service opened, and the pod reports ready: the pod holds the Lease "
-        "{lease}, and it did not read the sentinel."
     )
     # Logged at the error level when the probe of the Job creates cannot send its requests (#9493).
     job_probe_failed: str = (
@@ -2931,21 +2852,6 @@ class ServeMessages:
     budget_read_failed: str = (
         "The Service could not read the shared GitHub request window: {kind}: {error}. "
         "It reads the window again in {seconds} s."
-    )
-    # Logged at the error level when the pod holds the Lease and cannot read its row state (#9602).
-    rows_read_failed: str = (
-        "The Service holds the Lease {lease} but could not read the state of its rows: "
-        "{kind}: {error}. It reads the state again in {seconds} s."
-    )
-    # Logged at the error level when the pod holds the Lease and cannot start its rows (#6058).
-    rows_start_failed: str = (
-        "The Service holds the Lease {lease} but could not start its rows, and /healthz reports "
-        "unhealthy: {kind}: {error}"
-    )
-    # Logged at the warning level when a round is still in flight after the cut wait (#6058).
-    rows_lease_kept: str = (
-        "A round is still in flight after the drain, so the Service does not give back the Lease "
-        "{lease}: it ends {seconds} s after its last renewal."
     )
 
 
@@ -6161,7 +6067,7 @@ class RoadmapMessages:
         "the next poll then takes every job as never run."
     )
     run_queues_unreadable: str = (
-        "The queue record {path} can't be read ({reason}), so no job of this lane runs. Repair "
+        "The queue record {path} can't be read ({reason}), so no job of this round runs. Repair "
         "it, or remove it: the next round then takes each queue as unknown, and each row runs at "
         "its interval until its round counts its queue again."
     )

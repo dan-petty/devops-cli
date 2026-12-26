@@ -14,7 +14,6 @@ from devops_cli.telemetry.repo_context import RepoContextFilter
 
 CONTEXT_LOG_KEYS: Final[tuple[str, ...]] = (
     "repo",
-    "lane",
     "source",
     "provider",
     "event",

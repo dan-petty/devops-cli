@@ -94,7 +94,6 @@ ROADMAP_SERVICE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_service_te
 DEVOPS_CLI_METRIC_SERIES_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "devops_cli_metric_series_over_budget.yaml"
 )
-ROADMAP_START_GATE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_start_gate_tests.yaml"
 ROADMAP_SWEEP_STALLED_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_sweep_stalled_tests.yaml"
 )
@@ -187,7 +186,6 @@ ROADMAP_JOB_GRADES_GROUP = "roadmap-job-grades"
 ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, DEVOPS_CLI_METRIC_SERIES_RULE_TESTS),
-    (ROADMAP_SERVICE_GROUP, ROADMAP_START_GATE_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_MODEL_REQUESTS_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_SWEEP_STALLED_RULE_TESTS),
     (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_RECORDING_RULE_TESTS),
@@ -442,7 +440,6 @@ SERVED_SERIES = frozenset(
         # The suspended rows and the seconds before each runs again (#4065).
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-        "devops_cli_service_state_unkept",
         # The Job creates that the API refused, which the gauge of the job launcher sets (#9201).
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,

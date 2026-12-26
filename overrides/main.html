@@ -22,6 +22,15 @@
     }
   </style>
 {% endblock %}
+{#- The theme loads Mermaid from a CDN when a page with a diagram holds no global `mermaid`. This
+    script gives the page that global from the site itself, before the script of the theme runs.
+    `web/docs-site/package-lock.json` pins the version (#11763). -#}
+{% block scripts %}
+  {% if 'class="mermaid"' in page.content %}
+    <script src="{{ 'docs/assets/js/mermaid.min.js' | url }}"></script>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
 {#- The kicker is the source file of the page as a `cat` command. The edit link of the theme
     holds the path of the file in the repository. -#}
 {% block content %}

@@ -268,14 +268,6 @@ data:
         # Two-engine stage trial (#7958): keep `engine` at its default `coder` and route 50% of
         # stage attempts to `kilo` so both engines run in the same days.
         engine_share: 50
-      # The metrics row reads the metrics of the whole repository for panels of 24 hours and 7
-      # days, so a round every 13 minutes costs more than the panels need (#9195). The interval
-      # counts from the start of one round to the start of the next. Do not set it above 20: the
-      # alert RoadmapServiceItemStuck reads `last_over_time(devops_cli_roadmap_stalled_items[30m])`,
-      # only this row sends that gauge, and a new pod sends it at its first round, which must end
-      # inside the 30 minutes after a restart.
-      metrics:
-        interval_minutes: 20
       # The row open opens the pull request of a pushed delivery branch that the job record of an
       # open item names and that has no pull request (#5974). `off` sends no request, `plan` logs
       # each branch and writes nothing, and `on` runs the open step, which checks the title, the

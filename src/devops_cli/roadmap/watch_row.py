@@ -1,4 +1,4 @@
-"""The status-lane row `watch`: one row watches open plan and delivery pull requests,
+"""The row `watch`: one row watches open plan and delivery pull requests,
 batches status queries via GraphQL with REST fallback during quota holds, maintains a
 ledger with 30-minute failed-head backoff, and routes lifecycle steps (ADR 0049; #5024).
 

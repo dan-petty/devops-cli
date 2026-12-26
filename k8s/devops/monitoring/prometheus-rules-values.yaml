@@ -217,19 +217,6 @@ serverFiles:
               summary: "The roadmap Service container in {{ $labels.pod }} restarted"
               reason: '{{ $labels.reason }}'
               description: 'The restart count of container {{ $labels.container }} of pod {{ $labels.namespace }}/{{ $labels.pod }} increased by {{ printf "%.0f" $value }} in the last 10 minutes (docs/CLUSTER.md, Roadmap service).'
-          # A surge release of the roadmap Service holds its new pod unready until valkey-roadmap
-          # answers with roadmap:v1:sentinel (ADR 0068). The old available replica proves a rollout
-          # is in progress, and 5 minutes fires before progressDeadlineSeconds (600 s) (#9509).
-          - alert: RoadmapServiceStartGateHeld
-            expr: >-
-              max by (namespace, pod) (kube_pod_status_ready{namespace="devops", pod=~"roadmap-service-.+", condition="false"}) == 1
-              and on () max(kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}) > 0
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "The roadmap Service rollout pod {{ $labels.pod }} is held unready"
-              description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} stayed not ready for 5 minutes while Deployment roadmap-service still has an available replica. Read the pod log for 'The start gate of the Service waits' (ADR 0068). If valkey-roadmap holds no sentinel and the owner named the write, run devops k8s valkey-roadmap-check --init-sentinel so the rollout completes (docs/CLUSTER.md, valkey-roadmap)."
           # The kernel kills the container at its memory limit, and RoadmapServiceRestarted fires
           # only after that. The working set grew 100 to 150 MiB each hour before the kill (#4116).
           # The two series come from the kubelet and kube-state-metrics, so max by drops their
@@ -339,18 +326,6 @@ serverFiles:
             annotations:
               summary: 'The roadmap jobs sent {{ printf "%.0f" $value }} model requests in the last hour'
               description: "The roadmap jobs sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 1500. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
-          # The Service keeps three records on its volume: the budget, the halt and the failure ledger.
-          # A write error is one log line, and the Service goes on with memory only (#2474). The gauge is
-          # 1 after a write error and 0 after the next good write, by record (#4048). The rule waits 15
-          # minutes, so a fault that the next write repairs does not alert.
-          - alert: RoadmapServiceStateUnkept
-            expr: max by (record) (devops_cli_service_state_unkept{job="roadmap-service"}) > 0
-            for: 15m
-            labels:
-              severity: warning
-            annotations:
-              summary: "The roadmap Service could not write its {{ $labels.record }} record"
-              description: "The roadmap Service could not write its {{ $labels.record }} record to its volume, so a restart loses what the record holds. The Service goes on with memory only. Check the free space and the permissions of the volume, and the log line that starts with Could not write (docs/CLUSTER.md, Roadmap service)."
           # A row that failed its limit of rounds in a row waits for its retry time or for new input
           # (#4065). The gauge is 1 while it waits, by repo, row and class, and the series of an old
           # class is set to 0. The recorded gauge of the group `roadmap-service-recording` holds the
@@ -2180,9 +2155,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[5m])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[5m])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2190,9 +2165,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[30m])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[30m])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2200,9 +2175,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1h])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1h])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2210,9 +2185,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[2h])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[2h])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2220,9 +2195,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[6h])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[6h])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2230,9 +2205,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1d])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[1d])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2240,9 +2215,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[3d])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[3d])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -2250,9 +2225,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0))
+            ((sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[4w])) or vector(0)))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])))
+            ((sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0)) - (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check", exception_class="HTTPException", exception_status="429", route!="/v1/systemone"}[4w])) or vector(0)))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway

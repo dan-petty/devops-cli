@@ -1177,8 +1177,6 @@ CONST_GITHUB_DIFF_MEDIA_TYPE: Final[str] = "application/vnd.github.diff"
 CONST_GITHUB_COMPARE_FILES_LIMIT: Final[int] = 300
 # The `repo` and `row` of a GitHub request that no Service worker and no job row sent (#2475).
 CONST_GITHUB_REQUEST_SCOPE_OTHER: Final[str] = "other"
-# The `row` of the read of the open work of a repository after a Service round (#3672, #6012).
-CONST_GITHUB_REQUEST_ROW_IDLE_CHECK: Final[str] = "idle_check"
 # The characters that open and close an expression in a URI template (RFC 6570, section 2.2).
 # gidgethub expands every path as a template, so the session sends them percent-encoded.
 CONST_URI_TEMPLATE_EXPRESSION_DELIMITERS: Final[str] = "{}"
@@ -2031,13 +2029,6 @@ CONST_SERVICE_BUDGET_READ_SECONDS: Final[float] = 60.0
 # the slice between retries (#4563).
 CONST_SERVICE_SHARED_STATE_WAIT_SECONDS: Final[float] = 60.0
 CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS: Final[float] = 1.0
-# The seconds between two reads of `roadmap:v1:sentinel` by the start gate of a Service pod that
-# waits for the Lease of the rows: the pod reports ready only after a read that finds the sentinel,
-# or when it holds the Lease (#9468, ADR 0068).
-CONST_SERVICE_START_GATE_RETRY_SECONDS: Final[float] = 5.0
-# The lane that extends or ends running implement Jobs using only the Kubernetes API, so it still
-# runs while valkey-roadmap does not answer (#4563).
-CONST_SERVICE_LANE_IMPLEMENT_DEADLINE: Final[str] = "implement_deadline"
 # 1 while the API server refused the last dry-run create or the last real create of a Job of a row
 # with HTTP 403 or 422, else 0, by `row` and `repo` (#9493). A refusal comes from an admission
 # policy, a Role or a schema, so the name says "create refused". The probe of the Service sets it at
@@ -2057,10 +2048,6 @@ CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspend
 CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS: Final[str] = (
     "devops_cli_service_job_retry_after_seconds"
 )
-# 1 while the last write of a state record that the Service keeps on its volume failed, else 0, by
-# `record`: `ledger` (#4048, #4563). The Service sets the gauge to 0 for each state record when it
-# starts (#10698).
-CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept"
 # The deliveries of the hooks of a repository that got no 2xx answer since the last read of the
 # metrics row, and at least in the last `DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES`, by `repo`
 # and `code`, as GitHub records them (#5017, #6012). A refusal at the Cloudflare edge never gets to the webhook route, so the deliveries
@@ -2101,46 +2088,21 @@ CONST_SERVICE_METRIC_IMPLEMENT_HOLD_START: Final[str] = (
 )
 # The Service's window for its GitHub request budget (#2161).
 CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
-# The stateless webhook router waits for no lane round and holds no Lease (#4575).
+# The stateless webhook router waits for no round (#4575).
 # `uvicorn.Server.shutdown` waits for open HTTP requests before the lifespan shutdown runs.
 # After the shutdown, the stop waits one scrape interval, so the scrape reads the final counts
 # (#4876). The grace period of the pod covers the preStop sleep of
 # k8s/devops/roadmap-service/deployment.yaml (10 s), the exit (15 s) and the scrape wait (60 s).
-CONST_SERVICE_STOP_DRAIN_SECONDS: Final[int] = 600
-CONST_SERVICE_STOP_CUT_SECONDS: Final[int] = 30
 CONST_SERVICE_METRICS_PORT: Final[int] = 8001
 CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
 CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 85
-# The Kubernetes Lease (`coordination.k8s.io/v1`) that a Service pod holds while it runs the rows,
-# so that the old and the new pod of a surge release never run a row at the same time (#6058).
-# The values are the defaults of the leader election of client-go. Each value is inside the one
-# after it: an API call ends before the renew deadline, and the holder stops the rows at the renew
-# deadline, before another pod can take the Lease at the end of its duration. A follower tries
-# again each retry period, so it takes a Lease that a holder gives back within one period.
-CONST_SERVICE_ROWS_LEASE_NAME: Final[str] = "roadmap-service-rows"
-CONST_SERVICE_ROWS_LEASE_CALL_TIMEOUT_SECONDS: Final[float] = 5.0
-CONST_SERVICE_ROWS_LEASE_RENEW_DEADLINE_SECONDS: Final[float] = 10.0
-CONST_SERVICE_ROWS_LEASE_DURATION_SECONDS: Final[int] = 15
-CONST_SERVICE_ROWS_LEASE_RETRY_SECONDS: Final[float] = 2.0
-# The downward API values that name the pod: the holder identity of the Lease and its namespace.
-CONST_POD_NAME_ENV: Final[str] = "POD_NAME"
-CONST_POD_NAMESPACE_ENV: Final[str] = "POD_NAMESPACE"
-# What the Service keeps on its volume so that a restart does not clear it (#2474, #4563), each a
-# file in the `roadmap` directory of the data directory, beside each repository's `schedule.json`:
-# the ledger of failed rounds and consecutive stops. The halt and request windows live in
-# `valkey-roadmap`. A GitHub login has no dot, so no file name is a repository owner's directory.
-CONST_SERVICE_FAILURES_FILENAME: Final[str] = "service-failures.json"
+# Where a process with no `valkey-roadmap` keeps the consecutive stops of the implement lane: a file
+# in the `roadmap` directory of the data directory, beside each repository's `schedule.json`. A
+# GitHub login has no dot, so the file name is no repository owner's directory.
 CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME: Final[str] = "service-consecutive-failures.json"
-# The cause the log line that suspends a job gives for a failed round that an earlier process
-# counted: the file keeps the count and not the cause (#2753).
+# The cause the log line that suspends a job gives for a failed round whose ledger entry holds no
+# cause (#2753).
 CONST_SERVICE_CAUSE_UNKNOWN: Final[str] = "unknown"
-# A lane of the Service is one worker and one trigger queue for each repository (#1532). Each row
-# of the due table runs in a lane of its own, named after the row, unless `service.lanes` puts it
-# into a shared lane (#5553). A service app given no jobs runs its logging job in the default lane.
-CONST_SERVICE_LANE_DEFAULT: Final[str] = "default"
-# The form of a lane name and of a row name in `service.lanes`: the name is a path segment of the
-# clone and the snapshot of the lane, and a label of the metrics (#5553).
-CONST_SERVICE_LANE_NAME_PATTERN: Final[str] = r"[a-z][a-z0-9_]*"
 CONST_SERVICE_PROBE_PATHS: Final[frozenset[str]] = frozenset(
     {
         "/healthz",
@@ -3223,6 +3185,10 @@ CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 # One sync copies at most 500 changed issues. An item entry holds at most 3 references, 5 near items
 # and 10 used entries.
 CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS: Final[int] = 3_888_000
+# The ACL user of `valkey-roadmap` that only the pod `brain-mcp` logs in as (#9693). A process with
+# this `roadmap.state.username` is the brain endpoint (#11659): the store refuses the login of
+# another pod, which does not hold the password.
+CONST_ROADMAP_BRAIN_ENDPOINT_USER: Final[str] = "brainmcp"
 CONST_ROADMAP_BRAIN_SYNC_MAX_ISSUES: Final[int] = 500
 CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5
@@ -4297,7 +4263,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 48 ADRs in force keep newest ADR 0081 at 228 tokens of options; the cap keeps at least a 1000-token margin.
+# The 47 ADRs in force keep newest ADR 0081 at 228 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

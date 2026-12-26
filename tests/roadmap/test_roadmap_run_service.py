@@ -1,6 +1,4 @@
-"""The service that `devops roadmap run` feeds: its lanes, its halt and budget files, and its MCP
-mirror (#981).
-"""
+"""The start of the Service, and the MCP mirror of `devops roadmap run` (#981)."""
 
 from __future__ import annotations
 
@@ -54,21 +52,11 @@ def service_settings(monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake)
 
 @pytest.mark.usefixtures("service_settings")
 def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
-    """`devops serve --service` starts the stateless webhook router with no lane jobs or Lease (#4574)."""
+    """`devops serve --service` starts the stateless webhook router with no round pause reader (#4574)."""
     res = cli(["serve", "--service"])
     fastapi_app = server_starter.apps[0]
 
-    assert (
-        res.exit_code,
-        list(fastapi_app.state.jobs),
-        fastapi_app.state.pause_until is no_round_pause,
-        fastapi_app.state.service_manager.rows_lease is None,
-    ) == (
-        0,
-        ["default"],
-        True,
-        True,
-    )
+    assert (res.exit_code, fastapi_app.state.pause_until is no_round_pause) == (0, True)
 
 
 def test_mcp_mirror_roadmap_run(

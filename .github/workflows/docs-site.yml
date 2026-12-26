@@ -23,6 +23,7 @@ on:
       - ".nav.yml"
       - "zensical.toml"
       - "overrides/**"
+      - "web/docs-site/**"
       - "pyproject.toml"
       - "uv.lock"
       - "src/devops_cli/docs/site.py"

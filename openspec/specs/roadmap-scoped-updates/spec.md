@@ -199,3 +199,10 @@ A round SHALL give the row `refine` the key of an unread urgent check only when 
 #### Scenario: A round of refine while the check ran
 - **WHEN** the check of an open P1 item started at a time S and was written at a later time T, the row `refine` last succeeded between S and T, the read time of refine on the item is also between S and T, and every row is fresh by its interval
 - **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch
+
+### Requirement: A round gives the subjects of its batch to its rows
+A round with a `TriggerBatch` SHALL run the row that the event of the batch makes due before the rows that only their interval makes due, and SHALL give each row the subjects of the batch: the numbers of the issues that the events are about.
+
+#### Scenario: Subject first
+- **WHEN** a batch of the event `issues` `labeled` holds the subject 42, the event makes the row `stage` due, and the interval of the row `metrics` ended
+- **THEN** `run_due_jobs` runs `stage` and then `metrics`, each with the subject 42

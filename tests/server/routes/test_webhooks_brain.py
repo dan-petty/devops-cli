@@ -31,6 +31,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.config.settings import ServiceConfig
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.brain_issues import CachedIssue, cached_issue, remember_issue
@@ -43,6 +44,7 @@ from devops_cli.server.routes.webhooks import (
 if TYPE_CHECKING:
     from devops_cli.valkey.cache import ValkeyCacheTier
     from tests.support.fakes.github import GitHubApiFake
+    from tests.support.fakes.kubernetes import FakeCluster
     from tests.support.fakes.otlp import FakeCollector
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "cluster")
@@ -52,45 +54,18 @@ SECRET = "secret-1"
 
 
 @dataclass
-class _ServiceConfig:
-    lanes: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {"model": ("stage", "implement", "refine")}
-    )
-
-
-@dataclass
 class _Service:
-    """The Service as the webhook route reaches it. With `reads_at_wake`, it reads the entry of
-    the subject of each wake from the shared tier, as a row of a public repository does."""
+    """The Service as the webhook route reaches it."""
 
     bot_login: str | None = "service-bot[bot]"
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
-    config: _ServiceConfig = field(default_factory=_ServiceConfig)
-    jobs: tuple[str, ...] = ("model",)
+    config: ServiceConfig = field(default_factory=ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
-    triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
-    cache_at_wake: dict[int, Any] = field(default_factory=dict)
-    reads_at_wake: bool = True
 
     def is_draining(self) -> bool:
         return False
-
-    def enqueue_trigger(
-        self,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        if subject is not None and self.reads_at_wake:
-            self.cache_at_wake[subject] = cached_issue(repo, subject, private=False)
-        self.triggers.append((repo, event, action, subject))
-        return True
 
 
 def _app(service: _Service) -> FastAPI:
@@ -242,7 +217,7 @@ def test_a_comment_delivery_removes_the_entry_of_its_issue(
 
 
 def test_an_own_write_issue_webhook_removes_the_cache_entry(
-    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, cluster: FakeCluster
 ) -> None:
     """An App-bot `issues` webhook removes the cached entry and creates no Workflow (#11307)."""
     from devops_cli.config.constants import CONST_SERVICE_STATUS_OWN_WRITE
@@ -269,7 +244,7 @@ def test_an_own_write_issue_webhook_removes_the_cache_entry(
 
     assert response.status_code == 200
     assert response.json() == {"status": CONST_SERVICE_STATUS_OWN_WRITE}
-    assert service.triggers == []
+    assert cluster.custom_objects.calls == []
     assert cached_issue(REPO, 42, private=False) is None
 
 
@@ -409,7 +384,7 @@ def test_a_delivery_of_a_private_repository_writes_no_key(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
         lambda repo, **_: sweeps.append(repo),
     )
-    service = _Service(reads_at_wake=False)
+    service = _Service()
     _seed()
 
     statuses = (
@@ -433,7 +408,7 @@ def test_a_delivery_of_a_private_repository_is_shared_under_the_sweep_user(
     _seed()
     held = _keys(valkey_server)
 
-    status = _deliver(_Service(reads_at_wake=False), {"full_name": REPO, "private": True})
+    status = _deliver(_Service(), {"full_name": REPO, "private": True})
 
     assert (held, status, _keys(valkey_server)) == (
         ["valkey:roadmap:v1:issue:owner/repo:42"],
@@ -450,7 +425,7 @@ def test_a_delivery_with_no_visibility_uses_the_answer_that_the_process_holds(
     answer of the check, the next delivery removes the entry."""
     from devops_cli.roadmap.stores.visibility import visibility_of
 
-    service = _Service(reads_at_wake=False)
+    service = _Service()
     _seed()
     with_no_answer = (_deliver(service, {"full_name": REPO}), _keys(valkey_server))
 
@@ -493,7 +468,7 @@ def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_creates_a_sweep(
 
 @pytest.mark.parametrize("action", ["transferred", "deleted"])
 def test_a_delivery_of_the_app_for_an_issue_that_left_writes_no_entry(
-    shared_valkey: ValkeyCacheTier, action: str
+    shared_valkey: ValkeyCacheTier, action: str, cluster: FakeCluster
 ) -> None:
     """The route refuses a delivery whose sender is the bot of the App, and it removes the entry
     that the tier holds for the issue of such a payload. It writes no entry from the payload and
@@ -506,9 +481,8 @@ def test_a_delivery_of_the_app_for_an_issue_that_left_writes_no_entry(
     after_the_first = cached_issue(REPO, 42, private=False)
     _seed()
     held = cached_issue(REPO, 42, private=False)
-    again = _Service()
-    with_an_entry = _deliver(again, public, sender=bot, action=action)
+    with_an_entry = _deliver(_Service(), public, sender=bot, action=action)
 
     assert held is not None
     assert (with_no_entry, with_an_entry, after_the_first) == (200, 200, None)
-    assert (cached_issue(REPO, 42, private=False), own.triggers, again.triggers) == (None, [], [])
+    assert (cached_issue(REPO, 42, private=False), cluster.custom_objects.calls) == (None, [])
