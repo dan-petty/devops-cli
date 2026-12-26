@@ -110,9 +110,10 @@ def _run(
         # unreadable to its children before anything else, as the fix-checks Job is.
         process_hardening.deny_environment_reads()
     target = _repository(repo)
+    from devops_cli.github.request_scope import request_scope
     from devops_cli.telemetry.repo_context import repo_scope
 
-    with repo_scope(target):
+    with request_scope(repo=target, row="fix_conflict"), repo_scope(target):
         if confirm:
             from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
 
