@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The value of a key in quote marks is masked and JSON stays valid
-The secret masking system SHALL apply the rule above to a key in quote marks, also in a JSON document inside a string of another one. The value SHALL end at the quote mark that opened it, or at the end of the outer string, and not at an escaped quote mark. A value with no quote marks, such as a number, SHALL get the quote marks of the key. A JSON document SHALL stay valid at each depth of strings that holds it, and the keys of the document SHALL be read at each such depth.
+The secret masking system SHALL apply the rule above to a key in quote marks, also in a JSON document inside a string of another one. The value SHALL end at the quote mark that opened it, or at the end of the outer string, and not at an escaped quote mark. A value with no quote marks, such as a number, SHALL get the quote marks of the key. A JSON document SHALL stay valid at each depth of strings that holds it, and the keys of the document SHALL be read through nine strings.
 
 #### Scenario: A JSON document
 - **WHEN** secret masking processes a JSON document whose member is the key `password` and a value in quote marks, next to the member `n` with the number 1
@@ -49,3 +49,17 @@ The secret masking system SHALL read the keys of a JSON document that two or mor
 #### Scenario: A log with no deep escape makes no JSON parse
 - **WHEN** secret masking processes a log of JSON lines at depths 0 and 1 while a spy wraps `json.loads`
 - **THEN** the spy records zero calls
+
+### Requirement: A quote mark inside a value with no quote marks is a part of it
+In a value with no quote marks, the secret masking system SHALL read a quote mark between two word characters as a part of the value. It SHALL end the value at that mark when the mark starts the name of the next value.
+
+#### Scenario: A password with a quote mark in a connection string
+- **WHEN** secret masking processes `Password=` with a value that has an apostrophe between two letters, and `;Timeout=5` after it, as plain text and as a JSON string with the escape `\u0027`
+- **THEN** no part of the value stays, and `;Timeout=5` stays
+
+### Requirement: A stray quote mark affects one line only
+The secret masking system SHALL end the search for the string of a nested JSON document at the end of the line.
+
+#### Scenario: A line with one quote mark before lines of JSON
+- **WHEN** secret masking processes a line with one quote mark, and then lines that each hold a nested JSON document with a credential
+- **THEN** each of these lines is masked as it is masked alone

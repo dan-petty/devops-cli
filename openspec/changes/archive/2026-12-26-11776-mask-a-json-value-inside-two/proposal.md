@@ -23,7 +23,7 @@ None. The change extends the capability `secret-masking`.
 
 ## Impact
 
-- Code: `src/devops_cli/security/sanitizer.py` (`redact_text` and one new private helper).
+- Code: `src/devops_cli/security/sanitizer.py` (`redact_text` and four new private helpers).
 - Tests: `tests/security/test_secret_redaction.py`. The existing cases of that module and the Hypothesis properties of `tests/security/test_redaction_properties.py` already build documents at depths 2 and 3.
 - No option, setting, message, manifest, label or dependency change. The change fits one pull request.
 

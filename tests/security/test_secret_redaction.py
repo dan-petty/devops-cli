@@ -1427,6 +1427,52 @@ def test_nested_json_beside_an_export_line_is_masked(
     assert json.loads(masked)["password"] == "<masked-password>"
 
 
+@pytest.mark.parametrize("first", ['monitor is 5" wide', '{"body": "{\\u0022password'])
+def test_a_stray_quote_mark_does_not_hide_the_values_of_the_next_lines(first: str) -> None:
+    """The search for JSON strings starts again on each line, because no JSON string has a line break."""
+    line = _dumps_with_unicode_quotes({"body": json.dumps({"password": _VALUE})})
+
+    masked = redact_text("\n".join([first, line, line]))
+
+    assert masked.split("\n")[1:] == [redact_text(line)] * 2
+    assert _VALUE not in masked
+
+
+@pytest.mark.parametrize("mark", ["'", '"'])
+@pytest.mark.parametrize("start", ["Tr0ub4dor", "ab"])
+def test_a_quote_mark_inside_a_bare_value_does_not_end_the_value(start: str, mark: str) -> None:
+    """A connection string can hold a password with a quote mark in it, also as a JSON escape."""
+    text = f"cannot open orders: Password={start}{mark}{_VALUE};Timeout=5"
+    escaped = json.dumps({"msg": text}).replace("'", "\\u0027").replace('\\"', "\\u0022")
+
+    assert _VALUE not in redact_text(text)
+    assert "Timeout=5" in redact_text(text)
+    assert _VALUE not in redact_text(escaped)
+    assert json.loads(redact_text(escaped))["msg"].endswith(";Timeout=5")
+
+
+def test_a_quote_mark_that_starts_the_next_name_ends_a_bare_value() -> None:
+    """The value of the next name in quote marks is masked too."""
+    assert _VALUE not in redact_text(f"token=42'password': {_VALUE} ")
+    assert _VALUE not in redact_text(f'token=42"password": "{_VALUE}"')
+
+
+def test_nested_json_with_no_credential_keeps_its_text() -> None:
+    """The pass encodes no string that the mask did not change, so each escape stays as it is."""
+    text = _dumps_with_unicode_quotes({"body": json.dumps({"user": "Zo\u00eb", "path": "a/b"})})
+    text = text.replace("/", "\\/")
+
+    assert redact_text(text) == text
+
+
+def test_nested_json_is_read_with_the_syntax_of_the_text() -> None:
+    """In code, the name of a variable after a credential name stays at each depth."""
+    text = json.dumps({"a": json.dumps({"b": json.dumps({"code": "password=os.environ"})})})
+
+    assert redact_text(text, "code") == text
+    assert redact_text(text, "data") != text
+
+
 def test_nested_json_is_read_through_nine_strings_and_no_more() -> None:
     """The rules read one string, and the pass decodes eight more."""
     assert _VALUE not in redact_text(_document_at_depth("password", 9))

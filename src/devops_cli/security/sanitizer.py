@@ -298,12 +298,17 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # character, so a value never splits it. A document inside a string of another one has more
 # backslashes before the mark, and the value ends before the first of them. The pattern reads such a
 # run of backslashes as a whole, because its length doubles with each string around the document.
-_VALUE_CHAR = r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"']))"""
+# A quote mark between two word characters is a part of the value, as in `Password=pass'word`.
+# It is no part of the value when it starts the name of the next one, as in `token=42'password': `.
+_VALUE_CHAR = (
+    r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"'])"""
+    r"""|(?<=\w)["'](?=\w)(?![\w.-]*+\\*+["']?[^\S\r\n]*+[:=]))"""
+)
 
 # The next line of a text in a JSON string: the escape of a line break, and white space or a name
 # with a separator. It ends a value with no quote marks, so the value does not take the name of the
 # next one. The escape has more backslashes in a document inside a string of another one.
-_NEXT_LINE = r"""\\{1,15}(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
+_NEXT_LINE = r"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
 # `pw` is a name only as a word of its own, as in `pw`, `DB_PW` and `dbPw`, because a Base64 value can
 # end in `pw=`. In JSON text, the `n` of a line break is no letter of the word after it.
 _PW_AFTER_A_MARK = r"pw(?:(?<![A-Za-z0-9]pw)|(?<=\\[nrt]pw))"
@@ -1073,10 +1078,10 @@ _NESTED_JSON_MAX_DEPTH: Final = 8
 _NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'(?<!\\)(?:\\\\\\\\)*\\\\\\"')
 # One JSON string literal, from its opening quote mark to its closing one. A backslash takes the
 # character after it, so an escaped quote mark ends no literal. A literal with no closing quote mark
-# takes the rest of the text. Without that, a cut document starts a search at each later quote mark,
+# takes the rest of its line. Without that, a cut document starts a search at each later quote mark,
 # and the time grows with the square of the length.
 _JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(
-    r'"(?:[^"\\]++|\\.)*+(?:"|\\?\Z)', re.DOTALL
+    r'"(?:[^"\\\n]++|\\[^\n])*+(?:"|\\?(?=\n|\Z))'
 )
 
 
