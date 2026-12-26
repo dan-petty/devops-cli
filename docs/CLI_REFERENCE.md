@@ -85,7 +85,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops devcontainer doctor [OPTIONS]` | Report what this workstation still needs: the environments and git hooks of the own clones, the paths in the settings, credentials, sign-ins and Claude Code plugins. The command only reads. It exits 1 when a row fails. |
 | | `devops devcontainer run-lifecycle [OPTIONS]` | Run specified DevContainer lifecycle hook tasks natively in Python. |
 | | `devops devcontainer bootstrap-k8s [OPTIONS]` | Execute Minikube cluster startup in the background. |
-| | `devops devcontainer export-state [OPTIONS] <archive>` | Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential. |
+| | `devops devcontainer export-state [OPTIONS] <archive>` | Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential. No option includes a file that it left out, because such an option goes around the check for secrets. Read the file and copy it by hand. |
 | | `devops devcontainer import-state [OPTIONS] <archive>` | Restore the settings and memory notes of the agents from an archive of export-state. |
 | | `devops devcontainer backup-state [OPTIONS]` | Back up the settings and memory notes of the agents to the restic repository of `devcontainer.backup_repository`. The snapshot is encrypted and holds no credential. |
 | | `devops devcontainer restore-state [OPTIONS]` | Restore the settings and memory notes of the agents from the newest snapshot of backup-state. |

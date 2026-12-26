@@ -338,7 +338,7 @@ To restore on a new workstation, use the offline copies:
 ### Move to a new workstation
 Agents keep their settings and memory notes in the home folder, not in the repository. Claude Code and Kilo name the memory folder of a project from the path of its checkout. If the checkout has another path on the new workstation, a copied folder keeps the old name and no session reads it. `devops devcontainer export-state` and `import-state` move the notes and give each folder its new name.
 
-1. On the old workstation, write the archive. The command lists what the archive does not hold, and it names each file that it left out:
+1. On the old workstation, write the archive. The command lists what the archive does not hold, and it names each file that it left out. No option includes such a file, because that option would go around the check for secrets. Read the file and copy it by hand if it holds no secret:
    ```bash
    devops devcontainer export-state ~/agent-state.tar.gz
    ```

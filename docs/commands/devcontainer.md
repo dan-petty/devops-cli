@@ -203,7 +203,7 @@ devops devcontainer bootstrap-k8s [OPTIONS]
 
 ## `devops devcontainer export-state`
 
-**Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential.**
+**Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential. No option includes a file that it left out, because such an option goes around the check for secrets. Read the file and copy it by hand.**
 
 ```bash
 devops devcontainer export-state [OPTIONS] <archive>
