@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.2](https://github.com/dan-petty/devops-cli/compare/v0.439.1...v0.439.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **rag:** keep each rag-ingest trace under the Tempo limit ([#11822](https://github.com/dan-petty/devops-cli/issues/11822)) ([59ad6ba](https://github.com/dan-petty/devops-cli/commit/59ad6ba01cf984607081993e77fadf3c9025a371))
+
 ## [0.439.1](https://github.com/dan-petty/devops-cli/compare/v0.439.0...v0.439.1) (2026-12-26)
 
 
