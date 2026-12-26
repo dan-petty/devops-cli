@@ -119,13 +119,12 @@ def _modules(*folders: str) -> dict[str, str]:
 
 
 def test_a_row_pod_module_writes_only_a_series_of_the_service_to_the_registry() -> None:
-    """A module of `roadmap/` or `github/` writes to `GLOBAL_METRICS` only the 4 series that the
+    """A module of `roadmap/` or `github/` writes to `GLOBAL_METRICS` only the 3 series that the
     Service process writes too. The found writes prove that the guard reads the modules."""
     modules = _modules("roadmap", "github")
 
     assert [message for path, text in modules.items() for message in _undeclared(path, text)] == []
     assert {write.series for text in modules.values() for write in _writes(text)} == {
-        "devops_cli_service_budget_holds_total",
         "devops_cli_service_budget_limit_requests",
         "devops_cli_service_budget_spent_requests",
         "devops_cli_service_job_create_refused",
@@ -133,7 +132,7 @@ def test_a_row_pod_module_writes_only_a_series_of_the_service_to_the_registry() 
 
 
 def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> None:
-    """`SERVICE_SERIES_NAMES` holds 8 names, none of a row pod, and the code of the Service
+    """`SERVICE_SERIES_NAMES` holds 7 names, none of a row pod, and the code of the Service
     process has a write of each one."""
     modules = _modules("server") | {
         path: text
@@ -142,7 +141,7 @@ def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> 
     }
     written = {write.series for text in modules.values() for write in _writes(text)}
 
-    assert len(SERVICE_SERIES_NAMES) == 8
+    assert len(SERVICE_SERIES_NAMES) == 7
     assert SERVICE_SERIES_NAMES - written == set()
     assert (
         SERVICE_SERIES_NAMES & {series.name for series in (*ROW_POD_COUNTERS, *ROW_POD_GAUGES)}

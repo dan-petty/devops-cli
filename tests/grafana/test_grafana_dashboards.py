@@ -518,6 +518,8 @@ def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
     }
     # The sweep pod sends this gauge as a declared instrument (#11120).
     declared.add("devops_cli_service_webhook_unresolved_deliveries")
+    # Each pod that sends a GitHub request sends this histogram as a declared instrument (#11670).
+    declared.add("devops_cli_service_budget_wait_seconds")
     queried = {
         name
         for panel in _cli_dashboard_row("Roadmap Service")

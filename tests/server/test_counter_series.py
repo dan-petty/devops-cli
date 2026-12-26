@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from prometheus_client.parser import text_string_to_metric_families
 
 from devops_cli.config.constants import (
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_TRIGGERS,
 )
@@ -32,8 +31,8 @@ def _reset_metrics() -> Iterator[None]:
 
 
 def test_prime_service_counters_starts_only_the_counters_of_the_service() -> None:
-    """For 9 repositories, `prime_service_counters` primes the trigger counter and the budget
-    hold counter, and no counter that a row pod counts (#11126)."""
+    """For 9 repositories, `prime_service_counters` primes the trigger counter, and no
+    counter that a row pod counts (#11126)."""
     prime_service_counters(NINE_REPOS)
 
     samples = [
@@ -43,10 +42,7 @@ def test_prime_service_counters_starts_only_the_counters_of_the_service() -> Non
         for sample in family.samples
         if not sample.name.endswith("_created")
     ]
-    assert {name for name, _labels, _value in samples} == {
-        CONST_SERVICE_METRIC_TRIGGERS,
-        CONST_SERVICE_METRIC_BUDGET_HOLDS,
-    }
+    assert {name for name, _labels, _value in samples} == {CONST_SERVICE_METRIC_TRIGGERS}
     assert {value for _name, _labels, value in samples} == {0.0}
     assert sum(1 for name, _labels, _value in samples if name == CONST_SERVICE_METRIC_TRIGGERS) == (
         2 * len(NINE_REPOS)

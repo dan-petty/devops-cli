@@ -2927,6 +2927,11 @@ class ServeMessages:
         "The Service could not delete the expired pages of the research index: {kind}: {error}. "
         "It tries again in {seconds} s."
     )
+    # Logged at the error level when the store does not give the shared request window (#11670).
+    budget_read_failed: str = (
+        "The Service could not read the shared GitHub request window: {kind}: {error}. "
+        "It reads the window again in {seconds} s."
+    )
     # Logged at the error level when the pod holds the Lease and cannot read its row state (#9602).
     rows_read_failed: str = (
         "The Service holds the Lease {lease} but could not read the state of its rows: "
