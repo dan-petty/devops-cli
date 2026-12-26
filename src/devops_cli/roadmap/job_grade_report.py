@@ -182,7 +182,7 @@ class GradeSignal(StrEnum):
 
 
 COLD_START_EFFICIENCY_RISE_RATIO: Final[float] = 1.25
-_BASELINE_RESOURCES: Final[tuple[str, ...]] = ("tokens", "seconds", "cost")
+BASELINE_RESOURCES: Final[tuple[str, ...]] = ("tokens", "seconds", "cost")
 _BASELINE_FLOAT_FIELDS: Final[dict[str, str]] = {
     "devops_cli:job_success_ratio:ratio28d": "baseline_ratio_28d",
     "devops_cli:job_success_pchart_lower:ratio7d": "pchart_lower_7d",
@@ -250,29 +250,28 @@ class HistoryBaseline(BaseModel):
             and current_ratio < self.pchart_lower_7d
         )
 
+    def over_limit(self, resource: str) -> bool | None:
+        """Whether the 7-day median of `resource` is over its limit: the 28-day p90 (ready), or 25%
+        above the 28-day median (cold start). None when the records do not say it: the recorded
+        signal is 0 also for a week with no success. A mean is no input: a few large attempts
+        raise it (#11401)."""
+        signal = getattr(self, f"{resource}_signal") if self.ready else None
+        median = getattr(self, f"{resource}_median_7d")
+        if signal:
+            return True
+        if median is None:
+            return None
+        if signal is not None:
+            return False
+        if self.ready:
+            p90 = getattr(self, f"{resource}_p90_28d")
+            return None if p90 is None else median > p90
+        base = getattr(self, f"{resource}_median_28d")
+        return median >= base * COLD_START_EFFICIENCY_RISE_RATIO if base else None
+
     def efficiency_exceeded(self) -> tuple[str, ...]:
-        """Resources whose 7-day median exceeds the 28-day p90 (ready) or is 25% or more above the
-        28-day median (cold start). A mean is no input: a few large attempts raise it (#11401)."""
-        exceeded: list[str] = []
-        for resource in _BASELINE_RESOURCES:
-            med7 = getattr(self, f"{resource}_median_7d")
-            if self.ready:
-                sig = getattr(self, f"{resource}_signal")
-                p90 = getattr(self, f"{resource}_p90_28d")
-                if sig is True or (
-                    sig is None and med7 is not None and p90 is not None and med7 > p90
-                ):
-                    exceeded.append(resource)
-            else:
-                med28 = getattr(self, f"{resource}_median_28d")
-                if (
-                    med7 is not None
-                    and med28 is not None
-                    and med28 > 0
-                    and med7 >= med28 * COLD_START_EFFICIENCY_RISE_RATIO
-                ):
-                    exceeded.append(resource)
-        return tuple(exceeded)
+        """The resources whose 7-day median is over its limit."""
+        return tuple(name for name in BASELINE_RESOURCES if self.over_limit(name))
 
 
 @dataclass(frozen=True)
@@ -1219,6 +1218,37 @@ def read_prometheus_baselines(
     with PrometheusClient(prometheus_url, EgressLevel.PRIVATE) as client:
         payload = client.query(expr)
     return parse_prometheus_baselines(PrometheusQueryResult.from_instant_response(payload))
+
+
+def daily_range(end: datetime, days: int) -> dict[str, str]:
+    """The range of a Prometheus query with one sample a day, `days` samples up to `end`."""
+    return {
+        "start": _utc_stamp(end - timedelta(days=days - 1)),
+        "end": _utc_stamp(end),
+        "step": "1d",
+    }
+
+
+def read_prometheus_daily_baselines(
+    prometheus_url: str, *, repo: RepoRef, end: datetime, days: int
+) -> dict[tuple[str, str], tuple[tuple[datetime, HistoryBaseline], ...]]:
+    """The recorded baselines at `days` daily checks, the oldest first and the last one at `end`,
+    from one range query (#11520). A check with no recorded series has no entry."""
+    with PrometheusClient(prometheus_url, EgressLevel.PRIVATE) as client:
+        payload = client.query_range(plan_prometheus_baseline_query(repo), **daily_range(end, days))
+    checks: dict[float, list[PrometheusSeries]] = defaultdict(list)
+    for series in PrometheusQueryResult.from_range_response(payload).series:
+        for stamp, value in series.values:
+            checks[stamp].append(PrometheusSeries(labels=series.labels, value=value))
+    found: dict[tuple[str, str], list[tuple[datetime, HistoryBaseline]]] = defaultdict(list)
+    for stamp, sampled in sorted(checks.items()):
+        day = datetime.fromtimestamp(stamp, UTC)
+        baselines = parse_prometheus_baselines(
+            PrometheusQueryResult(status="success", series=sampled)
+        )
+        for key, baseline in baselines.items():
+            found[key].append((day, baseline))
+    return {key: tuple(entries) for key, entries in found.items()}
 
 
 @dataclass(frozen=True)

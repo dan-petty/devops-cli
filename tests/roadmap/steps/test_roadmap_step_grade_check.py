@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any
@@ -182,6 +183,7 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
     assert len(filed_candidates) == 1
     cand = filed_candidates[0]
     assert cand.title == "fix(roadmap): raise the stage success from 62% at grade 70"
+    assert grade_check_module.parse_grade_marker(cand.body).trigger == "drop"
     assert cand.filed_by is Filer.AGENT
     assert not any(
         "milestone" in r.content.decode("utf-8", errors="ignore")
@@ -328,18 +330,27 @@ def test_grade_check_100_and_perf_triggers(github_api: GitHubApiFake) -> None:
     perf_body = next(c.body for c in filed if c.title.startswith("perf("))
     assert "7d median `1300` (28d median: `1000`, 7d mean: `9000`)" in perf_body
     assert len(res.filed) == 2
+    markers = [grade_check_module.parse_grade_marker(c.body) for c in filed]
+    assert [(m.job, m.trigger) for m in markers] == [("intake", "grade_100"), ("refine", "tokens")]
 
 
-def _measure_issue(*, grade: str = "100", closed_days_ago: float | None = None) -> dict[str, Any]:
-    """The grade issue of `intake` as the issue search gives it, open or closed."""
+def _measure_issue(
+    *,
+    grade: str = "100",
+    closed_days_ago: float | None = None,
+    trigger: str = "grade_100",
+    job: str = "intake",
+) -> dict[str, Any]:
+    """The grade issue of `job` as the issue search gives it, open or closed."""
     marker = grade_check_module.format_grade_marker(
-        job="intake",
+        job=job,
         repo=REPO,
-        key_hash=grade_check_module.grade_issue_key(REPO, "intake"),
+        key_hash=grade_check_module.grade_issue_key(REPO, job),
         grade=grade,
         classes_hash=grade_check_module.classes_digest(()),
+        trigger=trigger,
     )
-    issue: dict[str, Any] = {"number": 601, "title": "intake", "body": marker, "state": "open"}
+    issue: dict[str, Any] = {"number": 601, "title": job, "body": marker, "state": "open"}
     if closed_days_ago is not None:
         closed_at = NOW - timedelta(days=closed_days_ago)
         issue |= {"state": "closed", "closed_at": closed_at.isoformat()}
@@ -392,13 +403,37 @@ def test_closed_grade_100_issue_ends_the_check_of_its_period(
     assert [c.trigger for c in res.creates] == ["grade_100"] * creates
 
 
-@pytest.mark.parametrize("grade", ["100", "70"])
+@pytest.mark.parametrize(
+    "closed_days_ago", [(8.5, 5.5), (5.5, 8.5)], ids=["old-first", "new-first"]
+)
+def test_the_newest_of_two_closed_issues_counts(
+    github_api: GitHubApiFake, closed_days_ago: tuple[float, float]
+) -> None:
+    """Of two closed issues with one trigger, the newest close decides, in each order of the search
+    (#11520). The miss of 6 days ago is after the first close and before the second one."""
+    issues = [_measure_issue(closed_days_ago=days) for days in closed_days_ago]
+    _seed_issue_search(github_api, issues)
+
+    res = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="plan",
+        histories=[_intake_history([40] * 14, misses_on=(6,))],
+        now=NOW,
+    )
+
+    assert res.creates == ()
+
+
+@pytest.mark.parametrize(
+    ("grade", "trigger"), [("100", "grade_100"), ("70", "drop"), ("80", "tokens")]
+)
 def test_open_grade_issue_closes_once_when_the_held_grade_is_too_few(
-    github_api: GitHubApiFake, grade: str
+    github_api: GitHubApiFake, grade: str, trigger: str
 ) -> None:
     """An open grade issue ends with one comment when its held grade is `too few` (#11399)."""
-    history = _intake_history([20] * 14)
-    _seed_issue_search(github_api, [_measure_issue(grade=grade)])
+    history = replace(_intake_history([20] * 14), baseline=HistoryBaseline())
+    _seed_issue_search(github_api, [_measure_issue(grade=grade, trigger=trigger)])
     comments = f"/repos/{REPO}/issues/601/comments"
     github_api.route("POST", comments, github_json({"id": 902}, status=201))
     github_api.route("PATCH", f"/repos/{REPO}/issues/601", github_json({"number": 601}))
@@ -414,9 +449,216 @@ def test_open_grade_issue_closes_once_when_the_held_grade_is_too_few(
     assert len(posted) == 1
     assert "`too few`" in json.loads(posted[0].content)["body"]
 
-    _seed_issue_search(github_api, [_measure_issue(grade=grade, closed_days_ago=0)])
+    closed = _measure_issue(grade=grade, closed_days_ago=0, trigger=trigger)
+    _seed_issue_search(github_api, [closed])
     second = run()
     assert (second.creates, second.edits, second.closes) == ((), (), ())
+
+
+# ── An efficiency issue ends with its resource (#11520) ────────────────────────────────────
+
+_OVER = HistoryBaseline(tokens_median_7d=1300.0, tokens_median_28d=1000.0)
+_UNDER = HistoryBaseline(tokens_median_7d=1000.0, tokens_median_28d=1000.0)
+_TOKENS_UNTOLD = HistoryBaseline(baseline_ratio_28d=0.9)
+_ALSO_SECONDS = _OVER.model_copy(update={"seconds_median_7d": 13.0, "seconds_median_28d": 10.0})
+
+
+def _perf_history(
+    *checks: HistoryBaseline | None,
+    first_pass: int = 30,
+    classes: tuple[tuple[str, int], ...] = (),
+) -> Any:
+    """`intake` with 14 daily checks at 84%, or at 100% with `first_pass` 50, and the baseline of
+    the last daily checks in `checks`, the newest last. None is a check with no record."""
+    days = [NOW - timedelta(days=ago) for ago in range(len(checks) - 1, -1, -1)]
+    successes = 50 if first_pass == 50 else 42
+    return grade_check_module.WorkflowGradeHistory(
+        job="intake",
+        repo=REPO,
+        snapshots=tuple(
+            _snap(day_offset=ago, attempts=50, successes=successes, first_pass=first_pass)
+            for ago in range(13, -1, -1)
+        ),
+        top_classes=tuple(
+            grade_check_module.FailureClassSample(failure_class=name, count=count)
+            for name, count in classes
+        ),
+        baseline=checks[-1] if checks else None,
+        daily_baselines=tuple(
+            (day, base) for day, base in zip(days, checks, strict=True) if base is not None
+        ),
+    )
+
+
+def _planned(github_api: GitHubApiFake, history: Any, *issues: dict[str, Any]) -> Any:
+    """The plan of one run that finds `issues`."""
+    _seed_issue_search(github_api, list(issues))
+    return grade_check_module.run_grade_check(
+        REPO, loki_url=LOKI_URL, mode="plan", histories=[history], now=NOW
+    )
+
+
+def _without_trigger(issue: dict[str, Any]) -> dict[str, Any]:
+    """`issue` with the marker form that holds no trigger."""
+    body = issue["body"].replace(": v2 ", ": v1 ")
+    return {**issue, "body": body[: body.index(" trigger=")] + " -->"}
+
+
+@pytest.mark.parametrize(
+    ("checks", "creates"),
+    [
+        pytest.param([_OVER] * 5, [], id="stays-over"),
+        pytest.param([_OVER, _OVER, _OVER, _UNDER, _OVER], ["tokens"], id="falls-after-the-close"),
+        pytest.param([_UNDER, _OVER, _OVER, _OVER, _OVER], [], id="falls-before-the-close"),
+        pytest.param([_OVER, _OVER, _UNDER, _OVER, _OVER], ["tokens"], id="under-at-the-close"),
+        pytest.param([_OVER, _OVER, _OVER, None, _OVER], [], id="check-with-no-record"),
+        pytest.param([_OVER, _OVER, _TOKENS_UNTOLD, _OVER, _OVER], [], id="no-record-of-tokens"),
+        pytest.param([_OVER] * 4 + [_ALSO_SECONDS], ["seconds"], id="another-resource"),
+    ],
+)
+def test_a_closed_efficiency_issue_covers_its_resource_until_the_median_falls(
+    github_api: GitHubApiFake, checks: list[HistoryBaseline | None], creates: list[str]
+) -> None:
+    """The `tokens` issue closed 1.5 days ago, between the third and the fourth of 5 daily checks.
+    It stops a new one while the median stays over its limit. A check that finds the median under
+    its limit, from the last check before the close on, ends that, and a check with no record does
+    not. Another resource gets its own issue (#11520)."""
+    issue = _measure_issue(grade="80", closed_days_ago=1.5, trigger="tokens")
+
+    plan = _planned(github_api, _perf_history(*checks), issue)
+
+    assert [c.trigger for c in plan.creates] == creates
+
+
+@pytest.mark.parametrize(
+    ("baseline", "closes"),
+    [
+        pytest.param(None, [], id="no-baseline"),
+        pytest.param(_TOKENS_UNTOLD, [], id="no-record-of-tokens"),
+        pytest.param(_OVER, [], id="over"),
+        pytest.param(_UNDER, [601], id="under"),
+    ],
+)
+@pytest.mark.parametrize("first_pass", [30, 50], ids=["grade-80", "grade-100"])
+def test_an_open_efficiency_issue_closes_only_when_its_median_is_under_the_limit(
+    github_api: GitHubApiFake,
+    baseline: HistoryBaseline | None,
+    closes: list[int],
+    first_pass: int,
+) -> None:
+    """14 daily checks at grade `80` or `100` close an open `tokens` issue only when the records
+    show a median under its limit (#11520)."""
+    grade = "100" if first_pass == 50 else "80"
+    issue = _measure_issue(grade=grade, trigger="tokens")
+
+    plan = _planned(github_api, _perf_history(baseline, first_pass=first_pass), issue)
+
+    assert ([c.number for c in plan.closes], plan.creates, plan.edits) == (closes, (), ())
+
+
+@pytest.mark.parametrize("attempts", [50, 20], ids=["new-failure-class", "too-few"])
+def test_a_run_with_no_baseline_changes_no_efficiency_issue(
+    github_api: GitHubApiFake, attempts: int
+) -> None:
+    """A run with no baseline plans no edit for a new failure class and no close at `too few`, and
+    the run that reads the baseline again plans it (#11520)."""
+    issue = _measure_issue(grade="80", trigger="tokens")
+    history = _perf_history(_OVER, classes=(("timeout", 4),))
+    if attempts == 20:
+        history = replace(_intake_history([20] * 14), baseline=_OVER)
+
+    blind = _planned(github_api, replace(history, baseline=None), issue)
+    read = _planned(github_api, history, issue)
+
+    assert (blind.creates, blind.edits, blind.closes) == ((), (), ())
+    assert (len(read.edits), len(read.closes)) == ((1, 0) if attempts == 50 else (0, 1))
+
+
+@pytest.mark.parametrize("told", [True, False], ids=["trigger", "no-trigger"])
+@pytest.mark.parametrize("baseline", [None, _UNDER], ids=["no-baseline", "baseline"])
+def test_an_open_drop_issue_closes_with_and_without_a_baseline(
+    github_api: GitHubApiFake, baseline: HistoryBaseline | None, told: bool
+) -> None:
+    """14 daily checks at grade `80` close the issue of a drop. An issue whose marker holds no
+    trigger closes by the same rule (#11520)."""
+    issue = _measure_issue(grade="70", trigger="drop")
+
+    plan = _planned(github_api, _perf_history(baseline), issue if told else _without_trigger(issue))
+
+    assert ([c.number for c in plan.closes], plan.creates, plan.edits) == ([601], (), ())
+
+
+@pytest.mark.parametrize(
+    ("grade", "written", "kept"),
+    [("80", "tokens", "tokens"), ("80", None, "drop"), ("100", None, "grade_100")],
+    ids=["tokens", "no-trigger", "no-trigger-at-100"],
+)
+def test_an_edit_keeps_the_trigger_of_the_issue(
+    github_api: GitHubApiFake, grade: str, written: str | None, kept: str
+) -> None:
+    """The marker of an edited body names the trigger that filed the issue. A marker with no
+    trigger gives `grade_100` at grade `100` and `drop` at each other grade (#11520)."""
+    issue = _measure_issue(grade=grade, trigger=written or "drop")
+    history = _perf_history(_OVER, classes=(("timeout", 4),))
+
+    plan = _planned(github_api, history, issue if written else _without_trigger(issue))
+
+    (edit,) = plan.edits
+    marker = grade_check_module.parse_grade_marker(edit.body)
+    assert (marker.grade, marker.trigger) == ("80", kept)
+
+
+def test_a_closed_drop_issue_stops_no_issue_for_the_next_drop(github_api: GitHubApiFake) -> None:
+    """Only a closed issue of an efficiency trigger or of grade `100` covers its cause (#11520)."""
+    issue = _measure_issue(grade="70", closed_days_ago=1.5, trigger="drop", job="stage")
+
+    plan = _planned(github_api, _drop_summary(), issue)
+
+    assert [c.trigger for c in plan.creates] == ["drop"]
+
+
+def test_a_closed_efficiency_issue_at_grade_100_is_no_check_of_the_measure(
+    github_api: GitHubApiFake,
+) -> None:
+    """The workflow came to grade `100` while its `tokens` issue was open, so its marker holds that
+    grade. The closed issue does not stop the issue for grade `100` (#11520)."""
+    issue = _measure_issue(grade="100", closed_days_ago=1.5, trigger="tokens")
+
+    plan = _planned(github_api, _perf_history(_UNDER, first_pass=50), issue)
+
+    assert [c.trigger for c in plan.creates] == ["grade_100"]
+
+
+@pytest.mark.parametrize(
+    ("records", "over"),
+    [
+        pytest.param({"tokens_median_7d": 1250.0, "tokens_median_28d": 1000.0}, True, id="cold-25"),
+        pytest.param({"tokens_median_7d": 1249.0, "tokens_median_28d": 1000.0}, False, id="cold"),
+        pytest.param({"tokens_median_28d": 1000.0}, None, id="cold-with-no-week"),
+        pytest.param({"tokens_median_7d": 1250.0}, None, id="cold-with-no-base"),
+        pytest.param({"ready": True, "tokens_signal": True}, True, id="signal"),
+        pytest.param(
+            {"ready": True, "tokens_signal": False, "tokens_median_7d": 9.0}, False, id="no-signal"
+        ),
+        pytest.param({"ready": True, "tokens_signal": False}, None, id="no-signal-with-no-week"),
+        pytest.param(
+            {"ready": True, "tokens_median_7d": 11.0, "tokens_p90_28d": 10.0}, True, id="over-p90"
+        ),
+        pytest.param(
+            {"ready": True, "tokens_median_7d": 10.0, "tokens_p90_28d": 10.0}, False, id="at-p90"
+        ),
+        pytest.param({"ready": True, "tokens_median_7d": 11.0}, None, id="no-p90"),
+    ],
+)
+def test_the_records_say_whether_a_median_is_over_its_limit(
+    records: dict[str, Any], over: bool | None
+) -> None:
+    """The records give over, not over, or None when they do not say it: the recorded signal is 0
+    also for a week with no success (#11520)."""
+    baseline = HistoryBaseline(**records)
+
+    assert baseline.over_limit("tokens") is over
+    assert baseline.efficiency_exceeded() == (("tokens",) if over else ())
 
 
 @pytest.mark.parametrize(
@@ -434,9 +676,11 @@ def test_grade_check_logs_one_line_for_a_missing_baseline(
     from tests.support.fakes.loki import LokiFake
 
     loki = LokiFake()
-    empty = {"status": "success", "data": {"resultType": "vector", "result": []}}
+    empty = {"status": "success", "data": {"resultType": "matrix", "result": []}}
     github_api.serve(
-        lambda req: github_json(empty) if req.url.path == "/api/v1/query" else loki._answer(req)
+        lambda req: (
+            github_json(empty) if req.url.path == "/api/v1/query_range" else loki._answer(req)
+        )
     )
 
     with job_lines_to_stderr():
@@ -664,20 +908,20 @@ def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
             loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
 
     loki_queries: list[str] = []
-    prom_queries: list[str] = []
+    prom_queries: list[dict[str, str]] = []
 
     def handler(req: httpx2.Request) -> httpx2.Response | None:
         if req.url.path == "/loki/api/v1/query":
             loki_queries.append(req.url.params.get("query", ""))
             return loki._answer(req)
-        if req.url.path == "/api/v1/query":
-            prom_queries.append(req.url.params.get("query", ""))
+        if req.url.path == "/api/v1/query_range":
+            prom_queries.append(dict(req.url.params))
             return httpx2.Response(
                 200,
                 json={
                     "status": "success",
                     "data": {
-                        "resultType": "vector",
+                        "resultType": "matrix",
                         "result": [
                             {
                                 "metric": {
@@ -685,17 +929,20 @@ def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
                                     "roadmap_job": "stage",
                                     "repo": REPO,
                                 },
-                                "value": [1700000000, str(val)],
+                                "values": [
+                                    [(NOW - timedelta(days=1)).timestamp(), str(yesterday)],
+                                    [NOW.timestamp(), str(val)],
+                                ],
                             }
-                            for name, val in [
-                                ("devops_cli:job_baseline_ready:bool", 1.0),
-                                ("devops_cli:job_success_ratio:ratio28d", 0.95),
-                                ("devops_cli:job_success_pchart_lower:ratio7d", 0.8466),
-                                ("devops_cli:job_under_normal:bool7d", 1.0),
-                                ("devops_cli:job_tokens_per_success:median28d", 800.0),
-                                ("devops_cli:job_tokens_per_success:p90_28d", 1000.0),
-                                ("devops_cli:job_tokens_per_success:median7d", 1200.0),
-                                ("devops_cli:job_tokens_efficiency_signal:bool7d", 1.0),
+                            for name, yesterday, val in [
+                                ("devops_cli:job_baseline_ready:bool", 1.0, 1.0),
+                                ("devops_cli:job_success_ratio:ratio28d", 0.95, 0.95),
+                                ("devops_cli:job_success_pchart_lower:ratio7d", 0.8, 0.8466),
+                                ("devops_cli:job_under_normal:bool7d", 0.0, 1.0),
+                                ("devops_cli:job_tokens_per_success:median28d", 800.0, 800.0),
+                                ("devops_cli:job_tokens_per_success:p90_28d", 1000.0, 1000.0),
+                                ("devops_cli:job_tokens_per_success:median7d", 900.0, 1200.0),
+                                ("devops_cli:job_tokens_efficiency_signal:bool7d", 0.0, 1.0),
                             ]
                         ],
                     },
@@ -704,7 +951,9 @@ def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
         return None
 
     github_api.serve(handler)
-    _seed_issue_search(github_api, [])
+    # The median of the day before was under its limit, so the closed issue covers nothing (#11520).
+    closed = _measure_issue(grade="80", closed_days_ago=0.5, trigger="tokens", job="stage")
+    _seed_issue_search(github_api, [closed])
 
     result = grade_check_module.run_grade_check(
         REPO,
@@ -712,10 +961,13 @@ def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
         prometheus_url="http://prometheus.example.invalid:9090",
         mode="plan",
         confirm=False,
-        now=NOW,
+        now=NOW + timedelta(microseconds=250_000),  # A clock gives a part of a second too.
     )
 
-    assert len(prom_queries) == 1
+    # One range query reads the 14 daily checks, and the last one is the baseline of the run.
+    assert [(q["start"], q["end"], q["step"]) for q in prom_queries] == [
+        ("2026-11-21T12:00:00Z", "2026-12-04T12:00:00Z", "1d")
+    ]
     # 14*(counts+first_passes) + classes + sample + 1 current 7d efficiency = 33 (only 1 tokens query, no 4-week baseline).
     assert len(loki_queries) == 33
     assert sum(1 for q in loki_queries if "tokens" in q) == 1

@@ -46,6 +46,7 @@ def test_signal_links_from_recorded_snapshot_and_coverage() -> None:
         key_hash=grade_issue_key("dan-petty/devops-cli", "refine"),
         grade="82",
         classes_hash=classes_digest(()),
+        trigger="drop",
     )
     body_4848 = "\n\n".join(
         [
