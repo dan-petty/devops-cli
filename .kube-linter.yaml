@@ -136,3 +136,99 @@ customChecks:
                       && o.data["devops-cli.yaml"].matches(
                         "(?m)^  " + row[2] + ":\\n(    .*\\n)*?    mode: [\"']?on\\b")))))))))
         ) ? "the job cannot use its ACL user of valkey-roadmap" : ""
+  # A model writes the commands of the agent phase, so its pod reaches a public host only through
+  # the proxy agent-egress, which admits named hosts (#11328). NetworkPolicies add up: one more
+  # policy that selects the pod and admits a public block opens each public address again. So the
+  # check takes the labels of each pod that runs `--phase agent` in WorkflowTemplates roadmap-implement
+  # and roadmap-stage, as Argo merges them (the template, then `podMetadata`, then its own label
+  # `workflows.argoproj.io/workflow`), and applies the selector of each NetworkPolicy to them. It
+  # flags each rule with no `to` and each `ipBlock` that is not in an RFC 1918 range, on any port.
+  # The check does not see a policy of the environment repository, which this render does not hold.
+  - name: agent-pod-public-egress
+    description: >-
+      Indicates when a NetworkPolicy that selects an agent pod of the roadmap admits a public
+      address.
+    remediation: >-
+      Exclude the label `agent-egress-client` in the podSelector of the policy, or admit only a
+      selector or a private range. A new public host goes into
+      k8s/devops/agent-egress/config.yaml.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "NetworkPolicy" && has(object.spec.egress) && object.spec.egress.exists(rule,
+          !has(rule.to) || rule.to.exists(peer, has(peer.ipBlock) && !peer.ipBlock.cidr.matches(
+            "^(10\\.[0-9.]+/([89]|[12][0-9]|3[0-2])"
+            + "|172\\.(1[6-9]|2[0-9]|3[01])\\.[0-9.]+/(1[2-9]|2[0-9]|3[0-2])"
+            + "|192\\.168\\.[0-9.]+/(1[6-9]|2[0-9]|3[0-2]))$"))
+        ) && objects.exists(w, w.kind == "WorkflowTemplate"
+          && w.metadata.name in ["roadmap-implement", "roadmap-stage"]
+          && w.spec.templates.exists(t,
+            ((has(t.container) ? [t.container] : [])
+              + (has(t.containerSet) ? t.containerSet.containers : [])
+            ).exists(c, has(c.args) && "--phase" in c.args && "agent" in c.args)
+            && [[
+              t.metadata.labels,
+              w.spec.podMetadata.labels,
+              {"workflows.argoproj.io/workflow": w.metadata.name}
+            ]].exists(labels,
+              (!has(object.spec.podSelector.matchLabels)
+                || object.spec.podSelector.matchLabels.all(k, labels.exists(m, k in m)
+                  && labels.filter(m, k in m)[0][k] == object.spec.podSelector.matchLabels[k]))
+              && (!has(object.spec.podSelector.matchExpressions)
+                || object.spec.podSelector.matchExpressions.all(e,
+                  labels.exists(m, e.key in m)
+                    ? (e.operator == "Exists"
+                      || (e.operator == "In" && labels.filter(m, e.key in m)[0][e.key] in e.values)
+                      || (e.operator == "NotIn"
+                        && !(labels.filter(m, e.key in m)[0][e.key] in e.values)))
+                    : e.operator in ["DoesNotExist", "NotIn"]))))
+        ) ? "an agent pod of the roadmap reaches a public address without the proxy agent-egress" : ""
+  # The other half: the agent pods have no public egress, so each container that runs a phase needs
+  # the address of the proxy, and `NO_PROXY` keeps the cluster services direct (#11328).
+  - name: agent-pod-egress-proxy
+    description: >-
+      Indicates when a container of an agent pod of the roadmap does not name a port of a Service of
+      this folder as its proxy.
+    remediation: >-
+      Set HTTPS_PROXY and DEVOPS_CLI_EGRESS_PROXY_URL to the address and the port of Service
+      agent-egress, and NO_PROXY to a list that holds .svc.cluster.local.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "WorkflowTemplate" && object.spec.templates.exists(t,
+          "agent-egress-client" in t.metadata.labels
+          && ((has(t.container) ? [t.container] : [])
+            + (has(t.containerSet) ? t.containerSet.containers : [])
+            + (has(t.initContainers) ? t.initContainers : [])
+          ).exists(c, has(c.args) && "--phase" in c.args && !(
+            ["HTTPS_PROXY", "DEVOPS_CLI_EGRESS_PROXY_URL"].all(name,
+              c.env.exists(e, e.name == name && objects.exists(s, s.kind == "Service"
+                && s.metadata.name == "agent-egress"
+                && s.spec.ports.exists(p, e.value == "http://" + s.metadata.name + "."
+                  + s.metadata.namespace + ".svc.cluster.local:" + string(p.port)))))
+            && c.env.exists(e, e.name == "NO_PROXY" && e.value.matches("(^|,)[.]svc[.]cluster[.]local(,|$)"))))
+        ) ? "a container of an agent pod names no port of Service agent-egress as its proxy" : ""
+  # The allow-list of the proxy holds exact names. A pattern admits hosts that nobody read, such as
+  # each bucket of a cloud (#11328).
+  - name: agent-egress-allow-list
+    description: >-
+      Indicates when the proxy of the agent pods admits a host by a pattern, or a connection that
+      its list of names does not match.
+    remediation: >-
+      Write each host with its exact name under `hostnames` of k8s/devops/agent-egress/config.yaml.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "ConfigMap" && has(object.metadata.labels)
+        && "app.kubernetes.io/name" in object.metadata.labels
+        && object.metadata.labels["app.kubernetes.io/name"] == "agent-egress"
+        && (!object.data["config.yaml"].matches("(?m)^ +hostnames:\\n( +(#.*|- [a-z0-9][a-z0-9.-]*)\\n)+ +backends:$")
+          || object.data["config.yaml"].matches("(?m)^[^#\\n]*\\*")
+          || object.data["config.yaml"].matches("(?s)\\n +backends:.*\\n +backends:"))
+        ? "the proxy of the agent pods admits a host by a pattern" : ""

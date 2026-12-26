@@ -1,0 +1,112 @@
+# The forward proxy of the agent pods (#11328, ADR 0082): agentgateway in its standalone mode, with
+# the allow-list of config.yaml. The pods of WorkflowTemplates roadmap-implement (`agent`) and
+# roadmap-stage reach a public host only through it, so a unit has no public egress while no
+# replica runs. It holds no credential and keeps no state. Its log on stdout names the host of each
+# connection, and no request: the proxy does not decrypt TLS.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: agent-egress
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-egress
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-egress
+        app.kubernetes.io/part-of: devops-cli-stack
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: agent-egress
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: service
+      # Longer than `connectionTerminationDeadline` of config.yaml.
+      terminationGracePeriodSeconds: 120
+      # Each name that the proxy looks up is a full public name, so no search domain applies.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      securityContext:
+        # A user and group above 10000 keep the pod clear of host IDs (Trivy KSV-0020 and
+        # KSV-0021). The process writes no file.
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent-egress
+          # The image of the gateways of the cluster (ADR 0078).
+          image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+          imagePullPolicy: IfNotPresent
+          args:
+            - -f
+            - /etc/agent-egress/config.yaml
+          ports:
+            - name: tcp-connect
+              containerPort: 3128
+              protocol: TCP
+            - name: http-ready
+              containerPort: 15021
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/agent-egress
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http-ready
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http-ready
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            # `uv sync` with an empty cache takes 38 MiB of memory.
+            requests:
+              cpu: 50m
+              memory: 64Mi
+              ephemeral-storage: 32Mi
+            limits:
+              cpu: "1"
+              memory: 128Mi
+              ephemeral-storage: 64Mi
+      volumes:
+        - name: config
+          configMap:
+            name: agent-egress

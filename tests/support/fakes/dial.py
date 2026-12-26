@@ -52,9 +52,12 @@ class ConnectRecorder:
     `aconnect_tcp`), it receives what the vetting backend dials, so `dialled` shows whether a
     hostname or an unvetted address ever reached the socket, and `timeouts_of` the bound each dial
     was given. `written` holds the bytes written on each connection, in dial order.
+
+    A response that is a tuple gives its parts to the reads of one connection, in order: a proxy
+    answers the CONNECT first, and the destination answers the request after the handshake.
     """
 
-    def __init__(self, *responses: bytes) -> None:
+    def __init__(self, *responses: bytes | tuple[bytes, ...]) -> None:
         self.responses = list(responses)
         self.dialled: list[tuple[str, int]] = []
         self._timeouts: list[float | None] = []
@@ -71,7 +74,8 @@ class ConnectRecorder:
         self.written.append(bytearray())
         if self.connect_error is not None:
             raise self.connect_error
-        return ([self.responses.pop(0)] if self.responses else []), self.written[-1]
+        response = self.responses.pop(0) if self.responses else ()
+        return ([response] if isinstance(response, bytes) else [*response]), self.written[-1]
 
     def connect_tcp(
         self, host: str, port: int, timeout: float | None = None, *args: Any, **kwargs: Any
@@ -152,7 +156,9 @@ class AsyncRecordingStream(httpcore2.AsyncMockStream):
         return self
 
 
-def record_connects(monkeypatch: pytest.MonkeyPatch, responses: Iterable[bytes]) -> ConnectRecorder:
+def record_connects(
+    monkeypatch: pytest.MonkeyPatch, responses: Iterable[bytes | tuple[bytes, ...]]
+) -> ConnectRecorder:
     """Patch httpcore2's sync and async dials with a `ConnectRecorder` serving `responses`."""
     recorder = ConnectRecorder(*responses)
     monkeypatch.setattr(httpcore2.SyncBackend, "connect_tcp", recorder.connect_tcp)

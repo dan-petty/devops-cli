@@ -73,3 +73,4 @@ Chosen option: "Three phases in their own containers, with the agent outputs rea
 2026-12-24: Fact out of date: the run Job template of ADR 0018 and its scan Job are removed (#11298).
 2026-12-25: Fact out of date: the refine unit runs in phases too. Its containers `agent` and `judge` hold the model key, and its container `read` between them holds the App key (#10265).
 2026-12-26: Fact out of date: gVisor is no longer deferred. RuntimeClass `gvisor` is the compensating control for the agent containers of implement and stage (#11325).
+2026-12-26: Fact out of date: the agent pods of implement and stage have no public HTTPS of the namespace perimeter. They reach named hosts through a proxy (#11328, ADR 0082).

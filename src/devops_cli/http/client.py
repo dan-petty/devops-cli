@@ -11,7 +11,10 @@ moves it fails the suite instead of dropping the check.
 
 A client of the entry point ignores HTTP_PROXY, HTTPS_PROXY and ALL_PROXY. httpx2 reads them only
 for a client without `transport=`, and a proxy would become the vetted peer in place of the
-destination.
+destination. The setting `egress.proxy_url` is the explicit way to a proxy, for a pod whose network
+policy admits no public address (#11328). It applies to a client at the public level only. Such a
+client dials the proxy at the private level, and refuses a metadata name and a non-public address
+literal before the dial (`devops_cli.http.egress.vet_name`). The proxy checks the other names.
 
 Every client takes its transport from one place: the transport that a test installed with
 `devops_cli.http.entry.install_transport`, else the egress transport of its level.
@@ -36,7 +39,7 @@ from devops_cli.config.defaults import (
     DEFAULT_POOL_TIMEOUT_SECONDS,
 )
 from devops_cli.exceptions.validation import ValidationError, ValidationTypeError
-from devops_cli.http.egress import AsyncVettingBackend, EgressLevel, VettingBackend
+from devops_cli.http.egress import AsyncVettingBackend, EgressLevel, VettingBackend, vet_name
 
 
 class HTTPTimeoutTypeError(ValidationError, TypeError):
@@ -152,6 +155,32 @@ def resolve_client_timeout(
     return request_timeout(read=read_timeout)
 
 
+class _ProxiedPool(httpcore2.ConnectionPool):
+    """The pool of a public client behind the proxy of `egress.proxy_url`."""
+
+    def create_connection(self, origin: httpcore2.Origin) -> httpcore2.ConnectionInterface:
+        vet_name(origin.host.decode("ascii"), origin.port, EgressLevel.PUBLIC)
+        return super().create_connection(origin)
+
+
+class _AsyncProxiedPool(httpcore2.AsyncConnectionPool):
+    """The async `_ProxiedPool`."""
+
+    def create_connection(self, origin: httpcore2.Origin) -> httpcore2.AsyncConnectionInterface:
+        vet_name(origin.host.decode("ascii"), origin.port, EgressLevel.PUBLIC)
+        return super().create_connection(origin)
+
+
+def _egress_proxy(level: EgressLevel) -> httpcore2.Proxy | None:
+    """The proxy of `egress.proxy_url` for a client at the public level, else None."""
+    if level is not EgressLevel.PUBLIC:
+        return None
+    from devops_cli.config.settings import load_settings
+
+    url = load_settings().egress.proxy_url
+    return httpcore2.Proxy(url) if url else None
+
+
 def egress_transport(
     level: EgressLevel,
     *,
@@ -163,14 +192,17 @@ def egress_transport(
     ssl_context = httpx2.create_ssl_context(verify=verify)
     bounds = limits or connection_limits()
     transport = httpx2.HTTPTransport(verify=ssl_context, http2=http2, limits=bounds)
-    transport._pool = httpcore2.ConnectionPool(
+    proxy = _egress_proxy(level)
+    pool = httpcore2.ConnectionPool if proxy is None else _ProxiedPool
+    transport._pool = pool(
         ssl_context=ssl_context,
+        proxy=proxy,
         max_connections=bounds.max_connections,
         max_keepalive_connections=bounds.max_keepalive_connections,
         keepalive_expiry=bounds.keepalive_expiry,
         http1=True,
         http2=http2,
-        network_backend=VettingBackend(level),
+        network_backend=VettingBackend(level if proxy is None else EgressLevel.PRIVATE),
     )
     return transport
 
@@ -186,14 +218,17 @@ def async_egress_transport(
     ssl_context = httpx2.create_ssl_context(verify=verify)
     bounds = limits or connection_limits()
     transport = httpx2.AsyncHTTPTransport(verify=ssl_context, http2=http2, limits=bounds)
-    transport._pool = httpcore2.AsyncConnectionPool(
+    proxy = _egress_proxy(level)
+    pool = httpcore2.AsyncConnectionPool if proxy is None else _AsyncProxiedPool
+    transport._pool = pool(
         ssl_context=ssl_context,
+        proxy=proxy,
         max_connections=bounds.max_connections,
         max_keepalive_connections=bounds.max_keepalive_connections,
         keepalive_expiry=bounds.keepalive_expiry,
         http1=True,
         http2=http2,
-        network_backend=AsyncVettingBackend(level),
+        network_backend=AsyncVettingBackend(level if proxy is None else EgressLevel.PRIVATE),
     )
     return transport
 

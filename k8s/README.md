@@ -838,7 +838,7 @@ k8s/
 │   ├── artifact-repositories.yaml # Default Argo Workflows S3 artifact repository (bucket argo-artifacts on object-store:8333)
 │   ├── workflowtemplate-argo-artifacts-test.yaml # WorkflowTemplate argo-artifacts-test: file and directory artifact handoff check
 │   ├── service-probe.yaml    # Suspended CronJob, the template of the service probe pods
-│   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, valkey-roadmap and browser-relay pods on egress (keeps browser-relay on ingress). Lets each Argo Workflow pod reach the API server on TCP 6443 and object-store on TCP 8333
+│   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, valkey-roadmap, browser-relay, agent-egress and agent pods on egress (keeps each of them but renovate and valkey-roadmap on ingress). Lets each Argo Workflow pod reach the API server on TCP 6443 and object-store on TCP 8333
 │   ├── networkpolicy-infra.yaml # Lets the drift pods and the infra runner pods (runner-infra-ssh-egress) reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
@@ -856,6 +856,7 @@ k8s/
 │   │   ├── loki-rules-values.yaml # The 1-minute Loki recording rules of the job result lines, a Helm values file of grafana-community/loki
 │   │   ├── prometheus-rules-values.yaml # The product alert and recording rules, a Helm values file of prometheus-community/prometheus
 │   │   └── slos/             # One Sloth spec for each SLO of the product
+│   ├── agent-egress/         # Forward proxy (agentgateway) with the allow-list of public hosts of the implement and stage agent pods, and its NetworkPolicies (#11328)
 │   ├── browser-relay/        # TCP stream relay (nginx) from workstation `kubectl port-forward` to the gVisor browser server in namespace research (#5348)
 │   ├── mcp-server/           # Role-scoped MCP server: Deployment, Service and NetworkPolicies for the roadmap Service and the Job pods
 │   ├── valkey-roadmap/       # valkey-roadmap, the store of the shared state of the roadmap jobs: the Valkey base of dan-petty/infra at a release tag

@@ -442,6 +442,27 @@ def test_an_isolated_child_keeps_the_worker_bound_of_the_test_runner(
     assert build_subprocess_env()["PYTEST_XDIST_AUTO_NUM_WORKERS"] == "2"
 
 
+@pytest.mark.parametrize("key", ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"])
+def test_an_isolated_child_reaches_public_hosts_through_the_proxy_of_the_process(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """An agent pod has no public egress but a proxy, so `git`, `gh` and `kubectl kustomize` need
+    its address and the names that go direct (#11328)."""
+    monkeypatch.setenv(key, "http://proxy.example.net:3128")
+
+    assert build_subprocess_env()[key] == "http://proxy.example.net:3128"
+
+
+def test_an_isolated_child_gets_no_credential_in_a_proxy_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A proxy URL can hold a user and a password. The name of the variable matches no pattern of a
+    credential, so the value decides (#11328)."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:example@proxy.example.net:3128")
+
+    assert "HTTPS_PROXY" not in build_subprocess_env()
+
+
 # Each of these keys makes a library of the child load a module that the caller chooses, or
 # makes Python start from a virtual environment of the caller (#2503). OpenSSL reads a
 # configuration from OPENSSL_CONF, included files from OPENSSL_CONF_INCLUDE, providers from

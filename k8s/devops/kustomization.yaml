@@ -110,6 +110,7 @@ resources:
 - workflowtemplate-branch-gate.yaml
 - artifact-repositories.yaml
 - workflowtemplate-argo-artifacts-test.yaml
+- agent-egress
 - browser-relay
 - brain-mcp
 - mcp-server

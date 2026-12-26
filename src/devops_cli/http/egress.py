@@ -181,6 +181,20 @@ def _vetted(
     return list(dict.fromkeys(str(ipaddress.ip_address(sockaddr[0])) for sockaddr in sockaddrs))
 
 
+def vet_name(host: str, port: int, level: EgressLevel) -> None:
+    """The part of `vet_addresses` that needs no lookup, for a host that a proxy looks up.
+
+    A metadata name, and an address literal that `level` refuses, raise SSRFBlockedError. The proxy
+    owns the check of the address that each other name gives.
+    """
+    _refuse_metadata_name(host, port)
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return
+    _vetted(host, port, [(None, None, None, "", (str(address), port))], level)
+
+
 def vet_addresses(host: str, port: int, level: EgressLevel) -> list[str]:
     """Resolve `host` once and return the addresses a client at `level` may dial, in answer order.
 
@@ -314,4 +328,5 @@ __all__ = [
     "install_resolver",
     "reset_resolver",
     "vet_addresses",
+    "vet_name",
 ]

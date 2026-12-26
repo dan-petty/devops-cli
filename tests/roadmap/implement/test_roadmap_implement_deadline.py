@@ -784,7 +784,14 @@ def _agent_waits_beside(
 
 
 @pytest.mark.parametrize(
-    "component", ["roadmap-fix-checks", "roadmap-stage", "roadmap-implement", "roadmap-infra-apply"]
+    "component",
+    [
+        "roadmap-fix-checks",
+        "roadmap-stage",
+        "roadmap-implement",
+        "roadmap-implement-agent",
+        "roadmap-infra-apply",
+    ],
 )
 def test_a_wait_for_the_memory_of_another_roadmap_job_keeps_the_workflow(
     store: InMemoryRoadmapStore,

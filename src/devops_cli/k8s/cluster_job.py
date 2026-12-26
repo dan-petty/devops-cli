@@ -117,6 +117,9 @@ RUNNER_TEMPLATES: frozenset[JobTemplate] = frozenset(
 VALKEY_ROADMAP_CHECK_TEMPLATE = JobTemplate(cronjob="valkey-roadmap-check", container="check")
 # The component of the runner and stage Jobs and of their pods: `roadmap-<row>` (ADR 0022).
 RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"
+# The component of the pod of the step `agent` of WorkflowTemplate `roadmap-implement`. The pods of
+# `prepare` and `publish` carry `RUNNER_COMPONENT` (#11328).
+IMPLEMENT_AGENT_COMPONENT = f"{RUNNER_COMPONENT}-agent"
 STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
 ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
 INTAKE_COMPONENT = f"roadmap-{ServiceRow.INTAKE}"
@@ -142,6 +145,7 @@ MODEL_COMPONENTS = frozenset(
 LARGE_MODEL_COMPONENTS = frozenset(
     {
         RUNNER_COMPONENT,
+        IMPLEMENT_AGENT_COMPONENT,
         STAGE_COMPONENT,
         FIX_CHECKS_COMPONENT,
         f"roadmap-{ServiceRow.INFRA_APPLY}",

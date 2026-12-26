@@ -26,6 +26,11 @@ os.environ.pop("DEVOPS_CLI_CONFIG_OVERRIDE", None)
 # The variable wins over the config file, so a test that reads the gateway URL from its config
 # file failed in that shell (#10353). The fixture below removes the variable of every test.
 os.environ.pop("DEVOPS_CLI_AI_GATEWAY_URL", None)
+# The same pods set the address of the proxy agent-egress for devops-cli and for its children, and a
+# test that reads the dialled address or the environment of a child then saw the proxy (#11328).
+os.environ.pop("DEVOPS_CLI_EGRESS_PROXY_URL", None)
+os.environ.pop("HTTPS_PROXY", None)
+os.environ.pop("NO_PROXY", None)
 
 import ctypes
 import errno

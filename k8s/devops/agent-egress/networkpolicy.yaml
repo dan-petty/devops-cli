@@ -1,0 +1,107 @@
+# The path of the agent pods to public hosts (#11328). A NetworkPolicy matches addresses and not
+# host names, so the pods reach the proxy, and only the proxy reaches public addresses.
+#
+# The policy `agent-egress-client` selects the pod of `agent` of WorkflowTemplate roadmap-implement
+# and the pod of roadmap-stage by their label `agent-egress-client: "true"`. The default perimeter
+# (`devops-default-perimeter-egress`) excludes that label, because NetworkPolicies add their rules.
+# A pod that loses the label gets the default perimeter again, and the kube-linter check
+# `agent-pod-public-egress` fails then. A pod of an earlier release has no such label and keeps its
+# egress until it ends.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress-client
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      agent-egress-client: "true"
+  policyTypes:
+    - Egress
+  egress:
+    # 1. CoreDNS lookups
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # 2. The forward proxy
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-egress
+      ports:
+        - protocol: TCP
+          port: 3128
+    # 3. The LLM gateway, for the sidecar `gateway-proxy`
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llm
+      ports:
+        - protocol: TCP
+          port: 4000
+    # 4. OpenTelemetry collector, on its OTLP/HTTP port
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: otel
+      ports:
+        - protocol: TCP
+          port: 4318
+---
+# The proxy takes connections from the agent pods only, and reaches CoreDNS and public HTTPS. The
+# ranges of `except` are those of the default perimeter.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-egress
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              agent-egress-client: "true"
+      ports:
+        - protocol: TCP
+          port: 3128
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 169.254.169.254/32
+              - 192.0.0.0/24
+              - 198.18.0.0/15
+      ports:
+        - protocol: TCP
+          port: 443

@@ -3188,6 +3188,19 @@ class FirecrawlConfig(BaseModel):
     api_key: str | None = None
 
 
+class EgressConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    proxy_url: Annotated[HttpUrlStr | None, Variable()] = Field(
+        default=None,
+        description="Address of an HTTP proxy that takes `CONNECT`, such as "
+        "`http://agent-egress.devops.svc.cluster.local:3128` in the cluster. With it, each client "
+        "that dials public addresses only, such as the GitHub client, dials the proxy, and the "
+        "proxy looks up the host. The clients ignore `HTTPS_PROXY`. It has no default, and the "
+        "clients dial the host without it",
+    )
+
+
 class BrowserConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -3625,6 +3638,7 @@ class Settings(BaseSettings):
     roadmap: RoadmapConfig = RoadmapConfig()
     research: ResearchConfig = ResearchConfig()
     firecrawl: FirecrawlConfig = FirecrawlConfig()
+    egress: EgressConfig = EgressConfig()
     browser: BrowserConfig = BrowserConfig()
     search: SearchConfig = SearchConfig()
     infra: InfraConfig = InfraConfig()

@@ -241,9 +241,13 @@ spec:
       metadata:
         labels:
           app.kubernetes.io/name: devops-cli-job
-          app.kubernetes.io/component: roadmap-implement
+          app.kubernetes.io/component: roadmap-implement-agent
           app.kubernetes.io/part-of: devops-cli-stack
           app.kubernetes.io/managed-by: devops-cli
+          # Takes the pod out of the default egress perimeter: it reaches a public host only through
+          # the proxy agent-egress. `prepare` and `publish` run no command of a model and keep the
+          # perimeter (#11328).
+          agent-egress-client: "true"
           roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
           roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
           roadmap.devops-cli/item: "{{workflow.parameters.item}}"
@@ -367,6 +371,15 @@ spec:
           # The CPU limit of this container, because `pytest-xdist` counts the CPUs of the node.
           - name: PYTEST_XDIST_AUTO_NUM_WORKERS
             value: "4"
+          # The one path to a public host, with an allow-list (k8s/devops/agent-egress/config.yaml).
+          # git, uv, npm, pre-commit and the tools of the hooks read the two proxy variables, and
+          # the HTTP clients of devops-cli read the setting `egress.proxy_url` (#11328).
+          - name: HTTPS_PROXY
+            value: http://agent-egress.devops.svc.cluster.local:3128
+          - name: NO_PROXY
+            value: localhost,127.0.0.1,::1,.svc,.svc.cluster.local
+          - name: DEVOPS_CLI_EGRESS_PROXY_URL
+            value: http://agent-egress.devops.svc.cluster.local:3128
           - name: OTEL_SERVICE_NAME
             value: roadmap-implement
           - name: OTEL_RESOURCE_ATTRIBUTES
