@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
 import pytest
 
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
@@ -22,6 +23,7 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions import GitHubRateLimitError, RoadmapIntakeError
 from devops_cli.github.repo_ref import ServiceRow
 from devops_cli.roadmap.body_hash import hash_text
+from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS
 from devops_cli.roadmap.split.split import (
     SplitEntry,
     SplitPart,
@@ -903,20 +905,69 @@ def test_a_failed_link_stops_the_run_and_the_next_run_links_the_part(
     ]
 
 
-def test_a_part_that_intake_refuses_is_repaired_before_the_first_create(
-    git_repo: Path, model_fake: ModelFake
+@pytest.mark.parametrize(
+    "refused",
+    [
+        pytest.param(f"feat(cli): {'x' * 65}", id="long-summary"),
+        pytest.param("task(cli): read the docs of X", id="task-with-an-unknown-scope"),
+        pytest.param("Split the parser", id="no-type"),
+        pytest.param("hotfix(cli): split the parser", id="unknown-type"),
+    ],
+)
+def test_a_part_with_a_refused_title_is_repaired_before_the_first_create(
+    git_repo: Path, model_fake: ModelFake, refused: str
 ) -> None:
-    """Intake refuses a title summary over 60 characters. Part 2 of the first reply has one. The
-    model repairs the plan before a part is filed, so no run stops at part 2 again and again."""
+    """Intake refuses a summary over 60 characters and a `task` title with an unknown scope, and a
+    title with no known type gives no `type/*` label. Part 2 of the first reply has such a title.
+    The model repairs the plan before a part is filed, so no run stops at part 2 again and again,
+    and the part gets the label of the repaired title (#11492)."""
     store, num = _fixed_store()
     good = _three_part_plan()
-    long_title = good.parts[1].model_copy(update={"title": f"feat(cli): {'x' * 61}"})
-    model_fake.answer(SplitPlan(parts=(good.parts[0], long_title, good.parts[2])), good)
+    repaired = good.parts[1].model_copy(update={"title": "fix(cli): split the parser"})
+    first = good.parts[1].model_copy(update={"title": refused})
+    filed_before_the_repair: list[int] = []
+
+    def repair(_request: Any) -> SplitPlan:
+        filed_before_the_repair.append(len(store.issues()) - 1)
+        return SplitPlan(parts=(good.parts[0], repaired, good.parts[2]))
+
+    model_fake.answer(SplitPlan(parts=(good.parts[0], first, good.parts[2])), repair)
 
     result = _split(store, model_fake, git_repo)
 
-    assert model_fake.call_count == 2
+    assert (model_fake.call_count, filed_before_the_repair) == (2, [0])
     assert result.entries[0].filed_numbers == (num + 1, num + 2, num + 3)
+    labels = [
+        [label for label in _item(store, number).labels if label.startswith("type/")]
+        for number in result.entries[0].filed_numbers
+    ]
+    assert labels == [["type/feature"], ["type/bug"], ["type/feature"]]
+
+
+def test_a_plan_whose_repair_keeps_a_title_with_no_type_files_nothing(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The model gets one repair call. The reason of the failed item names the part and the known
+    types (#11492)."""
+    store, num = _fixed_store()
+    good = _three_part_plan()
+    untyped = good.parts[1].model_copy(update={"title": "Split the parser"})
+    plan = SplitPlan(parts=(good.parts[0], untyped, good.parts[2]))
+    model_fake.answer(plan, plan)
+
+    result = _split(store, model_fake, git_repo)
+
+    (entry,) = result.entries
+    assert (entry.action, model_fake.call_count) == ("failed", 2)
+    assert "Part 1 title has no known type. Use one of: feat, fix," in entry.reason
+    assert [issue.number for issue in store.issues()] == [num]
+
+
+def test_the_split_prompt_names_the_summary_limit_of_intake() -> None:
+    """A prompt with a higher limit costs a repair call for each longer title (#11492)."""
+    prompt = load_task_prompt("roadmap_split.md")
+
+    assert f"summary of at most {SUMMARY_MAX_CHARS} characters" in prompt
 
 
 def test_plan_mode_shows_a_stopped_split_and_writes_nothing(
