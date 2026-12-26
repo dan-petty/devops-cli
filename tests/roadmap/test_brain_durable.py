@@ -371,6 +371,30 @@ def test_a_store_that_does_not_answer_raises_the_store_error(client: Any) -> Non
         _search("retry", _reader(), Broken())
 
 
+def test_a_digest_holds_no_pending_feedback_proposal(client: Any) -> None:
+    from devops_cli.roadmap import brain_durable
+
+    _put(client, REPO, _entry("a"))
+    provenance = {"client": "ws-1", "harness": "claude-code"}
+    _pending(client, REPO, "p1", "ws-1", op="add", provenance=provenance)
+    _pending(
+        client,
+        REPO,
+        "p2",
+        "ws-1",
+        op="stale",
+        kind="",
+        title="",
+        body="",
+        provenance=provenance,
+    )
+
+    brain_durable.reset_entries_cache()
+    lines = brain_durable.digest_lines(_reader(harness="kilo"), 8_000, client=client)
+
+    assert [line.split()[1] for line in lines] == ["entry:a", "proposal:p1"]
+
+
 def test_a_digest_of_more_than_the_limit_is_refused(client: Any) -> None:
     from devops_cli.exceptions.validation import ValidationError
     from devops_cli.roadmap import brain_durable
