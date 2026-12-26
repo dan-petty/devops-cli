@@ -437,10 +437,18 @@ def _report(result: ProposeResult, json_output: bool) -> None:
     write_stdout(f"Proposal {result.id} is pending in {result.scope}.\n")
 
 
-def _write(command: str, request: ProposalRequest, *, json_output: bool, dry_run: bool) -> None:
+def _write(
+    command: str,
+    request: ProposalRequest,
+    *,
+    json_output: bool,
+    dry_run: bool,
+    repository: str | None = None,
+) -> None:
     """Send `request` as the client `ws-1`, or print its plan. An endpoint or a store that does not
     answer, or is not configured, stops the command with its error, so a proposal that was not
-    written is never reported."""
+    written is never reported. `repository` is the one of the command, for a request that does not
+    name it."""
     if dry_run or is_dry_run():
         _plan(
             command,
@@ -454,7 +462,7 @@ def _write(command: str, request: ProposalRequest, *, json_output: bool, dry_run
     if _endpoint() is not None:
         from devops_cli.roadmap import brain_writes
 
-        send = brain_writes.send_proposal
+        send = partial(brain_writes.send_proposal, repository=repository)
     with _brain_errors():
         result = send(request)
     _report(result, json_output)
@@ -513,21 +521,25 @@ def feedback_cmd(
     entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
     op: Annotated[FeedbackOp, typer.Option("--op", help=HELP.brain.feedback_op)],
     repo: RepoOption = None,
+    owner_scope: Annotated[
+        bool, typer.Option("--owner-scope", help=HELP.brain.feedback_owner_scope)
+    ] = False,
     schema: SchemaOption = PLAIN_SCHEMA,
     private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
     """Write a pending feedback proposal for a brain entry."""
+    target = _target(repo)
     request = ProposalRequest(
         op=op.value,
         kind="",
-        scope=_target(repo),
+        scope=OWNER_SCOPE if owner_scope else target,
         identifier=entry_id,
         schema=schema,
         private_source=private_source,
     )
-    _write("feedback", request, json_output=json_output, dry_run=dry_run)
+    _write("feedback", request, json_output=json_output, dry_run=dry_run, repository=target)
 
 
 @dry_run_class("request-plan")

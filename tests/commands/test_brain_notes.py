@@ -1,5 +1,5 @@
-"""The notes of a workstation in the project brain: the fields of a write (#11734) and the list of
-the own ids (#11735).
+"""The notes of a workstation in the project brain: the fields of a write (#11734), the end of a
+note of the owner scope (#11777) and the list of the own ids (#11735).
 
 The endpoint is the real app behind the web fake. Each tool call runs the real command over the store
 of the test, as the pod does. The working folder is a checkout of a public repository.
@@ -20,6 +20,7 @@ from typer.testing import CliRunner
 from devops_cli.ai.mcp import brain_endpoint as server
 from devops_cli.ai.mcp import remote
 from devops_cli.commands.brain import _moment
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.main import app
 from devops_cli.roadmap import brain_service, brain_store
 from devops_cli.roadmap.brain_durable import own_ids
@@ -38,6 +39,7 @@ from devops_cli.roadmap.brain_writes import quarantine_file, send_proposal
 from devops_cli.roadmap.stores.visibility import visibility_of
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from tests.support.fakes.brain_endpoint import BrainEndpointFake
@@ -309,8 +311,6 @@ def test_the_local_gate_reads_the_origin_key(
 )
 def test_a_note_goes_to_its_repository_or_to_the_owner_scope_only(changes: dict[str, str]) -> None:
     """The tool call names the repository of the note, so any other scope would be lost on the way."""
-    from devops_cli.exceptions.validation import ValidationError
-
     with pytest.raises(ValidationError, match="owner scope"):
         _request(**changes)
 
@@ -490,6 +490,116 @@ def test_another_failure_of_a_note_is_no_answer_about_its_schema(
     with pytest.raises(BrainEndpointError, match="Something else") as raised:
         send_proposal(_request())
     assert (isinstance(raised.value, BrainEndpointRecordError), _held()) == (False, [])
+
+
+# ── the end of a note of the owner scope ──────────────────────────────────────────────────
+
+
+@pytest.mark.usefixtures("endpoint")
+@pytest.mark.parametrize(
+    ("scope", "right", "wrong"),
+    [("owner", ("--owner-scope",), ()), (REPO, (), ("--owner-scope",))],
+    ids=["owner", "repository"],
+)
+def test_a_tombstone_ends_an_entry_of_the_scope_that_it_names_only(
+    scope: str, right: tuple[str, ...], wrong: tuple[str, ...]
+) -> None:
+    send_proposal(_request(scope=scope))
+    ((identifier, entry),) = _accepted(scope).items()
+    end = ("feedback", identifier, "--op", "tombstone")
+
+    refused = CliRunner().invoke(app, ["brain", *end, *wrong])
+    kept = _accepted() | _accepted("owner")
+    sent = _brain(*end, *right)
+    ended = _accepted(scope)[identifier]
+
+    assert (refused.exit_code, "refused:rights" in refused.output) == (1, True)
+    assert (entry["state"], kept) == ("active", {identifier: entry})
+    assert (sent["status"], sent["scope"]) == ("pending", scope)
+    fields = ("state", "ended_by", "visibility")
+    assert [ended[name] for name in fields] == ["retired", "tombstone", "private"]
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_tombstone_takes_a_waiting_note_of_the_owner_scope_back_at_once() -> None:
+    """Without the option, the text stays, because the client did not name its scope."""
+    note = send_proposal(_request(scope="owner"))
+    identifier = _brain("list", "--own-ids")["ids"][0]["identifier"]
+    end = ("feedback", identifier, "--op", "tombstone")
+
+    refused = CliRunner().invoke(app, ["brain", *end])
+    waiting = _pending("owner")
+    sent = _brain(*end, "--owner-scope")
+
+    assert (refused.exit_code, "refused:rights" in refused.output) == (1, True)
+    assert [record["title"] for record in waiting] == ["Alpha title"]
+    assert (note.status, sent["state"], _pending("owner")) == ("pending", "withdrawn", [])
+    assert (_brain("list", "--own-ids")["ids"], _accepted("owner")) == ([], {})
+
+
+@pytest.fixture
+def shared_note() -> str:
+    """The identifier of a note that the brain holds for all repositories of the owner."""
+    propose(brain_store.WORKSTATION_CALLER, _request(scope="owner"))
+    return next(iter(_accepted("owner")))
+
+
+@pytest.mark.usefixtures("endpoint")
+@pytest.mark.parametrize("op", ["stale", "wrong", "confirm"])
+def test_each_mark_of_an_entry_of_the_owner_scope_waits_there_as_private(
+    shared_note: str, op: str
+) -> None:
+    _brain("feedback", shared_note, "--op", op, "--owner-scope")
+
+    (record,) = _pending("owner")
+    assert (record["op"], record["identifier"], record["gate_private"]) == (op, shared_note, True)
+    assert _pending() == []
+
+
+@pytest.fixture
+def pod_with_no_owner_option() -> Iterator[None]:
+    """The endpoint is of a release before #11777. It must come before `endpoint`."""
+    with pytest.MonkeyPatch.context() as patch:
+        hidden = {"owner_scope": ArgTransform(hide=True)}
+        patch.setitem(remote._TOOL_TRANSFORMS, "brain_feedback", lambda: hidden)
+        yield
+
+
+@pytest.mark.usefixtures("pod_with_no_owner_option")
+@pytest.mark.parametrize("schema", ["1", "2"])
+def test_a_pod_that_does_not_know_the_option_starts_no_command(
+    endpoint: BrainEndpointFake, shared_note: str, schema: str
+) -> None:
+    """A tombstone with no option names the repository, which can hold a text of the same note. So
+    the error says to upgrade the endpoint, and not to leave the argument out."""
+    end = ("feedback", shared_note, "--op", "tombstone", "--owner-scope", "--schema", schema)
+    result = CliRunner().invoke(app, ["brain", *end])
+
+    said = " ".join(result.output.split())
+    assert (result.exit_code, "`owner_scope`" in said, "Upgrade the endpoint" in said) == (
+        1,
+        True,
+        True,
+    )
+    assert "Remove" not in said
+    assert (endpoint.commands, _held(), _pending(), _pending("owner")) == ([], [], [], [])
+
+
+def test_a_mark_goes_to_the_repository_of_its_scope(brain_endpoint: BrainEndpointFake) -> None:
+    """Each tool takes a repository. The caller names it for an entry of the owner scope only, so
+    its value never changes the scope of another request."""
+    marks = [ProposalRequest("stale", "", scope, identifier="e" * 16) for scope in ("owner", REPO)]
+    brain_endpoint.answer("feedback", {"status": "pending", "id": "a" * 16})
+
+    with pytest.raises(ValidationError, match="OWNER/REPO"):
+        send_proposal(marks[0])
+    before = brain_endpoint.requests[:]
+    for mark in marks:
+        send_proposal(mark, repository=OTHER)
+
+    named = [command[command.index("--repo") + 1] for command in brain_endpoint.commands]
+    shared = ["--owner-scope" in command for command in brain_endpoint.commands]
+    assert (before, named, shared) == ([], [OTHER, REPO], [True, False])
 
 
 # ── the list of the own ids ───────────────────────────────────────────────────────────────

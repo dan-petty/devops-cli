@@ -639,6 +639,7 @@ Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note 
 | `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 | `op` | `string (stale, wrong, confirm, tombstone)` | Yes | - | The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `owner_scope` | `boolean` | No | `False` | Mark an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the mark is for an entry of the repository. |
 | `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |

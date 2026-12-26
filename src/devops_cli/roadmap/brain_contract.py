@@ -9,7 +9,7 @@ its own contract and the one before it. It refuses another one with `refusal_tex
 An answer names the highest record schema of the server in `max_schema`. A tool that fails gives a
 text and no field, so the refusal of a proposal names it in the text: `proposal_refusal_text`
 writes that text, and `refused_schema` reads it. A server that is older than an argument refuses the
-call before its command runs, and `is_unknown_argument` reads that refusal.
+call before its command runs, and `unknown_argument` reads that refusal.
 """
 
 from __future__ import annotations
@@ -30,7 +30,9 @@ _SCHEMA_REFUSAL: Final = re.compile(
 
 # How the argument contract of an MCP server refuses an argument that its tool does not have
 # (`devops_cli.ai.mcp`), after the client folded the spaces.
-_UNKNOWN_ARGUMENT: Final = re.compile(r"^Refused `\w+` before it ran: .*it is not a parameter of")
+_UNKNOWN_ARGUMENT: Final = re.compile(
+    r"^Refused `\w+` before it ran: .*?Remove `(\w+)`; it is not a parameter of"
+)
 
 
 def refusal_text(contract: int) -> str:
@@ -58,18 +60,20 @@ def refused_schema(text: str) -> int | None:
     return None if found is None else int(found[1] or 1)
 
 
-def is_unknown_argument(text: str) -> bool:
-    """Whether `text` refuses a call for an argument that the tool of the server does not have."""
-    return _UNKNOWN_ARGUMENT.search(text) is not None
+def unknown_argument(text: str) -> str | None:
+    """The first argument that the tool of the server does not have, when `text` refuses a call for
+    it; None for another text."""
+    found = _UNKNOWN_ARGUMENT.search(text)
+    return None if found is None else found[1]
 
 
 __all__ = [
     "BRAIN_CONTRACT",
     "CONTRACT_HEADER",
     "SCHEMA_REFUSED",
-    "is_unknown_argument",
     "proposal_refusal_text",
     "refusal_text",
     "refused_schema",
     "server_contract",
+    "unknown_argument",
 ]
