@@ -404,6 +404,28 @@ def test_closed_grade_100_issue_ends_the_check_of_its_period(
 
 
 @pytest.mark.parametrize(
+    "closed_days_ago", [(8.5, 5.5), (5.5, 8.5)], ids=["old-first", "new-first"]
+)
+def test_the_newest_of_two_closed_issues_counts(
+    github_api: GitHubApiFake, closed_days_ago: tuple[float, float]
+) -> None:
+    """Of two closed issues with one trigger, the newest close decides, in each order of the search
+    (#11520). The miss of 6 days ago is after the first close and before the second one."""
+    issues = [_measure_issue(closed_days_ago=days) for days in closed_days_ago]
+    _seed_issue_search(github_api, issues)
+
+    res = grade_check_module.run_grade_check(
+        REPO,
+        loki_url=LOKI_URL,
+        mode="plan",
+        histories=[_intake_history([40] * 14, misses_on=(6,))],
+        now=NOW,
+    )
+
+    assert res.creates == ()
+
+
+@pytest.mark.parametrize(
     ("grade", "trigger"), [("100", "grade_100"), ("70", "drop"), ("80", "tokens")]
 )
 def test_open_grade_issue_closes_once_when_the_held_grade_is_too_few(
