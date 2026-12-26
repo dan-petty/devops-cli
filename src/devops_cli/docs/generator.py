@@ -87,6 +87,10 @@ _EXIT_STATUS_MEANINGS: Final[dict[str, str]] = {
     "CONST_EXIT_FAILURE": "General operational failure, unhandled runtime defect, or schema violation.",
     "CONST_EXIT_USAGE": "Invalid CLI arguments, missing parameters, or syntax validation error.",
     "CONST_EXIT_ERROR_INFERENCE": "AI model inference failed or returned an unusable response.",
+    "CONST_EXIT_NO_INPUT": (
+        "The named input does not exist, or the caller may not read it (`EX_NOINPUT`), for example "
+        "an unknown brain entry."
+    ),
     "CONST_EXIT_TEMPFAIL": (
         "Temporary failure (`EX_TEMPFAIL`); a retry can succeed later "
         "(for example, shared state unavailable)."

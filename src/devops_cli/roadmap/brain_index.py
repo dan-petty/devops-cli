@@ -45,6 +45,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
+from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
 from devops_cli.roadmap.stores.store import GitHubState, Verdict, as_utc
 
@@ -73,6 +74,7 @@ _KEY_ID_CHARS: Final[int] = 16
 _KEY_ID_DIGITS: Final[frozenset[str]] = frozenset("0123456789abcdef")
 # How many fields or keys one step of a scan asks the server for.
 _SCAN_COUNT: Final[int] = 500
+_NO_ANSWER: Final[str] = "The brain store did not answer a read of the brain index."
 
 Command = tuple[Any, ...]
 
@@ -309,16 +311,19 @@ class BrainIndex:
 
     def held_entry(self, number: int) -> HeldEntry | None:
         """The entry of item `number` whole, with the name and the URL of its tool and the URL of
-        each of its references; None for an item with no entry, for a hash of another schema or
-        with a value of a wrong form, and while the store does not answer."""
+        each of its references; None for an item with no entry, and for a hash of another schema or
+        with a value of a wrong form. A store that does not answer raises `BrainStoreError`, so an
+        outage does not look like a missing entry (#11802)."""
         fields = self._fields(self._item_key(number))
-        held = None if fields is None else _held_entry(number, fields)
+        if fields is None:
+            raise BrainStoreError(_NO_ANSWER)
+        held = _held_entry(number, fields)
         if held is None:
             return None
         tool = self._tool_fields(held.tool_id)
         refs = self._reference_urls(held.refs)
         if tool is None or refs is None:
-            return None
+            raise BrainStoreError(_NO_ANSWER)
         name, url = _tool_of(tool, held.tool_id)
         return replace(held, tool_name=name, tool_url=url, refs=refs)
 

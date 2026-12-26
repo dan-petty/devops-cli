@@ -1,0 +1,8 @@
+# Design: #11802
+
+- **An outage must not look like a missing entry.** `read_brain_entry` gave None for both, so the text of a missing entry also came when the store was down. With the exit code alone, as the issue proposes, each `brain_show` of an outage counts as `missing` and the SLO sees nothing. So the service raises `BrainStoreError` first. The answer for an unknown id and for an id that the caller may not read stays the same.
+- **The exit code, and not the text.** The error of a tool call carries the exit code in a field. The text of a command can change, and it can hold words of an entry.
+- **`refused` for each wrong argument.** The issue names the wrong id only. A wrong argument burned the budget in the same way: the contract of the arguments, a value with a hyphen, no repository, a wrong repository and an unknown field. The outcome `refused` exists for the contract, and the SLO does not count it.
+- **`error` for a store that does not answer and for a timeout.** The issue has a scenario that wants `unavailable`, and its requirement says that these outcomes stay as they are. They are `error` today. `unavailable` names a search with no tier. The SLO counts both, and no rule reads the difference, so they stay.
+- **Each tool, and not the read tools only, for an answer that is no JSON.** The client refuses the answer of a write tool too. The SLO does not count the write tools.
+- **What stays hidden.** While Qdrant does not answer, the visibility of a repository is unknown and counts as public. `brain_show` of a private entry then gives the outcome `missing`. This is the rule that shows no private entry by mistake, and `BrainSearchDegraded` sees that outage. A fault of the server that ends each command with exit code 2 counts as `refused`.

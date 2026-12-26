@@ -36,6 +36,7 @@ from typing import Annotated, Any, Final
 import typer
 
 from devops_cli.commands.roadmap_shared import RepoOption, _refuse, _target
+from devops_cli.config.constants import CONST_EXIT_NO_INPUT, CONST_EXIT_USAGE
 from devops_cli.core.cli import new_typer
 from devops_cli.core.passthrough import owner_repo_option_callback
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
@@ -282,7 +283,7 @@ def show_cmd(
     with _brain_errors():
         record = read(entry_id, target, private_scope=private_scope)
     if record is None:
-        _refuse(_ENTRY_MISSING.format(repo=target, entry=entry_id))
+        _refuse(_ENTRY_MISSING.format(repo=target, entry=entry_id), CONST_EXIT_NO_INPUT)
     if json_output:
         write_stdout(json.dumps(record.value()) + "\n")
         return
@@ -332,7 +333,7 @@ def list_cmd(
     chosen = tuple(name.strip() for name in fields.split(",") if name.strip())
     unknown = [name for name in chosen if name not in LIST_FIELDS]
     if unknown or not chosen:
-        _refuse(f"The fields are some of {', '.join(LIST_FIELDS)}.")
+        _refuse(f"The fields are some of {', '.join(LIST_FIELDS)}.", CONST_EXIT_USAGE)
     if dry_run or is_dry_run():
         _plan(
             "list",

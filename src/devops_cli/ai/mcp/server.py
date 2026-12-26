@@ -15,6 +15,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.transforms.visibility import get_visibility_rules
+from fastmcp.tools import Tool
 from key_value.aio.stores.memory import MemoryStore
 from pydantic import ValidationError as PydanticValidationError
 
@@ -25,8 +26,10 @@ from devops_cli.ai.mcp.argument_contract import (
     schema_violations,
 )
 from devops_cli.ai.mcp.generator import generate_mcp_tools
+from devops_cli.ai.schema_reflection import ArgumentViolation
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
+    CONST_EXIT_USAGE,
     CONST_FASTMCP_OPERATIONS_LOGGER,
     CONST_MCP_EAGER_DOMAINS,
     CONST_MCP_LAZY_DOMAINS,
@@ -159,6 +162,15 @@ def _finalize_tool_output(text: str) -> str:
     return _bound_output(mask_secrets(text.strip()), max_output_chars.get())
 
 
+class FailedCallError(ToolError):
+    """A tool call with no answer, and the exit code that tells why. The text is for the client. A
+    middleware reads `exit_code`, because the text of a command can change (#11802)."""
+
+    def __init__(self, text: str, exit_code: int) -> None:
+        super().__init__(text)
+        self.exit_code = exit_code
+
+
 def _run_mcp_cmd(
     cmd: list[str],
     timeout: float = DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
@@ -170,7 +182,7 @@ def _run_mcp_cmd(
     exit_code, output = get_mcp_dispatcher().dispatch(cmd, timeout=timeout, env=env)
     clean = _finalize_tool_output(output)
     if exit_code != 0:
-        raise ToolError(f"Command exited with status {exit_code}:\n{clean}")
+        raise FailedCallError(f"Command exited with status {exit_code}:\n{clean}", exit_code)
     return clean or "Success"
 
 
@@ -535,6 +547,13 @@ def run_mcp_server(
 # the in-process bridge reads the registered tools of the local provider.
 
 
+def _refused_arguments(tool: Tool, violations: list[ArgumentViolation]) -> FailedCallError:
+    """The error of a call whose arguments the contract of `tool` refuses. No command ran, and the
+    exit code is the one that the CLI gives for a wrong argument."""
+    text = argument_refusal(tool.name, tool.parameters, violations)
+    return FailedCallError(text, CONST_EXIT_USAGE)
+
+
 class ArgumentContractMiddleware(Middleware):
     """Refuse a call its tool's published schema does not allow, before the handler runs.
 
@@ -558,14 +577,14 @@ class ArgumentContractMiddleware(Middleware):
             return await call_next(context)
         violations = schema_violations(tool.parameters, context.message.arguments or {})
         if violations:
-            raise ToolError(argument_refusal(tool.name, tool.parameters, violations))
+            raise _refused_arguments(tool, violations)
         try:
             return await call_next(context)
         except FastMCPValidationError as exc:
             if not isinstance(exc.__cause__, PydanticValidationError):
                 raise
             violations = pydantic_violations(tool.parameters, exc.__cause__)
-            raise ToolError(argument_refusal(tool.name, tool.parameters, violations)) from None
+            raise _refused_arguments(tool, violations) from None
 
 
 def reset_hydrated_domains() -> None:

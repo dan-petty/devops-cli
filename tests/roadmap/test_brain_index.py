@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fakeredis import FakeServer, FakeValkey
 
+from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import (
     BrainEntry,
@@ -335,20 +336,33 @@ def test_held_entry_gives_the_reference_urls_and_the_uses(index: BrainIndex) -> 
     )
 
 
-def test_held_entry_gives_no_entry_of_another_schema_and_none_while_the_store_is_down(
+def test_held_entry_gives_no_entry_of_another_schema_and_an_error_while_the_store_is_down(
     index: BrainIndex, reader: FakeValkey, valkey_server: FakeServer
 ) -> None:
-    """A hash of another schema is no entry, and a store that does not answer gives none either,
-    with no error."""
+    """A hash of another schema is no entry. A store that does not answer tells nothing of the entry,
+    so it is an error and no missing entry (#11802)."""
     index.write(_entry(), RELATED)
     reader.hset(ITEM_KEY, "schema", "2")
 
-    other = index.held_entry(7)
+    assert index.held_entry(7) is None
     valkey_server.connected = False
-    down = index.held_entry(7)
+    with pytest.raises(BrainStoreError, match="The brain store did not answer"):
+        index.held_entry(7)
     valkey_server.connected = True
 
-    assert (other, down) == (None, None)
+
+@pytest.mark.parametrize("lost", [TOOL_KEY, FRAMES_KEY])
+def test_held_entry_gives_an_error_when_the_store_stops_inside_the_read(
+    index: BrainIndex, monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
+    """The store gives the hash of the item and then not the one of its tool or of a reference: the
+    entry exists, so the read does not say that it is missing."""
+    index.write(_entry(), RELATED)
+    read = index._fields
+    monkeypatch.setattr(index, "_fields", lambda key: None if key == lost else read(key))
+
+    with pytest.raises(BrainStoreError, match="The brain store did not answer"):
+        index.held_entry(7)
 
 
 def test_a_watermark_number_of_5000_digits_gives_an_empty_watermark(
