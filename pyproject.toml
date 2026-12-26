@@ -116,7 +116,7 @@ dev = [
     "ruff==0.17.8",
     "rumdl==0.4.4",
     "mypy==2.5.0",
-    "ty==1.4.0",
+    "ty==1.5.0",
     "types-PyYAML==6.0.12.20261226",
     "pytest-cov==7.1.0",
     {include-group = "coverage"},
