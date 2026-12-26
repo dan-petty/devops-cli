@@ -1331,12 +1331,12 @@ def test_a_stop_that_is_not_invalid_arguments_does_not_set_the_flag(git_repo: Pa
     assert (broken.invalid_arguments, spent.invalid_arguments) == (False, False)
 
 
-@pytest.mark.parametrize("gone_calls", [1, 2])
+@pytest.mark.parametrize("gone_calls", [1, 2, 3])
 def test_a_call_to_a_tool_that_is_gone_gets_a_retry_and_the_run_goes_on(
     git_repo: Path, gone_calls: int
 ) -> None:
-    """Once fewer than four calls are left the request offers no tool. Up to two calls to a tool
-    in such a request get a retry prompt; a valid plan after them ends the run."""
+    """Once fewer than four calls are left the request offers no tool. Up to three calls to one
+    tool in such requests get a retry; a valid plan after them ends the run."""
     replies = [_read()] * 3 + [_read()] * gone_calls + [_SETTLED]
 
     result = _run(git_repo, Script(*replies), limits=_limits(tool_calls=6))
@@ -1344,33 +1344,49 @@ def test_a_call_to_a_tool_that_is_gone_gets_a_retry_and_the_run_goes_on(
     assert result == _SETTLED
 
 
-def test_the_retry_of_a_call_to_a_tool_that_is_gone_names_the_tools_that_are_offered(
+def test_the_model_reads_which_tools_are_gone_and_that_a_call_to_one_did_not_run(
     git_repo: Path,
 ) -> None:
-    """The return for a call to a tool that is gone names the tool that is offered, so the model
-    knows to call `final_result` (#4221). pydantic-ai writes the text; this guards it."""
+    """The first request with no tool names each tool that is gone, and the return for a call to
+    one says that the tool is gone, so the model knows to call `final_result` (#4221). pydantic-ai
+    writes both texts; this guards them."""
     script = Script(*[_read()] * 4, _SETTLED)
 
     _run(git_repo, script, limits=_limits(tool_calls=6))
 
+    note = str(script.seen[script.tools_offered.index([])][-1].parts[-1])
     retries = [
         str(part.content) for message in script.seen[-1] for part in message.parts if is_retry(part)
     ]
-    assert ["Available tools: 'final_result'" in text for text in retries] == [True]
+    assert (
+        "no longer available" in note,
+        [f"`{name}`" in note for name in script.tools_offered[0]],
+        ["Tool 'read_file' is no longer available" in text for text in retries],
+    ) == (True, [True] * 3, [True])
 
 
-def test_a_third_call_to_a_tool_that_is_gone_stops_the_run_and_it_is_no_budget_limit(
-    git_repo: Path,
+@pytest.mark.parametrize(
+    ("tools", "gone_calls"),
+    [(("read_file",), 4), (("read_file", "list_files", "search_code"), 10)],
+    ids=["one-tool", "three-tools-in-turn"],
+)
+def test_more_calls_to_tools_that_are_gone_stop_the_run_and_it_is_no_budget_limit(
+    git_repo: Path, tools: tuple[str, ...], gone_calls: int
 ) -> None:
-    replies = [_read()] * 6 + [_SETTLED]
+    """pydantic-ai does not count the first refused call to each tool that is gone, and counts
+    each later one against the tools retry limit of 2. So the run stops at the fourth call to one
+    tool, and at the tenth call to three tools in turn, far below the request limit."""
+    calls = [call(tools[n % len(tools)], path="../x") for n in range(gone_calls)]
+    script = Script(*[_read()] * 3, *calls, _SETTLED)
 
-    stopped = _run(git_repo, Script(*replies), limits=_limits(tool_calls=6))
+    stopped = _run(git_repo, script, limits=_limits(tool_calls=6))
 
     assert (
         stopped.reason,
         stopped.message.startswith("Tool <text> exceeded max retries count of 2."),
         stopped.schema_broken,
-    ) == ("ToolRetriesExceeded", True, False)
+        len(script.seen),
+    ) == ("ToolRetriesExceeded", True, False, 3 + gone_calls)
 
 
 def test_a_stopped_investigation_names_its_cause(git_repo: Path) -> None:
