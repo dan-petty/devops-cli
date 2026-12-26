@@ -1252,7 +1252,7 @@
     }
   },
   "brain_feedback": {
-    "description": "Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.",
+    "description": "Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -1262,7 +1262,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters, with or without the prefix that a search prints.",
           "type": "string"
         },
         "json_output": {
@@ -1271,11 +1271,12 @@
           "type": "boolean"
         },
         "op": {
-          "description": "The mark: stale, wrong or confirm. Confirm works for an entry of the same client.",
+          "description": "The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain.",
           "enum": [
             "stale",
             "wrong",
-            "confirm"
+            "confirm",
+            "tombstone"
           ],
           "type": "string"
         },
@@ -1417,7 +1418,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters, with or without the prefix that a search prints.",
           "type": "string"
         },
         "json_output": {
@@ -1459,7 +1460,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters, with or without the prefix that a search prints.",
           "type": "string"
         },
         "json_output": {

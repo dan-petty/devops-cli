@@ -189,9 +189,10 @@ def test_a_proposal_over_the_entry_cap_is_refused_and_its_rev_is_denied_for_capa
 
 
 def test_an_op_that_is_no_content_and_no_verdict_waits(reader: FakeValkey) -> None:
-    """A tombstone of a workstation and a curator `merge` stay in their pending hashes, and no
-    decision names them. `tests/roadmap/test_brain_verdicts.py` holds the verdicts."""
-    _propose(op="tombstone", kind="", identifier="e" * 16, body="")
+    """A `wrong` of a workstation and a curator `merge` stay in their pending hashes, and no
+    decision names them. `tests/roadmap/test_brain_verdicts.py` holds the verdicts, and
+    `tests/roadmap/test_brain_tombstones.py` the tombstone."""
+    _propose(op="wrong", kind="", identifier="e" * 16, body="")
     propose(
         CURATOR_CALLER,
         ProposalRequest(op="merge", kind="", scope=REPO, identifier="e" * 16),

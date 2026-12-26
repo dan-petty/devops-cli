@@ -3436,11 +3436,13 @@ class BrainCommandHelp:
     add: str = "Add a pending proposal to the project brain, as the client ws-1."
     update: str = "Write a pending proposal that updates a brain entry, as the client ws-1."
     feedback: str = (
-        "Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. "
+        "Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you "
+        "deleted, as the client ws-1. "
         "The mark is a pending proposal."
     )
     feedback_op: str = (
-        "The mark: stale, wrong or confirm. Confirm works for an entry of the same client."
+        "The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of "
+        "the same client. Tombstone says that you deleted the note, so its entry leaves the brain."
     )
     gate: str = "Check text against the brain privacy gate without making any network request."
     gate_stdin: str = "Read the text to check from standard input."
@@ -3455,7 +3457,9 @@ class BrainCommandHelp:
         "workstation with `roadmap.brain.url` sets it for each repository that is not public."
     )
     search_text: str = "The text to search the project brain for."
-    entry_id: str = "The id of the entry: 16 hex characters."
+    entry_id: str = (
+        "The id of the entry: 16 hex characters, with or without the prefix that a search prints."
+    )
     title: str = "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note."
     body: str = "The text of the proposal."
     kind: str = "The kind of the entry: insight, lesson, decision, reference or environment."

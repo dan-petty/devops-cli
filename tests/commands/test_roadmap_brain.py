@@ -226,6 +226,30 @@ def test_brain_daily_writes_the_result_line_of_each_repository_to_stderr(
     ] == [("brain_daily", "acme/one", "planned"), ("brain_daily", "acme/two", "planned")]
 
 
+def test_brain_daily_names_a_planned_tombstone_on_stderr(
+    cli: Callable[..., Any],
+    brain_tier: Any,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test first for #11736: mode `plan` applies no tombstone, so a person reads in the container
+    log which ones wait. That log holds the stderr of the command."""
+    from devops_cli.roadmap.brain_store import WORKSTATION_CALLER, ProposalRequest, propose
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    entry = {"schema": 1, "state": "active", "provenance": {"client": WORKSTATION_CALLER.client}}
+    key = REPO_REF.valkey_key("brain-entries")
+    FakeValkey(server=valkey_server).hset(key, "e" * 16, json.dumps(entry))
+    sent = propose(WORKSTATION_CALLER, ProposalRequest("tombstone", "", REPO, identifier="e" * 16))
+
+    result = cli("roadmap", "brain", "daily", "--all-scopes", "--skip-if-paused")
+
+    assert (result.exit_code, sent.status) == (0, "pending")
+    planned = [line for line in result.stderr.splitlines() if "brain_plan" in line]
+    assert len(planned) == 1
+    assert "e" * 16 in planned[0]
+
+
 def test_the_cli_fixture_refuses_a_result_line_that_is_not_on_stderr(
     cli: Callable[..., Any],
     brain_tier: Any,

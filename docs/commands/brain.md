@@ -42,7 +42,7 @@ devops brain show [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters. |
+| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 
 **Options:**
 
@@ -133,7 +133,7 @@ devops brain update [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters. |
+| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 
 **Options:**
 
@@ -152,7 +152,7 @@ devops brain update [OPTIONS] <entry_id>
 
 ## `devops brain feedback`
 
-**Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.**
+**Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal.**
 
 ```bash
 devops brain feedback [OPTIONS] <entry_id>
@@ -162,13 +162,13 @@ devops brain feedback [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters. |
+| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--op` | `choice (stale|wrong|confirm)` | - | The mark: stale, wrong or confirm. Confirm works for an entry of the same client. |
+| `--op` | `choice (stale|wrong|confirm|tombstone)` | - | The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |

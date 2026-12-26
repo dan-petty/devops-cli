@@ -90,11 +90,13 @@ PrivateSourceOption = Annotated[
 
 
 class FeedbackOp(StrEnum):
-    """The three marks of a workstation client on an entry (`brain_store._WORKSTATION_OPS`)."""
+    """The three marks of a workstation client on an entry, and the op of a note that the client
+    deleted (`brain_store._WORKSTATION_OPS`)."""
 
     STALE = "stale"
     WRONG = "wrong"
     CONFIRM = "confirm"
+    TOMBSTONE = "tombstone"
 
 
 def _entry_line(record: BrainRecord) -> str:
