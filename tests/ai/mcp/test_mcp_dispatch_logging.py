@@ -9,7 +9,7 @@ from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher
 from devops_cli.config.constants import CONST_DEVOPS_CLI_ENTRY_MODULE
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
-_ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
+_ENTRY_ARGV = [sys.executable, "-P", "-W", "ignore", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
 _SECRET = "ghp_" + "A1b2C3d4E5f6G7h8I9j0"  # built in two parts, so no scanner reads a token literal
 
 

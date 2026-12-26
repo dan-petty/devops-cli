@@ -1,12 +1,14 @@
 """The middleware of the brain endpoint `/brain/mcp` (#9693, decision 6 of #9643).
 
-One layer wraps each tool call of the brain role. It does five things:
+One layer wraps each tool call of the brain role. It does six things:
 
 - It checks the contract. A client can send the integer in the header `X-Brain-Contract`. The
   server accepts the current and the previous contract, and a call with another value gets an
   upgrade message before a tool runs. A call with no header speaks the current contract.
 - It gives the call a bound of `CONST_MCP_MAX_BRAIN_OUTPUT_CHARS`, so the client gets the whole
   answer of the command. The answer of each other server has at most 4,000 characters (#11720).
+- It takes the stdout of a command that succeeds as the answer, because the client parses it. Each
+  other server also gives the lines of stderr (#11799).
 - It adds `contract` and `max_schema` to the JSON answer of the tool, so a client sees what the
   server reads (`brain_store.SCHEMA`).
 - It logs the role, the tool, the client, the outcome and the duration, and it puts the client and
@@ -28,6 +30,7 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 
+from devops_cli.ai.mcp.dispatcher import stdout_is_the_answer
 from devops_cli.ai.mcp.server import max_output_chars
 from devops_cli.config.constants import CONST_MCP_MAX_BRAIN_OUTPUT_CHARS
 from devops_cli.roadmap.brain_contract import BRAIN_CONTRACT, CONTRACT_HEADER, refusal_text
@@ -112,7 +115,10 @@ class BrainEndpointMiddleware(Middleware):
             if speaks not in (BRAIN_CONTRACT, BRAIN_CONTRACT - 1):
                 outcome = OUTCOME_REFUSED
                 raise ToolError(refusal_text(BRAIN_CONTRACT))
-            with max_output_chars.set(CONST_MCP_MAX_BRAIN_OUTPUT_CHARS):
+            with (
+                max_output_chars.set(CONST_MCP_MAX_BRAIN_OUTPUT_CHARS),
+                stdout_is_the_answer.set(True),
+            ):
                 answered, outcome = with_contract(await call_next(context))
             return answered
         except ToolError:

@@ -248,10 +248,12 @@ async def _negotiated(
 
 def _tool_error(text: str) -> BrainEndpointError:
     """The error of a tool that failed, in the words of the command. The server folds a long line,
-    so each run of spaces counts as one."""
+    so each run of spaces counts as one, and it can put a log line before the error."""
     said = " ".join(_COMMAND_FAILED.sub("", text).split())
-    if said.startswith(_STORE_DOWN):
-        return BrainEndpointStoreError(f"The store of the brain endpoint is unavailable: {said}")
+    if (at := said.find(_STORE_DOWN)) >= 0:
+        return BrainEndpointStoreError(
+            f"The store of the brain endpoint is unavailable: {said[at:]}"
+        )
     if (highest := refused_schema(said)) is not None:
         return BrainEndpointRecordError(said, rule=SCHEMA_REFUSED, max_schema=highest)
     return BrainEndpointError(said)

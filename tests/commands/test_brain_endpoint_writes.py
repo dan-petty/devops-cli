@@ -259,15 +259,21 @@ def test_a_private_finding_of_the_local_gate_marks_the_write(
     [
         ("outage", "The brain endpoint is unavailable"),
         ("unauthorized", "refused the client with HTTP 401"),
-        ("store_down", "The store of the brain endpoint is unavailable"),
+        (
+            "store_down",
+            "The store of the brain endpoint is unavailable: The brain store failed HGET",
+        ),
     ],
 )
 def test_a_failed_write_exits_1_with_its_own_text(
     brain_endpoint: BrainEndpointFake, args: tuple[str, ...], failure: str, text: str
 ) -> None:
-    """Each failure has its own text. The client sends the write once and keeps no copy of it."""
+    """Each failure has its own text, also when the server puts other lines before it. The client
+    sends the write once and keeps no copy of it."""
     if failure == "store_down":
-        brain_endpoint.refuse_command(args[0], "✗ The brain store failed HGET: ValkeyTimeoutError")
+        brain_endpoint.refuse_command(
+            args[0], "a log line\n✗ The brain store failed HGET: ValkeyTimeoutError"
+        )
     elif failure == "outage":
         brain_endpoint.time_out()
     else:

@@ -7,11 +7,11 @@ How one MCP tool call reaches the CLI: the call runs one `devops` command in a c
 ## Requirements
 
 ### Requirement: Each MCP tool call runs in a child process
-The dispatcher SHALL run each tool call as one child process: the Python interpreter of the server with `-P -m devops_cli.entry` and the words of the tool's command, started through the process seam with the tool's timeout, the pipes of both streams and an empty stdin. It SHALL return the exit code of that child and its combined output, `Success` for an empty output with exit code 0 and `no output captured` for an empty output with another code.
+The dispatcher SHALL run each tool call as one child process: the Python interpreter of the server with `-P -W ignore -m devops_cli.entry` and the words of its command, through the process seam with its timeout, the pipes of both streams and an empty stdin. It SHALL return the exit code of the child and its combined output, or its stdout alone for a brain command that succeeds, `Success` for an empty output with exit code 0 and `no output captured` for an empty output with another code.
 
 #### Scenario: A tool call is dispatched
 - **WHEN** A test dispatches `devops workspace -h` with a timeout of 60 seconds over the process fake.
-- **THEN** The recorded request holds the argv of the interpreter, `-P`, `-m`, `devops_cli.entry` and `workspace -h`, the timeout, both pipes and an empty stdin, and the dispatch returns the exit code and the output of the fake.
+- **THEN** The recorded request holds the argv of the interpreter, `-P`, `-W`, `ignore`, `-m`, `devops_cli.entry` and `workspace -h`, the timeout, both pipes and an empty stdin, and the dispatch returns the exit code and the output of the fake.
 
 #### Scenario: An empty answer
 - **WHEN** The process fake answers a tool call with exit code 0 and no output.
