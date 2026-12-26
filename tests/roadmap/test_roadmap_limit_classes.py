@@ -528,6 +528,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the age at which held issue forms are read again",
     ),
+    "CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS": (
+        "other",
+        "the age of the shared clone at which the labels file is read from GitHub again (#11680)",
+    ),
     "DEFAULT_ROADMAP_ALTERNATIVES_LIMIT": ("kept", "items of one round"),
     "DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT": (
         "setting",

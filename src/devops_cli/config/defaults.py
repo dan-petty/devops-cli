@@ -813,8 +813,9 @@ DEFAULT_ARGO_FLEET_NAME: str = "default-fleet"
 DEFAULT_ARGO_FLEET_CONCURRENCY: int = 3
 # `gh label list` stops at 30 unless asked for more; .github/labels.yml alone holds 31.
 DEFAULT_GH_LABEL_LIST_LIMIT: int = 1000
-# The minutes that a process holds the repository read and the four traffic reads of one repository
-# (#4118). GitHub keeps traffic for 14 days, so one read an hour loses no data.
+# The minutes that a process, or the shared cache of the roadmap rows (#11664), holds the repository
+# read and the four traffic reads of one repository (#4118). GitHub keeps traffic for 14 days, so
+# one read an hour loses no data.
 DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES: int = 60
 # The releases that `devops gh metrics` reads. `--emit-telemetry` refuses another value, so the
 # project series holds the same releases as the snapshots of the metrics row (#4690).

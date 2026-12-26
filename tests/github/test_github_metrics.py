@@ -8,10 +8,12 @@ import logging
 import subprocess
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.defaults import DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES
@@ -94,6 +96,7 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
 if TYPE_CHECKING:
+    from devops_cli.valkey.cache import ValkeyCacheTier
     from tests.support.cli import CliRunnerFixture
 
 REPO = "example/test-repo"
@@ -1389,11 +1392,14 @@ def _traffic_paths(repo: str, *, only: str | None = None) -> list[str]:
 
 
 def _github(
-    monkeypatch: pytest.MonkeyPatch, *, traffic_answer: tuple[int, str] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    repo: str = "example/repo",
+    traffic_answer: tuple[int, str] | None = None,
 ) -> GitHubFake:
     """A fake GitHub at the `gh` edge. The collector asks the same paths as the App and as a
     person (#4757); the metrics job test covers the App's token."""
-    github = GitHubFake("example/repo", traffic_answer=traffic_answer)
+    github = GitHubFake(repo, traffic_answer=traffic_answer)
     github.answer_children(monkeypatch)
     monkeypatch.delenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, raising=False)
     return github
@@ -1627,6 +1633,71 @@ def test_a_failed_read_of_the_repository_is_not_held(
         REPOSITORY_ID,
         4,
     )
+
+
+def _shared_keys(server: FakeServer) -> dict[str, int]:
+    """The keys of the shared cache, with the seconds that each has left."""
+    client = FakeValkey(server=server, decode_responses=True)
+    return {key: client.ttl(key) for key in client.keys("*")}
+
+
+def test_the_user_of_the_roadmap_rows_shares_a_read_for_the_hour_of_the_hold(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+) -> None:
+    """The key is under the prefix `valkey:roadmap` that the ACL user `sweep` can write, and it
+    expires with the hold (#11664)."""
+    _github(monkeypatch, repo="Example/Repo")
+    config(valkey={"username": "sweep"})
+
+    get_repository_traffic_metrics("Example/Repo")
+
+    assert _shared_keys(valkey_server) == {
+        "valkey:roadmap:v1:traffic:example/repo": pytest.approx(
+            DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES * 60, abs=5
+        )
+    }
+
+
+@pytest.mark.parametrize("username", ["", "brain"])
+def test_another_user_holds_its_reads_in_its_memory(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+    username: str,
+) -> None:
+    """Only `sweep` can write the data of a private repository to the shared cache (ADR 0071
+    item 8), so another process sends no command to it and still reads GitHub once an hour."""
+    github = _github(monkeypatch)
+    config(valkey={"username": username})
+
+    get_repository_traffic_metrics("example/repo")
+    get_repository_traffic_metrics("example/repo")
+
+    assert (_shared_keys(valkey_server), github.traffic_calls()) == (
+        {},
+        _traffic_paths("example/repo"),
+    )
+
+
+def test_a_read_that_failed_in_part_is_not_shared(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+    clock: ClockFake,
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+) -> None:
+    """The next pod asks GitHub again after a read of the repository that gave no answer."""
+    github = _github(monkeypatch)
+    github.repository_answer = (1, "gh: Bad Gateway (HTTP 502)")
+    config(valkey={"username": "sweep"})
+
+    get_repository_traffic_metrics("example/repo")
+
+    assert _shared_keys(valkey_server) == {}
 
 
 def test_the_command_prints_that_the_traffic_was_not_collected(

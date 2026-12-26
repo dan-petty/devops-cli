@@ -32,11 +32,15 @@ from devops_cli.roadmap.title_labels import (
 )
 
 
-def declared_specs(store: roadmap_store.RoadmapStore, *, ref: str | None) -> list[LabelSpec]:
+def declared_specs(
+    store: roadmap_store.RoadmapStore, *, ref: str | None, text: str | None = None
+) -> list[LabelSpec]:
     """The labels that `.github/labels.yml` declares in the repository of `store` on `ref` (the
-    default branch when None). A file that is missing, or is no list of label specs, or a read
-    that fails, raises `GitHubOperationError` that names the file."""
-    text = store.repository_file(CONST_ROADMAP_LABELS_PATH, ref=ref)
+    default branch when None), or in `text` when the caller holds the text of the file. A file that
+    is missing, or is no list of label specs, or a read that fails, raises `GitHubOperationError`
+    that names the file."""
+    if text is None:
+        text = store.repository_file(CONST_ROADMAP_LABELS_PATH, ref=ref)
     try:
         return declared_label_specs(text)
     except (yaml.YAMLError, PydanticValidationError) as exc:

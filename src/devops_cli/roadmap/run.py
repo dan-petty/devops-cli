@@ -84,6 +84,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_INHERIT_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
+    CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
     CONST_ROADMAP_REFINE_BATCH_KEYS,
     CONST_ROADMAP_RELEASE_COMMENTS_BATCH_KEYS,
@@ -949,14 +950,27 @@ def _run_metrics_adapter(
     emit_project_metrics_telemetry(report)
     if configured_service_app(load_settings(), owner=report.repo.partition("/")[0]) is not None:
         report_delivery_failures(report.repo, at, report.traffic.repo_id)
-    _emit_inbox_gauges(store, report.repo, at)
+    _emit_inbox_gauges(store, report.repo, at, clone)
     return JobOutcome()
 
 
-def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
+def _updated_clone(clone: Path, now: datetime) -> Path | None:
+    """`clone` when a fetch ended in it at most `CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS` before
+    `now`, else None. The row `watch` fetches each clone every 5 minutes. Git empties `FETCH_HEAD`
+    when a fetch starts, so the file is empty during a fetch and after a failed one (#11680)."""
+    try:
+        fetched = (clone / ".git" / "FETCH_HEAD").stat()
+    except OSError:
+        return None
+    age = now.timestamp() - fetched.st_mtime
+    return clone if fetched.st_size and age <= CONST_ROADMAP_METRICS_CLONE_MAX_AGE_SECONDS else None
+
+
+def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime, clone: Path) -> None:
     """Send the count of each counted kind of the inbox of `repo` (#2968). A read that fails logs
     a warning and sends no count this round, and the other gauges of the row stay, as a failed
-    read of the item ages does (#2919). An error of `STOP_THE_RUN` goes on to the caller (#11128)."""
+    read of the item ages does (#2919). An error of `STOP_THE_RUN` goes on to the caller (#11128).
+    The labels file comes from `clone` while that is up to date, else from GitHub (#11680)."""
     settings = load_settings()
     try:
         inbox = read_inbox(
@@ -966,6 +980,8 @@ def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
             planned_limit=settings.roadmap.stage.planned_limit,
             draft_days=settings.roadmap.inbox.draft_days,
             wait_days=settings.roadmap.inbox.wait_days,
+            clone=_updated_clone(clone, now),
+            counted_only=True,
         )
     except STOP_THE_RUN:
         raise
