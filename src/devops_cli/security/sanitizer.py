@@ -296,8 +296,9 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # ends the value. JSON text writes a quote mark inside a string in that way. A mask of the
 # backslash alone leaves a quote mark that ends the string early (#2569). A double backslash is one
 # character, so a value never splits it. A document inside a string of another one has more
-# backslashes before the mark, and the value ends before the first of them.
-_VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\(?!\\{1,15}["'])|\\(?![\\\"']))"""
+# backslashes before the mark, and the value ends before the first of them. The pattern reads such a
+# run of backslashes as a whole, because its length doubles with each string around the document.
+_VALUE_CHAR = r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"']))"""
 
 # The next line of a text in a JSON string: the escape of a line break, and white space or a name
 # with a separator. It ends a value with no quote marks, so the value does not take the name of the
@@ -1089,7 +1090,10 @@ def _redact_flat(text: str, is_code: bool) -> str:
 
 
 def _has_deep_quote_mark(text: str) -> bool:
-    """Whether `text` can hold a JSON document two strings deep or deeper."""
+    """Whether `text` can hold a JSON document that the rules for one string do not read."""
+    # `System.Text.Json` and other writers write a quote mark in a string as this escape.
+    if "\\u0022" in text:
+        return True
     # The search for a plain text comes first, because it costs much less on a log with no match.
     return '\\\\\\"' in text and _NESTED_JSON_TRIGGER_RE.search(text) is not None
 
@@ -1105,6 +1109,9 @@ def _decode_json_string(literal: str) -> str | None:
 
 def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
     """Decode each JSON string that can hold a deeper document, mask it, and encode it again.
+
+    The deepest document is masked first. The rules for one string can change a long run of
+    backslashes in the text, and then the pass cannot decode the documents inside it (#11791).
 
     A string that the mask changed goes back as valid JSON between its quote marks. A string that
     the mask leaves as it was keeps its text. The pass stops at `_NESTED_JSON_MAX_DEPTH`.
@@ -1122,7 +1129,7 @@ def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
         decoded = _decode_json_string(literal)
         if decoded is None:
             continue
-        masked = _mask_nested_json_strings(_redact_flat(decoded, is_code), is_code, depth + 1)
+        masked = _redact_flat(_mask_nested_json_strings(decoded, is_code, depth + 1), is_code)
         if masked == decoded:
             continue
         parts.append(text[last : match.start()])
@@ -1146,10 +1153,9 @@ def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> st
     if not text:
         return ""
     is_code = _is_code_syntax(syntax)
-    result = _redact_flat(text, is_code)
-    if _has_deep_quote_mark(result):
-        result = _mask_nested_json_strings(result, is_code)
-    return result
+    if _has_deep_quote_mark(text):
+        text = _mask_nested_json_strings(text, is_code)
+    return _redact_flat(text, is_code)
 
 
 @dataclass(frozen=True)

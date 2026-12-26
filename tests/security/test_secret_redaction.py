@@ -7,6 +7,7 @@ import itertools
 import json
 import random
 import re
+from collections.abc import Callable
 
 import pytest
 from hypothesis import example, given
@@ -1375,6 +1376,55 @@ def test_nested_json_a_second_mask_changes_nothing(name: str, depth: int) -> Non
     masked = redact_text(_document_at_depth(name, depth))
 
     assert redact_text(masked) == masked
+
+
+def _dumps_with_unicode_quotes(item: object) -> str:
+    """Write each quote mark in a string as a `\\u0022` escape, as `System.Text.Json` does."""
+    return re.sub(r"\\(.)", lambda pair: "\\u0022" if pair[1] == '"' else pair[0], json.dumps(item))
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize("writers", ["unicode", "unicode inside", "unicode outside"])
+@pytest.mark.parametrize("name", list(_NESTED_JSON_LABELS))
+def test_nested_json_with_unicode_quote_marks_is_masked(
+    name: str, writers: str, depth: int
+) -> None:
+    """A document of one writer inside the string of another writer is masked too (#11796)."""
+    text = json.dumps({name: _VALUE, "path": "C:\\", "user": 'the "x" one'})
+    for layer in range(depth):
+        inside = layer < depth / 2
+        plain = writers == ("unicode outside" if inside else "unicode inside")
+        text = (json.dumps if plain else _dumps_with_unicode_quotes)({"body": text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert redact_text(masked) == masked
+    for _ in range(depth):
+        masked = json.loads(masked)["body"]
+    label = _NESTED_JSON_LABELS[name]
+    assert json.loads(masked) == {name: label, "path": "C:\\", "user": 'the "x" one'}
+
+
+@pytest.mark.parametrize("depth", range(8))
+@pytest.mark.parametrize("dumps", [json.dumps, _dumps_with_unicode_quotes])
+@pytest.mark.parametrize("names", [("password", "content"), ("content", "password")])
+def test_nested_json_beside_an_export_line_is_masked(
+    names: tuple[str, str], dumps: Callable[[object], str], depth: int
+) -> None:
+    """A second credential in the document does not change the escapes before the decode (#11791)."""
+    members = {"password": _VALUE, "content": 'export TOKEN="abc"'}
+    text = dumps({name: members[name] for name in names})
+    for _ in range(depth):
+        text = dumps({"body": text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert redact_text(masked) == masked
+    for _ in range(depth):
+        masked = json.loads(masked)["body"]
+    assert json.loads(masked)["password"] == "<masked-password>"
 
 
 def test_nested_json_is_read_through_nine_strings_and_no_more() -> None:
