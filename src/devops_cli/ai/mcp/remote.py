@@ -78,6 +78,9 @@ _LEFT_OUT_OPTIONS: Final = frozenset(
         "interval",
     }
 )
+# The option that names a scope whose private brain entries the caller reads. Only the brain role
+# publishes it: a job reads the entries of its own repository (#9678, #11659).
+_PRIVATE_SCOPE_OPTION: Final = "private_scope"
 # The option that names the repository of a GitHub or brain tool. The pod has no git checkout, so
 # a call without it cannot find its repository.
 _REPO_OPTION: Final = "repo"
@@ -168,8 +171,8 @@ _TOOL_TRANSFORMS: Final[dict[str, Callable[[], dict[str, ArgTransform]]]] = {
 }
 
 
-def role_tool(tool: Tool) -> Tool:
-    """`tool` in the form that a role endpoint publishes.
+def role_tool(tool: Tool, role: str) -> Tool:
+    """`tool` in the form that the endpoint of `role` publishes.
 
     The description is the purpose of the registry entry of the tool. A hidden option keeps the
     default of the stdio tool, and a call that gives one is refused before the tool runs. `repo` is
@@ -177,9 +180,8 @@ def role_tool(tool: Tool) -> Tool:
     runs the same code as on the stdio server.
     """
     options = tool.parameters.get("properties", {})
-    transforms = {
-        name: ArgTransform(hide=True) for name in sorted(_LEFT_OUT_OPTIONS & set(options))
-    }
+    left_out = _LEFT_OUT_OPTIONS | (set() if role == ROLE_BRAIN else {_PRIVATE_SCOPE_OPTION})
+    transforms = {name: ArgTransform(hide=True) for name in sorted(left_out & set(options))}
     if _REPO_OPTION in options:
         transforms[_REPO_OPTION] = ArgTransform(
             type=Annotated[str, Field(max_length=REPO_MAX_LENGTH, pattern=_REPO_PATTERN)],
@@ -205,7 +207,7 @@ def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP
         auth=auth,
     )
     for tool in tools_for_role(role, asyncio.run(mcp._list_tools())):
-        served = role_tool(tool) if role in (*JOB_ROLES, ROLE_BRAIN) else tool
+        served = role_tool(tool, role) if role in (*JOB_ROLES, ROLE_BRAIN) else tool
         if role == ROLE_BRAIN:
             # The answer is the JSON of the command with the contract (`with_contract`), and not the
             # `{"result": text}` that the stdio tool declares. A client refuses an answer that does

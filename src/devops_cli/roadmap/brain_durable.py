@@ -7,11 +7,11 @@ A change of the field `purged_at` reloads each scope at once. The cache holds te
 to the byte budget of the entries (`roadmap.brain.entries_bytes_max`).
 
 A read filters by `allowed_visibility`, then by `state` and `review_state`, ranks with BM25
-(`devops_cli.ai.lexical.bm25_scores`) and gives each hit in the hit form: the tier, `entry:<id>`,
-title, snippet, links, kind, the decision mark, visibility, validity, state, `review_state`,
-origin class and marks. A decision entry is a claim and never a rule. The body of a hit is one JSON
-string inside a fenced data block that names the origin, so no body can close the block, and the
-snippet is escaped the same way.
+(`devops_cli.ai.lexical.bm25_scores`) and gives each hit in the hit form: the tier, the scope,
+`entry:<id>`, title, snippet, links, kind, the decision mark, visibility, validity, state,
+`review_state`, origin class and marks. A decision entry is a claim and never a rule. The body of a
+hit is one JSON string inside a fenced data block that names the origin, so no body can close the
+block, and the snippet is escaped the same way.
 """
 
 from __future__ import annotations
@@ -194,7 +194,7 @@ def search_entries(
             continue
         for entry in loaded[scope.casefold()].values():
             if _readable(entry) and rule.admits(entry):
-                candidates.append(hit_of(entry, TIER_ENTRIES))
+                candidates.append(hit_of(entry, TIER_ENTRIES, scope))
         candidates.extend(_pending(connection, reader, scope))
     haystacks = [_haystack(hit) for hit in candidates]
     order = [match.index for match in bm25_scores(text, haystacks)]
@@ -300,14 +300,15 @@ def _group_by_file(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return kept
 
 
-def hit_of(record: Mapping[str, Any], tier: str) -> dict[str, Any]:
-    """The hit form of an entry or of a pending proposal."""
+def hit_of(record: Mapping[str, Any], tier: str, scope: str) -> dict[str, Any]:
+    """The hit form of an entry or of a pending proposal of `scope`."""
     pending = tier == TIER_PENDING
     body = str(record.get("body", ""))
     origin = str(record.get("origin_class", ""))
     identifier = record.get("id") if pending else record.get("identifier")
     return {
         "tier": tier,
+        "scope": scope,
         "id": f"{'proposal' if pending else 'entry'}:{identifier}",
         "title": str(record.get("title", "")),
         "snippet": json.dumps(body[:_SNIPPET_CHARS]),
@@ -367,7 +368,7 @@ def _pending(client: Any, reader: Reader, scope: str) -> list[dict[str, Any]]:
     if reader.repo_public and not _named(reader, scope):
         return []
     records = _pending_records(client, scope, reader.client)
-    return [hit_of(record, TIER_PENDING) for record in records.values()]
+    return [hit_of(record, TIER_PENDING, scope) for record in records.values()]
 
 
 def _named(reader: Reader, scope: str) -> bool:
@@ -411,13 +412,13 @@ def read_entry(
                 and entry.get("review_state") != _UNREADABLE_REVIEW
                 and rule.admits(entry)
             ):
-                return hit_of(entry, TIER_ENTRIES)
+                return hit_of(entry, TIER_ENTRIES, scope)
             continue
         if reader.repo_public and not _named(reader, scope):
             continue
         record = _pending_records(connection, scope, reader.client).get(name)
         if record is not None:
-            return hit_of(record, TIER_PENDING)
+            return hit_of(record, TIER_PENDING, scope)
     return None
 
 
@@ -479,23 +480,25 @@ def digest_lines(
     connection = client or store_client()
     scopes = _scopes(digest)
     loaded = (cache or _CACHE).read(connection, scopes)
-    found: list[tuple[str, dict[str, Any], str]] = []
+    found: list[tuple[dict[str, Any], str]] = []
     for scope in scopes:
         rule = allowed_visibility(digest, scope)
         if rule is None:
             continue
         for entry in loaded[scope.casefold()].values():
             if _readable(entry) and rule.admits(entry):
-                found.append((TIER_ENTRIES, entry, str(entry.get("updated_at", ""))))
+                hit = hit_of(entry, TIER_ENTRIES, scope)
+                found.append((hit, str(entry.get("updated_at", ""))))
         for record in _pending_records(connection, scope, digest.client).values():
             if record.get("op") in CONTENT_OPS and rule.admits(record):
-                found.append((TIER_PENDING, record, str(record.get("created_at", ""))))
-    found.sort(key=lambda item: item[2], reverse=True)
-    found.sort(key=lambda item: _kind_rank(item[1]))
+                hit = hit_of(record, TIER_PENDING, scope)
+                found.append((hit, str(record.get("created_at", ""))))
+    found.sort(key=lambda item: item[1], reverse=True)
+    found.sort(key=lambda item: _kind_rank(item[0]))
     lines: list[str] = []
     size = 0
-    for tier, record, _ in found:
-        line = _digest_line(hit_of(record, tier))
+    for hit, _ in found:
+        line = _digest_line(hit)
         size += len(line) + (1 if lines else 0)
         if size > max_chars:
             break
@@ -522,8 +525,8 @@ def _digest_line(hit: Mapping[str, Any]) -> str:
     )
 
 
-def _kind_rank(record: Mapping[str, Any]) -> int:
-    kind = record.get("kind")
+def _kind_rank(hit: Mapping[str, Any]) -> int:
+    kind = hit["kind"]
     return DIGEST_KIND_ORDER.index(kind) if kind in DIGEST_KIND_ORDER else len(DIGEST_KIND_ORDER)
 
 

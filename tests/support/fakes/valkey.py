@@ -73,6 +73,7 @@ the words of the command, such as `("HGET", key, field)`."""
 def valkey_client_on(
     server: FakeServer,
     *,
+    username: str | None = None,
     password: str | None = None,
     after_command: AfterCommand | None = None,
     transactions: list[list[list[str]]] | None = None,
@@ -93,7 +94,11 @@ def valkey_client_on(
     to `EXEC`, each command as its words. A test reads from it which keys one transaction wrote.
     """
     pool = FakeValkey(
-        server=server, password=password, decode_responses=True, encoding_errors="replace"
+        server=server,
+        username=username,
+        password=password,
+        decode_responses=True,
+        encoding_errors="replace",
     ).connection_pool
     pool.connection_class = _fake_connection_class(
         pool.connection_class, after_command, transactions

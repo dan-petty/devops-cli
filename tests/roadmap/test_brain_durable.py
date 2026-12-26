@@ -35,6 +35,7 @@ HIT_FIELDS = {
     "origin_class",
     "marks",
     "body",
+    "scope",
 }
 
 
@@ -234,7 +235,7 @@ def test_a_hit_holds_the_fields_of_the_hit_form(client: Any) -> None:
 
     assert set(hit) == HIT_FIELDS
     assert hit["tier"] == "entries"
-    assert hit["id"] == "entry:a"
+    assert (hit["id"], hit["scope"]) == ("entry:a", REPO)
     assert hit["links"] == ["path:docs/A.md"]
     assert hit["validity"]["valid_from"] == "2026-12-20T00:00:00Z"
     assert (hit["kind"], hit["state"], hit["origin_class"]) == ("insight", "active", "workstation")

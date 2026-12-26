@@ -341,7 +341,7 @@ The project brain SHALL report its docs source as not answered, so the search fa
 - **THEN** it returns the three names, and the client records one call, a `facet`
 
 ### Requirement: Shared brain index reads follow the repository access rule
-`brain_service._shared_records` and `brain_service.read_brain_entry` SHALL read the shared Valkey brain index of `repo` only when `devops_cli.ai.rag.scope.can_read_repository(repo)` allows it. A refused, absent, or failing visibility lookup SHALL fail closed, return `None` without calling `brain_index_for`, and let `search_brain` serve any remembered local result marked `local`.
+`brain_service._shared_records` and `read_brain_entry` SHALL read the shared Valkey brain index of `repo` only when `devops_cli.ai.rag.scope.can_read_repository(repo)` allows it. In the brain endpoint the list `service.repos` SHALL decide in its place. A refused, absent, or failing visibility lookup SHALL fail closed, return `None` without calling `brain_index_for`, and let `search_brain` serve any remembered local result marked `local`.
 
 #### Scenario: Private repository outside the task scope is refused
 - **WHEN** a run outside the task scope of `private/repo` calls `_shared_records("private/repo")` or `read_brain_entry("item:7", "private/repo")`
@@ -350,6 +350,10 @@ The project brain SHALL report its docs source as not answered, so the search fa
 #### Scenario: Private task repository and public repository are allowed
 - **WHEN** `private/repo` is the task repository of the run, or `acme/widgets` has stored RAG visibility `public`
 - **THEN** `_shared_records` returns the stored Valkey entries for that repository
+
+#### Scenario: The brain endpoint
+- **WHEN** the brain endpoint reads a private repository of `service.repos`, and a public repository that the list does not hold
+- **THEN** the first read gives its entries, and the second gives none
 
 ### Requirement: Missing collection error names the cause and the fix
 The message of `QdrantCollectionNotFoundError` SHALL state that Qdrant answered 404 for the collection, and that the collection does not exist or the Qdrant address is wrong. It SHALL name `devops ai rag index` and the setting `qdrant.url`.

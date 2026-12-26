@@ -351,8 +351,8 @@ def test_list_gives_a_private_row_to_a_private_session_only(
     session: str | None,
     expected: list[str],
 ) -> None:
-    """The client asks for the visibility of each row, drops the private ones and gives only the
-    fields that the caller named."""
+    """The client asks for the visibility and the scope of each row, drops the private ones and gives
+    only the fields that the caller named."""
     if session is not None:
         visibility[REPO] = session
     brain_endpoint.answer("list", {"entries": ROWS, "next_cursor": "c1"})
@@ -364,7 +364,7 @@ def test_list_gives_a_private_row_to_a_private_session_only(
         "next_cursor": "c1",
     }
     sent = brain_endpoint.commands[0]
-    assert sent[sent.index("--fields") + 1] == "identifier,visibility"
+    assert sent[sent.index("--fields") + 1] == "identifier,visibility,scope"
     assert sent[sent.index("--cursor") + 1] == "c0"
 
 
