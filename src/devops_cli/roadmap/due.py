@@ -138,9 +138,8 @@ def _needs_intake(item: Item, current_phase: Phase) -> bool:
 
 
 def _date_wait_active(item: Item, outside: str, at: datetime) -> bool:
-    """Whether `item` holds an active `date` wait whose `refine.wait_until` has not passed (#8936)."""
-    if item.job_record.get(AlternativesRecordKey.VERDICT) is not None:
-        return False
+    """Whether `item` holds an active `date` wait whose `refine.wait_until` has not passed (#8936).
+    A verdict of the alternatives check does not end the wait, as in the round of refine (#11710)."""
     until = date_wait_end(item, outside_hash=outside)
     return until is not None and at < until
 
