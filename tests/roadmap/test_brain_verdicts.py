@@ -234,6 +234,7 @@ def test_a_verdict_on_an_entry_that_was_reviewed_changes_nothing(
         ),
         pytest.param({"title": f"Since {HIDDEN}@0123abc"}, "scope", id="hidden-commit"),
         pytest.param({"recorded_in": f"gh:{HIDDEN}.git"}, "scope", id="hidden-other-field"),
+        pytest.param({"provenance": {"repository": HIDDEN}}, "scope", id="hidden-note"),
         pytest.param(
             {"recorded_in": "On internal-fixture.example"}, "gate", id="private-other-field"
         ),
@@ -429,7 +430,7 @@ def test_a_verdict_on_an_entry_that_is_not_there_changes_nothing(
 
 def test_a_verdict_leaves_an_entry_of_a_newer_schema_alone(reader: FakeValkey) -> None:
     """A newer release can give a field a meaning that this release does not know."""
-    before = _seed(reader, schema=2)
+    before = _seed(reader, schema=brain_store.SCHEMA + 1)
 
     decision = _apply("approve")
 

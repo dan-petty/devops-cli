@@ -136,3 +136,10 @@ A proposal with origin `job` SHALL measure with `MEMORY USAGE` only the pending 
 #### Scenario: A job pending byte cap
 - **WHEN** a test sets `DEVOPS_CLI_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX` to a value that one job proposal of a repository fits and two of them do not, and submits one in `run-1` and a second in `run-2` of that repository
 - **THEN** the second proposal gives `refused_cap` with the reason `pending_scope_bytes`
+
+### Requirement: A record with a note has schema 2, and each other record has schema 1
+A record that names a note SHALL have schema 2 and SHALL hold the optional fields `valid_from`, `review_by` and `security`, and `repository` in `provenance`. A record with no note SHALL hold none of them and SHALL have schema 1. An entry of schema 2 SHALL keep that schema after a proposal of schema 1. `brain show` SHALL give each field of a note.
+
+#### Scenario: Note and plain write
+- **WHEN** a test accepts a note with each field and a write of `brain add` with no option of a note, and shows both
+- **THEN** the first hit holds the repository, the harness, the adapter, both dates and the mark `security`, and the second hit holds the fields that it held before

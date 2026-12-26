@@ -528,7 +528,7 @@ def test_repair_retires_and_deletes_entries_by_their_validity_fields_and_writes_
     an entry stale for 59 days and a record of a newer schema stay (#9691)."""
     import signal
 
-    from devops_cli.roadmap import brain_audit, brain_upkeep
+    from devops_cli.roadmap import brain_audit, brain_store, brain_upkeep
     from devops_cli.valkey.cache import ValkeyCacheTier
 
     server = FakeServer()
@@ -546,7 +546,8 @@ def test_repair_retires_and_deletes_entries_by_their_validity_fields_and_writes_
     seed("stale59", state="stale", invalid_at=(NOW - 59 * day).isoformat())
     seed("retired31", state="retired", updated_at=(NOW - 31 * day).isoformat())
     seed("decision", kind="decision", state="stale", invalid_at=(NOW - 90 * day).isoformat())
-    seed("newer", schema=2, state="stale", invalid_at=(NOW - 90 * day).isoformat())
+    newer = brain_store.SCHEMA + 1
+    seed("newer", schema=newer, state="stale", invalid_at=(NOW - 90 * day).isoformat())
     orphan = REPO_REF.valkey_key("brain-orphan", "o1")
     fake.hset(orphan, mapping={"state": "x"})
 

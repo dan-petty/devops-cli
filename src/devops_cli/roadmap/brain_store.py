@@ -40,6 +40,7 @@ import unicodedata
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Any, Final
 from urllib.parse import urljoin, urlsplit
 
@@ -49,6 +50,7 @@ from limits.strategies import MovingWindowRateLimiter
 
 from devops_cli.config.settings import RoadmapBrainConfig, load_settings
 from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef, service_key
 from devops_cli.http.egress import EgressLevel
@@ -59,7 +61,11 @@ from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
 
-SCHEMA: Final[int] = 1
+# The highest record schema that this release reads. A record with a `Note` has schema 2 (#11734),
+# and each other record keeps schema 1, so a server of either schema takes it.
+SCHEMA: Final[int] = 2
+_NOTE_SCHEMA: Final[int] = 2
+PLAIN_SCHEMA: Final[int] = 1
 OWNER_SCOPE: Final[str] = "owner"
 WORKSTATION_CLIENT: Final[str] = "ws-1"
 
@@ -141,7 +147,10 @@ _STALE_DAYS: Final[int] = 60
 _RETIRED_DAYS: Final[int] = 30
 _LINK_HOPS: Final[int] = 3
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
-_MARKS: Final = ("injection", "action", "security")
+_SECURITY: Final = "security"
+_MARKS: Final = ("injection", "action", _SECURITY)
+# The fields of a note that an entry holds beside its provenance.
+_NOTE_FIELDS: Final = ("valid_from", "review_by", _SECURITY)
 
 
 @dataclass(frozen=True)
@@ -163,6 +172,33 @@ WORKSTATION_CALLER: Final = Caller(GateOrigin.WORKSTATION, WORKSTATION_CLIENT, h
 CURATOR_CALLER: Final = Caller(GateOrigin.CURATOR, "curator")
 
 
+class Harness(StrEnum):
+    """The agent harnesses whose memory notes the brain takes."""
+
+    CLAUDE_CODE = "claude-code"
+    KILO = "kilo"
+
+
+class Adapter(StrEnum):
+    """The adapters that send a note. A record that no adapter sent names `devops-cli`."""
+
+    MEMORY = "memory"
+
+
+@dataclass(frozen=True)
+class Note:
+    """The fields of an `add` that names more than a text (#11734): the repository that the note
+    comes from, the harness that wrote it, the adapter that sent it, its validity dates and the
+    security class. An adapter is always a private source, because it reads a private folder."""
+
+    repository: str
+    harness: Harness | None = None
+    adapter: Adapter | None = None
+    valid_from: datetime | None = None
+    review_by: datetime | None = None
+    security: bool = False
+
+
 @dataclass(frozen=True)
 class ProposalRequest:
     """One proposal that a caller sends. `identifier` names the entry of an op on an entry that
@@ -171,7 +207,9 @@ class ProposalRequest:
     gives the identifier of a new workstation note, and `topic` the one of a job topic. A verdict
     names in `target_rev` the rev that it judged, and a verdict on a pair names the second entry in
     `other` and its rev in `other_rev`. `private_source` says that the text comes from a repository
-    that is not public: the pod of the brain endpoint cannot look that up (#11655)."""
+    that is not public: the pod of the brain endpoint cannot look that up (#11655). `note` holds the
+    fields of record schema 2. A request with a note is an `add` to the repository of the note or to
+    the owner scope."""
 
     op: str
     kind: str
@@ -182,12 +220,34 @@ class ProposalRequest:
     origin_key: str = ""
     topic: str = ""
     sources: tuple[str, ...] = ()
-    schema: int = SCHEMA
+    schema: int = PLAIN_SCHEMA
     target_rev: str = ""
     other: str = ""
     other_rev: str = ""
 
     private_source: bool = False
+    note: Note | None = None
+
+    def __post_init__(self) -> None:
+        if self.note is None:
+            return
+        scopes = (OWNER_SCOPE, self.note.repository.casefold())
+        if self.op != "add" or self.scope.casefold() not in scopes:
+            raise ValidationError(
+                "A note is an add to its repository or to the owner scope.", field="note"
+            )
+
+    @property
+    def record_schema(self) -> int:
+        """The lowest schema that holds each field of the request."""
+        return PLAIN_SCHEMA if self.note is None else _NOTE_SCHEMA
+
+    @property
+    def is_private_source(self) -> bool:
+        """Whether the text comes from a private place: the caller says so, or the entry goes to the
+        owner scope, or an adapter read a note."""
+        noted = self.note is not None and self.note.adapter is not None
+        return self.private_source or noted or self.scope.casefold() == OWNER_SCOPE
 
     @property
     def judged(self) -> dict[str, str]:
@@ -202,6 +262,7 @@ class ProposalRequest:
 
     def value(self) -> dict[str, Any]:
         """The request as the JSON of a command holds it."""
+        note = {} if self.note is None else {"note": _note_value(self.note)}
         return {
             "op": self.op,
             "kind": self.kind,
@@ -210,9 +271,23 @@ class ProposalRequest:
             "body": self.body,
             "identifier": self.identifier,
             "sources": list(self.sources),
-            "schema": self.schema,
-            "private_source": self.private_source,
+            "schema": max(self.schema, self.record_schema),
+            "private_source": self.is_private_source,
+            **note,
         }
+
+
+def _note_value(note: Note) -> dict[str, Any]:
+    """The fields that `note` names, as JSON values."""
+    dates = {"valid_from": note.valid_from, "review_by": note.review_by}
+    named = {
+        "repository": note.repository.casefold(),
+        "harness": note.harness,
+        "adapter": note.adapter,
+        **{name: _now_text(date) for name, date in dates.items() if date is not None},
+        "security": note.security,
+    }
+    return {name: value for name, value in named.items() if value}
 
 
 @dataclass(frozen=True)
@@ -492,15 +567,18 @@ def _check_rights(draft: _Draft) -> ProposeResult | None:
     if (request.kind and request.kind not in right.kinds) or request.op not in right.ops:
         return _refuse("rights", draft)
     allowed = (caller.scope.casefold(),) if draft.origin is GateOrigin.JOB else known_scopes()
-    if request.scope.casefold() not in allowed:
+    named = request.scope if request.note is None else request.note.repository
+    if not {request.scope.casefold(), named.casefold()} <= set(allowed):
         return _refuse("rights", draft)
     return None
 
 
 def _identify(draft: _Draft) -> None:
-    """The identifier, the rev and the proposal id of the request. The names of a verdict are part
-    of its id, so a verdict on a new text is a new proposal."""
-    request, caller = draft.request, draft.caller
+    """The identifier, the rev and the proposal id of the request. Two repositories and two
+    harnesses can hold a note of one name, so the identifier of a note names both. The rev of a note
+    also covers its title, its kind and its class: a change of one of them is a new text. The names
+    of a verdict are part of its id, so a verdict on a new text is a new proposal."""
+    request, caller, note = draft.request, draft.caller, draft.request.note
     scope = request.scope.casefold()
     if request.identifier:
         draft.identifier = request.identifier.removeprefix("entry:")
@@ -508,23 +586,32 @@ def _identify(draft: _Draft) -> None:
         draft.identifier = h16("jobs", scope, request.kind, request.topic)
     elif draft.origin is GateOrigin.CURATOR:
         draft.identifier = h16("curator", scope, request.origin_key or request.title)
+    elif note is not None:
+        source = (note.harness or caller.harness, note.repository.casefold())
+        draft.identifier = h16(caller.client, *source, request.origin_key or request.title)
     else:
         draft.identifier = h16(caller.client, caller.harness, request.origin_key or request.title)
-    draft.rev = rev_of("" if request.op == TOMBSTONE else request.body, request.op)
+    text = request.body
+    if note is not None:
+        text = "\x00".join([request.title, request.kind, str(note.security), text])
+    draft.rev = rev_of("" if request.op == TOMBSTONE else text, request.op)
     named = [f"{name}={value}" for name, value in request.judged.items()]
     draft.pid = h16(scope, draft.identifier, draft.rev, *named)
 
 
 def _check_gate(draft: _Draft) -> ProposeResult | None:
     """The gate of #9687 over each text of the request. A refusal gives its rule; a mark goes to
-    the record, and a private finding makes the entry private."""
+    the record, and a private finding makes the entry private. The security class of a note marks it
+    as a word of that class does."""
     request = draft.request
     text = "\n".join([request.title, request.body, request.topic, *request.sources])
-    result = gate_text(text, origin=draft.origin, private_source=request.private_source)
+    private = draft.origin is GateOrigin.WORKSTATION and request.is_private_source
+    result = gate_text(text, origin=draft.origin, private_source=private or request.private_source)
     if result.refused is not None:
         return _refuse(result.refused, draft)
-    draft.marks = [mark for mark in _MARKS if getattr(result, mark)]
-    draft.gate_private = bool(result.private_rules)
+    named = {_SECURITY} if request.note is not None and request.note.security else set()
+    draft.marks = [mark for mark in _MARKS if getattr(result, mark) or mark in named]
+    draft.gate_private = bool(result.private_rules or named)
     return None
 
 
@@ -843,8 +930,9 @@ def check_store(client: ValkeyClient) -> ProposeResult | None:
 def _record(draft: _Draft) -> dict[str, Any]:
     """The pending record of the request."""
     request, caller = draft.request, draft.caller
+    note = {} if request.note is None else _note_value(request.note)
     record: dict[str, Any] = {
-        "schema": SCHEMA,
+        "schema": request.record_schema,
         "id": draft.pid,
         "identifier": draft.identifier,
         "rev": draft.rev,
@@ -859,10 +947,12 @@ def _record(draft: _Draft) -> dict[str, Any]:
         "origin_class": draft.origin.value,
         "provenance": {
             "client": caller.client,
-            "harness": caller.harness,
+            "harness": note.get("harness", caller.harness),
             "session": h16(caller.session) if caller.session else "",
-            "adapter": "devops-cli",
+            "adapter": note.get("adapter", "devops-cli"),
+            **{name: note[name] for name in ("repository",) if name in note},
         },
+        **{name: note[name] for name in _NOTE_FIELDS if name in note},
         "gate_private": draft.gate_private,
         "marks": draft.marks,
         **request.judged,
@@ -1037,7 +1127,7 @@ def _entry(
     makes the entry active, so the fields of its end go."""
     now = _now_text(moment)
     known = {
-        "schema": SCHEMA,
+        "schema": max(pending["schema"], (old or {}).get("schema", PLAIN_SCHEMA)),
         "identifier": pending["identifier"],
         "rev": pending["rev"],
         "kind": pending["kind"] or (old or {}).get("kind", ""),
@@ -1053,6 +1143,7 @@ def _entry(
         "marks": list(pending.get("marks", [])),
         "state": "active",
         "updated_at": now,
+        **{name: pending[name] for name in _NOTE_FIELDS if name in pending},
     }
     if "variants" in pending:
         known["variants"] = list(pending["variants"])
@@ -1060,6 +1151,10 @@ def _entry(
     entry: dict[str, Any] = _without(old or {}, *_END_FIELDS) | known
     entry.setdefault("created_at", pending.get("created_at", now))
     entry.setdefault("valid_from", now)
+    if entry.get(_SECURITY):
+        # A caller sets the security class and never clears it, so a later text keeps it (#11734).
+        entry["marks"] = [mark for mark in _MARKS if mark == _SECURITY or mark in entry["marks"]]
+        entry["gate_private"] = True
     return entry
 
 
@@ -1190,12 +1285,14 @@ def _texts(value: Any) -> list[str]:
 
 
 def entry_repositories(entry: Mapping[str, Any]) -> frozenset[str]:
-    """The casefolded repositories that a stored entry names: its scope, and each `gh:` link,
-    address of GitHub and reference to an item or a commit in its text. The owner scope is no
-    repository."""
+    """The casefolded repositories that a stored entry names: its scope, the repository of its note,
+    and each `gh:` link, address of GitHub and reference to an item or a commit in its text. The
+    owner scope is no repository."""
     found = _REPOSITORY_RE.finditer("\n".join(_texts(entry)))
     names = (match[1] or match[2] for match in found)
     named = {name.rstrip(".").removesuffix(".git").casefold() for name in names}
+    if noted := (entry.get("provenance") or {}).get("repository"):
+        named.add(str(noted).casefold())
     return frozenset({str(entry.get("scope", "")).casefold(), *named} - {OWNER_SCOPE})
 
 
@@ -1518,7 +1615,7 @@ def _expire_one(client: ValkeyClient, key: str, name: str, now: datetime) -> str
 def write_canary(client: ValkeyClient, now: datetime) -> None:
     """Write the field `_canary` of the hash of the owner scope, with the schema and the time. A
     restore test reads it. The expiry and each reader leave a field that starts `_` alone."""
-    payload = json.dumps({"schema": SCHEMA, "at": _now_text(now)})
+    payload = json.dumps({"schema": PLAIN_SCHEMA, "at": _now_text(now)})
     _send(client, "HSET", entries_key(OWNER_SCOPE), "_canary", payload)
 
 
@@ -1528,12 +1625,16 @@ __all__ = [
     "DECISION_PROTECTED_OPS",
     "KINDS",
     "OWNER_SCOPE",
+    "PLAIN_SCHEMA",
     "SCHEMA",
     "VERDICT_OPS",
     "WORKSTATION_CALLER",
     "WORKSTATION_CLIENT",
+    "Adapter",
     "Caller",
     "ExpireResult",
+    "Harness",
+    "Note",
     "ProposalRequest",
     "ProposeResult",
     "WriteOutcome",

@@ -153,7 +153,7 @@ The `tasks.md` of the change SHALL hold the push of Secret `devops/brain-mcp` as
 
 #### Scenario: Highest schema of the server
 - **WHEN** a test runs each write command with the highest schema of the release and with the one above it
-- **THEN** the first proposal is written, and the second exits 1 with `refused:schema (max_schema 1)` and writes nothing
+- **THEN** the first proposal is written, and the second exits 1 with `refused:schema` and that highest schema as `max_schema`, and writes nothing
 
 #### Scenario: Private source
 - **WHEN** a test runs each write command with and without `--private-source`
@@ -201,3 +201,10 @@ The brain endpoint SHALL put the scope and the visibility of the repository on e
 #### Scenario: Unknown visibility
 - **WHEN** the RAG index does not know the visibility of a repository of `service.repos`
 - **THEN** each index record of it says private, and its durable entries are the public ones only
+
+### Requirement: The tool brain_add takes the fields of a note
+`brain_add` SHALL take `origin_key`, `owner_scope`, `harness`, `adapter`, `valid_from`, `review_by` and `security`. `harness` SHALL be `claude-code` or `kilo`, and `adapter` SHALL be `memory`. A date that is no ISO 8601 value SHALL exit with code 2 before a request. No argument SHALL name a client.
+
+#### Scenario: A text in the place of a date
+- **WHEN** a test runs `brain add` with `--valid-from Alpha`
+- **THEN** it exits 2, and the endpoint gets no request

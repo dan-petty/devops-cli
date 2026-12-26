@@ -62,8 +62,10 @@ _ERRORS_TEMPLATE: Final[str] = (
     '/ sum(increase(devops_cli_service_jobs_total{{job=~"roadmap-sweep|roadmap-metrics", '
     'repo="{repo}", result=~"success|error"}}[{window}] anchored))'
 )
+# A container that restarts gets a second series with another `id`, so `max by (pod, container)`
+# comes before each sum of the memory (#11793).
 _SATURATION_TEMPLATE: Final[str] = (
-    "max(sum by (pod, container) (max_over_time(container_memory_working_set_bytes{{"
+    "max(max by (pod, container) (max_over_time(container_memory_working_set_bytes{{"
     f"{_SERVICE_CONTAINERS}}}}}[{{window}}])) / sum by (pod, container) "
     f'(kube_pod_container_resource_limits{{{{namespace=~"{{namespaces}}", pod=~"{_SERVICE_PODS}", '
     'resource="memory"}})) and on () '
@@ -80,7 +82,8 @@ _SERVICE_RESOURCE: Final[str] = (
 _CAPACITY_QUERIES: Final[dict[str, tuple[str, str, str, str]]] = {
     "memory": (
         "bytes",
-        f"sum(max_over_time(container_memory_working_set_bytes{{{{{_SERVICE_CONTAINERS}}}}}[{{window}}]))",
+        "max_over_time(sum(max by (pod, container) (container_memory_working_set_bytes"
+        f"{{{{{_SERVICE_CONTAINERS}}}}}))[{{window}}:5m])",
         _SERVICE_RESOURCE.format(kind="requests", pods=_SERVICE_PODS, resource="memory"),
         _SERVICE_RESOURCE.format(kind="limits", pods=_SERVICE_PODS, resource="memory"),
     ),

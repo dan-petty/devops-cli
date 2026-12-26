@@ -3,12 +3,12 @@
 
 `search` reads the ranked entries of the brain index and the durable entries of `valkey-roadmap`,
 `show` reads one entry (`item:<n>`, `entry:<id>` or `proposal:<id>`), `list` pages the durable
-entries that the caller may read, `digest` prints the start digest of one harness, and `add`,
-`update` and `feedback` write a pending proposal that the accept step of the brain upkeep decides
-(#9691). The three call `propose` as the client `ws-1`: the author is the client of the caller, so
-the commands take no `--author` option, and the repository must be in `service.repos`. Each command
-carries `--json` and `--dry-run`, and a dry run prints the request that it would send and calls no
-service function.
+entries that the caller may read or gives the ids of its own ones (#11735), `digest` prints the
+start digest of one harness, and `add`, `update` and `feedback` write a pending proposal that the
+accept step of the brain upkeep decides (#9691). The three call `propose` as the client `ws-1`: the
+author is the client of the caller, so the commands take no `--author` option, and the repository
+must be in `service.repos`. Each command carries `--json` and `--dry-run`, and a dry run prints the
+request that it would send and calls no service function.
 
 With `roadmap.brain.url` set, the commands use the brain endpoint of the cluster
 (`devops_cli.roadmap.brain_remote` for the reads, #9694, and `devops_cli.roadmap.brain_writes` for
@@ -24,6 +24,7 @@ import contextlib
 import json
 import sys
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
 from typing import Annotated, Any, Final
@@ -41,6 +42,7 @@ from devops_cli.output import print_warning, write_stdout
 from devops_cli.roadmap.brain_contract import proposal_refusal_text
 from devops_cli.roadmap.brain_durable import (
     DIGEST_MAX_CHARS,
+    ID_FIELDS,
     LIST_DEFAULT_FIELDS,
     LIST_FIELDS,
     LIST_MAX_LIMIT,
@@ -51,14 +53,19 @@ from devops_cli.roadmap.brain_service import (
     BrainSearch,
     brain_digest,
     list_brain_entries,
+    own_brain_ids,
     read_brain_entry,
     search_brain,
 )
 from devops_cli.roadmap.brain_store import (
     KINDS,
     OWNER_SCOPE,
+    PLAIN_SCHEMA,
     SCHEMA,
     WORKSTATION_CALLER,
+    Adapter,
+    Harness,
+    Note,
     ProposalRequest,
     ProposeResult,
     propose,
@@ -103,6 +110,23 @@ def _scope_of(ctx: typer.Context, param: typer.CallbackParam, value: str) -> str
 PrivateScopeOption = Annotated[
     str, typer.Option("--private-scope", callback=_scope_of, help=HELP.brain.private_scope)
 ]
+
+
+def _moment(text: str) -> datetime | None:
+    """The moment that an ISO 8601 `text` names, in UTC when it names no zone; None for no text."""
+    if not text:
+        return None
+    moment = datetime.fromisoformat(text)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _moment_text(value: str) -> str:
+    """The option value when it names a moment."""
+    try:
+        _moment(value)
+    except ValueError:
+        raise typer.BadParameter("it is no ISO 8601 date or time.") from None
+    return value
 
 
 class FeedbackOp(StrEnum):
@@ -271,11 +295,15 @@ def list_cmd(
     fields: Annotated[str, typer.Option("--fields", help=HELP.brain.list_fields)] = ",".join(
         LIST_DEFAULT_FIELDS
     ),
+    own_ids: Annotated[bool, typer.Option("--own-ids", help=HELP.brain.list_own_ids)] = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
     """List the durable brain entries that the caller may read, one page at a time."""
     target = _target(repo)
+    if own_ids:
+        _list_own_ids(target, json_output=json_output, dry_run=dry_run)
+        return
     chosen = tuple(name.strip() for name in fields.split(",") if name.strip())
     unknown = [name for name in chosen if name not in LIST_FIELDS]
     if unknown or not chosen:
@@ -303,11 +331,37 @@ def list_cmd(
         return
     for row in page["entries"]:
         write_stdout("  ".join(_cell(row[name]) for name in chosen) + "\n")
-    for denied in page.get("deny", []):
-        cells = (_cell(denied[name]) for name in ("scope", "identifier", "reason"))
-        write_stdout("deny  " + "  ".join(cells) + "\n")
+    _print_denies(page.get("deny", []))
     if page["next_cursor"]:
         write_stdout(f"next cursor: {_cell(page['next_cursor'])}\n")
+
+
+def _list_own_ids(target: str, *, json_output: bool, dry_run: bool) -> None:
+    """Print the ids of the entries and the pending proposals of the client."""
+    if dry_run or is_dry_run():
+        action = "read the ids of the entries and proposals of the client of valkey-roadmap"
+        _plan("list", action, target, {"own_ids": True, "fields": list(ID_FIELDS)})
+        return
+    _refuse_unconfigured()
+    read: Callable[[str], dict[str, Any]] = own_brain_ids
+    if _endpoint() is not None:
+        from devops_cli.roadmap import brain_remote
+
+        read = brain_remote.own_brain_ids
+    with _brain_errors():
+        answer = read(target)
+    if json_output:
+        write_stdout(json.dumps(answer) + "\n")
+        return
+    for row in answer["ids"]:
+        write_stdout("  ".join(_cell(row[name] or "-") for name in ID_FIELDS) + "\n")
+    _print_denies(answer["deny"])
+
+
+def _print_denies(denies: list[dict[str, Any]]) -> None:
+    for denied in denies:
+        cells = (_cell(denied[name]) for name in ("scope", "identifier", "reason"))
+        write_stdout("deny  " + "  ".join(cells) + "\n")
 
 
 @dry_run_class("request-plan")
@@ -391,8 +445,21 @@ def add_cmd(
     repo: RepoOption = None,
     kind: Annotated[str, typer.Option("--kind", help=HELP.brain.kind)] = "insight",
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
-    schema: SchemaOption = SCHEMA,
+    schema: SchemaOption = PLAIN_SCHEMA,
     private_source: PrivateSourceOption = False,
+    origin_key: Annotated[str, typer.Option("--origin-key", help=HELP.brain.origin_key)] = "",
+    owner_scope: Annotated[
+        bool, typer.Option("--owner-scope", help=HELP.brain.owner_scope)
+    ] = False,
+    harness: Annotated[Harness | None, typer.Option("--harness", help=HELP.brain.harness)] = None,
+    adapter: Annotated[Adapter | None, typer.Option("--adapter", help=HELP.brain.adapter)] = None,
+    valid_from: Annotated[
+        str, typer.Option("--valid-from", callback=_moment_text, help=HELP.brain.valid_from)
+    ] = "",
+    review_by: Annotated[
+        str, typer.Option("--review-by", callback=_moment_text, help=HELP.brain.review_by)
+    ] = "",
+    security: Annotated[bool, typer.Option("--security", help=HELP.brain.security)] = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
@@ -400,17 +467,21 @@ def add_cmd(
     target = _target(repo)
     if kind not in KINDS:
         _refuse(f"The kind is one of {', '.join(KINDS)}.")
-    # The title is the stable handle of a note: a note keeps its identifier when its body changes.
+    note = Note(target, harness, adapter, _moment(valid_from), _moment(review_by), security)
+    is_note = owner_scope or bool(origin_key) or note != Note(target)
+    # The title is the stable handle of a text with no origin key: it keeps its identifier when its
+    # body changes.
     request = ProposalRequest(
         op="add",
         kind=kind,
-        scope=target,
+        scope=OWNER_SCOPE if owner_scope else target,
         title=title,
         body=body,
-        origin_key=title,
+        origin_key=origin_key or title,
         sources=tuple(source or ()),
         schema=schema,
         private_source=private_source,
+        note=note if is_note else None,
     )
     _write("add", request, json_output=json_output, dry_run=dry_run)
 
@@ -420,7 +491,7 @@ def feedback_cmd(
     entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
     op: Annotated[FeedbackOp, typer.Option("--op", help=HELP.brain.feedback_op)],
     repo: RepoOption = None,
-    schema: SchemaOption = SCHEMA,
+    schema: SchemaOption = PLAIN_SCHEMA,
     private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
@@ -444,7 +515,7 @@ def update_cmd(
     repo: RepoOption = None,
     title: Annotated[str | None, typer.Option("--title", help=HELP.brain.title)] = None,
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
-    schema: SchemaOption = SCHEMA,
+    schema: SchemaOption = PLAIN_SCHEMA,
     private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,

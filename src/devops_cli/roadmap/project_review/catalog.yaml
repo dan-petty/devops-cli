@@ -668,7 +668,7 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      max(sum by (pod, container) (max_over_time(container_memory_working_set_bytes{
+      max(max by (pod, container) (max_over_time(container_memory_working_set_bytes{
       namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}])) /
       sum by (pod, container) (kube_pod_container_resource_limits{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})) and on ()
@@ -684,14 +684,14 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum(max_over_time(container_memory_working_set_bytes{namespace=~"{namespaces}",
-      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}]))
+      max_over_time(sum(max by (pod, container) (container_memory_working_set_bytes{
+      namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}))[{range}:5m])
     shape: scalar
     base: 'container_memory_working_set_bytes{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
     unit: bytes
     definition: >-
-      Peak Service container memory working set in the project namespaces over the review window
-      (DESIGN C12 f).
+      Highest memory working set of all Service containers together at one time of the review window,
+      in the project namespaces (DESIGN C12 f).
   - id: prometheus.service_capacity_memory_request
     reader: prometheus
     section: service

@@ -3433,6 +3433,10 @@ class BrainCommandHelp:
     list_cursor: str = "The `next_cursor` of the page before."
     list_limit: str = "The most rows of one page."
     list_fields: str = "The fields of each row, separated by commas."
+    list_own_ids: str = (
+        "Read the ids of each entry and each pending proposal of your client in one answer, with no "
+        "title and no text. The other options that choose rows and fields do not apply."
+    )
     digest_harness: str = (
         "The harness that the digest is for. It holds the entries that other harnesses wrote."
     )
@@ -3460,6 +3464,16 @@ class BrainCommandHelp:
         "Mark the text as one of a private repository, so the entry never becomes public. A "
         "workstation with `roadmap.brain.url` sets it for each repository that is not public."
     )
+    origin_key: str = (
+        "The stable name of a note. A later text with the same name, harness and repository updates "
+        "the same entry, also with another title."
+    )
+    owner_scope: str = "Write the entry for all repositories of the owner. It arrives as private."
+    harness: str = "The agent harness that wrote the note."
+    adapter: str = "The adapter that sends the note. The note then arrives as private."
+    valid_from: str = "The ISO 8601 time since which the text is true."
+    review_by: str = "The ISO 8601 time of the next review."
+    security: str = "Give the note the security class: it stays private. A later text of the note cannot clear it."
     search_text: str = "The text to search the project brain for."
     entry_id: str = (
         "The id of the entry: 16 hex characters, with or without the prefix that a search prints."
