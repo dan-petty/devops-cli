@@ -2234,7 +2234,7 @@ class RoadmapBrainConfig(BaseModel):
     )
     job_per_run: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
-        "The most brain proposals that one job run sends. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+        "The most lesson proposals that one job run sends to the brain. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
     )
     job_wrong_per_run: Annotated[int, Variable()] = _brain_cap(
         DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
