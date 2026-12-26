@@ -2924,7 +2924,7 @@ class RoadmapPremiseConfig(BaseModel):
         description=(
             "Mode of `devops roadmap step premise` (`off`, `plan`, or `on`). "
             "`off` runs nothing; `plan` records premise recommendations without `premise_reject`; "
-            "`on` records `premise_reject` after one failed repair check"
+            "`on` records `premise_reject` for each refused item"
         ),
         default=DEFAULT_ROADMAP_PREMISE_MODE,
     )

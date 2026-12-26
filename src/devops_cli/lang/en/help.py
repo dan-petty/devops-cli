@@ -2007,7 +2007,7 @@ class RoadmapCommandHelp:
     step_task: str = "Work one due type/task item: in the mode on, run the read-only agent and publish its reply (#10747)."
     step_task_item: str = "The number of the item; the due item when omitted."
     step_premise: str = "Judge premise of due status/new triage items via GitHub API (#5508)."
-    step_premise_confirm: str = "Apply premise verdict marks and repair fixable items."
+    step_premise_confirm: str = "Record the premise verdict of each item."
     step_premise_dry_run: str = "Make no write and print planned premise verdicts."
     step_intake: str = "Run batch or scoped roadmap triage intake in one pod (#4567)."
     step_intake_item: str = "Issue number to triage as a scoped intake run."

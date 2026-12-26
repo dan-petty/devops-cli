@@ -61,7 +61,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from functools import cache, cached_property, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, Protocol
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.attempt_evaluation import RunFacts
@@ -792,14 +792,14 @@ class Blocked:
 
 @dataclass(frozen=True)
 class FalsePremise:
-    """An item whose premise is false: its body says that a class field is absent while the
-    staging commit defines it (#3406), or with `from_plan` its plan finds the premise false
-    (#10318). The job returns it to New with `evidence` in its comment, records the next step,
-    and writes no plan for it."""
+    """An item whose premise is false. `finder` names what found it: the probe of the `body`, which
+    says that a class field is absent while the staging commit defines it (#3406), the `plan` of
+    the item (#10318), or the `triage`, which recorded its reason (#11696). The job returns the
+    item to New with `evidence` in its comment, records the next step, and writes no plan for it."""
 
     target: StageTarget
     evidence: tuple[str, ...]
-    from_plan: bool = False
+    finder: Literal["body", "plan", "triage"] = "body"
 
 
 @dataclass(frozen=True)
@@ -1822,9 +1822,11 @@ def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "
     next step (#3406, #3416, #10318)."""
     texts = MESSAGES.roadmap
     item = premise.target.item
-    template = (
-        texts.stage_returned_plan_premise if premise.from_plan else texts.stage_returned_premise
-    )
+    template = {
+        "body": texts.stage_returned_premise,
+        "plan": texts.stage_returned_plan_premise,
+        "triage": texts.stage_returned_triage_premise,
+    }[premise.finder]
     comment_text = template.format(evidence=" ".join(premise.evidence))
     next_step = NextStep.EDIT.value
     comment = f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\n\n{comment_text}"
@@ -2509,11 +2511,11 @@ def render_stage_plan(plan: StagePlan) -> str:
         for b in plan.blocked
     ]
     returned += [
-        (
-            texts.stage_returned_plan_premise_line
-            if p.from_plan
-            else texts.stage_returned_premise_line
-        ).format(number=p.target.item.number, title=p.target.item.title)
+        {
+            "body": texts.stage_returned_premise_line,
+            "plan": texts.stage_returned_plan_premise_line,
+            "triage": texts.stage_returned_triage_premise_line,
+        }[p.finder].format(number=p.target.item.number, title=p.target.item.title)
         for p in plan.premise
     ]
     closed = [

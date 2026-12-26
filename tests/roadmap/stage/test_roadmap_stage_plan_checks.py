@@ -327,6 +327,7 @@ def test_a_plan_that_finds_the_premise_false_returns_the_item_and_opens_no_pull_
         0,
         ["main"],
     )
+    assert "The plan of this item finds its premise false" in comments
     assert "Premise verdict" in comments
     assert _record(store, number)[RefineRecordKey.NEXT_STEP] == "edit"
 

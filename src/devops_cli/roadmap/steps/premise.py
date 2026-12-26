@@ -3,16 +3,13 @@
 Judges open `status/new` items holding a `priority/*` label when no `premise.verdict` is recorded
 for the current outside hash (`body_hashes`). Runs at most `CONST_ROADMAP_PREMISE_CAP` (5) items per
 pass through `RoadmapStore` without cloning, evaluates deterministic rules before Jev (`premise.verdict`
-decision point), runs one mechanical repair attempt when fixable before recording `premise_reject`,
-and sends no close request. Starts in `mode="plan"` until 30 shadow cases are confirmed.
+decision point), and sends no close request. Starts in `mode="plan"` until 30 shadow cases are confirmed.
 """
 
 from __future__ import annotations
 
-import ast
 import json
 import logging
-import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,8 +22,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES,
     CONST_ROADMAP_PREMISE_CAP,
 )
-from devops_cli.exceptions.git import GitHubFileNotFoundError
-from devops_cli.roadmap.body_hash import body_hashes, issue_references, text_of_a_person
+from devops_cli.roadmap.body_hash import body_hashes, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.decision_point import (
     DecisionPoint,
@@ -68,16 +64,6 @@ _INSTRUCTIONS: Final[str] = (
     "Does the issue state a false premise about the repository's files, symbols, or dependencies?"
 )
 _STATUS_NEW_LABEL: Final[str] = "status/new"
-_DEP_HEADING_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?ims)^###\s+Dependencies\b.*?(?=^#{1,3}\s+|\Z)"
-)
-_FIELD_REF_RE: Final[re.Pattern[str]] = re.compile(r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\b")
-_ABSENCE_RE: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:defines?\s+no|does\s+not\s+define|do\s+not\s+define|has\s+no|have\s+no|lacks?|"
-    r"is\s+absent|are\s+absent)\b",
-    re.IGNORECASE,
-)
-_PY_PATH_RE: Final[re.Pattern[str]] = re.compile(r"`([A-Za-z0-9_./-]+\.py)`")
 _PERSON_CAUSE_PREMISE_REJECT: Final[str] = "premise_reject"
 SHADOW_CASE_TARGET: Final[int] = CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES
 
@@ -89,8 +75,6 @@ class PremiseRuleResult:
     verdict: Literal["pass", "reject"]
     rule: str
     reason: str
-    repairable: bool = False
-    repaired_body: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,7 +103,6 @@ class PremiseLineResult:
     number: int
     verdict: Literal["pass", "reject"]
     rule: str
-    repaired: bool = False
     cause: str | None = None
     shadow_band: str | None = None
     reason: str = ""
@@ -130,7 +113,6 @@ class PremiseLineResult:
             "item": self.number,
             "verdict": self.verdict,
             "rule": self.rule,
-            "repaired": self.repaired,
         }
         if self.cause is not None:
             payload["cause"] = self.cause
@@ -203,138 +185,34 @@ def is_premise_due(item: Item, *, outside_hash: str | None = None) -> bool:
     return not (recorded_verdict is not None and recorded_hash == computed)
 
 
-def _dependencies_section_numbers(body: str) -> tuple[int, ...]:
-    """Return unique `#N` references inside the `### Dependencies` section of `body`."""
-    match = _DEP_HEADING_RE.search(text_of_a_person(body))
-    if match is None:
-        return ()
-    return issue_references(match.group(0))
-
-
-def _remove_dependency_numbers(body: str, targets: set[int]) -> str:
-    """Mechanically remove resolved `#N` items from `### Dependencies`."""
-
-    def _rewrite_block(match: re.Match[str]) -> str:
-        lines = match.group(0).splitlines()
-        kept: list[str] = [lines[0]]
-        for line in lines[1:]:
-            refs = set(issue_references(line))
-            if refs and refs <= targets:
-                continue
-            cleaned = line
-            for num in sorted(targets, reverse=True):
-                cleaned = re.sub(rf"(?<![\w/#])#{num}\b[,;\s]*", "", cleaned).strip()
-            if cleaned and cleaned not in {"-", "*"}:
-                kept.append(cleaned)
-        if len([ln for ln in kept[1:] if ln.strip()]) == 0:
-            return f"{lines[0]}\n\nNone\n\n"
-        return "\n".join(kept) + "\n\n"
-
-    return _DEP_HEADING_RE.sub(_rewrite_block, body, count=1)
-
-
-def _class_member_names(node: ast.ClassDef) -> Iterator[str]:
-    """Yield declared attribute and method names on `node`."""
-    for stmt in node.body:
-        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
-            yield stmt.target.id
-        elif isinstance(stmt, ast.Assign):
-            yield from (tgt.id for tgt in stmt.targets if isinstance(tgt, ast.Name))
-        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            yield stmt.name
-
-
-def _class_has_field(source_text: str, class_name: str, field_name: str) -> bool:
-    """Return True if Python `source_text` defines attribute or method `field_name` on `class_name`."""
-    try:
-        tree = ast.parse(source_text)
-    except SyntaxError:
-        return False
-    classes = (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == class_name)
-    return any(field_name in _class_member_names(cls_node) for cls_node in classes)
-
-
-def _find_present_field(store: RoadmapStore, outside: str) -> tuple[str, str, str] | None:
-    """Check lines claiming a `Class.field` absence against repository files on `store`."""
-    py_paths = _PY_PATH_RE.findall(outside)
-    if not py_paths:
-        try:
-            py_paths = [p for p in store.repository_files("src/devops_cli") if p.endswith(".py")][
-                :10
-            ]
-        except GitHubFileNotFoundError:
-            py_paths = []
-    if not py_paths:
-        return None
-    for line in outside.splitlines():
-        if not _ABSENCE_RE.search(line):
-            continue
-        for cls_name, fld_name in _FIELD_REF_RE.findall(line):
-            for rel_path in py_paths:
-                try:
-                    content = store.repository_file(rel_path)
-                except GitHubFileNotFoundError:
-                    continue
-                if _class_has_field(content, cls_name, fld_name):
-                    return cls_name, fld_name, rel_path
-    return None
-
-
 def resolve_premise_rule(store: RoadmapStore, item: Item) -> PremiseRuleResult:
-    """Evaluate deterministic premise rules over `item` using GitHub API reads only (#5508)."""
+    """Evaluate deterministic premise rules over `item` using GitHub API reads only (#5508). No rule
+    reads the code: the stage job probes the claims of the body about it (#11696). A dependency that
+    closed as completed and the own number of the item refuse nothing: `open_dependency`, the reader
+    of the later jobs, ignores them too (#11708)."""
+    from devops_cli.roadmap.refine.refine import body_dependencies, own_blockers
+
     outside = text_of_a_person(item.body).strip()
     if not outside:
         return PremiseRuleResult(
             verdict="reject",
             rule="empty_body",
             reason="Issue body outside job marker blocks is empty.",
-            repairable=False,
         )
 
-    dep_nums = _dependencies_section_numbers(item.body)
-    blocked_ids = set(store.blocked_by(item.number))
-    if item.number in dep_nums or item.number in blocked_ids:
-        return PremiseRuleResult(
-            verdict="reject",
-            rule="self_dependency",
-            reason=f"Issue lists itself (#{item.number}) as a dependency.",
-            repairable=True,
-            repaired_body=_remove_dependency_numbers(item.body, {item.number}),
-        )
-
-    for dep_num in dep_nums:
+    for dep_num in own_blockers(body_dependencies(outside, service_repos=())):
         dep_issue = store.issue(dep_num)
-        if dep_issue is not None and dep_issue.state is GitHubState.CLOSED:
-            if dep_issue.state_reason == CloseReason.NOT_PLANNED:
-                return PremiseRuleResult(
-                    verdict="reject",
-                    rule="closed_dependency_not_planned",
-                    reason=f"Dependency #{dep_num} closed as not planned.",
-                    repairable=False,
-                )
+        if dep_issue is not None and dep_issue.state_reason == CloseReason.NOT_PLANNED:
             return PremiseRuleResult(
                 verdict="reject",
-                rule="closed_dependency_completed",
-                reason=f"Dependency #{dep_num} is already closed.",
-                repairable=True,
-                repaired_body=_remove_dependency_numbers(item.body, {dep_num}),
+                rule="closed_dependency_not_planned",
+                reason=f"Dependency #{dep_num} closed as not planned.",
             )
-
-    present = _find_present_field(store, outside)
-    if present is not None:
-        cls_name, fld_name, rel_path = present
-        return PremiseRuleResult(
-            verdict="reject",
-            rule="field_present",
-            reason=f"`{cls_name}` defines field `{fld_name}` in `{rel_path}`.",
-            repairable=False,
-        )
 
     return PremiseRuleResult(
         verdict="pass",
         rule="none",
         reason="No proven rule rejected the premise.",
-        repairable=False,
     )
 
 
@@ -431,25 +309,6 @@ def evaluate_premise_decision(
     )
 
 
-def _try_repair_once(
-    store: RoadmapStore,
-    item: Item,
-    initial: PremiseRuleResult,
-    outside_hash: str,
-) -> tuple[PremiseRuleResult, str | None, bool]:
-    """Run fixable check and at most one repair before recording `premise_reject` (#5508)."""
-    if (
-        not initial.repairable
-        or initial.repaired_body is None
-        or item.job_record.get(PremiseRecordKey.REPAIRED) == outside_hash
-    ):
-        return initial, None, False
-
-    repaired_item = item.model_copy(update={"body": initial.repaired_body})
-    rechecked = resolve_premise_rule(store, repaired_item)
-    return rechecked, initial.repaired_body, True
-
-
 def _prime_inflow_series(repo: str, active_mode: RowMode, dry_run: bool) -> None:
     """Start the zero person cause inflow series of a round that can emit a cause (#9153).
 
@@ -465,11 +324,10 @@ def _prime_inflow_series(repo: str, active_mode: RowMode, dry_run: bool) -> None
 def _fresh_due_items(store: RoadmapStore, limit: int) -> Iterator[Item]:
     """The first `limit` due items of the listing, each read from GitHub again just before its
     verdict and left out when it is no longer due. The listing can be as old as the start of an
-    intake pass, and a repair writes the whole body, so an old record would undo the edit of a
-    person (#11348)."""
+    intake pass, so a verdict on it could judge a text that a person changed (#11348)."""
     due = [it for it in store.open_items() if is_premise_due(it)][: max(0, limit)]
     for listed in due:
-        # Fresh read: keep the whole body that a repair or a person wrote.
+        # Fresh read: judge the text that a person wrote after the listing.
         item = store.item(listed.number, fresh=True)
         if item is not None and is_premise_due(item):
             yield item
@@ -501,30 +359,16 @@ def run_premise(
 
     for item in _fresh_due_items(store, limit):
         outside_hash, _ = body_hashes(item.body)
-        initial = resolve_premise_rule(store, item)
-        repaired = False
-        body_to_write: str | None = None
-        effective = initial
-
-        if initial.verdict == "reject":
-            rechecked, new_body, did_repair = _try_repair_once(store, item, initial, outside_hash)
-            if did_repair and new_body is not None:
-                repaired = True
-                body_to_write = new_body
-                effective = rechecked
-                outside_hash, _ = body_hashes(new_body)
-
+        rule = resolve_premise_rule(store, item)
         decision = evaluate_premise_decision(
             PREMISE_VERDICT,
-            rule_result=effective,
+            rule_result=rule,
             settings=active_settings,
             model=decision_model,
             subject=f"{repo}#{item.number}",
         )
         verdict: Literal["pass", "reject"] = (
-            "reject"
-            if effective.verdict == "reject" or decision.band is not Band.CONTINUE
-            else "pass"
+            "reject" if rule.verdict == "reject" or decision.band is not Band.CONTINUE else "pass"
         )
         cause: str | None = None
         if verdict == "reject" and active_mode == "on":
@@ -533,17 +377,14 @@ def run_premise(
         if not dry_run:
             marks: dict[Any, str | int | None] = {
                 PremiseRecordKey.VERDICT: verdict,
-                PremiseRecordKey.RULE: initial.rule
-                if repaired and verdict == "pass"
-                else effective.rule,
+                PremiseRecordKey.RULE: rule.rule,
+                PremiseRecordKey.REASON: rule.reason if rule.verdict == "reject" else None,
                 PremiseRecordKey.AT: timestamp,
                 PremiseRecordKey.BODY_HASH: outside_hash,
             }
-            if repaired:
-                marks[PremiseRecordKey.REPAIRED] = "true"
             if cause is not None:
                 marks[PremiseRecordKey.CAUSE] = cause
-            store.set_marks(item, marks, body=body_to_write)
+            store.set_marks(item, marks)
             if cause is not None:
                 emit(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL, 1, {"repo": repo, "cause": cause})
 
@@ -551,11 +392,10 @@ def run_premise(
             PremiseLineResult(
                 number=item.number,
                 verdict=verdict,
-                rule=initial.rule if repaired and verdict == "pass" else effective.rule,
-                repaired=repaired,
+                rule=rule.rule,
                 cause=cause,
                 shadow_band=decision.shadow_band.value if decision.shadow_band else None,
-                reason=effective.reason,
+                reason=rule.reason,
             )
         )
 
