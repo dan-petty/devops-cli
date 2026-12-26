@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.1](https://github.com/dan-petty/devops-cli/compare/v0.439.0...v0.439.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **docs:** draw the Mermaid diagrams on the published site ([#11816](https://github.com/dan-petty/devops-cli/issues/11816)) ([e2f01e2](https://github.com/dan-petty/devops-cli/commit/e2f01e27adef14b1b6332c46eafd49549cf68bb3)), refs [#11807](https://github.com/dan-petty/devops-cli/issues/11807)
+
 ## [0.439.0](https://github.com/dan-petty/devops-cli/compare/v0.438.0...v0.439.0) (2026-12-26)
 
 
