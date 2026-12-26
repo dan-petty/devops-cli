@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.430.0](https://github.com/dan-petty/devops-cli/compare/v0.429.4...v0.430.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **repos:** `devops repos onboard` no longer creates a repository and no longer writes a setting that an OpenTofu root holds. The options `--create` and `--visibility` are removed, `--only` refuses rows 1, 2 and 5, and the setting `github.release_app_client_id` is removed. Declare a repository in a root and run `devops tf converge` instead.
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.18.3 ([#11711](https://github.com/dan-petty/devops-cli/issues/11711)) ([12b7520](https://github.com/dan-petty/devops-cli/commit/12b7520db6462341cd733da6169390766f191425))
+
+
+### Code Refactoring
+
+* **repos:** replace the onboard settings rows with OpenTofu ([#11709](https://github.com/dan-petty/devops-cli/issues/11709)) ([e53973a](https://github.com/dan-petty/devops-cli/commit/e53973ac2b10d0d6249b64a272d334b5f02a1589)), refs [#7497](https://github.com/dan-petty/devops-cli/issues/7497)
+
 ## [0.429.4](https://github.com/dan-petty/devops-cli/compare/v0.429.3...v0.429.4) (2026-12-26)
 
 
