@@ -64,6 +64,7 @@ lazy from devops_cli.exceptions.k8s import (
 )
 lazy from devops_cli.exceptions.roadmap import (
     BrainEndpointError,
+    BrainEndpointRecordError,
     BrainEndpointRefusedError,
     BrainEndpointStoreError,
     BrainEndpointUnavailableError,
@@ -179,6 +180,7 @@ __all__ = [
     "ArgoResourceNotFoundError",
     "ArgoWorkflowTimeoutError",
     "BrainEndpointError",
+    "BrainEndpointRecordError",
     "BrainEndpointRefusedError",
     "BrainEndpointStoreError",
     "BrainEndpointUnavailableError",

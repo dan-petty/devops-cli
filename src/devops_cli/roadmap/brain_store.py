@@ -115,7 +115,9 @@ CURATOR_CALLER: Final = Caller(GateOrigin.CURATOR, "curator")
 class ProposalRequest:
     """One proposal that a caller sends. `identifier` names the entry of an op on an entry that
     exists (`update`, `tombstone`, the feedback ops and each curator op but `add`). `origin_key`
-    gives the identifier of a new workstation note, and `topic` the one of a job topic."""
+    gives the identifier of a new workstation note, and `topic` the one of a job topic.
+    `private_source` says that the text comes from a repository that is not public: the pod of the
+    brain endpoint cannot look that up (#11655)."""
 
     op: str
     kind: str
@@ -127,6 +129,7 @@ class ProposalRequest:
     topic: str = ""
     sources: tuple[str, ...] = ()
     schema: int = SCHEMA
+    private_source: bool = False
 
     def value(self) -> dict[str, Any]:
         """The request as the JSON of a command holds it."""
@@ -138,6 +141,8 @@ class ProposalRequest:
             "body": self.body,
             "identifier": self.identifier,
             "sources": list(self.sources),
+            "schema": self.schema,
+            "private_source": self.private_source,
         }
 
 
@@ -436,7 +441,7 @@ def _check_gate(draft: _Draft) -> ProposeResult | None:
     the record, and a private finding makes the entry private."""
     request = draft.request
     text = "\n".join([request.title, request.body, request.topic, *request.sources])
-    result = gate_text(text, origin=draft.origin)
+    result = gate_text(text, origin=draft.origin, private_source=request.private_source)
     if result.refused is not None:
         return _refuse(result.refused, draft)
     draft.marks = [mark for mark in _MARKS if getattr(result, mark)]

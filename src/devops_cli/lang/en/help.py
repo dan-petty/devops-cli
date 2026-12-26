@@ -3442,6 +3442,14 @@ class BrainCommandHelp:
     gate_stdin: str = "Read the text to check from standard input."
     gate_origin: str = "Origin class of the entry: workstation, job, or curator."
     gate_private_source: str = "Mark the source repository as private."
+    schema: str = (
+        "The schema of the record. A client that is newer than the server sets it to the "
+        "`max_schema` of the server. Leave it out."
+    )
+    private_source: str = (
+        "Mark the text as one of a private repository, so the entry never becomes public. A "
+        "workstation with `roadmap.brain.url` sets it for each repository that is not public."
+    )
     search_text: str = "The text to search the project brain for."
     entry_id: str = "The id of the entry: 16 hex characters."
     title: str = "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note."

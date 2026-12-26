@@ -57,9 +57,10 @@ class BrainEndpointFake:
         """Script the JSON that `devops brain <command>` prints on the server."""
         self._dispatcher.answer(json.dumps(value), command=("brain", command))
 
-    def refuse_command(self, command: str, text: str) -> None:
-        """Script a `devops brain <command>` that prints `text` and exits 1 on the server."""
-        self._dispatcher.answer(text, exit_code=1, command=("brain", command))
+    def refuse_command(self, command: str, text: str, holds: str = "") -> None:
+        """Script a `devops brain <command>` that prints `text` and exits 1 on the server. With
+        `holds`, only a command that holds that word gets this answer."""
+        self._dispatcher.answer(text, exit_code=1, command=("brain", command), holds=holds)
 
     def fail_with(self, status: int, headers: dict[str, str] | None = None) -> None:
         """Answer each request with `status`, as a proxy before the app does."""
