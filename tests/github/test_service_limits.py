@@ -1,11 +1,11 @@
 """What stops the roadmap Service's GitHub requests: a refused identity, a spent hourly budget, a
 job that fails every round (#2161), and a rate limit that one worker meets (#2474). A restart
-keeps the halt, the budget window and the failure ledger, which the Service keeps on its volume
-(#2474). The Service's /metrics shows the budget, each hold and each suspended job, and each
+keeps the halt, the budget window and the failure ledger, which are in `valkey-roadmap`
+(#2474, #4565). The Service's /metrics shows the budget, each hold and each suspended job, and each
 GitHub request names the worker's repository and the job row that sent it (#2475).
 
 The jobs and the request counter are the process edges the tests replace; the engine, the
-budget and the ledger are real, and the volume is a directory under `tmp_path`. A job that sends
+budget and the ledger are real, over a fake Valkey server. A job that sends
 a GitHub request sends it through the real session and `run_gh`, to the fake GitHub API and the
 process fake. A conditional read of an unchanged listing is covered where the session keeps its
 ETags (`tests/test_github_session.py`).
@@ -14,7 +14,6 @@ ETags (`tests/test_github_session.py`).
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import threading
 import time
@@ -26,12 +25,10 @@ from typing import Any
 import httpx2
 import pytest
 from fakeredis import FakeServer
-from pydantic import TypeAdapter
 
 from devops_cli import exceptions
 from devops_cli.ai.client import AIClientError, network
 from devops_cli.config.constants import (
-    CONST_SERVICE_FAILURES_FILENAME,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
@@ -50,7 +47,6 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     identity_refused,
     run_due_jobs,
-    service_state_dir,
 )
 from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
 from devops_cli.server.service import ServiceManager
@@ -582,13 +578,13 @@ def test_the_line_that_suspends_a_row_names_the_cause_of_each_round(
     assert "(causes: ci_infra, ci_infra, ci_infra)" in line
 
 
-def test_a_round_that_an_earlier_process_counted_keeps_its_cause(tmp_path: Path) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    before = FailureLedger(record=record)
+def test_a_round_that_an_earlier_process_counted_keeps_its_cause() -> None:
+    server = _shared_server()
+    before = FailureLedger(client=valkey_client_on(server))
     for _ in range(2):
         before.failed(REPO_A, "intake", "a", _CAUSE, START)
 
-    after = FailureLedger(record=record)
+    after = FailureLedger(client=valkey_client_on(server))
     after.failed(REPO_A, "intake", "a", "RoadmapRefineError", START)
 
     assert after.causes(REPO_A, "intake") == (_CAUSE, _CAUSE, "RoadmapRefineError")
@@ -603,62 +599,6 @@ def test_a_failure_on_new_input_starts_the_causes_again_and_a_success_clears_the
     ledger.succeeded(REPO_A, "intake")
 
     assert (new_input, ledger.causes(REPO_A, "intake")) == (("RoadmapRefineError",), ())
-
-
-_KEPT_RECORD = TypeAdapter(list[tuple[str, str, int, str, list[str], str | None]])
-"""The type of the entries that the ledger writes: the causes are the fifth field (#3493), and the
-time of the next probe round is the sixth (#4065)."""
-
-
-def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_causes(
-    tmp_path: Path, otlp: FakeCollector
-) -> None:
-    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
-    record.write_text(json.dumps([[REPO_A, "refine", 3, "abc"]]), encoding="utf-8")
-
-    kept = FailureLedger(limit=3, record=record)
-    assert kept.suspended(REPO_A, "refine", "abc", START)
-    assert (
-        gauge_value(
-            otlp,
-            SERVICE_JOB_SUSPENDED.name,
-            {"repo": REPO_A, "row": "refine", "class": "unknown"},
-        )
-        == 1
-    )
-
-    kept.failed(REPO_B, "implement", "x", "ServiceStoppingError", START)
-    assert _KEPT_RECORD.validate_json(record.read_bytes()) == [
-        (REPO_A, "refine", 3, "abc", [], None),
-        (REPO_B, "implement", 1, "x", ["ServiceStoppingError"], None),
-    ]
-
-
-# ── A restart ───────────────────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("name", "start"),
-    [
-        pytest.param(
-            CONST_SERVICE_FAILURES_FILENAME,
-            lambda volume: FailureLedger(record=volume / CONST_SERVICE_FAILURES_FILENAME),
-            id="ledger",
-        ),
-    ],
-)
-def test_a_record_that_cannot_be_read_stops_the_start_and_names_the_file(
-    tmp_path: Path, name: str, start: Callable[[Path], object]
-) -> None:
-    """Read as empty, the record would let the Service send again what it held back (#2474)."""
-    volume = service_state_dir(tmp_path)
-    volume.mkdir(parents=True)
-    (volume / name).write_text("{not json", encoding="utf-8")
-
-    with pytest.raises(RoadmapRunError) as raised:
-        start(volume)
-
-    assert raised.value.details == {"path": str(volume / name)}
 
 
 # ── What the Service reports (#2475) ────────────────────────────────────────────────────────

@@ -326,18 +326,6 @@ serverFiles:
             annotations:
               summary: 'The roadmap jobs sent {{ printf "%.0f" $value }} model requests in the last hour'
               description: "The roadmap jobs sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 1500. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
-          # The Service keeps three records on its volume: the budget, the halt and the failure ledger.
-          # A write error is one log line, and the Service goes on with memory only (#2474). The gauge is
-          # 1 after a write error and 0 after the next good write, by record (#4048). The rule waits 15
-          # minutes, so a fault that the next write repairs does not alert.
-          - alert: RoadmapServiceStateUnkept
-            expr: max by (record) (devops_cli_service_state_unkept{job="roadmap-service"}) > 0
-            for: 15m
-            labels:
-              severity: warning
-            annotations:
-              summary: "The roadmap Service could not write its {{ $labels.record }} record"
-              description: "The roadmap Service could not write its {{ $labels.record }} record to its volume, so a restart loses what the record holds. The Service goes on with memory only. Check the free space and the permissions of the volume, and the log line that starts with Could not write (docs/CLUSTER.md, Roadmap service)."
           # A row that failed its limit of rounds in a row waits for its retry time or for new input
           # (#4065). The gauge is 1 while it waits, by repo, row and class, and the series of an old
           # class is set to 0. The recorded gauge of the group `roadmap-service-recording` holds the

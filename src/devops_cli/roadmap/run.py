@@ -169,12 +169,7 @@ from devops_cli.roadmap.work_span import (
     work_span,
 )
 from devops_cli.security.sanitizer import mask_secrets
-from devops_cli.server.service import (
-    StateRecord,
-    TriggerBatch,
-    keep_state_record,
-    read_state_record,
-)
+from devops_cli.server.service import TriggerBatch
 from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_ROW_QUEUE_ITEMS,
@@ -1429,22 +1424,6 @@ def _simulate_dry_run(rows: Sequence[JobRow], initially_due: Mapping[str, bool])
     return tuple(row.name for row in rows if initially_due[row.name])
 
 
-_FailedRounds = TypeAdapter(
-    list[
-        tuple[str, str, int, str, list[str], datetime | None]
-        | tuple[str, str, int, str, list[str]]
-        | tuple[str, str, int, str]
-    ]
-)
-"""A ledger record: each repository and job with the rounds it failed in a row, the input of the
-last, the class of each round's error and the time of the next probe round (#4065). A record
-written before the retry time holds entries of five fields, and one written before the causes
-(#3493) holds entries of four; both load with no retry time, so they keep the rule of the input
-digest, and the causes of the second read as `unknown`."""
-_KeptRounds = TypeAdapter(list[tuple[str, str, int, str, list[str], datetime | None]])
-"""The record that the ledger writes: each entry holds its causes and its retry time."""
-
-
 def class_of_causes(causes: Sequence[str]) -> str:
     """The `class` label of the gauges of a job that failed: the last cause when it is a failure
     class, else `unknown`."""
@@ -1465,60 +1444,35 @@ class FailureLedger:
     `RETRY_AFTER` of the failure class of that round: after it, the job runs one probe round. A
     failed probe round sets a new retry time, and a success clears the job's record. A poll or a
     webhook alone brings no new input, so a failing job costs one round for each wait and not one
-    for each round (#11132). With a `record`, the ledger is kept in that file at each change and
-    read back when the ledger is made, so a restart of the Service keeps it (#2474). The row pod
-    sends a gauge over OTLP for each job that failed its limit of rounds in a row, with the class
-    of its last failure (#2475, #11126).
+    for each round (#11132). The entries are in `valkey-roadmap`, so a new pod reads them (#4565).
+    With no `roadmap.state.url`, the ledger keeps them in memory and writes no file (#11758). The
+    row pod sends a gauge over OTLP for each job that failed its limit of rounds in a row, with
+    the class of its last failure (#2475, #11126).
 
     The ledger also holds the cause of each failed round: the value of its failure class, for the
-    log line that suspends a job. The record keeps the causes, so a restart does not make them
-    `unknown` (#3493). A record from before the causes or before the retry time loads, and its
-    entry keeps the rule of the input digest alone.
+    log line that suspends a job (#3493). An entry with no retry time keeps the rule of the input
+    digest alone.
     """
 
     def __init__(
         self,
         limit: int | None = None,
-        record: Path | None = None,
         *,
         client: ValkeyClient | None = None,
     ) -> None:
         if limit is None:
             limit = load_settings().service.max_failed_rounds
         self._limit = limit
-        self._record: Path | None = None
         self._client = client
         self._lock = threading.Lock()
         self._failed: dict[tuple[str, str], tuple[int, str, datetime | None]] = {}
         self._causes: dict[tuple[str, str], deque[str]] = {}
         self._labels: dict[tuple[str, str], str] = {}
-        if record is not None:
-            self.keep_in(record)
 
     def _active_client(self) -> ValkeyClient | None:
         from devops_cli.roadmap.state_stores import active_state_client
 
         return active_state_client(self._client)
-
-    def keep_in(self, record: Path) -> None:
-        """Read the failed rounds that `record` kept, and keep each later change there when
-        `valkey-roadmap` is not configured (#4565)."""
-        if self._active_client() is not None:
-            with self._lock:
-                self._record = record
-            return
-        kept = read_state_record(record, _FailedRounds, [])
-        limit = self._limit
-        with self._lock:
-            self._record = record
-            for entry in kept:
-                repo, job, rounds, failed_on = entry[:4]
-                retry_at = entry[5] if len(entry) == 6 else None
-                self._failed[(repo, job)] = (rounds, failed_on, retry_at)
-                if len(entry) >= 5:
-                    self._causes[(repo, job)] = deque(entry[4][-limit:], maxlen=limit)
-            for repo, job in self._failed:
-                self._report_locked(repo, job)
 
     @property
     def limit(self) -> int:
@@ -1636,14 +1590,13 @@ class FailureLedger:
                 causes.clear()
             causes.append(cause)
             self._causes[(repo, entry_name)] = causes
-            self._keep_locked()
             if item is None:
                 self._report_locked(repo, job, now)
             return rounds
 
     def causes(self, repo: str, job: str, *, item: int | None = None) -> tuple[str, ...]:
         """The cause of each of the last rounds in a row that `job` failed, oldest first. A round
-        that a process before the last restart counted has the cause `unknown`."""
+        whose entry holds no cause has the cause `unknown`."""
         from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
 
         client = self._active_client()
@@ -1678,10 +1631,8 @@ class FailureLedger:
                 if (existed or local_existed) and item is None:
                     self._report_locked(repo, job, before=before)
                 return
-            if self._failed.pop((repo, entry_name), None) is not None:
-                self._keep_locked()
-                if item is None:
-                    self._report_locked(repo, job)
+            if self._failed.pop((repo, entry_name), None) is not None and item is None:
+                self._report_locked(repo, job)
 
     def _class_label_locked(self, repo: str, job: str) -> str:
         """The failure class of the last round of `job` as the `class` label of its gauges: the
@@ -1696,7 +1647,7 @@ class FailureLedger:
         (0 without `now`, or without a retry time). The series of the class that the job had
         before is set to 0, as the metrics hold no call that removes a series. `before` is the
         class that the entry of the store had, which a new pod cannot read from its memory. The
-        caller holds the lock, or the ledger is still being made."""
+        caller holds the lock."""
         key = (repo, job)
         entry = self._failed.get(key)
         previous = before if before is not None else self._labels.get(key)
@@ -1717,21 +1668,10 @@ class FailureLedger:
         emit(SERVICE_JOB_SUSPENDED, suspended, labels)
         emit(SERVICE_JOB_RETRY_AFTER_SECONDS, seconds, labels)
 
-    def _keep_locked(self) -> None:
-        """Write the ledger to its record, if it has one; the caller holds the lock."""
-        if self._record is not None:
-            kept = [
-                (repo, job, rounds, failed_on, list(self._causes.get((repo, job), ())), retry_at)
-                for (repo, job), (rounds, failed_on, retry_at) in self._failed.items()
-            ]
-            keep_state_record(
-                self._record, StateRecord.LEDGER, _KeptRounds.dump_python(kept, mode="json")
-            )
-
 
 def service_state_dir(data_dir: Path | str | None = None) -> Path:
-    """Where the Service keeps what a restart must not clear (#2474): the `roadmap` directory of
-    the data directory, which holds each repository's `schedule.json`, on the Service's volume."""
+    """The `roadmap` directory of the data directory, which holds the local files of each
+    repository, such as `schedule.json` (#2474)."""
     return _resolve_data_dir(data_dir) / "roadmap"
 
 

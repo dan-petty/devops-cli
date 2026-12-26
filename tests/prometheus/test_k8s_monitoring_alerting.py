@@ -440,7 +440,6 @@ SERVED_SERIES = frozenset(
         # The suspended rows and the seconds before each runs again (#4065).
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-        "devops_cli_service_state_unkept",
         # The Job creates that the API refused, which the gauge of the job launcher sets (#9201).
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,

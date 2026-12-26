@@ -2788,16 +2788,6 @@ class ServeMessages:
         "Service stops every job for every repository and sends no GitHub request, also after a "
         "restart, until a person removes its halt record and restarts it."
     )
-    # Logged at the error level when the Service cannot write what a restart must keep (#2474).
-    state_unkept: str = (
-        "Could not write {record}, so a restart of the Service does not keep what it holds: "
-        "{kind}: {error}"
-    )
-    # Raised when the Service starts and cannot read what it kept before it stopped (#2474).
-    state_unreadable: str = (
-        "The Service cannot read {record}, which it keeps across a restart: {reason}. Repair or "
-        "remove the file, then start the Service again."
-    )
     # Logged once, when a roadmap job reaches its limit of failed rounds (#2161).
     job_suspended: str = (
         "The roadmap job {job} of {repo} failed {rounds} rounds in a row (causes: {causes}). "

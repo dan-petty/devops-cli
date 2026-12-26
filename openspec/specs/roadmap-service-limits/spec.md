@@ -47,19 +47,15 @@ A roadmap job that failed `service.max_failed_rounds` rounds (default 6) in a ro
 - **THEN** the cause of that round is `ci_infra`
 
 ### Requirement: The ledger keeps the causes of a job
-The ledger record SHALL hold the causes, so a restart keeps them. A record in the format without causes SHALL load, and its causes SHALL read as `unknown`.
-
-#### Scenario: A file written by the running version
-- **WHEN** the ledger file holds records in the format that the running version writes, and a new process starts over it
-- **THEN** the start succeeds and the ledger holds those records, with their causes
+The entry of a job in `valkey-roadmap` SHALL hold the cause of each failed round, so a new pod reads them. A failed round with no recorded cause SHALL read as `unknown`. With no `roadmap.state.url`, the ledger SHALL keep its entries in the memory of the process only. The ledger MUST NOT write a file.
 
 #### Scenario: A restart keeps the causes
-- **WHEN** a ledger with the recorded causes `provider` and `plan_defect` is written, and a new process loads the record
+- **WHEN** a ledger records the causes `provider` and `plan_defect` in the store, and a new process makes a ledger over the same store
 - **THEN** the new ledger holds those two causes in that order
 
-#### Scenario: A record from before the causes
-- **WHEN** the ledger file holds an entry of a job at the limit, with no causes, and a new process starts over it
-- **THEN** the start succeeds, the job is suspended, and its causes read as `unknown`
+#### Scenario: An entry with no causes
+- **WHEN** the store holds an entry of a job at the limit, with no causes
+- **THEN** the job is suspended, and its causes read as `unknown`
 
 ### Requirement: A round that the stop of the Service ends is not a failed round
 A round that ends with the error that the request budget raises when the Service is stopping, or with an error that has it as its cause, SHALL leave the count of failed rounds of its job as it was. A group of errors SHALL be a stop only when each member is. The stage job SHALL end with that error and SHALL make no failed item of it. Such a round SHALL count as `result="stopped"` and log no error line.
@@ -107,7 +103,7 @@ The Service SHALL read as a refused identity a reply that says the App installat
 - **THEN** the fetch raises `GitHubUnauthenticatedError`, and the Service halts
 
 ### Requirement: A restart keeps what stops the Service
-The halt, the GitHub requests of the last hour and the ledger of failed rounds SHALL be in `valkey-roadmap`, so a new pod reads them. A pod SHALL write each request to its window before it sends the request. A run that starts during a halt SHALL start no round. A ledger record that cannot be read SHALL end the read with an error that names the record.
+The halt, the GitHub requests of the last hour and the ledger of failed rounds SHALL be in `valkey-roadmap`, so a new pod reads them. A pod SHALL write each request to its window before it sends the request. A run that starts during a halt SHALL start no round.
 
 #### Scenario: A pod stops in the middle of a round
 - **WHEN** a pod sends 3 requests of a round and stops before the round ends
@@ -116,10 +112,6 @@ The halt, the GitHub requests of the last hour and the ledger of failed rounds S
 #### Scenario: A halt and a failed job
 - **WHEN** one pod writes the halt, a job fails its limit of rounds, and a new pod starts
 - **THEN** the new pod starts no round, and after a person clears the halt, the next round does not run the job
-
-#### Scenario: A record that cannot be read
-- **WHEN** the ledger record holds text that is not a record
-- **THEN** the read fails with an error whose details name the record
 
 ### Requirement: A rate limit holds every worker
 When a GitHub request of one worker meets a rate limit, no worker SHALL send a GitHub request of the identity before the wait that the rate limit asks for ends, also when the request is not sent again because its retries are spent.
@@ -133,7 +125,7 @@ When a GitHub request of one worker meets a rate limit, no worker SHALL send a G
 - **THEN** the other worker's request waits at least 60 s after the last refusal
 
 ### Requirement: The Service shows each suspended job
-`devops_cli_service_job_suspended` SHALL be 1, with the labels `repo`, `row` and `class`, while a job has failed its limit of rounds in a row, and 0 after it fails on new input or succeeds. The label `class` SHALL be the class of the last cause of the job, or `unknown` when that cause is no failure class. When the class of a job changes, or its entry clears, the series of the old class SHALL read 0. A ledger and a budget read back at start SHALL show what they hold.
+`devops_cli_service_job_suspended` SHALL be 1, with the labels `repo`, `row` and `class`, while a job has failed its limit of rounds in a row, and 0 after it fails on new input or succeeds. The label `class` SHALL be the class of the last cause of the job, or `unknown` when that cause is no failure class. When the class of a job changes, or its entry clears, the series of the old class SHALL read 0. A new pod that reads a suspended entry with a `retry_after` SHALL send its gauge.
 
 #### Scenario: A job that fails its limit of rounds
 - **WHEN** a ledger with a limit of 2 counts failures of one job on input a, a, b and b, then a success
@@ -143,12 +135,12 @@ When a GitHub request of one worker meets a rate limit, no worker SHALL send a G
 - **WHEN** a job fails twice with the class `provider` and a third time with the class `parser` on one input
 - **THEN** the series with `class="parser"` reads 1 and the series with `class="provider"` reads 0
 
-#### Scenario: A restart over the same volume
-- **WHEN** a new Service starts over a volume whose records hold 60 requests of the window and a suspended job
-- **THEN** its budget gauge reads 60 and the job's gauge reads 1
+#### Scenario: A new pod over the same store
+- **WHEN** a job failed its limit of rounds in one pod, and a round of a new pod reads its entry
+- **THEN** the round does not run the job, and the job's gauge reads 1
 
-#### Scenario: A record from before the classes
-- **WHEN** the ledger file holds an entry at the limit whose cause is the name `GitHubOperationError`
+#### Scenario: A cause that is no failure class
+- **WHEN** a new pod reads an entry at the limit whose cause is the name `GitHubOperationError`
 - **THEN** the gauge of the job reads 1 with `class="unknown"`
 
 ### Requirement: The Service limits its model calls to a configured count in flight
@@ -291,29 +283,6 @@ The log line that suspends a job SHALL name the failure class of the rounds and 
 - **WHEN** a job fails its limit of rounds with the class `provider`
 - **THEN** the log line that suspends the job contains `provider`, the time one hour after the last failed round, and `a comment of a person`
 
-### Requirement: The Service shows each state record that it could not write
-`devops_cli_service_state_unkept` SHALL be 1, with the label `record` set to `budget`, `halt` or `ledger`, after the last write of that record failed, and 0 after the next write of that record that works. A failed write SHALL stay one error log line, and the Service MUST NOT raise from the write. The Service SHALL set the gauge to 0 for each `StateRecord` when it starts, so each series exists before the first write of its record.
-
-#### Scenario: A budget write error
-- **WHEN** the budget record cannot be written and a request is admitted, then the record can be written and the next request is admitted
-- **THEN** `admit` raises nothing, one error log line names the record, the series `budget` reads 1, then 0, and the series of the other records do not exist
-
-#### Scenario: A halt write error
-- **WHEN** GitHub refuses the identity and the halt record cannot be written
-- **THEN** the Service is halted in memory, and the series `halt` reads 1
-
-#### Scenario: A ledger write error
-- **WHEN** a job fails a round and the ledger record cannot be written, then the record can be written and the job succeeds
-- **THEN** the round is counted in memory, the series `ledger` reads 1, then 0
-
-#### Scenario: A record that cannot be read
-- **WHEN** the ledger record holds text that is not a record
-- **THEN** the read fails with an error whose details name the record, and no series of the gauge changes
-
-#### Scenario: A Service that starts with no write
-- **WHEN** an offline test starts the Service and writes no state record
-- **THEN** the series of `devops_cli_service_state_unkept` of each `StateRecord` reads 0
-
 ### Requirement: A suspended job runs a probe round after its wait
 At or past its limit of failed rounds on one input, a job's ledger entry SHALL get `retry_after`: the time of the round plus `RETRY_AFTER` of the class of the last failure. A job past that time SHALL run one probe round with no new input. A failed probe round SHALL add 1 to the count and set a new `retry_after`. A successful one SHALL clear the entry. A round below the limit SHALL set no `retry_after`.
 
@@ -337,8 +306,8 @@ At or past its limit of failed rounds on one input, a job's ledger entry SHALL g
 - **WHEN** the probe round of a job succeeds
 - **THEN** the ledger holds no entry for the job, and the next failures count from 1
 
-### Requirement: A new input and an old record keep the digest rule
-A new input SHALL run a suspended job at once, before its `retry_after`, and a failure on a new input SHALL restart the count at 1 with no `retry_after`. A poll or a webhook alone SHALL bring no new input to any row. A ledger entry of four or five fields, written before `retry_after`, SHALL load with no `retry_after` and keep the digest rule: the job stays suspended on the same input at any later time. A ledger file that cannot be read SHALL still stop the start with an error that names it.
+### Requirement: A new input and an entry with no retry time keep the digest rule
+A new input SHALL run a suspended job at once, before its `retry_after`, and a failure on a new input SHALL restart the count at 1 with no `retry_after`. A poll or a webhook alone SHALL bring no new input to any row. An entry at the limit with no `retry_after` SHALL keep the digest rule: the job stays suspended on the same input at any later time.
 
 #### Scenario: A new input before the time
 - **WHEN** a person comments before `retry_after`, and the job fails in the round that follows
@@ -352,13 +321,9 @@ A new input SHALL run a suspended job at once, before its `retry_after`, and a f
 - **WHEN** a row of `NO_MODEL_ROWS` or `MODEL_ROWS` is suspended, and polls come each 10 minutes
 - **THEN** the row runs no round before its `retry_after`, runs one probe round at that time, and not each hour
 
-#### Scenario: A record of five fields
-- **WHEN** the ledger file holds an entry of 5 fields at the limit, and a poll comes 30 days later on the same input
-- **THEN** the file loads, the job is suspended, and it runs on a new input
-
-#### Scenario: A record that cannot be read
-- **WHEN** the ledger file holds text that is not a record, or an entry whose `retry_after` is no time
-- **THEN** the start fails with an error that names the file
+#### Scenario: An entry with no retry time
+- **WHEN** the store holds an entry at the limit with no `retry_after`, and a poll comes 30 days later on the same input
+- **THEN** the job is suspended, and it runs on a new input
 
 ### Requirement: The Service shows the seconds before the next probe round
 `devops_cli_service_job_retry_after_seconds` SHALL hold, with the labels `repo`, `row` and `class`, the seconds from the last failed round or check of a suspended job to its `retry_after`, and 0 for a job with no `retry_after`, for a job that is past it and for a job that succeeded.

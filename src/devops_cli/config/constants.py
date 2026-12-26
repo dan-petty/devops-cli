@@ -2048,10 +2048,6 @@ CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspend
 CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS: Final[str] = (
     "devops_cli_service_job_retry_after_seconds"
 )
-# 1 while the last write of a state record that the Service keeps on its volume failed, else 0, by
-# `record`: `ledger` (#4048, #4563). The Service sets the gauge to 0 for each state record when it
-# starts (#10698).
-CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept"
 # The deliveries of the hooks of a repository that got no 2xx answer since the last read of the
 # metrics row, and at least in the last `DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES`, by `repo`
 # and `code`, as GitHub records them (#5017, #6012). A refusal at the Cloudflare edge never gets to the webhook route, so the deliveries
@@ -2100,14 +2096,12 @@ CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
 CONST_SERVICE_METRICS_PORT: Final[int] = 8001
 CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
 CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 85
-# What the Service keeps on its volume so that a restart does not clear it (#2474, #4563), each a
-# file in the `roadmap` directory of the data directory, beside each repository's `schedule.json`:
-# the ledger of failed rounds and consecutive stops. The halt and request windows live in
-# `valkey-roadmap`. A GitHub login has no dot, so no file name is a repository owner's directory.
-CONST_SERVICE_FAILURES_FILENAME: Final[str] = "service-failures.json"
+# Where a process with no `valkey-roadmap` keeps the consecutive stops of the implement lane: a file
+# in the `roadmap` directory of the data directory, beside each repository's `schedule.json`. A
+# GitHub login has no dot, so the file name is no repository owner's directory.
 CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME: Final[str] = "service-consecutive-failures.json"
-# The cause the log line that suspends a job gives for a failed round that an earlier process
-# counted: the file keeps the count and not the cause (#2753).
+# The cause the log line that suspends a job gives for a failed round whose ledger entry holds no
+# cause (#2753).
 CONST_SERVICE_CAUSE_UNKNOWN: Final[str] = "unknown"
 CONST_SERVICE_PROBE_PATHS: Final[frozenset[str]] = frozenset(
     {
