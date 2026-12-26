@@ -9,7 +9,6 @@ and sends no close request. Starts in `mode="plan"` until 30 shadow cases are co
 
 from __future__ import annotations
 
-import ast
 import json
 import logging
 import re
@@ -25,7 +24,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES,
     CONST_ROADMAP_PREMISE_CAP,
 )
-from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.roadmap.body_hash import body_hashes, issue_references, text_of_a_person
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.decision_point import (
@@ -71,13 +69,6 @@ _STATUS_NEW_LABEL: Final[str] = "status/new"
 _DEP_HEADING_RE: Final[re.Pattern[str]] = re.compile(
     r"(?ims)^###\s+Dependencies\b.*?(?=^#{1,3}\s+|\Z)"
 )
-_FIELD_REF_RE: Final[re.Pattern[str]] = re.compile(r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\b")
-_ABSENCE_RE: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:defines?\s+no|does\s+not\s+define|do\s+not\s+define|has\s+no|have\s+no|lacks?|"
-    r"is\s+absent|are\s+absent)\b",
-    re.IGNORECASE,
-)
-_PY_PATH_RE: Final[re.Pattern[str]] = re.compile(r"`([A-Za-z0-9_./-]+\.py)`")
 _PERSON_CAUSE_PREMISE_REJECT: Final[str] = "premise_reject"
 SHADOW_CASE_TARGET: Final[int] = CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES
 
@@ -233,55 +224,9 @@ def _remove_dependency_numbers(body: str, targets: set[int]) -> str:
     return _DEP_HEADING_RE.sub(_rewrite_block, body, count=1)
 
 
-def _class_member_names(node: ast.ClassDef) -> Iterator[str]:
-    """Yield declared attribute and method names on `node`."""
-    for stmt in node.body:
-        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
-            yield stmt.target.id
-        elif isinstance(stmt, ast.Assign):
-            yield from (tgt.id for tgt in stmt.targets if isinstance(tgt, ast.Name))
-        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            yield stmt.name
-
-
-def _class_has_field(source_text: str, class_name: str, field_name: str) -> bool:
-    """Return True if Python `source_text` defines attribute or method `field_name` on `class_name`."""
-    try:
-        tree = ast.parse(source_text)
-    except SyntaxError:
-        return False
-    classes = (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == class_name)
-    return any(field_name in _class_member_names(cls_node) for cls_node in classes)
-
-
-def _find_present_field(store: RoadmapStore, outside: str) -> tuple[str, str, str] | None:
-    """Check lines claiming a `Class.field` absence against repository files on `store`."""
-    py_paths = _PY_PATH_RE.findall(outside)
-    if not py_paths:
-        try:
-            py_paths = [p for p in store.repository_files("src/devops_cli") if p.endswith(".py")][
-                :10
-            ]
-        except GitHubFileNotFoundError:
-            py_paths = []
-    if not py_paths:
-        return None
-    for line in outside.splitlines():
-        if not _ABSENCE_RE.search(line):
-            continue
-        for cls_name, fld_name in _FIELD_REF_RE.findall(line):
-            for rel_path in py_paths:
-                try:
-                    content = store.repository_file(rel_path)
-                except GitHubFileNotFoundError:
-                    continue
-                if _class_has_field(content, cls_name, fld_name):
-                    return cls_name, fld_name, rel_path
-    return None
-
-
 def resolve_premise_rule(store: RoadmapStore, item: Item) -> PremiseRuleResult:
-    """Evaluate deterministic premise rules over `item` using GitHub API reads only (#5508)."""
+    """Evaluate deterministic premise rules over `item` using GitHub API reads only (#5508). No rule
+    reads the code: the stage job probes the claims of the body about it (#11696)."""
     outside = text_of_a_person(item.body).strip()
     if not outside:
         return PremiseRuleResult(
@@ -302,32 +247,27 @@ def resolve_premise_rule(store: RoadmapStore, item: Item) -> PremiseRuleResult:
             repaired_body=_remove_dependency_numbers(item.body, {item.number}),
         )
 
+    completed: list[int] = []
     for dep_num in dep_nums:
         dep_issue = store.issue(dep_num)
-        if dep_issue is not None and dep_issue.state is GitHubState.CLOSED:
-            if dep_issue.state_reason == CloseReason.NOT_PLANNED:
-                return PremiseRuleResult(
-                    verdict="reject",
-                    rule="closed_dependency_not_planned",
-                    reason=f"Dependency #{dep_num} closed as not planned.",
-                    repairable=False,
-                )
+        if dep_issue is None or dep_issue.state is not GitHubState.CLOSED:
+            continue
+        if dep_issue.state_reason == CloseReason.NOT_PLANNED:
             return PremiseRuleResult(
                 verdict="reject",
-                rule="closed_dependency_completed",
-                reason=f"Dependency #{dep_num} is already closed.",
-                repairable=True,
-                repaired_body=_remove_dependency_numbers(item.body, {dep_num}),
+                rule="closed_dependency_not_planned",
+                reason=f"Dependency #{dep_num} closed as not planned.",
+                repairable=False,
             )
-
-    present = _find_present_field(store, outside)
-    if present is not None:
-        cls_name, fld_name, rel_path = present
+        completed.append(dep_num)
+    if completed:
+        numbers = ", ".join(f"#{dep_num}" for dep_num in completed)
         return PremiseRuleResult(
             verdict="reject",
-            rule="field_present",
-            reason=f"`{cls_name}` defines field `{fld_name}` in `{rel_path}`.",
-            repairable=False,
+            rule="closed_dependency_completed",
+            reason=f"Closed dependencies: {numbers}.",
+            repairable=True,
+            repaired_body=_remove_dependency_numbers(item.body, set(completed)),
         )
 
     return PremiseRuleResult(
@@ -536,6 +476,9 @@ def run_premise(
                 PremiseRecordKey.RULE: initial.rule
                 if repaired and verdict == "pass"
                 else effective.rule,
+                PremiseRecordKey.REASON: effective.reason
+                if effective.verdict == "reject"
+                else None,
                 PremiseRecordKey.AT: timestamp,
                 PremiseRecordKey.BODY_HASH: outside_hash,
             }

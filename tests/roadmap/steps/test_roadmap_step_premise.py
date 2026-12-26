@@ -18,7 +18,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import Settings
 from devops_cli.main import app
-from devops_cli.roadmap.body_hash import body_hashes
+from devops_cli.roadmap.body_hash import body_hashes, issue_references
 from devops_cli.roadmap.decision_point import Resolver
 from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
@@ -167,12 +167,20 @@ def test_refine_write_preserves_outside_hash_and_keeps_verdict() -> None:
             "closed_dependency_completed",
         ),
         (
-            "field_present",
-            "Bug: `PullStatus.labels` is absent and lacks the labels attribute.",
-            {"src/devops_cli/model.py": "class PullStatus:\n    labels: tuple[str, ...] = ()\n"},
+            "absence_phrase_beside_a_method_that_exists",
+            "`RoundPause.before_round` in `src/devops_cli/service.py` has no caller.",
+            {"src/devops_cli/service.py": "class RoundPause:\n    def before_round(self): ...\n"},
             {},
+            "pass",
+            "none",
+        ),
+        (
+            "closed_completed_dependency_before_a_not_planned_one",
+            "Fix issue.\n\n### Dependencies\n\n- #88\n- #99\n",
+            {},
+            {88: ("closed", "completed"), 99: ("closed", "not_planned")},
             "reject",
-            "field_present",
+            "closed_dependency_not_planned",
         ),
         (
             "valid_item",
@@ -296,6 +304,48 @@ def test_one_repair_clears_fixable_reject_and_prevents_premise_reject() -> None:
     assert has_person_cause(item) is False
 
 
+def test_one_repair_removes_each_completed_dependency() -> None:
+    """An item with two completed dependencies stayed refused after its one repair (#11696)."""
+    store = InMemoryRoadmapStore()
+    done = [
+        store.seed_issue(f"Dep {n}", state=GitHubState.CLOSED, state_reason="completed")
+        for n in range(2)
+    ]
+    waits = store.seed_issue("Dep open")
+    lines = "\n".join(f"- #{n}" for n in (*done, waits))
+    num = _seed_triage_item(store, body=f"Fix bug.\n\n### Dependencies\n\n{lines}\n")
+
+    (line,) = run_premise(store, repo=REPO, mode="on", now=NOW).lines
+
+    item = store.item(num)
+    assert item is not None
+    assert (line.verdict, line.rule, line.repaired) == ("pass", "closed_dependency_completed", True)
+    assert issue_references(item.body) == (waits,)
+    assert item.job_record.keys().isdisjoint({PremiseRecordKey.CAUSE, PremiseRecordKey.REASON})
+
+
+def test_the_return_of_a_refused_item_names_what_is_false() -> None:
+    """The comment of the stage job named the rule only, so nobody saw which text to change
+    (#11696)."""
+    from devops_cli.roadmap.stage.stage import StageTarget, _return_premise
+    from devops_cli.roadmap.stage.stage_job_phases import guard_recorded_premise
+
+    store = InMemoryRoadmapStore()
+    dropped = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="not_planned")
+    num = _seed_triage_item(store, body=f"Fix bug.\n\n### Dependencies\n\n- #{dropped}\n")
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+    item = store.item(num)
+    assert item is not None
+
+    premise = guard_recorded_premise(StageTarget(item, "fix", "test-slug"))
+    assert premise is not None
+    _return_premise(store, premise, repo=REPO)
+
+    (comment,) = store.comments_on(num)
+    assert f"Dependency #{dropped} closed as not planned." in comment.body
+    assert "class field" not in comment.body
+
+
 @pytest.mark.parametrize("change", ["edited", "closed"])
 def test_a_pass_reads_each_due_item_again_before_its_verdict(
     change: str, monkeypatch: pytest.MonkeyPatch
@@ -408,7 +458,6 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
     from devops_cli.roadmap.steps.premise import (
         PremiseLineResult,
         PremiseRunSummary,
-        _class_has_field,
         _remove_dependency_numbers,
     )
     from devops_cli.roadmap.stores.store import install_roadmap_store, reset_roadmap_store
@@ -479,10 +528,6 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
     assert "#99" not in cleaned
     only_dep = "Fix bug.\n\n### Dependencies\n\n- #99\n"
     assert "None" in _remove_dependency_numbers(only_dep, {99})
-
-    assert _class_has_field("def broken(:\n", "C", "x") is False
-    assert _class_has_field("class C:\n    y = 1\n    def m(self): pass\n", "C", "y") is True
-    assert _class_has_field("class C:\n    def m(self): pass\n", "C", "m") is True
 
     # 5. stage_job_phases guard hash mismatch and _decide returning FalsePremise:
     body = "Fix bug in `src/devops_cli/ok.py`."

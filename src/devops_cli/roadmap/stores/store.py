@@ -666,6 +666,7 @@ class PremiseRecordKey(StrEnum):
 
     VERDICT = "premise.verdict"
     RULE = "premise.rule"
+    REASON = "premise.reason"
     AT = "premise.at"
     BODY_HASH = "premise.body_hash"
     REPAIRED = "premise.repaired"

@@ -4322,6 +4322,12 @@ class RoadmapMessages:
         "item to New and opens no plan pull request. A body edit brings it back to refinement."
     )
     stage_returned_plan_premise_line: str = "- #{number} {title}: the plan finds the premise false."
+    # The return of an item that the triage refused before a plan (#5508, #11696).
+    stage_returned_triage_premise: str = (
+        "The triage refused this item: {evidence} The stage job returns this item to New and plans "
+        "no change. A body edit brings it back to refinement."
+    )
+    stage_returned_triage_premise_line: str = "- #{number} {title}: the triage refused the item."
     # The return of an item whose plans failed on the same body for a plan defect (#4491).
     stage_returned_plan_defects: str = (
         "The stage job could not plan this item {count} times on the same body, and the limit "
