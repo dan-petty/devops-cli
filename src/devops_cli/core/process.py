@@ -55,7 +55,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
 from devops_cli.core import clock
-from devops_cli.core.sigint_hold import SigintHold
+from devops_cli.core.signal_hold import SignalHold
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import (
@@ -951,14 +951,16 @@ def _run_child(
     """Start `cmd` and wait up to `timeout` for it, as `subprocess.run` does with no `check`. A
     child that gets the session's token starts in a session of its own (`own_session`). A
     timeout, a Ctrl+C, a cancellation probe or another error while the child runs stops the child
-    and its descendants (`_stop_tree`), then raises again. A signal that is no `Exception`
+    and its descendants (`_stop_tree`), then raises again. A SIGTERM during the start waits for the
+    record of the child, so its handler stops this child too. A signal that is no `Exception`
     carries the captured standard output (`stopped_child_stdout`). A child that writes to `files`
     (`_output_files`) has all its output on the error of each stop."""
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
         kwargs["stdout"], kwargs["stderr"] = files or (subprocess.PIPE, subprocess.PIPE)
-    hold = SigintHold.start()
+    # With both signals, the stop of the process is the last one, so the caller sees it.
+    hold = SignalHold.start(signal.SIGINT, signal.SIGTERM)
     try:
         with subprocess.Popen(cmd, start_new_session=own_session, **kwargs) as child:
             try:
@@ -989,7 +991,8 @@ def _run_child(
             finally:
                 _forget_child(child.pid)
     finally:
-        hold.restore()
+        # A start that raises has not sent a held signal again.
+        hold.release()
     if files is not None:
         stdout, stderr = _read_output(files)
     return subprocess.CompletedProcess(cmd, child.returncode, stdout, stderr)
@@ -1036,7 +1039,7 @@ def _announce_interrupt(child: subprocess.Popen[Any], grace: float) -> None:
         print_warning(text, to_stderr=True)
 
 
-def _interrupt_and_wait(child: subprocess.Popen[Any], grace: float, hold: SigintHold) -> None:
+def _interrupt_and_wait(child: subprocess.Popen[Any], grace: float, hold: SignalHold) -> None:
     """Send one SIGINT to `child` and give it up to `grace` seconds to end by itself. A child that
     takes a second signal as the order to give up, such as `tofu`, saves its work in that time.
     `communicate` gives it the rest of its input meanwhile. A second Ctrl+C ends the wait, also one
@@ -1073,7 +1076,7 @@ def _stop_tree(
     starts between the walk and the signals can escape, unless it stays in the group of a child in
     its own session. No helper that the child started, such as `git-remote-https`, keeps the
     token in its environment after the stop."""
-    hold = SigintHold() if interrupt_grace is None else SigintHold.start()
+    hold = SignalHold() if interrupt_grace is None else SignalHold.start()
     try:
         descendants = _descendants(child)
         if interrupt_grace is not None:
@@ -1182,6 +1185,18 @@ def _remove_private_tmpdirs() -> None:
 def _record_child(child: Any) -> None:
     """Record a child that a seam method started, so the stop of a SIGTERM finds it (#8514)."""
     _LIVE_CHILDREN[child.pid] = child
+
+
+def _start_recorded(cmd: Sequence[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+    """Start a child that lasts longer than this call, and record it. A SIGTERM or a Ctrl+C during
+    the start waits for the record, so a handler that stops the children stops this one too (#11672)."""
+    hold = SignalHold.start(signal.SIGINT, signal.SIGTERM)
+    try:
+        child = subprocess.Popen(list(cmd), **kwargs)
+        _record_child(child)
+        return child
+    finally:
+        hold.release()
 
 
 def _forget_child(pid: int) -> None:
@@ -1549,15 +1564,13 @@ class DefaultProcessRunner:
         The seam records the child, so a SIGTERM stop signals it (#8514).
         """
         require_child_start_allowed()
-        child = subprocess.Popen(
-            list(cmd),
+        return _start_recorded(
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
         )
-        _record_child(child)
-        return child
 
     def spawn_attached(
         self,
@@ -1576,15 +1589,13 @@ class DefaultProcessRunner:
         sub_env = build_subprocess_env(
             isolate_env=isolate_env, extra_allowed_keys=extra_allowed_env
         )
-        child = subprocess.Popen(
-            list(cmd),
+        return _start_recorded(
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=sub_env,
         )
-        _record_child(child)
-        return child
 
     def stop_children(
         self,

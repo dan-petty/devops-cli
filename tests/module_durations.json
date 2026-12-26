@@ -574,7 +574,7 @@
   "tests/core/test_review_dry_run_preview.py": 0.0,
   "tests/core/test_scan_complexity.py": 0.3,
   "tests/core/test_serialization.py": 0.0,
-  "tests/core/test_sigint_hold.py": 0.0,
+  "tests/core/test_signal_hold.py": 0.0,
   "tests/core/test_subprocess_env_boundary.py": 10.7,
   "tests/core/test_subprocess_env_file_write.py": 0.8,
   "tests/core/test_subprocess_env_gh_kubectl.py": 0.6,

@@ -46,7 +46,7 @@ Decision-model failures SHALL leave job results, records, issues, and branches u
 - **THEN** the command exits 0 and prints JSON with `attempts: 12`, retained `cause` (`name`, `agreement`, `cut`), and removed entries with reasons `no fitted cut`, `no gain over the failure class`, and `no gain over the run facts`
 
 ### Requirement: Attempt kill handler holds SIGINT while stopping seam children
-`_raise_killed` SHALL hold `SIGINT` with `SigintHold` while running `_stop_seam_children(signal.SIGTERM)` and restore the previous `SIGINT` handler before raising `AttemptKilled`, so a `Ctrl+C` during teardown does not cut child cleanup short.
+`_raise_killed` SHALL hold `SIGINT` with `SignalHold` while running `_stop_seam_children(signal.SIGTERM)` and restore the previous `SIGINT` handler before raising `AttemptKilled`, so a `Ctrl+C` during teardown does not cut child cleanup short.
 
 #### Scenario: SIGINT during SIGTERM attempt stop does not abort child cleanup
 - **WHEN** `SIGINT` arrives while `_raise_killed` runs `stop_children(signal.SIGTERM)` inside `sigterm_raises()`

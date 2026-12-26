@@ -97,12 +97,12 @@ The gh token lookup MUST use `tenacity` with two attempts, `subprocess.TimeoutEx
 - **WHEN** `uv run pytest -q tests/core/test_process_contract.py -k cancel_probe` runs a real child that sleeps and a probe that raises after two polls
 - **THEN** the child process tree ends and the runner raises the probe's error.
 
-### Requirement: SigintHold preserves SIG_IGN for parent and child processes
-When the current `SIGINT` disposition is `signal.SIG_IGN`, `SigintHold.start()` SHALL leave `signal.SIG_IGN` installed rather than installing a Python handler, so child processes started via `run_subprocess` inherit `SIG_IGN` across `exec()`.
+### Requirement: SignalHold preserves SIG_IGN for parent and child processes
+When the current disposition of a signal is `signal.SIG_IGN`, `SignalHold.start()` SHALL leave `signal.SIG_IGN` installed rather than installing a Python handler, so child processes started via `run_subprocess` inherit `SIG_IGN` across `exec()`.
 
 #### Scenario: Child inherits SIG_IGN while parent ignores SIGINT
-- **WHEN** a process with `SIGINT` set to `SIG_IGN` enters `SigintHold.start()` and starts a child via `run_subprocess`
-- **THEN** the child observes `signal.getsignal(signal.SIGINT) == signal.SIG_IGN` and the parent keeps `SIG_IGN` after `release()`
+- **WHEN** a process with `SIGINT` or `SIGTERM` set to `SIG_IGN` starts a child via `run_subprocess`
+- **THEN** the disposition is `SIG_IGN` during the start of the child, and the parent keeps `SIG_IGN` after the call
 
 ### Requirement: A missing working directory
 `run_subprocess` SHALL name the working directory, and not the program, in the `stderr` of a child that cannot start because its `cwd` does not exist. The return code SHALL be 127.
