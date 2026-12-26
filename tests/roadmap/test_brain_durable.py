@@ -535,6 +535,58 @@ def test_show_does_not_read_a_refused_entry(client: Any) -> None:
     assert brain_durable.read_entry("entry:retired", _reader(), client=client) is not None
 
 
+def _pages(client: Any, *fields: str) -> list[list[dict[str, Any]]]:
+    """The rows of each page of the list, read by cursor until no page follows."""
+    from devops_cli.config.constants import CONST_MCP_MAX_BRAIN_OUTPUT_CHARS
+    from devops_cli.roadmap import brain_durable
+
+    pages: list[list[dict[str, Any]]] = []
+    cursor = ""
+    while not pages or cursor:
+        page = brain_durable.list_entries(
+            _reader(),
+            cursor=cursor,
+            limit=brain_durable.LIST_MAX_LIMIT,
+            fields=fields,
+            client=client,
+        )
+        assert len(json.dumps(page)) < CONST_MCP_MAX_BRAIN_OUTPUT_CHARS
+        pages.append(page["entries"])
+        cursor = page["next_cursor"]
+    return pages
+
+
+def test_a_list_of_whole_entries_ends_each_page_below_the_limit_of_an_answer(client: Any) -> None:
+    """40 of the largest entries. JSON writes each byte of the body with 6 characters, so they need
+    about 4 million characters, and an answer of the brain endpoint holds 1.3 million."""
+    from devops_cli.config.defaults import DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES
+
+    body = "\x01" * DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES
+    entries = [_entry(f"{number:016d}", body=body) for number in range(40)]
+    for entry in entries:
+        _put(client, REPO, entry)
+
+    pages = _pages(client, "record")
+
+    assert len(pages) > 1
+    assert [row["record"] for page in pages for row in page] == entries
+
+
+def test_an_entry_above_the_limit_of_a_page_comes_alone(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No page is empty while an entry is left, so the cursor always moves."""
+    from devops_cli.roadmap import brain_durable
+
+    monkeypatch.setattr(brain_durable, "LIST_MAX_CHARS", 100)
+    for name, size in (("a", 5), ("b", 500), ("c", 5), ("d", 5)):
+        _put(client, REPO, _entry(name, title="t" * size))
+
+    pages = _pages(client, "identifier", "title")
+
+    assert [[row["identifier"] for row in page] for page in pages] == [["a"], ["b"], ["c", "d"]]
+
+
 def test_public_output_holds_approved_entries_without_a_mark_only() -> None:
     from devops_cli.roadmap.brain_visibility import Purpose, allowed_visibility
 

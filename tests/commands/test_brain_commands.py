@@ -754,6 +754,38 @@ def test_list_gives_no_private_entry_to_a_public_session(
     assert [row["identifier"] for row in payload["entries"]] == ["public"]
 
 
+def _exported(result: Result) -> list[dict[str, Any]]:
+    assert result.exit_code == 0, result.output
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def test_export_with_no_url_gives_the_whole_entries_of_the_store(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    """The scopes of the session are its repository and the owner scope. The entry of another
+    repository and a pending proposal are not in the export."""
+    seeded = [
+        _seed(roadmap_state_valkey, "a", body="line 1\nline 2", later_field={"kept": True}),
+        _seed(roadmap_state_valkey, "b", state="retired"),
+        _seed(roadmap_state_valkey, "c", scope="owner", kind="decision"),
+    ]
+    _seed(roadmap_state_valkey, "other", scope=OTHER)
+    _seed_pending(roadmap_state_valkey, "p1")
+
+    assert _exported(_run("export")) == seeded
+    assert _exported(_run("export", "--scope", "owner")) == seeded[2:]
+
+
+def test_export_gives_no_private_entry_of_the_store_to_a_public_session(
+    roadmap_state_valkey: ValkeyCacheTier, public_repo: None
+) -> None:
+    _seed(roadmap_state_valkey, "private")
+    _seed(roadmap_state_valkey, "owner-private", scope="owner")
+    public = _seed(roadmap_state_valkey, "public", visibility="public")
+
+    assert _exported(_run("export")) == [public]
+
+
 def _digest(harness: str, *extra: str) -> Result:
     return _run("digest", "--harness", harness, "--json", *extra)
 

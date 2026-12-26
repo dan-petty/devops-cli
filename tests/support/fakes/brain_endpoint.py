@@ -53,9 +53,10 @@ class BrainEndpointFake:
         kept = {"content-type": reply.headers.get("content-type", "")}
         return httpx2.Response(reply.status_code, headers=kept, content=reply.content)
 
-    def answer(self, command: str, value: dict[str, Any]) -> None:
-        """Script the JSON that `devops brain <command>` prints on the server."""
-        self._dispatcher.answer(json.dumps(value), command=("brain", command))
+    def answer(self, command: str, value: dict[str, Any], holds: str = "") -> None:
+        """Script the JSON that `devops brain <command>` prints on the server. With `holds`, only a
+        command that holds that word, such as the cursor of a page, gets this answer."""
+        self._dispatcher.answer(json.dumps(value), command=("brain", command), holds=holds)
 
     def refuse_command(self, command: str, text: str, holds: str = "") -> None:
         """Script a `devops brain <command>` that prints `text` and exits 1 on the server. With

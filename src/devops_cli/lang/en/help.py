@@ -3417,7 +3417,7 @@ class StoreCommandHelp:
 
 @dataclass(frozen=True)
 class BrainCommandHelp:
-    app: str = "Search, show, list, digest, add and update the project brain."
+    app: str = "Search, show, list, digest, add, update and export the project brain."
     search: str = "Search the project brain and print the ranked entries with their sources."
     show: str = "Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID."
     list: str = "List the durable brain entries that the caller may read, one page at a time."
@@ -3451,6 +3451,14 @@ class BrainCommandHelp:
     feedback_op: str = (
         "The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of "
         "the same client. Tombstone says that you deleted the note, so its entry leaves the brain."
+    )
+    status: str = (
+        "Show if this workstation can use the brain endpoint: its URL, whether it answers, its "
+        "contract and its highest record schema. With no URL, print the command that sets it."
+    )
+    export: str = (
+        "Print each durable brain entry that the caller may read, as one JSON line with the field "
+        "names of the store. A session of a public repository gets the public entries only."
     )
     gate: str = "Check text against the brain privacy gate without making any network request."
     gate_stdin: str = "Read the text to check from standard input."
