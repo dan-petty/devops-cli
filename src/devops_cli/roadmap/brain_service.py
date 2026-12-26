@@ -338,11 +338,15 @@ def _shared_records(repo: str) -> tuple[BrainRecord, ...] | None:
         return None
     mark = _index_mark(repo)
     found: list[BrainRecord] = []
-    for key in keys:
-        number = _key_number(key)
-        held = None if number is None else index.held_entry(number)
-        if held is not None:
-            found.append(_record(held, mark))
+    try:
+        for key in keys:
+            number = _key_number(key)
+            held = None if number is None else index.held_entry(number)
+            if held is not None:
+                found.append(_record(held, mark))
+    except BrainStoreError as exc:
+        logger.debug("The brain index stopped inside a read: %s", exc)
+        return None
     return tuple(found)
 
 
@@ -847,17 +851,14 @@ def read_brain_entry(
     `entry:<id>` for a durable entry and `proposal:<id>` for a pending proposal of the client of
     the reader, which also reads the private entries of `private_scope`. None when `repo` is outside
     the run's access scope, for an id of another kind, for an item that the index holds no entry
-    for, for an entry that the reader may not read, and while the store does not answer: an unknown
-    id and an unreadable id look the same."""
+    for, and for an entry that the reader may not read: an unknown id and an unreadable id look the
+    same. A store that does not answer raises `BrainStoreError`, because nobody knows then whether
+    it holds the entry (#11802)."""
     _check_private_scope(private_scope)
     if not _can_read_shared_index(repo):
         return None
     if entry_id.partition(":")[0] in {"entry", "proposal"}:
-        try:
-            hit = brain_durable.read_entry(entry_id, reader or _default_reader(repo, private_scope))
-        except (BrainStoreError, DevOpsCLIError, OSError) as exc:
-            logger.debug("The entries tier of the project brain failed: %s", exc)
-            return None
+        hit = brain_durable.read_entry(entry_id, reader or _default_reader(repo, private_scope))
         return None if hit is None else _entry_record(hit)
     number = _item_number(entry_id)
     if number is None:

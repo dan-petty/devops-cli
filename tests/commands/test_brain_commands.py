@@ -19,6 +19,7 @@ from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
 from devops_cli.commands import brain as brain_command
+from devops_cli.config.constants import CONST_EXIT_NO_INPUT
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
 from devops_cli.roadmap.brain_entries import BrainEntry
@@ -131,12 +132,35 @@ def test_brain_show_prints_one_entry_with_its_sources(brain: BrainIndex) -> None
 
 
 def test_brain_show_reports_an_entry_that_the_index_does_not_hold(brain: BrainIndex) -> None:
-    """An id that the index does not hold exits nonzero and names it."""
+    """An id that the index does not hold exits with the code of a missing input and names it."""
     brain.write(_entry(7), Related())
 
     result = CliRunner().invoke(app, ["brain", "show", "item:8", "--json", "--repo", REPO])
 
-    assert (result.exit_code, "item:8" in result.output) == (1, True)
+    assert (result.exit_code, "holds no entry item:8" in result.output) == (
+        CONST_EXIT_NO_INPUT,
+        True,
+    )
+
+
+@pytest.mark.parametrize("entry_id", ["item:7", "item:8", "entry:e1", "proposal:p1"])
+def test_brain_show_gives_the_error_of_a_store_that_does_not_answer(
+    brain: BrainIndex, valkey_server: FakeServer, private_repo: None, entry_id: str
+) -> None:
+    """While the store is down, nobody knows whether it holds the entry, so the command names the
+    store and does not say that the entry is missing (#11802)."""
+    brain.write(_entry(7), Related())
+    valkey_server.connected = False
+
+    result = CliRunner().invoke(app, ["brain", "show", entry_id, "--repo", REPO])
+    valkey_server.connected = True
+
+    assert (
+        result.exit_code,
+        "The brain store" in result.output,
+        "roadmap.state.url" in result.output,
+        "no entry" in result.output,
+    ) == (1, True, True, False)
 
 
 def test_brain_search_reports_the_local_fallback(
@@ -688,7 +712,7 @@ def test_show_gives_one_not_found_for_an_unknown_and_an_unreadable_id(
     unknown = _run("show", "entry:nothing")
     unreadable = _run("show", "entry:secret")
 
-    assert unknown.exit_code == unreadable.exit_code != 0
+    assert (unknown.exit_code, unreadable.exit_code) == (CONST_EXIT_NO_INPUT, CONST_EXIT_NO_INPUT)
     assert unknown.output.replace("nothing", "X") == unreadable.output.replace("secret", "X")
 
 

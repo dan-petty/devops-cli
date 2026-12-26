@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typer.testing import CliRunner
 
+from devops_cli.config.constants import CONST_EXIT_NO_INPUT
 from devops_cli.core.repo import reset_repo_caches
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
@@ -442,7 +443,7 @@ def test_a_private_scope_outside_service_repos_opens_nothing(
 
     shown = CliRunner().invoke(app, ["brain", "show", "entry:x-private", *named])
 
-    assert (_search(*named), shown.exit_code) == (sorted(PUBLIC_HITS), 1)
+    assert (_search(*named), shown.exit_code) == (sorted(PUBLIC_HITS), CONST_EXIT_NO_INPUT)
 
 
 @pytest.mark.usefixtures("endpoint", "entries", "index")
@@ -560,7 +561,7 @@ def test_show_gives_an_index_entry_of_another_private_repository_for_its_scope_o
     named = CliRunner().invoke(app, [*show, "--private-scope", SECRET])
 
     entry = json.loads(named.stdout)
-    assert (unnamed.exit_code, WORD in unnamed.output) == (1, False)
+    assert (unnamed.exit_code, WORD in unnamed.output) == (CONST_EXIT_NO_INPUT, False)
     assert (entry["number"], entry["scope"], entry["visibility"]) == (7, SECRET, "private")
 
 
@@ -582,7 +583,7 @@ def test_a_private_session_names_another_private_repository_too(
     assert unnamed == sorted([_public("secret", SECRET), *OWN_HITS[1:], *PUBLIC_HITS[1:]])
     assert named == sorted([*unnamed, _private("secret", SECRET)])
     assert sorted(listed) == ["owner-private", "owner-public", "secret-public"]
-    assert (digest["lines"], digest["text"], shown.exit_code) == ([], "", 1)
+    assert (digest["lines"], digest["text"], shown.exit_code) == ([], "", CONST_EXIT_NO_INPUT)
 
 
 @pytest.mark.usefixtures("endpoint", "entries")

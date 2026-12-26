@@ -14,7 +14,9 @@ One layer wraps each tool call of the brain role. It does six things:
 - It logs the role, the tool, the client, the outcome and the duration, and it puts the client and
   the outcome on the span of the call. It logs and records no argument value and no entry text,
   because an argument of a brain tool is the text of a note (`SECURITY.md`).
-- It counts the call and its duration for the state metrics of the endpoint.
+- It counts the call and its duration for the state metrics of the endpoint. The outcome of the call
+  tells a mistake of the client from a failure of the endpoint, because SLO
+  `brain-mcp-availability` counts `error` and `unavailable` only (#11802).
 """
 
 from __future__ import annotations
@@ -24,15 +26,19 @@ import logging
 import time
 from typing import Any, Final
 
-from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token, get_http_request
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 
 from devops_cli.ai.mcp.dispatcher import stdout_is_the_answer
-from devops_cli.ai.mcp.server import max_output_chars
-from devops_cli.config.constants import CONST_MCP_MAX_BRAIN_OUTPUT_CHARS
+from devops_cli.ai.mcp.server import FailedCallError, max_output_chars
+from devops_cli.config.constants import (
+    CONST_EXIT_NO_INPUT,
+    CONST_EXIT_USAGE,
+    CONST_MCP_MAX_BRAIN_OUTPUT_CHARS,
+)
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.brain_contract import BRAIN_CONTRACT, CONTRACT_HEADER, refusal_text
 from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.telemetry.instruments import (
@@ -47,9 +53,17 @@ _UNKNOWN_CLIENT: Final = "unknown"
 
 OUTCOME_OK: Final = "ok"
 OUTCOME_ERROR: Final = "error"
+OUTCOME_MISSING: Final = "missing"
 OUTCOME_REFUSED: Final = "refused"
 OUTCOME_DEGRADED: Final = "degraded"
 OUTCOME_UNAVAILABLE: Final = "unavailable"
+
+# The exit codes of a command that answered well: the client asked for an entry that it cannot get,
+# or gave a wrong argument. Each other code is a failure of the endpoint or of its store.
+_MISTAKE_OF_THE_CLIENT: Final = {
+    CONST_EXIT_NO_INPUT: OUTCOME_MISSING,
+    CONST_EXIT_USAGE: OUTCOME_REFUSED,
+}
 
 
 def _client_of_the_call() -> str:
@@ -81,9 +95,21 @@ def _outcome_of(answer: dict[str, Any]) -> str:
     return OUTCOME_UNAVAILABLE if answer.get("tier") == "unavailable" else OUTCOME_DEGRADED
 
 
+def _outcome_of_failure(exc: Exception) -> str:
+    """`missing` or `refused` when the exit code of the call names a mistake of the client, and
+    `error` for any other failure. An argument that the server refuses while it builds the command
+    line is a `ValidationError`, which the MCP library wraps."""
+    if isinstance(exc.__cause__, ValidationError):
+        return OUTCOME_REFUSED
+    if isinstance(exc, FailedCallError):
+        return _MISTAKE_OF_THE_CLIENT.get(exc.exit_code, OUTCOME_ERROR)
+    return OUTCOME_ERROR
+
+
 def with_contract(result: ToolResult) -> tuple[ToolResult, str]:
     """`result` with `contract` and `max_schema` added to its JSON object, and the outcome of the
-    answer. An answer that is not a JSON object is wrapped in one under the key `output`."""
+    answer. An answer that is not a JSON object is wrapped in one under the key `output`, and it is an
+    `error`, because each brain command prints one object and the client refuses the text."""
     fields = {"contract": BRAIN_CONTRACT, "max_schema": SCHEMA}
     text = next(
         (str(getattr(c, "text", "")) for c in result.content if getattr(c, "type", "") == "text"),
@@ -93,10 +119,12 @@ def with_contract(result: ToolResult) -> tuple[ToolResult, str]:
         parsed = json.loads(text)
     except ValueError:
         parsed = None
-    body: dict[str, Any] = (
-        {**parsed, **fields} if isinstance(parsed, dict) else {**fields, "output": text}
-    )
-    return ToolResult(content=json.dumps(body), structured_content=body), _outcome_of(body)
+    body: dict[str, Any]
+    if isinstance(parsed, dict):
+        body, outcome = {**parsed, **fields}, _outcome_of(parsed)
+    else:
+        body, outcome = {**fields, "output": text}, OUTCOME_ERROR
+    return ToolResult(content=json.dumps(body), structured_content=body), outcome
 
 
 class BrainEndpointMiddleware(Middleware):
@@ -113,19 +141,15 @@ class BrainEndpointMiddleware(Middleware):
         try:
             speaks = _contract_of_the_call()
             if speaks not in (BRAIN_CONTRACT, BRAIN_CONTRACT - 1):
-                outcome = OUTCOME_REFUSED
-                raise ToolError(refusal_text(BRAIN_CONTRACT))
+                raise FailedCallError(refusal_text(BRAIN_CONTRACT), CONST_EXIT_USAGE)
             with (
                 max_output_chars.set(CONST_MCP_MAX_BRAIN_OUTPUT_CHARS),
                 stdout_is_the_answer.set(True),
             ):
                 answered, outcome = with_contract(await call_next(context))
             return answered
-        except ToolError:
-            outcome = OUTCOME_REFUSED if outcome == OUTCOME_REFUSED else OUTCOME_ERROR
-            raise
-        except Exception:
-            outcome = OUTCOME_ERROR
+        except Exception as exc:
+            outcome = _outcome_of_failure(exc)
             raise
         finally:
             duration = time.monotonic() - started

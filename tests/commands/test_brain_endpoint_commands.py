@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.config.constants import CONST_MCP_MAX_COMMAND_OUTPUT_CHARS
+from devops_cli.config.constants import CONST_EXIT_NO_INPUT, CONST_MCP_MAX_COMMAND_OUTPUT_CHARS
 from devops_cli.config.defaults import DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES
 from devops_cli.main import app
 from devops_cli.roadmap import brain_durable, brain_service
@@ -330,8 +330,11 @@ def test_show_gives_one_not_found_for_a_private_entry_and_an_unknown_id(
 
     unknown = _run("show", "entry:p1")
 
-    assert (private.exit_code, "private title" in private.output) == (0 if found else 1, found)
-    assert unknown.exit_code == 1
+    assert (private.exit_code, "private title" in private.output) == (
+        0 if found else CONST_EXIT_NO_INPUT,
+        found,
+    )
+    assert unknown.exit_code == CONST_EXIT_NO_INPUT
     # The log of the fake server goes to standard error, so only standard output is compared.
     assert found or (private.stdout, private.exit_code) == (unknown.stdout, unknown.exit_code)
 

@@ -36,7 +36,7 @@ A brain read SHALL tell an outage from a missing configuration. The brain search
 - **THEN** `search` exits 0 with the checkout hits and the tier `not configured`, and each other command exits 1 with `not configured`
 
 ### Requirement: Brain show reads one entry with its sources
-The brain show command SHALL print one entry that the caller may read, with the URL of each reference of the entry, as JSON when `--json` is set. It SHALL take the id forms `item:<n>`, `entry:<id>` and `proposal:<id>`. An unknown id and an id that the caller cannot read SHALL give the same `not found` answer.
+The brain show command SHALL print one entry that the caller may read, with the URL of each reference, as JSON when `--json` is set. It SHALL take the id forms `item:<n>`, `entry:<id>` and `proposal:<id>`. An unknown id and an id that the caller cannot read SHALL give the same `not found` answer and exit code 66. A store that does not answer SHALL give the error of the store and exit code 1.
 
 #### Scenario: Show one entry
 - **WHEN** A test stores one entry with two references in the fake tier and runs the brain show command with the id of the entry.
@@ -48,7 +48,11 @@ The brain show command SHALL print one entry that the caller may read, with the 
 
 #### Scenario: Unknown and unreadable ids look the same
 - **WHEN** A test runs the brain show command with an unknown `entry:<id>` and then with the id of a private entry that the caller cannot read.
-- **THEN** Both runs print the same `not found` text and exit with the same code.
+- **THEN** Both runs print the same `not found` text and exit with code 66.
+
+#### Scenario: The store does not answer
+- **WHEN** the store is down and a test runs the brain show command with an id that it holds and with one that it does not hold
+- **THEN** both runs exit 1 and name the brain store, and none says that the entry is missing
 
 ### Requirement: A brain command makes no request with a dry run
 Each brain command SHALL send no request when `--dry-run` is set.

@@ -10,6 +10,7 @@ from typing import Annotated, NoReturn
 
 import typer
 
+from devops_cli.config.constants import CONST_EXIT_FAILURE
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import HELP, MESSAGES
@@ -96,6 +97,7 @@ def _one_mode(**modes: bool) -> None:
         _refuse(MESSAGES.roadmap.plan_modes_exclusive.format(modes=listed))
 
 
-def _refuse(message: str) -> NoReturn:
+def _refuse(message: str, exit_code: int = CONST_EXIT_FAILURE) -> NoReturn:
+    """Stop the command with `message` and `exit_code`."""
     print_error(message)
-    raise typer.Exit(1)
+    raise typer.Exit(exit_code)
