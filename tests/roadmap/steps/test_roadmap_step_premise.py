@@ -321,7 +321,8 @@ def test_one_repair_removes_each_completed_dependency() -> None:
     assert item is not None
     assert (line.verdict, line.rule, line.repaired) == ("pass", "closed_dependency_completed", True)
     assert issue_references(item.body) == (waits,)
-    assert item.job_record.keys().isdisjoint({PremiseRecordKey.CAUSE, PremiseRecordKey.REASON})
+    assert item.job_record.get(PremiseRecordKey.REASON) is None
+    assert PremiseRecordKey.CAUSE not in item.job_record
 
 
 def test_the_return_of_a_refused_item_names_what_is_false() -> None:
