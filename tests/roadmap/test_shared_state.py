@@ -17,7 +17,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fakeredis import FakeServer
 
-from devops_cli.exceptions import SharedStateUnavailableError
+from devops_cli.config.constants import (
+    CONST_SERVICE_METRIC_BUDGET_HOLDS,
+    CONST_SERVICE_METRIC_BUDGET_SPENT,
+)
+from devops_cli.exceptions import ServiceStoppingError, SharedStateUnavailableError
 from devops_cli.github.request_scope import request_scope
 from devops_cli.roadmap.shared_state import (
     SENTINEL_KEY,
@@ -28,6 +32,7 @@ from devops_cli.roadmap.shared_state import (
     SharedState,
 )
 from devops_cli.roadmap.sweep import should_skip_near_cap
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.valkey import valkey_client_on
@@ -180,11 +185,11 @@ def test_a_delivery_mark_falls_back_to_the_process_when_the_store_does_not_answe
 @pytest.mark.parametrize(
     ("limits", "content", "window"),
     [
-        (RequestLimits(3, 2, 4), False, "all/hour"),
+        (RequestLimits(3, 2, 4), False, "core/hour"),
         (RequestLimits(3, 2, 4), True, "content/minute"),
         (RequestLimits(100, 2, 2), True, "content/hour"),
     ],
-    ids=["all", "content", "two-full-windows"],
+    ids=["core", "content", "two-full-windows"],
 )
 def test_a_long_wait_writes_one_line_that_names_the_full_window(
     limits: RequestLimits,
@@ -242,6 +247,87 @@ def test_the_free_part_is_the_one_of_the_fuller_hourly_window(
     assert windows.remaining_ratio() == pytest.approx(free)
 
 
+_RESOURCE_PAIRS = [
+    ("graphql", "core"),
+    ("search", "core"),
+    ("core", "graphql"),
+    ("core", "search"),
+    ("search", "graphql"),
+]
+
+
+@pytest.mark.parametrize(("full", "other"), _RESOURCE_PAIRS)
+def test_a_full_window_of_one_resource_holds_no_request_of_another(
+    full: str, other: str, server: FakeServer
+) -> None:
+    """GitHub has one limit for each resource, but GraphQL and search requests took places that a
+    REST request then waited for (#11446)."""
+    windows, pod = _windows(server), _windows(server)
+    for _ in range(_LIMITS.per_hour):
+        windows.admit(resource=full)
+    pod.close()
+
+    pod.admit(resource=other)
+
+    with pytest.raises(ServiceStoppingError, match="does not wait"):
+        pod.admit(resource=full)
+
+
+def test_the_budget_reads_only_the_requests_of_core(server: FakeServer) -> None:
+    """The spent requests, the free part and the gauge of the budget are the ones of `core`, which
+    the budget alert compares with the limit (#11446)."""
+    windows = _windows(server)
+    windows.admit()
+    windows.close()
+    for resource in ("search", "graphql", "graphql"):
+        windows.admit(resource=resource)
+
+    assert (
+        windows.spent(),
+        windows.remaining_ratio(),
+        GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_BUDGET_SPENT),
+    ) == (1, pytest.approx(2 / 3), 1.0)
+
+
+def test_a_hold_counts_one_time_when_another_resource_passes(server: FakeServer) -> None:
+    """A GraphQL request and a search pass while a `core` request waits. The wait stays one hold
+    (#11446)."""
+    passing = iter(("graphql", "search"))
+
+    def sleep(_seconds: float) -> None:
+        resource = next(passing, None)
+        if resource is None:
+            windows.close()
+        else:
+            windows.admit(resource=resource)
+
+    windows = RequestWindows(valkey_client_on(server), _INSTALLATION, _LIMITS, sleep=sleep)
+    for _ in range(_LIMITS.per_hour):
+        windows.admit()
+    before = GLOBAL_METRICS.get_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
+
+    with pytest.raises(ServiceStoppingError, match="does not wait"):
+        windows.admit()
+
+    assert GLOBAL_METRICS.get_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS) - before == 1
+
+
+def test_a_graphql_write_counts_in_the_windows_of_the_requests_that_make_content(
+    server: FakeServer,
+) -> None:
+    """The secondary limits of GitHub for content count each request, whatever its resource is
+    (#11446)."""
+    windows = _windows(server)
+    for resource in ("core", "graphql"):
+        windows.admit(content=True, resource=resource)
+    windows.close()
+
+    with pytest.raises(ServiceStoppingError, match="does not wait"):
+        windows.admit(content=True, resource="graphql")
+
+    assert (windows.spent(), windows.spent(content=True)) == (1, 2)
+
+
 def test_a_full_write_window_leaves_no_free_part(server: FakeServer) -> None:
     """The window of all requests has room, and the hourly window of the requests that make content
     is full. The sweep then skips its low-priority rows (#11266)."""
@@ -266,6 +352,7 @@ def test_clear_deletes_each_window_of_the_installation_and_no_other(server: Fake
     )
     other = _windows(server)
     probe.admit(content=True)
+    probe.admit(resource="graphql")
     other.admit(content=True)
 
     probe.clear()

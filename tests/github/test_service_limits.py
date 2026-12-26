@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -42,6 +43,7 @@ from devops_cli.exceptions.git import (
     GitHubOperationError,
     GitHubUnauthenticatedError,
 )
+from devops_cli.github.rate_limiter import GitHubRateLimiter
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.run import (
     FailureLedger,
@@ -344,6 +346,60 @@ def test_the_requests_of_a_session_are_admitted_by_the_shared_windows(
         set_request_gate(None)
 
     assert windows.spent() == 1
+
+
+def _give_quota(limiter: GitHubRateLimiter) -> None:
+    """Give each resource of the ledger room, so that no test request waits for its quota."""
+    for resource in ("core", "graphql", "search"):
+        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=time.time() + 60)
+
+
+@pytest.mark.usefixtures("clock")
+def test_the_gate_counts_a_request_in_the_window_of_its_resource(
+    github_api: GitHubApiFake,
+) -> None:
+    """With room for one request in an hour, one REST, one GraphQL and one search request go out,
+    and the second REST request does not (#11446)."""
+    from devops_cli.github.rate_limiter import identity_rate_limiter, set_request_gate
+
+    issues = f"/repos/{REPO_A}/issues"
+    github_api.route("GET", issues, github_json([]))
+    github_api.route("GET", "/search/issues?q=lock", github_json({"items": []}))
+    github_api.route("POST", "/graphql", github_json({"data": {}}))
+    windows = _windows(_shared_server(), 1)
+    windows.close()
+    session = get_github_session()
+    _give_quota(identity_rate_limiter(session.identity.key))
+    set_request_gate(windows.admit)
+    try:
+        session.rest("GET", issues)
+        session.rest("GET", "/search/issues?q=lock")
+        session.rest("POST", "/graphql", body={"query": "query { viewer { login } }"})
+        with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
+            session.rest("GET", issues)
+    finally:
+        set_request_gate(None)
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_graphql_request_takes_no_place_that_was_kept_for_a_rest_request() -> None:
+    """A record write keeps the places of its two REST requests before it takes the lock. A GraphQL
+    read in between takes its own place (#11446)."""
+    from devops_cli.github.rate_limiter import pre_admitted_requests, set_request_gate
+
+    admitted: list[tuple[str, bool]] = []
+    limiter = GitHubRateLimiter(min_interval=0.0, mutation_min_interval=0.0)
+    _give_quota(limiter)
+    set_request_gate(lambda *, content=False, resource="core": admitted.append((resource, content)))
+    try:
+        with pre_admitted_requests(reads=1, mutations=1):
+            limiter.acquire("graphql")
+            limiter.acquire("core")
+            limiter.acquire("core", is_mutation=True)
+    finally:
+        set_request_gate(None)
+
+    assert admitted == [("core", False), ("core", True), ("graphql", False)]
 
 
 @pytest.mark.usefixtures("clock")

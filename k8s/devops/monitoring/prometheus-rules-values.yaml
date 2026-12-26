@@ -299,6 +299,7 @@ serverFiles:
               summary: 'The roadmap Service used {{ $value | humanizePercentage }} of its hourly GitHub request budget'
               description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
           # 90% of the shared hourly budget of the installation (service.github_requests_per_hour),
+          # which counts each rate limit resource of GitHub apart: the alert reads `core` (#11446),
           # which only the Service reports to Prometheus, in
           # devops_cli_service_budget_limit_requests{job="roadmap-service"} (#10342): a stage Job
           # pod has no scrape. Each stage Job receives its own instance id (#6364), so summing by
@@ -306,16 +307,16 @@ serverFiles:
           - alert: RoadmapStageGitHubRequestsHigh
             expr: >-
               sum by (instance) (
-              (last_over_time(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h])
-              unless last_over_time(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h] offset 1h))
-              or increase(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h])
+              (last_over_time(devops_cli_github_requests_total{job="roadmap-stage", resource="core", status!="304"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job="roadmap-stage", resource="core", status!="304"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job="roadmap-stage", resource="core", status!="304"}[1h])
               ) > on() group_left() (0.9 * max(devops_cli_service_budget_limit_requests{job="roadmap-service"}))
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The stage Jobs sent {{ printf "%.0f" $value }} GitHub requests in the last hour'
-              description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The stage Jobs sent {{ printf "%.0f" $value }} GitHub REST requests in the last hour'
+              description: "The stage Jobs sent more than 90% of the shared hourly budget for GitHub REST requests (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
           # A request that the cache answered does not go to a model. The stage Jobs (job
           # roadmap-stage, #4559) plan with the same models, so their requests count. The limit is
           # 3 times the median hourly count of the last 7 days, and the floor of 352 holds where
