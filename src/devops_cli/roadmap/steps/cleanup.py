@@ -11,6 +11,11 @@ code. The step calls no model. It makes one read of the branches of `origin`, th
   of the form `type/number-slug` of a closed item that only the identity of the clone wrote to.
 - **Not Ready.** An empty branch (no commit past the default branch) of an open item that is not
   Ready.
+- **Closed plan branch.** The recorded plan branch of an open item whose Status is neither New nor
+  Ready, when the recorded plan pull request is closed with no merge, the tip of the branch is the
+  head of that pull request, only the identity of the clone wrote to the branch, and no open pull
+  request has the branch as its head. It deletes the branch only: it changes no Status, posts no
+  comment and writes no `stage.rejected`.
 - **Rejected plan.** A plan pull request that a person closed with no merge. The step judges it
   one time: it writes `stage.rejected` and clears the keys of the plan, so a later tick finds no
   staged plan to read.
@@ -37,9 +42,10 @@ from typing import TYPE_CHECKING
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS,
+    CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
 )
-from devops_cli.exceptions import GitOperationError
+from devops_cli.exceptions import DevOpsCLIError, GitOperationError
 from devops_cli.git.branch_form import parse_branch
 from devops_cli.git.worktree_add import read_remote_heads, remote_tips
 from devops_cli.lang import MESSAGES
@@ -48,13 +54,16 @@ from devops_cli.roadmap.planned import read_planned_changes
 from devops_cli.roadmap.refine.refine import inspect_checkout
 from devops_cli.roadmap.stage.stage import (
     Removal,
+    StageFailure,
     StageWriter,
     foreign_commits,
     raise_for_failed,
     read_cleanup_round,
+    write_failure,
 )
 from devops_cli.roadmap.stage.stage_pending import recorded_pending
-from devops_cli.roadmap.stores.store import GitHubState, StageRecordKey
+from devops_cli.roadmap.stage.stage_rejected import closed_plan_status
+from devops_cli.roadmap.stores.store import GitHubState, StageRecordKey, recorded_plan
 from devops_cli.telemetry.instruments import ROADMAP_ISSUE_BRANCHES, emit
 
 if TYPE_CHECKING:
@@ -182,13 +191,53 @@ def _is_app_only_branch(source: Path, branch: str) -> bool:
         raise
 
 
-def _app_only(
+def _closed_plan_branches(
     store: RoadmapStore,
+    repo: str,
+    source: Path,
+    tips: dict[str, str],
+    items: list[Item],
+    claimed: set[str],
+    drafts: set[str],
+) -> tuple[list[Removal], list[StageFailure]]:
+    """The recorded plan branches of open items whose Status is neither New nor Ready that the
+    closed plan branch rule deletes: the recorded plan pull request is closed with no merge, its
+    head is the tip of the branch, only the identity of the clone wrote to the branch, and no open
+    pull request has the branch as its head. A branch that is not on origin costs no request. A
+    failed read of the pull request becomes a failure of the item."""
+    removals: list[Removal] = []
+    failures: list[StageFailure] = []
+    for item in items:
+        plan = recorded_plan(item)
+        if (
+            item.state is not GitHubState.OPEN
+            or item.status in (CONST_ROADMAP_STATUS_NEW, CONST_ROADMAP_STATUS_READY)
+            or plan is None
+            or plan.branch not in tips
+            or plan.branch in claimed
+            or plan.branch in drafts
+        ):
+            continue
+        try:
+            status = closed_plan_status(repo, plan)
+        except DevOpsCLIError as exc:
+            failures.append(write_failure(item, exc))
+            continue
+        if status is None or status.head_sha != tips[plan.branch]:
+            continue
+        if not _is_app_only_branch(source, plan.branch):
+            continue
+        removals.append(Removal(item, plan.branch, None, tip=tips[plan.branch]))
+    return removals, failures
+
+
+def _app_only(
     source: Path,
     planned: PlannedChanges,
     tips: dict[str, str],
     items: list[Item],
     claimed: set[str],
+    drafts: set[str],
 ) -> list[Removal]:
     """The branches of the form `type/number-slug` that only the identity of the clone wrote to,
     and that no other rule judged: a branch of a closed item, and an empty branch of an open item
@@ -203,7 +252,6 @@ def _app_only(
         candidates.append((by_number[parts.issue], branch))
     if not candidates:
         return []
-    drafts = {pull.head_ref for pull in store.open_pulls()}
     removals: list[Removal] = []
     for item, branch in candidates:
         if branch in drafts or not _is_app_only_branch(source, branch):
@@ -292,8 +340,17 @@ def run_cleanup(
         *(r.branch for r in read.live),
         *(found.branch for found in plan.rejections if found.branch is not None),
     }
-    extra = _app_only(store, source, planned, tips, items, claimed)
-    plan = replace(plan, removals=(*plan.removals, *extra))
+    drafts = {pull.head_ref for pull in store.open_pulls()}
+    closed_branches, closed_failures = _closed_plan_branches(
+        store, repo, source, tips, items, claimed, drafts
+    )
+    claimed |= {r.branch for r in closed_branches}
+    extra = _app_only(source, planned, tips, items, claimed, drafts)
+    plan = replace(
+        plan,
+        removals=(*plan.removals, *closed_branches, *extra),
+        failed=(*plan.failed, *closed_failures),
+    )
     _emit_issue_branches(repo, tips)
     young = _young_marks(items, tips, at)
     if not confirm:

@@ -1453,7 +1453,7 @@ def read_stage_round(
         kept=(*kept, *orphans_kept, *rejections.kept),
         planned=planned,
         unmatched=unmatched,
-        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        failed=tuple(write_failure(f.item, f.error) for f in rejections.failures),
         rejections=rejections.found,
         missing=missing,
         queue=selection.queue,
@@ -1495,7 +1495,7 @@ def read_cleanup_round(
         removals=(*removals, *(o for o in orphans if o not in live)),
         kept=(*kept, *orphans_kept, *rejections.kept),
         planned=planned,
-        failed=tuple(_write_failure(f.item, f.error) for f in rejections.failures),
+        failed=tuple(write_failure(f.item, f.error) for f in rejections.failures),
         rejections=rejections.found,
     )
     return CleanupRead(plan, live)
@@ -1653,7 +1653,7 @@ def _stage_one(
     return pull.number
 
 
-def _write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
+def write_failure(item: Item, exc: DevOpsCLIError) -> StageFailure:
     """The failure of a write: the error's class and its message, credentials masked."""
     return StageFailure(
         item.number,
@@ -1781,9 +1781,9 @@ def write_each(
             raise
         except GitHubNotAnIssueError as gone:
             if gone.number != item.number:
-                failed.append(_write_failure(item, gone))
+                failed.append(write_failure(item, gone))
         except DevOpsCLIError as exc:
-            failed.append(_write_failure(item, exc))
+            failed.append(write_failure(item, exc))
         else:
             done.append(item.number)
 
@@ -2603,4 +2603,5 @@ __all__ = [
     "unmatched_items",
     "walk_named",
     "write_each",
+    "write_failure",
 ]
