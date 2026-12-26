@@ -510,8 +510,8 @@ class ImplementRecordKey(StrEnum):
     Service remove it with the stop. `implement.stop_step` holds the key of the step of the stop
     (`ImplementStep`) and `implement.stop_error` the class name of its error, which the Service
     writes on the result line of the Job (#9275); they go with the stop.
-    `implement.cancel_try` holds the value `<pull>:<head sha>` of the cancelled check that got the
-    one cancel try of the item (#11599)."""
+    `implement.cancel_try` holds the value `<pull>:<head sha>` of the cancelled check or the failed
+    check of class `ci_infra` that got the one new try of the item (#11599, #11652)."""
 
     SHA = "implement.sha"
     BRANCH = "implement.branch"

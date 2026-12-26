@@ -22,10 +22,11 @@ from devops_cli.roadmap.steps.watch import (
     PRVerdict,
     WatchState,
     WatchVerdict,
-    cancel_retry_check,
     due_steps,
     fix_checks_check,
+    retry_check,
     review_due,
+    unrepaired_check,
     verdict,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json, review_record_comment
@@ -412,7 +413,7 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
                 PRCheckItem(name="Semantic PR title", bucket=CheckBucket.FAIL, state="failure"),
             ],
             {},
-            None,
+            "Browser",
         ),
         (
             [
@@ -421,6 +422,56 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
             ],
             {},
             "OpenSpec",
+        ),
+        (
+            [PRCheckItem(name="K8s / Validate", bucket=CheckBucket.FAIL, state="failure")],
+            {},
+            "K8s / Validate",
+        ),
+        (
+            [
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="Browser", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="Browser", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            None,
+        ),
+        (
+            [
+                PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="K8s / Validate", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            "K8s / Validate",
+        ),
+        (
+            [PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure")],
+            {},
+            "CI gate",
+        ),
+        (
+            [
+                PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+                PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+            ],
+            {},
+            None,
         ),
         (
             [PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled")],
@@ -449,23 +500,31 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
     ids=[
         "one-cancelled",
         "failed-fix-check",
-        "failed-infra-check",
+        "failed-infra-beside-cancelled",
         "two-cancelled",
+        "one-failed-infra",
+        "failed-fix-beside-infra",
+        "failed-infra-beside-fix",
+        "failed-gate-beside-infra",
+        "failed-gate-alone",
+        "failed-gate-beside-cancelled",
+        "cancelled-beside-failed-fix",
         "not-draft",
         "cross-repository",
         "conflict",
         "unread",
     ],
 )
-def test_cancel_retry_check_names_only_a_cancelled_check_of_a_delivery_draft(
+def test_retry_check_names_the_check_of_a_delivery_draft_that_gets_the_one_try(
     checks: Any, fields: dict[str, Any], expected: str | None
 ) -> None:
-    """The first cancelled check of a delivery draft gets one cancel try (#11599). A failed check
-    keeps its path, a conflict stays on the conflict path, and an unread or non-draft pull request
-    waits."""
+    """A delivery draft gets one new try for a cancelled check or a failed check of class
+    `ci_infra` (#11599, #11652). A failed check of a fix-checks class keeps its path, a join gate
+    beside another failed check does not hide the cause, a conflict stays on the conflict path, and
+    an unread or non-draft pull request waits."""
     state = _delivery_watch_state(checks, **fields)
 
-    assert cancel_retry_check(state) == expected
+    assert retry_check(state) == expected
 
 
 def test_due_steps_a_check_that_cannot_be_read_stops_nothing() -> None:
@@ -630,6 +689,58 @@ def test_the_fix_unit_takes_a_failed_fail_to_pass_check() -> None:
         "Fail-to-Pass Check",
         (DueStep.FIX_CHECKS,),
     )
+
+
+@pytest.mark.parametrize(
+    "checks",
+    [
+        [
+            PRCheckItem(name="Browser", bucket=CheckBucket.FAIL, state="failure"),
+            PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+        ],
+        [
+            PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+            PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
+        ],
+    ],
+    ids=["infra-before-fix", "gate-before-fix"],
+)
+def test_the_fix_unit_takes_a_failed_fix_class_check_beside_another_failed_check(
+    checks: list[PRCheckItem],
+) -> None:
+    """A failed check of `FIX_CHECK_CLASSES` is the check of the fix unit in either order of the
+    rollup, also beside a failed check of class `ci_infra` or a failed join gate (#11652)."""
+    state = WatchState(
+        pull=106,
+        head_sha="f" * 40,
+        checks=checks,
+        is_bot=True,
+        draft=True,
+    )
+
+    assert (fix_checks_check(state), due_steps(state)) == (
+        "Tests & Coverage",
+        (DueStep.FIX_CHECKS,),
+    )
+
+
+def test_unrepaired_check_ignores_a_failed_join_gate_beside_the_cause() -> None:
+    """A failed join gate before a failed check does not hide the cause of the stop (#11652)."""
+    state = WatchState(
+        pull=106,
+        head_sha="f" * 40,
+        checks=[
+            PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+            PRCheckItem(name="K8s / Validate", bucket=CheckBucket.FAIL, state="failure"),
+        ],
+        is_bot=True,
+        draft=True,
+        delivery=True,
+    )
+
+    found = verdict(state)
+    assert found is not None
+    assert (unrepaired_check(state), found.check) == ("K8s / Validate", "K8s / Validate")
 
 
 @pytest.mark.parametrize(

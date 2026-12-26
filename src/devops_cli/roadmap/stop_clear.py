@@ -239,8 +239,9 @@ def _marks(decision: _Decision, item: Item) -> dict[Any, str | None]:
     """What a clear writes in the record of `item` with the Status: it removes the stop, its step
     key, its error, its class, the action left and the failed check. It keeps the log of the check
     and the conflicted files: the next Job hands them to its first step and clears them (#4071). A
-    retry, and no other rule, also starts the ended fix units again (#11284) and clears the cancel
-    try, so the item gets its one cancel try again (#11599)."""
+    retry, and no other rule, also starts the ended fix units again (#11284) and clears the one new
+    try, so a cancelled check or a failed check of class `ci_infra` gets its one new try again
+    (#11599, #11652)."""
     marks: dict[Any, str | None] = {
         ImplementRecordKey.STOPPED: None,
         ImplementRecordKey.STOP_STEP: None,
