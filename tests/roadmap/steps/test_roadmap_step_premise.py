@@ -312,8 +312,14 @@ def test_one_repair_removes_each_completed_dependency() -> None:
         for n in range(2)
     ]
     waits = store.seed_issue("Dep open")
-    lines = "\n".join(f"- #{n}" for n in (*done, waits))
+    lines = "\n".join(f"- #{n}" for n in (done[0], waits, done[1]))
     num = _seed_triage_item(store, body=f"Fix bug.\n\n### Dependencies\n\n{lines}\n")
+    refused = store.item(num)
+    assert refused is not None
+    assert (
+        resolve_premise_rule(store, refused).reason
+        == f"Closed dependencies: #{done[0]}, #{done[1]}."
+    )
 
     (line,) = run_premise(store, repo=REPO, mode="on", now=NOW).lines
 
@@ -345,6 +351,75 @@ def test_the_return_of_a_refused_item_names_what_is_false() -> None:
     (comment,) = store.comments_on(num)
     assert f"Dependency #{dropped} closed as not planned." in comment.body
     assert "class field" not in comment.body
+
+
+def test_the_return_of_an_item_refused_before_the_reason_was_recorded_names_its_rule() -> None:
+    """A record of an earlier version holds no reason. The comment and the line of the report then
+    name the rule and the triage (#11696)."""
+    from devops_cli.roadmap.stage.stage import (
+        StagePlan,
+        StageTarget,
+        _return_premise,
+        render_stage_plan,
+    )
+    from devops_cli.roadmap.stage.stage_job_phases import guard_recorded_premise
+
+    store = InMemoryRoadmapStore()
+    marks = {PremiseRecordKey.VERDICT: "reject", PremiseRecordKey.RULE: "field_present"}
+    num = _seed_triage_item(store, title="fix: old refusal", marks=marks)
+    item = store.item(num)
+    assert item is not None
+
+    premise = guard_recorded_premise(StageTarget(item, "fix", "test-slug"))
+    assert premise is not None
+    _return_premise(store, premise, repo=REPO)
+    report = render_stage_plan(StagePlan(repo=REPO, sha="", premise=[premise]))
+
+    (comment,) = store.comments_on(num)
+    assert "The triage refused this item: rule `field_present`." in comment.body
+    assert f"- #{num} fix: old refusal: the triage refused the item." in report
+
+
+def test_the_recorded_reason_is_the_one_that_stays_after_the_repair() -> None:
+    """The repair removes the own number of the item, and the dependency that nobody plans still
+    refuses it, so the record holds the second reason (#11696)."""
+    store = InMemoryRoadmapStore()
+    dropped = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="not_planned")
+    num = _seed_triage_item(store)
+    store.write_issue_body(num, f"Fix bug.\n\n### Dependencies\n\n- #{num}\n- #{dropped}\n")
+
+    (line,) = run_premise(store, repo=REPO, mode="plan", now=NOW).lines
+
+    item = store.item(num)
+    assert item is not None
+    assert (line.verdict, line.repaired) == ("reject", True)
+    assert (
+        item.job_record.get(PremiseRecordKey.REASON)
+        == f"Dependency #{dropped} closed as not planned."
+    )
+
+
+def test_a_pass_after_a_refusal_removes_the_recorded_reason() -> None:
+    """A person corrects a refused item, and the next judgment passes it: no old reason stays for
+    a comment (#11696)."""
+    store = InMemoryRoadmapStore()
+    dropped = store.seed_issue("Dep", state=GitHubState.CLOSED, state_reason="not_planned")
+    num = _seed_triage_item(store, body=f"Fix bug.\n\n### Dependencies\n\n- #{dropped}\n")
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+    refused = store.item(num)
+    store.write_issue_body(num, "Fix bug.\n\n### Dependencies\n\nNone\n")
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+    passed = store.item(num)
+
+    assert refused is not None
+    assert passed is not None
+    assert [
+        (
+            item.job_record.get(PremiseRecordKey.VERDICT),
+            item.job_record.get(PremiseRecordKey.REASON),
+        )
+        for item in (refused, passed)
+    ] == [("reject", f"Dependency #{dropped} closed as not planned."), ("pass", None)]
 
 
 @pytest.mark.parametrize("change", ["edited", "closed"])

@@ -25,4 +25,4 @@ The rule collects each dependency that is closed as completed, and the repair re
 
 ## Risks / Trade-offs
 
-- **A false absence reaches refine.** The stage job returns the item after refine and not before it. That costs one refine round for such an item, and the 330 issues hold none.
+- **A false absence reaches refine in the mode `on`.** In this mode the old rule held the item before refine. Now the stage job returns it after refine, which costs one refine round. The 330 issues hold no such item. In the default mode `plan`, refine ran before the return in each case.
