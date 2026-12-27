@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.7](https://github.com/dan-petty/devops-cli/compare/v0.439.6...v0.439.7) (2026-12-27)
+
+
+### Bug Fixes
+
+* **review:** use the lock file and name of the reviewed clone ([#11844](https://github.com/dan-petty/devops-cli/issues/11844)) ([26bfde0](https://github.com/dan-petty/devops-cli/commit/26bfde00f603433dc345205b8259baa8412505a8))
+
 ## [0.439.6](https://github.com/dan-petty/devops-cli/compare/v0.439.5...v0.439.6) (2026-12-26)
 
 
