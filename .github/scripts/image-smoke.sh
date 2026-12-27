@@ -7,6 +7,19 @@ set -euo pipefail
 : "${TARGET:?TARGET is required}"
 : "${IMAGE_REF:?IMAGE_REF is required}"
 
+# `docker history` gives the unpacked size of each layer in each image store. `docker image inspect`
+# gives the packed size with the containerd store, and the packed plus the unpacked size from Docker
+# 29.8.0 on (#11927). A layer counts as 0 until it is unpacked, so run a container of the image first.
+check_unpacked_size() {
+  local limit="$1" size
+  size=$(docker history --human=false --format '{{.Size}}' "$IMAGE_REF" | awk '{ sum += $1 } END { printf "%.0f", sum }')
+  echo "The unpacked layers of the $TARGET image have $size bytes. The limit is $limit bytes."
+  if [ "$size" -eq 0 ] || [ "$size" -gt "$limit" ]; then
+    echo "::error::The unpacked size of the $TARGET image must be from 1 to $limit bytes."
+    exit 1
+  fi
+}
+
 case "$TARGET" in
   service)
     trap 'docker rm -f svc >/dev/null 2>&1 || true' EXIT
@@ -17,21 +30,13 @@ case "$TARGET" in
     ;;
   runner)
     docker run --rm "$IMAGE_REF" --version
-    size=$(docker image inspect "$IMAGE_REF" --format '{{.Size}}')
-    if [ "$size" -gt 7000000000 ]; then
-      echo "The runner image is $size bytes, over the bound of 7000000000."
-      exit 1
-    fi
+    check_unpacked_size 9400000000
     docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE_REF" -c "import getpass, pathlib, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
     docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$IMAGE_REF" -c 'mkdir /home/devops/project && tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules -cf - . | tar -C /home/devops/project -xf - && cd /home/devops/project && UV_MALWARE_CHECK=1 uv sync --locked --group dev && uv run ruff --version && uv run pytest --version && uv run mypy --version'
     ;;
   mcp-server)
     docker run --rm "$IMAGE_REF" --version
-    size=$(docker image inspect "$IMAGE_REF" --format '{{.Size}}')
-    if [ "$size" -gt 3000000000 ]; then
-      echo "The mcp-server image is $size bytes, over the bound of 3000000000."
-      exit 1
-    fi
+    check_unpacked_size 3000000000
     ;;
   *)
     echo "Unknown image-smoke target: $TARGET" >&2
