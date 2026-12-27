@@ -885,11 +885,12 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
     """The plan generates one password for each user of `valkey-roadmap` and builds the aclfile
     of Secret devops/valkey-roadmap-auth from them. The aclfile turns the user `default` off:
     `brain` reads and writes the brain keys and reads the maintenance pause, `agent` only reads
-    the brain keys and the maintenance pause, and `metrics` holds the commands of an exporter
-    scrape and no key (#7294, #8979). `router`, the user of the Service pod,
-    reads and writes the brain keys, the coordination keys, the delivery marks and the pause of
-    the Service. `sweep`, the user of a Job, reads and writes the request windows, the hold and
-    the halt, and reads the brain keys and the sentinel (#4563). A second plan changes nothing."""
+    the maintenance pause, and `metrics` holds the commands of an exporter scrape and no key
+    (#7294, #8979). `router`, the user of the Service pod, reads and writes the coordination
+    keys, the delivery marks and the pause of the Service, and holds no brain key. `sweep`, the
+    user of a Job, reads and writes the request windows, the hold and the halt, and reads the
+    sentinel and the brain kinds that a job reads (#4563, #9700). A second plan changes
+    nothing."""
     backend = _install(monkeypatch, cluster, keyring_store, values={})
     (row,) = [s for s in load_cluster_secrets_table() if s.ref == "devops/valkey-roadmap-auth"]
     plan = plan_push([row], PushOptions(context="test-ctx"))
@@ -898,9 +899,6 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
     passwords = [values.get(key, "") for key in users]
     hex_digits = set("0123456789abcdef")
     urlsafe = set(string.ascii_letters + string.digits + "-_")
-    old_kinds = ("item", "tool", "ref", "sync", "events", "proposal", "insight", "judged", "run")
-    read_old = " ".join(f"%R~roadmap:v1:brain-{kind}*" for kind in old_kinds)
-    write_old = " ".join(f"~roadmap:v1:brain-{kind}*" for kind in old_kinds)
     lines = values.get("users.acl", "").splitlines()
     assert (
         list(values),
@@ -921,6 +919,7 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
         lines[1],
         lines[3],
         lines[4],
+        lines[5],
         lines[6],
     ) == (
         [*users, "users.acl"],
@@ -932,23 +931,26 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
         ["default", "brain", "brainmcp", "agent", "metrics", "router", "sweep"],
         f"user brain on >{values.get('brain')} ~roadmap:v1:brain-* %R~roadmap:pause "
         "+@all -@dangerous +info +bgsave +bgrewriteaof",
-        f"user agent on >{values.get('agent')} {read_old.replace('brain-run*', 'brain-run*')} "
-        "%R~roadmap:pause +@read +@connection -@dangerous",
+        f"user agent on >{values.get('agent')} %R~roadmap:pause +@read +@connection -@dangerous",
         f"user metrics on >{values.get('metrics')} +info +config|get +latency|latest "
         "+latency|histogram +slowlog|len +slowlog|get +commandlog|len +command|info "
         "+client|setname",
+        f"user router on >{values.get('router')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
+        "~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel ~roadmap:pause "
+        "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
+        "~roadmap:v1:lock:record:* ~roadmap:v1:item:* ~roadmap:v1:items:* "
+        "~roadmap:v1:run:* ~roadmap:v1:runs:* +@all -@dangerous +rename",
         f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
         "~roadmap:v1:halt:* ~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* "
         "~roadmap:v1:failures:* ~roadmap:v1:lock:record:* ~roadmap:v1:lock:sweep:* "
         "~roadmap:v1:absent:* "
         "~roadmap:v1:item:* ~roadmap:v1:items:* ~roadmap:v1:run:* ~roadmap:v1:runs:* "
-        f"%R~roadmap:v1:sentinel {read_old} "
+        "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-item* %R~roadmap:v1:brain-tool* "
         "%R~roadmap:v1:brain-jobdigest* %R~roadmap:v1:brain-deny* "
         "~roadmap:v1:brain-pending-job* ~roadmap:v1:brain-limits:job:* %R~roadmap:pause "
         "+@all -@dangerous +info +rename",
     )
     brainmcp_line = lines[2]
-    router_line = lines[5]
     assert all(
         token in brainmcp_line.split()
         for token in (
@@ -959,9 +961,6 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
             "-@dangerous",
         )
     )
-    assert write_old in router_line
-    assert "~roadmap:v1:brain-*" not in router_line.split()
-    assert "~roadmap:v1:brain-*" not in lines[6].split()
 
     backend.values.update(
         {

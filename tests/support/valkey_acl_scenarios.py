@@ -181,11 +181,93 @@ def sweep_is_refused_the_writes(client: valkey.Valkey) -> tuple[Any, ...]:
     return *refusals, client.exists(DELIVERY_KEY), client.delete(SENTINEL_KEY)
 
 
-def agent_writes_no_key(client: valkey.Valkey) -> tuple[Any, ...]:
-    """agent reads the brain keys with read commands only, and writes no key."""
+# The brain keys that held the memory before the durable entries, one kind each (#9700).
+OLD_BRAIN_KEYS = tuple(
+    f"roadmap:v1:brain-{kind}:x"
+    for kind in ("item", "tool", "ref", "sync", "events", "proposal", "insight", "judged", "run")
+)
+# The two of them that the digest of the alternatives check reads (`read_digest`).
+DIGEST_KEYS = OLD_BRAIN_KEYS[:2]
+
+
+def agent_reaches_no_key_but_the_pause(client: valkey.Valkey) -> tuple[Any, ...]:
+    """agent is refused a read of each old brain kind and a write, and reads the pause (#9700)."""
     return (
-        _refusal(lambda: client.hset("roadmap:v1:brain-item:probe", "f", "v")),
-        client.hget("roadmap:v1:brain-item:probe", "f"),
+        *(_read(lambda key=key: client.hget(key, "f")) for key in OLD_BRAIN_KEYS),
+        _refusal(lambda: client.hset(OLD_BRAIN_KEYS[0], "f", "v")),
+        _read(lambda: client.get(PAUSE_KEY)),
+    )
+
+
+def router_reaches_no_brain_key(client: valkey.Valkey) -> tuple[Any, ...]:
+    """router is refused a write and a read of each old brain kind (#9700)."""
+    return (
+        *(_refusal(lambda key=key: client.hset(key, "f", "v")) for key in OLD_BRAIN_KEYS),
+        *(_read(lambda key=key: client.hget(key, "f")) for key in OLD_BRAIN_KEYS),
+    )
+
+
+def sweep_reads_only_the_brain_kinds_of_a_job(client: valkey.Valkey) -> tuple[Any, ...]:
+    """brain writes one hash of each old kind, a job digest and a deny. sweep reads the two kinds of
+    the digest of the alternatives check, the job digest and the deny, is refused each other old
+    kind, and writes neither kind of the digest (#9700)."""
+    keys = (
+        *OLD_BRAIN_KEYS,
+        RepoRef(MEASURE_SCOPE).valkey_key("brain-jobdigest"),
+        deny_key(MEASURE_SCOPE),
+    )
+    wrote = sum(client.hset(key, "f", "v") for key in keys)
+    _auth(client, "sweep")
+    reads = [f"{key.split(':')[2]}:{_read(lambda key=key: client.hget(key, 'f'))}" for key in keys]
+    writes = [_refusal(lambda key=key: client.hset(key, "f", "x")) for key in DIGEST_KEYS]
+    _auth(client, "brain")
+    return wrote, *reads, *writes, client.delete(*keys)
+
+
+def sweep_reads_the_digest_of_an_item(client: valkey.Valkey) -> tuple[Any, ...]:
+    """brain writes the index entries of an item and of its near item, as the sync of the sweep
+    does, and sweep reads the digest of the item, as `prepare` of `roadmap-alternatives` does
+    (#9700)."""
+    from devops_cli.roadmap.brain_digest import read_digest
+    from devops_cli.roadmap.brain_entries import BrainEntry, tool_key_id
+    from devops_cli.roadmap.brain_index import BrainIndex, Related
+    from devops_cli.roadmap.stores.store import GitHubState, Verdict
+    from devops_cli.valkey.cache import ValkeyCacheTier
+
+    tool = "github.com/example/widget-kit"
+    index = BrainIndex(ValkeyCacheTier(_product(client)), RepoRef(MEASURE_SCOPE))
+    wrote = [
+        index.write(
+            BrainEntry(
+                number=number,
+                state=GitHubState.OPEN,
+                verdict=Verdict.PARTLY,
+                checked_at=datetime.fromtimestamp(FIXED_CLOCK, UTC),
+                body_hash="b" * 64,
+                adr_hash="a" * 64,
+                tool_id=tool,
+                tool_url=f"https://{tool}",
+                tool_name="Widget Kit",
+                refs=(),
+                uses=(),
+            ),
+            Related(near=near),
+        )
+        for number, near in ((1, ()), (2, (1,)))
+    ]
+    _auth(client, "sweep")
+    digest = read_digest(index, 2, ())
+    _auth(client, "brain")
+    scope = RepoRef(MEASURE_SCOPE)
+    cleaned = client.delete(
+        scope.valkey_key("brain-item", "1"),
+        scope.valkey_key("brain-item", "2"),
+        scope.valkey_key("brain-tool", tool_key_id(tool)),
+    )
+    return (
+        *(None if one is None else one.value for one in wrote),
+        digest.value(),
+        cleaned,
     )
 
 
@@ -592,7 +674,14 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     AclScenario("router_runs_the_window_commands", "router", router_runs_the_window_commands),
     AclScenario("sweep_reads_the_sentinel", "router", sweep_reads_the_sentinel),
     AclScenario("sweep_is_refused_the_writes", "router", sweep_is_refused_the_writes),
-    AclScenario("agent_writes_no_key", "agent", agent_writes_no_key),
+    AclScenario("agent_reaches_no_key_but_the_pause", "agent", agent_reaches_no_key_but_the_pause),
+    AclScenario("router_reaches_no_brain_key", "router", router_reaches_no_brain_key),
+    AclScenario(
+        "sweep_reads_only_the_brain_kinds_of_a_job",
+        "brain",
+        sweep_reads_only_the_brain_kinds_of_a_job,
+    ),
+    AclScenario("sweep_reads_the_digest_of_an_item", "brain", sweep_reads_the_digest_of_an_item),
     AclScenario("agent_reads_the_pause", "router", agent_reads_the_pause),
     AclScenario("sweep_reads_the_pause", "router", sweep_reads_the_pause),
     AclScenario("metrics_reads_appendonly", "metrics", metrics_reads_appendonly),
