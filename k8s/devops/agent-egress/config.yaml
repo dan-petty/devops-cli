@@ -1,0 +1,57 @@
+# The allow-list of the forward proxy `agent-egress` (#11328, ADR 0082). A client sends
+# `CONNECT <host>:443`. The proxy then reads the server name of the TLS handshake (SNI) and dials
+# only a name of `hostnames`, on port 443. It does not decrypt the connection. A connection to each
+# other name ends, and the proxy writes one log line for it with `tls.sni=<host>` and
+# `error="route not found"`:
+#
+#   {namespace="devops", container="agent-egress"} |= "route not found"
+#
+# One list serves the agent pods of WorkflowTemplates roadmap-implement and roadmap-stage. Each host
+# has the reason that it is here. Add a host only with a refusal of the log and its reason. Write
+# the exact name: a `*` admits hosts that nobody read, and kube-linter refuses it.
+config:
+  # The egress policy admits public IPv4 addresses only.
+  dns:
+    lookupFamily: V4Only
+  # At a stop, the proxy takes new connections until the endpoints of the Service change, and a
+  # tunnel in flight gets the rest of the time. Both are shorter than
+  # `terminationGracePeriodSeconds`.
+  connectionMinTerminationDeadline: 10s
+  connectionTerminationDeadline: 100s
+  workerThreads: 2
+binds:
+  - port: 3128
+    tunnelProtocol: connect
+    listeners: []
+  # No socket: the target of each `CONNECT <host>:443`. A `CONNECT` to another port finds no bind.
+  - port: 443
+    mode: internal
+    listeners:
+      - name: public-egress
+        protocol: TLS
+        tcpRoutes:
+          - name: agent-egress
+            hostnames:
+              # git: the hook repositories, the remote Kustomize bases and the branches of a unit.
+              - github.com
+              # The GitHub API: `prepare` and `publish` of roadmap-stage run in the pod of `agent`.
+              - api.github.com
+              # The files of GitHub releases: a hook binary, an OpenTofu provider.
+              - release-assets.githubusercontent.com
+              # The schemas of kubeconform, remote Kustomize files and the model prices.
+              - raw.githubusercontent.com
+              # `uv sync` and the Python hooks: the index and the packages.
+              - pypi.org
+              - files.pythonhosted.org
+              # `npm ci`.
+              - registry.npmjs.org
+              # The advisories of `uv audit`, osv-scanner and the malware check of uv.
+              - api.osv.dev
+              # The providers of the OpenTofu roots.
+              - registry.opentofu.org
+              # The Ansible collections of ansible-lint: the index, and the store of its files.
+              - galaxy.ansible.com
+              - ansible-galaxy-ng.s3.dualstack.us-east-1.amazonaws.com
+            backends:
+              # The name of the TLS handshake, on the port of the `CONNECT`.
+              - dynamic: {}

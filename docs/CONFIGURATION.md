@@ -867,6 +867,14 @@ Firecrawl web search API authentication settings.
 | :--- | :--- | :--- | :--- | :--- |
 | `api_key` | `Union` | - | `DEVOPS_CLI_FIRECRAWL_API_KEY` | - |
 
+## Egress configuration (`egress`)
+
+egress configuration settings.
+
+| Option | Type | Default | Environment Variable | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `proxy_url` | `Union` | - | `DEVOPS_CLI_EGRESS_PROXY_URL` | Address of an HTTP proxy that takes `CONNECT`, such as `http://agent-egress.devops.svc.cluster.local:3128` in the cluster. With it, each client that dials public addresses only, such as the GitHub client, dials the proxy, and the proxy looks up the host. The clients ignore `HTTPS_PROXY`. It has no default, and the clients dial the host without it |
+
 ## Browser server configuration (`browser`)
 
 Address of the Playwright browser server that loads a web page for its text.

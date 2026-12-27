@@ -1,0 +1,14 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: agent-egress
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-egress

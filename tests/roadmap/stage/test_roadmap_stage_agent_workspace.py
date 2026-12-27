@@ -369,12 +369,14 @@ def _stage_prompt() -> str:
 
 
 def test_the_stage_prompt_lists_what_the_implement_agent_can_reach() -> None:
-    """#11561: the plan held a task that read the profile store of the cluster."""
+    """#11561: the plan held a task that read the profile store of the cluster. #11328: the pod of
+    the agent reaches named public hosts only."""
     reach = (
-        "The implement agent can reach only the checkout, the model gateway and public HTTPS hosts, "
-        "such as the package index."
+        "The implement agent can reach only the checkout, the model gateway, GitHub and the package "
+        "hosts of Python, npm, OpenTofu and Ansible. A proxy refuses each other public host, for "
+        "you too."
     )
-    forbid = "Write no task that needs the cluster, a metric store or a provider account."
+    forbid = "Write no task that needs a refused host, the cluster, a metric store or a provider account."
     text = _stage_prompt()
 
     assert reach in text, f"missing rule: {reach}"

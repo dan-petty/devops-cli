@@ -567,11 +567,11 @@ The Kilo stage engine SHALL end a run as `setup`, and start no `kilo` child, whe
 - **THEN** the run ends as `setup`, no child starts, and the stop line names `ConfigurationError`
 
 ### Requirement: The stage prompt lists what the implement agent can reach
-The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL state that the implement agent can reach only the checkout, the model gateway and public HTTPS hosts, such as the package index. It SHALL forbid a plan task that needs the cluster, a metric store or a provider account.
+The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL state that the implement agent can reach only the checkout, the model gateway, GitHub and the package hosts of Python, npm, OpenTofu and Ansible, and that a proxy refuses each other public host. It SHALL forbid a plan task that needs a refused host, the cluster, a metric store or a provider account.
 
 #### Scenario: A planner drafts a cluster task
 - **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt names the checkout, the model gateway and public HTTPS hosts as the resources that the implement agent can reach, and forbids a plan task that needs the cluster, a metric store or a provider account
+- **THEN** the prompt names the checkout, the model gateway, GitHub and the package hosts as the resources that the implement agent can reach, and forbids a plan task that needs a refused host, the cluster, a metric store or a provider account
 
 ### Requirement: The stage prompt marks a post-merge read as pending an agent
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL direct the planner to write a read that can run after the merge as a plain bullet that starts with `Pending an agent:`, names the read and gives its command in a code span.

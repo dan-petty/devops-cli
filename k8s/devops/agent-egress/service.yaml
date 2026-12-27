@@ -1,0 +1,18 @@
+# The address of the forward proxy: `HTTPS_PROXY` of the agent pods (#11328).
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: agent-egress
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agent-egress
+  ports:
+    - name: tcp-connect
+      port: 3128
+      targetPort: tcp-connect
+      protocol: TCP

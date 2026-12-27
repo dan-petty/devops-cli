@@ -116,9 +116,14 @@ _FAILED_HOOK: Final[re.Pattern[str]] = re.compile(
 _STAGES: Final[tuple[str, ...]] = (CONST_PRE_COMMIT_COMMIT_STAGE, CONST_PRE_COMMIT_PRE_PUSH_STAGE)
 # The exit status of a command that ran out of time, as the `timeout` program reports it.
 _TIMED_OUT: Final[int] = 124
-# The variable that the pod of the runner sets to its CPU limit, so that a parallel test run of
-# the agent starts no more workers than that (#2806).
-_PASSED_VARIABLES: Final[tuple[str, ...]] = ("PYTEST_XDIST_AUTO_NUM_WORKERS",)
+# The variables that the pod of the agent sets for the tools of its shell: the CPU limit of the
+# container, so that a parallel test run starts no more workers than that (#2806), and the proxy
+# that is its one path to a public host, with the names that go direct (#11328).
+_PASSED_VARIABLES: Final[tuple[str, ...]] = (
+    "PYTEST_XDIST_AUTO_NUM_WORKERS",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+)
 
 
 @dataclass(frozen=True)

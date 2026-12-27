@@ -407,6 +407,87 @@ def test_environment_proxies_are_ignored_and_the_destination_dialled(
     )
 
 
+# The proxy of `egress.proxy_url` sits on a private address, which the public level refuses.
+_PROXY_URL = "http://proxy.example.net:3128"
+_PROXY_ADDRESS = "10.0.0.9"
+
+
+def _get(level: EgressLevel, url: str, *, is_async: bool) -> int:
+    """The status of one GET of `url` by a sync or an async client at `level`."""
+    if not is_async:
+        with http_client(level) as client:
+            return client.get(url).status_code
+
+    async def get() -> int:
+        async with async_http_client(level) as client:
+            return (await client.get(url)).status_code
+
+    return asyncio.run(get())
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+def test_a_public_client_sends_its_connections_through_the_configured_proxy(
+    monkeypatch: pytest.MonkeyPatch, dns: DnsFake, is_async: bool
+) -> None:
+    """With `egress.proxy_url`, a public client dials only the proxy, on any address, and asks it
+    for the host by name. The TLS session is with the host, and no lookup of the host is made here:
+    a pod whose policy admits only the proxy cannot dial the answer (#11328)."""
+    monkeypatch.setenv("DEVOPS_CLI_EGRESS_PROXY_URL", _PROXY_URL)
+    dns.add("proxy.example.net", _PROXY_ADDRESS)
+    opened = b"HTTP/1.1 200 OK\r\n\r\n"
+    recorder = record_connects(monkeypatch, [(opened, http_response(200, "ok"))])
+
+    status = _get(PUBLIC, "https://example.com/", is_async=is_async)
+
+    assert (
+        status,
+        recorder.dialled,
+        recorder.requested_hosts,
+        [name for name, _ in recorder.tls],
+        bytes(recorder.written[0]).split(b" HTTP/1.1")[0],
+    ) == (
+        200,
+        [(_PROXY_ADDRESS, 3128)],
+        ["example.com:443"],
+        ["example.com"],
+        b"CONNECT example.com:443",
+    )
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "10.0.0.1", "[::1]", "169.254.169.254", "metadata.google.internal"]
+)
+def test_a_public_client_asks_the_proxy_for_no_refused_destination(
+    monkeypatch: pytest.MonkeyPatch, dns: DnsFake, host: str, is_async: bool
+) -> None:
+    """A private address literal and a metadata name stay refused before any dial, although the
+    proxy looks up the other names (#11328)."""
+    monkeypatch.setenv("DEVOPS_CLI_EGRESS_PROXY_URL", _PROXY_URL)
+    dns.answer_every_name()
+    recorder = record_connects(monkeypatch, [])
+
+    with pytest.raises(SSRFBlockedError) as raised:
+        _get(PUBLIC, f"https://{host}/", is_async=is_async)
+
+    assert (raised.value.error_code, recorder.dialled) == ("SSRF_BLOCKED", [])
+
+
+@pytest.mark.parametrize("level", [LOOPBACK, PRIVATE])
+def test_a_client_of_a_configured_service_takes_no_proxy(
+    monkeypatch: pytest.MonkeyPatch, dns: DnsFake, level: EgressLevel
+) -> None:
+    """The proxy is for public hosts: a client of a service that the configuration names dials that
+    service (#11328)."""
+    monkeypatch.setenv("DEVOPS_CLI_EGRESS_PROXY_URL", _PROXY_URL)
+    dns.answer_every_name()
+    recorder = record_connects(monkeypatch, [http_response(200, "ok")])
+
+    status = _get(level, "http://example.com/", is_async=False)
+
+    assert (status, recorder.dialled) == (200, [(PUBLIC_ADDRESS, 80)])
+
+
 def test_a_client_without_retries_returns_error_statuses_and_dials_once(
     monkeypatch: pytest.MonkeyPatch, dns: DnsFake
 ) -> None:

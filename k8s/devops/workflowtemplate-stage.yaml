@@ -31,11 +31,15 @@
 # Argo fills from the parameters. The workflow-level `podMetadata` holds only the fixed ones. The
 # NetworkPolicies select the pod by `app.kubernetes.io/name: devops-cli-job`,
 # `app.kubernetes.io/component: roadmap-stage` and the label `workflows.argoproj.io/workflow`,
-# which Argo sets. Its egress is that of `devops-default-perimeter-egress` and
-# `roadmap-stage-alertmanager-egress`, which admits Alertmanager on TCP 9093 to the pod, for
-# `prepare` (#10319). The `agent` container shares that egress (SECURITY.md),
-# and no phase of the stage job calls SearXNG, so no egress policy of namespace devops selects the
-# pod by its component for that port.
+# which Argo sets. The label `agent-egress-client` takes the pod out of
+# `devops-default-perimeter-egress`. The policy `agent-egress-client` then gives it DNS, the LLM
+# gateway, the OpenTelemetry collector and the proxy agent-egress, which is its one path to a public
+# host and admits named hosts only (#11328). A NetworkPolicy selects no single container, so
+# `prepare` and `main` also reach GitHub through the proxy. `roadmap-stage-cache-egress` admits the
+# cache Valkey, and `roadmap-stage-alertmanager-egress` admits Alertmanager on TCP 9093, for
+# `prepare` (#10319). The `agent` container shares that egress (SECURITY.md), and no phase of the
+# stage job calls SearXNG, so no egress policy of namespace devops selects the pod by its component
+# for that port.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -127,6 +131,7 @@ spec:
           app.kubernetes.io/component: roadmap-stage
           app.kubernetes.io/part-of: devops-cli-stack
           app.kubernetes.io/managed-by: devops-cli
+          agent-egress-client: "true"
           roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
           roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
           roadmap.devops-cli/item: "{{workflow.parameters.item}}"
@@ -256,6 +261,15 @@ spec:
               value: /config/overrides.yaml
             - name: DEVOPS_CLI_DATA_DIR
               value: /home/devops/.data
+            # The one path to a public host, with an allow-list
+            # (k8s/devops/agent-egress/config.yaml). git and gh read the two proxy variables, and
+            # the HTTP clients of devops-cli read the setting `egress.proxy_url` (#11328).
+            - name: HTTPS_PROXY
+              value: http://agent-egress.devops.svc.cluster.local:3128
+            - name: NO_PROXY
+              value: localhost,127.0.0.1,::1,.svc,.svc.cluster.local
+            - name: DEVOPS_CLI_EGRESS_PROXY_URL
+              value: http://agent-egress.devops.svc.cluster.local:3128
             # `CONST_ROADMAP_STAGE_JOB_SECRET_KEYS`: the App key is in `prepare` and `main`
             # only, and the gateway key in the sidecar `gateway-proxy` only (#10353), each in
             # the variable of its name.
@@ -359,6 +373,13 @@ spec:
                 value: /config/overrides.yaml
               - name: DEVOPS_CLI_DATA_DIR
                 value: /home/devops/.data
+              # As in `prepare` (#11328).
+              - name: HTTPS_PROXY
+                value: http://agent-egress.devops.svc.cluster.local:3128
+              - name: NO_PROXY
+                value: localhost,127.0.0.1,::1,.svc,.svc.cluster.local
+              - name: DEVOPS_CLI_EGRESS_PROXY_URL
+                value: http://agent-egress.devops.svc.cluster.local:3128
               # The gateway through the sidecar `gateway-proxy` of this pod, which adds the model
               # key (#10353). This container holds no model key.
               - name: DEVOPS_CLI_AI_GATEWAY_URL
@@ -453,6 +474,13 @@ spec:
                 value: /config/overrides.yaml
               - name: DEVOPS_CLI_DATA_DIR
                 value: /home/devops/.data
+              # As in `prepare` (#11328).
+              - name: HTTPS_PROXY
+                value: http://agent-egress.devops.svc.cluster.local:3128
+              - name: NO_PROXY
+                value: localhost,127.0.0.1,::1,.svc,.svc.cluster.local
+              - name: DEVOPS_CLI_EGRESS_PROXY_URL
+                value: http://agent-egress.devops.svc.cluster.local:3128
               - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
                 valueFrom:
                   secretKeyRef:

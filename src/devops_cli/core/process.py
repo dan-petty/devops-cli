@@ -146,6 +146,11 @@ DEFAULT_ALLOWED_ENV_VARS: frozenset[str] = frozenset(
         # runs `pytest` (the test suite) must keep the bound that the runner pod sets
         # (#2806).
         "PYTEST_XDIST_AUTO_NUM_WORKERS",
+        # An agent pod reaches a public host only through a proxy, so `git`, `gh` and `kubectl
+        # kustomize` need its address and the names that go direct (#11328). A proxy URL that holds
+        # a credential stays out (`_holds_proxy_credential`).
+        "HTTPS_PROXY",
+        "NO_PROXY",
         "XDG_RUNTIME_DIR",
         "DBUS_SESSION_BUS_ADDRESS",
     }
@@ -188,6 +193,11 @@ def _is_env_var_denied(
     """Whether the upper-case key matches one of `denied_patterns`, by default the credentials."""
     upper_key = key.upper()
     return any(fnmatch.fnmatchcase(upper_key, pat) for pat in denied_patterns)
+
+
+def _holds_proxy_credential(key: str, value: str) -> bool:
+    """Whether `key` is the proxy variable and its URL holds a user or a password."""
+    return key.upper() == "HTTPS_PROXY" and "@" in value
 
 
 def _is_env_override_refused(key: str, value: str) -> bool:
@@ -248,7 +258,9 @@ def build_subprocess_env(
         base_env = {
             k: v
             for k, v in os.environ.items()
-            if not _is_env_var_denied(k) and _is_env_var_allowed(k, extra_allowed=extra_set)
+            if not _is_env_var_denied(k)
+            and _is_env_var_allowed(k, extra_allowed=extra_set)
+            and not _holds_proxy_credential(k, v)
         }
     if env:
         from devops_cli.exceptions.security import SecurityError

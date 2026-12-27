@@ -898,6 +898,25 @@ def test_agent_environment_names_no_package_index(
     assert [name for name in env if "INDEX" in name or name == "UV_INSECURE_HOST"] == []
 
 
+def test_the_agent_environment_holds_the_proxy_of_the_pod(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The pod of the agent reaches a public host only through a proxy, and the shell inherits
+    nothing: without these two variables, `uv sync` and `git fetch` of the model fail. The setting
+    of devops-cli stays out, as each other setting of the job (#11328)."""
+    held = {
+        "HTTPS_PROXY": "http://proxy.example.net:3128",
+        "NO_PROXY": "localhost,.svc.cluster.local",
+    }
+    for name, value in held.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("DEVOPS_CLI_EGRESS_PROXY_URL", held["HTTPS_PROXY"])
+
+    env = environment(tmp_path / "repo", tmp_path / "home")
+
+    assert {name: value for name, value in env.items() if "PROXY" in name} == held
+
+
 def _implement_capability_types() -> set[type[Any]]:
     """The types of the capabilities that the `Coder` of the implement agent contributes."""
     leaves: list[Any] = []

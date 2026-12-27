@@ -1,0 +1,18 @@
+# The forward proxy of the agent pods, with its allow-list of public hosts (#11328, ADR 0082). The
+# hash in the name of the ConfigMap makes each change of the allow-list a rollout.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- deployment.yaml
+- networkpolicy.yaml
+- pdb.yaml
+- service.yaml
+configMapGenerator:
+- name: agent-egress
+  namespace: devops
+  files:
+  - config.yaml
+  options:
+    labels:
+      app.kubernetes.io/name: agent-egress
+      app.kubernetes.io/part-of: devops-cli-stack

@@ -32,14 +32,17 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # Every pod of the namespace but the Renovate, valkey-roadmap and browser-relay
-  # pods. Renovate runs commands that a repository names, so it must reach neither the gateway nor
-  # the cache Valkey. The pod of valkey-roadmap (label `valkey`) only answers its clients, so it
-  # gets no egress of a job (#7294). The browser-relay pod reaches only CoreDNS
-  # (`browser-relay-client`) and TCP 3000 in namespace research (`browser-check-client`, #5348).
-  # NetworkPolicies add their rules, so this policy must not select a pod with rules of its own
-  # (#6065). Each of the three has its own policies (renovate/networkpolicy.yaml, the Valkey base
-  # of valkey-roadmap/ and networkpolicy-research.yaml).
+  # Every pod of the namespace but the Renovate, valkey-roadmap, browser-relay and agent-egress
+  # pods, and the agent pods (label `agent-egress-client`). Renovate runs commands that a repository
+  # names, so it must reach neither the gateway nor the cache Valkey. The pod of valkey-roadmap
+  # (label `valkey`) only answers its clients, so it gets no egress of a job (#7294). The
+  # browser-relay pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace
+  # research (`browser-check-client`, #5348). A model writes the commands of the agent pods of
+  # roadmap-implement and roadmap-stage, so they reach public hosts only through the proxy
+  # agent-egress, and the proxy reaches no cluster service (#11328). NetworkPolicies add their
+  # rules, so this policy must not select a pod with rules of its own (#6065). Each of them has its
+  # own policies (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/,
+  # networkpolicy-research.yaml and agent-egress/networkpolicy.yaml).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
@@ -48,6 +51,9 @@ spec:
           - renovate
           - valkey
           - browser-relay
+          - agent-egress
+      - key: agent-egress-client
+        operator: DoesNotExist
   policyTypes:
     - Egress
   egress:
@@ -116,9 +122,9 @@ spec:
 # the label `workflows.argoproj.io/workflow` on each Workflow pod, so this policy selects each pod
 # that has the label, and lets it reach the API server on TCP 6443 and namespace `object-store` on
 # TCP 8333. It adds to `devops-default-perimeter-egress`, which gives neither port. The `kubernetes`
-# Service resolves to the node's address on 6443, which no namespace selector matches, so the peer
-# is an ipBlock with the cloud metadata address excluded, as in `roadmap-service-egress`. A Job pod
-# has no such label, so it gets no path to the API server or store.
+# Service resolves to the node's address on 6443, which no namespace selector matches, so the peers
+# are the private ranges (RFC 1918). The policy selects the agent pods too, so it admits no public
+# address (#11328). A Job pod has no such label, so it gets no path to the API server or store.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -136,9 +142,11 @@ spec:
   egress:
     - to:
         - ipBlock:
-            cidr: 0.0.0.0/0
-            except:
-              - 169.254.169.254/32
+            cidr: 10.0.0.0/8
+        - ipBlock:
+            cidr: 172.16.0.0/12
+        - ipBlock:
+            cidr: 192.168.0.0/16
       ports:
         - protocol: TCP
           port: 6443
@@ -152,8 +160,8 @@ spec:
 ---
 # Lets the pods of WorkflowTemplate roadmap-stage reach Alertmanager in namespace monitoring on TCP
 # 9093 (#10319). `prepare` of the stage job reads the firing state of an alert issue there, and a
-# failed read ends the item as `ci_infra` with no plan. This policy adds to
-# `devops-default-perimeter-egress`, which also selects the pods and gives them no port 9093. The
+# failed read ends the item as `ci_infra` with no plan. This policy adds to `agent-egress-client`
+# (agent-egress/networkpolicy.yaml), which also selects the pods and gives them no port 9093. The
 # ingress policy of namespace monitoring in dan-petty/homelab admits roadmap-stage pods to
 # Alertmanager (dan-petty/homelab#1575). The policy selects the whole pod, so the `agent`
 # container reaches the Alertmanager API too, which needs no credential (SECURITY.md).
@@ -181,6 +189,32 @@ spec:
       ports:
         - protocol: TCP
           port: 9093
+---
+# Lets the pods of WorkflowTemplate roadmap-stage reach devops-cli's cache Valkey, valkey-devops, in
+# namespace llm on TCP 6379. `prepare` and `main` read the shared tier of the project brain there
+# (#7293), and the default perimeter, which admits other pods to it, does not select the agent pods
+# (#11328). The policy selects the whole pod, but only `prepare` and `main` hold the password.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-stage-cache-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: roadmap-stage
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llm
+      ports:
+        - protocol: TCP
+          port: 6379
 ---
 # Pods carrying label valkey-client: "true" (roadmap-service, stage/runner Jobs, the roadmap
 # WorkflowTemplates and the scheduled grade-check and project-review runs) reach valkey-roadmap on
