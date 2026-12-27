@@ -1280,6 +1280,18 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "seconds with no request after an outage of the brain endpoint; protects a person (#9694)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_PUSH_WINDOW_MINUTES": (
+        "other",
+        "schedule: minutes between two pushes that the stdio server starts for a repository (#11839)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PUSH_LIMIT_SECONDS": (
+        "kept",
+        "seconds after which such a push sends no record; the next one sends the rest (#11839)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_START_GIT_TIMEOUT_SECONDS": (
+        "kept",
+        "the limit of a git call at the start of the stdio server: a harness waits for the server",
+    ),
     "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
         "kept",
         "per-run cap on orphan/expired key deletions in repair (#4687)",

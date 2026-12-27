@@ -104,6 +104,8 @@ ID_FIELDS: Final[tuple[str, ...]] = (
     "adapter",
     "repository",
     "harness",
+    "kind",
+    "recorded",
 )
 # What a hit says of the origin of a note.
 _NOTE_NAMES: Final = ("repository", "harness", "adapter")
@@ -509,8 +511,9 @@ def own_ids(
     """The ids of each entry and each pending proposal of the client of `reader`, in the scopes of its
     repository, in one answer, with the deny records (#11735).
 
-    A push of memory notes compares them with the notes of the workstation. A row holds no title, no
-    body and no link, so a session of a public repository gets the ids of its private entries too. An
+    A push of memory notes compares them with the notes of the workstation. `recorded` says whether a
+    docs line records the entry (`yes` or `no`), and not which one. A row holds no title, no body
+    and no link, so a session of a public repository gets the ids of its private entries too. An
     identifier that is not of the form of an entry id is a text of a caller, so it has no row. A
     store that does not answer raises `BrainStoreError`."""
     connection = client or store_client()
@@ -541,6 +544,8 @@ def _id_row(record: Mapping[str, Any], scope: str, state: str) -> dict[str, str]
         "adapter": provenance.get("adapter"),
         "repository": provenance.get("repository"),
         "harness": provenance.get("harness"),
+        "kind": record.get("kind"),
+        "recorded": "yes" if record.get("recorded_in") else "no",
     }
     return {name: str(values[name] or "") for name in ID_FIELDS}
 

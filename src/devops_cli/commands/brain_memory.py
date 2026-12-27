@@ -9,6 +9,7 @@ and names of notes, and never a title or a text. No MCP tool runs it.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -16,7 +17,6 @@ import typer
 
 from devops_cli.commands.roadmap_shared import _refuse
 from devops_cli.core.cli import new_typer
-from devops_cli.core.repo import _main_checkout_of, find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions.roadmap import BrainMemoryError
 from devops_cli.lang import HELP
@@ -30,13 +30,13 @@ app = new_typer(help=HELP.brain.memory_app, no_args_is_help=True)
 
 
 def _checkout() -> tuple[Path, str]:
-    """The main checkout of the working folder and its repository. A worktree has the notes of its
-    main checkout."""
-    root = _main_checkout_of(find_repo_root(Path.cwd()))
-    repo = get_repo_origin_name(root)
-    if repo is None:
+    """The main checkout of the working folder and its repository."""
+    from devops_cli.roadmap.brain_push_runs import memory_checkout
+
+    checkout = memory_checkout()
+    if checkout is None:
         _refuse(_NO_REPOSITORY)
-    return root, repo
+    return checkout
 
 
 def _plan(root: Path, repo: str) -> list[dict[str, str]]:
@@ -72,12 +72,16 @@ def _print_plan(rows: list[dict[str, str]]) -> None:
 @app.command("push", help=HELP.brain.memory_push)
 @dry_run_class("request-plan")
 def push_cmd(
+    max_seconds: Annotated[
+        int | None, typer.Option("--max-seconds", min=1, help=HELP.brain.memory_max_seconds)
+    ] = None,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.memory_dry_run)] = False,
 ) -> None:
     """Send the local memory notes that the brain lacks."""
     from devops_cli.roadmap.brain_client import endpoint_url
-    from devops_cli.roadmap.brain_memory_push import OUTCOMES, push_memory
+    from devops_cli.roadmap.brain_memory_push import OUTCOMES
+    from devops_cli.roadmap.brain_push_runs import recorded_push
 
     root, repo = _checkout()
     is_plan = dry_run or is_dry_run()
@@ -92,7 +96,7 @@ def push_cmd(
             else:
                 _print_plan(rows)
             return
-        result = push_memory(root, repo)
+        result = recorded_push(root, repo, max_seconds=max_seconds or math.inf)
     except BrainMemoryError as exc:
         _refuse(str(exc))
     value: dict[str, Any] = result.value()

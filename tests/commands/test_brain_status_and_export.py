@@ -245,7 +245,8 @@ def test_status_names_the_rule_file_of_the_gate(
 
 
 def test_status_prints_what_the_endpoint_speaks(brain_endpoint: BrainEndpointFake) -> None:
-    """One call asks for the identifier of one row, and the status shows nothing of that row."""
+    """One call asks for the identifier of one row, and the status shows nothing of that row. The
+    second one asks for the ids of the client, and this endpoint gives none."""
     row = {"identifier": "private-id", "title": "private title"}
     brain_endpoint.answer("list", {"entries": [row], "next_cursor": None})
 
@@ -258,10 +259,14 @@ def test_status_prints_what_the_endpoint_speaks(brain_endpoint: BrainEndpointFak
             "endpoint: reachable",
             "contract: 1",
             f"max_schema: {brain_store.SCHEMA}",
+            "last_push: no record",
+            "quarantine: 0",
+            "unrecorded_decisions: unknown",
             "gate_rules: none",
         ],
     )
-    (sent,) = brain_endpoint.commands
+    sent, ids = brain_endpoint.commands
+    assert (ids[:4], "--own-ids" in ids) == (sent[:4], True)
     assert sent[:4] == ("brain", "list", "--repo", REPO)
     assert (sent[sent.index("--limit") + 1], sent[sent.index("--fields") + 1]) == (
         "1",
@@ -278,6 +283,9 @@ def test_status_prints_what_the_endpoint_speaks(brain_endpoint: BrainEndpointFak
             "max_schema": brain_store.SCHEMA,
             "cause": "",
             "command": "",
+            "last_push": None,
+            "quarantine_lines": 0,
+            "unrecorded_decisions": None,
         },
     )
 
@@ -298,7 +306,7 @@ def test_status_sends_its_call_while_the_breaker_is_open(
     status = _run("status")
 
     assert (status.exit_code, "endpoint: reachable" in status.stdout) == (0, True)
-    assert (_run("list").exit_code, len(brain_endpoint.commands)) == (0, 2)
+    assert (_run("list").exit_code, len(brain_endpoint.commands)) == (0, 3)
 
 
 def test_status_of_an_endpoint_that_is_still_away_keeps_the_breaker_open(

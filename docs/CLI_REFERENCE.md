@@ -247,7 +247,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops review samples COMMAND [ARGS]...` | Open-source sample repositories pinned by commit, across languages and infrastructure formats. |
 | | `devops review templates COMMAND [ARGS]...` | Inspect synthetic defect templates and sweep them over sample repositories for well-formedness. |
 | | `devops review rules COMMAND [ARGS]...` | Verify and lock devops-cli's Semgrep review rule pack, and cache Semgrep registry rulesets. |
-| [**mcp**](commands/mcp.md) | `devops mcp serve [OPTIONS]` | Launch FastMCP server to expose devops-cli tools to MCP clients. |
+| [**mcp**](commands/mcp.md) | `devops mcp serve [OPTIONS]` | Launch FastMCP server to expose devops-cli tools to MCP clients. With roadmap.brain.memory_push, a stdio start also pushes the local memory notes to the project brain, at most one time in 15 minutes. |
 | | `devops mcp tools` | List all registered FastMCP tools and descriptions. |
 | | `devops mcp export-schemas [OPTIONS]` | Export FastMCP tool JSON schemas and instructions for MCP clients. |
 | [**docs**](commands/docs.md) | `devops docs generate [OPTIONS]` | Generate comprehensive Markdown or JSON documentation for all CLI commands and tools. |
@@ -427,7 +427,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain, as the client ws-1. |
 | | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry, as the client ws-1. |
 | | `devops brain feedback [OPTIONS] <entry_id>` | Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal. |
-| | `devops brain status [OPTIONS]` | Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. With no URL, print the command that sets it. The last line names the private rule file of the local gate. |
+| | `devops brain status [OPTIONS]` | Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. Print the last push of the memory notes, the number of records in the quarantine, and the number of your decision entries that no docs line records. With no URL, print the command that sets it. The last line names the private rule file of the local gate. |
 | | `devops brain export [OPTIONS]` | Print each durable brain entry that the caller may read, as one JSON line with the field names of the store. A session of a public repository gets the public entries only. |
 | | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |
 | | `devops brain memory COMMAND [ARGS]...` | Send the memory notes of the agent harnesses to the project brain. |

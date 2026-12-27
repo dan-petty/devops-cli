@@ -32,7 +32,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
-from typing import Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final
 
 import typer
 
@@ -78,6 +78,9 @@ from devops_cli.roadmap.brain_store import (
     propose,
 )
 
+if TYPE_CHECKING:
+    from devops_cli.roadmap.brain_status import BrainStatus
+
 # The text of a command, which is emitted output and lives beside the command that emits it.
 _ENTRY_MISSING: Final[str] = "The brain of {repo} holds no entry {entry}."
 _NO_ENTRY: Final[str] = "No brain entry of {repo} names that text."
@@ -112,6 +115,7 @@ _NOTHING_TO_EXPORT: Final[str] = (
     "The export is empty: the brain gave no entry that this session may read. The endpoint gives "
     "none for a repository that service.repos of the cluster does not name."
 )
+_RECORD_ROUTINE: Final[str] = "to record them, run Cadence F of docs/ROUTINE_TASKS.md of devops-cli"
 _STALE_DIGEST: Final[str] = (
     "The brain did not answer: this is the digest that was read at {read_at}."
 )
@@ -610,10 +614,29 @@ def status_cmd(
         write_stdout(f"url: {status.url}\nendpoint: {status.state}\n")
         if status.state == REACHABLE:
             write_stdout(f"contract: {status.contract}\nmax_schema: {status.max_schema}\n")
+        _print_push_state(status)
     if not json_output:
         write_stdout(f"gate_rules: {status.gate_rule_file or 'none'}\n")
     if not status.ok:
         _refuse(status.cause)
+
+
+def _print_push_state(status: BrainStatus) -> None:
+    """The last push of the memory notes, the notes that stay here and the decisions to record."""
+    push = status.last_push
+    if push is None:
+        write_stdout("last_push: no record\n")
+    else:
+        counts = "".join(f"  {name}: {number}" for name, number in push.counts.items())
+        started = push.started_at.isoformat(timespec="seconds")
+        write_stdout(f"last_push: {started}  {push.outcome}{counts}\n")
+        write_stdout(f"last_push_checkout: {push.checkout or 'none'}\n")
+        if push.cause:
+            write_stdout(f"last_push_cause: {push.cause}\n")
+    held, claims = status.quarantine_lines, status.unrecorded_decisions
+    routine = f"  ({_RECORD_ROUTINE})" if claims else ""
+    write_stdout(f"quarantine: {'unknown' if held is None else held}\n")
+    write_stdout(f"unrecorded_decisions: {'unknown' if claims is None else claims}{routine}\n")
 
 
 @dry_run_class("request-plan")

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import tempfile
 from collections import Counter
@@ -39,6 +40,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from devops_cli.config.settings import load_settings
+from devops_cli.core import clock
 from devops_cli.exceptions.roadmap import (
     BrainEndpointError,
     BrainEndpointRecordError,
@@ -75,6 +77,7 @@ _RETIRED: Final = "retired"
 _FORM_RULES: Final = frozenset({SCHEMA_REFUSED, "refused:http_413"})
 # The answers of a store that takes no more from this client for now, so the rest waits.
 _FULL: Final = ("refused_cap", "store full", "refused:version")
+_LIMIT: Final = "the limit of {seconds:g} seconds"
 _GITLEAKS_RULE: Final = re.compile(r"\[GITLEAKS:([^\]]+)\]")
 _NO_RULES: Final = (
     "The push sent nothing: the brain gate has no private rules. Write .data/gitleaks/domain.toml "
@@ -109,13 +112,21 @@ OUTCOMES: Final = ("created", "updated", "deleted", "known", "quarantined", "wai
 @dataclass
 class PushResult:
     """What one push did. `counts` holds the number of notes by harness and outcome, `held` the
-    number of notes that stay here by rule, and `stopped` the cause that ended the push early."""
+    number of notes that stay here by rule, and `stopped` what ended the push early. `cause` is the
+    same for a file, with no words of the server."""
 
     counts: Counter[tuple[str, str]] = field(default_factory=Counter)
     held: Counter[str] = field(default_factory=Counter)
     to_fix: list[NoteToFix] = field(default_factory=list)
     stopped: str = ""
+    cause: str = ""
     is_failure: bool = False
+
+    def stop(self, text: str, cause: str | None = None, *, is_failure: bool = False) -> None:
+        """End the push with `text`, and with `cause` in the place of it for a file."""
+        self.stopped = f"{self.stopped} {text}".strip()
+        self.cause = f"{self.cause} {text if cause is None else cause}".strip()
+        self.is_failure = self.is_failure or is_failure
 
     def of(self, outcome: str) -> int:
         """The number of notes with `outcome`."""
@@ -378,12 +389,20 @@ class _Step:
 @dataclass
 class _Push:
     """One push: the notes, and what happened to each. `before` holds what the endpoint refused in a
-    push before this one."""
+    push before this one. No record starts more than `max_seconds` after `started`, a reading of the
+    monotonic clock."""
 
     found: MemoryNotes
     before: Mapping[tuple[str, str], Mapping[str, Any]]
+    started: float
+    max_seconds: float
     result: PushResult = field(default_factory=PushResult)
     refused: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def is_over(self) -> bool:
+        """Whether the push reached its time limit."""
+        return clock.monotonic() - self.started >= self.max_seconds
 
     def count(self, harness: str, outcome: str) -> None:
         self.result.counts[str(harness), outcome] += 1
@@ -458,18 +477,23 @@ def _record_answer(push: _Push, step: _Step, answer: str) -> None:
 
 
 def _run(push: _Push, steps: Sequence[_Step]) -> None:
-    """Send each step, one record in each call. The first failure of the endpoint and a store that
-    takes no more end the run, and the rest waits for the next push."""
+    """Send each step, one record in each call. The first failure of the endpoint, a store that takes
+    no more and the time limit end the run, and the rest waits for the next push. The limit is read
+    between two records, so a call that started comes to its end."""
     for place, step in enumerate(steps):
+        answer = ""
         try:
-            answer = _answer(step.request, push.found.repo)
+            if push.is_over:
+                push.result.stop(_LIMIT.format(seconds=push.max_seconds))
+            else:
+                answer = _answer(step.request, push.found.repo)
         except BrainEndpointError as exc:
             if isinstance(exc, BrainEndpointRecordError) and step.note is not None:
                 push.hold(step.note, exc.rule, exc.max_schema)
                 continue
-            answer, push.result.stopped, push.result.is_failure = "", str(exc), True
+            push.result.stop(str(exc), exc.cause, is_failure=True)
         if answer.startswith(_FULL):
-            push.result.stopped = answer
+            push.result.stop(answer, next(full for full in _FULL if answer.startswith(full)))
         if push.result.stopped:
             for waiting in steps[place:]:
                 push.count(waiting.harness, "waiting")
@@ -477,17 +501,20 @@ def _run(push: _Push, steps: Sequence[_Step]) -> None:
         _record_answer(push, step, answer)
 
 
-def push_memory(root: Path, repo: str) -> PushResult:
+def push_memory(root: Path, repo: str, *, max_seconds: float = math.inf) -> PushResult:
     """Send the notes of the main checkout `root` of `repo` that the brain lacks, and end the entry
     of each note that is gone. A push that cannot check the notes raises `BrainMemoryError`. Each
-    later failure ends the push, and the result names its cause."""
-    push = _Push(local_notes(root, repo), _refused_before(repo))
+    later failure ends the push, and the result names its cause. After `max_seconds`, no more
+    records go out."""
+    started = clock.monotonic()
+    push = _Push(local_notes(root, repo), _refused_before(repo), started, max_seconds)
     result = push.result
     try:
         answer, max_schema = own_ids_and_schema(repo)
         steps = _steps(push, _entries(answer, repo), max_schema)
     except (BrainEndpointError, BrainMemoryError) as exc:
-        result.stopped, result.is_failure = str(exc), True
+        cause = exc.cause if isinstance(exc, BrainEndpointError) else str(exc)
+        result.stop(str(exc), cause, is_failure=True)
         for note in push.found.notes:
             if not push.hold_again(note, None):
                 push.count(note.harness, "waiting")
@@ -496,8 +523,7 @@ def push_memory(root: Path, repo: str) -> PushResult:
     try:
         _keep(repo, push.found.held, push.refused)
     except OSError, ValueError:
-        text = _NO_QUARANTINE.format(path=quarantine_file())
-        result.stopped, result.is_failure = f"{result.stopped} {text}".strip(), True
+        result.stop(_NO_QUARANTINE.format(path=quarantine_file()), is_failure=True)
     for held in push.found.held:
         result.held[held.rule] += 1
         push.count(held.harness, "quarantined")

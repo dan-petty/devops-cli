@@ -2719,8 +2719,8 @@ class GrafanaMessages:
 class MCPMessages:
     serve_dry_run_heading: str = "devops mcp serve"
     serve_dry_run_note: str = (
-        "The server makes no outbound request when it starts. A tool makes its requests only "
-        "when a client calls it."
+        "The server itself makes no outbound request when it starts. A tool makes its requests "
+        "only when a client calls it."
     )
     export_dry_run: str = "Would write {count} tool schema(s) and instructions.md to {directory}"
     starting_sse: str = "Starting FastMCP server (SSE) on http://{host}:{port}..."
@@ -2728,6 +2728,28 @@ class MCPMessages:
         "Starting FastMCP server (streamable HTTP, roles: {roles}) on http://{host}:{port}..."
     )
     starting_stdio: str = "Starting FastMCP server (stdio) — devops-cli\n"
+    memory_push_started: str = (
+        "Started a push of the local memory notes to the project brain "
+        "(roadmap.brain.memory_push). devops brain status shows its result.\n"
+    )
+    memory_push_not_started: str = "The push of the memory notes did not start: {cause}.\n"
+    memory_push_no_checkout: str = (
+        "No push of the memory notes started: no checkout of this repository is known to push. To "
+        "push from this checkout from now on, run devops brain memory push here one time.\n"
+    )
+    memory_push_other_checkout: str = (
+        "No push of the memory notes started: the last one of this repository came from the checkout "
+        "{checkout}. To push from this checkout from now on, run devops brain memory push here.\n"
+    )
+    memory_push_project_config: str = (
+        "No push of the memory notes started: the config file of this checkout changes {settings}. "
+        "These settings count only in the config of the user.\n"
+    )
+    memory_push_committed_rules: str = (
+        "No push of the memory notes started: git tracks the private rules {path}, so the repository "
+        "chose the rules of the gate. Set roadmap.brain.private_rules_path to the absolute path of "
+        "your own file.\n"
+    )
     table_title_tools: str = "Registered FastMCP Tools (devops-cli)"
     col_tool_name: str = "MCP Tool Name"
     col_description: str = "Description"

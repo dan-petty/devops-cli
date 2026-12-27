@@ -190,7 +190,7 @@ devops brain feedback [OPTIONS] <entry_id>
 
 ## `devops brain status`
 
-**Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. With no URL, print the command that sets it. The last line names the private rule file of the local gate.**
+**Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. Print the last push of the memory notes, the number of records in the quarantine, and the number of your decision entries that no docs line records. With no URL, print the command that sets it. The last line names the private rule file of the local gate.**
 
 ```bash
 devops brain status [OPTIONS]
@@ -263,6 +263,7 @@ devops brain memory push [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `--max-seconds` | `integer` | - | Send no more records after this time, and leave the rest for the next push. The push that the stdio MCP server starts sets it. Without it, the push has no limit. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print each note with its scope or the rule that holds it back, and send nothing. |
 

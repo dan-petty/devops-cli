@@ -161,6 +161,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
     DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN,
+    DEFAULT_ROADMAP_BRAIN_MEMORY_PUSH,
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX,
@@ -2145,6 +2146,10 @@ class RoadmapBrainConfig(BaseModel):
         default=None,
     )
 
+    memory_push: Annotated[bool, Variable()] = Field(
+        description="Whether a start of the stdio MCP server pushes the memory notes of Claude Code and Kilo to the endpoint of `roadmap.brain.url` (#11839). When it is true, `devops mcp serve` starts `devops brain memory push` as a detached process, at most one time in 15 minutes for each repository and only from the checkout of the last push that did not fail, so run the first push by hand. That push ends after 50 seconds. The notes then leave the workstation with no command of a person, each one after the local gate and as private. It counts only in the config of the user: the global config file, the file that `DEVOPS_CLI_CONFIG` names, or a variable. The config file of a repository cannot turn it on. When it is false, the server starts nothing and reads no note",
+        default=DEFAULT_ROADMAP_BRAIN_MEMORY_PUSH,
+    )
     digest: Annotated[BrainDigestMode, Variable()] = Field(
         description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
         default=DEFAULT_ROADMAP_BRAIN_DIGEST,

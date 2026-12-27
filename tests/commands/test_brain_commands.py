@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import inspect
 import json
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import time_machine
 from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
@@ -26,6 +28,7 @@ from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
+from tests.support.fakes.tool_executor import ToolAnswer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -33,6 +36,8 @@ if TYPE_CHECKING:
     from click.testing import Result
 
     from devops_cli.valkey.cache import ValkeyCacheTier
+    from tests.support.fakes.brain_endpoint import BrainEndpointFake
+    from tests.support.fakes.scanners import ScannerFake
 
 pytestmark = [
     pytest.mark.usefixtures("keyring_store", "roadmap_state_valkey"),
@@ -1177,3 +1182,181 @@ def test_brain_feedback_prints_an_id_with_a_line_break_as_escaped_text(
     )
 
     assert "bad\nid" not in result.output
+
+
+# ── status: the push of the memory notes (#11839) ─────────────────────────────────────────
+
+
+def _row(identifier: str, **fields: str) -> dict[str, str]:
+    """A row of `brain list --own-ids`: a decision entry that no docs line records."""
+    row = {"identifier": identifier * 16, "scope": REPO, "rev": "r1", "state": "active"}
+    return {**row, "adapter": "devops-cli", "kind": "decision", "recorded": "no", **fields}
+
+
+OLD_ROW = {name: value for name, value in _row("f").items() if name not in ("kind", "recorded")}
+
+
+@pytest.fixture
+def pushed(
+    brain_endpoint: BrainEndpointFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> BrainEndpointFake:
+    """A checkout after a push that held its one note back. The endpoint holds four decisions of the
+    client, and no docs line records two of the active ones."""
+    root, home, rules = tmp_path / "checkout", tmp_path / "home", tmp_path / "rules.toml"
+    root.mkdir()
+    for args in (("init", "-q"), ("remote", "add", "origin", f"https://github.com/{REPO}.git")):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    rules.write_text("[[rules]]\nid = 'own-host'\nregex = 'zebrahost'\n", encoding="utf-8")
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", str(rules))
+    name = "".join(char if char.isalnum() else "-" for char in str(root))
+    note = home / ".claude" / "projects" / name / "memory" / "alpha.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("---\nname: alpha\ndescription: About alpha\n---\nNo source.\n")
+    rows = [
+        *(_row("a"), _row("b"), _row("c", recorded="yes"), _row("d", state="retired")),
+        *(_row("e", state="pending"), _row("f", kind="insight")),
+    ]
+    brain_endpoint.answer("list", {"entries": [], "next_cursor": None})
+    brain_endpoint.answer("list", {"ids": rows, "deny": []}, holds="--own-ids")
+    with time_machine.travel(datetime(2026, 12, 26, 8, 0, tzinfo=UTC), tick=False):
+        assert _devops("memory", "push").exit_code == 0
+    return brain_endpoint
+
+
+def _devops(*args: str) -> Result:
+    """A run of `devops brain`, which takes its repository from the checkout."""
+    return CliRunner().invoke(app, ["brain", *args])
+
+
+def _lines(result: Result) -> dict[str, str]:
+    return dict(line.split(": ", 1) for line in result.stdout.splitlines())
+
+
+@pytest.mark.usefixtures("pushed", "keyring_store")
+@pytest.mark.live("git")
+def test_status_prints_the_last_push_the_quarantine_and_the_unrecorded_decisions() -> None:
+    """The routine that records the decisions is named with their number."""
+    result = _devops("status")
+    lines, value = _lines(result), json.loads(_devops("status", "--json").stdout)
+
+    assert result.exit_code == 0
+    assert lines["last_push"].startswith("2026-12-26T08:00:00+00:00  finished  created: 0")
+    assert "quarantined: 1" in lines["last_push"]
+    assert lines["last_push_checkout"] == value["last_push"]["checkout"] == str(Path.cwd())
+    assert lines["quarantine"] == "1"
+    assert lines["unrecorded_decisions"].split()[0] == "2"
+    assert "Cadence F" in lines["unrecorded_decisions"]
+    assert "docs/ROUTINE_TASKS.md" in lines["unrecorded_decisions"]
+    assert list(lines)[-1] == "gate_rules"
+    assert (value["quarantine_lines"], value["unrecorded_decisions"]) == (1, 2)
+    assert value["last_push"]["outcome"] == "finished"
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.live("git")
+@pytest.mark.parametrize(
+    ("ids", "said"),
+    [
+        ([], "0"),
+        ([_row("c", recorded="yes")], "0"),
+        ([OLD_ROW], "unknown"),
+        ([_row("a"), OLD_ROW], "unknown"),
+        (None, "unknown"),
+    ],
+    ids=["no entry", "each one recorded", "older endpoint", "one row with no mark", "no list"],
+)
+def test_status_gives_no_wrong_number_of_unrecorded_decisions(
+    pushed: BrainEndpointFake, ids: list[dict[str, str]] | None, said: str
+) -> None:
+    """The routine is named only when it has work."""
+    if ids is None:
+        pushed.refuse_command("list", "acme/widgets is not in service.repos", holds="--own-ids")
+    else:
+        pushed.answer("list", {"ids": ids, "deny": []}, holds="--own-ids")
+
+    result = _devops("status")
+
+    assert (result.exit_code, _lines(result)["unrecorded_decisions"]) == (0, said)
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.live("git")
+def test_status_shows_the_push_that_failed_while_the_endpoint_is_away(
+    pushed: BrainEndpointFake,
+) -> None:
+    """The record and the quarantine are on the workstation, so an outage hides neither."""
+    pushed.fail_with(503)
+    _devops("memory", "push")
+
+    result = _devops("status")
+
+    lines = _lines(result)
+    assert (result.exit_code, lines["quarantine"], lines["unrecorded_decisions"]) == (
+        1,
+        "1",
+        "unknown",
+    )
+    assert "  failed  " in lines["last_push"]
+    assert "unavailable" in lines["last_push_cause"]
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.live("git")
+@pytest.mark.parametrize(
+    ("command", "said", "kept"),
+    [
+        (
+            "add",
+            "Error: Invalid value for '--source': 'gh:a/b#1' About wombat",
+            "BrainEndpointError",
+        ),
+        ("list", "Error: wombat is no repository", "BrainEndpointError"),
+        ("add", "The brain store failed HSET: wombat", "BrainEndpointStoreError"),
+    ],
+)
+def test_the_state_of_a_push_holds_no_word_that_the_server_repeats(
+    pushed: BrainEndpointFake,
+    scanner_fake: ScannerFake,
+    tmp_path: Path,
+    command: str,
+    said: str,
+    kept: str,
+) -> None:
+    """An error in the words of the server can repeat a title. The person who runs the push reads
+    it, and the state folder and the status get the class of the error only."""
+    from devops_cli.roadmap.brain_client import state_folder
+
+    scanner_fake.script("gitleaks", ToolAnswer(stdout="[]"))
+    (alpha,) = (tmp_path / "home").rglob("alpha.md")
+    note = "---\nname: wombat\ndescription: About wombat\n---\nSeen in #12.\n"
+    alpha.with_name("wombat.md").write_text(note, encoding="utf-8")
+    pushed.refuse_command(command, said, holds="--own-ids" if command == "list" else "")
+
+    result = _devops("memory", "push")
+    pushed.answer("list", {"entries": [], "next_cursor": None})
+    status = _devops("status")
+
+    files = [file.read_text(encoding="utf-8") for file in state_folder().rglob("*.json*")]
+    assert (result.exit_code, "wombat" in result.output) == (1, True)
+    assert _lines(status)["last_push_cause"] == kept
+    assert [text for text in (*files, status.output) if "wombat" in text] == []
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.live("git")
+def test_status_tells_that_no_push_and_no_readable_quarantine_is_known(
+    pushed: BrainEndpointFake,
+) -> None:
+    from devops_cli.roadmap.brain_client import state_folder
+    from devops_cli.roadmap.brain_writes import quarantine_file
+
+    for file in state_folder().glob("memory-push-*.json"):
+        file.unlink()
+    quarantine_file().write_bytes(b"\xff")
+
+    lines = _lines(_devops("status"))
+
+    assert (lines["last_push"], lines["quarantine"]) == ("no record", "unknown")
+    assert len(pushed.commands) == 3

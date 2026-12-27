@@ -250,13 +250,15 @@ def _tool_error(text: str) -> BrainEndpointError:
     """The error of a tool that failed, in the words of the command. The server folds a long line,
     so each run of spaces counts as one, and it can put a log line before the error."""
     said = " ".join(_COMMAND_FAILED.sub("", text).split())
+    error = BrainEndpointError(said)
     if (at := said.find(_STORE_DOWN)) >= 0:
-        return BrainEndpointStoreError(
+        error = BrainEndpointStoreError(
             f"The store of the brain endpoint is unavailable: {said[at:]}"
         )
-    if (highest := refused_schema(said)) is not None:
-        return BrainEndpointRecordError(said, rule=SCHEMA_REFUSED, max_schema=highest)
-    return BrainEndpointError(said)
+    elif (highest := refused_schema(said)) is not None:
+        error = BrainEndpointRecordError(said, rule=SCHEMA_REFUSED, max_schema=highest)
+    error.quotes_server = True
+    return error
 
 
 def _missing(answer: dict[str, Any]) -> str | None:
