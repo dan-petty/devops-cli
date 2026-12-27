@@ -45,8 +45,8 @@ from platformdirs import user_data_path
 from devops_cli.ai.agent_audit.sources import _CLAUDE_PROJECTS, _project_dir_name
 from devops_cli.config.settings import load_settings
 from devops_cli.roadmap.brain_store import (
-    _MAX_LINKS,
     _MAX_TITLE,
+    MAX_LINKS,
     OWNER_SCOPE,
     REVIEW_DAYS,
     WORKSTATION_CLIENT,
@@ -219,7 +219,7 @@ def note_sources(text: str, repo: str, repos: Sequence[str]) -> tuple[str, ...]:
     for match in _ADR.finditer(rest):
         if not others or known.get((match["name"] or "").casefold()) == own:
             found.append((match.start(), f"adr:{match['number']}"))
-    return tuple(dict.fromkeys(ref for _, ref in sorted(found)))[:_MAX_LINKS]
+    return tuple(dict.fromkeys(ref for _, ref in sorted(found)))[:MAX_LINKS]
 
 
 def _review_by(kind: str, text: str, modified: datetime) -> datetime | None:

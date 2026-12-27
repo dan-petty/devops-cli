@@ -4985,32 +4985,33 @@ CONST_ROADMAP_CONSOLIDATE_MARGIN_SECONDS: Final[float] = 60.0
 CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT: Final[int] = 20
 # The review of the project brain (#11723, decision 4.3 of #9643). The own slots of each class of a
 # run, in order: 50 in all, and a class gets the slots that the classes before it leave free. The
-# class `topic` has no cases yet.
+# lessons of jobs come late, so a topic with no valid reply takes no call of an approval or a claim.
 # The time of a run fits the deadline of the pod of `brain-daily` (3000 s) beside the other steps.
 CONST_ROADMAP_BRAIN_REVIEW_SLOTS: Final[tuple[tuple[str, int], ...]] = (
-    ("topic", 15),
-    ("approval", 15),
+    ("approval", 25),
     ("conflict", 2),
     ("due", 15),
+    ("topic", 5),
     ("pair", 3),
 )
 CONST_ROADMAP_BRAIN_REVIEW_RUN_SECONDS: Final[float] = 900.0
 CONST_ROADMAP_BRAIN_REVIEW_REQUEST_SECONDS: Final[float] = 120.0
 CONST_ROADMAP_BRAIN_REVIEW_REQUEST_TOKENS: Final[int] = 16_000
-# The file texts of a case of the classes `conflict` and `due` (#11742): the files of a case, the
-# bytes of one file and of all files of a case, and the lines of one part of a file. The bytes of a
-# case are about 6,000 tokens of code or prose. A lock file has the most tokens for a byte, about
-# 0.52, so they are about 12,500 tokens at most, and the request keeps room for the prompt and the
-# entries.
+# The file texts of a case of the classes `topic`, `conflict` and `due` (#11742): the files of a
+# case, the bytes of one file and of all files of a case, and the lines of one part of a file. The
+# bytes of a case are about 6,000 tokens of code or prose. A lock file has the most tokens for a
+# byte, about 0.52, so they are about 12,500 tokens at most, and the request keeps room for the
+# prompt and the entries.
 CONST_ROADMAP_BRAIN_REVIEW_FILES: Final[int] = 4
 CONST_ROADMAP_BRAIN_REVIEW_FILE_BYTES: Final[int] = 12_000
 CONST_ROADMAP_BRAIN_REVIEW_CASE_BYTES: Final[int] = 24_000
 CONST_ROADMAP_BRAIN_REVIEW_PART_LINES: Final[int] = 40
 # The own requests to GitHub of each class of a run: 100 in all, and a class gets those that the
-# class before it leaves free, as with the slots. One repository costs 2, and each file 1.
+# classes before it leave free, as with the slots. One repository costs 2, and each file 1.
 CONST_ROADMAP_BRAIN_REVIEW_GITHUB_READS: Final[tuple[tuple[str, int], ...]] = (
-    ("conflict", 40),
+    ("conflict", 20),
     ("due", 60),
+    ("topic", 20),
 )
 CONST_ROADMAP_LABELS_PATH: Final[str] = ".github/labels.yml"
 # `devops roadmap inbox` (#2915). A claim whose issue and open pull requests have not changed for

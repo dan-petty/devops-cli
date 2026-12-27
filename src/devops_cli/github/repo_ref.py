@@ -45,6 +45,16 @@ _UNIT_HASH_SIZE: Final[int] = 10
 _RANDOM_BYTES: Final[int] = 3
 _LOCK_SHARDS: Final[int] = 16
 _VALKEY_ROOT: Final[str] = "roadmap:v1"
+# The names of a stage run (`unit_name`, then the attempt) and of an implement run (`adhoc_name`, which
+# has no item for a run that a person started). The slug can be cut and can hold numbers, so the item
+# is read from the end.
+_SLUG: Final[str] = r"[a-z0-9]+(?:-[a-z0-9]+)*?"
+_RUN_RE: Final = re.compile(
+    rf"(?P<object>{_OBJECT_PREFIX}-stage-(?P<stage_slug>{_SLUG})-(?P<stage>\d{{1,10}})"
+    rf"-[0-9a-f]{{{_UNIT_HASH_SIZE}}})-\d{{1,3}}"
+    rf"|{_OBJECT_PREFIX}-implement-(?P<implement_slug>{_SLUG})(?:-(?P<implement>\d{{1,10}}))?"
+    rf"-[0-9a-f]{{{2 * _RANDOM_BYTES}}}"
+)
 _NOT_SLUG: Final = re.compile(r"[^a-z0-9]+")
 _EDGES_NOT_ALNUM: Final = re.compile(r"^[^a-z0-9]+|[^a-z0-9]+$")
 # The `/` that only the repository part of a key holds, and the characters that a Valkey glob
@@ -242,6 +252,28 @@ def _digest(text: str, size: int) -> str:
 
 def _item_tail(item: int | None) -> str:
     return "" if item is None else f"-{item}"
+
+
+def _run(name: str) -> re.Match[str] | None:
+    """The parts of the name of a stage run or of an implement run, or None for another name. The
+    part that `_object_name` makes has 63 characters or fewer."""
+    found = _RUN_RE.fullmatch(name)
+    return found if found and len(found["object"] or name) <= _NAME_LIMIT else None
+
+
+def item_of_run(name: str) -> int | None:
+    """The item in the name of a stage run or of an implement run; None for another name, such as
+    the one of a run that a person started."""
+    found = _run(name)
+    item = (found["stage"] or found["implement"]) if found else None
+    return int(item) if item else None
+
+
+def slug_of_run(name: str) -> str | None:
+    """The slug of the repository in the name of a stage run or of an implement run; None for another
+    name. The other parts hold no text: two words, two numbers and a hash of a fixed length."""
+    found = _run(name)
+    return (found["stage_slug"] or found["implement_slug"]) if found else None
 
 
 def _dns_slug(text: str, budget: int) -> str:

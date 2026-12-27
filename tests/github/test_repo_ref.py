@@ -22,9 +22,11 @@ from devops_cli.github.repo_ref import (
     ServiceRow,
     is_name_segment,
     is_repository_name,
+    item_of_run,
     service_key,
+    slug_of_run,
 )
-from devops_cli.k8s.cluster_job import repository_label
+from devops_cli.k8s.cluster_job import repository_label, runner_job_name, stage_job_name
 from tests.support.fakes.valkey import valkey_client_on
 
 # GitHub logins hold letters, digits and `-`; the parser also takes `_`, as GitHub's own checks
@@ -147,6 +149,57 @@ def test_a_unit_name_comes_only_from_its_inputs_and_not_from_the_spelling(
     lower = RepoRef(f"owner/{name.lower()}")
 
     assert upper.unit_name(row, input_key, item) == lower.unit_name(row, input_key, item)
+
+
+@given(_REPOS, st.integers(min_value=1, max_value=2**31 - 1), _INPUT_KEYS, st.integers(1, 99))
+def test_the_name_of_a_run_gives_its_item(
+    repo: RepoRef, item: int, input_key: str, attempt: int
+) -> None:
+    """The names of a stage run and of an implement run hold the item, whatever the name of the
+    repository looks like."""
+    assert item_of_run(f"{stage_job_name(repo, item, input_key)}-{attempt}") == item
+    assert item_of_run(runner_job_name(repo, item)) == item
+
+
+@given(_REPOS, st.integers(min_value=1, max_value=2**31 - 1), _INPUT_KEYS, st.integers(1, 99))
+def test_the_name_of_a_run_gives_its_slug(
+    repo: RepoRef, item: int, input_key: str, attempt: int
+) -> None:
+    """The slug is what stays of the name without the parts that this module makes."""
+    stage, implement = stage_job_name(repo, item, input_key), runner_job_name(repo, item)
+
+    slug = slug_of_run(f"{stage}-{attempt}")
+
+    assert stage.startswith(f"devops-cli-stage-{slug}-{item}-")
+    assert implement.startswith(f"devops-cli-implement-{slug_of_run(implement)}-{item}-")
+    assert slug_of_run(runner_job_name(repo)) is not None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "manual-0123abcd",
+        "run-1",
+        "",
+        "devops-cli-stage-widgets-42",
+        "devops-cli-stage-widgets-42-0123456789",
+        "devops-cli-stage-widgets-42-012345678-1",
+        "devops-cli-stage-widgets-42-0123456789a-1",
+        "devops-cli-stage-widgets-42-012345678X-1",
+        "devops-cli-stage-widgets-42-0123456789-1x",
+        "devops-cli-stage-widgets-12345678901-0123456789-1",
+        "devops-cli-stage-Widgets-42-0123456789-1",
+        "devops-cli-stage-wid_gets-42-0123456789-1",
+        "devops-cli-stage--42-0123456789-1",
+        "devops-cli-refine-widgets-42-0123456789",
+        "x-devops-cli-implement-widgets-42-012345",
+        "devops-cli-implement-widgets-42-01234",
+        f"devops-cli-implement-{'w' * 33}-4200-012345",
+        f"devops-cli-stage-{'w' * 33}-42-0123456789-1",
+    ],
+)
+def test_a_name_with_another_form_gives_no_item_and_no_slug(name: str) -> None:
+    assert (item_of_run(name), slug_of_run(name)) == (None, None)
 
 
 def test_a_unit_name_changes_with_its_input_key() -> None:

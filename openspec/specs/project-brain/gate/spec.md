@@ -13,6 +13,17 @@ For every origin, `gate_text` SHALL refuse text matching `find_secret` (`secret`
 - **WHEN** `gate_text` evaluates a pattern secret, a process credential value, a 43-character base64url token of the shape that `secrets.token_urlsafe(32)` returns, an email address, an empty credential variable, a 40-char hex SHA, and a UUID
 - **THEN** the first four refuse with `secret`, `secret_value`, `entropy`, and `email`, while the empty credential, hex SHA, and UUID pass
 
+### Requirement: The link of a run has the entropy of its slug only
+In a line that is the link `run:<name>` and nothing more, with the full name of a stage run or of an implement run, the entropy rule SHALL read the slug of the repository only: the number and the hash of the name hold no text. Each other rule SHALL read the whole line.
+
+#### Scenario: Name of a run
+- **WHEN** a line is `run:` and a name that `unit_name` with an attempt or `adhoc_name` of the implement run makes, for 200 items of `github-workflows`
+- **THEN** the gate refuses none of them
+
+#### Scenario: Secret that looks like the name of a run
+- **WHEN** a secret is in the place of the slug or of the hash of such a name, after it, beside it or in the next line, or the name is a part of a sentence
+- **THEN** the gate refuses the text with `entropy`
+
 ### Requirement: The gate runs the prompt-injection scanner on every origin
 `gate_text` SHALL invoke `scan_injection_text` on every origin (`workstation`, `job`, and `curator`).
 

@@ -1241,7 +1241,7 @@
             }
           ],
           "default": null,
-          "description": "A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link."
+          "description": "A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link."
         },
         "title": {
           "description": "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note.",
@@ -1603,7 +1603,7 @@
             }
           ],
           "default": null,
-          "description": "A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link."
+          "description": "A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link."
         },
         "title": {
           "anyOf": [

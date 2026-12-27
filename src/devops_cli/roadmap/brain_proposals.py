@@ -53,7 +53,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -102,7 +102,7 @@ PROPOSAL_OUTCOMES: Final[tuple[str, ...]] = (
 """The `outcome` values of `devops_cli_brain_proposals_total`, a closed set: 5 of mode `on` and
 3 of mode `plan` (#9640). A brain command starts each at zero (#10779)."""
 _SCAN_COUNT: Final[int] = 500
-# The pending hashes that this step decides. A job topic waits for the review of #9640.
+# The pending hashes that this step decides. The review decides the proposals of jobs (#11863).
 _ACCEPTED_ORIGINS: Final = (GateOrigin.WORKSTATION, GateOrigin.CURATOR)
 # The form of a proposal id. A log line about a damaged record prints no other field name.
 _ID_RE: Final = re.compile(r"[0-9a-f]{16}")
@@ -220,14 +220,19 @@ def _proposal(found: PendingField, origin: GateOrigin) -> PendingProposal | None
 
 
 def pending_proposals(
-    scope: str, *, client: Any = None, ends_damaged: bool = False
+    scope: str,
+    *,
+    client: Any = None,
+    origins: Sequence[GateOrigin] = _ACCEPTED_ORIGINS,
+    ends_damaged: bool = False,
 ) -> tuple[PendingProposal, ...]:
-    """The pending workstation and curator proposals of `scope`, the oldest first. A damaged record
-    is none, and gets a log line. With `ends_damaged`, its field also gets the end of a proposal. A
-    store that does not answer raises `BrainStoreError`."""
+    """The pending proposals of `scope` with one of `origins`, the oldest first: with no `origins`
+    those that the accept step decides. A damaged record is none, and gets a log line. With
+    `ends_damaged`, its field also gets the end of a proposal. A store that does not answer raises
+    `BrainStoreError`."""
     client = client or brain_store.store_client()
     found: list[PendingProposal] = []
-    for origin in _ACCEPTED_ORIGINS:
+    for origin in origins:
         key, cursor = brain_store.pending_key(origin, scope), 0
         while True:
             try:
