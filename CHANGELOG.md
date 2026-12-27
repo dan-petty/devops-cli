@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.439.6](https://github.com/dan-petty/devops-cli/compare/v0.439.5...v0.439.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* **roadmap:** let a client end a note of the owner scope ([#11829](https://github.com/dan-petty/devops-cli/issues/11829)) ([451ea4b](https://github.com/dan-petty/devops-cli/commit/451ea4bc9e75bcaebef64a77fd704d47eea499f4)), refs [#11777](https://github.com/dan-petty/devops-cli/issues/11777)
+
 ## [0.439.5](https://github.com/dan-petty/devops-cli/compare/v0.439.4...v0.439.5) (2026-12-26)
 
 
