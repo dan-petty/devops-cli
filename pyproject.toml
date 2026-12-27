@@ -154,7 +154,7 @@ dev = [
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
 coverage = [
-    "coverage==7.18.0",
+    "coverage==7.18.1",
     "diff-cover==12.0.0",
 ]
 # The docs site builder (#5152). Zensical is a beta from 0.1.0, so the pin is exact.
