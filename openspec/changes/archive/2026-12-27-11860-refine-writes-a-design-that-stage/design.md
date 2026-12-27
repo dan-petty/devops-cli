@@ -67,7 +67,7 @@ No design reply can correct a title, and the hashes of an item do not hold its t
 
 `_design_secret_edit` records the hash of the answers of resolve, the owner answer, the read time and the counts of the round, as `finish_round` does. Without the hash, `resolve_answers_changed` stays true and each sweep asks the model again.
 
-Refine does not take back a Ready that a person set. The selection skipped the wait for each Ready item, so such an item came back in each sweep. The step `edit` now holds a Ready item too, until its body changes.
+Refine does not take back a Ready that a person set. The selection took such an item in each sweep, as an item with no design or as a bot item with no approval. `_awaits_edit` now ends these two reasons while the edit that refine asked for is open. The other reasons stay: an edit of the body, a trusted comment and new answers of resolve each bring the item back.
 
 ### Census of the `RefinementProposal` fields
 

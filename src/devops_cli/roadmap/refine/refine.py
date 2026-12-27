@@ -4827,8 +4827,7 @@ class _Selection:
         account that the jobs do not trust opened it (#2478), its title type is not listed
         (#4508), its model call failed less than the wait of the failure class ago (#4061), its
         wait is not over, or refine wrote its cap of comments on it in the last 24 hours (#2475).
-        A section that does not hash as `refine.section_hash` is input for the round (#8478). Refine
-        leaves the Ready of a person, so the step `edit` holds a Ready item too (#11860)."""
+        A section that does not hash as `refine.section_hash` is input for the round (#8478)."""
         if (owner := claimed_by(item)) is not None:
             self.waiting.append(
                 WaitingItem(
@@ -4863,7 +4862,7 @@ class _Selection:
             self.waiting.append(failed_lately)
             return
         if (
-            (item.status != CONST_ROADMAP_STATUS_READY or _recorded_step(item) is NextStep.EDIT)
+            item.status != CONST_ROADMAP_STATUS_READY
             and is_unchanged(item, item.body)
             and not _needs_second_look(item)
             and not resolve_answers_changed(item)
@@ -4996,6 +4995,12 @@ def _is_unrefined_ready(item: Item) -> bool:
     )
 
 
+def _awaits_edit(item: Item) -> bool:
+    """Whether the last round of `item` asked for an edit of its body and none came (#11860). Refine
+    leaves the Ready of a person, so such an item has a result, not a round that is still due."""
+    return _recorded_step(item) is NextStep.EDIT and is_unchanged(item, item.body)
+
+
 def _refinable(
     items: Sequence[Item],
     *,
@@ -5006,7 +5011,8 @@ def _refinable(
     """`items`' open New items, their unrefined Ready ones when `unrefined_ready`, the Ready ones
     that hold a covering tool no round asked about (#2652), the Ready ones whose outside body or
     trusted comments changed since their last round (#6452), and the Ready ones that a bot opened
-    and whose approval no longer holds (#3502), highest priority first."""
+    and whose approval no longer holds (#3502), highest priority first. An item that waits for an
+    edit of its body is neither unrefined nor due for an approval (#11860)."""
     trusted_check = (
         trusted if trusted is not None else (lambda comment: is_person_comment(comment, None))
     )
@@ -5021,10 +5027,12 @@ def _refinable(
             continue
         try:
             due = (
-                (unrefined_ready and _is_unrefined_ready(it))
+                (
+                    not _awaits_edit(it)
+                    and ((unrefined_ready and _is_unrefined_ready(it)) or not is_approved(it))
+                )
                 or _needs_second_look(it)
                 or resolve_answers_changed(it)
-                or not is_approved(it)
                 or _ready_body_edited(it)
                 or _old_section_unrunnable(it)
                 or (

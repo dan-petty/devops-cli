@@ -23,9 +23,9 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/stage/stage.py`, `src/devops_cli/
 
 Kind: behavior. Changes: `src/devops_cli/roadmap/refine/refine.py`, `src/devops_cli/lang/en/messages.py`, `tests/roadmap/refine/test_roadmap_refine_round.py`.
 
-- [x] 2.1 Add three tests to `tests/roadmap/refine/test_roadmap_refine_round.py`: a masked title waits with no model call until its correction, two masked replies on an item with answers of resolve spend no call in the next round, and neither do two masked replies on an item that a person set to Ready.
+- [x] 2.1 Add four tests to `tests/roadmap/refine/test_roadmap_refine_round.py`: a masked title waits with no model call until its correction, two masked replies on an item with answers of resolve spend no call in the next round, neither do two masked replies on an item that a person set to Ready, and a trusted comment brings that item back one time.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_round.py -k masked`
-- [x] 2.2 Add `_title_wait` to the selection, let the step `edit` hold a Ready item, and give `_design_secret_edit` the fields that `finish_round` records.
+- [x] 2.2 Add `_title_wait` to the selection, add `_awaits_edit` to `_refinable`, and give `_design_secret_edit` the fields that `finish_round` records.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/refine`
 
 ## 3. Documents

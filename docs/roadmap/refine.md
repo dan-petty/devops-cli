@@ -8,7 +8,7 @@ Refine uses the code and the documents of the repository. For an item it writes 
 
 The stage job reads an item only when `redact_text` changes nothing in its title and its body. Refine makes the same check (#11860):
 
-- **Design reply.** When the mask changes the rendered design section, the round asks the model one more time. The request names the first changed line and the mask label, and it does not hold the value. When the second reply also fails, refine writes no section and sets the next step `edit`. One comment names the line and the label. An item that a person set to Ready stays Ready, and it also waits for an edit of its body.
+- **Design reply.** When the mask changes the rendered design section, the round asks the model one more time. The request names the first changed line and the mask label, and it does not hold the value. When the second reply also fails, refine writes no section and sets the next step `edit`. One comment names the line and the label. An item that a person set to Ready stays Ready, and it waits for an edit of its body or a trusted comment.
 - **Whole body.** Before it sets an item to Ready, refine checks the body with the new section. When the text of the issue fails, refine writes the section, sets the next step `edit` and names the line in the comment.
 - **Title.** While the title fails, refine makes no model call and the item waits. The report and `devops roadmap explain` give the reason. The first round after the correction of the title takes the item.
 - **Ready item.** The check starts no new round for an item that is Ready already. When the stage job leaves such an item out, run `devops roadmap refine --item <number> --confirm`, or edit the text outside the design.

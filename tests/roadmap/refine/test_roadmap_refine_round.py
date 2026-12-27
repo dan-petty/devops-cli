@@ -677,28 +677,34 @@ def test_two_masked_design_replies_spend_no_call_in_the_next_round(
     assert (calls, len(proposal_calls(model_fake))) == (2, 2)
 
 
-def test_two_masked_design_replies_on_an_item_that_a_person_set_ready_spend_no_later_call(
+def test_two_masked_design_replies_on_an_item_that_a_person_set_ready_wait_for_an_answer(
     git_repo: Path, model_fake: ModelFake
 ) -> None:
-    """Refine does not take back the Ready of a person, so the step `edit` holds the item: with no
-    body edit, no later round asks the model again (#11860)."""
+    """Refine does not take back the Ready of a person. The item gets no further model call until
+    a person answers, and a comment then brings it back one time (#11860)."""
     store = InMemoryRoadmapStore(repo=REPO)
     store.seed_visibility(is_private=True)
     number = store.seed_issue(
         "Item", body="Body", fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P1-High"}
     )
     masked = json.dumps(_masked_reply(_masked_secret()))
-    model_fake.answer(masked, masked, masked, masked)
+    model_fake.answer(masked, masked)
 
     apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
     first = require_item(store, number)
     calls = len(proposal_calls(model_fake))
     apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
     calls_after_wait = len(proposal_calls(model_fake))
+    store.seed_comment(number, "Use a placeholder in the example.", author_login="owner")
+    model_fake.answer(_READY)
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
 
     assert (
         first.status,
         first.job_record[RefineRecordKey.NEXT_STEP],
         calls,
         calls_after_wait,
-    ) == ("Ready", "edit", 2, 2)
+        len(proposal_calls(model_fake)),
+        require_item(store, number).job_record[RefineRecordKey.NEXT_STEP],
+    ) == ("Ready", "edit", 2, 2, 3, "ready")

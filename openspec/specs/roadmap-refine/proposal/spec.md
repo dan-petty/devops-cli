@@ -456,12 +456,19 @@ When `redact_text` changes the rendered section of a design reply, the refine jo
 - **THEN** The refine job writes the second design and does not write the first design.
 
 ### Requirement: Refine returns an item after repeated masked design replies
-When every design reply in the bounded retry differs after `redact_text`, the refine job MUST write no design section, MUST set the item's next step to `edit`, MUST NOT mark the item Ready, and MUST post a comment that holds the first changed line number and the mask label from `find_secret`. The next round MUST make no model call for the item while its body and the answers of resolve are unchanged.
+When every design reply in the bounded retry differs after `redact_text`, the refine job MUST write no design section, MUST set the item's next step to `edit`, MUST NOT mark the item Ready, and MUST post a comment that holds the first changed line number and the mask label from `find_secret`.
 
 #### Scenario: A repeated masked reply returns the item with a line comment
 - **WHEN** Every design reply in the bounded retry differs after `redact_text`.
 - **THEN** The refine job writes no design section, posts a comment with the first changed line number and mask label from `find_secret`, sets the next step `edit`, and does not mark the item Ready.
 
+### Requirement: An item with repeated masked replies waits for an answer
+After a round in which every design reply differs after `redact_text`, refine MUST make no model call for the item until its body or the answers of resolve change. For an item that a person set to Ready, a trusted comment SHALL also end the wait.
+
 #### Scenario: A person set the item to Ready
 - **WHEN** every design reply for an item that a person set to Ready differs after `redact_text`, and nobody edits the body
 - **THEN** the item stays Ready with the next step `edit`, and the next round makes no model call for it
+
+#### Scenario: A person answers in a comment
+- **WHEN** a Ready item waits with the next step `edit`, and a trusted person then comments on it
+- **THEN** the next round refines the item one time
