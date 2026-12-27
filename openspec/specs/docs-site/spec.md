@@ -282,7 +282,7 @@ The raw HTML check of the Vue site build SHALL report no raw HTML tag for a tag 
 
 ### Requirement: The head of each page of the Vue site describes the site for a shared link
 
-Each page that `devops docs site build --renderer vue` builds SHALL hold `description`, `og:type`, `og:title`, `og:description`, `og:url` and `twitter:card` in its head. The text SHALL come from `site_description` and `site_url` of `zensical.toml`, and each value SHALL be escaped. The head SHALL hold no tag for a setting that is absent, and SHALL hold `og:image` only when `extra.og_image` names an image.
+Each page that `devops docs site build --renderer vue` builds SHALL hold `description`, `og:type`, `og:title`, `og:description`, `og:url` and `twitter:card` in its head. The text SHALL come from `site_url` and `site_description` of `zensical.toml`, or from the event of GitHub Actions for an absent description, and each value SHALL be escaped. The head SHALL hold no tag for a value that is absent, and SHALL hold `og:image` only when `extra.og_image` names an image.
 
 #### Scenario: The settings hold a description and an address
 
