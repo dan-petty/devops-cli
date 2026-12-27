@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.1](https://github.com/dan-petty/devops-cli/compare/v0.450.0...v0.450.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **roadmap:** failed brain review cases wait behind the others ([#11956](https://github.com/dan-petty/devops-cli/issues/11956)) ([d7d66c9](https://github.com/dan-petty/devops-cli/commit/d7d66c97f1eb3124aac31a596cd72344c1f9f539)), refs [#11916](https://github.com/dan-petty/devops-cli/issues/11916)
+
 ## [0.450.0](https://github.com/dan-petty/devops-cli/compare/v0.449.2...v0.450.0) (2026-12-27)
 
 
