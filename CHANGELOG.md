@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.442.0](https://github.com/dan-petty/devops-cli/compare/v0.441.1...v0.442.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** find archived decisions in the brain search ([#11895](https://github.com/dan-petty/devops-cli/issues/11895)) ([21fd7db](https://github.com/dan-petty/devops-cli/commit/21fd7db9a21b3e574dab91c6af581cf5ca8f2495)), refs [#9698](https://github.com/dan-petty/devops-cli/issues/9698)
+
+
+### Bug Fixes
+
+* **eval:** compare resolve answers by what they say ([#11899](https://github.com/dan-petty/devops-cli/issues/11899)) ([3247c92](https://github.com/dan-petty/devops-cli/commit/3247c92ad353035c29229554e95c968da299b4cd)), refs [#11650](https://github.com/dan-petty/devops-cli/issues/11650)
+* **rag:** end a long index pass before its Workflow deadline ([#11903](https://github.com/dan-petty/devops-cli/issues/11903)) ([6d489f8](https://github.com/dan-petty/devops-cli/commit/6d489f8d110d3608c0176a591c1671996ac47caf))
+* **roadmap:** name a due alternatives recheck in explain ([#11896](https://github.com/dan-petty/devops-cli/issues/11896)) ([6cc8e58](https://github.com/dan-petty/devops-cli/commit/6cc8e58d6677cb5ca55b10d9a90e06c80bd116a4)), refs [#11798](https://github.com/dan-petty/devops-cli/issues/11798)
+* **security:** mask a value after a second credential name ([#11893](https://github.com/dan-petty/devops-cli/issues/11893)) ([3a55863](https://github.com/dan-petty/devops-cli/commit/3a55863c77148dcc8a73a627e74e93e7e9ff5867))
+
 ## [0.441.1](https://github.com/dan-petty/devops-cli/compare/v0.441.0...v0.441.1) (2026-12-27)
 
 
