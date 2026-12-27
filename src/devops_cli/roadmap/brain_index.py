@@ -25,7 +25,8 @@ command and the entry stays: a late copy of an issue from before its last check 
 GitHub holds the durable copy, so in each other case the block replaces the entry.
 
 **Fail soft.** Each command goes through the breaker of the tier. While the store does not
-answer, a read gives None and a write does not occur, with no error (ADR 0071 item 4).
+answer, a read gives None and a write does not occur, with no error (ADR 0071 item 4). Only
+`held_entry` raises `BrainStoreError` then: its None says that the index holds no entry.
 
 **Reads of entries.** `items` and `tools` read the hashes of items and tools whole, as the brain
 digest of the alternatives check reads them (#4682). `held_entry` reads one item whole, with the

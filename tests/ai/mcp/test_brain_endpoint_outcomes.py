@@ -212,15 +212,16 @@ def test_a_store_that_does_not_answer_counts_as_an_error_for_each_read(
     answers = [
         *(call("brain_show", {"entry_id": entry, "repo": REPO}) for entry in _IDS[:3]),
         call("brain_list", LIST),
+        call("brain_list", {**LIST, "own_ids": True}),
         call("brain_digest", DIGEST),
     ]
     valkey_server.connected = True
 
     texts = [" ".join(result["content"][0]["text"].split()) for _, result in answers]
-    assert [outcome for outcome, _ in answers] == ["error"] * 5
+    assert [outcome for outcome, _ in answers] == ["error"] * 6
     assert [("The brain store" in text, "no entry" in text) for text in texts] == [
         (True, False)
-    ] * 5
+    ] * 6
 
 
 @pytest.mark.usefixtures("commands")
@@ -230,12 +231,13 @@ def test_a_store_that_does_not_answer_counts_as_an_error_for_each_read(
         ("brain_list", {**LIST, "fields": "secret"}),
         ("brain_show", {**SHOW, "repo": "no-owner"}),
         ("brain_show", {**SHOW, "private_scope": "no-owner"}),
+        ("brain_list", {"repo": "acme/unserved", "own_ids": True}),
     ],
-    ids=["fields", "repo", "private scope"],
+    ids=["fields", "repo", "private scope", "own ids of a repository that is not served"],
 )
 def test_an_argument_that_the_command_refuses_counts_as_refused(
     call: Outcome, tool: str, arguments: dict[str, Any]
 ) -> None:
-    """An unknown field and a repository with no owner pass the schema of the tool, and the command
-    exits with the code of a wrong argument."""
+    """An unknown field, a repository with no owner and one that the brain does not serve pass the
+    schema of the tool, and the command exits with the code of a wrong argument."""
     assert call(tool, arguments)[0] == "refused"

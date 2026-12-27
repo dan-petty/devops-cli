@@ -221,11 +221,11 @@ The endpoint SHALL count a call as `missing` when its command exits 66, and as `
 - **THEN** the outcome is `missing`, and the client gets the text `holds no entry` as an error
 
 #### Scenario: The store does not answer
-- **WHEN** the store is down and a client calls `brain_show`, `brain_list` and `brain_digest`
+- **WHEN** the store is down and a client calls `brain_show`, `brain_list`, `brain_list` with `own_ids`, and `brain_digest`
 - **THEN** the outcome of each call is `error`, and the text names the brain store and no missing entry
 
 #### Scenario: A wrong argument
-- **WHEN** a client sends no id, an unknown argument, an option as the id, an unknown field, no repository, or a repository with no owner
+- **WHEN** a client sends no id, an unknown argument, an option as the id, an unknown field, no repository, or a repository with no owner, or asks for its own ids of a repository that the brain does not serve
 - **THEN** the outcome is `refused`
 
 ### Requirement: An answer that is no JSON object counts as an error

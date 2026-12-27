@@ -20,6 +20,7 @@ from typer.testing import CliRunner
 from devops_cli.ai.mcp import brain_endpoint as server
 from devops_cli.ai.mcp import remote
 from devops_cli.commands.brain import _moment
+from devops_cli.config.constants import CONST_EXIT_NO_INPUT
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.main import app
 from devops_cli.roadmap import brain_service, brain_store
@@ -691,7 +692,7 @@ def test_a_public_session_reads_a_note_of_the_owner_scope_only_when_it_names_the
     refused = CliRunner().invoke(app, show)
     shown = json.loads(CliRunner().invoke(app, [*show, "--private-scope", "owner"]).stdout)
 
-    assert (refused.exit_code, "Foxtrot" in refused.output) == (66, False)
+    assert (refused.exit_code, "Foxtrot" in refused.output) == (CONST_EXIT_NO_INPUT, False)
     assert (shown["scope"], shown["visibility"], shown["title"]) == (
         "owner",
         "private",
@@ -784,4 +785,4 @@ def test_each_other_read_of_a_public_session_stays_as_it_was() -> None:
 
     assert (pending, accepted) == (before, before)
     assert (before[0]["entries"] != [], before[2] != []) == (True, True)
-    assert [result.exit_code for result in shown] == [66, 66]
+    assert [result.exit_code for result in shown] == [CONST_EXIT_NO_INPUT] * 2
