@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.4](https://github.com/dan-petty/devops-cli/compare/v0.450.3...v0.450.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **roadmap:** hold a direct write of the brain to the rules of propose ([#11961](https://github.com/dan-petty/devops-cli/issues/11961)) ([ac979c0](https://github.com/dan-petty/devops-cli/commit/ac979c0d7ea462328b2531c155c9098533a72e7d)), refs [#11904](https://github.com/dan-petty/devops-cli/issues/11904) [#11905](https://github.com/dan-petty/devops-cli/issues/11905) [#11930](https://github.com/dan-petty/devops-cli/issues/11930)
+
 ## [0.450.3](https://github.com/dan-petty/devops-cli/compare/v0.450.2...v0.450.3) (2026-12-27)
 
 
