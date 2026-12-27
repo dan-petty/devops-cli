@@ -26,6 +26,7 @@ from devops_cli.http.entry import async_http_client, http_client
 from tests.support.fakes.http import WebFake
 
 _READ_TIMEOUT_SECONDS = 0.2
+_REQUEST_TIMEOUT_SECONDS = 30.0
 _HOLD_SECONDS = 2.0
 _FAKE_BASE = "http://127.0.0.1:8200"
 
@@ -156,12 +157,22 @@ def _send(
     url: str,
     *,
     level: EgressLevel = EgressLevel.LOOPBACK,
+    read_timeout: float | None = None,
     **options: Any,
 ) -> httpx2.Response:
     """Send one request with a client from the entry point, sync or async, and close the client."""
-    client_options: dict[str, Any] = {"read_timeout": _READ_TIMEOUT_SECONDS}
+    client_options: dict[str, Any] = {}
     if "max_redirects" in options:
         client_options["max_redirects"] = options.pop("max_redirects")
+    options.setdefault(
+        "timeout",
+        httpx2.Timeout(
+            connect=_REQUEST_TIMEOUT_SECONDS,
+            read=_REQUEST_TIMEOUT_SECONDS if read_timeout is None else read_timeout,
+            write=_REQUEST_TIMEOUT_SECONDS,
+            pool=_REQUEST_TIMEOUT_SECONDS,
+        ),
+    )
     if kind == "sync":
         with http_client(level, follow_redirects=True, **client_options) as client:
             return client.request(method, url, **options)
@@ -248,7 +259,7 @@ def test_a_response_that_does_not_come_is_an_httpx2_read_timeout(peer: Peer, kin
     peer.hold("/slow")
 
     with pytest.raises(httpx2.ReadTimeout) as raised:
-        _send(kind, "GET", peer.url("/slow"))
+        _send(kind, "GET", peer.url("/slow"), read_timeout=_READ_TIMEOUT_SECONDS)
 
     assert (raised.value.request.url.path, [path for _, path, _ in peer.received()]) == (
         "/slow",
