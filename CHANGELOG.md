@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.2](https://github.com/dan-petty/devops-cli/compare/v0.450.1...v0.450.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ci:** check the unpacked size of the runner and MCP server images ([#11928](https://github.com/dan-petty/devops-cli/issues/11928)) ([b7732b2](https://github.com/dan-petty/devops-cli/commit/b7732b2d9daf8e9e9167f5ef19af534300d987fb))
+* **roadmap:** replace four priority cases with invented ones ([#11926](https://github.com/dan-petty/devops-cli/issues/11926)) ([d526b13](https://github.com/dan-petty/devops-cli/commit/d526b137d3e00d83bba8ffed7578c214a5b32804))
+* **scan:** stop a false pass in check-deprecated, scan report and review ([#11939](https://github.com/dan-petty/devops-cli/issues/11939)) ([1cf4779](https://github.com/dan-petty/devops-cli/commit/1cf4779c325a0279f3df11d107c3c0e22487dac5))
+
 ## [0.450.1](https://github.com/dan-petty/devops-cli/compare/v0.450.0...v0.450.1) (2026-12-27)
 
 
