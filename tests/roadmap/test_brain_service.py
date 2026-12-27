@@ -28,6 +28,7 @@ from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 from tests.support.embedding_replies import serve
 from tests.support.fakes.process import ProcessAnswer
+from tests.support.fakes.qdrant import serving_qdrant
 from tests.support.gh_process import answer_origin
 from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
 
@@ -1248,3 +1249,198 @@ def test_a_store_outage_gives_a_partial_search_and_no_error(
 
     assert {record.source for record in found.records} == {"index"}
     assert found.value()["unavailable"] == ["entries"]
+
+
+# ── the three states of the docs tier (#11847) ────────────────────────────────────────────
+
+_DOCS_QUERY = "token budget"
+_DOCS_ON: dict[str, Any] = {
+    "ai": {
+        "provider": "gateway",
+        "gateway_url": "http://127.0.0.1:4000/v1",
+        "rag": {"enabled": True},
+    },
+    "qdrant": {"url": "http://192.0.2.10:6333"},
+}
+
+
+@pytest.fixture
+def docs_warnings(caplog: pytest.LogCaptureFixture) -> Callable[[], list[str]]:
+    """The warning lines of the brain service. It logs no text of the query, at any level."""
+    name = "devops_cli.roadmap.brain_service"
+    caplog.set_level(logging.DEBUG, logger=name)
+
+    def lines() -> list[str]:
+        own = [record for record in caplog.records if record.name == name]
+        assert [each for each in own if _DOCS_QUERY in each.getMessage()] == []
+        return [each.getMessage() for each in own if each.levelno == logging.WARNING]
+
+    return lines
+
+
+@pytest.fixture
+def other_tiers(
+    brain: BrainIndex, git_fake: GitFake, digest_builds: list[str]
+) -> Callable[[], tuple[list[str], Any]]:
+    """Search `REPO`, whose brain index and checkout each hold one hit. Give the sources of the hits
+    and the `unavailable` of the answer, or None when the answer has no such key."""
+    brain.write(_entry(7), Related())
+    answer_origin(git_fake, REPO)
+    git_fake.answer(
+        lambda call: "grep" in call.argv and _DOCS_QUERY in call.argv,
+        ProcessAnswer(stdout="HEAD:docs/guide.md:3:The token budget\n"),
+    )
+
+    def search() -> tuple[list[str], Any]:
+        answer = _service().search_brain(_DOCS_QUERY, REPO).value()
+        return [record["source"] for record in answer["records"]], answer.get("unavailable")
+
+    return search
+
+
+def _refuse_the_docs(served: Any, config: Callable[..., Any]) -> None:
+    """Point the docs tier at `served`, which lists its collections and then answers 403 to each
+    read of a collection, as Qdrant does for a token with no right to it."""
+    config(**{**_DOCS_ON, "qdrant": {"url": served.url}})
+    assert _service()._open_retriever() is not None
+    served.error_statuses = [403] * 5
+
+
+def test_a_refused_embedding_names_the_docs_tier_and_keeps_the_other_hits(
+    qdrant: Any,
+    config: Callable[..., Any],
+    web: WebFake,
+    clock: ClockFake,
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+) -> None:
+    """The gateway answers 401 with the text of the query in its body. The search names the docs
+    tier and keeps the hits of the index and of the checkout. It asks for the embedding once and
+    waits for nothing, so the failure does not use the limit of the tier."""
+    config(**_DOCS_ON)
+    sent = serve(web, lambda _request: httpx2.Response(401, text=f"no key for {_DOCS_QUERY}"))
+
+    found = other_tiers()
+
+    assert found == (["index", "checkout"], ["docs"])
+    embeddings = [each for each in sent if each.url.path.endswith("/embeddings")]
+    assert (len(embeddings), clock.waits) == (1, [])
+    assert "search_points" not in [name for name, _, _ in qdrant.calls]
+    (warning,) = docs_warnings()
+    assert "EmbeddingsError (HTTP 401)" in warning
+
+
+def test_a_refused_docs_collection_names_the_docs_tier_and_keeps_the_other_hits(
+    embedder: Any,
+    config: Callable[..., Any],
+    clock: ClockFake,
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+) -> None:
+    """Qdrant answers 403 for the collection. The search does not try again, because a new try has
+    the same token."""
+    with serving_qdrant() as served:
+        _refuse_the_docs(served, config)
+
+        found = other_tiers()
+
+    assert found == (["index", "checkout"], ["docs"])
+    queries = [path for _, path, _ in served.requests if path.endswith("/points/query")]
+    assert (len(queries), clock.waits) == (1, [])
+    (warning,) = docs_warnings()
+    assert "QdrantClientError (HTTP 403)" in warning
+
+
+def test_a_store_that_does_not_answer_names_the_docs_tier(
+    qdrant: Any,
+    embedder: Any,
+    config: Callable[..., Any],
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+) -> None:
+    """Qdrant is down. The search sends no embedding request and names the docs tier."""
+    config(**_DOCS_ON)
+    qdrant.refusing = True
+
+    assert other_tiers() == (["index", "checkout"], ["docs"])
+    assert embedder.calls == []
+    (warning,) = docs_warnings()
+    assert "Qdrant" in warning
+
+
+def test_a_store_with_no_docs_index_names_the_docs_tier(
+    qdrant: Any,
+    embedder: Any,
+    config: Callable[..., Any],
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+) -> None:
+    """The store answers and holds no collection. No document was searched, so the answer is no
+    proof that the documents do not name the text."""
+    config(**_DOCS_ON)
+
+    assert other_tiers() == (["index", "checkout"], ["docs"])
+    (warning,) = docs_warnings()
+    assert "QdrantCollectionNotFoundError" in warning
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {**_DOCS_ON, "ai": {**_DOCS_ON["ai"], "rag": {"enabled": False}}},
+        {**_DOCS_ON, "qdrant": {"url": None}},
+    ],
+    ids=["ai.rag.enabled is false", "no qdrant.url"],
+)
+def test_a_docs_tier_that_is_off_is_no_failure(
+    qdrant: Any,
+    embedder: Any,
+    config: Callable[..., Any],
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+    settings: dict[str, Any],
+) -> None:
+    """A process with no docs tier asks nothing and names nothing. The checkout answers instead."""
+    config(**settings)
+
+    assert other_tiers() == (["index", "checkout"], None)
+    assert "search_points" not in [name for name, _, _ in qdrant.calls]
+    assert (embedder.calls, docs_warnings()) == ([], [])
+
+
+def test_a_docs_tier_that_answers_with_no_hit_is_no_failure(
+    qdrant: Any,
+    embedder: Any,
+    config: Callable[..., Any],
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+) -> None:
+    """The collection holds no chunk of the repository. The tier answered, so the checkout is not
+    asked and the answer has no key `unavailable`."""
+    config(**_DOCS_ON)
+    _hold_doc(
+        qdrant, embedder, "a guide", "docs/guide.md", "hand-written", project_name="acme/other"
+    )
+
+    assert other_tiers() == (["index"], None)
+    assert docs_warnings() == []
+
+
+def test_a_failed_docs_tier_and_a_failed_entries_tier_are_each_named_once(
+    qdrant: Any,
+    embedder: Any,
+    config: Callable[..., Any],
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two tiers fail in one search."""
+    from devops_cli.roadmap import brain_durable
+
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise BrainStoreError("The store does not answer.")
+
+    monkeypatch.setattr(brain_durable, "search_entries", fail)
+    config(**_DOCS_ON)
+    qdrant.refusing = True
+
+    assert other_tiers()[1] == ["docs", "entries"]

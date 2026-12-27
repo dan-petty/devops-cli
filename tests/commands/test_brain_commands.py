@@ -28,7 +28,7 @@ from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from click.testing import Result
 
@@ -412,6 +412,26 @@ def test_brain_search_prints_plain_text_empty_local_and_unavailable(
     assert (empty.exit_code, REPO in empty.stdout) == (0, True)
     assert (local.exit_code, "local tier" in local.stdout) == (0, True)
     assert (unavailable.exit_code, "unavailable" in unavailable.stdout) == (0, True)
+
+
+def test_brain_search_exits_0_and_names_the_docs_tier_that_failed(
+    brain: BrainIndex, qdrant: Any, config: Callable[..., Any]
+) -> None:
+    """Qdrant is down (#11847). The search prints the entry of the brain index and one line that
+    names the docs tier. With `ai.rag.enabled` false it prints no such line."""
+    brain.write(_entry(7), Related())
+    qdrant.refusing = True
+    command = ["brain", "search", "token budget", "--repo", REPO]
+    config(ai={"rag": {"enabled": True}}, qdrant={"url": "http://192.0.2.10:6333"})
+    failed = CliRunner().invoke(app, command)
+    config(ai={"rag": {"enabled": False}}, qdrant={"url": "http://192.0.2.10:6333"})
+    off = CliRunner().invoke(app, command)
+
+    note = "No answer from these tiers of the search: docs."
+    assert [(run.exit_code, "Token Budget" in run.stdout) for run in (failed, off)] == [
+        (0, True)
+    ] * 2
+    assert (note in failed.stdout, "No answer" in off.stdout) == (True, False)
 
 
 def test_brain_show_prints_plain_entry(brain: BrainIndex) -> None:

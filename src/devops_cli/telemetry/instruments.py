@@ -1056,9 +1056,9 @@ BRAIN_MCP_REQUESTS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Tool calls of the brain endpoint (#9693), by tool and outcome: ok, degraded (a tier of the "
-    "search is missing), missing (the brain holds no such entry), refused (a wrong contract or a "
-    "wrong argument of the client), unavailable (no tier answered) or error (any other failure, a "
-    "store that does not answer, a timeout, and an answer that is no JSON object)",
+    "search failed), missing (the brain holds no such entry), refused (a wrong contract or a wrong "
+    "argument of the client), unavailable (no tier answered) or error (any other failure, a store "
+    "that does not answer, a timeout, and an answer that is no JSON object)",
 )
 BRAIN_MCP_REQUEST_DURATION_SECONDS = Instrument(
     "devops_cli_brain_mcp_request_duration_seconds",

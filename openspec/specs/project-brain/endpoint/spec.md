@@ -63,6 +63,17 @@ A call of `brain_search` SHALL answer with the tiers that work and SHALL NOT giv
 - **WHEN** A test makes the store fake fail and calls `brain_search`.
 - **THEN** The answer holds the results of the other tiers, names the failed tier in `unavailable`, and holds no error.
 
+### Requirement: A search with a failed tier counts as degraded
+The endpoint SHALL count a search as `degraded` when the brain index answered and `unavailable` names a tier. It SHALL count a search as `ok` when no tier failed, also when the docs tier is off.
+
+#### Scenario: The docs tier fails
+- **WHEN** a client calls `brain_search` while the embedding endpoint answers 401, Qdrant answers 403, or Qdrant is down
+- **THEN** the outcome is `degraded`, and the answer has `docs` in `unavailable`
+
+#### Scenario: The docs tier is off
+- **WHEN** a client calls `brain_search` while `ai.rag.enabled` is false
+- **THEN** the outcome is `ok`
+
 ### Requirement: The server budget is shorter than the client timeout
 The request timeout of the brain target of the endpoint check SHALL be longer than `roadmap.brain.server_budget_seconds`.
 

@@ -1,7 +1,8 @@
 """The outcome that the brain endpoint counts for each call (#11802).
 
 SLO `brain-mcp-availability` counts `error` and `unavailable` as failures of the endpoint. So a
-mistake of the client has another outcome, and an outage of the store never has it. The first part
+mistake of the client has another outcome, and an outage of the store never has it. A search whose
+docs tier failed is `degraded`, and one whose docs tier is off is `ok` (#11847). The first part
 scripts the exit code of the command. The second part runs the real commands over the in-memory
 Valkey, because the command decides which exit code an outage gets.
 """
@@ -12,6 +13,7 @@ import json
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -25,14 +27,18 @@ from devops_cli.ai.mcp.dispatcher import (
 )
 from devops_cli.ai.mcp.remote import build_http_app
 from devops_cli.config.constants import CONST_EXIT_NO_INPUT, CONST_EXIT_TEMPFAIL, CONST_EXIT_USAGE
+from tests.support.embedding_replies import serve
 from tests.support.fakes.brain_endpoint import BRAIN_TOKEN
+from tests.support.fakes.qdrant import serving_qdrant
 
 if TYPE_CHECKING:
     from fakeredis import FakeServer
 
+    from tests.support.fakes.http import WebFake
     from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 REPO = "acme/widgets"
+_ONE_VECTOR = {"data": [{"index": 0, "embedding": [1.0, 0.0, 0.0, 0.0]}]}
 SHOW = {"entry_id": "entry:e1", "repo": REPO}
 LIST = {"repo": REPO}
 DIGEST = {"repo": REPO, "harness": "claude-code"}
@@ -239,3 +245,49 @@ def test_an_argument_that_the_command_refuses_counts_as_refused(
     """An unknown field and a repository with no owner pass the schema of the tool, and the command
     exits with the code of a wrong argument."""
     assert call(tool, arguments)[0] == "refused"
+
+
+@pytest.mark.usefixtures("commands")
+@pytest.mark.parametrize(
+    ("state", "outcome", "unavailable"),
+    [
+        ("the embedding answers 401", "degraded", ["docs"]),
+        ("Qdrant answers 403", "degraded", ["docs"]),
+        ("Qdrant is down", "degraded", ["docs"]),
+        ("off", "ok", None),
+    ],
+)
+def test_a_search_counts_as_degraded_only_when_its_docs_tier_failed(
+    call: Outcome,
+    config: Callable[..., Any],
+    web: WebFake,
+    state: str,
+    outcome: str,
+    unavailable: list[str] | None,
+) -> None:
+    """The brain index answers in each case. A docs tier that is off by the settings is no failure
+    of the endpoint."""
+    from devops_cli.roadmap.brain_service import _open_retriever
+
+    status = 401 if state == "the embedding answers 401" else 200
+    serve(web, lambda _request: httpx2.Response(status, json=_ONE_VECTOR))
+    with serving_qdrant() as served:
+        config(
+            ai={
+                "provider": "gateway",
+                "gateway_url": "http://127.0.0.1:4000/v1",
+                "rag": {"enabled": state != "off"},
+            },
+            qdrant={"url": served.url},
+        )
+        if state == "Qdrant answers 403":
+            # The store lists its collections, and refuses a read of the one of the docs.
+            assert _open_retriever() is not None
+        served.error_statuses = {"Qdrant answers 403": [403] * 9, "Qdrant is down": [503] * 9}.get(
+            state, []
+        )
+
+        counted, result = call("brain_search", {"text": "token budget", "repo": REPO})
+
+    answer = result["structuredContent"]
+    assert (counted, answer["tier"], answer.get("unavailable")) == (outcome, "shared", unavailable)

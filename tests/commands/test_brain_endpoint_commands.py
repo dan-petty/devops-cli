@@ -160,6 +160,25 @@ def test_search_names_the_tier_that_failed_behind_the_endpoint(
     assert (_sources(payload), payload["unavailable"]) == (["docs", "checkout"], ["entries"])
 
 
+@pytest.mark.parametrize("tier", ["shared", "unavailable"])
+def test_the_plain_output_of_a_search_names_each_tier_that_failed(
+    brain_endpoint: BrainEndpointFake, visibility: dict[str, str], tier: str
+) -> None:
+    """A result with no line for the failed tier looks complete. The line comes also when the brain
+    index did not answer, and not when each tier answered."""
+    answer = {"records": [DOCS_HIT], "tier": tier}
+    brain_endpoint.answer("search", answer)
+    complete = _run("search", WORD)
+    brain_service.reset_local_searches()
+    brain_endpoint.answer("search", {**answer, "unavailable": ["docs", "entries"]})
+    partial = _run("search", WORD)
+
+    note = "No answer from these tiers of the search: docs, entries."
+    assert (complete.exit_code, partial.exit_code) == (0, 0)
+    assert (note in complete.stdout, partial.stdout.count(note)) == (False, 1)
+    assert partial.stdout.count("[docs] a docs passage") == 1
+
+
 @pytest.mark.parametrize("outage", ["time_out", "http_502"])
 def test_search_answers_from_the_checkout_while_the_endpoint_is_down(
     brain_endpoint: BrainEndpointFake, visibility: dict[str, str], outage: str

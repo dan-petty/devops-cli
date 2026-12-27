@@ -83,6 +83,9 @@ _TIER_LOCAL: Final[str] = "The result is from the local tier: valkey-roadmap did
 _TIER_UNAVAILABLE: Final[str] = (
     "The brain index is unavailable: valkey-roadmap did not answer and the local tier holds no result."
 )
+_TIERS_FAILED: Final[str] = (
+    "No answer from these tiers of the search: {tiers}. The result can be incomplete."
+)
 _ENDPOINT_LOCAL: Final[str] = (
     "The result is from the local tier: the brain endpoint did not answer."
 )
@@ -238,11 +241,14 @@ def search_cmd(
 
 
 def _print_search(found: BrainSearch, target: str) -> None:
-    """Print the entries of a search, each with its sources, and the tier that answered."""
+    """Print the entries of a search, each with its sources, the tiers that failed, and the tier
+    that answered."""
     for record in found.records:
         write_stdout(_entry_line(record) + "\n")
         for source in record.sources:
             write_stdout(f"  {_cell(source)}\n")
+    if found.unavailable:
+        write_stdout(_TIERS_FAILED.format(tiers=_cell(", ".join(found.unavailable))) + "\n")
     remote = _endpoint() is not None
     if found.tier == "not configured":
         write_stdout(_NOT_CONFIGURED + "\n")
