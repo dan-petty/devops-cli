@@ -1613,18 +1613,14 @@ class RowCadenceConfig(BaseModel):
         """The minutes between two rounds of the row while its queue holds `queue` items: the
         backlog interval when the rule has both settings and the queue is at the threshold or
         above, else the interval. An unknown queue (None) keeps the interval."""
-        if self.in_backlog(queue) and self.backlog_interval_minutes is not None:
-            return self.backlog_interval_minutes
-        return self.interval_minutes
-
-    def in_backlog(self, queue: int | None) -> bool:
-        """Whether the backlog rule applies to a queue of `queue` items."""
-        return (
+        if (
             queue is not None
             and self.backlog_threshold is not None
             and self.backlog_interval_minutes is not None
             and queue >= self.backlog_threshold
-        )
+        ):
+            return self.backlog_interval_minutes
+        return self.interval_minutes
 
 
 def _check_filter_entries(entries: list[str]) -> list[str]:

@@ -360,30 +360,16 @@ class _Cadences:
         return replace(self, queues={**self.queues, _ALTERNATIVES_ROW: max(recorded, unchecked)})
 
     def keep(self, repo: str, row: str, queue: int | None) -> None:
-        """Record the queue that a successful round of `row` counted, log it with the interval
-        that the next round uses, and send both gauges. A row with no cadence, and an outcome
-        with no queue, keep the last record and send nothing."""
+        """Record the queue that a successful round of `row` counted, and send it and the interval
+        that the next round uses as gauges. A row with no cadence, and an outcome with no queue,
+        keep the last record and send nothing."""
         section = self.sections.get(row)
         if section is None or queue is None:
             return
         _record_queue(self.record, row, queue)
-        minutes = section.minutes_for(queue)
-        texts = MESSAGES.roadmap
-        line = (
-            texts.run_row_queue_backlog.format(
-                row=row,
-                repo=repo,
-                queue=queue,
-                threshold=section.backlog_threshold,
-                minutes=minutes,
-            )
-            if section.in_backlog(queue)
-            else texts.run_row_queue.format(row=row, repo=repo, queue=queue, minutes=minutes)
-        )
-        logger.info(line, extra={"repo": repo})
         labels = {"repo": repo, "row": row}
         emit(ROADMAP_ROW_QUEUE_ITEMS, queue, labels)
-        emit(ROADMAP_ROW_INTERVAL_SECONDS, minutes * 60, labels)
+        emit(ROADMAP_ROW_INTERVAL_SECONDS, section.minutes_for(queue) * 60, labels)
 
 
 def _get_session_login() -> str:
