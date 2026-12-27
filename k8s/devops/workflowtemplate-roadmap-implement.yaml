@@ -260,6 +260,14 @@ spec:
           dev.gvisor.spec.mount.var-run-argo.share: pod
           dev.gvisor.spec.mount.var-run-argo.type: bind
           dev.gvisor.spec.mount.var-run-argo.options: rw
+          # gVisor keeps the file data of a shared volume in a cache. Without these annotations it asks
+          # the node at each access (#11973). `run` has a `subPath`, and gVisor shares no such mount.
+          dev.gvisor.spec.mount.tmp.share: pod
+          dev.gvisor.spec.mount.tmp.type: bind
+          dev.gvisor.spec.mount.tmp.options: rw
+          dev.gvisor.spec.mount.home.share: pod
+          dev.gvisor.spec.mount.home.type: bind
+          dev.gvisor.spec.mount.home.options: rw
       # A model writes the commands of this pod, so it runs in the gVisor sandbox. Argo has no field
       # for the class, and it joins this patch with that of the spec.
       podSpecPatch: |
