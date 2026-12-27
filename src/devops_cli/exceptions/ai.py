@@ -40,7 +40,7 @@ class TokenCountError(LLMInferenceError):
     error_code = "TOKEN_COUNT_ERROR"
 
 
-def _http_status_of_cause(cause: Exception) -> int | None:
+def http_status_of_cause(cause: BaseException) -> int | None:
     """The HTTP status of the reply that `cause` names, or None when it has none.
 
     An `EmbeddingsError` and an `AIClientError` carry `status`, a pydantic-ai `ModelHTTPError`
@@ -73,7 +73,7 @@ class ModelGatewayUnreachableError(LLMInferenceError):
         message = (
             f"The model gateway {safe_gateway} answered HTTP 429: the request limit is reached "
             f"{cause_note}, so {consequence}. Run it again after the request limit resets."
-            if _http_status_of_cause(cause) == HTTPStatus.TOO_MANY_REQUESTS
+            if http_status_of_cause(cause) == HTTPStatus.TOO_MANY_REQUESTS
             else f"The model gateway {safe_gateway} did not answer {cause_note}, so {consequence}."
             " Run it again once the gateway answers."
         )

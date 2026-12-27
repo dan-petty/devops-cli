@@ -34,8 +34,9 @@ through this module, so the rank, the fallback and the repository scope live in 
 - **The limits.** The digest, docs, index and entries tiers run in parallel under
   `roadmap.brain.server_budget_seconds`. The docs tier holds its own Qdrant and embedding limits
   (`tier_timeout_seconds`, `embed_timeout_seconds`), so the socket stops a stalled call, and a tier
-  that fails or stops is named in `unavailable` while the others answer. The digest tier opens no
-  socket and has no deadline.
+  that fails or stops is named in `unavailable` while the others answer. A docs tier that is off
+  (`ai.rag.enabled` is false, or no `qdrant.url`) did not fail, so it is not named. The digest tier
+  opens no socket and has no deadline.
 - **The tiers.** A search reads the shared tier of `valkey-roadmap` (`roadmap_state_tier`). It
   keeps its last result in the local tier of the process, and while the store does not answer,
   that result answers, marked `local`. With no such result the search gives no entry and marks
@@ -61,7 +62,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.ai.rag import scope as rag_scope
 from devops_cli.citation import StructuredCitation, render_permalink, span_hash
@@ -77,6 +78,7 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
 from devops_cli.docs.inventory import document_class
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.ai import http_status_of_cause
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef
@@ -88,6 +90,9 @@ from devops_cli.roadmap.brain_visibility import Reader
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from devops_cli.valkey.cache import roadmap_state_tier
+
+if TYPE_CHECKING:
+    from devops_cli.config.settings import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -510,12 +515,31 @@ _BOUNDED: tuple[tuple[Any, ...], Any] | None = None
 _BOUNDED_LOCK = threading.Lock()
 
 
+def _has_docs_tier(settings: Settings) -> bool:
+    """Whether the docs tier is on: `ai.rag.enabled` is true and `qdrant.url` is set. A tier that is
+    off has no answer and is no failure (#11847)."""
+    return settings.ai.rag.enabled and bool(settings.qdrant.url)
+
+
+def _warn_of_docs_failure(cause: str) -> None:
+    logger.warning("The docs tier of the project brain failed: %s", cause)
+
+
+def _cause_of(exc: Exception) -> str:
+    """The type of `exc` and the HTTP status of the reply, or the type of the error below it. Its
+    text stays out of the log: it can hold the text of the query, which can be private."""
+    below = exc.__cause__
+    status = http_status_of_cause(exc) or (below and http_status_of_cause(below))
+    detail = f"HTTP {status}" if status else type(below).__name__ if below else ""
+    return f"{type(exc).__name__} ({detail})" if detail else type(exc).__name__
+
+
 def _open_retriever() -> Any | None:
-    """The retriever of the docs tier; None when `ai.rag.enabled` is off or the store does not
-    answer. Its Qdrant client and its embedder carry the limits of a brain read
-    (`roadmap.brain.tier_timeout_seconds` and `embed_timeout_seconds`), so the socket stops the
-    call: an outer deadline cannot stop a worker thread. The retriever that other callers share
-    keeps the settings of the process."""
+    """The retriever of the docs tier; None when the tier is off (`_has_docs_tier`) or the store
+    does not answer, which logs one warning. Its Qdrant client and its embedder carry the limits of
+    a brain read (`roadmap.brain.tier_timeout_seconds` and `embed_timeout_seconds`), so the socket
+    stops the call: an outer deadline cannot stop a worker thread. The retriever that other callers
+    share keeps the settings of the process."""
     global _BOUNDED
     try:
         from devops_cli.ai.rag.indexer import resolve_rag_components
@@ -523,7 +547,7 @@ def _open_retriever() -> Any | None:
         from devops_cli.config.settings import load_settings
 
         st = load_settings()
-        if not st.ai.rag.enabled or not st.qdrant.url:
+        if not _has_docs_tier(st):
             return None
         limits = (
             st.qdrant.url,
@@ -539,6 +563,7 @@ def _open_retriever() -> Any | None:
             bounded.ai.tasks.embedding.timeout = limits[2]
             components = resolve_rag_components(bounded)
             if not components.qdrant.is_alive():
+                _warn_of_docs_failure("Qdrant does not answer")
                 return None
             retriever = SemanticRetriever(
                 qdrant=components.qdrant,
@@ -549,7 +574,7 @@ def _open_retriever() -> Any | None:
             _BOUNDED = (limits, retriever)
             return retriever
     except (DevOpsCLIError, OSError) as exc:
-        logger.debug("The docs search of the project brain failed: %s", exc)
+        _warn_of_docs_failure(_cause_of(exc))
         return None
 
 
@@ -563,7 +588,8 @@ def _docs_records(
     task repository: `repo` comes from the `--repo` option and the `brain_search` tool, which a
     model sets, so the task repository is the one of the run (`ai.rag.scope`). The hits come in
     the fused order, because `search_brain` ranks them with the index entries. No retriever, a
-    failed search, or a store with no index, gives `answered = False`.
+    failed search, or a store with no index, gives `answered = False`. A search that fails logs one
+    warning with its cause.
     """
     if not text.strip():
         return (), True
@@ -578,7 +604,7 @@ def _docs_records(
             top_k=_RANKED_HITS_PER_SOURCE,
         )
     except (DevOpsCLIError, OSError) as exc:
-        logger.debug("The docs search of the project brain failed: %s", exc)
+        _warn_of_docs_failure(_cause_of(exc))
         return (), False
 
     records: list[BrainRecord] = []
@@ -816,10 +842,12 @@ def search_brain(
     defaults to the workstation client of the session repository, which also reads the private
     entries of `private_scope`. The digest, docs, index and entries tiers run in parallel under
     `roadmap.brain.server_budget_seconds`. A tier that fails or stops at its limit is named in
-    `unavailable`, and the call goes on."""
+    `unavailable`, and the call goes on. The checkout answers for a docs tier that failed and for one
+    that is off, and only the first is named (#11847)."""
     from devops_cli.config.settings import load_settings
 
     _check_private_scope(private_scope)
+    settings = load_settings()
     root = _checkout_root(repo)
     key = (repo, _normalized(text))
     tiers, late = _run_tiers(
@@ -829,7 +857,7 @@ def search_brain(
             "index": lambda: _index_search(text, repo),
             "entries": lambda: _entries_records(text, repo, reader, private_scope),
         },
-        load_settings().roadmap.brain.server_budget_seconds,
+        settings.roadmap.brain.server_budget_seconds,
         local=frozenset({"digest"}),
     )
     digest_recs = tiers.get("digest", ())
@@ -839,7 +867,12 @@ def search_brain(
     checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
     index_recs = index_found.records[:_RANKED_HITS_PER_SOURCE]
     ranked = _one_ranking(text, retriever, docs_recs, index_recs, entries_recs)[:_MAX_HITS_PER_LIST]
-    failed = (*late, *(["entries"] if "entries" in tiers and not entries_ok else []))
+    docs_off = retriever is None and not _has_docs_tier(settings)
+    failed = (
+        *late,
+        *(["docs"] if "docs" in tiers and not docs_ok and not docs_off else []),
+        *(["entries"] if "entries" in tiers and not entries_ok else []),
+    )
     return BrainSearch(
         (*digest_recs, *ranked, *checkout_recs), index_found.tier, tuple(dict.fromkeys(failed))
     )
