@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.441.0](https://github.com/dan-petty/devops-cli/compare/v0.440.2...v0.441.0) (2026-12-27)
+
+
+### Features
+
+* **k8s:** run the roadmap agent pods under gVisor ([#11840](https://github.com/dan-petty/devops-cli/issues/11840)) ([1b9769a](https://github.com/dan-petty/devops-cli/commit/1b9769a369757589da5d243445beab1a97b692bd)), refs [#11325](https://github.com/dan-petty/devops-cli/issues/11325)
+
+
+### Bug Fixes
+
+* **mcp:** count an own-ids read of an unserved repo as refused ([#11845](https://github.com/dan-petty/devops-cli/issues/11845)) ([ca8f5b3](https://github.com/dan-petty/devops-cli/commit/ca8f5b3644989cf85ad8597a1c1bd7c150b48ec4))
+* **monitoring:** fire RagIngestBehind after 30 minutes ([#11891](https://github.com/dan-petty/devops-cli/issues/11891)) ([d751b0b](https://github.com/dan-petty/devops-cli/commit/d751b0bd22621f78c7ab4c9d1246d579b8737c29)), refs [#11887](https://github.com/dan-petty/devops-cli/issues/11887)
+* **roadmap:** check a brain link that cannot be read ([#11876](https://github.com/dan-petty/devops-cli/issues/11876)) ([21cde58](https://github.com/dan-petty/devops-cli/commit/21cde587d4f5888fd5442c3a9f9d3d5921b4a4ee)), refs [#11851](https://github.com/dan-petty/devops-cli/issues/11851)
+* **roadmap:** count throttled CPU of a pod under gVisor ([#11884](https://github.com/dan-petty/devops-cli/issues/11884)) ([35bf87f](https://github.com/dan-petty/devops-cli/commit/35bf87f851061a7c642cc4238067c8e5d1b3bf7d)), refs [#11819](https://github.com/dan-petty/devops-cli/issues/11819)
+* **roadmap:** keep the date wait of an item with a verdict ([#11848](https://github.com/dan-petty/devops-cli/issues/11848)) ([98aecd3](https://github.com/dan-petty/devops-cli/commit/98aecd33c21d1b2274e4a3b2f97660f8b95e27f0))
+* **roadmap:** name the docs tier of the brain search when it fails ([#11875](https://github.com/dan-petty/devops-cli/issues/11875)) ([c26ee92](https://github.com/dan-petty/devops-cli/commit/c26ee924fde0f00e75b0bcf3928ae7ffe2753657)), refs [#11847](https://github.com/dan-petty/devops-cli/issues/11847)
+* **roadmap:** read the private rule file in the local gate ([#11842](https://github.com/dan-petty/devops-cli/issues/11842)) ([46a0a98](https://github.com/dan-petty/devops-cli/commit/46a0a988d8482a394e4a186e3c81a93119cff498)), refs [#11732](https://github.com/dan-petty/devops-cli/issues/11732)
+* **security:** mark an order to ignore the previous instructions ([#11889](https://github.com/dan-petty/devops-cli/issues/11889)) ([bbc8895](https://github.com/dan-petty/devops-cli/commit/bbc8895eb14f67544fdebe62f40ea68da9e04399)), refs [#11878](https://github.com/dan-petty/devops-cli/issues/11878)
+* **security:** mask a JSON value inside nested strings ([#11786](https://github.com/dan-petty/devops-cli/issues/11786)) ([5ca803c](https://github.com/dan-petty/devops-cli/commit/5ca803c639fc68b9082ecb052ca056dc4c1e5922))
+
+
+### Performance Improvements
+
+* **security:** read a long word once in the host mask ([#11880](https://github.com/dan-petty/devops-cli/issues/11880)) ([0c4c93a](https://github.com/dan-petty/devops-cli/commit/0c4c93a3deb117a6d74d77936ee4504d413ff5f2)), refs [#11852](https://github.com/dan-petty/devops-cli/issues/11852)
+
+
+### Code Refactoring
+
+* **docs:** correct the paths that six specs claim ([#11886](https://github.com/dan-petty/devops-cli/issues/11886)) ([2dde002](https://github.com/dan-petty/devops-cli/commit/2dde0026855778a943d54c6165d1df72001ebdf9)), refs [#11874](https://github.com/dan-petty/devops-cli/issues/11874)
+* **roadmap:** correct the option that the help of explain names ([#11883](https://github.com/dan-petty/devops-cli/issues/11883)) ([e0f0c4a](https://github.com/dan-petty/devops-cli/commit/e0f0c4a466acab67c194ed9e2ab3e69bf2ee1697)), refs [#11856](https://github.com/dan-petty/devops-cli/issues/11856)
+* **roadmap:** drop two row lines that no log holds ([#11870](https://github.com/dan-petty/devops-cli/issues/11870)) ([6ad4ec8](https://github.com/dan-petty/devops-cli/commit/6ad4ec8cc9a30416e8f0c81fa4a3317af4861d1f)), refs [#11849](https://github.com/dan-petty/devops-cli/issues/11849)
+
 ## [0.440.2](https://github.com/dan-petty/devops-cli/compare/v0.440.1...v0.440.2) (2026-12-27)
 
 
