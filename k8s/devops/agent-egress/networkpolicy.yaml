@@ -56,12 +56,12 @@ spec:
         - protocol: TCP
           port: 4318
 ---
-# The proxy takes connections from the agent pods only, and reaches CoreDNS and public HTTPS. The
-# ranges of `except` are those of the default perimeter.
+# The proxy takes connections from the agent pods only. Its ingress and its egress are two policies,
+# because the environment refuses a policy with both types (k8s/README.md, NetworkPolicy, #11934).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: agent-egress
+  name: agent-egress-ingress
   namespace: devops
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
@@ -71,7 +71,6 @@ spec:
       app.kubernetes.io/name: agent-egress
   policyTypes:
     - Ingress
-    - Egress
   ingress:
     - from:
         - podSelector:
@@ -80,6 +79,22 @@ spec:
       ports:
         - protocol: TCP
           port: 3128
+---
+# The proxy reaches CoreDNS and public HTTPS only. The ranges of `except` are those of the default
+# perimeter.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-egress
+  policyTypes:
+    - Egress
   egress:
     - to:
         - namespaceSelector:

@@ -107,3 +107,14 @@ In namespace `devops`, only the four policies of `k8s/devops/networkpolicy-resea
 - **WHEN** a person runs `kubectl kustomize k8s/devops` and reads the egress rules to namespace `research` on TCP 8080
 - **THEN** only `searxng-clients`, `searxng-alternatives-clients`, `searxng-refine-clients` and `searxng-task-clients` hold one
 - **AND** none of them selects the label `app.kubernetes.io/component: roadmap-stage` or the pod of a runner Job
+
+### Requirement: Each NetworkPolicy has one type
+Each NetworkPolicy of `k8s/devops` SHALL have the type `Ingress` or the type `Egress`, and SHALL NOT have both. A policy with no `policyTypes` counts with the types that the API server gives it: `Ingress`, and also `Egress` when it has an egress rule.
+
+#### Scenario: A policy with both types
+- **WHEN** `uv run devops k8s lint k8s/devops` runs on a tree where a NetworkPolicy has `policyTypes: [Ingress, Egress]`, or has an egress rule and no `policyTypes`
+- **THEN** it exits non-zero and names the check `network-policy-one-type` and the policy
+
+#### Scenario: The policies of the proxy
+- **WHEN** `uv run devops k8s lint k8s/devops` runs on the committed tree
+- **THEN** it exits 0, and the policies `agent-egress-ingress` and `agent-egress-egress` select the pods of the proxy with one type each
