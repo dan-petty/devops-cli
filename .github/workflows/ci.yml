@@ -178,7 +178,7 @@ jobs:
         timeout-minutes: 2
         run: openspec validate --archived
 
-      - name: OpenSpec contract tests
+      - name: OpenSpec and Kilo contract tests
         timeout-minutes: 3
         run: make test-openspec
 

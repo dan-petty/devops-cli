@@ -1,7 +1,7 @@
 """The start digest of the brain as files that the session hooks print (#9697, decision 7 of #9643).
 
-**The files.** `<harness>.md` for Claude Code and Antigravity, in a folder of the state folder of
-the user. The name of the folder is the start of the sha256 of the git common folder and the URL of
+**The files.** `<harness>.md` for Claude Code, Antigravity and Kilo, in a folder of the state folder
+of the user. The name of the folder is the start of the sha256 of the git common folder and the URL of
 the origin. So a checkout and its worktrees share it, and a session in another repository finds
 nothing, also at a path that had another repository or another origin before. A hook finds the folder
 with `git` and `sha256sum` alone and makes no network call.
@@ -72,8 +72,9 @@ from devops_cli.roadmap.phases.parallel import runs_at_once
 
 logger = logging.getLogger(__name__)
 
-# The harnesses whose session hook prints a file. A hook of the project files names each one.
-PULLED_HARNESSES: Final = ("claude-code", "antigravity")
+# The harnesses whose session hook prints a file. The project files hold the hook of the first two,
+# and `devops brain hooks install` writes the one of Kilo.
+PULLED_HARNESSES: Final = ("claude-code", "antigravity", "kilo")
 # The arguments of `devops` for the pull that a server starts.
 AUTOMATIC_PULL: Final = ("brain", "memory", "pull")
 # The part of a file that the names of the notes to fix can take, so the entries keep their place.

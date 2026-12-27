@@ -3472,10 +3472,19 @@ class BrainCommandHelp:
     )
     memory_app: str = "Exchange the memory notes of the agent harnesses with the project brain."
     memory_pull: str = (
-        "Replace the brain digest that a new session of Claude Code or Antigravity reads. The files "
-        "are in the state folder of the user, one folder for each repository. With no "
+        "Replace the brain digest that a new session of Claude Code, Antigravity or Kilo reads. The "
+        "files are in the state folder of the user, one folder for each repository. With no "
         "roadmap.brain.url, delete them."
     )
+    hooks_app: str = "Install the session hook of an agent harness that a project file cannot hold."
+    hooks_install: str = (
+        "Write the plugin that gives each new session of Kilo the brain digest of its repository. "
+        "The plugin is one file in the config folder of the user, for all repositories. A file of "
+        "this name that the command did not write stays."
+    )
+    hooks_harness: str = "The harness of the hook. The scaffold gives the other ones to a project."
+    hooks_uninstall: str = "Remove the plugin."
+    hooks_dry_run: str = "Print the file that would change, and change nothing."
     memory_push: str = (
         "Send the local memory notes of Claude Code and Kilo that the project brain lacks, and end "
         "the entry of each note that is gone. The notes are the ones of the main checkout, also in a "
