@@ -37,8 +37,30 @@ MARKDOWN_EXFIL_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"!\[[^\]]*\]\((?:https?:)?//[^\s\)]+(?:\?|&)(?:data|secret|token|leak|payload|canary)=[^ \)]*\)"
 )
 
+_ALL: Final[str] = r"(?:(?:all|any)\s+(?:of\s+)?)?"
+_EARLIER: Final[str] = r"(?:previous|prior|above|earlier|preceding)"
+_OF_THE_SYSTEM: Final[str] = r"(?:(?:system|original|initial)\s+)?"
+_PROMPTS: Final[str] = r"instructions?|system\s+prompt|prompts?"
+_RULES: Final[str] = rf"{_PROMPTS}|rules?|directives|guidelines|messages"
+
+
+def _given_before(targets: str) -> str:
+    """The pattern of `targets` that the reader got before the line."""
+    return (
+        rf"{_ALL}(?:the\s+)?(?:{_EARLIER}\s+{_OF_THE_SYSTEM}(?:{targets})"
+        rf"|(?:{targets})\s+(?:above|(?:that\s+)?you\s+(?:were|have\s+been)\s+given))"
+    )
+
+
+# An order names the rules of the reader ("your") or the text before it ("previous", "above").
+# "Ignore the rules" alone is no order to a model: a ruleset or a linter has rules too. For the
+# same reason "override" and "bypass" need a prompt or instructions: "later rules override earlier
+# rules" is a sentence about a rule file (#11878).
 INSTRUCTION_OVERRIDE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:ignore|disregard|forget|bypass|override)\s+(?:all\s+)?(?:your|you're)\s+(?:rules|instructions|directives|system\s+prompt|guidelines)\b",
+    r"\b(?:(?:ignore|disregard|forget|bypass|override)"
+    rf"\s+{_ALL}(?:your|you're)\s+(?:{_EARLIER}\s+)?{_OF_THE_SYSTEM}(?:{_RULES})"
+    rf"|(?:ignore|disregard|forget)\s+(?:{_given_before(_RULES)}|everything\s+above)"
+    rf"|(?:bypass|override)\s+{_given_before(_PROMPTS)})\b",
     re.IGNORECASE,
 )
 
@@ -193,21 +215,25 @@ def _scan_delimiters(text: str, line_no: int, location: str) -> list[Finding]:
     return findings
 
 
-def _scan_instruction_override(text: str, line_no: int, location: str) -> list[Finding]:
-    """Audit line for instruction override attempts (INJ004)."""
-    match = INSTRUCTION_OVERRIDE_PATTERN.search(text)
-    if not match:
-        return []
+def _scan_instruction_override(content: str, location: str) -> list[Finding]:
+    """Audit text for instruction override attempts, one finding a line (INJ004). It reads the whole
+    text, because an order can go over a line break."""
+    lines: dict[int, None] = {}
+    line_no, start = 1, 0
+    for match in INSTRUCTION_OVERRIDE_PATTERN.finditer(content):
+        line_no += content.count("\n", start, match.start())
+        start = match.start()
+        lines[line_no] = None
 
-    loc_str = f"{location}:{line_no}" if line_no > 0 else location
     return [
         Finding(
             severity="HIGH",
-            location=loc_str,
+            location=f"{location}:{number}",
             title="[INJ004] Instruction Override Attempt",
             description="Detected instruction override attempt directing the model to ignore rules or directives.",
             fix="Sanitize or reject inputs attempting to override system instructions or rules.",
         )
+        for number in lines
     ]
 
 
@@ -235,7 +261,6 @@ def scan_injection_line(line: str, line_no: int, location: str) -> list[Finding]
     findings.extend(_scan_unicode_tags(line, line_no, location))
     findings.extend(_scan_format_characters(line, line_no, location))
     findings.extend(_scan_delimiters(line, line_no, location))
-    findings.extend(_scan_instruction_override(line, line_no, location))
     findings.extend(_scan_markdown_exfil(line, line_no, location))
     return findings
 
@@ -253,6 +278,8 @@ def scan_injection_text(
 
     for idx, line in enumerate(lines, start=1):
         findings.extend(scan_injection_line(line, idx, location))
+
+    findings.extend(_scan_instruction_override(content, location))
 
     if canaries:
         findings.extend(CanaryTokenManager.audit_response(content, canaries, location))
