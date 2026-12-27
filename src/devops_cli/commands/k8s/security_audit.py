@@ -296,7 +296,8 @@ def k8s_check_deprecated(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Scan manifests for deprecated/removed K8s API versions using Fairwinds Pluto."""
+    """Scan manifests for deprecated/removed K8s API versions using Fairwinds Pluto. Exits 1 on a
+    finding, when Pluto did not run, and when it found no Kubernetes object."""
     from devops_cli.k8s.environment import resolve_environment
 
     if target is None:
@@ -318,7 +319,14 @@ def k8s_check_deprecated(
         f"[muted]Checking for deprecated Kubernetes APIs in '{target_abs}'...[/muted]", prefix=False
     )
 
-    findings = run_pluto_scan(target=target_abs)
+    findings = run_pluto_scan(target=target_abs, require_objects=True)
+
+    if findings.status != "ran":
+        print_error(
+            MESSAGES.k8s.pluto_not_run.format(status=findings.status, reason=findings.reason),
+            safe=True,
+        )
+        raise typer.Exit(1)
 
     if not findings:
         print_success(MESSAGES.k8s.pluto_passed)
@@ -341,6 +349,7 @@ def k8s_check_deprecated(
             rows=rows,
         )
     )
+    raise typer.Exit(1)
 
 
 def _schema_locations(values: list[str] | None) -> tuple[str, ...]:

@@ -805,7 +805,6 @@ CONST_SCAN_NO_RESULT_STATUSES: Final[frozenset[str]] = frozenset(
 # missing. Every other status, such as `failed`, `not_applicable` or `coverage_gap`, keeps its name.
 CONST_AGENT_SCAN_STATUS_WORDS: Final[dict[str, str]] = {
     "ran": "ok",
-    "clean": "ok",
     "unavailable": "not installed",
 }
 # A test shard of CI writes the time of each of its tests to this JUnit XML report, beside the

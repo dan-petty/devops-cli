@@ -64,6 +64,17 @@ class ReviewMessages:
     )
     findings_saved: str = "  ✓ findings saved → {path}"
     review_saved: str = "Review saved → {path}"
+    # What the report of a review says when it holds no finding.
+    no_reportable_findings: str = "No reportable findings across reviewed files."
+    no_analyzer_ran: str = "No static analyzer ran."
+    analyzer_gaps: str = "Static analyzers with a gap: {gaps}."
+    files_skipped: str = "{count} file(s) skipped."
+    # osv-scanner checks the lock files of a review, so these name the lookup that did not run.
+    no_dependency_looked_up: str = "No dependency was looked up at OSV.dev."
+    no_network_reference_looked_up: str = (
+        "No network reference was looked up at Shodan or Cloudflare."
+    )
+    none_looked_up: str = "0 looked up"
     session_not_kept: str = (
         "No review session is kept: the reporting stage is off, and it is the one that writes "
         "the findings a session is listed by."
@@ -847,6 +858,9 @@ class K8sMessages:
         "Polaris cluster audit {status}: {reason}. Polaris did not run, so the check did not pass."
     )
     pluto_passed: str = "Pluto API check passed: no deprecated K8s APIs."
+    pluto_not_run: str = (
+        "Pluto API check {status}: {reason}. Pluto checked no manifest, so the check did not pass."
+    )
     environment_check_passed: str = "Environment tree passed all checks."
     image_pins_resolved: str = (
         "Each of the {count} image(s) that the Argo CD Applications pin resolves in its registry."
@@ -2328,7 +2342,7 @@ class ScanMessages:
         "uv audit would audit the project at {project}, which lies outside the workspace. "
         "The scan audits only the project of the workspace."
     )
-    kubeconform_not_applicable: str = "No Kubernetes manifest in the target"
+    no_kubernetes_manifest: str = "No Kubernetes manifest in the target"
     semgrep_executing: str = "Executing Semgrep AST scan on '{target}' (config: {config})..."
     semgrep_passed: str = "✓ No static AST pattern flaws detected."
     semgrep_default_flaw: str = "Code pattern flaw detected by Semgrep"
@@ -2338,6 +2352,16 @@ class ScanMessages:
     injection_executing: str = "Scanning '{target}' for prompt-injection smuggling vectors..."
     injection_passed: str = "✓ No prompt-injection smuggling vectors detected."
     files_read: str = "Files read: {count}."
+    report_no_findings: str = (
+        "No findings at or above the configured threshold in {target} from the scanners that ran: "
+        "{scanners}."
+    )
+    report_only_gaps: str = (
+        "No findings at or above the configured threshold in {target}, and no scanner checked all "
+        "of it."
+    )
+    report_nothing_checked: str = "No scanner ran on {target}, so nothing was checked."
+    scanner_coverage_gap: str = "Scanner '{name}' has a coverage gap: {reason}"
     complexity_unparseable: str = "Could not parse {path}."
 
 

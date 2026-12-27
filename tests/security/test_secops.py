@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -381,6 +382,127 @@ def test_pluto_names_its_manifest_relative_to_the_scratch_directory_of_a_review(
         "--target-versions",
         "k8s=v1.33.0",
     ]
+
+
+# What Pluto writes when it finds nothing, also for a target in which it read no object.
+_PLUTO_FOUND_NOTHING = ToolAnswer(stdout='{"target-versions":{"k8s":"v1.25.0"}}\n')
+
+
+def _write_tree(tree: Path, files: dict[str, str]) -> Path:
+    """A folder that holds `files`, each with its text."""
+    tree.mkdir()
+    for name, text in files.items():
+        path = tree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return tree
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param({}, id="empty folder"),
+        pytest.param({"values.yaml": "kind: web\nreplicaCount: 2\n"}, id="values file"),
+        pytest.param(
+            {
+                "Chart.yaml": "apiVersion: v2\nname: web\nversion: 1.0.0\n",
+                "templates/web.yaml": "apiVersion: extensions/v1beta1\nkind: Ingress\n"
+                "metadata:\n  name: {{ .Release.Name }}\n",
+            },
+            id="chart source",
+        ),
+        pytest.param(
+            {
+                "kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\n"
+                "kind: Kustomization\nresources: []\n"
+            },
+            id="kustomization",
+        ),
+        pytest.param({"web.yaml": "apiVersion: v1\nkind: [Service\n"}, id="broken file"),
+    ],
+)
+def test_pluto_checked_nothing_in_a_target_with_no_object(
+    scanner_fake: ScannerFake, tmp_path: Path, files: dict[str, str]
+) -> None:
+    """Pluto exits 0 with no finding for each of these folders. A scan that requires an object
+    says that the target holds none."""
+    scanner_fake.script("pluto", _PLUTO_FOUND_NOTHING)
+
+    outcome = run_pluto_scan(_write_tree(tmp_path / "tree", files), require_objects=True)
+
+    assert (outcome.status, outcome.findings, outcome.reason) == (
+        "not_applicable",
+        [],
+        "No Kubernetes manifest in the target",
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        pytest.param("web.json", '{"apiVersion": "v1", "kind": "Service"}', id="JSON manifest"),
+        pytest.param(
+            "all.yml",
+            "replicaCount: 2\n---\napiVersion: v1\nkind: List\nitems: []\n",
+            id="second document",
+        ),
+        pytest.param(
+            "crd.yaml",
+            "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n"
+            "spec:\n  operators:\n    - =\n",
+            id="plain equals sign",
+        ),
+        pytest.param("render", "apiVersion: v1\nkind: Service\n", id="name with no suffix"),
+    ],
+)
+def test_pluto_checked_a_folder_that_holds_an_object(
+    scanner_fake: ScannerFake, tmp_path: Path, name: str, text: str
+) -> None:
+    """A scan that requires an object keeps the result of Pluto when a file of the folder holds
+    one."""
+    scanner_fake.script("pluto", _PLUTO_FOUND_NOTHING)
+
+    outcome = run_pluto_scan(_write_tree(tmp_path / "tree", {name: text}), require_objects=True)
+
+    assert (outcome.status, outcome.findings) == ("ran", [])
+
+
+def test_pluto_checked_nothing_in_a_file_with_a_broken_utf_8_byte(
+    scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """Pluto skips a file with a broken UTF-8 byte, also when it holds a removed API."""
+    scanner_fake.script("pluto", _PLUTO_FOUND_NOTHING)
+    tree = _write_tree(tmp_path / "tree", {})
+    (tree / "web.yaml").write_bytes(
+        b"# Gr\xf6\xdfe\napiVersion: extensions/v1beta1\nkind: Ingress\n"
+    )
+
+    assert run_pluto_scan(tree, require_objects=True).status == "not_applicable"
+
+
+def test_pluto_checked_a_file_of_any_name_that_holds_an_object(
+    scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """Pluto reads the file that it is given, whatever its suffix."""
+    scanner_fake.script("pluto", _PLUTO_FOUND_NOTHING)
+    render = tmp_path / "render.txt"
+    render.write_text("apiVersion: v1\nkind: Service\n", encoding="utf-8")
+
+    assert run_pluto_scan(render, require_objects=True).status == "ran"
+
+
+@pytest.mark.live("git")
+def test_pluto_checked_a_folder_that_git_ignores(
+    scanner_fake: ScannerFake, tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """Pluto reads a folder that git ignores, such as the render of a chart, so the scan reads it
+    too."""
+    scanner_fake.script("pluto", _PLUTO_FOUND_NOTHING)
+    git(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("render/\n", encoding="utf-8")
+    render = _write_tree(tmp_path / "render", {"web.yaml": "apiVersion: v1\nkind: Service\n"})
+
+    assert run_pluto_scan(render, require_objects=True).status == "ran"
 
 
 def test_pluto_reads_a_file_path_that_climbs_out_of_its_working_directory(tmp_path: Path) -> None:

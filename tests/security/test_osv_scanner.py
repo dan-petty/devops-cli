@@ -349,7 +349,7 @@ def test_run_osv_scan_invokes_scanner(tmp_path: Path, scanner_fake: ScannerFake)
     lock = tmp_path / "poetry.lock"
     lock.write_text("# lock", encoding="utf-8")
     outcome = run_osv_scan([lock], tree=tmp_path)
-    assert outcome.status in ("ran", "clean", "skipped")
+    assert outcome.status == "ran"
 
 
 def test_threat_intel_opt_in_behavior(tmp_path: Path, scanner_fake: ScannerFake, web: Any) -> None:

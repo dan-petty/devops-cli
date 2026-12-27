@@ -20,7 +20,7 @@ import inspect
 import logging
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -76,6 +76,7 @@ from devops_cli.config.constants import (
     CONST_REVIEW_GENERATED_FILES,
     CONST_REVIEW_SECRET_SCANNER_RULES,
     CONST_REVIEW_SYMBOL_DELTA_CHANGE_TYPES,
+    CONST_SCAN_STATUS_PRECEDENCE,
     CONST_SEVERITY_CRITICAL,
 )
 from devops_cli.config.defaults import (
@@ -1288,10 +1289,11 @@ def _run_seconds(outcome: Any) -> float | None:
     return (parse_iso_utc(ended) - parse_iso_utc(started)).total_seconds()
 
 
-def _compute_multi_file_status(total: int, failed_count: int) -> str:
-    """Compute scanner status across multiple files: 'ran', 'ran; N of M files failed', or 'failed' (#1140)."""
+def _compute_multi_file_status(total: int, failed_count: int, statuses: Collection[str]) -> str:
+    """Compute scanner status across multiple files: 'failed' or 'ran; N of M files failed' (#1140),
+    else the worst status of a file, so a missing tool and a coverage gap stay what they are."""
     if failed_count == 0:
-        return ANALYZER_RAN
+        return next((s for s in CONST_SCAN_STATUS_PRECEDENCE if s in statuses), ANALYZER_RAN)
     if failed_count < total:
         return f"ran; {failed_count} of {total} files failed"
     return ANALYZER_FAILED
@@ -1300,7 +1302,8 @@ def _compute_multi_file_status(total: int, failed_count: int) -> str:
 def _extract_file_failures(
     outcome: Any, path_str: str, failed_files: dict[str, str], reasons: list[str]
 ) -> None:
-    """Extract failure information for a file outcome into failed_files and reasons (#1140)."""
+    """Extract failure information for a file outcome into failed_files and reasons (#1140), and
+    into reasons why a file was not scanned."""
     st = getattr(outcome, "status", None) or "ran"
     reason = getattr(outcome, "reason", "")
     if st == ANALYZER_FAILED:
@@ -1312,6 +1315,8 @@ def _extract_file_failures(
             failed_files[str(fp)] = r
             if r and r not in reasons:
                 reasons.append(r)
+    elif st != ANALYZER_RAN and reason and reason not in reasons:
+        reasons.append(reason)
 
 
 def _merge_outcome_payload(existing: ScanOutcome, outcome: Any) -> None:
@@ -1349,12 +1354,13 @@ def _init_aggregated_outcome(
         if hasattr(outcome, "findings")
         else (list(outcome) if isinstance(outcome, list) else [])
     )
+    file_statuses = {path_str: getattr(outcome, "status", None) or "ran"}
     res = ScanOutcome(
-        status=_compute_multi_file_status(total_files, len(failed_files)),
+        status=_compute_multi_file_status(total_files, len(failed_files), file_statuses.values()),
         findings=findings,
         reason="; ".join(reasons),
         failed_files=failed_files,
-        file_statuses={path_str: getattr(outcome, "status", None) or "ran"},
+        file_statuses=file_statuses,
     )
     res.started_utc = getattr(outcome, "started_utc", None)
     res.ended_utc = getattr(outcome, "ended_utc", None)
@@ -1374,7 +1380,9 @@ def _update_aggregated_outcome(
     existing.file_statuses[path_str] = getattr(outcome, "status", None) or "ran"
     _extract_file_failures(outcome, path_str, existing.failed_files, reasons)
 
-    existing.status = _compute_multi_file_status(total_files, len(existing.failed_files))
+    existing.status = _compute_multi_file_status(
+        total_files, len(existing.failed_files), existing.file_statuses.values()
+    )
     existing.reason = "; ".join(reasons)
     _merge_outcome_payload(existing, outcome)
 

@@ -189,7 +189,7 @@ def test_a_review_in_the_runner_pod_starts_no_scanner_and_lists_each_as_not_run(
     review_tree: Path, bwrap: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A review in a runner pod starts no command, reports no finding, and says that the scanners
-    did not run and where they do run."""
+    did not run and where they do run. It does not call its result clean."""
     _answer_analyzers(process_fake, review_tree)
 
     results = _review(review_tree, in_runner=True)
@@ -201,6 +201,8 @@ def test_a_review_in_the_runner_pod_starts_no_scanner_and_lists_each_as_not_run(
     assert findings == []
     assert "Review scanners do not run in a runner pod" in printed
     assert "ADR 0081" in printed
+    assert "No reportable findings across reviewed files. No static analyzer ran." in printed
+    assert "clean" not in printed.lower()
 
 
 def test_a_review_outside_the_runner_pod_keeps_the_sandbox(

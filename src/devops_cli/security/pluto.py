@@ -7,8 +7,13 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import yaml
+
 from devops_cli.ai.review_schema import Finding
 from devops_cli.config.commands import BIN_PLUTO, build_pluto_cmd
+from devops_cli.config.constants import CONST_KUSTOMIZE_API_GROUP
+from devops_cli.core.serialization import YAML_SAFE_LOADER
+from devops_cli.lang import MESSAGES
 from devops_cli.review.manifests import manifest_object_key
 from devops_cli.security.base import BaseSecurityScanner, ScanOutcome
 from devops_cli.security.kubelinter import manifest_location
@@ -106,6 +111,32 @@ class PlutoScanner(BaseSecurityScanner):
         ]
 
 
+def _is_object(document: Any) -> bool:
+    """Report whether a YAML document is an object of a cluster: it has an `apiVersion` and a
+    `kind`, and Kustomize is not its reader. A Helm `Chart.yaml` has no `kind`."""
+    if not isinstance(document, dict) or not document.get("kind"):
+        return False
+    version = str(document.get("apiVersion") or "")
+    return bool(version) and not version.startswith(f"{CONST_KUSTOMIZE_API_GROUP}/")
+
+
+def _holds_object(target: Path) -> bool:
+    """Report whether the target holds a Kubernetes object that Pluto can read.
+
+    Pluto reads each file of a folder, whatever its name, and also one that git ignores, such as
+    the render of a chart. It skips a file that it cannot parse, such as a Helm template or one with
+    a broken UTF-8 byte, and names none of them."""
+    for path in [target] if target.is_file() else target.rglob("*"):
+        try:
+            documents = list(yaml.load_all(path.read_bytes(), Loader=YAML_SAFE_LOADER))
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            logger.debug("Could not read YAML in %s: %s", path, exc)
+            continue
+        if any(_is_object(document) for document in documents):
+            return True
+    return False
+
+
 def run_pluto_scan(
     target: Path,
     *,
@@ -113,11 +144,14 @@ def run_pluto_scan(
     tree: Path | None = None,
     kubernetes_version: str | None = None,
     require_version: bool = False,
+    require_objects: bool = False,
     tool_executor: ToolExecutor | None = None,
 ) -> ScanOutcome:
     """Execute Pluto deprecated API scanner and return scan outcome; `isolated` for a review.
 
     Pluto reads no config or ignore file, so an isolated scan only runs it outside the tree.
+    Pluto also reports nothing for a target with no Kubernetes object. With `require_objects`, such
+    a scan is `not_applicable`, not a scan with no finding.
     """
     from devops_cli.review.canary import (
         normalize_kubernetes_version,
@@ -134,12 +168,16 @@ def run_pluto_scan(
             reason="missing review.kubernetes_version in .devops/review.toml",
         )
     scanner = PlutoScanner(tool_executor)
-    return scanner.scan(
+    outcome = scanner.scan(
         target,
         isolated=isolated,
         tree=tree,
         kubernetes_version=k8s_ver,
     )
+    found_nothing = outcome.status == "ran" and not outcome.findings
+    if require_objects and found_nothing and not _holds_object(target):
+        return ScanOutcome("not_applicable", [], MESSAGES.scan.no_kubernetes_manifest)
+    return outcome
 
 
 __all__ = [

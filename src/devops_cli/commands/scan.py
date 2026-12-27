@@ -645,13 +645,34 @@ def _render_report_table(report: ScanReport) -> None:
         print_muted(f"{report.duplicates_removed} duplicate finding(s) collapsed.")
 
 
+def _render_no_findings(report: ScanReport) -> None:
+    """Say what a report with no finding stands for: a success line names the scanners that ran,
+    and a target that no scanner checked, or that none checked in full, gets a warning."""
+    if report.scanners_run:
+        scanners = ", ".join(report.scanners_run)
+        print_success(
+            MESSAGES.scan.report_no_findings.format(target=report.target, scanners=scanners),
+            safe=True,
+        )
+        return
+    has_gap = any(outcome.status == "coverage_gap" for outcome in report.outcomes.values())
+    text = MESSAGES.scan.report_only_gaps if has_gap else MESSAGES.scan.report_nothing_checked
+    print_warning(text.format(target=report.target), safe=True)
+
+
 def _warn_missing_scanners(report: ScanReport) -> None:
-    """Warn about missing/unavailable or failed scanners."""
+    """Warn about each scanner that failed, has a coverage gap or is not installed. When no scanner
+    ran, warn about each other one too, such as a scanner that finds nothing to read."""
     for name, outcome in report.outcomes.items():
-        if outcome.status == "unavailable":
-            print_warning(f"Scanner '{name}' was not run ({outcome.reason}).", safe=True)
-        elif outcome.status == "failed":
+        if outcome.status == "failed":
             print_warning(f"Scanner '{name}' failed during execution: {outcome.reason}", safe=True)
+        elif outcome.status == "coverage_gap":
+            print_warning(
+                MESSAGES.scan.scanner_coverage_gap.format(name=name, reason=outcome.reason),
+                safe=True,
+            )
+        elif outcome.status in ("unavailable", "not installed") or not report.scanners_run:
+            print_warning(f"Scanner '{name}' was not run ({outcome.reason}).", safe=True)
 
 
 def _render_expiring_ignores(ignore_report: IgnoreExpiryReport) -> None:
@@ -906,10 +927,17 @@ def scan_report(
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
         payload = report.as_dict()
+        payload["outcomes"] = {
+            name: {"status": outcome.status, "reason": outcome.reason}
+            for name, outcome in report.outcomes.items()
+        }
         payload["expiring_ignores"] = [entry.as_dict() for entry in ignore_report.entries]
         emit_serialized(payload, resolved)
     else:
-        _render_report_table(report)
+        if report.clusters:
+            _render_report_table(report)
+        else:
+            _render_no_findings(report)
         _warn_missing_scanners(report)
         _render_expiring_ignores(ignore_report)
         if sarif is not None:

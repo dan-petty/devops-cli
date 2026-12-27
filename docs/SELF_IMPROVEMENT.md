@@ -70,6 +70,12 @@ through four stages:
    a file that pre-analysis, the admission of a finding or the threat-intelligence lookup could
    not read, or whose payload could not be built. Each row gives the stage and the reason.
 
+   A report with no finding calls the result clean only when a static analyzer ran, no analyzer
+   has a gap and no file was skipped. Otherwise `review.md` and the terminal say what the review
+   left unchecked. They also say when the review looked up no dependency at OSV.dev and no network
+   reference at Shodan or Cloudflare. osv-scanner checks the lock files, and the table of static
+   analyzers gives its state.
+
 No model gives a finding its verdict: a tool finding is reported UNVERIFIED
 until a person judges it, and `--no-group-analysis` makes zero model calls.
 

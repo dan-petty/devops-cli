@@ -611,8 +611,8 @@ def test_generate_consolidated_report_prints_findings_and_review_summary(
     assert "src/auth.py:42" in captured
     assert "Hardcoded Credential" in captured
     assert "VERIFIED" in captured
-    assert "Dependencies: none declared in the reviewed files." in captured
-    assert "Network references: none in the reviewed files." in captured
+    assert "No dependency was looked up at OSV.dev." in captured
+    assert "No network reference was looked up at Shodan or Cloudflare." in captured
     assert "Review Summary" in captured
     assert "Files Reviewed" in captured
     assert "Reportable Findings" in captured
@@ -626,7 +626,8 @@ def test_generate_consolidated_report_prints_findings_and_review_summary(
 def test_generate_consolidated_report_clean_review_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Verify clean review summary output when 0 reportable findings are generated."""
+    """Verify clean review summary output when 0 reportable findings are generated and each
+    analyzer that had a file to read ran."""
     monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path / ".data"))
 
     orchestrator = ReviewPipelineOrchestrator(
@@ -634,6 +635,7 @@ def test_generate_consolidated_report_clean_review_summary(
         llm_client=MagicMock(),
         target_dir=tmp_path,
     )
+    orchestrator.static_analyzers = {"Bandit": "ran", "Trivy": "no files"}
     payload = FileReviewPayload(
         file_path="src/clean_code.py",
         findings=[],

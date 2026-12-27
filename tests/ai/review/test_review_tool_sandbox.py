@@ -115,7 +115,7 @@ def test_a_review_that_the_host_cannot_sandbox_says_why_and_what_to_change_on_th
 ) -> None:
     """The review command runs its tools in the sandbox, so on a host that cannot start it, no
     tool runs. The review says one time why, and what a person can change on the host. It offers
-    no run outside the sandbox."""
+    no run outside the sandbox, and it does not call its result clean."""
     process_fake.answer(str(bwrap), ProcessAnswer(returncode=1, stderr=f"{_NAMESPACE_REFUSED}\n"))
 
     execute_review_workflow(
@@ -129,8 +129,12 @@ def test_a_review_that_the_host_cannot_sandbox_says_why_and_what_to_change_on_th
 
     out = " ".join(capsys.readouterr().out.split())
     message = " ".join(MESSAGES.review.tools_not_sandboxed.format(cause=_CAUSE).split())
-    assert (out.count(message), "--no-sandbox" in out, len(_tool_commands(process_fake))) == (
-        1,
-        False,
-        1,
-    )
+    # Only the secret scan reads a routed file.
+    unchecked = "No static analyzer ran. Static analyzers with a gap: Gitleaks (coverage gap)."
+    assert (
+        out.count(message),
+        "--no-sandbox" in out,
+        len(_tool_commands(process_fake)),
+        f"No reportable findings across reviewed files. {unchecked}" in out,
+        "clean" in out.lower(),
+    ) == (1, False, 1, True, False)

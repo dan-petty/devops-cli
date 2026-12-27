@@ -56,6 +56,11 @@ class ScanReport:
         """Number of findings that survived deduplication."""
         return len(self.findings)
 
+    @property
+    def scanners_run(self) -> list[str]:
+        """The scanners that ran. A scanner with a coverage gap is none of them."""
+        return [name for name, outcome in self.outcomes.items() if outcome.status in _RAN_STATUSES]
+
     def highest_severity(self, *, gating_only: bool = False) -> str | None:
         """The most severe surviving finding's severity, or ``None`` if there are none."""
         candidates = [f for f in self.findings if not gating_only or f.gating]

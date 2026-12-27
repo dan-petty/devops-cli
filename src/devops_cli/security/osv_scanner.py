@@ -432,7 +432,7 @@ class OsvScanner(BaseSecurityScanner):
         if not effective_lockfiles:
             if gaps:
                 return ScanOutcome("coverage_gap", [], "; ".join(gaps))
-            return ScanOutcome("clean", [], "No lockfiles found")
+            return ScanOutcome("not_applicable", [], "No lockfiles found")
 
         if not self._check_binary():
             return ScanOutcome("unavailable", [], f"Binary '{self.binary_name}' not found on PATH")

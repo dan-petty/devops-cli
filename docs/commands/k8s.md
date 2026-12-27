@@ -511,7 +511,8 @@ devops k8s audit [OPTIONS]
 
 ## `devops k8s check-deprecated`
 
-**Scan manifests for deprecated/removed K8s API versions using Fairwinds Pluto.**
+**Scan manifests for deprecated/removed K8s API versions using Fairwinds Pluto. Exits 1 on a
+finding, when Pluto did not run, and when it found no Kubernetes object.**
 
 ```bash
 devops k8s check-deprecated [OPTIONS] <target>

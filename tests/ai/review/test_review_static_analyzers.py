@@ -459,6 +459,42 @@ def test_a_review_warns_when_the_cached_registry_ruleset_is_older_than_a_day_and
     ) in capsys.readouterr().out
 
 
+def test_an_analyzer_that_scanned_no_file_did_not_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scanner_fake: ScannerFake
+) -> None:
+    """Kube-linter, Pluto and Trivy start once for each file. A tool that is not installed, or that
+    has a coverage gap on its files, did not run. No directory of PATH holds Trivy, and Pluto has a
+    gap, because the tree declares no Kubernetes version."""
+    (tmp_path / "web.yaml").write_text("apiVersion: apps/v1\nkind: Deployment\n", encoding="utf-8")
+    (tmp_path / "api.yaml").write_text("apiVersion: v1\nkind: Service\n", encoding="utf-8")
+    (tmp_path / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+    scanner_fake.script("kube-linter", ToolAnswer(stdout='{"Reports": null}'))
+    monkeypatch.setenv("PATH", str(scanner_fake.bin_dir))
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="gap", target_dir=tmp_path, tool_executor=scanner_fake
+    )
+
+    orchestrator._run_static_scanners(["web.yaml", "api.yaml", "Dockerfile"])
+    report = orchestrator.generate_consolidated_report([], stage_flags=_NO_GROUP_ANALYSIS)[1]
+
+    gap = "missing review.kubernetes_version in .devops/review.toml"
+    rows = [
+        row
+        for row in report.splitlines()
+        if row.startswith(("| Kube-linter ", "| Pluto ", "| Trivy ")) and "skipped" not in row
+    ]
+    assert rows == [
+        "| Kube-linter | ran |",
+        f"| Pluto | coverage_gap: {gap} |",
+        "| Trivy | not installed |",
+        "| Kube-linter | `api.yaml` | scanned |",
+        "| Kube-linter | `web.yaml` | scanned |",
+        f"| Pluto | `api.yaml` | coverage gap ({gap}) |",
+        f"| Pluto | `web.yaml` | coverage gap ({gap}) |",
+        "| Trivy | `Dockerfile` | not installed |",
+    ]
+
+
 def test_two_manifest_scan_where_one_fails_admits_good_findings_and_records_per_file_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

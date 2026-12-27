@@ -278,7 +278,7 @@ class KubeconformScanner(BaseSecurityScanner):
         target with only that file is not applicable."""
         if kubernetes_manifests(Path(target_path)):
             return True, ""
-        return False, MESSAGES.scan.kubeconform_not_applicable
+        return False, MESSAGES.scan.no_kubernetes_manifest
 
     def build_command(
         self,
