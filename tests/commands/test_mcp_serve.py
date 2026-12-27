@@ -3,6 +3,8 @@ and its dry run lists the bind (#3219)."""
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
 from typing import Any, cast
 
 import pytest
@@ -16,6 +18,17 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 _TOKEN = "t0ken-" + "a" * 40
 _ARGV = ["mcp", "serve", "--transport", "streamable-http"]
+
+
+@pytest.fixture(autouse=True)
+def _logger_of_the_server_as_before() -> Iterator[None]:
+    """A server gives this logger a handler on `stderr` for the life of its process. The process of
+    the tests goes on with another `stderr`, so each test gives the logger back (#11906)."""
+    audit = logging.getLogger("devops_cli.ai.mcp.remote")
+    handlers, level, propagate = audit.handlers[:], audit.level, audit.propagate
+    yield
+    audit.handlers[:], audit.propagate = handlers, propagate
+    audit.setLevel(level)
 
 
 def test_serve_refuses_the_remote_transport_without_a_token(
