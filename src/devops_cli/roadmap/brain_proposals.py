@@ -33,6 +33,12 @@ entry was made before its end, so it is refused.
 GitHub (#11855). It passes the checks of a proposal with a text, and the writer sets `recorded_in`
 of the entry and changes no text.
 
+**A damaged record stays where it is.** The store user of the endpoint can write the pending hashes
+of the workstations, so `propose` is not their only writer. A record with a field that `propose`
+does not write in this form gets no decision, counts as none and stops no other proposal (#11885).
+Each run writes one `brain_left_out` log line that names the field and holds no text of the record.
+A run in mode `on` gives its field the end of a proposal, 45 days, unless it ends before that.
+
 **A plan writes nothing.** `plan_proposals` gives the same verdict, support and reason for each
 pending `add`, `update` and `tombstone` proposal and writes no entry, no pending field and no event.
 It writes one `brain_plan` log line with ids for each tombstone. The daily run writes the planned
@@ -46,6 +52,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -58,6 +65,7 @@ from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import repo_ref_or_none
 from devops_cli.roadmap import brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
+from devops_cli.roadmap.brain_pending import PendingField, read_field
 from devops_cli.roadmap.stores.listing_shared import repository_visibility
 from devops_cli.roadmap.stores.visibility import Visibility
 from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
@@ -65,7 +73,6 @@ from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
 
-SCHEMA: Final[int] = brain_store.SCHEMA
 # The reason that the accept step gives for each decision.
 _REASON_NO_SOURCE: Final[str] = "the proposal names no source"
 _REASON_SOURCED: Final[str] = "the proposal names a source"
@@ -97,6 +104,8 @@ PROPOSAL_OUTCOMES: Final[tuple[str, ...]] = (
 _SCAN_COUNT: Final[int] = 500
 # The pending hashes that this step decides. A job topic waits for the review of #9640.
 _ACCEPTED_ORIGINS: Final = (GateOrigin.WORKSTATION, GateOrigin.CURATOR)
+# The form of a proposal id. A log line about a damaged record prints no other field name.
+_ID_RE: Final = re.compile(r"[0-9a-f]{16}")
 
 
 class ProposalState(StrEnum):
@@ -187,48 +196,35 @@ class PlannedProposal:
         }
 
 
-def _time(text: Any) -> datetime | None:
-    """The time that `text` gives, a time with no zone as UTC; None when it gives none."""
-    if not isinstance(text, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
-
-
-def _proposal(record: Mapping[str, Any], origin: GateOrigin) -> PendingProposal | None:
-    """The proposal that a pending record gives; None for a record of a newer schema, or without
-    an id, an identifier, a rev or a time of the right form. The accept step leaves such a record
-    alone: a newer release can read it."""
-    created_at = _time(record.get("created_at"))
-    schema = record.get("schema")
-    needed = ("id", "identifier", "rev", "op", "scope")
-    if not isinstance(schema, int) or schema > SCHEMA or created_at is None:
-        return None
-    if not all(isinstance(record.get(name), str) and record[name] for name in needed):
+def _proposal(found: PendingField, origin: GateOrigin) -> PendingProposal | None:
+    """The proposal that a field of a pending hash gives. None for a record that the accept step
+    leaves alone: a damaged one, and one of a newer schema, which a newer release can read."""
+    held = found.held
+    if held is None or found.is_newer:
         return None
     return PendingProposal(
-        id=record["id"],
-        identifier=record["identifier"],
-        rev=record["rev"],
-        op=record["op"],
-        kind=str(record.get("kind", "")),
-        title=str(record.get("title", "")),
-        body=str(record.get("body", "")),
-        scope=record["scope"],
-        author=str(record.get("author", "")),
-        created_at=created_at,
-        sources=tuple(str(source) for source in record.get("sources", ())),
+        id=held.id,
+        identifier=held.identifier,
+        rev=held.rev,
+        op=held.op,
+        kind=held.kind,
+        title=held.title,
+        body=held.body,
+        scope=held.scope,
+        author=held.author,
+        created_at=held.created_at,
+        sources=tuple(held.sources),
         origin=origin,
-        record=record,
+        record=found.record,
     )
 
 
-def pending_proposals(scope: str, *, client: Any = None) -> tuple[PendingProposal, ...]:
-    """The pending workstation and curator proposals of `scope`, the oldest first. A store that
-    does not answer raises `BrainStoreError`."""
+def pending_proposals(
+    scope: str, *, client: Any = None, ends_damaged: bool = False
+) -> tuple[PendingProposal, ...]:
+    """The pending workstation and curator proposals of `scope`, the oldest first. A damaged record
+    is none, and gets a log line. With `ends_damaged`, its field also gets the end of a proposal. A
+    store that does not answer raises `BrainStoreError`."""
     client = client or brain_store.store_client()
     found: list[PendingProposal] = []
     for origin in _ACCEPTED_ORIGINS:
@@ -240,14 +236,16 @@ def pending_proposals(scope: str, *, client: Any = None) -> tuple[PendingProposa
                 raise BrainStoreError(
                     f"The brain store failed HSCAN: {type(exc).__name__}"
                 ) from exc
-            for raw in fields.values():
-                try:
-                    record = json.loads(raw)
-                except ValueError:
-                    continue
-                proposal = _proposal(record, origin) if isinstance(record, dict) else None
-                if proposal is not None:
+            damaged: list[str] = []
+            for name, raw in fields.items():
+                field = read_field(name, raw, origin, scope)
+                if field.is_damaged:
+                    _log_left_out(name, origin, scope, field.wrong)
+                    damaged.append(name)
+                elif (proposal := _proposal(field, origin)) is not None:
                     found.append(proposal)
+            if damaged and ends_damaged:
+                brain_store.end_pending(origin, scope, damaged)
             if cursor == 0:
                 break
     found.sort(key=lambda proposal: (proposal.created_at, proposal.id))
@@ -288,6 +286,19 @@ def _log(decision: ProposalDecision) -> None:
     )
 
 
+def _log_left_out(name: str, origin: GateOrigin, scope: str, field: str) -> None:
+    """One log line of a damaged record: its id, its place in the store and the field with no right
+    form. An empty `field` means that the value is no record."""
+    line = {
+        "event": "brain_left_out",
+        "id": name if _ID_RE.fullmatch(name) else "",
+        "origin": origin.value,
+        "scope": scope.casefold(),
+        "field": field,
+    }
+    logger.warning(json.dumps(line))
+
+
 def _planned_outcome(decision: ProposalDecision) -> str:
     """The `devops_cli_brain_proposals_total` outcome of one decision of mode `on`."""
     if decision.state is ProposalState.ACCEPTED:
@@ -316,9 +327,10 @@ def _is_record(proposal: PendingProposal) -> bool:
     return proposal.origin is GateOrigin.WORKSTATION and proposal.op == brain_store.RECORD
 
 
-def _tombstones_first(scope: str) -> list[PendingProposal]:
+def _tombstones_first(scope: str, *, ends_damaged: bool = False) -> list[PendingProposal]:
     """The pending proposals of `scope`: the tombstones, then the others, each the oldest first."""
-    return sorted(pending_proposals(scope), key=lambda proposal: not _is_tombstone(proposal))
+    pending = pending_proposals(scope, ends_damaged=ends_damaged)
+    return sorted(pending, key=lambda proposal: not _is_tombstone(proposal))
 
 
 def public_repositories(entry: Mapping[str, Any]) -> frozenset[str]:
@@ -349,6 +361,8 @@ def _decide(
     refusal = _refusal(proposal) if has_text or _is_record(proposal) else None
     if proposal.origin is GateOrigin.CURATOR and proposal.identifier in deleted:
         refusal = f"{_REASON_MISFIT}: deleted"
+    elif proposal.op in brain_store.DECISION_PROTECTED_OPS and proposal.kind == "decision":
+        refusal = f"{_REASON_MISFIT}: decision"
     if refusal is not None:
         _drop(client, proposal)
         return ProposalDecision(proposal, ProposalState.REFUSED, refusal)
@@ -389,7 +403,7 @@ def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
     """
     decided: list[ProposalDecision] = []
     deleted: set[str] = set()
-    for proposal in _tombstones_first(scope):
+    for proposal in _tombstones_first(scope, ends_damaged=True):
         tombstone = _is_tombstone(proposal)
         own = tombstone or _is_record(proposal)
         if not (own or proposal.op in brain_store.CONTENT_OPS or _is_verdict(proposal)):

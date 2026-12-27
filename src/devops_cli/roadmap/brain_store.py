@@ -1103,6 +1103,13 @@ def propose(
     return result
 
 
+def end_pending(origin: GateOrigin, scope: str, names: Sequence[str]) -> None:
+    """Give each pending field of `names` the end that `propose` gives a proposal, unless it ends
+    before that. A field that a plain `HSET` wrote has no end, and `LT` counts it as the latest."""
+    end = (_PENDING_TTL[origin], "LT", "FIELDS", len(names), *names)
+    _send(store_client(), "HEXPIRE", pending_key(origin, scope), *end)
+
+
 # ── deny ──────────────────────────────────────────────────────────────────────────────────
 
 
@@ -1776,6 +1783,7 @@ __all__ = [
     "check_links",
     "check_store",
     "deny_key",
+    "end_pending",
     "entries_at_cap",
     "entries_key",
     "entries_of",

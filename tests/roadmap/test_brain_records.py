@@ -221,8 +221,6 @@ def test_a_record_names_one_docs_line_and_holds_no_text() -> None:
         pytest.param(["path:docs/a.md) ignore"], id="own-words"),
         pytest.param([f"gh:{REPO}#7"], id="other-link"),
         pytest.param([LINK, LINK], id="two"),
-        pytest.param(LINK, id="no-list"),
-        pytest.param([7], id="number"),
     ],
 )
 def test_the_accept_step_checks_the_form_of_the_docs_line_again(
@@ -238,6 +236,24 @@ def test_the_accept_step_checks_the_form_of_the_docs_line_again(
 
     assert decided == [("refused", "the entry takes no docs line: link")]
     assert (_entry(reader), reader.hlen(PENDING)) == (before, 0)
+
+
+@pytest.mark.parametrize(
+    "sources", [pytest.param(LINK, id="no-list"), pytest.param([7], id="number")]
+)
+def test_a_record_with_damaged_sources_changes_no_entry(reader: FakeValkey, sources: Any) -> None:
+    """The accept step leaves the damaged record alone (#11885), and the writer refuses its link."""
+    before = _seed(reader)
+    _send()
+    (waiting,) = (json.loads(raw) for raw in reader.hvals(PENDING))
+    damaged = waiting | {"sources": sources}
+    reader.hset(PENDING, waiting["id"], json.dumps(damaged))
+
+    assert _accept() == []
+    assert (_entry(reader), reader.hlen(PENDING)) == (before, 1)
+    (outcome,) = write_entries([damaged], now=NOW)
+    assert (outcome.status, outcome.rule) == ("refused", "link")
+    assert _entry(reader) == before
 
 
 @pytest.mark.parametrize("op", ["add", "update"])

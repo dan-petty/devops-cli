@@ -11,6 +11,7 @@ store is the in-memory Valkey, which a second client reads.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -38,6 +39,8 @@ PENDING = f"roadmap:v1:brain-pending-ws:{REPO}"
 ENTRIES = f"roadmap:v1:brain-entries:{REPO}"
 NO_SOURCE = "the proposal names no source"
 SOURCED = "the proposal names a source"
+# The value of a field that a test takes out of a record.
+GONE: Any = object()
 
 
 @pytest.fixture(autouse=True)
@@ -227,15 +230,250 @@ def test_an_op_that_is_no_content_and_no_verdict_waits(reader: FakeValkey) -> No
     assert reader.hlen(f"roadmap:v1:brain-pending-curator:{REPO}") == 1
 
 
-def test_a_record_of_a_newer_schema_stays_for_a_newer_release(reader: FakeValkey) -> None:
-    """The accept step does not decide, delete or write a record whose schema it does not read."""
+@pytest.mark.parametrize(
+    "sources",
+    [
+        pytest.param({"cited": [SOURCE]}, id="another-form"),
+        pytest.param([SOURCE], id="the-form-of-this-release"),
+    ],
+)
+def test_a_record_of_a_newer_schema_stays_for_a_newer_release(
+    reader: FakeValkey, caplog: pytest.LogCaptureFixture, sources: Any
+) -> None:
+    """The accept step does not decide, delete or write a record whose schema it does not read. A
+    form that this release does not know is no damage, so no log line names the record."""
     sent = _propose()
     record = json.loads(reader.hget(PENDING, sent.id) or "{}")
-    reader.hset(PENDING, sent.id, json.dumps(record | {"schema": brain_store.SCHEMA + 1}))
+    newer = {"schema": brain_store.SCHEMA + 1, "sources": sources}
+    reader.hset(PENDING, sent.id, json.dumps(record | newer))
 
     assert accept_proposals(REPO, NOW) == ()
     assert reader.hlen(PENDING) == 1
     assert reader.exists(ENTRIES) == 0
+    assert _left_out(caplog) == []
+
+
+# ── a damaged record ──────────────────────────────────────────────────────────────────────
+
+
+def _left_out(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    """The log lines about the records that a run left out."""
+    lines = [json.loads(r.message) for r in caplog.records if r.name == "devops_cli.roadmap.brain"]
+    return [line for line in lines if line["event"] == "brain_left_out"]
+
+
+def _write(reader: FakeValkey, name: str, changes: dict[str, Any], *, key: str = PENDING) -> str:
+    """Write the pending record `name` again with `changes`, as a client of the store can."""
+    record = json.loads(reader.hget(key, name) or "{}") | changes
+    raw = json.dumps({field: value for field, value in record.items() if value is not GONE})
+    reader.hset(key, name, raw)
+    return raw
+
+
+def _assert_only_the_good_ones_are_decided(
+    reader: FakeValkey, caplog: pytest.LogCaptureFixture, otlp: Any, bad: str, field: str
+) -> None:
+    """A plan and an accept run decide the two good proposals and leave the field `bad` of the
+    pending hash as it is. Each run counts the good ones only, and writes one line with no text."""
+    raw = reader.hget(PENDING, bad)
+
+    planned = brain_proposals.plan_proposals(REPO, NOW)
+    decided = accept_proposals(REPO, NOW)
+
+    assert [item.verdict for item in planned] == ["accept", "accept"]
+    assert [item.state for item in decided] == [ProposalState.ACCEPTED] * 2
+    titles = {json.loads(entry)["title"] for entry in reader.hvals(ENTRIES)}
+    assert titles == {"Good 1", "Good 2"}
+    assert reader.hgetall(PENDING) == {bad: raw}
+    points = otlp.points("devops_cli_brain_proposals_total")
+    assert {attrs["outcome"]: value for attrs, value in points if value} == {"accepted": 2.0}
+    line = {"event": "brain_left_out", "origin": "workstation", "scope": REPO, "field": field}
+    named = {"id": bad if re.fullmatch("[0-9a-f]{16}", bad) else ""}
+    assert _left_out(caplog) == [line | named] * 2
+    assert "Damaged text" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("sources", GONE),
+        ("sources", None),
+        ("sources", 7),
+        ("sources", [7]),
+        ("sources", SOURCE),
+        ("sources", [SOURCE, None]),
+        ("schema", GONE),
+        ("schema", True),
+        ("identifier", ""),
+        ("rev", 7),
+        ("op", None),
+        ("created_at", "Damaged text"),
+        ("kind", GONE),
+        ("kind", 7),
+        ("title", GONE),
+        ("title", None),
+        ("body", GONE),
+        ("body", ["Damaged text"]),
+        ("body", "\ud800"),
+        ("author", GONE),
+        ("author", 7),
+        ("provenance", GONE),
+        ("provenance", None),
+        ("provenance", "Damaged text"),
+        ("provenance", {"Damaged text": 7}),
+        ("gate_private", GONE),
+        ("gate_private", "Damaged text"),
+        ("marks", GONE),
+        ("marks", None),
+        ("marks", [7]),
+        ("security", "Damaged text"),
+        ("valid_from", None),
+        ("review_by", "Damaged text"),
+        ("target_rev", 7),
+        ("other", 7),
+        ("other_rev", 7),
+        ("topic", 7),
+        ("variants", 7),
+        ("id", "e" * 16),
+        ("scope", "acme/other"),
+        ("origin_class", GONE),
+        ("origin_class", "Damaged text"),
+        ("origin_class", "curator"),
+    ],
+)
+def test_a_damaged_record_between_two_good_ones_is_left_out(
+    reader: FakeValkey, caplog: pytest.LogCaptureFixture, otlp: Any, field: str, value: Any
+) -> None:
+    """A record with a field that `propose` does not write in this form gets no decision, and the
+    two good ones get theirs. The log names the field and holds no text of the record."""
+    _propose(title="Good 1")
+    bad = _propose(origin_key="note-2", title="Damaged text").id
+    _propose(origin_key="note-3", title="Good 2")
+    _write(reader, bad, {field: value})
+
+    _assert_only_the_good_ones_are_decided(reader, caplog, otlp, bad, field)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["Damaged text", '"Damaged text"', "[]", "[" * 200_000],
+    ids=["no-json", "text", "list", "deep"],
+)
+def test_a_field_that_holds_no_record_is_left_out(
+    reader: FakeValkey, caplog: pytest.LogCaptureFixture, otlp: Any, raw: str
+) -> None:
+    """A field with no JSON object gets no decision. Its name is no id, so the log does not
+    print it."""
+    _propose(title="Good 1")
+    _propose(origin_key="note-3", title="Good 2")
+    reader.hset(PENDING, "Damaged text", raw)
+
+    _assert_only_the_good_ones_are_decided(reader, caplog, otlp, "Damaged text", "")
+
+
+@pytest.mark.parametrize("op", ["record", "tombstone"])
+def test_an_op_of_a_workstation_under_another_origin_is_left_out(
+    reader: FakeValkey, caplog: pytest.LogCaptureFixture, otlp: Any, op: str
+) -> None:
+    """The writer raises for this op of a curator. A record of the workstation hash that names the
+    curator does not come to it."""
+    _propose(title="Good 1")
+    bad = _propose(origin_key="note-2", title="Damaged text").id
+    _propose(origin_key="note-3", title="Good 2")
+    _write(reader, bad, {"op": op, "origin_class": "curator"})
+
+    _assert_only_the_good_ones_are_decided(reader, caplog, otlp, bad, "origin_class")
+
+
+def test_a_time_with_no_zone_is_a_time_in_utc(reader: FakeValkey) -> None:
+    """A record with such a time is no damage, and the oldest proposal is still the first."""
+    zoned = [_propose(origin_key=f"note-{n}", title=f"Good {n}").id for n in (1, 3)]
+    bare = _propose(origin_key="note-2", title="Good 2").id
+    times = ("2026-12-15T06:00:00+00:00", "2026-12-15T07:00:00", "2026-12-15T10:00:00+02:00")
+    for name, time in zip((zoned[0], bare, zoned[1]), times, strict=True):
+        _write(reader, name, {"created_at": time})
+
+    decisions = accept_proposals(REPO, NOW)
+
+    assert [item.proposal.title for item in decisions] == ["Good 1", "Good 2", "Good 3"]
+    assert decisions[1].proposal.created_at == datetime(2026, 12, 15, 7, tzinfo=UTC)
+
+
+def test_a_scope_in_capitals_reads_the_records_of_the_repository(
+    reader: FakeValkey, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`service.repos` can name a repository in capitals, and a record holds its name in small
+    letters."""
+    _propose(title="Good 1")
+    bad = _propose(origin_key="note-2", title="Damaged text").id
+    _write(reader, bad, {"kind": 7})
+
+    (decision,) = accept_proposals(REPO.upper(), NOW)
+
+    assert decision.state is ProposalState.ACCEPTED
+    assert [line["scope"] for line in _left_out(caplog)] == [REPO]
+    assert reader.execute_command("HTTL", PENDING, "FIELDS", 1, bad) != [-1]
+
+
+def test_the_accept_step_gives_a_damaged_record_the_end_of_a_proposal(reader: FakeValkey) -> None:
+    """`propose` writes a field that ends after 45 days, and a plain `HSET` one with no end. An
+    accept run gives a damaged field that end, unless it ends before it. A plan run changes none."""
+
+    def ends(key: str, *names: str) -> list[int]:
+        found: list[int] = reader.execute_command("HTTL", key, "FIELDS", len(names), *names)
+        return found
+
+    hour, propose_end, years = 3_600, 45 * 86_400, 3_650 * 86_400
+    curator = brain_store.pending_key(brain_store.GateOrigin.CURATOR, REPO)
+    none, short, long, newer = (_propose(origin_key=f"note-{n}").id for n in range(4))
+    for name in (none, short, long):
+        _write(reader, name, {"kind": 7})
+    _write(reader, newer, {"schema": brain_store.SCHEMA + 1})
+    reader.execute_command("HEXPIRE", PENDING, hour, "FIELDS", 1, short)
+    reader.execute_command("HEXPIRE", PENDING, years, "FIELDS", 1, long)
+    reader.hset(curator, "Damaged text", "[]")
+
+    brain_proposals.plan_proposals(REPO, NOW)
+    planned = ends(PENDING, none, short, long)
+    accept_proposals(REPO, NOW)
+
+    assert planned == pytest.approx([-1, hour, years], abs=5)
+    accepted = ends(PENDING, none, short, long)
+    assert accepted == pytest.approx([propose_end, hour, propose_end], abs=5)
+    assert ends(PENDING, newer) == [-1]
+    assert ends(curator, "Damaged text") == pytest.approx([propose_end], abs=5)
+
+
+def test_a_record_with_the_id_of_another_one_does_not_delete_it(reader: FakeValkey) -> None:
+    """A record with no source, and with the id of a good proposal, is refused under its own id
+    only. So the good proposal is decided."""
+    good = _propose(title="Good 1").id
+    bad = _propose(origin_key="note-2", sources=()).id
+    _write(reader, bad, {"id": good, "created_at": "2026-01-01T00:00:00+00:00"})
+
+    (decision,) = accept_proposals(REPO, NOW)
+
+    assert (decision.proposal.id, decision.state) == (good, ProposalState.ACCEPTED)
+    assert reader.hkeys(PENDING) == [bad]
+
+
+def test_a_verdict_that_names_a_decision_is_refused_and_stops_no_other(reader: FakeValkey) -> None:
+    """`propose` refuses a `retire` with the kind `decision`, and the writer raises for it. The
+    accept step refuses one that a client wrote into the hash, and decides the next proposal."""
+    _propose()
+    (first,) = accept_proposals(REPO, NOW)
+    name, key = first.proposal.identifier, f"roadmap:v1:brain-pending-curator:{REPO}"
+    verdict = ProposalRequest(op="retire", kind="", scope=REPO, identifier=name)
+    sent = propose(CURATOR_CALLER, verdict, now=datetime(2026, 12, 15, tzinfo=UTC))
+    _write(reader, sent.id, {"kind": "decision"}, key=key)
+    _propose(origin_key="note-2", title="Good 2")
+
+    refused, accepted = accept_proposals(REPO, NOW)
+
+    assert refused.reason == "the verdict does not fit its entry: decision"
+    assert (refused.state, accepted.state) == (ProposalState.REFUSED, ProposalState.ACCEPTED)
+    assert reader.exists(key) == 0
+    assert json.loads(reader.hget(ENTRIES, name) or "{}")["state"] == "active"
 
 
 def test_a_proposal_that_another_writer_took_first_is_left_out(
@@ -245,7 +483,7 @@ def test_a_proposal_that_another_writer_took_first_is_left_out(
     _propose()
     stale = brain_proposals.pending_proposals(REPO)
     reader.delete(PENDING)
-    monkeypatch.setattr(brain_proposals, "pending_proposals", lambda scope: stale)
+    monkeypatch.setattr(brain_proposals, "pending_proposals", lambda scope, **_: stale)
 
     assert accept_proposals(REPO, NOW) == ()
     assert reader.exists(ENTRIES) == 0
