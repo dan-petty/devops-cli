@@ -260,8 +260,9 @@ spec:
           dev.gvisor.spec.mount.var-run-argo.share: pod
           dev.gvisor.spec.mount.var-run-argo.type: bind
           dev.gvisor.spec.mount.var-run-argo.options: rw
-          # gVisor keeps the file data of a shared volume in a cache. Without these annotations it asks
-          # the node at each access (#11973). `run` has a `subPath`, and gVisor shares no such mount.
+          # With these annotations, gVisor holds each `emptyDir` as a file system in the sandbox, with
+          # one file on the node behind it. Without them it asks the node at each access (#11973). Do
+          # not add them for `run`: gVisor shares no claim, and the pod would not start.
           dev.gvisor.spec.mount.tmp.share: pod
           dev.gvisor.spec.mount.tmp.type: bind
           dev.gvisor.spec.mount.tmp.options: rw

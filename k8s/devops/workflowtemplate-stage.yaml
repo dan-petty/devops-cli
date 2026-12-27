@@ -145,8 +145,9 @@ spec:
           dev.gvisor.spec.mount.var-run-argo.share: pod
           dev.gvisor.spec.mount.var-run-argo.type: bind
           dev.gvisor.spec.mount.var-run-argo.options: rw
-          # gVisor keeps the file data of a shared volume in a cache. Without these annotations it asks
-          # the node at each access, and `git status` takes 3 times as long (#11973).
+          # With these annotations, gVisor holds each `emptyDir` as a file system in the sandbox, with
+          # one file on the node behind it. Without them it asks the node at each access, and
+          # `git status` takes 3 times as long (#11973).
           dev.gvisor.spec.mount.run.share: pod
           dev.gvisor.spec.mount.run.type: bind
           dev.gvisor.spec.mount.run.options: rw
