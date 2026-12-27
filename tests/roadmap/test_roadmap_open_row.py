@@ -4,7 +4,6 @@ in the mode of `roadmap.open.mode` (#5974)."""
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,6 +16,7 @@ from devops_cli.exceptions import (
 )
 from devops_cli.github.release_title import RELEASE_CONFIG_PATH
 from devops_cli.roadmap import open_row
+from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.open_row import (
     OpenCandidate,
     delivery_why,
@@ -134,8 +134,9 @@ def test_mode_off_reads_nothing(
 
 
 def test_mode_plan_logs_the_branch_and_writes_nothing(
-    stage_repo: StageRepo, github_api: GitHubApiFake, caplog: pytest.LogCaptureFixture
+    stage_repo: StageRepo, github_api: GitHubApiFake, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """The line of the branch is the one output of the mode, so it is in the log of the pod."""
     store = _store()
     number = _item(store, "test/1-the-planned-limit")
     sha = _push(stage_repo, "test/1-the-planned-limit")
@@ -143,14 +144,17 @@ def test_mode_plan_logs_the_branch_and_writes_nothing(
         "GET", f"/repos/{STAGE_REPO}/commits/{sha}/pulls?per_page=100", github_json([])
     )
 
-    with caplog.at_level(logging.INFO):
+    with job_lines_to_stderr():
         result = run_open_round(
             store, repo=STAGE_REPO, source=stage_repo.clone, mode="plan", base="main"
         )
 
     assert [c.item.number for c in result.candidates] == [number]
     assert [r for r in github_api.requested if not r.startswith("GET")] == []
-    assert any("mode plan" in record.getMessage() for record in caplog.records)
+    assert [json.loads(line)["message"] for line in capsys.readouterr().err.splitlines()] == [
+        f"The row open of {STAGE_REPO} would open the pull request of #{number} from the branch "
+        f"test/1-the-planned-limit at {sha[:12]} (mode plan, no write)."
+    ]
 
 
 def test_a_head_that_had_a_pull_request_is_not_opened_again(

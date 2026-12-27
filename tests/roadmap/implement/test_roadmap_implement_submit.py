@@ -49,6 +49,7 @@ from devops_cli.roadmap.implement.consecutive_failures import get_consecutive_fa
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
+from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stage.stage import StagedChange, StagePlan, StageTarget
@@ -2945,10 +2946,12 @@ def test_a_job_that_left_its_item_out_records_no_stop_and_counts_no_attempt(
     api: GitHubApiFake,
     kube: FakeCluster,
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
     merged: bool,
     status: str,
 ) -> None:
-    """The item goes back to the Status that its plan gives, so a later round can take it."""
+    """The item goes back to the Status that its plan gives, so a later round can take it. The log
+    of the pod says why the Job counts for nothing."""
     push_staged_branch(stage_repo)
     number = _ready_item(store)
     _round(store, stage_repo)
@@ -2959,9 +2962,10 @@ def test_a_job_that_left_its_item_out_records_no_stop_and_counts_no_attempt(
     before = _attempts()
     working = _held(store, number).status
 
-    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"):
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap"), job_lines_to_stderr():
         _job_leaves_the_item_out(store, stage_repo, kube, number)
 
+    lines = capsys.readouterr().err.splitlines()
     record = _record(store, number)
     held = _held(store, number)
     assert (
@@ -2994,7 +2998,7 @@ def test_a_job_that_left_its_item_out_records_no_stop_and_counts_no_attempt(
     assert (
         f"Implement Job {record['implement.job']} left #{number} of {STAGE_REPO} out, so the "
         "round counts no attempt. Jobs in a row that left the item out: 1."
-    ) in caplog.messages
+    ) in [json.loads(line)["message"] for line in lines]
 
 
 def test_an_item_that_a_job_left_out_gets_a_job_again_when_the_selection_takes_it(

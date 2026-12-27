@@ -4199,8 +4199,8 @@ class RoadmapMessages:
     )
     # The row open of the Service (#5974): log lines, and the error of a round.
     open_row_would_open: str = (
-        "The row open of %s would open the pull request of #%d from the branch %s at %s "
-        "(mode plan, no write)."
+        "The row open of {repo} would open the pull request of #{number} from the branch "
+        "{branch} at {sha} (mode plan, no write)."
     )
     open_row_opened: str = "The row open of %s opened pull request #%d for #%d: %s"
     open_row_failed: str = "The row open of %s did not open #%d from the branch %s: %s"
