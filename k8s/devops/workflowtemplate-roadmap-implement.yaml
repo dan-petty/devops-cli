@@ -138,6 +138,10 @@ spec:
           roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
           roadmap.devops-cli/branch: "{{workflow.parameters.branch}}"
           roadmap.devops-cli/worktree: "{{workflow.parameters.worktree}}"
+      # The claim `run` binds to the node of this pod, and `agent` runs under RuntimeClass `gvisor`.
+      # So this pod selects the nodes of that class (#11325).
+      nodeSelector:
+        node-restriction.kubernetes.io/gvisor: "true"
       retryStrategy:
         limit: "3"
         backoff:
@@ -223,15 +227,16 @@ spec:
             mountPath: /config
             readOnly: true
         resources:
-          # The request of the pod `agent`: its container plus the sidecar `gateway-proxy`. The
-          # volume `run` ties each later pod to the node of this one. So this request makes the
-          # scheduler choose a node that has room for `agent` too (#11509).
+          # The request of the pod `agent`: its container, the sidecar `gateway-proxy` and the 16Mi
+          # overhead of its RuntimeClass. The volume `run` ties each later pod to the node of this
+          # one. So this request makes the scheduler choose a node that has room for `agent` too
+          # (#11509).
           requests:
             cpu: 4050m
-            memory: 9280Mi
+            memory: 9296Mi
           limits:
             cpu: 4050m
-            memory: 9280Mi
+            memory: 9296Mi
     - name: agent
       metadata:
         labels:
@@ -246,6 +251,15 @@ spec:
           roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
           roadmap.devops-cli/branch: "{{workflow.parameters.branch}}"
           roadmap.devops-cli/worktree: "{{workflow.parameters.worktree}}"
+          # Under gVisor, a container gets no file event of another container. These three share the
+          # volume of the Argo executor, which sees the end of `main` by such an event (#11325).
+          dev.gvisor.spec.mount.var-run-argo.share: pod
+          dev.gvisor.spec.mount.var-run-argo.type: bind
+          dev.gvisor.spec.mount.var-run-argo.options: rw
+      # A model writes the commands of this pod, so it runs in the gVisor sandbox. Argo has no field
+      # for the class, and it joins this patch with that of the spec.
+      podSpecPatch: |
+        runtimeClassName: gvisor
       retryStrategy:
         limit: "3"
         backoff:
