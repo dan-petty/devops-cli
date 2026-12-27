@@ -83,7 +83,6 @@ BRAIN_MCP_KEYS = (
     "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",
     "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",
     "DEVOPS_CLI_QDRANT_API_KEY",
-    "DEVOPS_CLI_AI_API_KEY",
 )
 
 
@@ -92,7 +91,7 @@ def _row(ref: str) -> Any:
     return row
 
 
-def test_the_brain_mcp_row_holds_the_four_brain_values_and_no_other_key() -> None:
+def test_the_brain_mcp_row_holds_the_three_brain_values_and_no_other_key() -> None:
     """The keys are the variables of the credentials that the pod reads, so the exact-value rule
     covers each secret of the process (#9687). The pod restarts when a value changes."""
     row = _row("devops/brain-mcp")
@@ -107,7 +106,6 @@ def test_the_brain_mcp_row_holds_the_four_brain_values_and_no_other_key() -> Non
             "roadmap.brain.token",
             "roadmap.state.password",
             "qdrant.api_key",
-            "ai.api_key",
         )
     ]
 
@@ -135,20 +133,17 @@ def test_the_brain_mcp_valkey_user_is_brainmcp_and_the_qdrant_key_reads_one_coll
     assert (qdrant.collection, qdrant.access) == ("devops_rag", "r")
 
 
-def test_the_brain_mcp_gateway_key_has_its_own_keyring_entry_and_no_generator() -> None:
-    """The gateway key of the pod is an embedding-only virtual key. It is never the `ai.api_key` of
-    the person who runs the push, and the push cannot make it."""
-    entry = {e.key: e for e in _row("devops/brain-mcp").entries}["DEVOPS_CLI_AI_API_KEY"]
-
-    assert entry.source != KeyringSource.for_credential("ai.api_key")
-    assert (entry.generator, entry.required, entry.adopt) == (None, False, False)
+def test_no_row_writes_the_embedding_key_of_the_brain_endpoint() -> None:
+    """The operator mints Secret `devops/brain-mcp-llm-key`, so a push neither writes it nor stops
+    on it (#11850)."""
+    assert [s.ref for s in CLUSTER_SECRETS if s.ref == "devops/brain-mcp-llm-key"] == []
 
 
-def test_the_brain_mcp_plan_names_four_keys_and_prints_no_value() -> None:
+def test_the_brain_mcp_plan_names_three_keys_and_prints_no_value() -> None:
     """The label of each source names a keyring entry or a collection, never a value."""
     labels = [entry.source.label for entry in _row("devops/brain-mcp").entries]
 
-    assert len(labels) == 4
+    assert len(labels) == 3
     assert all("keyring" in label or "derived Qdrant JWT" in label for label in labels)
 
 
