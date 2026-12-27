@@ -25,6 +25,14 @@ def test_the_limits_and_the_switches_have_their_defaults() -> None:
     assert config.group_by_file is False
 
 
+def test_the_decisions_tier_takes_three_passages_and_at_most_the_ten_that_a_search_shows() -> None:
+    assert RoadmapBrainConfig().decision_k == 3
+    assert RoadmapBrainConfig(decision_k=10).decision_k == 10
+    for refused in (0, 11):
+        with pytest.raises(ValidationError, match="decision_k"):
+            RoadmapBrainConfig(decision_k=refused)
+
+
 @pytest.mark.parametrize("name", ["tier_timeout_seconds", "embed_timeout_seconds"])
 def test_a_tier_limit_equal_to_the_budget_is_refused(name: str) -> None:
     """A tier limit that is not below the budget of the server is refused."""

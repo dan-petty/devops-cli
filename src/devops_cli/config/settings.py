@@ -146,6 +146,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
     DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES,
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
+    DEFAULT_ROADMAP_BRAIN_DECISION_K,
     DEFAULT_ROADMAP_BRAIN_DENSE,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
     DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS,
@@ -2268,6 +2269,12 @@ class RoadmapBrainConfig(BaseModel):
         description="The most seconds that one brain read takes in all. The tiers run in parallel inside this budget (#9692)",
         default=DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS,
         gt=0,
+    )
+    decision_k: Annotated[int, Variable()] = Field(
+        description="The most archived decisions that one brain search takes: the passages of the Decisions and Rejected alternatives sections of the archived OpenSpec changes. They join the one ranked list, which shows 10 hits (#9698)",
+        default=DEFAULT_ROADMAP_BRAIN_DECISION_K,
+        ge=1,
+        le=10,
     )
     dense: Annotated[bool, Variable()] = Field(
         description="Whether the entries tier of a brain read adds the dense arm: it embeds each entry at load time through the embedding caches and fuses the two lists with reciprocal rank fusion. Off by default. The eval arm of #5496 decides when it goes on (#9692)",

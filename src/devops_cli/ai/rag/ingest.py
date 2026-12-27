@@ -14,11 +14,13 @@ from typing import Any
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
+from devops_cli.ai.rag.labels import label_points
 from devops_cli.ai.rag.qdrant import QdrantClientError, is_transient_qdrant_failure
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_GH_CLI, CONST_GIT_CLI
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.paths import is_forbidden_system_path, safe_resolve_subpath
 from devops_cli.core.repo import resolve_data_path
+from devops_cli.docs.inventory import SECTION_CLASS_VERSION
 from devops_cli.exceptions import (
     ConfigurationError,
     DevOpsCLIError,
@@ -320,10 +322,13 @@ def ingest_repository(
             skipped=True,
         )
 
-    # A state with no version is of a release before #11649. The files that a later version
-    # indexed are current, as in the skip of one file.
-    recorded = state.get("head") == head and state.get("chunker_version", 0) >= (
-        SemanticChunker.version
+    # A state with no version is of a release before #11649, or before #9698 for the classes. The
+    # files that a later version indexed are current, as in the skip of one file.
+    labelled = state.get("doc_class_version", 0) >= SECTION_CLASS_VERSION
+    recorded = (
+        state.get("head") == head
+        and state.get("chunker_version", 0) >= SemanticChunker.version
+        and labelled
     )
     intact = repo_indexer.points_intact(repo)
     if recorded and intact:
@@ -337,6 +342,8 @@ def ingest_repository(
         )
 
     _sync_shallow_checkout(tree_dir, url, branch, git_runner)
+    if not labelled:
+        label_points(repo_indexer.qdrant, repo_indexer.collection, repo)
 
     repo_indexer.index_workspace(
         tree_dir,
@@ -347,7 +354,13 @@ def ingest_repository(
     )
 
     repo_indexer.write_project_state(
-        repo, {"head": head, "branch": branch, "chunker_version": SemanticChunker.version}
+        repo,
+        {
+            "head": head,
+            "branch": branch,
+            "chunker_version": SemanticChunker.version,
+            "doc_class_version": SECTION_CLASS_VERSION,
+        },
     )
     return IngestResult(
         repo=repo, head=head, branch=branch, visibility=resolved_visibility, success=True

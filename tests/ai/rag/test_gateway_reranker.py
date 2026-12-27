@@ -164,7 +164,8 @@ def _serve_embed_and_rerank(
 
 
 def test_default_rerank_settings_and_public_signatures() -> None:
-    """Default rerank settings match ADR 0073 and SemanticRetriever public signatures are unchanged."""
+    """Default rerank settings match ADR 0073 and SemanticRetriever has the public signatures that its
+    callers use."""
     settings = Settings()
     assert settings.ai.rag.rerank_model == DEFAULT_RAG_RERANK_MODEL
     assert settings.ai.rag.rerank_model == "Alibaba-NLP/gte-reranker-modernbert-base"
@@ -187,6 +188,7 @@ def test_default_rerank_settings_and_public_signatures() -> None:
     assert list(search_sig.parameters) == [
         "self",
         "query",
+        "query_vector",
         "top_k",
         "project",
         "language",

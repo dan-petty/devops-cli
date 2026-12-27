@@ -61,6 +61,14 @@ DOCS_HIT = {
     "citation": {"path": "docs/a.md"},
     "sources": ["docs/a.md"],
 }
+DECISION_HIT = {
+    "source": "decisions",
+    "text": "a decision",
+    "citation": {"path": "openspec/changes/archive/2026-01-01-1-example/design.md"},
+    "sources": ["https://github.com/acme/widgets/blob/main/design.md"],
+    "folder": "2026-01-01-1-example",
+    "section": "Decisions > 1. One",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -127,6 +135,22 @@ def test_search_merges_the_answer_of_the_endpoint_with_the_checkout(
     assert payload["records"][3]["citation"]["path"] == "docs/guide.md"
     assert (_sources(payload)[3:], payload["tier"]) == (["checkout"], "shared")
     assert [command[:3] for command in brain_endpoint.commands] == [("brain", "search", WORD)]
+
+
+def test_a_public_session_keeps_the_decisions_of_the_endpoint(
+    brain_endpoint: BrainEndpointFake, visibility: dict[str, str]
+) -> None:
+    """The endpoint gives the passages of public repositories only, so a decision with no visibility
+    is no private record, and its folder and its section arrive as the server gave them (#9698). A
+    private entry in the same answer stays out."""
+    visibility[REPO] = "public"
+    brain_endpoint.answer("search", {"records": [DECISION_HIT, PRIVATE_HIT], "tier": "shared"})
+
+    payload = _payload(_run("search", WORD, "--json"))
+    lines = _run("search", WORD).stdout.splitlines()
+
+    assert (payload["records"][0], _sources(payload)) == (DECISION_HIT, ["decisions", "checkout"])
+    assert "[decisions] 2026-01-01-1-example, Decisions > 1. One: a decision" in lines
 
 
 def test_search_prints_the_records_of_the_endpoint_as_the_local_ones(
@@ -324,7 +348,7 @@ def test_a_record_with_no_known_visibility_counts_as_private(
     marked private stay out of a public session."""
     visibility[REPO] = "public"
     unmarked = {name: value for name, value in PRIVATE_HIT.items() if name != "visibility"}
-    unknown = {"source": "decisions", "text": "private text"}
+    unknown = {"source": "glossary", "text": "private text"}
     marked = {**DOCS_HIT, "visibility": "private"}
     brain_endpoint.answer("search", {"records": [unmarked, unknown, marked], "tier": "shared"})
 

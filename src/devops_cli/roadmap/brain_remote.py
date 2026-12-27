@@ -75,10 +75,10 @@ _PRIVATE: Final = "private"
 _PUBLIC: Final = "public"
 _VISIBILITY: Final = "visibility"
 _SCOPE: Final = "scope"
-# The sources whose record can hold no visibility: the docs, which the endpoint gives for a public
-# repository only, and the index of an endpoint before #11659, which did the same. Each other record
-# tells its own visibility.
-_REPOSITORY_SOURCES: Final = frozenset({"docs", "index"})
+# The sources whose record can hold no visibility: the docs and the archived decisions, which the
+# endpoint gives for a public repository only, and the index of an endpoint before #11659, which did
+# the same. Each other record tells its own visibility.
+_REPOSITORY_SOURCES: Final = frozenset({"docs", "decisions", "index"})
 _NO_ENTRY: Final = "holds no entry"
 _AWAY: Final = (BrainEndpointUnavailableError, BrainEndpointStoreError)
 
@@ -200,7 +200,7 @@ def search_brain(text: str, repo: str, *, private_scope: str = "") -> BrainSearc
     list holds the private entries of `private_scope` too."""
     _check_target(repo, private_scope)
     root = _checkout_root(repo)
-    tiers, _ = _run_tiers(
+    tiers = _run_tiers(
         {
             # The endpoint is first, so a refused credential stops the search before the build ends.
             "endpoint": lambda: _endpoint_search(text, repo, private_scope),

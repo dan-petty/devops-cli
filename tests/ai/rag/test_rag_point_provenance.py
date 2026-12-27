@@ -15,7 +15,7 @@ from devops_cli.ai import kb as kb_mod
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.ingest import ingest_repository
 from devops_cli.ai.rag.retriever import SemanticRetriever
-from devops_cli.docs.inventory import document_class
+from devops_cli.docs.inventory import decision_section, document_class
 from tests.support.fakes.qdrant import FakeQdrantClient
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
@@ -169,6 +169,93 @@ def test_default_search_excludes_changes_archive_and_fixtures(
     returned_paths = {r.chunk.file_path for r in results}
 
     assert returned_paths == {"docs/guide.md"}
+
+
+_DESIGN = """\
+# Design: example
+
+## Context
+The pass skips a repository.
+
+## Decisions
+Two decisions.
+
+### 1. One
+Use the payload.
+
+## Rejected Alternatives
+- A forced index.
+
+## Risks
+None.
+"""
+
+
+def test_the_decision_sections_of_an_archived_design_have_their_own_class(
+    tmp_path: Path, qdrant: FakeQdrantClient, embedder: Any
+) -> None:
+    """The decisions and the rejected alternatives of an archived change are class `decision`, with
+    their subsections (#9698). The other sections and the active changes stay `record`, and each
+    point stays outside a default search."""
+    archived = "openspec/changes/archive/2026-01-01-1-example"
+    active = "openspec/changes/2-example"
+    for rel in (
+        f"{archived}/design.md",
+        f"{archived}/proposal.md",
+        f"{archived}/specs/design.md",
+        f"{active}/design.md",
+        "docs/agent/archive/design.md",
+    ):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_DESIGN, encoding="utf-8")
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, qdrant),
+        embedder=embedder,
+        collection="devops_rag",
+        cache_dir=tmp_path / ".cache",
+    )
+
+    indexer.index_workspace(tmp_path, commit="deadbeef1234", visibility="public")
+
+    payloads = [point["payload"] for point in _all_points(qdrant)]
+    classes: dict[str, dict[str, str]] = {}
+    for payload in payloads:
+        sections = classes.setdefault(payload["file_path"], {})
+        sections[payload["section_path"][-1]] = payload["doc_class"]
+    decided = {
+        "Design: example": "record",
+        "Context": "record",
+        "Decisions": "decision",
+        "1. One": "decision",
+        "Rejected Alternatives": "decision",
+        "Risks": "record",
+    }
+    assert classes[f"{archived}/design.md"] == classes[f"{archived}/proposal.md"] == decided
+    for other in (f"{archived}/specs/design.md", f"{active}/design.md"):
+        assert set(classes[other].values()) == {"record"}
+    assert set(classes["docs/agent/archive/design.md"].values()) == {"record"}
+    assert {payload["default_excluded"] for payload in payloads} == {True}
+
+
+@pytest.mark.parametrize(
+    ("section_path", "expected"),
+    [
+        (["Title", "decisions", "1. One", "Why"], ["decisions", "1. One", "Why"]),
+        (["REJECTED ALTERNATIVES"], ["REJECTED ALTERNATIVES"]),
+        (["Title", "Approach", "Rejected alternatives"], []),
+        (["Title", "Decisions of the review"], []),
+        ([], []),
+    ],
+)
+def test_a_decision_section_starts_at_its_level_two_heading(
+    section_path: list[str], expected: list[str]
+) -> None:
+    """A design with no title starts with the level-2 heading. A deeper heading of the same text is
+    a part of another section."""
+    path = "openspec/changes/archive/2026-01-01-1-example/design.md"
+
+    assert decision_section(path, section_path) == expected
 
 
 def test_retriever_formats_provenance_fields_in_context(

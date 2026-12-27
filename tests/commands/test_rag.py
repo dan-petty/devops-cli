@@ -48,6 +48,28 @@ def test_rag_ingest_dry_run_json() -> None:
     assert "requests" in data
 
 
+def test_rag_ingest_dry_run_names_the_label_requests_of_each_repository() -> None:
+    """A dry run sends no request, so it names the read of the stored classes and the write that
+    follows it, and no count of points (#9698)."""
+    result = runner.invoke(app, ["ingest", "--repo", "org/repo-a", "--dry-run", "--json"])
+
+    requests = json.loads(result.stdout)["requests"]
+    bodies = {
+        str(request["target"]).rpartition("/points/")[2]: json.loads(request["stdin"])
+        for request in requests
+        if "/points/" in str(request["target"])
+    }
+    project = {"must": [{"key": "project_name", "match": {"value": "org/repo-a"}}]}
+    assert bodies["scroll"] == {
+        "filter": project,
+        "with_payload": ["file_path", "section_path", "content_hash", "doc_class"],
+    }
+    assert bodies["payload"] == {
+        "payload": {"doc_class": "<class of the section>"},
+        "filter": "<batch of the points with another class>",
+    }
+
+
 def test_rag_ingest_success(
     config: Any, qdrant: Any, embedder: Any, gh_edge: ProcessFake, tmp_path: Path
 ) -> None:

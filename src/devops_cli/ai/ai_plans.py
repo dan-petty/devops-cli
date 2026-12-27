@@ -16,6 +16,7 @@ from devops_cli.ai.rag.identifiers import find_code_identifier
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_RAG_IDENTIFIER_RRF_WEIGHT,
+    CONST_RAG_LABEL_PAYLOAD_FIELDS,
     CONST_RAG_MAX_TOP_K,
     CONST_RAG_PREFETCH_LIMIT,
     CONST_RAG_RESULT_PAYLOAD_FIELDS,
@@ -421,6 +422,7 @@ def plan_ai_rag_ingest(
     target_repos = list(repo) if repo else list(settings.service.repos or ["<owner>/<repo>"])
     requests: list[PlannedRequest] = []
     for item in target_repos:
+        project = {"must": [{"key": "project_name", "match": {"value": item}}]}
         requests.extend(
             [
                 PlannedRequest(
@@ -434,8 +436,24 @@ def plan_ai_rag_ingest(
                 PlannedRequest(
                     method="POST",
                     target=_get_qdrant_target(f"/collections/{col}/points/count"),
+                    stdin=json.dumps({"filter": project}),
+                ),
+                # The first pass after a new class rule labels the stored points (#9698).
+                PlannedRequest(
+                    method="POST",
+                    target=_get_qdrant_target(f"/collections/{col}/points/scroll"),
                     stdin=json.dumps(
-                        {"filter": {"must": [{"key": "project_name", "match": {"value": item}}]}}
+                        {"filter": project, "with_payload": list(CONST_RAG_LABEL_PAYLOAD_FIELDS)}
+                    ),
+                ),
+                PlannedRequest(
+                    method="POST",
+                    target=_get_qdrant_target(f"/collections/{col}/points/payload"),
+                    stdin=json.dumps(
+                        {
+                            "payload": {"doc_class": "<class of the section>"},
+                            "filter": "<batch of the points with another class>",
+                        }
                     ),
                 ),
                 PlannedRequest(

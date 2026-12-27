@@ -253,9 +253,9 @@ def test_an_argument_that_the_command_refuses_counts_as_refused(
 @pytest.mark.parametrize(
     ("state", "outcome", "unavailable"),
     [
-        ("the embedding answers 401", "degraded", ["docs"]),
-        ("Qdrant answers 403", "degraded", ["docs"]),
-        ("Qdrant is down", "degraded", ["docs"]),
+        ("the embedding answers 401", "degraded", ["docs", "decisions"]),
+        ("Qdrant answers 403", "degraded", ["docs", "decisions"]),
+        ("Qdrant is down", "degraded", ["docs", "decisions"]),
         ("off", "ok", None),
     ],
 )

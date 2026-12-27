@@ -1244,6 +1244,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "`roadmap.brain.server_budget_seconds`: most seconds that one brain read takes (#9692)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_DECISION_K": (
+        "setting",
+        "`roadmap.brain.decision_k`: most archived decisions that one brain search takes (#9698)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS": (
         "kept",
         "most seconds that a workstation waits for the brain endpoint; protects a person (#9694)",

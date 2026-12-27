@@ -418,7 +418,7 @@ def test_brain_search_exits_0_and_names_the_docs_tier_that_failed(
     brain: BrainIndex, qdrant: Any, config: Callable[..., Any]
 ) -> None:
     """Qdrant is down (#11847). The search prints the entry of the brain index and one line that
-    names the docs tier. With `ai.rag.enabled` false it prints no such line."""
+    names the docs tier and the decisions tier. With `ai.rag.enabled` false it prints no such line."""
     brain.write(_entry(7), Related())
     qdrant.refusing = True
     command = ["brain", "search", "token budget", "--repo", REPO]
@@ -427,7 +427,7 @@ def test_brain_search_exits_0_and_names_the_docs_tier_that_failed(
     config(ai={"rag": {"enabled": False}}, qdrant={"url": "http://192.0.2.10:6333"})
     off = CliRunner().invoke(app, command)
 
-    note = "No answer from these tiers of the search: docs."
+    note = "No answer from these tiers of the search: docs, decisions."
     assert [(run.exit_code, "Token Budget" in run.stdout) for run in (failed, off)] == [
         (0, True)
     ] * 2

@@ -538,6 +538,9 @@ CONST_DOCS_CLASS_RECORD: Final[str] = "record"
 CONST_DOCS_CLASS_PROMPT: Final[str] = "prompt"
 CONST_DOCS_CLASS_TOOL_GENERATED: Final[str] = "tool-generated"
 CONST_DOCS_CLASS_HAND_WRITTEN: Final[str] = "hand-written"
+# The class of a section and of no file, so the inventory does not list it: the decisions and the
+# rejected alternatives of an archived OpenSpec change in the RAG index (ADR 0072 item 7).
+CONST_DOCS_CLASS_DECISION: Final[str] = "decision"
 CONST_DOCS_INVENTORY: Final[dict[str, tuple[str, ...]]] = {
     CONST_DOCS_CLASS_GENERATED: (
         "CLAUDE.md",
@@ -3390,6 +3393,15 @@ CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
     "symbol_names",
     "metadata",
     "content_hash",
+)
+
+# The payload fields that a read of the stored classes asks for: what the class of a section needs,
+# the class that the point holds, and the hash that names the point in the write (#9698).
+CONST_RAG_LABEL_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
+    "file_path",
+    "section_path",
+    "content_hash",
+    "doc_class",
 )
 
 # The shape of the hybrid RAG query that `SemanticRetriever.search` sends: how many candidates each

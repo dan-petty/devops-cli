@@ -33,7 +33,7 @@ from tests.support.gh_process import answer_origin
 from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from devops_cli.valkey.cache import ValkeyCacheTier
     from tests.support.fakes.clock import ClockFake
@@ -242,21 +242,37 @@ def test_brain_index_for_gives_nothing_without_the_tier() -> None:
     assert _service().brain_index_for(REPO) is None
 
 
-class _FakeDocsRetriever:
-    """Deterministic `SemanticRetriever.search` stub for `#8888` tests. It has no rerank route
-    unless a test gives it a reranker."""
+_QUERY_VECTOR = [1.0, 0.0]
 
-    def __init__(self, results: list[Any], *, reranker: Any | None = None) -> None:
+
+class _FakeDocsRetriever:
+    """Deterministic `SemanticRetriever.search` stub for `#8888` tests. A search for the class
+    `decision` gives `decisions`, and each other one gives `results`. It has no rerank route unless
+    a test gives it a reranker."""
+
+    def __init__(
+        self, results: list[Any], *, decisions: Iterable[Any] = (), reranker: Any | None = None
+    ) -> None:
         self._results = results
+        self._decisions = list(decisions)
         self.calls: list[dict[str, Any]] = []
+        self.embedded: list[str] = []
         self.reranker = reranker
 
     def without_reranker(self) -> _FakeDocsRetriever:
         return self
 
+    def embed(self, query: str) -> list[float]:
+        self.embedded.append(query)
+        return _QUERY_VECTOR
+
     def search(self, query: str, **kwargs: Any) -> list[Any]:
         self.calls.append({"query": query, **kwargs})
-        return list(self._results)
+        return list(self._decisions if _asks_for_decisions(kwargs) else self._results)
+
+
+def _asks_for_decisions(search: dict[str, Any]) -> bool:
+    return search["doc_classes"] == ["decision"]
 
 
 def _doc_result(
@@ -268,6 +284,7 @@ def _doc_result(
     commit: str = "a" * 40,
     text: str = "Docs passage mentioning roadmap.state.url",
     default_excluded: bool = False,
+    section_path: Iterable[str] = (),
 ) -> Any:
     from devops_cli.ai.rag.models import CodeChunk, SearchResult
 
@@ -286,6 +303,7 @@ def _doc_result(
             doc_class=doc_class,
             default_excluded=default_excluded,
             content_hash="f" * 64,
+            section_path=list(section_path),
         ),
         score=0.9,
     )
@@ -327,9 +345,10 @@ def test_search_brain_asks_the_store_for_the_allowed_doc_classes_of_the_reposito
         assert cit is not None
         assert {"path", "lines", "commit", "doc_class"} <= set(cit)
         assert cit["doc_class"] in {"generated", "record"}
-    assert retriever.calls == [
+    assert [call for call in retriever.calls if not _asks_for_decisions(call)] == [
         {
             "query": "completely_unmatched_digest_phrase",
+            "query_vector": _QUERY_VECTOR,
             "project": REPO,
             "category": "docs",
             "doc_classes": ["generated", "hand-written", "record"],
@@ -463,11 +482,11 @@ def test_search_brain_reports_a_missing_index_as_unanswered(qdrant: Any, embedde
     from devops_cli.ai.rag.indexer import rag_collection_name
     from devops_cli.ai.rag.retriever import SemanticRetriever
 
+    service = _service()
     retriever = SemanticRetriever(qdrant, embedder, collection=rag_collection_name())
+    shared = service._share_query("retry budget", retriever)
 
-    records, answered = _service()._docs_records("retry budget", REPO, retriever)
-
-    assert (records, answered) == ((), False)
+    assert service._docs_records("retry budget", REPO, shared) == ((), False)
 
 
 def test_search_brain_reports_the_docs_source_as_unanswered_when_rag_is_off(
@@ -477,10 +496,11 @@ def test_search_brain_reports_the_docs_source_as_unanswered_when_rag_is_off(
     the search falls back to the checkout (#9636)."""
     config(ai={"rag": {"enabled": False}}, qdrant={"url": "http://192.0.2.10:6333"})
 
-    retriever = _service()._open_retriever()
-    records, answered = _service()._docs_records("retry budget", REPO, retriever)
+    service = _service()
+    shared = service._share_query("retry budget", None)
+    records, answered = service._docs_records("retry budget", REPO, shared)
 
-    assert (retriever, records, answered) == (None, (), False)
+    assert (shared.retriever, records, answered) == (None, (), False)
     assert (qdrant.calls, embedder.calls) == ([], [])
 
 
@@ -492,10 +512,11 @@ def test_search_brain_reports_the_docs_source_as_unanswered_when_the_store_is_do
     config(ai={"rag": {"enabled": True}}, qdrant={"url": "http://192.0.2.10:6333"})
     qdrant.refusing = True
 
-    retriever = _service()._open_retriever()
-    records, answered = _service()._docs_records("retry budget", REPO, retriever)
+    service = _service()
+    shared = service._share_query("retry budget", None)
+    records, answered = service._docs_records("retry budget", REPO, shared)
 
-    assert (retriever, records, answered, embedder.calls) == (None, (), False, [])
+    assert (shared.retriever, records, answered, embedder.calls) == (None, (), False, [])
 
 
 def test_a_brain_read_that_meets_a_gateway_rate_limit_sends_one_request_and_does_not_wait(
@@ -514,8 +535,9 @@ def test_a_brain_read_that_meets_a_gateway_rate_limit_sends_one_request_and_does
     )
     sent = serve(web, lambda _request: httpx2.Response(429, headers={"retry-after": "4"}))
 
-    retriever = _service()._open_retriever()
-    records, answered = _service()._docs_records("retry budget", REPO, retriever)
+    service = _service()
+    shared = service._share_query("retry budget", None)
+    records, answered = service._docs_records("retry budget", REPO, shared)
 
     assert (records, answered, len(sent), clock.waits) == ((), False, 1, [])
 
@@ -569,10 +591,7 @@ def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retri
     class _RaisingRetriever:
         reranker = None
 
-        def without_reranker(self) -> _RaisingRetriever:
-            return self
-
-        def search(self, _query: str, **_kwargs: Any) -> list[Any]:
+        def embed(self, _query: str) -> list[float]:
             raise EmbeddingsError("embedder down")
 
     fallback = _service().search_brain(
@@ -892,7 +911,7 @@ def test_search_brain_orders_the_docs_and_index_hits_by_the_rerank_route(
 ) -> None:
     """One rerank call orders the docs hits and the top 25 index hits as one list, the search
     gives its first 10 records, each record keeps its source, and the search reads the brain index
-    and the retriever once (#10244)."""
+    once and the retriever once for each class of passages, with one embedding (#10244, #9698)."""
     for number in range(1, 28):
         brain.write(_entry(number), Related())
     bodies = _rerank_route(web, lambda position: position + 100 if position < 2 else position)
@@ -925,7 +944,7 @@ def test_search_brain_orders_the_docs_and_index_hits_by_the_rerank_route(
         "second passage",
         f"{TOOL_NAME} {TOOL_ID} {TOOL_URL} partly",
     ]
-    assert (len(retriever.calls), len(index_reads)) == (1, 1)
+    assert (retriever.embedded, len(retriever.calls), len(index_reads)) == (["token budget"], 2, 1)
 
 
 def test_search_brain_keeps_the_digest_hits_before_the_reranked_hits(web: WebFake) -> None:
@@ -1143,7 +1162,7 @@ def test_a_stalled_docs_tier_is_unavailable_and_the_call_returns_the_entries(
 
     assert not released_before_return
     assert {record.source for record in found.records} >= {"index", "entries"}
-    assert "docs" in found.value()["unavailable"]
+    assert found.value()["unavailable"] == ["docs", "decisions"]
 
 
 def test_the_tiers_of_a_read_run_in_parallel(
@@ -1162,7 +1181,8 @@ def test_the_tiers_of_a_read_run_in_parallel(
 
     class _Waiting(_FakeDocsRetriever):
         def search(self, query: str, **kwargs: Any) -> list[Any]:
-            barrier.wait()
+            if not _asks_for_decisions(kwargs):
+                barrier.wait()
             return []
 
     def _waiting_index(text: str, repo: str) -> Any:
@@ -1315,19 +1335,20 @@ def test_a_refused_embedding_names_the_docs_tier_and_keeps_the_other_hits(
     docs_warnings: Callable[[], list[str]],
 ) -> None:
     """The gateway answers 401 with the text of the query in its body. The search names the docs
-    tier and keeps the hits of the index and of the checkout. It asks for the embedding once and
-    waits for nothing, so the failure does not use the limit of the tier."""
+    tier and the decisions tier, which share the one embedding, and keeps the hits of the index and
+    of the checkout. It waits for nothing, so the failure does not use the limit of the tier."""
     config(**_DOCS_ON)
     sent = serve(web, lambda _request: httpx2.Response(401, text=f"no key for {_DOCS_QUERY}"))
 
     found = other_tiers()
 
-    assert found == (["index", "checkout"], ["docs"])
+    assert found == (["index", "checkout"], ["docs", "decisions"])
     embeddings = [each for each in sent if each.url.path.endswith("/embeddings")]
     assert (len(embeddings), clock.waits) == (1, [])
     assert "search_points" not in [name for name, _, _ in qdrant.calls]
-    (warning,) = docs_warnings()
-    assert "EmbeddingsError (HTTP 401)" in warning
+    assert docs_warnings() == [
+        "The docs and decisions tiers of the project brain failed: EmbeddingsError (HTTP 401)"
+    ]
 
 
 def test_a_refused_docs_collection_names_the_docs_tier_and_keeps_the_other_hits(
@@ -1337,18 +1358,20 @@ def test_a_refused_docs_collection_names_the_docs_tier_and_keeps_the_other_hits(
     other_tiers: Callable[[], tuple[list[str], Any]],
     docs_warnings: Callable[[], list[str]],
 ) -> None:
-    """Qdrant answers 403 for the collection. The search does not try again, because a new try has
-    the same token."""
+    """Qdrant answers 403 for the collection. Neither tier tries again, because a new try has the
+    same token, and each one logs its own query that failed."""
     with serving_qdrant() as served:
         _refuse_the_docs(served, config)
 
         found = other_tiers()
 
-    assert found == (["index", "checkout"], ["docs"])
+    assert found == (["index", "checkout"], ["docs", "decisions"])
     queries = [path for _, path, _ in served.requests if path.endswith("/points/query")]
-    assert (len(queries), clock.waits) == (1, [])
-    (warning,) = docs_warnings()
-    assert "QdrantClientError (HTTP 403)" in warning
+    assert (len(queries), clock.waits) == (2, [])
+    assert sorted(docs_warnings()) == [
+        "The decisions tier of the project brain failed: QdrantClientError (HTTP 403)",
+        "The docs tier of the project brain failed: QdrantClientError (HTTP 403)",
+    ]
 
 
 def test_a_store_that_does_not_answer_names_the_docs_tier(
@@ -1362,10 +1385,11 @@ def test_a_store_that_does_not_answer_names_the_docs_tier(
     config(**_DOCS_ON)
     qdrant.refusing = True
 
-    assert other_tiers() == (["index", "checkout"], ["docs"])
+    assert other_tiers() == (["index", "checkout"], ["docs", "decisions"])
     assert embedder.calls == []
-    (warning,) = docs_warnings()
-    assert "Qdrant" in warning
+    assert docs_warnings() == [
+        "The docs and decisions tiers of the project brain failed: Qdrant does not answer"
+    ]
 
 
 def test_a_store_with_no_docs_index_names_the_docs_tier(
@@ -1379,9 +1403,8 @@ def test_a_store_with_no_docs_index_names_the_docs_tier(
     proof that the documents do not name the text."""
     config(**_DOCS_ON)
 
-    assert other_tiers() == (["index", "checkout"], ["docs"])
-    (warning,) = docs_warnings()
-    assert "QdrantCollectionNotFoundError" in warning
+    assert other_tiers() == (["index", "checkout"], ["docs", "decisions"])
+    assert ["QdrantCollectionNotFoundError" in each for each in docs_warnings()] == [True, True]
 
 
 @pytest.mark.parametrize(
@@ -1443,4 +1466,237 @@ def test_a_failed_docs_tier_and_a_failed_entries_tier_are_each_named_once(
     config(**_DOCS_ON)
     qdrant.refusing = True
 
-    assert other_tiers()[1] == ["docs", "entries"]
+    assert other_tiers()[1] == ["docs", "decisions", "entries"]
+
+
+# ── the decisions tier (#9698) ────────────────────────────────────────────────────────────
+
+_CHANGE = "2026-01-01-1-example"
+
+
+def _decision_result(number: int, *, folder: str = _CHANGE, text: str = "A decision.") -> Any:
+    return _doc_result(
+        f"openspec/changes/archive/{folder}/design.md",
+        doc_class="decision",
+        start=number,
+        end=number + 1,
+        text=text,
+        default_excluded=True,
+        section_path=("Design: example", "Decisions", f"{number}. One"),
+    )
+
+
+def test_the_decisions_tier_asks_for_the_archived_decisions_and_names_change_and_section() -> None:
+    """A decision passage names its change folder and its section beside the citation, which has the
+    fields of a docs passage and no other. The digest finds nothing for the text."""
+    retriever = _FakeDocsRetriever(
+        [_doc_result("docs/CLUSTER.md", doc_class="hand-written")],
+        decisions=[_decision_result(1)],
+    )
+
+    found = _service().search_brain("completely_unmatched_digest_phrase", REPO, retriever=retriever)
+
+    assert [call for call in retriever.calls if _asks_for_decisions(call)] == [
+        {
+            "query": "completely_unmatched_digest_phrase",
+            "query_vector": _QUERY_VECTOR,
+            "project": REPO,
+            "category": "docs",
+            "doc_classes": ["decision"],
+            "include_excluded": True,
+            "top_k": 3,
+        }
+    ]
+    assert retriever.embedded == ["completely_unmatched_digest_phrase"]
+    docs, decision = (record.value() for record in found.records)
+    path = f"openspec/changes/archive/{_CHANGE}/design.md"
+    link = f"https://github.com/{REPO}/blob/{'a' * 40}/{path}#L1-L2"
+    assert decision == {
+        "source": "decisions",
+        "text": "A decision.",
+        "citation": {
+            "path": path,
+            "lines": [1, 2],
+            "commit": "a" * 40,
+            "doc_class": "decision",
+            "permalink": link,
+        },
+        "sources": [link],
+        "folder": _CHANGE,
+        "section": "Decisions > 1. One",
+    }
+    assert set(docs) == {"source", "text", "citation", "sources"}
+    assert set(docs["citation"]) == set(decision["citation"])
+
+
+def _hold_decision(qdrant: Any, embedder: Any, text: str, number: int, **payload: Any) -> None:
+    _hold_doc(
+        qdrant,
+        embedder,
+        text,
+        f"openspec/changes/archive/2026-01-01-{number}-example/design.md",
+        "decision",
+        default_excluded=True,
+        section_path=["Title", "Rejected Alternatives"],
+        **payload,
+    )
+
+
+def _search_the_store(qdrant: Any, embedder: Any, text: str, repo: str) -> list[dict[str, Any]]:
+    """The passages that a brain search for `repo` finds in the real RAG collection."""
+    from devops_cli.ai.rag.indexer import rag_collection_name
+    from devops_cli.ai.rag.retriever import SemanticRetriever
+
+    retriever = SemanticRetriever(qdrant, embedder, collection=rag_collection_name())
+    found = _service().search_brain(text, repo, retriever=retriever)
+    return [record.value() for record in found.records if record.source in {"docs", "decisions"}]
+
+
+@pytest.mark.parametrize(("brain_settings", "count"), [({}, 3), ({"decision_k": 1}, 1)])
+def test_the_decisions_tier_gives_at_most_the_configured_count_of_passages(
+    qdrant: Any,
+    embedder: Any,
+    config: Callable[..., Any],
+    brain_settings: dict[str, int],
+    count: int,
+) -> None:
+    """Five archived decisions match. The real retriever embeds the text once for both searches,
+    and the docs tier still finds no archived text, not even one of class `record`."""
+    config(roadmap={"brain": brain_settings})
+    text = "retry budget"
+    for number in range(5):
+        _hold_decision(qdrant, embedder, text, number)
+    _hold_doc(
+        qdrant,
+        embedder,
+        text,
+        f"openspec/changes/archive/{_CHANGE}/proposal.md",
+        "record",
+        default_excluded=True,
+    )
+    _hold_doc(qdrant, embedder, text, "docs/guide.md", "hand-written")
+    embedder.calls.clear()
+
+    found = _search_the_store(qdrant, embedder, text, REPO)
+
+    assert [hit["citation"]["path"] for hit in found if hit["source"] == "docs"] == [
+        "docs/guide.md"
+    ]
+    decisions = [hit for hit in found if hit["source"] == "decisions"]
+    assert len(decisions) == count
+    assert {hit["section"] for hit in decisions} == {"Rejected Alternatives"}
+    assert embedder.calls == [([text], True)]
+
+
+def test_a_private_decision_reaches_the_run_of_its_own_repository_only(
+    qdrant: Any, embedder: Any
+) -> None:
+    """The access rule of a RAG search holds for the archived decisions too: the `repo` argument
+    opens nothing, and neither does the run of another repository (#9636)."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    text = "retry budget"
+    _hold_decision(qdrant, embedder, text, 1, visibility="private", project_name=PRIVATE)
+    _hold_decision(qdrant, embedder, text, 2, visibility="public", project_name=PRIVATE)
+
+    def folders(repo: str) -> list[str]:
+        return [hit["folder"] for hit in _search_the_store(qdrant, embedder, text, repo)]
+
+    with_no_run = folders(PRIVATE)
+    with repo_scope(REPO):
+        with_another_run = (folders(PRIVATE), folders(REPO))
+    with repo_scope(PRIVATE):
+        own = folders(PRIVATE)
+
+    assert with_no_run == ["2026-01-01-2-example"]
+    assert with_another_run == (["2026-01-01-2-example"], [])
+    assert sorted(own) == ["2026-01-01-1-example", "2026-01-01-2-example"]
+
+
+@pytest.mark.parametrize("stalled", ["docs", "decisions"])
+def test_a_stalled_search_names_its_own_tier_and_the_other_one_answers(
+    brain: BrainIndex,
+    config: Callable[..., Path],
+    git_fake: GitFake,
+    stalled: str,
+) -> None:
+    """One of the two Qdrant queries does not come back. The call ends at the budget of the server
+    and gives the passages of the other query. The checkout answers for the docs tier only."""
+    import threading
+
+    limits = {"tier_timeout_seconds": 0.1, "embed_timeout_seconds": 0.1}
+    config(roadmap={"brain": {**limits, "server_budget_seconds": 0.5}})
+    brain.write(_entry(7), Related())
+    answer_origin(git_fake, REPO)
+    git_fake.answer(
+        lambda call: "grep" in call.argv and _DOCS_QUERY in call.argv,
+        ProcessAnswer(stdout="HEAD:docs/guide.md:3:The token budget\n"),
+    )
+    release = threading.Event()
+
+    class _HalfStalled(_FakeDocsRetriever):
+        def search(self, query: str, **kwargs: Any) -> list[Any]:
+            if _asks_for_decisions(kwargs) == (stalled == "decisions"):
+                release.wait(10)
+            return super().search(query, **kwargs)
+
+    retriever = _HalfStalled(
+        [_doc_result("docs/CLUSTER.md", doc_class="hand-written")], decisions=[_decision_result(1)]
+    )
+    try:
+        found = _service().search_brain(_DOCS_QUERY, REPO, retriever=retriever)
+        released_before_return = release.is_set()
+    finally:
+        release.set()
+
+    assert not released_before_return
+    assert found.unavailable == (stalled,)
+    assert [record.source for record in found.records] == (
+        ["docs", "index"] if stalled == "decisions" else ["index", "decisions", "checkout"]
+    )
+
+
+def test_a_refused_decisions_query_names_its_own_tier_and_no_checkout_answers(
+    other_tiers: Callable[[], tuple[list[str], Any]],
+    docs_warnings: Callable[[], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from devops_cli.ai.rag.qdrant import QdrantClientError
+
+    class _Refusing(_FakeDocsRetriever):
+        def search(self, query: str, **kwargs: Any) -> list[Any]:
+            if _asks_for_decisions(kwargs):
+                raise QdrantClientError(f"no answer for {query}")
+            return super().search(query, **kwargs)
+
+    passage = _doc_result("docs/CLUSTER.md", doc_class="hand-written")
+    monkeypatch.setattr(_service(), "_open_retriever", lambda: _Refusing([passage]))
+    monkeypatch.setattr(_service(), "_has_docs_tier", lambda _settings: True)
+
+    assert other_tiers() == (["docs", "index"], ["decisions"])
+    assert docs_warnings() == ["The decisions tier of the project brain failed: QdrantClientError"]
+
+
+def test_a_decision_passage_is_ranked_with_the_other_hits(brain: BrainIndex, web: WebFake) -> None:
+    """One rerank call orders the docs passage, the index entry and the decision passage. The route
+    puts the last document first."""
+    brain.write(_entry(7), Related())
+    bodies = _rerank_route(web)
+    retriever = _FakeDocsRetriever(
+        [_doc_result("docs/CLUSTER.md", doc_class="hand-written", text="a passage")],
+        decisions=[_decision_result(1, text="a decision")],
+        reranker=_gateway_reranker(),
+    )
+
+    found = _service().search_brain("token budget", REPO, retriever=retriever)
+
+    assert [record.source for record in found.records] == ["decisions", "index", "docs"]
+    assert [body["documents"][::2] for body in bodies] == [["a passage", "a decision"]]
+
+
+def test_a_search_for_an_empty_text_asks_for_no_embedding() -> None:
+    retriever = _FakeDocsRetriever([])
+
+    found = _service().search_brain("  ", REPO, retriever=retriever)
+
+    assert (found.unavailable, retriever.embedded, retriever.calls) == ((), [], [])
