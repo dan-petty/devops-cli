@@ -1,4 +1,5 @@
 """The review of the proposals of jobs (#11863): the lessons of a topic, and the flags on an entry.
+The last part has the cases with no valid reply, which wait behind the other cases (#11916).
 
 Each test sends proposals as the publish step of a run does, serves a repository from the GitHub
 fake, runs `run_review` with the model fake, and reads the store with a second client.
@@ -25,6 +26,7 @@ from devops_cli.roadmap.resolve_answer import SpendCap
 from devops_cli.roadmap.stores.visibility import visibility_of
 from devops_cli.telemetry.instruments import BRAIN_REVIEW_TOTAL
 from tests.support.brain_review import (
+    BEFORE,
     CURATOR_PENDING,
     HEAD,
     HIDDEN,
@@ -282,6 +284,21 @@ def test_the_text_of_two_items_is_one_variant_that_agrees(
     (entry,) = _entries(reader)
     assert (sent["number"], sent["items"]) == (1, 2)
     assert [link["ref"] for link in entry["links"][1:]] == [f"run:{run}" for run in runs]
+
+
+def test_two_runs_of_one_item_count_as_one_item(
+    reader: FakeValkey, model_fake: ModelFake, github_api: GitHubApiFake
+) -> None:
+    """A second attempt tells the model nothing new about its text."""
+    for run in (run_name(1), run_name(1, 2), run_name(2)):
+        _lesson(run, FIRST)
+    serve(github_api, {PLAN: TEXT})
+    model_fake.answer(_agrees(variants=(1,)))
+
+    review()
+
+    (sent,) = json.loads(model_fake.requested[0])["topic"]["variants"]
+    assert sent["items"] == 2
 
 
 def test_two_records_of_one_topic_give_one_entry_with_the_runs_of_both(
@@ -951,3 +968,397 @@ def test_the_topics_get_the_requests_that_the_claims_leave(
     (run,) = lines("brain_review_run")
     assert (run["left_out"].keys(), run["judged"]["due"]) == ({"topic"}, 1)
     assert run["left_out"]["topic"]["reads"] > 0
+
+
+def test_the_due_entries_leave_the_requests_of_a_topic(
+    reader: FakeValkey, model_fake: ModelFake, github_api: GitHubApiFake, lines: Lines
+) -> None:
+    """45 due entries with 4 files each take all their requests, and the topic names a file that no
+    other case reads."""
+    files = [f"docs/file_{number:03}.md" for number in range(180)]
+    for number in range(45):
+        body = f"It keeps 40k: {', '.join(files[number * 4 :][:4])}"
+        approved(reader, f"{number:016x}", body=body, review_by=BEFORE)
+    _lessons(FIRST, SECOND)
+    serve(github_api, dict.fromkeys(files, TEXT) | {PLAN: TEXT})
+    model_fake.route('"topic"', _agrees())
+    model_fake.route('"entry"', _stands("holds"))
+
+    review(cap=SpendCap(5.0))
+
+    (run,) = lines("brain_review_run")
+    assert run["left_out"].keys() == {"due"}
+    assert (run["left_out"]["due"]["reads"] > 0, run["judged"]["topic"]) == (True, 1)
+
+
+# ── cases with no valid reply ─────────────────────────────────────────────────────────────
+
+BROKEN: Final = "The text that gets no valid reply."
+
+
+def _other_case(prompt: str) -> str:
+    """A reply about a case that is not the one of the request."""
+    return says("publish")(prompt).replace(json.loads(prompt)["case"], "0" * 16)
+
+
+def _failed(reader: FakeValkey, repo: str = REPO) -> list[str]:
+    """The cases that the run record of the review keeps for the next run."""
+    record = reader.hgetall(RepoRef(repo).valkey_key("brain-run", "review"))
+    return str(record["failed"]).split()
+
+
+def _asked(lines: Lines, start: int = 0) -> list[tuple[str, ...]]:
+    """The class and the entries of each judged case, from the case `start` on."""
+    return [(line["class"], *line["entries"]) for line in lines("brain_review")[start:]]
+
+
+@pytest.mark.parametrize("mode", ["on", "plan"])
+@pytest.mark.parametrize("first", range(3))
+def test_the_cases_with_no_valid_reply_wait_behind_the_others(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    lines: Lines,
+    mode: str,
+    first: int,
+) -> None:
+    """Three such calls use up the cap of a day, and a call with a valid reply costs 0.004 USD. One
+    of the entries is of the owner, whose scope has no run record of its own."""
+    cap = SpendCap(0.10)
+
+    def paid(answer: Answer) -> Answer:
+        def _reply(prompt: str) -> str:
+            cap.observe({"cost_usd": 0.004})
+            return answer(prompt)
+
+        return _reply
+
+    for name, scope in ((A, REPO), (B, HIDDEN), (C, OWNER_SCOPE)):
+        seed(reader, name, body=BROKEN, scope=scope)
+    seed(reader, "d" * 16)
+    approved(reader, "e" * 16, body=CLAIM, review_by=BEFORE)
+    _lessons(FIRST, SECOND)
+    serve(github_api, {PLAN: TEXT})
+    model_fake.route(BROKEN, "no JSON")
+    model_fake.route('"topic"', paid(_agrees()))
+    model_fake.route(CLAIM, paid(_stands("holds")))
+    model_fake.answer(paid(says("publish")))
+    scopes = (REPO, HIDDEN, OWNER_SCOPE)
+
+    for day in (first, first + 1):
+        cap.spent_usd = 0.0
+        now = NOW + timedelta(days=day)
+        review(mode, scopes=scopes, cap=cap, tier=roadmap_state_valkey, now=now)
+
+    decided = {line["class"] for line in lines("brain_review") if line["verdict"] != "none"}
+    assert decided == {"approval", "due", "topic"}
+    second = lines("brain_review_run")[1]
+    assert second["failed"] == {"approval": 3, "conflict": 0, "due": 0, "topic": 0, "pair": 0}
+    assert (len(_failed(reader)), second["stopped_by"]) == (3, "spend")
+
+
+@pytest.mark.parametrize("mode", ["on", "plan"])
+def test_a_failed_case_is_tried_again_and_a_valid_reply_clears_it(
+    reader: FakeValkey, roadmap_state_valkey: Any, model_fake: ModelFake, lines: Lines, mode: str
+) -> None:
+    """The third reply is valid, but its quote proves nothing. So the case has no failed try, and it
+    waits as each other case."""
+    seed(reader)
+    finding = {"rule": "command", "severity": "blocker", "quote": "no words of it"}
+    replies = ["no JSON", "no JSON", says("refuse", finding), "no JSON", says("publish")]
+    counts = []
+    for day, reply in enumerate(replies):
+        model_fake.route("stage plan", reply)
+        review(mode, tier=roadmap_state_valkey, now=NOW + timedelta(days=day))
+        counts.append((lines("brain_review_run")[-1]["failed"]["approval"], len(_failed(reader))))
+        model_fake.reset()
+
+    assert counts == [(1, 1), (1, 1), (0, 0), (1, 1), (0, 0)]
+    verdicts = [(line["verdict"], line.get("reason")) for line in lines("brain_review")]
+    assert verdicts == [
+        ("none", "reply"),
+        ("none", "reply"),
+        ("none", "quote"),
+        ("none", "reply"),
+        ("publish", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param("no JSON", id="no-json"),
+        pytest.param(_other_case, id="another-case"),
+        pytest.param(TimeoutError("too late"), id="timeout"),
+        pytest.param(ConnectionError("no route"), id="no-answer"),
+    ],
+)
+@pytest.mark.parametrize("first", range(3))
+def test_each_call_with_no_valid_reply_is_a_failed_try(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    lines: Lines,
+    failure: Any,
+    first: int,
+) -> None:
+    """A model that does not answer ends the run, so the other entry would wait for good."""
+    seed(reader, A, body=BROKEN)
+    seed(reader, B)
+    model_fake.route(BROKEN, failure)
+    model_fake.route("stage plan", says("publish"))
+
+    for day in (first, first + 1):
+        model_fake.sent.clear()
+        review("plan", tier=roadmap_state_valkey, now=NOW + timedelta(days=day))
+
+    asked = [BROKEN in prompt for prompt in model_fake.requested]
+    assert (asked[0], asked[-1]) == (False, True)
+    assert any(line["verdict"] == "publish" for line in lines("brain_review"))
+    assert [run["failed"]["approval"] for run in lines("brain_review_run")] == [1, 1]
+
+
+def test_the_failed_cases_take_turns(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    lines: Lines,
+) -> None:
+    """Three approvals never get a valid reply, and they use up the cap of a day. The due entry got
+    none on its first try only, and its class comes after them."""
+    for name in (A, B, C):
+        seed(reader, name, body=BROKEN)
+    approved(reader, "d" * 16, body=CLAIM, review_by=BEFORE)
+    serve(github_api, {PLAN: TEXT})
+    replies = iter(["no JSON", "no JSON"])
+    model_fake.route(BROKEN, "no JSON")
+    model_fake.route(CLAIM, lambda prompt: next(replies, None) or _stands("holds")(prompt))
+
+    for day in range(3):
+        review(tier=roadmap_state_valkey, now=NOW + timedelta(days=day))
+
+    due = [line["verdict"] for line in lines("brain_review") if line["class"] == "due"]
+    assert due == ["none", "confirm"]
+
+
+@pytest.mark.parametrize("mode", ["on", "plan"])
+def test_new_entries_with_no_valid_reply_leave_the_other_classes_their_calls(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    lines: Lines,
+    mode: str,
+) -> None:
+    """30 such entries come on one day. A class ends after its first failed try, and the rest of it
+    comes after the last class. So the day has a call for each class, and it uses its cap."""
+    for number in range(30):
+        seed(reader, f"{number:016x}", body=BROKEN)
+    approved(reader, "e" * 16, body=CLAIM, review_by=BEFORE)
+    _lessons(FIRST, SECOND)
+    serve(github_api, {PLAN: TEXT})
+    model_fake.route(BROKEN, "no JSON")
+    model_fake.route('"topic"', _agrees())
+    model_fake.route(CLAIM, _stands("holds"))
+
+    review(mode, tier=roadmap_state_valkey)
+
+    assert [kind for kind, *_ in _asked(lines)] == [
+        "approval",
+        "due",
+        "topic",
+        "approval",
+        "approval",
+    ]
+    (run,) = lines("brain_review_run")
+    assert (run["failed"]["approval"], run["waiting"]["approval"]) == (3, 27)
+    assert (len(_failed(reader)), run["stopped_by"]) == (3, "spend")
+
+
+def test_the_rest_of_each_class_gets_its_call_in_the_same_run(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    lines: Lines,
+) -> None:
+    """Two classes end after a failed try, and the cap has room for more calls."""
+    for name in (A, B):
+        seed(reader, name, body=BROKEN)
+    for name in ("e" * 16, "f" * 16):
+        approved(reader, name, body=f"{BROKEN} It is in {PLAN}.", review_by=BEFORE)
+    serve(github_api, {PLAN: TEXT})
+    model_fake.answer("no JSON")
+
+    review(cap=SpendCap(5.0), tier=roadmap_state_valkey)
+
+    asked = _asked(lines)
+    assert [kind for kind, _ in asked] == ["approval", "due", "approval", "due"]
+    assert len({name for _, name in asked}) == 4
+    assert lines("brain_review_run")[0]["stopped_by"] == ""
+
+
+def test_a_day_of_timeouts_costs_3_calls_and_loses_no_case(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    lines: Lines,
+) -> None:
+    """The first try of each class fails, until the cap has no room. The next day has a call for
+    each case: the cases with no try come first, in the order of their classes."""
+    cases = {("approval", name) for name in (A, B)} | {("due", name * 16) for name in "ef"}
+    for kind, name in cases:
+        if kind == "due":
+            approved(reader, name, body=CLAIM, review_by=BEFORE)
+        else:
+            seed(reader, name)
+    _lessons(FIRST, SECOND)
+    serve(github_api, {PLAN: TEXT})
+    model_fake.answer(TimeoutError("too late"))
+
+    review("plan", tier=roadmap_state_valkey)
+
+    tried = _asked(lines)
+    assert [kind for kind, *_ in tried] == ["approval", "due", "topic"]
+    assert lines("brain_review_run")[0]["stopped_by"] == "spend"
+    model_fake.reset()
+    model_fake.route('"topic"', _agrees())
+    model_fake.route(CLAIM, _stands("holds"))
+    model_fake.answer(says("publish"))
+
+    review("plan", tier=roadmap_state_valkey, now=NOW + timedelta(days=1))
+
+    untried = sorted(cases - set(tried))
+    assert (len(untried), _asked(lines, 3)) == (2, [*untried, *tried])
+    assert _failed(reader) == []
+
+
+def test_each_failed_case_gets_a_call_in_2_days(
+    reader: FakeValkey, roadmap_state_valkey: Any, model_fake: ModelFake, lines: Lines
+) -> None:
+    """5 entries never get a valid reply, and a day has room for 3 calls. With the newest try first,
+    the same 3 entries would use up each day."""
+    names = [f"{number:016x}" for number in range(5)]
+    for name in names:
+        seed(reader, name, body=BROKEN)
+    model_fake.route(BROKEN, "no JSON")
+    days = []
+    for day in range(6):
+        start = len(_asked(lines))
+        review(tier=roadmap_state_valkey, now=NOW + timedelta(days=day))
+        days.append([name for _, name in _asked(lines, start)])
+
+    assert [len(day) for day in days] == [3] * 6
+    assert all({*one, *two} == set(names) for one, two in pairwise(days))
+    turns = [name for day in days for name in day]
+    assert turns == turns[:5] * 3 + turns[:3]
+
+
+def test_the_failed_cases_keep_the_slots_of_a_run(
+    reader: FakeValkey, roadmap_state_valkey: Any, model_fake: ModelFake, lines: Lines
+) -> None:
+    """The class has 25 slots of its own, so 25 of the 40 good entries get a call. The 40 failed
+    ones get the other 25 slots of the run, and no more."""
+    for number in range(40):
+        seed(reader, f"{number:016x}", body=BROKEN)
+    model_fake.route(BROKEN, "no JSON")
+    model_fake.answer(says("publish"))
+    review(cap=SpendCap(5.0), tier=roadmap_state_valkey)
+    assert len(_failed(reader)) == 40
+    good = {f"{number + 100:016x}" for number in range(40)}
+    for name in good:
+        seed(reader, name)
+
+    result = review(cap=SpendCap(5.0), tier=roadmap_state_valkey, now=NOW + timedelta(days=1))
+
+    asked = [name in good for _, name in _asked(lines, 40)]
+    assert asked == [True] * 25 + [False] * 25
+    assert (result.cases_recorded, lines("brain_review_run")[-1]["stopped_by"]) == (50, "")
+
+
+def test_the_failed_cases_keep_the_requests_of_a_run(
+    reader: FakeValkey,
+    roadmap_state_valkey: Any,
+    model_fake: ModelFake,
+    github_api: GitHubApiFake,
+    lines: Lines,
+) -> None:
+    """45 due entries name 4 files each. The rest of the class on the first day and the failed cases
+    on the second day get the requests that the classes leave, and no more."""
+    files = [f"docs/file_{number:03}.md" for number in range(180)]
+    for number in range(45):
+        body = f"It keeps 40k: {', '.join(files[number * 4 :][:4])}"
+        approved(reader, f"{number:016x}", body=body, review_by=BEFORE)
+    serve(github_api, dict.fromkeys(files, TEXT))
+    sent = []
+    for day, answer in enumerate(("no JSON", _stands("holds"))):
+        model_fake.answer(answer)
+        now = NOW + timedelta(days=day)
+        review("plan", cap=SpendCap(5.0), tier=roadmap_state_valkey, now=now)
+        sent.append(len(github_api.requested))
+
+    assert sent == [100, 200]
+    failed = [run["failed"]["due"] for run in lines("brain_review_run")]
+    assert failed[0] > failed[1] > 0
+
+
+@pytest.mark.parametrize("gone", [REPO, HIDDEN])
+def test_the_record_of_each_repository_holds_all_failed_cases(
+    reader: FakeValkey, roadmap_state_valkey: Any, model_fake: ModelFake, lines: Lines, gone: str
+) -> None:
+    """The record of one repository is lost each day, and the other one is enough."""
+    for name, scope in ((A, REPO), (B, HIDDEN)):
+        seed(reader, name, body=BROKEN, scope=scope)
+    model_fake.route(BROKEN, "no JSON")
+    model_fake.answer(says("publish"))
+    start = partial(review, "plan", scopes=(REPO, HIDDEN), tier=roadmap_state_valkey)
+    start()
+    seed(reader, C)
+
+    for day in range(1, 4):
+        held = [_failed(reader, repo) for repo in (REPO, HIDDEN)]
+        assert (held[0], len(held[0])) == (held[1], 2)
+        reader.delete(RepoRef(gone).valkey_key("brain-run", "review"))
+        first = len(_asked(lines))
+        start(now=NOW + timedelta(days=day))
+        assert _asked(lines, first)[0] == ("approval", C)
+
+
+def test_a_new_text_has_no_failed_try(
+    reader: FakeValkey, roadmap_state_valkey: Any, model_fake: ModelFake, lines: Lines
+) -> None:
+    """The record keeps no case that is gone."""
+    seed(reader, A, body=BROKEN)
+    model_fake.route(BROKEN, "no JSON")
+    model_fake.route("stage plan", says("publish"))
+    review(tier=roadmap_state_valkey)
+    assert len(_failed(reader)) == 1
+
+    seed(reader, A)
+    review(tier=roadmap_state_valkey, now=NOW + timedelta(days=1))
+
+    assert _failed(reader) == []
+    assert lines("brain_review_run")[-1]["failed"]["approval"] == 0
+    assert stored(reader)["review_state"] == "approved"
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param({"result": "ok"}, id="older-release"),
+        pytest.param({"failed": b"\xff\xfe no id"}, id="no-text"),
+    ],
+)
+def test_a_record_with_no_ids_stops_no_run(
+    reader: FakeValkey, roadmap_state_valkey: Any, model_fake: ModelFake, held: dict[str, Any]
+) -> None:
+    seed(reader)
+    reader.hset(RepoRef(REPO).valkey_key("brain-run", "review"), mapping=held)
+    model_fake.answer(says("publish"))
+
+    result = review(tier=roadmap_state_valkey)
+
+    assert (result.result, stored(reader)["review_state"]) == ("ok", "approved")

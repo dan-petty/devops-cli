@@ -1109,14 +1109,17 @@ def test_the_due_entries_leave_the_reads_of_a_conflict(
 def test_the_conflicts_leave_the_reads_of_the_due_entries(
     reader: FakeValkey, model_fake: ModelFake, github_api: GitHubApiFake, lines: Lines
 ) -> None:
-    files = {f"docs/file_{number}.md": TEXT for number in range(200)}
+    """The 15 due entries of the slots name 4 files each, which are all their 60 requests."""
+    files = {f"docs/file_{number:03}.md": TEXT for number in range(220)}
     names = sorted(files)
     for number in range(40):
         a, b = (f"{number:015x}{side}" for side in "ab")
         for name, other in ((a, b), (b, a)):
             body = f"At 40k: {', '.join(names[number * 4 :][:4])}"
             approved(reader, name, body=body, conflict_with=[other])
-    _due(reader, C)
+    for number in range(15):
+        body = f"At 40k: {', '.join(names[160 + number * 4 :][:4])}"
+        _due(reader, f"{number:015x}c", body=body)
     serve(github_api, files | {PLAN: TEXT})
     model_fake.route('"b"', _wins("unclear"))
     model_fake.answer(_stands("holds"))
@@ -1125,7 +1128,7 @@ def test_the_conflicts_leave_the_reads_of_the_due_entries(
 
     (run,) = lines("brain_review_run")
     assert run["left_out"].keys() == {"conflict"}
-    assert (run["left_out"]["conflict"]["reads"] > 0, run["judged"]["due"]) == (True, 1)
+    assert (run["left_out"]["conflict"]["reads"] > 0, run["judged"]["due"]) == (True, 15)
 
 
 def test_a_file_that_two_entries_name_is_read_one_time(

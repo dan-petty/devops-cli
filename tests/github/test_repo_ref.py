@@ -194,12 +194,20 @@ def test_the_name_of_a_run_gives_its_slug(
         "devops-cli-refine-widgets-42-0123456789",
         "x-devops-cli-implement-widgets-42-012345",
         "devops-cli-implement-widgets-42-01234",
+        "devops-cli-implement-widgets-42-0123456",
         f"devops-cli-implement-{'w' * 33}-4200-012345",
         f"devops-cli-stage-{'w' * 33}-42-0123456789-1",
     ],
 )
 def test_a_name_with_another_form_gives_no_item_and_no_slug(name: str) -> None:
     assert (item_of_run(name), slug_of_run(name)) == (None, None)
+
+
+def test_a_number_of_more_than_10_digits_is_no_item_of_an_implement_run() -> None:
+    """An implement name can have no item, so the number is a part of its slug."""
+    name = "devops-cli-implement-widgets-12345678901-012345"
+
+    assert (item_of_run(name), slug_of_run(name)) == (None, "widgets-12345678901")
 
 
 def test_a_unit_name_changes_with_its_input_key() -> None:
