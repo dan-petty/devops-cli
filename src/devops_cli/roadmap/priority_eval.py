@@ -1,9 +1,11 @@
 """Offline evaluation of intake's Priority derivation on the 17 regression cases (#9557).
 
-Each case holds the title and body as filed, the recorded Priority from GitHub, the corrected
-Priority after an agent check, any blocked-issue priorities under Dependencies, and any evidence
-GitHub confirms. `evaluate_priorities` seeds a read-only `PriorityRoadmap` for each case, plans
-intake as an agent-filed `NewCandidate` with no write, and scores the run Priority against the
+Each case holds a title and body, the recorded Priority, the corrected Priority, any blocked-issue
+priorities under Dependencies, and any evidence GitHub confirms. The 13 cases of
+`dan-petty/devops-cli` hold the text as filed, the Priority from GitHub and the Priority after an
+agent check. The 4 cases of `example/platform` are invented, and the `about` text of the file says
+what their priorities mean. `evaluate_priorities` seeds a read-only `PriorityRoadmap` for each case,
+plans intake as an agent-filed `NewCandidate` with no write, and scores the run Priority against the
 corrected Priority using `pydantic_evals`.
 """
 
