@@ -1,0 +1,144 @@
+"""What the tests of the brain review share (#11723, #11742): the settings of a run, the entries in
+the in-memory Valkey, the model that answers a case, and the run itself.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from fakeredis import FakeValkey
+
+from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.roadmap import brain_store
+from devops_cli.roadmap.brain_audit import BrainRunResult
+from devops_cli.roadmap.brain_review import run_review
+from devops_cli.roadmap.brain_store import rev_of
+from devops_cli.roadmap.brain_upkeep import EntryPair
+from devops_cli.roadmap.resolve_answer import SpendCap
+from devops_cli.roadmap.stores.visibility import visibility_of
+from tests.support.paths import TESTS_ROOT
+
+REPO, HIDDEN, UNSEEN = "acme/widgets", "acme/hidden", "acme/unseen"
+NOW = datetime(2026, 12, 26, 21, 0, tzinfo=UTC)
+NOW_TEXT = "2026-12-26T21:00:00+00:00"
+BEFORE = "2026-12-01T06:00:00+00:00"
+LATER = "2026-12-02T06:00:00+00:00"
+PRIVATE_RULES = TESTS_ROOT / "roadmap" / "fixtures" / "private-rules.toml"
+PENDING = f"roadmap:v1:brain-pending-ws:{REPO}"
+CURATOR_PENDING = f"roadmap:v1:brain-pending-curator:{REPO}"
+REVS = "roadmap:v1:brain-rev"
+HOSTED_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1214"
+CREDENTIAL = "hush-hush-hush"
+A, B, C = "a" * 16, "b" * 16, "c" * 16
+
+type Answer = Callable[[str], str]
+
+
+@pytest.fixture
+def brain_review_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The store serves three repositories: a public one, a private one, and one whose visibility
+    GitHub does not give. The private rule file is there, so an entry can become public. The models
+    are behind the gateway, as in the pod, so the hosted one has its price."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO, HIDDEN, UNSEEN]))
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", str(PRIVATE_RULES))
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_URL_HOSTS", json.dumps([]))
+    monkeypatch.setenv("DEVOPS_CLI_AI_PROVIDER", "gateway")
+    monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_URL", "https://gateway.example.com")
+
+    def _no_answer() -> bool:
+        raise GitHubOperationError("No answer.", operation="roadmap.read")
+
+    visibility_of(REPO, lambda: False)
+    visibility_of(HIDDEN, lambda: True)
+    visibility_of(UNSEEN, _no_answer)
+
+
+def body_of(name: str) -> str:
+    return f"The stage plan {name[0]} keeps its token budget below 40k."
+
+
+def key_of(scope: str) -> str:
+    return brain_store.entries_key(scope)
+
+
+def seed(reader: FakeValkey, name: str = A, **changes: Any) -> dict[str, Any]:
+    """Write the entry `name`, active and waiting for its review, with `changes` set. The value None
+    removes a field."""
+    body = changes.get("body", body_of(name))
+    record = {
+        "schema": 1,
+        "identifier": name,
+        "rev": rev_of(body),
+        "kind": "insight",
+        "title": f"Token budget {name[0]}",
+        "body": body,
+        "scope": REPO,
+        "visibility": "private",
+        "gate_private": False,
+        "review_state": "pending_review",
+        "links": [{"ref": f"gh:{REPO}#7", "checked": False}],
+        "origin_class": "workstation",
+        "provenance": {"client": "ws-1", "harness": "devops-cli"},
+        "marks": [],
+        "state": "active",
+        "created_at": BEFORE,
+        "updated_at": BEFORE,
+        "valid_from": BEFORE,
+    } | changes
+    record = {field: value for field, value in record.items() if value is not None}
+    reader.hset(key_of(record["scope"]), name, json.dumps(record, sort_keys=True))
+    return record
+
+
+def approved(reader: FakeValkey, name: str, **changes: Any) -> dict[str, Any]:
+    """Write an entry that a review approved, so it can be part of a pair in mode `on`."""
+    return seed(reader, name, **({"review_state": "approved"} | changes))
+
+
+def stored(reader: FakeValkey, name: str = A, scope: str = REPO) -> dict[str, Any]:
+    record: dict[str, Any] = json.loads(reader.hget(key_of(scope), name) or "{}")
+    return record
+
+
+def store_hashes(reader: FakeValkey) -> dict[str, dict[str, str]]:
+    """Each hash of the brain but the run records."""
+    keys = [key for key in reader.scan_iter("roadmap:v1:brain-*") if "brain-run" not in key]
+    return {key: reader.hgetall(key) for key in keys if reader.type(key) == "hash"}
+
+
+def says(verdict: str = "publish", *findings: Mapping[str, str]) -> Answer:
+    """A model that gives `verdict` on the case of the request."""
+    return lambda prompt: json.dumps(
+        {"case": json.loads(prompt)["case"], "verdict": verdict, "findings": list(findings)}
+    )
+
+
+def relates(relation: str, quote_a: str = "stage plan", quote_b: str = "stage plan") -> Answer:
+    """A model that gives the `relation` of the pair of the request."""
+    return lambda prompt: json.dumps(
+        {
+            "case": json.loads(prompt)["case"],
+            "relation": relation,
+            "quote_a": quote_a,
+            "quote_b": quote_b,
+        }
+    )
+
+
+def review(
+    mode: str = "on",
+    *,
+    scopes: Sequence[str] = (REPO,),
+    pairs: Sequence[tuple[str, str]] = (),
+    cap: SpendCap | None = None,
+    now: datetime = NOW,
+    **options: Any,
+) -> BrainRunResult:
+    """Run the review over `scopes`, with `pairs` of the repository `REPO`."""
+    found = {REPO: [EntryPair(a, b, 0.9) for a, b in pairs]}
+    held = cap or SpendCap(0.10)
+    return run_review(scopes, found, mode=mode, cap=held, now=now, **options)  # type: ignore[arg-type]

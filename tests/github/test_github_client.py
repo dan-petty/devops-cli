@@ -1295,3 +1295,26 @@ def test_one_read_of_a_repository_gives_its_visibility_and_its_creation_time(
         True,
         datetime(2026, 11, 27, 22, 46, 51, tzinfo=UTC),
     )
+
+
+def test_the_head_commit_is_the_newest_one_of_the_default_branch(
+    github_api: GitHubApiFake,
+) -> None:
+    """The brain review reads files at one commit (#11742). A repository with no commit has none."""
+    url = "/repos/octocat/Hello-World/commits?per_page=1"
+    github_api.route("GET", url, github_json([{"sha": _HEAD_SHA}]), github_json([]))
+
+    assert _client().head_commit("octocat/Hello-World") == _HEAD_SHA
+    with pytest.raises(GitHubUnreadError, match="no commit of octocat/Hello-World"):
+        _client().head_commit("octocat/Hello-World")
+
+
+def test_a_tree_read_keeps_the_git_mode_of_each_entry(github_api: GitHubApiFake) -> None:
+    """The mode tells a file from a link (#11742). An entry with no mode has no known type."""
+    entries = [{"path": "a", "sha": "1", "mode": "120000"}, {"path": "b", "sha": "2"}]
+    url = f"/repos/octocat/Hello-World/git/trees/{_HEAD_SHA}?recursive=1"
+    github_api.route("GET", url, github_json({"tree": entries}))
+
+    tree = _client().tree_at("octocat/Hello-World", _HEAD_SHA)
+
+    assert [(entry.path, entry.mode) for entry in tree.tree] == [("a", "120000"), ("b", "")]

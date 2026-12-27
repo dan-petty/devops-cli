@@ -27,6 +27,7 @@ import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from email.parser import HeaderParser
@@ -590,6 +591,30 @@ def _apply_rate_limit_headers(
     return float(retry_after) if retry_after is not None else None
 
 
+# The epoch at which each wait of a limiter must be over in this context, or None for no limit.
+_WAITS_END_BY: ContextVar[float | None] = ContextVar("github_waits_end_by", default=None)
+
+
+@contextmanager
+def github_waits_end_by(epoch: float) -> Generator[None]:
+    """Refuse with a `GitHubRateLimitError` each wait for GitHub that would end after `epoch`, for
+    each identity: the pause before a request and the wait before a retry. A step with a time limit
+    of its own uses it, because a quota can take an hour to reset (#11742). Inside another such
+    context, the earlier end holds."""
+    outer = _WAITS_END_BY.get()
+    token = _WAITS_END_BY.set(epoch if outer is None else min(epoch, outer))
+    try:
+        yield
+    finally:
+        _WAITS_END_BY.reset(token)
+
+
+def github_waits_have_an_end() -> bool:
+    """Whether a caller set an end with `github_waits_end_by`. It then handles a rate limit itself,
+    so a function that takes a failed read for no answer raises this failure."""
+    return _WAITS_END_BY.get() is not None
+
+
 def _handle_retry_after_wait(
     retry_after: float,
     max_rate_limit_wait: float | None,
@@ -1131,7 +1156,8 @@ class GitHubRateLimiter:
         """Institute mandatory pause of the request delay calculated for that subcommand.
 
         Synchronizes global tracking across processes and serializes requests. The caller counts
-        each request it lets go with `count_request` (#3497).
+        each request it lets go with `count_request` (#3497). A pause past the end of
+        `github_waits_end_by` raises GitHubRateLimitError and takes no slot.
         """
         target = resource or subcommand
         gate = _request_gate
@@ -1180,6 +1206,14 @@ class GitHubRateLimiter:
         paced_time = max(max(now, prev_scheduled) + delay, self._held_until)
         scheduled_time = self._write_slot_locked(paced_time) if is_mutation else paced_time
         sleep_duration = max(0.0, scheduled_time - now)
+        end = _WAITS_END_BY.get()
+        if end is not None and sleep_duration > 0.0 and scheduled_time > end:
+            raise GitHubRateLimitError(
+                f"The pause of {sleep_duration:.1f}s before the request ends after the time that "
+                "the caller has",
+                subcommand=target,
+                details={"wait": sleep_duration},
+            )
 
         self._next_allowed_time[target] = paced_time
         self._last_request_epoch = now + sleep_duration
@@ -1366,6 +1400,13 @@ class GitHubRateLimiter:
         reads it."""
         return names_rate_limit(message)
 
+    def _longest_wait(self) -> float | None:
+        """The longest wait that this context allows: `max_rate_limit_wait`, or the time that is
+        left until the epoch of `github_waits_end_by`. None is no limit."""
+        end = _WAITS_END_BY.get()
+        left = None if end is None else max(0.0, end - time.time())
+        return min((w for w in (left, self.max_rate_limit_wait) if w is not None), default=None)
+
     def retry_delay(
         self,
         retry_after: float | None,
@@ -1377,14 +1418,15 @@ class GitHubRateLimiter:
         """The wait before retrying a refused request: the server's Retry-After, else until the
         quota resets when it is spent, else jittered exponential backoff from `floor`, which is
         `secondary_rate_wait` unless given. Raises GitHubRateLimitError for a wait longer than
-        `max_rate_limit_wait`."""
+        `max_rate_limit_wait` or past the end of `github_waits_end_by`."""
+        longest = self._longest_wait()
         if retry_after is not None and retry_after > 0.0:
-            return _handle_retry_after_wait(retry_after, self.max_rate_limit_wait, subcommand)
+            return _handle_retry_after_wait(retry_after, longest, subcommand)
 
         with self._lock:
             state = self._quotas.get(subcommand)
 
-        primary_delay = _calculate_primary_delay(state, self.max_rate_limit_wait, subcommand)
+        primary_delay = _calculate_primary_delay(state, longest, subcommand)
         if primary_delay is not None:
             return primary_delay
 
@@ -1392,7 +1434,7 @@ class GitHubRateLimiter:
             attempt,
             floor=self.secondary_rate_wait if floor is None else floor,
             max_cap=self.secondary_max_cap,
-            max_rate_limit_wait=self.max_rate_limit_wait,
+            max_rate_limit_wait=longest,
             subcommand=subcommand,
         )
 

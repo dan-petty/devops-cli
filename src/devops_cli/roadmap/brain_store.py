@@ -1609,6 +1609,14 @@ def _parse_time(text: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def is_due(record: Mapping[str, Any], now: datetime) -> bool:
+    """Whether an active entry waits for a check of its claim: its `review_by` is past. A decision
+    entry is never due (decision 5 of #9643)."""
+    due = _parse_time(record.get("review_by"))
+    active = record.get("state") == "active" and record.get("kind") != "decision"
+    return active and due is not None and due < now
+
+
 def _lifecycle(record: Mapping[str, Any], now: datetime) -> str | None:
     """`retire` for an entry stale for 60 days or more, `delete` for an entry retired for 30 days
     or more, None otherwise. A decision entry and a record of a schema that this release does not

@@ -28,6 +28,7 @@ from devops_cli.roadmap.brain_store import (
     OWNER_SCOPE,
     entries_of,
     hash_fields,
+    is_due,
     known_scopes,
     measure_hashes,
     pending_key,
@@ -53,8 +54,6 @@ INTERVAL_SECONDS: Final = 60.0
 # The tasks of `devops roadmap brain` that write a `brain-run` record (`brain_audit`).
 _TASKS: Final = ("repair", "proposals", "consolidate", "evaluate", "review", "daily")
 _SUCCESS_RESULTS: Final = frozenset({"ok", "planned"})
-# The decision entries are never due for review (decision 5 of #9643).
-_NEVER_DUE_KIND: Final = "decision"
 
 type Sample = tuple[Instrument, float, dict[str, str]]
 
@@ -94,9 +93,7 @@ def _entry_samples(now: datetime) -> list[Sample]:
                 conflicts[kind] += 1
             if review_state == "pending_review":
                 queue["approval"] += 1
-            due = _when(record.get("review_by")) if record.get("review_by") else None
-            if state == "active" and kind != _NEVER_DUE_KIND and due is not None and due < now:
-                queue["due"] += 1
+            queue["due"] += is_due(record, now)
     samples: list[Sample] = [
         (
             BRAIN_ENTRIES,

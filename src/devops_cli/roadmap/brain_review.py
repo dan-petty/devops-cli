@@ -8,6 +8,9 @@ the accept step gives to the one writer (#11728).
 | Class | Case | Verdict of the model | Op of the curator |
 | :--- | :--- | :--- | :--- |
 | `approval` | an active entry that waits for approval | `approve`, `publish`, `refuse` | the same op |
+| `conflict` | two approved entries with an open conflict | `a`, `b` | `stale` of the other one |
+| `due` | an approved entry with a past `review_by` | `holds` | `confirm` |
+| | | `changed`, `gone` | `stale` |
 | `pair` | two entries that the consolidate step picks | `same_need` | `supersede` of one of them |
 | | | `conflict` | `conflict` |
 | | | `different` | `distinct` |
@@ -25,10 +28,19 @@ so a text can mislead it. The rules of code hold the result:
 - Each verdict names the rev that the model read, so it never applies to a later text.
 - A pair in which one entry waits for approval is no case in mode `on`, so a text that nobody
   approved ends no entry. The model does not pick the entry that ends. Code does.
+- The classes `conflict` and `due` (#11742) ask if a claim is true at the head commit. Code reads
+  the files that the entries name (`brain_evidence`), and the model gets no tool. A verdict must
+  quote the entry and a file. `gone` must quote a path that code found to be missing. It gives
+  `stale` and never `retire`, because no code can prove from a free text that no named file is
+  there. A curator has 90 days to restore a stale entry, and 30 for a retired one. A decision entry
+  is no case of them. An entry that names no file is no case either, and the run log counts it.
+- A claim is read again directly before its verdict. A change of one of its entries during the call,
+  such as a `confirm` of an agent, wins.
 
 **Limits of a run**, over all scopes together: the slots of `CONST_ROADMAP_BRAIN_REVIEW_SLOTS`, the
-time, the tokens of a request and of a reply, and the spend cap of the whole daily run. A call goes
-out only when its worst cost fits below the cap.
+time, the requests to GitHub, the tokens of a request and of a reply, and the spend cap of the whole
+daily run. A call goes out only when its worst cost fits below the cap. No wait for GitHub goes past
+the time of the run.
 
 **Mode `plan`** makes the same calls, writes the verdicts to the run log, and changes nothing in the
 store. So the next run can judge the same text again. The order of the cases comes from the date and
@@ -42,7 +54,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self
@@ -55,6 +67,7 @@ from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
     CONST_PRICING_SOURCE_UNKNOWN,
+    CONST_ROADMAP_BRAIN_REVIEW_GITHUB_READS,
     CONST_ROADMAP_BRAIN_REVIEW_REQUEST_SECONDS,
     CONST_ROADMAP_BRAIN_REVIEW_REQUEST_TOKENS,
     CONST_ROADMAP_BRAIN_REVIEW_RUN_SECONDS,
@@ -67,11 +80,14 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import AIConfig, get_ai_api_key, load_settings
 from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.exceptions.git import GitHubRateLimitError
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.valkey import ValkeyError
+from devops_cli.github.rate_limiter import github_waits_end_by
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import brain_proposals, brain_store
 from devops_cli.roadmap.brain_audit import BrainRunResult, record_task_metrics, write_run_record
+from devops_cli.roadmap.brain_evidence import Evidence, EvidenceReader, LeftOut, folded
 from devops_cli.roadmap.brain_gate import gate_text
 from devops_cli.roadmap.brain_store import CURATOR_CALLER, OWNER_SCOPE, ProposalRequest, h16
 from devops_cli.roadmap.consolidate_judge import is_timeout
@@ -90,11 +106,14 @@ logger = logging.getLogger("devops_cli.roadmap.brain")
 
 TASK: Final[str] = "brain_review"
 _APPROVAL: Final[str] = "approval"
+_DUE: Final[str] = "due"
+_CONFLICT: Final[str] = "conflict"
 _PAIR: Final[str] = "pair"
-_PROMPTS: Final[Mapping[str, str]] = {
-    _APPROVAL: "roadmap_brain_review_entry.md",
-    _PAIR: "roadmap_brain_review_pair.md",
-}
+# The classes that judge a claim against the files of the repository.
+_CLAIMS: Final = frozenset({_CONFLICT, _DUE})
+# What keeps a case for a later run: GitHub did not answer, the run spent its requests, or the
+# private rule file is absent.
+_LATER: Final = frozenset({LeftOut.GITHUB, LeftOut.READS, LeftOut.NO_RULES})
 # The marks that keep an entry out of each digest and out of public output.
 _CLOSED_MARKS: Final = frozenset({"injection", "action"})
 _PAIR_LABELS: Final = ("distinct_from", "conflict_with")
@@ -104,7 +123,13 @@ _REPLY_RETURNS: Final[int] = 1
 # The requests of one call: each reply that a limit cuts can go again, for the first reply and for
 # the one after a return.
 _CALL_REQUESTS: Final[int] = (1 + _REPLY_RETURNS) * CONST_AI_OUTPUT_LIMIT_ATTEMPTS
+# Why a valid reply gives no verdict.
+_NO_QUOTE: Final[str] = "quote"
+_UNCLEAR: Final[str] = "unclear"
+_CHANGED: Final[str] = "changed"
 _MODEL_FAILURE: Final = (DevOpsCLIError, OSError)
+# The ops after which an entry is in no other case of the run.
+_ENDS: Final = frozenset({"refuse", "supersede", "stale"})
 _PLAN_NOTE: Final[str] = (
     "mode plan applies no verdict and remembers none, so a later run can judge the same text again"
 )
@@ -145,12 +170,17 @@ class EntryFinding(StructuredReply):
         return self.severity in OPEN_SEVERITIES
 
 
-class EntryReply(StructuredReply):
-    """The verdict of the model on one entry. The verdict must follow from the findings."""
+class CaseReply(StructuredReply):
+    """A reply about the case that it names."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     case: str
+
+
+class EntryReply(CaseReply):
+    """The verdict of the model on one entry. The verdict must follow from the findings."""
+
     verdict: Literal["approve", "publish", "refuse"]
     findings: tuple[EntryFinding, ...]
 
@@ -180,15 +210,30 @@ class Relation(StrEnum):
     DIFFERENT = "different"
 
 
-class PairReply(StructuredReply):
+class PairReply(CaseReply):
     """The relation of two entries, with the words of both that show it."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    case: str
     relation: Relation
     quote_a: str = ""
     quote_b: str = ""
+
+
+class DueReply(CaseReply):
+    """How the claim of an entry stands at the head commit, with the words of the entry and of a
+    file that show it. `gone` needs no words of a file."""
+
+    standing: Literal["holds", "changed", "gone", "unclear"]
+    quote: str = ""
+    file_quote: str = ""
+
+
+class ConflictReply(CaseReply):
+    """Which entry of a conflict holds at the head commit, with the words of the other entry and of
+    a file that show it."""
+
+    holds: Literal["a", "b", "unclear"]
+    quote: str = ""
+    file_quote: str = ""
 
 
 # ── the cases ─────────────────────────────────────────────────────────────────────────────
@@ -197,11 +242,13 @@ class PairReply(StructuredReply):
 @dataclass(frozen=True)
 class ReviewCase:
     """One question to the model: the class, the scope, and the entry, or the two entries, by
-    identifier, as the store holds them at the start of the review."""
+    identifier, as the store holds them at the start of the review. A case about a claim also holds
+    the files, with the commit that it is judged at."""
 
     kind: str
     scope: str
     entries: Mapping[str, Mapping[str, Any]]
+    evidence: Evidence | None = None
 
     @property
     def id(self) -> str:
@@ -214,23 +261,28 @@ class ReviewCase:
         return h16(day, self.kind, self.scope, *self.entries)
 
     def request(self) -> str:
-        """The user message: the id of the case and the text of its entries, as JSON."""
-        names = ("entry",) if self.kind == _APPROVAL else ("a", "b")
-        texts = {
-            name: _shown(entry) for name, entry in zip(names, self.entries.values(), strict=True)
-        }
-        return json.dumps({"case": self.id, **texts}, ensure_ascii=False, indent=1)
+        """The user message: the id of the case, the text of its entries and the files, as JSON. It
+        does not hold the commit, so an equal question at a later commit costs no second call."""
+        names = ("entry",) if len(self.entries) == 1 else ("a", "b")
+        message: dict[str, Any] = {"case": self.id}
+        for name, entry in zip(names, self.entries.values(), strict=True):
+            message[name] = _shown(entry)
+        if self.evidence:
+            message["files"] = [asdict(file) for file in self.evidence.files]
+            message["missing"] = self.evidence.missing
+        return json.dumps(message, ensure_ascii=False, indent=1)
 
 
 @dataclass(frozen=True)
 class ReviewVerdict:
     """What a valid reply decides: the op, the entry that it changes, the second entry of a pair,
-    and the rules that the log names."""
+    and the rules and the reason that the log names."""
 
     op: str
     name: str
     other: str = ""
     rules: tuple[str, ...] = ()
+    reason: str = ""
 
 
 def _rev(entry: Mapping[str, Any]) -> str:
@@ -243,15 +295,19 @@ def _shown(entry: Mapping[str, Any]) -> dict[str, Any]:
     return {name: entry[name] for name in _SHOWN_FIELDS if entry.get(name)} | {"links": links}
 
 
-def _folded(text: str) -> str:
-    """`text` in one case, with each run of white space as one space."""
-    return " ".join(text.split()).casefold()
-
-
 def _quotes(entry: Mapping[str, Any], quote: str) -> bool:
     """Whether the text that the model read of the entry holds `quote`."""
-    wanted = _folded(quote)
-    return bool(wanted) and wanted in _folded("\n".join(brain_store.texts_of(_shown(entry))))
+    wanted = folded(quote)
+    return bool(wanted) and wanted in folded("\n".join(brain_store.texts_of(_shown(entry))))
+
+
+def _has_bytes(text: str) -> bool:
+    """Whether a request can hold `text`. The JSON of an entry can hold half of a surrogate pair."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _is_refused(case: ReviewCase) -> bool:
@@ -292,16 +348,14 @@ def names_each_other(entries: Mapping[str, Mapping[str, Any]], a: str, b: str) -
     )
 
 
-def allotted(waiting: Mapping[str, int]) -> dict[str, int]:
-    """The slots of each class for the count of its waiting cases. A class gets its own slots and
-    those that the classes before it leave free."""
-    given: dict[str, int] = {}
-    free = 0
-    for name, own in CONST_ROADMAP_BRAIN_REVIEW_SLOTS:
-        free += own
-        given[name] = min(waiting.get(name, 0), free)
-        free -= given[name]
-    return given
+def _open_conflicts(entries: Mapping[str, Mapping[str, Any]]) -> Iterator[tuple[str, str]]:
+    """The pairs of `entries` with an open conflict. It is open while both entries are active,
+    because no verdict removes the label of the one that stays."""
+    yield from dict.fromkeys(
+        (min(name, other), max(name, other))
+        for name, entry in entries.items()
+        for other in entry.get("conflict_with") or ()
+    )
 
 
 def _entries(scope: str, mode: RowMode, now: datetime) -> dict[str, dict[str, Any]]:
@@ -325,20 +379,31 @@ def _cases(
     now: datetime,
 ) -> dict[str, list[ReviewCase]]:
     """The waiting cases of each class over all scopes, in the order of the day."""
-    found: dict[str, list[ReviewCase]] = {_APPROVAL: [], _PAIR: []}
+    found: dict[str, list[ReviewCase]] = {kind: [] for kind in _JUDGES}
     for scope in scopes:
         entries = _entries(scope, mode, now)
-        waiting = [
+        found[_APPROVAL] += [
             ReviewCase(_APPROVAL, scope, {name: entry})
             for name, entry in entries.items()
             if _is_open(entry) and entry.get("review_state") == "pending_review"
         ]
-        if waiting and _scope_is_known(scope):
-            found[_APPROVAL] += waiting
-        for pair in pairs.get(scope, ()):
-            both = {name: entries[name] for name in (pair.a, pair.b) if name in entries}
-            if len(both) == 2 and all(can_pair(entry, mode) for entry in both.values()):
-                found[_PAIR].append(ReviewCase(_PAIR, scope, both))
+        approved = {name: entry for name, entry in entries.items() if can_pair(entry, mode)}
+        claims = {name: e for name, e in approved.items() if e.get("kind") != "decision"}
+        found[_DUE] += [
+            ReviewCase(_DUE, scope, {name: entry})
+            for name, entry in claims.items()
+            if brain_store.is_due(entry, now)
+        ]
+        near = [(pair.a, pair.b) for pair in pairs.get(scope, ())]
+        for kind, held, both in (
+            (_CONFLICT, claims, _open_conflicts(claims)),
+            (_PAIR, approved, near),
+        ):
+            found[kind] += [
+                ReviewCase(kind, scope, {a: held[a], b: held[b]})
+                for a, b in both
+                if a in held and b in held and a != b
+            ]
     day = now.astimezone(UTC).date().isoformat()
     return {kind: sorted(cases, key=lambda c: c.order(day)) for kind, cases in found.items()}
 
@@ -346,12 +411,12 @@ def _cases(
 # ── the verdicts ──────────────────────────────────────────────────────────────────────────
 
 
-def _entry_verdict(case: ReviewCase, reply: EntryReply) -> ReviewVerdict | None:
-    """The verdict on an entry. The deciding findings must quote the entry. A `publish` that the
-    writer would refuse becomes an `approve`, and the log names the rule."""
+def _entry_verdict(case: ReviewCase, reply: EntryReply) -> ReviewVerdict | str:
+    """The verdict on an entry, or why it has none. The deciding findings must quote the entry. A
+    `publish` that the writer would refuse becomes an `approve`, and the log names the rule."""
     ((name, entry),) = case.entries.items()
     if not all(_quotes(entry, finding.quote) for finding in reply.deciding):
-        return None
+        return _NO_QUOTE
     rules = tuple(dict.fromkeys(finding.rule.value for finding in reply.deciding))
     if reply.verdict == "publish":
         public = brain_proposals.public_repositories(entry)
@@ -373,7 +438,7 @@ def _kept_first(entry: tuple[str, Mapping[str, Any]]) -> tuple[bool, bool, str, 
     )
 
 
-def _pair_verdict(case: ReviewCase, reply: PairReply) -> ReviewVerdict | None:
+def _pair_verdict(case: ReviewCase, reply: PairReply) -> ReviewVerdict | str:
     """The verdict on a pair. Two entries of one need keep one of them, which code picks. No run
     ends a decision entry, so two decisions of one need get the label of a pair that nobody asks
     again."""
@@ -381,13 +446,65 @@ def _pair_verdict(case: ReviewCase, reply: PairReply) -> ReviewVerdict | None:
     if reply.relation is Relation.DIFFERENT:
         return ReviewVerdict("distinct", first, second)
     if not (_quotes(a, reply.quote_a) and _quotes(b, reply.quote_b)):
-        return None
+        return _NO_QUOTE
     if reply.relation is Relation.CONFLICT:
         return ReviewVerdict("conflict", first, second)
     if a.get("kind") == b.get("kind") == "decision":
         return ReviewVerdict("distinct", first, second, ("decision",))
     ended, kept = sorted(case.entries.items(), key=_kept_first)
     return ReviewVerdict("supersede", ended[0], kept[0])
+
+
+def _due_verdict(case: ReviewCase, reply: DueReply) -> ReviewVerdict | str:
+    """The verdict on the claim of a due entry. `gone` needs a path that is missing in its quote, and
+    the reason names each one. The other verdicts need the words of a file."""
+    ((name, entry),) = case.entries.items()
+    held = case.evidence
+    if reply.standing == "unclear":
+        return _UNCLEAR
+    if held is None or not _quotes(entry, reply.quote):
+        return _NO_QUOTE
+    if reply.standing == "gone":
+        quote = folded(reply.quote)
+        missing = [path for path in held.missing if path.casefold() in quote]
+        if not missing:
+            return _NO_QUOTE
+        return ReviewVerdict("stale", name, reason=f"gone: {', '.join(missing)}")
+    if not held.quotes(reply.file_quote):
+        return _NO_QUOTE
+    return ReviewVerdict("confirm" if reply.standing == "holds" else "stale", name)
+
+
+def _conflict_verdict(case: ReviewCase, reply: ConflictReply) -> ReviewVerdict | str:
+    """The verdict on an open conflict: the entry that does not hold becomes stale. The quote is of
+    that entry."""
+    if reply.holds == "unclear":
+        return _UNCLEAR
+    a, b = case.entries
+    ended = b if reply.holds == "a" else a
+    proved = case.evidence is not None and case.evidence.quotes(reply.file_quote)
+    if not proved or not _quotes(case.entries[ended], reply.quote):
+        return _NO_QUOTE
+    return ReviewVerdict("stale", ended)
+
+
+@dataclass(frozen=True)
+class _Class:
+    """How the review judges the cases of one class: the prompt, the schema of the reply, and the
+    code that turns a reply into a verdict."""
+
+    prompt: str
+    reply: type[CaseReply]
+    verdict: Callable[[ReviewCase, Any], ReviewVerdict | str]
+
+
+# In the order of the slots.
+_JUDGES: Final[Mapping[str, _Class]] = {
+    _APPROVAL: _Class("roadmap_brain_review_entry.md", EntryReply, _entry_verdict),
+    _CONFLICT: _Class("roadmap_brain_review_conflict.md", ConflictReply, _conflict_verdict),
+    _DUE: _Class("roadmap_brain_review_due.md", DueReply, _due_verdict),
+    _PAIR: _Class("roadmap_brain_review_pair.md", PairReply, _pair_verdict),
+}
 
 
 # ── the run ───────────────────────────────────────────────────────────────────────────────
@@ -426,7 +543,15 @@ class _Judge:
     clock: Callable[[], float]
     client: ReviewClient | None = None
 
-    def ask[T: (EntryReply, PairReply)](self, case: ReviewCase, schema: type[T]) -> T | str:
+    def check_time(self) -> float:
+        """The seconds that one request of a call can take now. It raises `_Stopped` for less than
+        one second."""
+        left = (self.deadline - self.clock()) / _CALL_REQUESTS
+        if left < 1.0:
+            raise _Stopped("time")
+        return left
+
+    def ask(self, case: ReviewCase) -> CaseReply | str:
         """The reply of the model on `case`, or why the case got none. A limit of the run, and a
         model that does not answer, raise `_Stopped`."""
         from devops_cli.ai.client.models import (
@@ -434,24 +559,25 @@ class _Judge:
             StructuredOutputValidationError,
         )
 
+        judges = _JUDGES[case.kind]
+        system, prompt = load_task_prompt(judges.prompt), case.request()
+        if not _has_bytes(prompt):
+            return "text"
         if _is_refused(case):
             return "gate"
-        system, prompt = load_task_prompt(_PROMPTS[case.kind]), case.request()
         tokens = count_tokens(system) + count_tokens(prompt)
         if tokens > CONST_ROADMAP_BRAIN_REVIEW_REQUEST_TOKENS:
             return "size"
         cost, priced = self._worst_cost(tokens)
         if not self.cap.allows(cost):
             raise _Stopped("spend")
-        left = (self.deadline - self.clock()) / _CALL_REQUESTS
-        if left < 1.0:
-            raise _Stopped("time")
+        left = self.check_time()
         spent, reply = self.cap.spent_usd, None
         try:
             reply = self._client().chat_structured(
                 system,
                 prompt,
-                schema,
+                judges.reply,
                 max_retries=_REPLY_RETURNS,
                 timeout=min(left, CONST_ROADMAP_BRAIN_REVIEW_REQUEST_SECONDS),
             )
@@ -496,50 +622,93 @@ class _Judge:
 
 @dataclass
 class _Run:
-    """What one review did: the verdicts of each class, the entries that a verdict ended or
-    refused, and the scopes that hold a new proposal of the curator."""
+    """What one review did: the verdicts of each class, the cases with no call, and the entries that
+    a verdict ended or refused."""
 
     mode: RowMode
     now: datetime
     judged: Counter[str] = field(default_factory=Counter)
+    left_out: dict[str, Counter[LeftOut]] = field(default_factory=dict)
     closed: set[tuple[str, str]] = field(default_factory=set)
-    sent: dict[str, None] = field(default_factory=dict)
     stopped: str = ""
 
     def judge(self, judge: _Judge, cases: Mapping[str, Sequence[ReviewCase]]) -> None:
-        """Ask for each case of the slots until a limit of the run stops it."""
-        slots = allotted({kind: len(found) for kind, found in cases.items()})
+        """Ask for each case of the slots until a limit of the run stops it. A class gets its own
+        slots and requests to GitHub, and those that the classes before it leave free. A case that
+        is not ready takes no slot."""
+        reader, free = EvidenceReader(), 0
+        reads = dict(CONST_ROADMAP_BRAIN_REVIEW_GITHUB_READS)
         try:
-            for kind in (_APPROVAL, _PAIR):
-                for case in cases[kind][: slots[kind]]:
-                    if not any((case.scope, name) in self.closed for name in case.entries):
-                        self._decide(judge, case)
+            for kind, own in CONST_ROADMAP_BRAIN_REVIEW_SLOTS:
+                free += own
+                reader.left += reads.get(kind, 0)
+                for case in cases.get(kind, ()):
+                    if not free:
+                        break
+                    if any((case.scope, name) in self.closed for name in case.entries):
+                        continue
+                    judge.check_time()
+                    ready = self._ready(reader, case)
+                    if ready:
+                        self._decide(judge, ready)
+                        free -= 1
         except _Stopped as stop:
             self.stopped = stop.reason
+        except GitHubRateLimitError:
+            logger.warning("brain review: the run has no time for a wait that GitHub asks for")
+            self.stopped = "rate_limit"
+
+    def _ready(self, reader: EvidenceReader, case: ReviewCase) -> ReviewCase | None:
+        """`case` as the model gets it: a claim with the files that its entries name. None when the
+        files can prove nothing, or when GitHub does not give the visibility for an approval."""
+        held: Evidence | LeftOut
+        if case.kind == _APPROVAL and not _scope_is_known(case.scope):
+            held = LeftOut.GITHUB
+        elif case.kind in _CLAIMS:
+            held = reader.of(tuple(case.entries.values()))
+        else:
+            return case
+        if isinstance(held, Evidence):
+            if held.files or case.kind == _DUE:
+                return replace(case, evidence=held)
+            held = LeftOut.NO_FILE
+        self.left_out.setdefault(case.kind, Counter())[held] += 1
+        return None
+
+    @property
+    def is_partial(self) -> bool:
+        """Whether a case waits for a later run because of a limit or of GitHub."""
+        return bool(self.stopped) or any(_LATER & found.keys() for found in self.left_out.values())
 
     def _decide(self, judge: _Judge, case: ReviewCase) -> None:
-        verdict: ReviewVerdict | None
-        answer: EntryReply | PairReply | str
-        if case.kind == _APPROVAL:
-            answer = judge.ask(case, EntryReply)
-            verdict = _entry_verdict(case, answer) if isinstance(answer, EntryReply) else None
-        else:
-            answer = judge.ask(case, PairReply)
-            verdict = _pair_verdict(case, answer) if isinstance(answer, PairReply) else None
+        said: ReviewVerdict | CaseReply | str = judge.ask(case)
+        if isinstance(said, CaseReply):
+            said = _JUDGES[case.kind].verdict(case, said)
+        if isinstance(said, ReviewVerdict) and self._has_changed(case):
+            said = _CHANGED
+        verdict, reason = (None, said) if isinstance(said, str) else (said, said.reason)
         op = verdict.op if verdict else "none"
-        reason = "" if verdict else answer if isinstance(answer, str) else "quote"
         self.judged[case.kind] += 1
         emit(BRAIN_REVIEW_TOTAL, 1, {"class": case.kind, "verdict": op})
         _log_verdict(case, verdict, reason, self.mode)
         if verdict is None:
             return
-        if op in ("refuse", "supersede"):
+        if op in _ENDS:
             self.closed.add((case.scope, verdict.name))
         if self.mode == "on":
-            self._send(case, verdict)
+            self._apply(case, verdict)
 
-    def _send(self, case: ReviewCase, verdict: ReviewVerdict) -> None:
-        """Send the verdict as a proposal of the curator."""
+    def _has_changed(self, case: ReviewCase) -> bool:
+        """Whether an entry of a claim is not the one that the model read. The writer compares the
+        rev of the entry that a verdict changes, and the rev holds the text only: it does not see a
+        `confirm`, and it does not see the entry of a conflict that stays."""
+        if self.mode != "on" or case.kind not in _CLAIMS:
+            return False
+        held = brain_store.entries_of(case.scope)
+        return any(held.get(name) != entry for name, entry in case.entries.items())
+
+    def _apply(self, case: ReviewCase, verdict: ReviewVerdict) -> None:
+        """Send the verdict as a proposal of the curator, and let the accept step write it."""
         entry = case.entries[verdict.name]
         request = ProposalRequest(
             verdict.op,
@@ -552,7 +721,7 @@ class _Run:
         )
         result = brain_store.propose(CURATOR_CALLER, request, now=self.now)
         if result.ok:
-            self.sent[case.scope] = None
+            brain_proposals.accept_proposals(case.scope, self.now)
         else:
             logger.warning("brain review: the store refused a verdict: %s", result.answer)
 
@@ -560,7 +729,8 @@ class _Run:
 def _log_verdict(
     case: ReviewCase, verdict: ReviewVerdict | None, reason: str, mode: RowMode
 ) -> None:
-    """One log line of a judged case, with ids, revs and names of rules only."""
+    """One log line of a judged case, with ids, revs and names of rules. It holds no text of an
+    entry or of a file but the paths that a verdict `gone` found to be missing."""
     line: dict[str, Any] = {
         "event": "brain_review",
         "mode": mode,
@@ -569,7 +739,11 @@ def _log_verdict(
         "entries": {name: _rev(entry)[:16] for name, entry in case.entries.items()},
         "verdict": verdict.op if verdict else "none",
     }
-    if verdict and verdict.op == "supersede":
+    if case.evidence:
+        line["commit"] = case.evidence.commit
+        line["files"] = len(case.evidence.files)
+        line["missing"] = len(case.evidence.missing)
+    if verdict and verdict.op in _ENDS and len(case.entries) == 2:
         line["ends"] = verdict.name
     if verdict and verdict.rules:
         line["rules"] = list(verdict.rules)
@@ -579,13 +753,17 @@ def _log_verdict(
 
 
 def _log_run(run: _Run, cases: Mapping[str, Sequence[ReviewCase]], cap: SpendCap) -> None:
-    """One log line of the run: what it judged, what waits, the spend and the limit that stopped
-    it. In mode `plan` the line says that the run remembers nothing."""
+    """One log line of the run: what it judged, what got no call and why, what waits, the spend and
+    the limit that stopped it. In mode `plan` the line says that the run remembers nothing."""
+    out = {kind: found.total() for kind, found in run.left_out.items()}
     line: dict[str, Any] = {
         "event": "brain_review_run",
         "mode": run.mode,
         "judged": {kind: run.judged[kind] for kind in cases},
-        "waiting": {kind: len(found) - run.judged[kind] for kind, found in cases.items()},
+        "left_out": {kind: dict(found) for kind, found in run.left_out.items()},
+        "waiting": {
+            kind: len(found) - run.judged[kind] - out.get(kind, 0) for kind, found in cases.items()
+        },
         "spent_usd": round(cap.spent_usd, 6),
         "stopped_by": run.stopped,
     }
@@ -609,13 +787,14 @@ def run_review(
     now: datetime | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> BrainRunResult:
-    """Judge the entries of `scopes` that wait for approval and the `pairs` of the consolidate step.
+    """Judge the entries of `scopes` that wait for approval, the claims of the open conflicts and of
+    the due entries, and the `pairs` of the consolidate step.
 
-    Mode `on` sends each verdict as a proposal of the curator, and gives the verdicts of a scope to
-    the accept step at the end. Mode `plan` writes them to the run log only. `cap` holds the spend
-    of the whole daily run, and the caller lets it see each model call. A store or a model that does
-    not answer is a soft miss: one warning, the result `tempfail` and the exit code 0, so each entry
-    that got no verdict waits for the next run.
+    Mode `on` sends each verdict as a proposal of the curator, and the accept step applies it at
+    once. Mode `plan` writes the verdicts to the run log only. `cap` holds the spend of the whole
+    daily run, and the caller lets it see each model call. A store or a model that does not answer
+    is a soft miss: one warning, the result `tempfail` and the exit code 0, so each entry that got
+    no verdict waits for the next run.
     """
     if mode == "off":
         record_task_metrics("review", "off", now=now)
@@ -632,11 +811,10 @@ def run_review(
         client,
     )
     try:
-        cases = _cases(names, held, mode, moment)
-        run.judge(judge, cases)
-        for scope in run.sent:
-            brain_proposals.accept_proposals(scope, moment)
-        result = "planned" if mode == "plan" else "partial" if run.stopped else "ok"
+        with github_waits_end_by(time.time() + CONST_ROADMAP_BRAIN_REVIEW_RUN_SECONDS):
+            cases = _cases(names, held, mode, moment)
+            run.judge(judge, cases)
+        result = "planned" if mode == "plan" else "partial" if run.is_partial else "ok"
         if run.stopped == "model":
             result = "tempfail"
         _log_run(run, cases, cap)
@@ -652,6 +830,9 @@ def run_review(
 
 
 __all__ = [
+    "CaseReply",
+    "ConflictReply",
+    "DueReply",
     "EntryFinding",
     "EntryReply",
     "PairReply",
@@ -659,7 +840,6 @@ __all__ = [
     "ReviewCase",
     "ReviewRule",
     "ReviewVerdict",
-    "allotted",
     "can_pair",
     "names_each_other",
     "run_review",

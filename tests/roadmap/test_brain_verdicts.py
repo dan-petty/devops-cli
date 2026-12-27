@@ -576,6 +576,27 @@ def test_a_confirm_reverses_only_a_stale_state(
         assert "invalid_at" not in entry
 
 
+@pytest.mark.parametrize(
+    ("first", "then", "state"), [("stale", "confirm", "active"), ("confirm", "stale", "stale")]
+)
+def test_the_later_of_two_verdicts_that_wait_wins(
+    reader: FakeValkey, first: str, then: str, state: str
+) -> None:
+    """The accept step of the first one failed, so both wait for the next day. A `confirm` gets the
+    time of the accept step, so only the time of the two proposals says which one is the later."""
+    _seed(reader, review_by=BEFORE)
+    _send(first)
+    _send(then, now=NOW + timedelta(hours=1))
+
+    decisions = accept_proposals(REPO, NOW + timedelta(days=1))
+
+    assert [(d.proposal.op, d.state.value) for d in decisions] == [
+        (first, "accepted"),
+        (then, "accepted"),
+    ]
+    assert _entry(reader)["state"] == state
+
+
 @pytest.mark.parametrize("op", ["stale", "retire", "supersede", "restore"])
 def test_a_lifecycle_verdict_that_was_applied_does_not_apply_again(
     reader: FakeValkey, op: str
