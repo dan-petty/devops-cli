@@ -4827,7 +4827,8 @@ class _Selection:
         account that the jobs do not trust opened it (#2478), its title type is not listed
         (#4508), its model call failed less than the wait of the failure class ago (#4061), its
         wait is not over, or refine wrote its cap of comments on it in the last 24 hours (#2475).
-        A section that does not hash as `refine.section_hash` is input for the round (#8478)."""
+        A section that does not hash as `refine.section_hash` is input for the round (#8478). Refine
+        leaves the Ready of a person, so the step `edit` holds a Ready item too (#11860)."""
         if (owner := claimed_by(item)) is not None:
             self.waiting.append(
                 WaitingItem(
@@ -4862,7 +4863,7 @@ class _Selection:
             self.waiting.append(failed_lately)
             return
         if (
-            item.status != CONST_ROADMAP_STATUS_READY
+            (item.status != CONST_ROADMAP_STATUS_READY or _recorded_step(item) is NextStep.EDIT)
             and is_unchanged(item, item.body)
             and not _needs_second_look(item)
             and not resolve_answers_changed(item)

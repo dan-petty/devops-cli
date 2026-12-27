@@ -20,3 +20,7 @@ When every design reply in the bounded retry differs after `redact_text`, the re
 #### Scenario: A repeated masked reply returns the item with a line comment
 - **WHEN** Every design reply in the bounded retry differs after `redact_text`.
 - **THEN** The refine job writes no design section, posts a comment with the first changed line number and mask label from `find_secret`, sets the next step `edit`, and does not mark the item Ready.
+
+#### Scenario: A person set the item to Ready
+- **WHEN** every design reply for an item that a person set to Ready differs after `redact_text`, and nobody edits the body
+- **THEN** the item stays Ready with the next step `edit`, and the next round makes no model call for it

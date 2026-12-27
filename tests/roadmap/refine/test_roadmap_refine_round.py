@@ -675,3 +675,30 @@ def test_two_masked_design_replies_spend_no_call_in_the_next_round(
     apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
 
     assert (calls, len(proposal_calls(model_fake))) == (2, 2)
+
+
+def test_two_masked_design_replies_on_an_item_that_a_person_set_ready_spend_no_later_call(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """Refine does not take back the Ready of a person, so the step `edit` holds the item: with no
+    body edit, no later round asks the model again (#11860)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    store.seed_visibility(is_private=True)
+    number = store.seed_issue(
+        "Item", body="Body", fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P1-High"}
+    )
+    masked = json.dumps(_masked_reply(_masked_secret()))
+    model_fake.answer(masked, masked, masked, masked)
+
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+    first = require_item(store, number)
+    calls = len(proposal_calls(model_fake))
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+    calls_after_wait = len(proposal_calls(model_fake))
+
+    assert (
+        first.status,
+        first.job_record[RefineRecordKey.NEXT_STEP],
+        calls,
+        calls_after_wait,
+    ) == ("Ready", "edit", 2, 2)

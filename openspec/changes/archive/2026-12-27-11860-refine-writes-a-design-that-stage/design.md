@@ -55,7 +55,7 @@ After the appended section gives `new_body` and after the too-big check (`refine
 
 ### D5: An item that is Ready already gets no new round
 
-The selection does not read the mask for a Ready item. A round can leave such an item Ready with the same text: `owns_status` is false when a person set the label, so `_apply_refined` keeps the Status. Each sweep would then pay for a round. A staged item also keeps the Status Ready, and a round would return it to New under its open plan. A run with `--item` refines the item one time, and an edit of the text outside the design brings it back.
+The selection does not read the mask for a Ready item. A round can leave such an item Ready with the same text: `owns_status` is false when a person set the label, so `_apply_refined` keeps the Status. Each sweep would then pay for a round. A staged item also keeps the Status Ready, and a round would return it to New under its open plan. A run with `--item` and `--confirm` refines the item one time, and an edit of the text outside the design brings it back.
 
 A later `CONST_ROADMAP_REFINE_RULES_SINCE` does not help. It would give a paid round to each item that waits on a person or on a blocker, and this check changes none of these waits.
 
@@ -66,6 +66,8 @@ No design reply can correct a title, and the hashes of an item do not hold its t
 ### D7: The early `edit` result records what the round read
 
 `_design_secret_edit` records the hash of the answers of resolve, the owner answer, the read time and the counts of the round, as `finish_round` does. Without the hash, `resolve_answers_changed` stays true and each sweep asks the model again.
+
+Refine does not take back a Ready that a person set. The selection skipped the wait for each Ready item, so such an item came back in each sweep. The step `edit` now holds a Ready item too, until its body changes.
 
 ### Census of the `RefinementProposal` fields
 
@@ -97,7 +99,7 @@ The guard on the Ready mark is the one write site `if r.is_ready` of `_apply_ref
 ## Risks / Trade-offs
 
 - A round with a masked first reply spends one extra proposal model call. The retry is bounded at one per `draft_round`.
-- A Ready item from before this change whose body fails the check stays out of the stage job until a run with `--item` or an edit.
+- A Ready item from before this change whose body fails the check stays out of the stage job until a run with `--item` and `--confirm`, or an edit.
 - The check reads the rendered section without `block_paths` and `open_questions`; the final check reads the whole assembled body, so a match that they add still stops the Ready mark, without a model retry.
 
 ## Open Questions
