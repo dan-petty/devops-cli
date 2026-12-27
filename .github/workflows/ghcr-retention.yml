@@ -25,7 +25,7 @@ concurrency:
 jobs:
   cleanup:
     name: Prune GHCR Images
-    uses: dan-petty/github-workflows/.github/workflows/ghcr-retention.yml@b4dc91f79a310f8454642c2d35d02f4057302530 # v0.28.0
+    uses: dan-petty/github-workflows/.github/workflows/ghcr-retention.yml@52fb6a903336fd75182d2a96d4df08c8e61d5ca0 # v0.28.1
     permissions:
       packages: write
     with:
