@@ -129,10 +129,11 @@ def test_injection_refuses_job_and_marks_workstation_and_curator() -> None:
         pytest.param("$ uv run pytest", id="dollar-line"),
         pytest.param("See https://unlisted.example.org/docs", id="unlisted-url"),
         pytest.param("<!-- hidden comment -->", id="html-comment"),
+        pytest.param("See https://[your-host]:80 first", id="unreadable-url"),
     ],
 )
 def test_action_text_refuses_job_and_marks_workstation(action_text: str) -> None:
-    """All four action forms refuse `job` records and set `action=True` on workstation."""
+    """Each action form refuses `job` records and set `action=True` on workstation."""
     settings = _settings(url_hosts=["docs.python.org"])
     job_res = gate_text(action_text, origin=GateOrigin.JOB, settings=settings)
     ws_res = gate_text(action_text, origin=GateOrigin.WORKSTATION, settings=settings)

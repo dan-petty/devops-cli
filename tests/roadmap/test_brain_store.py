@@ -1165,6 +1165,67 @@ def test_a_redirect_to_another_host_is_refused_and_one_to_the_same_host_is_follo
     assert all("evil.example.org" not in r.url for r in web.recorded)
 
 
+def test_a_link_that_cannot_be_read_or_asked_is_unchecked_and_the_next_one_is_asked(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The check goes on after a link that no URL parser reads, a redirect to such a text, a host
+    that is down, a host that is silent, a private address and a character that no request takes.
+    The log has the type of the failure and not the address."""
+    host = "https://docs.example.com"
+    web.redirect(f"{host}/old", "https://[your-host")
+    web.refuse(f"{host}/down")
+    web.time_out(f"{host}/silent")
+    web.answer(f"{host}/guide", 200, method="HEAD")
+    refs = [
+        "url:https://[your-host",
+        f"url:{host}:port/guide",
+        f"url:{host}/old",
+        f"url:{host}/down",
+        f"url:{host}/silent",
+        "url:http://127.0.0.1/admin",
+        f"url:{host}/a\x7fb",
+        f"url:{host}/guide",
+    ]
+
+    links = brain_store.check_links(refs, GateOrigin.WORKSTATION, ["docs.example.com", "127.0.0.1"])
+
+    assert [link["ref"] for link in links] == refs
+    assert [link["checked"] for link in links] == [False] * 7 + [True]
+    failures = [each.getMessage() for each in caplog.records if "link check" in each.getMessage()]
+    assert [each.partition("(")[2] for each in failures] == [
+        "ValueError).",
+        "ConnectError).",
+        "ReadTimeout).",
+        "SSRFBlockedError).",
+        "InvalidURL).",
+    ]
+
+
+def test_a_link_check_waits_ten_seconds_for_a_silent_host(web: WebFake) -> None:
+    """The read limit of a model answer is an hour. One silent host would then stop each accept run
+    before its last proposal."""
+    url = "https://docs.example.com/guide"
+
+    brain_store.check_links([f"url:{url}"], GateOrigin.WORKSTATION, ["docs.example.com"])
+
+    assert [request.extensions["timeout"]["read"] for request in web.sent] == [10.0]
+
+
+@pytest.mark.parametrize(
+    "source", ["url:https://[your-host", "https://[your-host", "https://docs.example.com:port/x"]
+)
+def test_a_source_that_cannot_be_read_is_refused_and_nothing_is_stored(
+    store: Any, reader: FakeValkey, source: str
+) -> None:
+    """The refusal names the source, not the schema: the client keeps no record that a later
+    release would take."""
+    sources = ("gh:acme/widgets#7", "https://docs.example.com/guide", source)
+    result = propose(WORKSTATION_CALLER, _request(sources=sources), now=NOW)
+
+    assert (result.status, result.rule) == ("refused", "source")
+    assert reader.keys("roadmap:v1:brain-pending*") == []
+
+
 def test_a_source_becomes_a_typed_link() -> None:
     """`gh:`, `adr:`, `path:` and `url:` references stay, and an http source becomes `url:`."""
     assert brain_store.source_links(
