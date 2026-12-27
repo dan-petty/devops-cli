@@ -212,6 +212,27 @@ def test_missing_and_empty_private_rules_file_block_public_promotion(tmp_path: P
     assert (loaded.refused, loaded.public_allowed) == (None, True)
 
 
+def test_the_gate_reads_the_rule_file_of_the_hook_only_with_no_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting stands alone. A pod whose ConfigMap is missing gets no rule of another file, so
+    nothing becomes public there."""
+    hook = tmp_path / "hook.toml"
+    hook.write_text("[[rules]]\nid = 'configured-domain'\nregex = 'example[.]org'\n", "utf-8")
+    monkeypatch.setenv("GITLEAKS_DOMAIN_CONFIG", str(hook))
+
+    results = [
+        gate_text("See grafana.example.org.", settings=_settings(private_rules_path=path))
+        for path in (None, tmp_path / "missing.toml", PRIVATE_RULES_FIXTURE)
+    ]
+
+    assert [(result.private_rules, result.public_allowed) for result in results] == [
+        (("private_rule:configured-domain",), True),
+        ((), False),
+        ((), True),
+    ]
+
+
 def test_gitleaks_rules_compile_and_match_examples_and_non_examples() -> None:
     """Every rule in packaged `.gitleaks.toml` and the private fixture compiles and matches as expected."""
     public_by_id = {rule.id: rule for rule in load_gitleaks_rules()}

@@ -427,6 +427,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain, as the client ws-1. |
 | | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry, as the client ws-1. |
 | | `devops brain feedback [OPTIONS] <entry_id>` | Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you deleted, as the client ws-1. The mark is a pending proposal. |
-| | `devops brain status [OPTIONS]` | Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. With no URL, print the command that sets it. |
+| | `devops brain status [OPTIONS]` | Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. With no URL, print the command that sets it. The last line names the private rule file of the local gate. |
 | | `devops brain export [OPTIONS]` | Print each durable brain entry that the caller may read, as one JSON line with the field names of the store. A session of a public repository gets the public entries only. |
 | | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |

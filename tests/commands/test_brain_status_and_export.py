@@ -43,6 +43,8 @@ REPO: Final = "acme/widgets"
 SECRET: Final = "acme/secret"
 RULE_FILE: Final = ".data/gitleaks/domain.toml"
 NO_RULE_FILE: Final = "finds no private rule file"
+NO_GATE_RULES: Final = "The brain gate has no private rules"
+RULE: Final = "[[rules]]\nid = 'domain'\nregex = 'example[.]org'\n"
 NOTHING: Final[dict[str, Any]] = {"entries": [], "next_cursor": None}
 # What the ConfigMap and the Deployment give the pod `brain-mcp`.
 POD: Final = {"DEVOPS_CLI_ROADMAP_BRAIN_URL": None, "DEVOPS_CLI_ROADMAP_STATE_USER": "brainmcp"}
@@ -120,7 +122,7 @@ def test_status_with_no_url_prints_the_line_that_sets_it(
 
     result = _run("status")
 
-    assert (result.exit_code, result.stdout) == (0, f"not configured\n{line}\n")
+    assert (result.exit_code, result.stdout) == (0, f"not configured\n{line}\ngate_rules: none\n")
     code, value = _status()
     assert (code, value["state"], value["url"], value["command"]) == (
         0,
@@ -202,6 +204,43 @@ def test_status_warns_for_a_rule_file_that_the_hook_does_not_read(
     assert _warns()
 
 
+@pytest.mark.usefixtures("nothing_configured")
+@pytest.mark.parametrize(
+    ("hook", "setting", "read"),
+    [
+        (None, None, None),
+        (RULE, None, "hook"),
+        (None, RULE, "setting"),
+        (RULE, RULE, "setting"),
+        (RULE, "", None),
+        ("[[rules]", None, None),
+    ],
+    ids=["no-file", "hook", "setting", "both", "setting-with-no-rule", "hook-with-no-toml"],
+)
+def test_status_names_the_rule_file_of_the_gate(
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hook: str | None,
+    setting: str | None,
+    read: str | None,
+) -> None:
+    """The gate of a write reads the file of the setting, or else the file of the hook (#11732). A
+    file that gives no rule leaves the gate with none, and the status says so."""
+    files = {"hook": checkout / RULE_FILE, "setting": checkout / "setting.toml"}
+    if hook is not None:
+        _write_rules(checkout, hook)
+    if setting is not None:
+        files["setting"].write_text(setting, encoding="utf-8")
+        monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", str(files["setting"]))
+
+    plain, (code, value) = _run("status"), _status()
+
+    path = None if read is None else str(files[read])
+    assert (plain.exit_code, code, value["gate_rule_file"]) == (0, 0, path)
+    assert plain.stdout.splitlines()[-1] == f"gate_rules: {path or 'none'}"
+    assert (NO_GATE_RULES in " ".join(plain.stderr.split())) is (path is None)
+
+
 # ── status: the endpoint ──────────────────────────────────────────────────────────────────
 
 
@@ -219,6 +258,7 @@ def test_status_prints_what_the_endpoint_speaks(brain_endpoint: BrainEndpointFak
             "endpoint: reachable",
             "contract: 1",
             f"max_schema: {brain_store.SCHEMA}",
+            "gate_rules: none",
         ],
     )
     (sent,) = brain_endpoint.commands
@@ -232,6 +272,7 @@ def test_status_prints_what_the_endpoint_speaks(brain_endpoint: BrainEndpointFak
         {
             "state": "reachable",
             "private_rule_file": False,
+            "gate_rule_file": None,
             "url": BRAIN_URL,
             "contract": 1,
             "max_schema": brain_store.SCHEMA,

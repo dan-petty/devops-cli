@@ -190,7 +190,7 @@ devops brain feedback [OPTIONS] <entry_id>
 
 ## `devops brain status`
 
-**Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. With no URL, print the command that sets it.**
+**Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. With no URL, print the command that sets it. The last line names the private rule file of the local gate.**
 
 ```bash
 devops brain status [OPTIONS]

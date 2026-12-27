@@ -2171,7 +2171,7 @@ class RoadmapBrainConfig(BaseModel):
         default_factory=_default_brain_signals,
     )
     private_rules_path: Annotated[Path | None, Variable()] = Field(
-        description="Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, missing, or empty, public promotion is blocked (`public_allowed=False`)",
+        description="Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, the gate reads the file of the hook `gitleaks-domain` (#11732). A file that is missing or holds no rule blocks public promotion (`public_allowed=False`)",
         default=None,
     )
     url_hosts: Annotated[list[str], Variable()] = Field(

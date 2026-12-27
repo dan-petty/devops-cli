@@ -654,7 +654,7 @@ roadmap configuration settings.
 | `brain.signals.threshold` | `Union` | - | - | Threshold value for flagging the signal, or null for report-only signals |
 | `brain.signals.period` | `str` | - | - | Window period of the signal |
 | `brain.signals.note` | `str` | - | - | Short owner note for the signal |
-| `brain.private_rules_path` | `Union` | - | `DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH` | Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, missing, or empty, public promotion is blocked (`public_allowed=False`) |
+| `brain.private_rules_path` | `Union` | - | `DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH` | Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, the gate reads the file of the hook `gitleaks-domain` (#11732). A file that is missing or holds no rule blocks public promotion (`public_allowed=False`) |
 | `brain.url_hosts` | `list` | `[]` | `DEVOPS_CLI_ROADMAP_BRAIN_URL_HOSTS` | Hostnames that a URL in a brain entry may cite without triggering the `action` mark or job refusal in the brain privacy gate (#9687). Empty by default |
 | `brain.entry_max_bytes` | `int` | `16384` | `DEVOPS_CLI_ROADMAP_BRAIN_ENTRY_MAX_BYTES` | The most bytes of the body of one brain entry or proposal. A larger body is refused with the rule `schema` (#9691) (Bounds: >= 1, <= 16384) |
 | `brain.variant_max_bytes` | `int` | `4096` | `DEVOPS_CLI_ROADMAP_BRAIN_VARIANT_MAX_BYTES` | The most bytes of the body of one variant of a job topic. A larger body is refused with the rule `schema` (#9691) (Bounds: >= 1, <= 4096) |
