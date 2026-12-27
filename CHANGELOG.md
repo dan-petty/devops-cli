@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.440.0](https://github.com/dan-petty/devops-cli/compare/v0.439.7...v0.440.0) (2026-12-27)
+
+
+### Features
+
+* **k8s:** read the minted embedding key in brain-mcp ([#11862](https://github.com/dan-petty/devops-cli/issues/11862)) ([73632b9](https://github.com/dan-petty/devops-cli/commit/73632b950cd2b2ed89c8a302f2b1278b60933703)), refs [#11850](https://github.com/dan-petty/devops-cli/issues/11850)
+
+
+### Bug Fixes
+
+* **monitoring:** lead the alert of a failed row to its error ([#11858](https://github.com/dan-petty/devops-cli/issues/11858)) ([9a4a365](https://github.com/dan-petty/devops-cli/commit/9a4a365e187cd40d024370dfc2a5d5b35a8bdadc)), refs [#11827](https://github.com/dan-petty/devops-cli/issues/11827)
+* **roadmap:** keep the sweep log lines that the docs name ([#11865](https://github.com/dan-petty/devops-cli/issues/11865)) ([56335d6](https://github.com/dan-petty/devops-cli/commit/56335d6905bdbea2c0fd4db41e3b1d25441e39d8)), refs [#11846](https://github.com/dan-petty/devops-cli/issues/11846)
+* **telemetry:** casefold the repo label of each metric ([#11857](https://github.com/dan-petty/devops-cli/issues/11857)) ([da8a9e0](https://github.com/dan-petty/devops-cli/commit/da8a9e023b9345171f0a530df377a938439e35a2)), refs [#11826](https://github.com/dan-petty/devops-cli/issues/11826)
+
 ## [0.439.7](https://github.com/dan-petty/devops-cli/compare/v0.439.6...v0.439.7) (2026-12-27)
 
 
