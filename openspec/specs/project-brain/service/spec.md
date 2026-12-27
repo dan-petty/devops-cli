@@ -506,11 +506,11 @@ A refusal of an argument that the tool of the endpoint does not have SHALL count
 - **THEN** the old endpoint stores no record of a note, and the new one stores each note in its scope and with its class
 
 ### Requirement: A client lists the ids of its own entries and proposals
-`devops brain list --own-ids` SHALL give each entry and each pending proposal of the client of the token, in the scopes of the repository of the call, in one answer with the deny records. A row SHALL hold only `identifier`, `scope`, `rev`, `state`, `adapter` and `repository`, and an identifier that is no entry id SHALL have no row. The visibility of the session SHALL NOT change the rows. A repository that the brain does not serve SHALL give an error.
+`devops brain list --own-ids` SHALL give each entry and each pending proposal of the client of the token, in the scopes of the repository of the call, in one answer with the deny records. A row SHALL hold only `identifier`, `scope`, `rev`, `state`, `adapter`, `repository` and `harness`, and an identifier that is no entry id SHALL have no row. The visibility of the session SHALL NOT change the rows. A repository that the brain does not serve SHALL give an error.
 
 #### Scenario: Session of a public repository
 - **WHEN** the client has private entries of two repositories, an entry of `brain add` and a pending note, and a public session asks for its ids
-- **THEN** the answer holds one row for each, tells them apart by `adapter` and `repository`, and holds no word of a title, a body or a link
+- **THEN** the answer holds one row for each, tells them apart by `adapter`, `repository` and `harness`, and holds no word of a title, a body or a link
 
 #### Scenario: Another client
 - **WHEN** a reader with the client `ws-2` asks for its ids

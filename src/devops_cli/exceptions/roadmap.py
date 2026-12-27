@@ -145,6 +145,14 @@ class BrainEndpointUnavailableError(BrainEndpointError):
     outcome = "unavailable"
 
 
+class BrainMemoryError(DevOpsCLIError):
+    """Raised when the push of the memory notes stops before it sends a record (#9696): the notes
+    cannot be read, the local gate or gitleaks cannot run, or too many entries would end.
+    The message names the cause and never a text of a note."""
+
+    error_code = "BRAIN_MEMORY_ERROR"
+
+
 def ended_by_stop(exc: BaseException) -> bool:
     """Whether `exc` is the error of a request that ended because the Service is stopping
     (`ServiceStoppingError`), or has it as its cause. A group is a stop when each member is: a

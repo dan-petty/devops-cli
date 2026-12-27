@@ -797,7 +797,9 @@ def _cached_repo_origin(resolved_root: Path) -> str | None:
     import re
 
     if (resolved_root / ".git").exists():
-        proc = run_subprocess(["git", "remote", "get-url", "origin"], cwd=resolved_root, quiet=True)
+        proc = run_subprocess(
+            ["git", "remote", "get-url", "origin"], cwd=resolved_root, quiet=True, local_read=True
+        )
         if proc.returncode == 0 and proc.stdout.strip():
             raw = proc.stdout.strip()
             match = re.search(r"[:/]([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+?)(?:\.git)?$", raw)

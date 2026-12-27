@@ -242,3 +242,28 @@ devops brain gate [OPTIONS]
 | `--json` | `boolean` | - | Print the result as JSON. |
 
 ---
+
+## `devops brain memory`
+
+**Send the memory notes of the agent harnesses to the project brain.**
+
+```bash
+devops brain memory COMMAND [ARGS]...
+```
+
+### `devops brain memory push`
+
+**Send the local memory notes of Claude Code and Kilo that the project brain lacks, and end the entry of each note that is gone. The notes are the ones of the main checkout, also in a worktree. Each one arrives as private. A note that a rule holds back stays here.**
+
+```bash
+devops brain memory push [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--json` | `boolean` | - | Print the result as JSON. |
+| `--dry-run` | `boolean` | - | Print each note with its scope or the rule that holds it back, and send nothing. |
+
+---

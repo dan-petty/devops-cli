@@ -334,7 +334,7 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
 #### 2. unrecorded decision claims
 - **Frequency**: Weekly.
 - **Methodology**:
-  1. Read the count of unrecorded decision claims. A claim is a decision entry of the brain with no `recorded_in`. The command devops brain status gives the count after #9694 and #9696. The digest header gives it after #9697.
+  1. Find the unrecorded decision claims. A claim is a decision entry of the brain with no `recorded_in`. Run `devops brain export` in the checkout of a private repository, because each claim of a memory note is private. It prints the kind and the `recorded_in` of each entry. The digest header gives the count after #9697.
   2. Look for a GitHub record of each claim: a docs line, an ADR, `AGENTS.md` or a skill. Run `git grep` for the quote and the date. A claim with a record gets the disposition "recorded". Write down the path of the record.
   3. Write one draft for each claim with no record. Pipe it to `devops brain gate --stdin --origin workstation --json`. On a refusal, fix the draft.
   4. File a draft only when `refused` is null, `private_rules` is empty, `security` is false and `public_allowed` is true. A private claim stays unrecorded in this repository, and a docs line of dan-petty/homelab can hold it. A security claim is never filed ([SECURITY.md](../SECURITY.md#reporting-a-vulnerability)).
@@ -349,7 +349,7 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
      Owner decision YYYY-MM-DD (#<item>): "<quote>"
      ```
   9. A second agent checks each draft against its note. It also checks the coverage: each note of the census has one disposition. It posts one comment on the item. The retry limit is 1 ([SECURITY.md](../SECURITY.md#agent-steps)).
-  10. After each merge, find each confirmed claim that the brain holds as a decision entry. Send an update that sets `recorded_in` to the `path:` link of the docs line. Until the first push of #9696 finishes, the brain holds no decision entry, and this step has no work.
+  10. After each merge, find each confirmed claim that the brain holds as a decision entry. Send an update that sets `recorded_in` to the `path:` link of the docs line. `devops brain memory push` and the accept step bring the decision entries into the brain. With no such entry, this step has no work.
 - **Commands**:
   ```bash
   cat <draft> | devops brain gate --stdin --origin workstation --json
