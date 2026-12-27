@@ -243,7 +243,7 @@ def _build_performance_highlight(
         perf_bits.append(f"service SLI {format_ratio_pct(svc_slo)}")
     throttled = _vector_entries(facts, "prometheus.cpu_throttling")
     if throttled:
-        perf_bits.append(f"{len(throttled)} CPU-throttled containers")
+        perf_bits.append(f"{len(throttled)} CPU-throttled containers or pods")
         status = "Warn" if status == "OK" else status
     mem_hot = _vector_entries(facts, "prometheus.working_set_over_limit")
     if mem_hot:
@@ -650,7 +650,7 @@ def _summarize_kubernetes(facts: Mapping[str, Fact]) -> str:
     if mem_hot:
         pressure.append(f"{len(mem_hot)} containers over 80% memory limit")
     if throttled:
-        pressure.append(f"{len(throttled)} CPU-throttled containers")
+        pressure.append(f"{len(throttled)} CPU-throttled containers or pods")
     if restarts:
         pressure.append(f"{len(restarts)} restarting containers")
 
