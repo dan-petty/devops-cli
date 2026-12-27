@@ -430,4 +430,4 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops brain status [OPTIONS]` | Show if this workstation can use the brain endpoint: its URL, whether it answers, its contract and its highest record schema. Print the last push of the memory notes, the number of records in the quarantine, and the number of your decision entries that no docs line records. With no URL, print the command that sets it. The last line names the private rule file of the local gate. |
 | | `devops brain export [OPTIONS]` | Print each durable brain entry that the caller may read, as one JSON line with the field names of the store. A session of a public repository gets the public entries only. |
 | | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |
-| | `devops brain memory COMMAND [ARGS]...` | Send the memory notes of the agent harnesses to the project brain. |
+| | `devops brain memory COMMAND [ARGS]...` | Exchange the memory notes of the agent harnesses with the project brain. |

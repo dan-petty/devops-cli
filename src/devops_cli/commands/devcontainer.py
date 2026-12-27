@@ -18,6 +18,7 @@ import typer
 from devops_cli.ai.instruction_generator import scaffold_agent_instructions
 from devops_cli.config import os_keyring
 from devops_cli.config.constants import (
+    CONST_AGENTS_DIR_NAME,
     CONST_AGENTS_MD_FILENAME,
     CONST_DEVCONTAINER_DIR_NAME,
     CONST_DEVCONTAINER_IMAGE_PREFIX,
@@ -49,6 +50,7 @@ from devops_cli.devcontainer.agent_files import (
     link_workspace_skills,
     safe_project_name,
     takes_agent_files,
+    takes_machine_paths,
     write_agent_files,
 )
 from devops_cli.devcontainer.devcontainer_plans import (
@@ -636,9 +638,8 @@ def _sync_mcp_configuration(workspace_dir: Path, *, dry_run: bool = False) -> li
                 write_text_file(mcp_dest, synced_text)
             actions.append(f"Synced MCP configuration to {mcp_dest}")
 
-        agents_dir = workspace_dir / ".agents"
-        if agents_dir.exists():
-            agents_mcp_dest = agents_dir / "mcp_config.json"
+        agents_mcp_dest = workspace_dir / CONST_AGENTS_DIR_NAME / "mcp_config.json"
+        if agents_mcp_dest.parent.exists() and takes_machine_paths(agents_mcp_dest):
             if not dry_run:
                 raw_text = vscode_mcp.read_text(encoding="utf-8")
                 synced_text = raw_text.replace("${workspaceFolder}", str(workspace_dir)).replace(

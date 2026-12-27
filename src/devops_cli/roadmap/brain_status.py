@@ -16,6 +16,7 @@ No field holds the token. `cause` is the text of the client error, which names n
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, Final
 
@@ -30,6 +31,8 @@ from devops_cli.security.gitleaks import find_gitleaks_domain_config
 
 REACHABLE: Final = "reachable"
 NOT_CONFIGURED: Final = "not configured"
+# The routine that records a decision claim.
+RECORD_ROUTINE: Final = "Cadence F of docs/ROUTINE_TASKS.md of devops-cli"
 # The host of the endpoint in the line that a person runs, when the settings name no domain.
 _NO_DOMAIN: Final = "<domain>"
 
@@ -78,17 +81,21 @@ def _gate_rule_file() -> str | None:
     return str(path) if has_rules else None
 
 
-def _unrecorded_decisions(repo: str) -> int | None:
-    """The number of active decision entries of the client with no `recorded_in`; None when the
-    endpoint gives no list, or a row does not tell it."""
-    try:
-        rows = own_brain_ids(repo)["ids"]
-    except BrainEndpointError:
-        return None
+def unrecorded_decisions(rows: Sequence[Mapping[str, str]]) -> int | None:
+    """The number of active decision entries in the ids of the client with no `recorded_in`; None
+    when a row does not tell it."""
     if any(row["recorded"] not in ("yes", "no") for row in rows):
         return None
     claims = [row for row in rows if (row["kind"], row["state"]) == ("decision", "active")]
     return sum(1 for row in claims if row["recorded"] == "no")
+
+
+def _unrecorded_decisions(repo: str) -> int | None:
+    """The number for `repo`; None also when the endpoint gives no list."""
+    try:
+        return unrecorded_decisions(own_brain_ids(repo)["ids"])
+    except BrainEndpointError:
+        return None
 
 
 def brain_status(repo: str) -> BrainStatus:
@@ -121,4 +128,12 @@ def brain_status(repo: str) -> BrainStatus:
     )
 
 
-__all__ = ["NOT_CONFIGURED", "REACHABLE", "BrainStatus", "brain_status", "configure_command"]
+__all__ = [
+    "NOT_CONFIGURED",
+    "REACHABLE",
+    "RECORD_ROUTINE",
+    "BrainStatus",
+    "brain_status",
+    "configure_command",
+    "unrecorded_decisions",
+]

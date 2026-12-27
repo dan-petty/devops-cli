@@ -78,9 +78,10 @@ This scaffolds:
 3. `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md`: The rules for every agent task, and a table that routes each task to its document.
 4. `.mcp.json`: the same MCP server for Claude Code.
 5. `kilo.jsonc`: the same MCP server for Kilo Code. Kilo Code reads `AGENTS.md` itself, so it needs no pointer stub.
-6. `.claude/settings.json`: the plugins, the permissions and the variables of Claude Code.
+6. `.claude/settings.json`: the plugins, the permissions, the variables and the session hooks of Claude Code.
+7. `.agents/hooks.json`: the session hook of Antigravity, which gives it the [brain digest](#the-brain-digest-of-a-session).
 
-`init` refuses a folder that has a `.devcontainer/devcontainer.json`. To add only the missing files of the coding agents (items 2 to 6) and leave the manifest unchanged, run `devops devcontainer init --agent-files`.
+`init` refuses a folder that has a `.devcontainer/devcontainer.json`. To add only the missing files of the coding agents (items 2 to 7) and leave the manifest unchanged, run `devops devcontainer init --agent-files`.
 
 ### A workspace that holds clones
 
@@ -440,7 +441,19 @@ To connect external IDE tools (Cursor, Claude Desktop, Antigravity IDE, VS Code)
 }
 ```
 
-The Antigravity IDE reads a copy with the paths of the clone, which each container start writes: `~/.gemini/config/mcp_config.json`, `~/.gemini/antigravity-ide/mcp_config.json` and, when the clone has the folder `.agents/`, `mcp_config.json` in it. Keep the last copy out of git, as `.gitignore` of devops-cli does, because its paths are correct only in one clone.
+The Antigravity IDE reads a copy with the paths of the clone, which each container start writes: `~/.gemini/config/mcp_config.json`, `~/.gemini/antigravity-ide/mcp_config.json` and `mcp_config.json` in the folder `.agents/` of the clone. The paths of the last copy are correct only in one clone. So a start writes it only where git ignores it, as `.gitignore` of devops-cli does, or where the copy is there already.
+
+### The brain digest of a session
+
+A new session of Claude Code or Antigravity starts with the notes that the other harnesses gave the project brain. `.claude/settings.json` and `.agents/hooks.json` hold one hook each for it. The hook prints a file of the workstation and makes no network call.
+
+- **Turn it on**: set `roadmap.brain.url` once on the workstation. Each start of the stdio MCP server then runs `devops brain memory pull` beside the server. So a session reads the digest of the start before it. Run the command by hand to have the newest one now.
+- **The files**: `~/.local/state/devops-cli/brain/<hash>/claude-code.md` and `antigravity.md`, with at most 8,000 bytes each. The hash covers the path of the git folder and the URL of the origin, so a checkout and its worktrees share the files. A session in another repository, in a checkout with no origin, or in a folder with no git repository gets no digest. A session in a subfolder gets the digest of the repository that holds it. When the subfolder has its own `pyproject.toml`, a start there refreshes nothing.
+- **When the files go**: a pull that fails deletes the files of its checkout, except when git does not name the checkout in 3 seconds. Each pull also deletes the files that no pull renewed for 7 days, such as the ones of a deleted checkout or of an earlier origin.
+- **The limits**: a pull reads for 50 seconds at most, and one pull of a checkout runs at a time. When GitHub does not give the visibility of the repository in 10 seconds, such as with an empty quota, the digest has no private entry until the next pull.
+- **No URL**: the hook prints nothing, and the next start deletes the files.
+- **Antigravity**: its hook needs `jq`, which the published image has. The tests check the output of the command against the [documented format](https://antigravity.google/docs/hooks), and no test runs Antigravity itself.
+- **An existing `.claude/settings.json`**: a start keeps it, so it gets no hook. Copy the second `SessionStart` group from the [settings of devops-cli](../.claude/settings.json).
 
 ---
 

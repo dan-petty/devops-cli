@@ -1,0 +1,11 @@
+{
+  "devops-brain-digest": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "p=$(jq -r .cwd); d=$(git -C \"$p\" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && u=$(git -C \"$p\" config --get remote.origin.url 2>/dev/null) && h=$(printf '%s\\n%s' \"$d\" \"$u\" | sha256sum | cut -c1-16) && head -c 8000 \"${XDG_STATE_HOME:-$HOME/.local/state}/devops-cli/brain/$h/antigravity.md\" 2>/dev/null | jq -Rs 'if . == \"\" then {} else {injectSteps: [{systemMessage: {systemMessage: .}}]} end' || echo '{}'",
+        "timeout": 5
+      }
+    ]
+  }
+}

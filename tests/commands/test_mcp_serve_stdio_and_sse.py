@@ -37,6 +37,7 @@ SETTINGS: Final = {
     "DEVOPS_CLI_ROADMAP_BRAIN_MEMORY_PUSH": "true",
 }
 PUSH: Final = ("brain", "memory", "push", "--max-seconds", "50")
+PULL: Final = ("brain", "memory", "pull")
 START: Final = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
 
 
@@ -172,8 +173,10 @@ def _pushed_by_hand(root: Path, repo: str = REPO) -> None:
     brain_push_runs._write(repo, record)
 
 
-def _started(process_fake: ProcessFake) -> list[ProcessCall]:
-    return [call for call in process_fake.calls if call.detached]
+def _started(process_fake: ProcessFake, arguments: tuple[str, ...] = PUSH) -> list[ProcessCall]:
+    """The detached processes of `devops` with `arguments`."""
+    calls = [call for call in process_fake.calls if call.detached]
+    return [call for call in calls if call.argv[-len(arguments) :] == arguments]
 
 
 def _serve(cli: Any, *args: str) -> str:
@@ -259,7 +262,7 @@ def test_the_push_is_a_detached_process_with_no_stream_of_the_server(
 
 @pytest.mark.usefixtures("checkout")
 @pytest.mark.parametrize("missing", [*SETTINGS, "both", "false"])
-def test_a_start_with_no_url_or_no_setting_starts_no_process_and_writes_no_file(
+def test_a_start_with_no_url_or_no_setting_starts_no_push_and_writes_no_file(
     cli: Any,
     fastmcp_runner: FakeFastMCPRunner,
     process_fake: ProcessFake,
@@ -274,8 +277,10 @@ def test_a_start_with_no_url_or_no_setting_starts_no_process_and_writes_no_file(
 
     said = _serve(cli)
 
-    assert (len(fastmcp_runner.calls), process_fake.calls) == (1, [])
+    has_url = missing in ("DEVOPS_CLI_ROADMAP_BRAIN_MEMORY_PUSH", "false")
+    assert (len(fastmcp_runner.calls), _started(process_fake)) == (1, [])
     assert (state_folder().exists(), "memory notes" in said) == (False, False)
+    assert has_url or process_fake.calls == []
 
 
 @pytest.mark.usefixtures("fastmcp_runner")
@@ -346,7 +351,8 @@ def test_a_start_with_no_push_before_starts_none_and_asks_for_one(
 
     said, plan = _serve(cli), _plan_lines(cli(["mcp", "serve", "--dry-run"]).output)
 
-    assert (_started(process_fake), plan) == ([], ["START mcp server (stdio)"])
+    pull = f"START devops {' '.join(PULL)}"
+    assert (_started(process_fake), plan) == ([], [pull, "START mcp server (stdio)"])
     assert "run devops brain memory push here one time" in said
 
 
@@ -398,8 +404,17 @@ def test_a_slow_git_holds_the_start_of_the_server_for_3_seconds_at_most(
 
     said = _serve(cli)
 
-    assert (_started(process_fake), {call.timeout for call in process_fake.calls}) == ([], {3.0})
+    assert (_started(process_fake), _limits(process_fake)) == ([], {3.0})
     assert "The push of the memory notes did not start: TimeoutExpired." in said
+    is_pull_late = "The refresh of the brain digest did not start: TimeoutExpired." in said
+    assert (is_pull_late, len(_started(process_fake, PULL))) == (
+        (True, 0) if slow == "git remote" else (False, 1)
+    )
+
+
+def _limits(process_fake: ProcessFake) -> set[float]:
+    """The limits of the processes that the command waited for."""
+    return {call.timeout for call in process_fake.calls if not call.detached}
 
 
 @pytest.mark.usefixtures("push_on", "fastmcp_runner")
@@ -415,14 +430,18 @@ def test_a_push_that_runs_does_not_hold_the_end_of_the_server(
 
     waiting = [thread for thread in threading.enumerate() if thread.name == "devops-brain-child"]
     end.set()
-    assert [thread.daemon for thread in waiting] == [True]
+    assert [thread.daemon for thread in waiting] == [True, True]
 
 
 @pytest.mark.usefixtures("push_on", "fastmcp_runner")
-def test_the_server_waits_for_the_end_of_the_push(cli: Any, process_fake: ProcessFake) -> None:
+@pytest.mark.parametrize("arguments", [PUSH, PULL], ids=["push", "pull"])
+def test_the_server_waits_for_the_end_of_what_it_starts(
+    cli: Any, process_fake: ProcessFake, arguments: tuple[str, ...]
+) -> None:
     """A child that nobody waits for stays a zombie as long as the server runs."""
     child = FakeChild()
-    process_fake.answer([sys.executable], ProcessAnswer(process=child))
+    command = [sys.executable, "-P", "-m", "devops_cli.entry", *arguments]
+    process_fake.answer(command, ProcessAnswer(process=child))
 
     _serve(cli)
 
@@ -462,7 +481,13 @@ def test_a_rule_file_in_the_home_of_no_user_stops_no_server(
     assert "The push of the memory notes did not start: RuntimeError." in said
 
 
-@pytest.mark.parametrize("fault", ["a file that is no YAML", "two settings that do not agree"])
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [
+        ("a file that is no YAML", "ConfigurationError"),
+        ("two settings that do not agree", "ValidationError"),
+    ],
+)
 def test_a_config_that_cannot_be_read_stops_no_server(
     cli: Any,
     fastmcp_runner: FakeFastMCPRunner,
@@ -470,6 +495,7 @@ def test_a_config_that_cannot_be_read_stops_no_server(
     isolate_devops_cli_config: Path,
     monkeypatch: pytest.MonkeyPatch,
     fault: str,
+    error: str,
 ) -> None:
     """The second fault is an error of pydantic. Each tool of the server names the fault."""
     if fault == "a file that is no YAML":
@@ -482,6 +508,8 @@ def test_a_config_that_cannot_be_read_stops_no_server(
 
     assert (result.exit_code, len(fastmcp_runner.calls), process_fake.calls) == (0, 1, [])
     assert _plan_lines(plan.output) == ["START mcp server (stdio)"]
+    for start in ("push of the memory notes", "refresh of the brain digest"):
+        assert f"The {start} did not start: {error}." in result.stderr
 
 
 @pytest.mark.usefixtures("push_on")
@@ -575,13 +603,139 @@ def test_the_dry_run_lists_the_push_that_the_start_would_start(
     after = _plan_lines(cli(["mcp", "serve", "--dry-run"]).output)
 
     push = f"START devops {' '.join(PUSH)}"
+    pull = f"START devops {' '.join(PULL)}"
     assert (before, plan, after) == (
         ([], True),
-        [push, "START mcp server (stdio)"],
-        ["START mcp server (stdio)"],
+        [push, pull, "START mcp server (stdio)"],
+        [pull, "START mcp server (stdio)"],
     )
 
 
 @pytest.fixture
 def runner() -> CliRunner:
     return CliRunner()
+
+
+# ── the refresh of the brain digest at the start of the stdio server (#9697) ──────────────
+
+
+def _digests(*folders: str) -> dict[str, Path]:
+    """A digest file of an earlier pull in each folder of the state folder."""
+    files = {name: state_folder() / name / "claude-code.md" for name in folders}
+    for file in files.values():
+        file.parent.mkdir(parents=True)
+        file.write_text("private text", encoding="utf-8")
+    return files
+
+
+def _folder_of(root: Path, process_fake: ProcessFake) -> str:
+    """The name of the digest folder of the checkout `root`, whose git folder and origin git
+    names."""
+    from devops_cli.roadmap.brain_pull import digest_folder
+
+    process_fake.answer("git rev-parse", ProcessAnswer(stdout=f"{root / '.git'}\n"))
+    process_fake.answer("git config", ProcessAnswer(stdout=f"https://github.com/{REPO}.git\n"))
+    return digest_folder(root).name
+
+
+@pytest.mark.usefixtures("push_on")
+def test_each_start_refreshes_the_digest_also_when_no_push_is_due(
+    cli: Any, fastmcp_runner: FakeFastMCPRunner, process_fake: ProcessFake, push_on: Path
+) -> None:
+    said = [_serve(cli) for _ in range(3)]
+
+    pulls = _started(process_fake, PULL)
+    assert (len(_started(process_fake)), len(pulls), len(fastmcp_runner.calls)) == (1, 3, 3)
+    assert pulls[0].argv == (sys.executable, "-P", "-m", "devops_cli.entry", *PULL)
+    assert {(call.stdout, call.new_session, call.isolate_env, call.cwd) for call in pulls} == {
+        (None, True, False, push_on)
+    }
+    assert all("brain digest" in line for line in said)
+
+
+@pytest.mark.usefixtures("fastmcp_runner")
+@pytest.mark.parametrize("clone", [None, OTHER_URL])
+def test_a_start_of_a_user_with_no_url_deletes_the_digests_from_before(
+    cli: Any,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
+    clone: str | None,
+) -> None:
+    """The private text of a brain that the user left does not stay on the disk, also when the
+    checkout names a URL."""
+    monkeypatch.delenv("DEVOPS_CLI_CONFIG")
+    brain = {"roadmap": {"brain": {"url": clone}}}
+    (checkout / "config.yaml").write_text(json.dumps(brain), encoding="utf-8")
+    files = _digests("a" * 16, "b" * 16)
+
+    said = _serve(cli)
+
+    assert [file.exists() for file in files.values()] == [False, False]
+    assert (process_fake.calls, "brain digest" in said) == ([], False)
+
+
+@pytest.mark.usefixtures("fastmcp_runner")
+def test_the_url_of_a_cloned_repository_gets_no_pull_and_its_old_digest_goes(
+    cli: Any,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    global_config: Callable[[dict[str, Any]], None],
+    checkout: Path,
+) -> None:
+    """Such an endpoint would get the token, and it would choose the text that a session reads. The
+    config of the clone deletes no digest of another repository."""
+    monkeypatch.delenv("DEVOPS_CLI_CONFIG")
+    clone = {"roadmap": {"brain": {"url": OTHER_URL}}}
+    (checkout / "config.yaml").write_text(json.dumps(clone), encoding="utf-8")
+    global_config({"roadmap": {"brain": {"url": URL}}})
+    own = _folder_of(checkout, process_fake)
+    files = _digests(own, "b" * 16)
+
+    _serve(cli)
+    plan = _plan_lines(cli(["mcp", "serve", "--dry-run"]).output)
+
+    assert load_settings().roadmap.brain.url == OTHER_URL
+    assert (_started(process_fake, PULL), plan) == ([], ["START mcp server (stdio)"])
+    assert {name: file.exists() for name, file in files.items()} == {own: False, "b" * 16: True}
+    assert _limits(process_fake) == {3.0}
+
+
+@pytest.mark.usefixtures("push_on")
+@pytest.mark.parametrize("slow", ["git remote", "git rev-parse", "git config"])
+def test_a_slow_git_ends_the_refresh_after_3_seconds(
+    cli: Any, process_fake: ProcessFake, slow: str
+) -> None:
+    """Each server starts a refresh, so the ones that wait would pile up."""
+    process_fake.answer(slow, ProcessAnswer(side_effect=subprocess.TimeoutExpired(slow, 3.0)))
+
+    result = cli(["brain", "memory", "pull"])
+
+    assert (result.exit_code, _limits(process_fake)) == (1, {3.0})
+    assert "(TimeoutExpired)" in result.output
+
+
+@pytest.mark.usefixtures("push_on")
+@pytest.mark.parametrize(
+    "fault", [PermissionError(13, "denied"), RuntimeError("can't start new thread")]
+)
+def test_a_pull_that_cannot_start_stops_no_server(
+    cli: Any, fastmcp_runner: FakeFastMCPRunner, process_fake: ProcessFake, fault: Exception
+) -> None:
+    process_fake.answer([sys.executable], ProcessAnswer(side_effect=fault))
+
+    said = _serve(cli)
+
+    assert len(fastmcp_runner.calls) == 1
+    assert f"refresh of the brain digest did not start: {type(fault).__name__}" in said
+
+
+@pytest.mark.usefixtures("fastmcp_runner")
+def test_a_working_folder_of_no_repository_starts_no_pull(
+    cli: Any, push_on: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(push_on.parent)
+
+    _serve(cli)
+
+    assert _started(process_fake, PULL) == []

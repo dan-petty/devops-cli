@@ -115,7 +115,6 @@ _NOTHING_TO_EXPORT: Final[str] = (
     "The export is empty: the brain gave no entry that this session may read. The endpoint gives "
     "none for a repository that service.repos of the cluster does not name."
 )
-_RECORD_ROUTINE: Final[str] = "to record them, run Cadence F of docs/ROUTINE_TASKS.md of devops-cli"
 _STALE_DIGEST: Final[str] = (
     "The brain did not answer: this is the digest that was read at {read_at}."
 )
@@ -623,6 +622,8 @@ def status_cmd(
 
 def _print_push_state(status: BrainStatus) -> None:
     """The last push of the memory notes, the notes that stay here and the decisions to record."""
+    from devops_cli.roadmap.brain_status import RECORD_ROUTINE
+
     push = status.last_push
     if push is None:
         write_stdout("last_push: no record\n")
@@ -634,7 +635,7 @@ def _print_push_state(status: BrainStatus) -> None:
         if push.cause:
             write_stdout(f"last_push_cause: {push.cause}\n")
     held, claims = status.quarantine_lines, status.unrecorded_decisions
-    routine = f"  ({_RECORD_ROUTINE})" if claims else ""
+    routine = f"  (to record them, run {RECORD_ROUTINE})" if claims else ""
     write_stdout(f"quarantine: {'unknown' if held is None else held}\n")
     write_stdout(f"unrecorded_decisions: {'unknown' if claims is None else claims}{routine}\n")
 

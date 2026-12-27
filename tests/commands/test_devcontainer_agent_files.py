@@ -17,7 +17,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.paths import REPO_ROOT
 
 # The files that agents read in the root of a folder, and the folder of the skills.
-_AGENT_PATHS = (".claude", ".mcp.json", ".vscode", "kilo.jsonc")
+_AGENT_PATHS = (".agents", ".claude", ".mcp.json", ".vscode", "kilo.jsonc")
 _CLIENT_FILES = (".claude/settings.json", ".mcp.json")
 _STARTS_A_PROGRAM = (".pre-commit-config.yaml", "pyproject.toml")
 
@@ -238,6 +238,7 @@ def test_init_agent_files_gives_a_project_the_files_of_each_client(
 
     assert (result.exit_code, (project / ".devcontainer").exists()) == (0, False)
     assert sorted(_content(project)) == [
+        ".agents/hooks.json",
         ".claude/settings.json",
         ".mcp.json",
         ".vscode/mcp.json",
@@ -283,6 +284,38 @@ def test_a_start_of_a_clone_at_another_path_changes_no_tracked_file(
     antigravity = json.loads((clone / ".agents" / "mcp_config.json").read_text(encoding="utf-8"))
     assert (result.exit_code, _git(clone, "status", "--short")) == (0, "")
     assert antigravity["mcpServers"]["devops-cli"]["cwd"] == str(clone)
+
+
+@pytest.mark.live("git")
+@pytest.mark.parametrize("folder", [".", "tools/dev"], ids=["root", "subfolder"])
+@pytest.mark.parametrize("ignored", [True, False])
+def test_the_antigravity_copy_of_a_project_is_no_new_file_in_git(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+    ignored: bool,
+) -> None:
+    """The copy holds paths of one machine, and each project now has the folder `.agents/`. So a
+    start writes the copy only where git ignores it. It keeps a copy that is there up to date."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    checkout = tmp_path / "product"
+    workspace = checkout / folder
+    workspace.mkdir(parents=True)
+    (workspace / "pyproject.toml").write_text("[tool.ruff]\n", encoding="utf-8")
+    (checkout / ".gitignore").write_text("mcp_config.json\n" if ignored else "", encoding="utf-8")
+    _git(checkout, "init", "--quiet")
+    cli("devcontainer", "init", str(workspace), "--agent-files")
+    _commit_all(checkout)
+    copy = workspace / ".agents" / "mcp_config.json"
+
+    cli("devcontainer", "post-start", "--workspace", str(workspace))
+    after = (_git(checkout, "status", "--short"), copy.exists())
+    copy.write_text("{}\n", encoding="utf-8")
+    cli("devcontainer", "post-start", "--workspace", str(workspace))
+
+    assert after == ("", ignored)
+    assert "mcpServers" in json.loads(copy.read_text(encoding="utf-8"))
 
 
 @pytest.mark.live("git")

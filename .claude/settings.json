@@ -25,6 +25,16 @@
             "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -f \"$CLAUDE_PROJECT_DIR/.pre-commit-config.yaml\" ] && command -v uv >/dev/null || exit 0; cd \"$CLAUDE_PROJECT_DIR\" && uv run pre-commit install >&2"
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=${CLAUDE_PROJECT_DIR:-.}; d=$(git -C \"$p\" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && u=$(git -C \"$p\" config --get remote.origin.url 2>/dev/null) && h=$(printf '%s\\n%s' \"$d\" \"$u\" | sha256sum | cut -c1-16) && head -c 8000 \"${XDG_STATE_HOME:-$HOME/.local/state}/devops-cli/brain/$h/claude-code.md\" 2>/dev/null; exit 0",
+            "timeout": 3
+          }
+        ]
       }
     ]
   },

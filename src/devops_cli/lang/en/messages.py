@@ -2737,6 +2737,10 @@ class MCPMessages:
         "No push of the memory notes started: no checkout of this repository is known to push. To "
         "push from this checkout from now on, run devops brain memory push here one time.\n"
     )
+    memory_pull_started: str = (
+        "Started a refresh of the brain digest, which the next session of this repository reads.\n"
+    )
+    memory_pull_not_started: str = "The refresh of the brain digest did not start: {cause}.\n"
     memory_push_other_checkout: str = (
         "No push of the memory notes started: the last one of this repository came from the checkout "
         "{checkout}. To push from this checkout from now on, run devops brain memory push here.\n"

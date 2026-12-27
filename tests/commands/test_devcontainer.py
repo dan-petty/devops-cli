@@ -1596,7 +1596,7 @@ def test_init_scaffolds_claude_settings_whose_cloud_session_installs_the_git_hoo
     result = runner.invoke(app, ["init", str(tmp_path), "--name", "test-project"])
 
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    (group,) = settings["hooks"]["SessionStart"]
+    group, digest = settings["hooks"]["SessionStart"]
     (hook,) = group["hooks"]
     assert (result.exit_code, group["matcher"], hook["type"], hook["command"]) == (
         0,
@@ -1605,6 +1605,10 @@ def test_init_scaffolds_claude_settings_whose_cloud_session_installs_the_git_hoo
         '[ "$CLAUDE_CODE_REMOTE" = true ] && [ -f "$CLAUDE_PROJECT_DIR/.pre-commit-config.yaml" ]'
         ' && command -v uv >/dev/null || exit 0; cd "$CLAUDE_PROJECT_DIR" && uv run pre-commit'
         " install >&2",
+    )
+    assert (digest["matcher"], [hook["timeout"] for hook in digest["hooks"]]) == (
+        "startup|resume|clear|compact",
+        [3],
     )
 
 

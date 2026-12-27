@@ -68,8 +68,8 @@ AUTOMATIC_PUSH: Final = (
 )
 # The settings that a start takes from the config of the user only.
 _OF_THE_USER: Final = ("memory_push", "url", "private_rules_path")
-# What a start can raise. No fault of a push stops the server. A path in the home of an unknown user,
-# such as `~rules.toml`, gives a `RuntimeError`.
+# What a start can raise. No fault of a push or a pull stops the server. A path in the home
+# of an unknown user, such as `~rules.toml`, gives a `RuntimeError`.
 START_FAULTS: Final = (OSError, ValueError, RuntimeError, SubprocessError, DevOpsCLIError)
 
 type Outcome = Literal["finished", "stopped", "failed", "not finished"]

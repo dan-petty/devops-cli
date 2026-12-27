@@ -424,7 +424,7 @@ Deployment `valkey-roadmap` (`k8s/devops/valkey-roadmap/`) runs one [Valkey](htt
   5. After the owner names the sentinel write, an agent runs `devops k8s valkey-roadmap-check --init-sentinel`.
   6. Clients send their memories again at the next push.
   Damage of brain data only runs step 3 alone. Targets: RPO about 25 h for any write; RTO of brain reads and writes about 1 h (agent steps only).
-- **Retention after a purge.** Live disk clears after the AOF rewrite and RDB save; k8up backups retain up to 13 days; Argo artifacts and logs expire after 7 days (`argo-artifacts`); stage and runner run folders use `emptyDir`; job digests are rewritten by `brain-purge`; the last digest in the state folder of a workstation changes at the next `devops brain digest` that the endpoint answers; harness transcripts are outside purge reach; traces and logs carry no argument and no entry text. A leaked secret requires rotation by a person.
+- **Retention after a purge.** Live disk clears after the AOF rewrite and RDB save; k8up backups retain up to 13 days; Argo artifacts and logs expire after 7 days (`argo-artifacts`); stage and runner run folders use `emptyDir`; job digests are rewritten by `brain-purge`; the digests in the state folder of a workstation change at the next `devops brain digest` and `devops brain memory pull` that the endpoint answers; of a deleted checkout, the files `<hash>/<harness>.md` go with the first pull after 7 days, and the files `digest-<hash>.json` stay until a person deletes them; harness transcripts are outside purge reach; traces and logs carry no argument and no entry text. A leaked secret requires rotation by a person.
 
 ## Image pins
 

@@ -245,7 +245,7 @@ devops brain gate [OPTIONS]
 
 ## `devops brain memory`
 
-**Send the memory notes of the agent harnesses to the project brain.**
+**Exchange the memory notes of the agent harnesses with the project brain.**
 
 ```bash
 devops brain memory COMMAND [ARGS]...
@@ -266,5 +266,20 @@ devops brain memory push [OPTIONS]
 | `--max-seconds` | `integer` | - | Send no more records after this time, and leave the rest for the next push. The push that the stdio MCP server starts sets it. Without it, the push has no limit. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print each note with its scope or the rule that holds it back, and send nothing. |
+
+### `devops brain memory pull`
+
+**Replace the brain digest that a new session of Claude Code or Antigravity reads. The files are in the state folder of the user, one folder for each repository. With no roadmap.brain.url, delete them.**
+
+```bash
+devops brain memory pull [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--json` | `boolean` | - | Print the result as JSON. |
+| `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
 ---
