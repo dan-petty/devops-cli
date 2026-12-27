@@ -36,6 +36,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -68,6 +71,7 @@ from devops_cli.roadmap.brain_service import (
 )
 from devops_cli.roadmap.brain_store import WORKSTATION_CLIENT
 from devops_cli.roadmap.brain_visibility import Reader, allowed_visibility
+from devops_cli.roadmap.phases.parallel import runs_at_once
 
 logger = logging.getLogger(__name__)
 
@@ -83,11 +87,31 @@ _NO_ENTRY: Final = "holds no entry"
 _AWAY: Final = (BrainEndpointUnavailableError, BrainEndpointStoreError)
 
 
+# The repository of `one_lookup` and its visibility.
+_looked_up: ContextVar[tuple[str, str | None] | None] = ContextVar("brain_visibility", default=None)
+
+
+@contextmanager
+def one_lookup(repo: str, seconds: float) -> Iterator[None]:
+    """In this block, one lookup gives the visibility of `repo` for each read. GitHub can hold a
+    request until its quota is full again, so the visibility is unknown after `seconds`."""
+    (end,) = runs_at_once(lambda _: _visibility(repo), count=1, seconds=seconds)
+    if end.error is not None:
+        raise end.error
+    token = _looked_up.set((repo, end.result))
+    try:
+        yield
+    finally:
+        _looked_up.reset(token)
+
+
 def _visibility(repo: str) -> str | None:
     """The visibility of `repo`; None when nothing tells it. GitHub comes first, because the RAG
     index keeps the visibility of the last ingest."""
     from devops_cli.github.rate_limiter import run_gh
 
+    if (known := _looked_up.get()) is not None and known[0] == repo:
+        return known[1]
     try:
         return ingest.github_visibility(repo, run_gh) or rag_scope.repository_visibility(repo)
     except (DevOpsCLIError, OSError) as exc:
@@ -328,6 +352,7 @@ def _kept_digest(path: Path, repo: str) -> dict[str, Any] | None:
 __all__ = [
     "brain_digest",
     "list_brain_entries",
+    "one_lookup",
     "own_brain_ids",
     "own_ids_and_schema",
     "read_brain_entry",

@@ -16,6 +16,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from devops_cli.config.constants import (
+    CONST_AGENTS_HOOKS_PATH,
     CONST_CANONICAL_OCI_SOURCE,
     CONST_CLAUDE_MCP_JSON_NAME,
     CONST_CLAUDE_SETTINGS_PATH,
@@ -29,7 +30,7 @@ from devops_cli.config.constants import (
     CONST_WORKSPACE_SKILLS,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.core.repo import get_repo_origin_name
+from devops_cli.core.repo import get_repo_origin_name, is_ignored_by_git
 from devops_cli.core.templating import render_json_template
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.output import write_text_file
@@ -58,8 +59,11 @@ _CLAUDE_SETTINGS = AgentFile(
 # Kilo Code reads `AGENTS.md` itself, but its MCP servers come from `kilo.jsonc`, which names the
 # command as one array and the variables as `environment`.
 _KILO = AgentFile("Kilo Code MCP servers", CONST_KILO_CONFIG_NAME, "kilo_mcp.json.j2")
+_ANTIGRAVITY_HOOKS = AgentFile(
+    "Antigravity session hooks", CONST_AGENTS_HOOKS_PATH, "agents_hooks.json.j2"
+)
 
-_PROJECT_FILES = (_VSCODE, _CLAUDE, _CLAUDE_SETTINGS, _KILO)
+_PROJECT_FILES = (_VSCODE, _CLAUDE, _CLAUDE_SETTINGS, _KILO, _ANTIGRAVITY_HOOKS)
 _REPOS_WORKSPACE_FILES = (
     _CLAUDE._replace(template="claude_workspace_mcp.json.j2"),
     _CLAUDE_SETTINGS,
@@ -110,6 +114,15 @@ def write_agent_files(
             write_text_file(target, render_json_template(file.template, project_name=name))
         written.append((file.label, target))
     return written
+
+
+def takes_machine_paths(file: Path) -> bool:
+    """Whether a start can write `file` with paths of this machine: it is there already, git ignores
+    it, or it is in no git repository. In a commit, the paths would be wrong on each other machine."""
+    if file.exists():
+        return True
+    checkout = next((up for up in file.parents if (up / CONST_GIT_DIR_NAME).exists()), None)
+    return checkout is None or is_ignored_by_git(checkout, file)
 
 
 def _devops_cli_clone(clones: Path) -> Path | None:

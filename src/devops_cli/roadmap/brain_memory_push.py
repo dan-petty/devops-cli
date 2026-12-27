@@ -373,6 +373,18 @@ def _to_fix(note: MemoryNote, entry: _Entry) -> NoteToFix | None:
     return None
 
 
+def notes_to_fix(root: Path, repo: str, answer: Mapping[str, Any]) -> dict[str, list[NoteToFix]]:
+    """The notes of the main checkout `root` to fix or delete, by harness. `answer` holds the ids of
+    the client. Nothing leaves here, so gitleaks does not run."""
+    entries = _entries(answer, repo)
+    found: dict[str, list[NoteToFix]] = {}
+    for note in read_notes(root, repo).notes:
+        entry = entries.get((note.scope, note.identifier), _Entry())
+        if (to_fix := _to_fix(note, entry)) is not None:
+            found.setdefault(note.harness, []).append(to_fix)
+    return found
+
+
 # ── the push ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -538,6 +550,7 @@ __all__ = [
     "NoteToFix",
     "PushResult",
     "local_notes",
+    "notes_to_fix",
     "push_memory",
     "shown_name",
 ]

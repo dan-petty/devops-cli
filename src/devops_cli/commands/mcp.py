@@ -40,15 +40,19 @@ def server_args(
 
 
 def plan_serve(args: dict[str, Any]) -> list[PlannedRequest]:
-    """The bind (`sse` and `streamable-http`), the push of the memory notes that is due (`stdio`) and
-    the start of the MCP server. The server makes no outbound request when it starts: the tools make
-    requests only when a client calls them."""
+    """The bind (`sse` and `streamable-http`), the push of the memory notes and the refresh of the
+    brain digest that are due (`stdio`), and the start of the MCP server. The server makes no
+    outbound request when it starts: the tools make requests only when a client calls them."""
     requests: list[PlannedRequest] = []
     if args["transport"] == "stdio":
+        from devops_cli.roadmap.brain_pull import AUTOMATIC_PULL, due_pull
         from devops_cli.roadmap.brain_push_runs import AUTOMATIC_PUSH, due_push
 
         if due_push() is not None:
             command = " ".join(("devops", *AUTOMATIC_PUSH))
+            requests.append(PlannedRequest(method="START", target=command))
+        if due_pull():
+            command = " ".join(("devops", *AUTOMATIC_PULL))
             requests.append(PlannedRequest(method="START", target=command))
     if args["transport"] in {"sse", "streamable-http"}:
         requests.append(PlannedRequest(method="BIND", target=f"tcp {args['host']}:{args['port']}"))
@@ -133,9 +137,11 @@ def serve_cmd(
     else:
         # For stdio, stdout must carry ONLY MCP JSON-RPC. Write status to stderr.
         write_stderr(MESSAGES.mcp.starting_stdio)
+        from devops_cli.roadmap.brain_pull import start_pull
         from devops_cli.roadmap.brain_push_runs import start_due_push
 
         write_stderr(start_due_push())
+        write_stderr(start_pull())
 
     try:
         runner_fn = getattr(sys.modules[__name__], "run_mcp_server")

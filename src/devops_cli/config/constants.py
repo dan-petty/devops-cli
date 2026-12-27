@@ -288,6 +288,10 @@ CONST_WORKSPACE_SKILLS: Final[tuple[str, ...]] = (
 # Kilo Code reads project-scoped MCP servers from `kilo.jsonc` at the repository root. It reads
 # neither `.mcp.json` nor `.vscode/mcp.json`, and `.kilo/kilo.jsonc` is left out of git.
 CONST_KILO_CONFIG_NAME = "kilo.jsonc"
+# The folder of a project that Antigravity reads: its hooks, and the MCP servers with the paths of
+# the machine.
+CONST_AGENTS_DIR_NAME: Final[str] = ".agents"
+CONST_AGENTS_HOOKS_PATH: Final[str] = f"{CONST_AGENTS_DIR_NAME}/hooks.json"
 CONST_MCP_EAGER_DOMAINS: Final[frozenset[str]] = frozenset({"ai", "review", "config", "workspace"})
 # The tag of a tool whose prefix is in neither set of domains; no hydration enables it.
 CONST_MCP_WITHHELD_TAG: Final[str] = "withheld"

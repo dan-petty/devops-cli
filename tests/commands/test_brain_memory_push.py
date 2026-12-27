@@ -1232,3 +1232,41 @@ def _status() -> dict[str, Any]:
         CliRunner().invoke(app, ["brain", "status", "--json"]).stdout
     )
     return value
+
+
+# ── the digest of a pull (#9697) ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_note_of_one_harness_is_in_the_digest_of_the_other_one(
+    folder: Path, checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The store selects the entries. After a tombstone, the next pull has no word of the note."""
+    from devops_cli.ai.rag import ingest, scope
+    from devops_cli.roadmap.brain_pull import digest_folder
+
+    monkeypatch.setattr(scope, "repository_visibility", lambda repo: "private")
+    monkeypatch.setattr(ingest, "github_visibility", lambda repo, runner: "private")
+    _write(folder, "alpha", "Seen in #12. The kiln is slow.")
+    _write(folder, "bravo")
+    _push()
+    _accepted()
+    given = _pulled(digest_folder(checkout))
+    (folder / "alpha.md").unlink()
+    _push()
+    _accepted()
+
+    later = _pulled(digest_folder(checkout))
+
+    assert {name: "About alpha" in text for name, text in given.items()} == {
+        "antigravity": True,
+        "claude-code": False,
+    }
+    assert ("kiln" in given["antigravity"], "kiln" in later["antigravity"]) == (True, False)
+    assert "About bravo" in later["antigravity"]
+
+
+def _pulled(digests: Path) -> dict[str, str]:
+    result = CliRunner().invoke(app, ["brain", "memory", "pull"])
+    assert result.exit_code == 0, result.output
+    return {file.stem: file.read_text(encoding="utf-8") for file in digests.glob("*.md")}

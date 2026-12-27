@@ -1292,6 +1292,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the limit of a git call at the start of the stdio server: a harness waits for the server",
     ),
+    "DEFAULT_ROADMAP_BRAIN_DIGEST_RETENTION_DAYS": (
+        "other",
+        "the age at which a pull deletes the digest files that no pull renewed (#9697)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
         "kept",
         "per-run cap on orphan/expired key deletions in repair (#4687)",

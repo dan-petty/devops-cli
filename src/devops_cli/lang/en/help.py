@@ -3470,7 +3470,12 @@ class BrainCommandHelp:
         "Print each durable brain entry that the caller may read, as one JSON line with the field "
         "names of the store. A session of a public repository gets the public entries only."
     )
-    memory_app: str = "Send the memory notes of the agent harnesses to the project brain."
+    memory_app: str = "Exchange the memory notes of the agent harnesses with the project brain."
+    memory_pull: str = (
+        "Replace the brain digest that a new session of Claude Code or Antigravity reads. The files "
+        "are in the state folder of the user, one folder for each repository. With no "
+        "roadmap.brain.url, delete them."
+    )
     memory_push: str = (
         "Send the local memory notes of Claude Code and Kilo that the project brain lacks, and end "
         "the entry of each note that is gone. The notes are the ones of the main checkout, also in a "
