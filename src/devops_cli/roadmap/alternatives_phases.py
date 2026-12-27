@@ -76,9 +76,9 @@ from devops_cli.roadmap.alternatives import (
     job_comments_fit,
     package_systems_of,
     select_items,
-    skip_class_of,
     validate_reply,
 )
+from devops_cli.roadmap.alternatives_due import skip_class_of
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.alternatives_retry import cleared_class_marks
 from devops_cli.roadmap.ask_tools import research_ask

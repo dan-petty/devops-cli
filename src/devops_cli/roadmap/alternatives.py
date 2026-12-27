@@ -167,6 +167,12 @@ from devops_cli.roadmap.adr import (
 )
 from devops_cli.roadmap.adr_conflict_asked import ConflictCase, conflict_asked_of
 from devops_cli.roadmap.agent_run import error_answer
+from devops_cli.roadmap.alternatives_due import (
+    check_is_due,
+    checked_at,
+    recorded_time,
+    skip_class_of,
+)
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE, load_fixable_codes
 from devops_cli.roadmap.alternatives_retry import (
     cleared_class_marks,
@@ -192,7 +198,6 @@ from devops_cli.roadmap.brain_digest import (
 )
 from devops_cli.roadmap.brain_index import BrainIndex
 from devops_cli.roadmap.claim import claimed_by
-from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.decision_point import Mode, ResolverChain, chain_of
 from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.failure import FailureClass, failure_class_of
@@ -271,13 +276,6 @@ from devops_cli.valkey.tiered import TieredMapping
 logger = logging.getLogger(__name__)
 
 _PROMPT = "roadmap_alternatives.md"
-
-# The skip classes (#2946): the Conventional Commit types whose items ask for no tool, and a `fix`
-# of an internal defect, which a Python traceback in the body shows.
-_SKIP_COMMIT_TYPES: tuple[str, ...] = ("test", "docs", "refactor", "chore", "ci", "perf")
-_STACK_TRACE_TEXT = "Traceback (most recent call last)"
-_STACK_TRACE_CLASS = "fix-with-stack-trace"
-_FIX_TYPE = "fix"
 
 # ── The reply ─────────────────────────────────────────────────────────────────
 
@@ -899,30 +897,9 @@ def body_hash_of(body: str) -> str:
     return hash_text(_person_text(body))
 
 
-def _recorded_time(item: Item, key: AlternativesRecordKey, name: str) -> datetime | None:
-    """The time that the job record of `item` holds at `key`, or None when it holds none or the
-    value is not a time."""
-    recorded = item.job_record.get(key)
-    if not recorded:
-        return None
-    try:
-        return as_utc(datetime.fromisoformat(recorded))
-    except ValueError:
-        logger.warning(
-            "The %s time recorded on #%d is not a time; the item is checked.", name, item.number
-        )
-        return None
-
-
-def _checked_at(item: Item) -> datetime | None:
-    """When the job's last check of `item` ran, or None when it recorded none or the record is
-    not a time."""
-    return _recorded_time(item, AlternativesRecordKey.CHECKED_AT, "check")
-
-
 def _in_retry_delay(item: Item, retry_days: int, now: datetime) -> bool:
     """Whether the last check of `item` failed less than its retry delay before `now`."""
-    failed_at = _recorded_time(item, AlternativesRecordKey.FAILED_AT, "failure")
+    failed_at = recorded_time(item, AlternativesRecordKey.FAILED_AT, "failure")
     return failed_at is not None and now - failed_at < retry_delay(item, retry_days)
 
 
@@ -935,22 +912,6 @@ def _is_eligible(item: Item) -> bool:
         and not item.is_tracker
         and not item.is_task
     )
-
-
-def _is_due(
-    item: Item, checked_at: datetime, recheck_days: int, now: datetime, adr_hash: str | None
-) -> bool:
-    """Whether the check of `item` made at `checked_at` is old, or its text changed since, or the
-    ADRs `adr_hash` stands for differ from the ones that the check read (#4661). A skip class
-    reads no ADR."""
-    old = now - checked_at > timedelta(days=recheck_days)
-    changed = item.job_record.get(AlternativesRecordKey.BODY_HASH) != body_hash_of(item.body)
-    other_adrs = (
-        adr_hash is not None
-        and skip_class_of(item) is None
-        and item.job_record.get(AlternativesRecordKey.ADR_HASH) != adr_hash
-    )
-    return old or changed or other_adrs
 
 
 def _priority_settled_at(store: RoadmapStore, item: Item) -> datetime | None:
@@ -1040,7 +1001,7 @@ def takeable_unchecked(items: Sequence[Item], *, now: datetime, retry_days: int)
         1
         for item in items
         if _is_eligible(item)
-        and _checked_at(item) is None
+        and checked_at(item) is None
         and not _in_retry_delay(item, retry_days, now)
     )
 
@@ -1118,17 +1079,17 @@ def select_items(
     without_check = 0
     oldest_check: datetime | None = None
     for item in filter(_is_eligible, store.items()):
-        checked_at = _checked_at(item)
-        if checked_at is None:
+        checked = checked_at(item)
+        if checked is None:
             without_check += 1
-        elif oldest_check is None or checked_at < oldest_check:
-            oldest_check = checked_at
+        elif oldest_check is None or checked < oldest_check:
+            oldest_check = checked
         if _in_retry_delay(item, retry_days, now):
             continue
-        if checked_at is None:
+        if checked is None:
             unchecked.append(item)
-        elif _is_due(item, checked_at, recheck_days, now, adr_hash):
-            due.append((checked_at, item))
+        elif check_is_due(item, recheck_days=recheck_days, now=now, adr_hash=adr_hash):
+            due.append((checked, item))
         else:
             current.append(item)
     if fast:
@@ -1234,17 +1195,6 @@ def alternatives_request(
 
 
 _request = alternatives_request
-
-
-def skip_class_of(item: Item) -> str | None:
-    """The skip class of `item`: its Conventional Commit type when the type is in the closed list,
-    `fix-with-stack-trace` for a `fix` whose body holds a Python traceback, else None (#2946)."""
-    kind = commit_type(item.title)
-    if kind in _SKIP_COMMIT_TYPES:
-        return kind
-    if kind == _FIX_TYPE and _STACK_TRACE_TEXT in item.body:
-        return _STACK_TRACE_CLASS
-    return None
 
 
 def _search_missing(tools: AlternativesTools) -> str | None:
@@ -2621,7 +2571,7 @@ def render_alternatives_plan(plan: AlternativesPlan) -> str:
             texts.alternatives_current_line.format(
                 number=item.number,
                 title=item.title,
-                date=_day(_checked_at(item)),
+                date=_day(checked_at(item)),
             )
             for item in plan.current
         ]
@@ -2666,7 +2616,6 @@ __all__ = [
     "record_coverage",
     "render_alternatives_plan",
     "select_items",
-    "skip_class_of",
     "takeable_unchecked",
     "validate_reply",
 ]

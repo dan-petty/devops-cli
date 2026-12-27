@@ -2965,7 +2965,7 @@ def test_skip_class_a_recheck_with_a_new_result_posts_no_comment(
 def test_skip_class_an_item_of_another_type_goes_to_the_model(
     store: InMemoryRoadmapStore, web_key: None, title: str, body: str
 ) -> None:
-    from devops_cli.roadmap.alternatives import skip_class_of
+    from devops_cli.roadmap.alternatives_due import skip_class_of
 
     number = _item(store, title, body=body)
     script = _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE))

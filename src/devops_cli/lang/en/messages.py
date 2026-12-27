@@ -5169,6 +5169,7 @@ class RoadmapMessages:
             "item": "<item>",
             "blocker": "<blocking item>",
             "path": "<cited path>",
+            "adr": "<ADR file>",
             "named_issue": "<named issue>",
             "branch": "<branch>",
             "new_branch": "<new branch>",
@@ -5297,6 +5298,7 @@ class RoadmapMessages:
             "check_on": "the repository is public and a search provider is configured",
             "urgent_unchecked": "an open P0 or P1 item that the check can take has no check",
             "item_not_skip_class": "the item is no skip class",
+            "adrs_checked": "the item has an alternatives check and is no skip class",
             "check_changed": (
                 "the check is the first one of the item, or its verdict or its tool differs "
                 "from the record of the earlier check"
@@ -5373,6 +5375,7 @@ class RoadmapMessages:
             ),
             "evidence": "for each piece of evidence the model cites",
             "alternatives_item": "for each item the run checks, at most --limit",
+            "adr": "for each ADR of the default branch",
             "retitle_item": (
                 "for each item with a long title or an unlisted title type, at most --limit"
             ),
