@@ -6,9 +6,8 @@
 
 ## What Changes
 
-- When the text after the space is the name of a value, the rule keeps the credential word of that name. The rule for names then masks the value.
-- The text before that word is masked when it has 10 characters or more, the shortest text that the rule reads as a token. So a token that ends in such a word does not become readable.
-- An option such as `--password` or `db-password` after the space is no value.
+- When the text after the space is a name that has its own value, after a separator or a space, the match ends before the credential word of that name. The rules then read the word and mask its value.
+- The text before that word is masked at each length. So the rule shows no more of a token than the credential word at its end.
 - The rule for a `Bearer` token does the same.
 
 ## Capabilities

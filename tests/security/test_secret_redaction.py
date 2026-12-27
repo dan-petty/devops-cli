@@ -1870,13 +1870,20 @@ def test_a_credential_with_no_separator_is_masked_on_the_line_after_another_one(
 @pytest.mark.parametrize(
     ("line", "masked"),
     [
-        ("secret DB_PASSWORD={}", "secret DB_PASSWORD=<masked-password>"),
+        ("secret DB_PASSWORD={}", "secret <masked-token>PASSWORD=<masked-password>"),
         ('token spring.redis.password: "{}"', "token <masked-token>password=<masked-password>"),
-        ("secret prod1_dbPw={}", "secret prod1_dbPw=<masked-password>"),
+        ("secret prod1_dbPw={}", "secret <masked-token>Pw=<masked-password>"),
         ("Bearer Prod1DatabasePassword={}", "Bearer <masked-token>Password=<masked-password>"),
-        ("Bearer app1.secret={}", "Bearer app1.secret=<masked-secret>"),
+        ("Bearer app1.secret={}", "Bearer <masked-token>secret=<masked-secret>"),
         ("secret --password {}", "secret --password <masked-token>"),
+        ("secret PRIVATE_KEY={}", "secret PRIVATE_KEY=<masked-api-key>"),
         ("token db-password {}", "token db-password <masked-token>"),
+        ("secret --DB-PASSWORD {}", "secret <masked-token>PASSWORD <masked-token>"),
+        ("Bearer App1.Password {}", "Bearer <masked-token>Password <masked-token>"),
+        (
+            "token --db2-token --a.secret {}",
+            "token <masked-token>token <masked-token>secret <masked-token>",
+        ),
     ],
 )
 def test_the_value_after_two_credential_names_is_masked(line: str, masked: str) -> None:
@@ -1894,6 +1901,9 @@ def test_the_value_after_two_credential_names_is_masked(line: str, masked: str) 
         "secret prod1_dbPw={}",
         'secret DB_PASSWORD\\": \\"{}\\"',
         "Bearer --password {}",
+        "secret --postgres-admin-password {}",
+        "token spring.datasource.password {}",
+        "Bearer Prod-1-Token {}",
     ],
 )
 @pytest.mark.parametrize("before", ["", "token=abcdefghijkl\n"])
@@ -1911,15 +1921,21 @@ def test_the_value_after_two_credential_names_is_masked_in_json_text(
     assert (_VALUE in masked, redact_text(masked) == masked) == (False, True)
 
 
-def test_a_token_that_ends_in_a_credential_word_is_masked() -> None:
-    """A token with `pw` and `==` at its end is no name, and one before a colon stays hidden."""
-    assert (
-        redact_text(f"token {_VALUE}7Pw== is old"),
-        _VALUE in redact_text(f"token {_VALUE}7Pw: old"),
-    ) == (
-        "token <masked-token> is old",
-        False,
-    )
+@pytest.mark.parametrize(
+    ("line", "masked"),
+    [
+        # A Base64 token can end in `Pw==`, so `==` is no separator.
+        ("token Zq7xT4mWb9Pw== is old", "token <masked-token> is old"),
+        ("token Zq7xT4mWb9Pw: old", "token <masked-token>Pw: old"),
+        ("password Hunt3rSecret: denied", "password <masked-token>Secret: denied"),
+        ("Bearer Zq7xT4mWpassword: bad", "Bearer <masked-token>password: bad"),
+        ("password zqxwv-Secret done", "password <masked-token> done"),
+        ("password zqxwv7Secret authentication", "password <masked-token> authentication"),
+    ],
+)
+def test_a_token_that_ends_in_a_credential_word_is_masked(line: str, masked: str) -> None:
+    """The text before the word stays hidden at each length (#11894)."""
+    assert redact_text(line) == masked
 
 
 @pytest.mark.parametrize("rest", ["nBearers {}", "nmytoken {}", "nsecretary {}", "nBearer{}"])

@@ -25,4 +25,4 @@ In JSON text, the secret masking system SHALL end a value with no quote marks at
 
 #### Scenario: Two names on the line after a credential
 - **WHEN** secret masking processes `{"msg": "token=hunter2hunter2\nsecret DB_PASSWORD=hunter2hunter2"}`
-- **THEN** the result is `{"msg": "token=<masked-token>\nsecret DB_PASSWORD=<masked-password>"}`
+- **THEN** the result is `{"msg": "token=<masked-token>\nsecret <masked-token>PASSWORD=<masked-password>"}`

@@ -31,7 +31,8 @@ None.
 
 - The script of the issue prints `False True` two times on `main` at e0f0c4a46.
 - 60,000 random texts with one to four credentials each, in plain text and in one to three JSON strings: 4,503 values that `main` leaves readable are masked with both changes, no value that `main` masks is readable, and each result stays valid JSON.
-- The time for a JSON log of 328,000 characters with no credential changes by less than 3 % (median of 15 runs). The slowest text of the test, a value with 2,000 escapes that each have 45 hyphens after them, takes 38 ms in the place of 32 ms.
+- 120,000 more texts have values of 5 to 30 characters, some with a credential word at the end, and long names such as `--db2-password`: 69,206 values that `main` leaves readable are masked. 2,843 values that `main` hides are readable. All but 17 of them have fewer than 8 characters, the shortest value that the rules read, and 14 of the 17 are such a value with its `=`. `main` read each of these together with the next line, so it hid the value by chance.
+- The time for a JSON log of 328,000 characters with no credential changes by less than 1 % (median of 15 runs). A text with many credentials takes about 10 % more. The slowest text of the test, a value with 2,000 escapes that each have 45 hyphens after them, takes 39 ms in the place of 34 ms.
 
 ## Existing Tool Considered
 
