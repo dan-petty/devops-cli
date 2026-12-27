@@ -523,6 +523,18 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "window",
         "the brain digest of one check (ADR 0071 item 1); a quarter of the ADR cap",
     ),
+    "CONST_ROADMAP_BRAIN_JOB_DIGEST_MAX_ENTRIES": (
+        "kept",
+        "entries of one job digest (#11724); the log line counts the entries that it leaves out",
+    ),
+    "CONST_ROADMAP_BRAIN_JOB_DIGEST_MAX_BYTES": (
+        "kept",
+        "bytes of one job digest (#11724); the brain store has a cap over all of its hashes",
+    ),
+    "CONST_ROADMAP_BRAIN_JOB_DIGEST_TTL_SECONDS": (
+        "other",
+        "3 days; a digest with no write expires, and the next repair step writes it again",
+    ),
     "DEFAULT_ROADMAP_RETITLE_LIMIT": ("setting", "items that one retitle run examines"),
     "CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE": (
         "kept",

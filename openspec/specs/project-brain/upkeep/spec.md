@@ -57,7 +57,7 @@ The `daily` task SHALL run `repair`, `proposals`, `consolidate`, and `evaluate` 
 
 #### Scenario: Daily run obeys plan mode and ceiling
 - **WHEN** `daily` runs with default settings or when spend reaches `0.10` USD
-- **THEN** `plan` writes only derived index data, planned proposal fields and run records, and reaching the USD ceiling stops before exceeding it with `result=partial`
+- **THEN** `plan` writes only derived data (the index and the job digests), planned proposal fields and run records, and reaching the USD ceiling stops before exceeding it with `result=partial`
 
 #### Scenario: The recorded step order
 - **WHEN** a test passes a recorder for each of the `repair`, `proposals`, `consolidate` and `evaluate` steps to `brain_upkeep.run_daily` with mode `on` in `tests/roadmap/test_roadmap_brain_daily.py`

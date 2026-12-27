@@ -574,7 +574,7 @@ def digest_lines(
                 hit = hit_of(record, TIER_PENDING, scope)
                 found.append((hit, str(record.get("created_at", ""))))
     found.sort(key=lambda item: item[1], reverse=True)
-    found.sort(key=lambda item: _kind_rank(item[0]))
+    found.sort(key=lambda item: kind_rank(item[0]))
     lines: list[str] = []
     size = 0
     for hit, _ in found:
@@ -605,8 +605,9 @@ def _digest_line(hit: Mapping[str, Any]) -> str:
     )
 
 
-def _kind_rank(hit: Mapping[str, Any]) -> int:
-    kind = hit["kind"]
+def kind_rank(record: Mapping[str, Any]) -> int:
+    """The place of the kind of `record` in the order of a digest (`DIGEST_KIND_ORDER`)."""
+    kind = record.get("kind")
     return DIGEST_KIND_ORDER.index(kind) if kind in DIGEST_KIND_ORDER else len(DIGEST_KIND_ORDER)
 
 

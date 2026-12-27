@@ -2,9 +2,9 @@
 #9640).
 
 Mode `plan` runs every step and records `planned`; it writes planned proposal fields with
-`HSETEX ... KEEPTTL`, derived index data and the run records, and judges no shortlist. Mode `on`
-accepts or refuses each pending proposal and writes its durable entry. The review of the entries
-(`brain_review`) runs after these tasks, once for all scopes."""
+`HSETEX ... KEEPTTL`, derived data (the index and the job digests) and the run records, and judges
+no shortlist. Mode `on` accepts or refuses each pending proposal and writes its durable entry. The
+review of the entries (`brain_review`) runs after these tasks, once for all scopes."""
 
 from __future__ import annotations
 
@@ -62,6 +62,7 @@ from devops_cli.roadmap.brain_entries import (
     tool_key_id,
 )
 from devops_cli.roadmap.brain_index import SCHEMA
+from devops_cli.roadmap.brain_jobdigest import write_job_digest
 from devops_cli.roadmap.brain_store import OWNER_SCOPE, expire_entries, write_canary
 from devops_cli.roadmap.consolidate import Edges
 from devops_cli.roadmap.job_result import BrainDailyResult, RoadmapJob, log_job_result
@@ -338,6 +339,7 @@ def run_repair(
         )
         _repair_devops_ttls(devops_tier)
         deleted_orphans += _repair_owner_entries(tier, moment)
+        _repair_job_digest(tier, repo_ref, moment)
 
     write_run_record(tier, repo_ref, task="repair", result=res_name, mode=active_mode, now=moment)
     record_task_metrics("repair", res_name, now=moment)
@@ -360,6 +362,16 @@ def _repair_owner_entries(tier: Any, now: datetime) -> int:
     )
     count_removed_keys("orphan", expired.deleted)
     return expired.deleted
+
+
+def _repair_job_digest(tier: Any, repo_ref: RepoRef, now: datetime) -> None:
+    """Write the digest that the jobs of `repo_ref` read (#11724). It is derived data, so each mode
+    but `off` writes it."""
+    if tier is None:
+        return
+    scopes = (repo_ref.key, OWNER_SCOPE)
+    active = {scope: _active_entries(scope, tier.client) for scope in scopes}
+    write_job_digest(tier.client, repo_ref, active, now)
 
 
 def _merge_refs_by_repo_path(refs: Sequence[Mapping[str, Any]]) -> tuple[int, list[str]]:
