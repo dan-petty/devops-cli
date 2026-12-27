@@ -1904,6 +1904,9 @@ def test_the_value_after_two_credential_names_is_masked(line: str, masked: str) 
         "secret --postgres-admin-password {}",
         "token spring.datasource.password {}",
         "Bearer Prod-1-Token {}",
+        'secret app1.password\t{} \\"',
+        'token app1.token --db2-password\t{} \\"',
+        'secret app1.password\t=\t{} \\"',
     ],
 )
 @pytest.mark.parametrize("before", ["", "token=abcdefghijkl\n"])

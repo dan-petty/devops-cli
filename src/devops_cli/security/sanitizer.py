@@ -339,12 +339,14 @@ _NEXT_LINE = (
 _NEXT_CREDENTIAL = rf"(?:{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS})(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
 
 
+# White space on one line. In JSON text, a tab is the escape `\t`.
+_SPACE = r"(?:[^\S\r\n]|\\++t)"
 # The credential word at the end of a name that has its own value: after a separator, with the
 # backslashes of a document at any depth before a quote mark, or after a space, where no rule reads
 # a value with fewer than 8 characters.
 _WORD_WITH_A_VALUE = (
-    rf"""(?i:(?:{_CREDENTIAL_WORDS})(?:\\*+["'])?[^\S\r\n]*(?::=|=>|[:=])(?!=)[^\S\r\n]*\S"""
-    rf"""|(?<![A-Za-z0-9_]){_WORD_BEFORE_A_SPACE}[^\S\r\n]+\S{{8}})"""
+    rf"""(?i:(?:{_CREDENTIAL_WORDS})(?:\\*+["'])?{_SPACE}*(?::=|=>|[:=])(?!=){_SPACE}*\S"""
+    rf"""|(?<![A-Za-z0-9_]){_WORD_BEFORE_A_SPACE}{_SPACE}+\S{{8}})"""
 )
 
 
