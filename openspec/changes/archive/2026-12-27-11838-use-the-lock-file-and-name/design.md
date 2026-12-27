@@ -35,11 +35,12 @@ The argument type matches `find_repo_root` and `main_worktree_root` (`src/devops
 
 For a path inside a clone under `repos/` of a workspace, `find_repo_root` returns the clone, whose `.git` is a directory, so `_main_checkout_of` returns the clone. For a path inside a linked worktree of that clone, `find_repo_root` returns the worktree, whose `.git` file and `commondir` lead `_main_checkout_of` to the clone. For a checkout that holds no repository, `find_repo_root` returns the given folder (`:58`), so `main_checkout_of` returns that folder, as the current `cited_code` behavior does for a plain test folder.
 
-### D2: Update the three review call sites and no workspace caller
+### D2: Update the four review call sites and no workspace caller
 
 - `src/devops_cli/ai/review/pipeline.py:2522,2536`: import `main_checkout_of` and set `checkout_root = main_checkout_of(self.target_dir) if self.target_dir else None`.
 - `src/devops_cli/security/mypy.py:26,247`: import `main_checkout_of` in place of `main_worktree_root` and set `effective_checkout = checkout_root if checkout_root is not None else main_checkout_of(tree)`. Update the `run_mypy_scan` docstring sentence that names the fallback.
 - `src/devops_cli/ai/review/cited_code.py:21,47`: import `main_checkout_of` and set `project=main_checkout_of(root).name`. Update the `cited_code` docstring sentence about the project name.
+- `src/devops_cli/ai/review/pipeline.py`, `generate_consolidated_report`: pass `find_repo_root(self.target_dir)` to `record_cited_code` in place of `find_worktree_root(self.target_dir)`. The second function gives the workspace for a clone under `repos/` by design, so `main_checkout_of` would start at the workspace. `_resolve_file_path` of the same class already uses `find_repo_root`.
 
 `main_worktree_root` stays as it is, because the callers that need the workspace still call it: `src/devops_cli/infra/onboard.py:101`, `src/devops_cli/ai/model_bundler.py:43`, `src/devops_cli/sandbox/logs.py:106`, `src/devops_cli/core/repo.py:559,575`, `src/devops_cli/server/routes/workspace.py:85`, `src/devops_cli/commands/devcontainer.py:1268,1803,1838` and `src/devops_cli/core/cleanup.py:260`.
 
@@ -47,7 +48,7 @@ For a path inside a clone under `repos/` of a workspace, `find_repo_root` return
 
 - `tests/core/test_data_dir_worktrees.py` already builds a workspace, a `repos/` clone and its linked worktree with `.git` files and no real git process (`tests/core/test_data_dir_worktrees.py:54-75,178-197,280-299`). Add `main_checkout_of` there next to the `main_worktree_root` workspace test.
 - `tests/security/test_review_ruff_mypy_evidence.py` already runs `ReviewPipelineOrchestrator._run_review_evidence` and `run_mypy_scan` over temporary trees (`:375-391,513-551`). Add the workspace clone cases there, using `scanner_fake` and `tool_executor_fake` to read the mypy request program.
-- `tests/ai/review/test_cited_code.py` already asserts `CitedCode.project` through `record_cited_code` (`:35-95`). Add the workspace clone and linked worktree cases there.
+- `tests/ai/review/test_cited_code.py` already saves a review through `ReviewPipelineOrchestrator`. Add the workspace clone and linked worktree cases there, through the orchestrator, because a direct call of `record_cited_code` does not show which root the pipeline gives.
 
 No document describes this root choice for review, so no document changes.
 

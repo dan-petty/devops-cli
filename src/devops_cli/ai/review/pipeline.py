@@ -85,7 +85,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SEMGREP_CONFIG,
 )
 from devops_cli.core.binaries import check_binary
-from devops_cli.core.repo import find_worktree_root
+from devops_cli.core.repo import find_repo_root
 from devops_cli.core.timestamps import parse_iso_utc
 from devops_cli.exceptions import SecurityError
 from devops_cli.exceptions.base import DevOpsCLIError
@@ -2122,8 +2122,6 @@ class ReviewPipelineOrchestrator:
         self.cyclonedx_inventory: dict[str, Any] = {}
         self.osv_snapshot_digest: str = ""
         self.coverage: dict[str, dict[str, str]] = {}
-        from devops_cli.core.repo import find_repo_root
-
         repo_root = find_repo_root(target_dir)
         self.path_classes = load_path_classes(base_revision, repo_root=repo_root)
         # Files kept off review pages that the secret scan still reads: planning documents,
@@ -2226,8 +2224,6 @@ class ReviewPipelineOrchestrator:
         A path naming a file outside both, absolute or through `..`, falls back to a sanitized
         path inside the target, which scanners then find missing.
         """
-        from devops_cli.core.repo import find_repo_root
-
         target_root = self.target_dir.resolve()
         repo = find_repo_root(self.target_dir).resolve()
         p = Path(fpath)
@@ -2300,7 +2296,6 @@ class ReviewPipelineOrchestrator:
         """
         from devops_cli.ai.analyze.cache import save_analysis_metadata
         from devops_cli.config.defaults import DEFAULT_PRE_ANALYSIS_WORKERS
-        from devops_cli.core.repo import find_repo_root
         from devops_cli.dry_run.state import is_dry_run
 
         if is_dry_run():
@@ -3115,8 +3110,6 @@ class ReviewPipelineOrchestrator:
                         file_contents[fpath] = resolved.read_text(
                             encoding="utf-8", errors="replace"
                         )
-            from devops_cli.core.repo import find_repo_root
-
             env = default_environment_facts(
                 admitted,
                 kubernetes_version=self.kubernetes_version,
@@ -3287,7 +3280,7 @@ class ReviewPipelineOrchestrator:
         record_cited_code(
             [*all_findings, *candidate_findings],
             self._resolve_file_path,
-            find_worktree_root(self.target_dir),
+            find_repo_root(self.target_dir),
         )
         payload_out = ReviewSessionPayload(
             generated_at=datetime.now(UTC).isoformat(),

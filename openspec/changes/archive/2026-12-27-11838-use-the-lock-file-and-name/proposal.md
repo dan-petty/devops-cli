@@ -9,6 +9,7 @@ When a clone sits in the folder `repos/` of a workspace, `main_worktree_root` re
 - Add the public function `main_checkout_of(start_path=None)` to `src/devops_cli/core/repo.py`. It returns `_main_checkout_of(find_repo_root(start_path))`: the clone for a path in a clone under `repos/` of a workspace, and the main checkout for a path in a linked worktree. `main_worktree_root` keeps returning the workspace folder for workspace callers.
 - Use `main_checkout_of` for the `uv.lock` comparison and interpreter selection in `src/devops_cli/ai/review/pipeline.py` and `src/devops_cli/security/mypy.py`, including the mypy scan fallback.
 - Use `main_checkout_of(root).name` for `CitedCode.project` in `src/devops_cli/ai/review/cited_code.py`.
+- Give `record_cited_code` the root of the reviewed checkout (`find_repo_root(self.target_dir)`) in `src/devops_cli/ai/review/pipeline.py`. It got `find_worktree_root(self.target_dir)`, which is the workspace for a clone under `repos/`, so a saved finding named the workspace whatever `cited_code` did.
 - A review now runs mypy with the interpreter of the reviewed clone, and a saved finding in a clone or a linked worktree of it records the clone repository name. These are observable review behaviors, so the change carries a spec delta.
 - Fits one pull request.
 

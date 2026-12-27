@@ -14,12 +14,12 @@ A review SHALL compare the `uv.lock` of the reviewed tree with the main checkout
 - **THEN** the scan compares the clone `uv.lock` with the clone main checkout, returns no `coverage_gap`, and selects the interpreter of the clone
 
 ### Requirement: Cited code names the repository that holds the cited file
-`CitedCode.project` SHALL be the name of the main checkout of the repository that holds the cited file, in a clone under `repos/` of a workspace and in a linked worktree of that clone.
+`CitedCode.project` SHALL be the name of the main checkout of the repository that holds the cited file, in a clone under `repos/` of a workspace and in a linked worktree of that clone. A saved review SHALL record `CitedCode.file` relative to the root of the reviewed checkout, not to the workspace around it.
 
 #### Scenario: Finding in a workspace clone
-- **WHEN** a test builds a `CitedCode` record for a path inside the clone at `repos/owner/name` of a workspace folder with `AGENTS.md` and `.git`
-- **THEN** `CitedCode.project` is `name` and not the name of the workspace folder
+- **WHEN** a test saves a review of the clone at `repos/owner/name` of a workspace folder with `AGENTS.md` and `.git`
+- **THEN** `CitedCode.project` of its finding is `name` and not the name of the workspace folder, and `CitedCode.file` is the path in the clone
 
 #### Scenario: Finding in a linked worktree
-- **WHEN** a test builds a `CitedCode` record for a path inside a linked worktree of the clone at `repos/owner/name` of that workspace folder
-- **THEN** `CitedCode.project` is `name`
+- **WHEN** a test saves a review of a linked worktree of the clone at `repos/owner/name` of that workspace folder
+- **THEN** `CitedCode.project` of its finding is `name`, and `CitedCode.file` is the path in the worktree

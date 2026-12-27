@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from devops_cli.ai.review.cited_code import record_cited_code
 from devops_cli.ai.review_schema import CitedCode, FileReviewPayload, SavedFinding
 from devops_cli.config.defaults import DEFAULT_CITED_EXCERPT_MAX_LINES
@@ -94,30 +96,45 @@ def test_a_finding_records_the_lines_its_location_cites_inside_the_checkout(
     )
 
 
-def test_cited_code_of_a_workspace_clone_and_its_worktree_names_the_clone(tmp_path: Path) -> None:
-    """A finding in a clone under `repos/` of a workspace, and in a linked worktree of that
-    clone, records the name of the clone repository, not the workspace (#11838)."""
-    workspace = (tmp_path / "workspace").resolve()
+def _workspace_clone_and_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    """A clone under `repos/` of a workspace, and a linked worktree of that clone."""
+    workspace = tmp_path / "workspace"
     (workspace / ".git").mkdir(parents=True)
     (workspace / "AGENTS.md").write_text("# Workspace\n", encoding="utf-8")
-    clone = workspace / "repos" / "owner" / "name"
-    (clone / ".git").mkdir(parents=True)
-    (clone / "pyproject.toml").write_text("[project]\nname = 'name'\n", encoding="utf-8")
-    (clone / "runner.py").write_text(_RUNNER, encoding="utf-8")
-    worktree = workspace / "repos" / "owner" / "name-wt"
-    worktree.mkdir(parents=True)
+    clone = _checkout(workspace / "repos" / "owner" / "name", {"runner.py": _RUNNER})
+    worktree = _checkout(workspace / "repos" / "owner" / "name-wt", {"runner.py": _RUNNER})
     gitdir = clone / ".git" / "worktrees" / "feature"
     gitdir.mkdir(parents=True)
-    (worktree / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
     (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
-    (worktree / "runner.py").write_text(_RUNNER, encoding="utf-8")
-    in_clone, in_worktree = _finding("runner.py:6"), _finding("runner.py:6")
+    (worktree / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+    return clone, worktree
 
-    record_cited_code([in_clone], lambda path: clone / path, clone)
-    record_cited_code([in_worktree], lambda path: worktree / path, worktree)
 
-    assert [f.cited_code.project for f in (in_clone, in_worktree)] == ["name", "name"]
-    assert "workspace" not in {in_clone.cited_code.project, in_worktree.cited_code.project}
+@pytest.mark.parametrize("tree_index", [0, 1], ids=["clone", "linked worktree of the clone"])
+def test_a_saved_review_of_a_workspace_clone_names_the_clone(
+    tmp_path: Path, model_fake: ModelFake, tree_index: int
+) -> None:
+    """A saved finding names the clone repository, not the workspace around it, and gives the
+    file relative to the reviewed tree (#11838)."""
+    from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
+
+    session = tmp_path / "reviews" / "s11838-cited"
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="s11838-cited",
+        llm_client=model_fake,
+        target_dir=_workspace_clone_and_worktree(tmp_path)[tree_index],
+        session_dir=session,
+    )
+
+    orchestrator.generate_consolidated_report(
+        [FileReviewPayload(file_path="runner.py", findings=[_finding("runner.py:6")])],
+    )
+    orchestrator.session.publish()
+
+    saved = json.loads((session / "findings.json").read_text(encoding="utf-8"))["findings"]
+    assert [(f["cited_code"]["project"], f["cited_code"]["file"]) for f in saved] == [
+        ("name", "runner.py")
+    ]
 
 
 def test_a_saved_session_carries_the_cited_code_of_its_findings_and_candidates(
