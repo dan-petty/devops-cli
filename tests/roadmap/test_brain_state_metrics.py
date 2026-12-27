@@ -113,12 +113,13 @@ def test_the_review_queue_counts_the_entries_that_wait_and_the_entries_that_are_
     roadmap_state_valkey: ValkeyCacheTier,
 ) -> None:
     """An entry in `pending_review` waits for approval. An active entry past `review_by` is due,
-    and a decision is never due."""
+    and a decision and an entry that ended are never due."""
     key = entries_key(REPO)
     past = (NOW - timedelta(days=1)).isoformat()
     _put(roadmap_state_valkey, key, "a", _entry("a", review_state="pending_review"))
     _put(roadmap_state_valkey, key, "b", _entry("b", review_by=past))
     _put(roadmap_state_valkey, key, "c", _entry("c", review_by=past, kind="decision"))
+    _put(roadmap_state_valkey, key, "d", _entry("d", review_by=past, state="stale"))
 
     found = _values("devops_cli_brain_review_queue_depth")
 

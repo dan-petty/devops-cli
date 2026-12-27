@@ -36,6 +36,7 @@ from devops_cli.github.rate_limiter import (
     QuotaState,
     calculate_request_delay,
     get_github_rate_limiter,
+    github_waits_end_by,
     reset_github_rate_limiter,
     run_gh,
 )
@@ -992,6 +993,47 @@ def test_max_rate_limit_wait_raises_github_rate_limit_error() -> None:
         "retry-after" in str(exc_retry.value).lower(),
         "primary" in str(exc_prim.value).lower(),
     ) == (True, True, True)
+
+
+def test_no_wait_goes_past_the_end_that_a_caller_sets(clock: ClockFake) -> None:
+    """A step with 50 s takes a pause and a retry wait that end in that time and refuses each other
+    one (#11742). The limiter of another identity has the same end, and the end is over with the
+    context. A pause that the limiter refuses takes no slot of the next request."""
+    limiter, other = GitHubRateLimiter(), GitHubRateLimiter(max_rate_limit_wait=5.0)
+    now = time.time()
+    for resource, reset in (("core", 40.0), ("search", 90.0)):
+        limiter.update_quota(resource, remaining=0, limit=5000, reset_epoch=now + reset)
+
+    with github_waits_end_by(now + 50.0):
+        assert limiter.acquire("core") == pytest.approx(40.0, abs=0.5)
+        with pytest.raises(GitHubRateLimitError, match="ends after the time"):
+            limiter.acquire("search")
+        assert limiter.retry_delay(5.0) == 5.0
+        with pytest.raises(GitHubRateLimitError, match=r"wait of 90\.0s exceeds"):
+            limiter.retry_delay(90.0)
+        with pytest.raises(GitHubRateLimitError, match=r"max_rate_limit_wait of 5\.0s"):
+            other.retry_delay(6.0)
+
+    assert limiter.retry_delay(90.0) == 90.0
+    assert limiter.acquire("search") <= 90.0
+    assert len(clock.waits) == 2
+
+
+@pytest.mark.parametrize(("outer", "inner"), [(10.0, 900.0), (900.0, 10.0)])
+def test_the_earlier_of_two_ends_for_the_waits_holds(
+    clock: ClockFake, outer: float, inner: float
+) -> None:
+    """A step inside another step can make the time shorter, and it cannot make it longer."""
+    limiter, now = GitHubRateLimiter(), time.time()
+
+    with github_waits_end_by(now + outer):
+        with (
+            github_waits_end_by(now + inner),
+            pytest.raises(GitHubRateLimitError, match=r"wait of 60\.0s exceeds"),
+        ):
+            limiter.retry_delay(60.0)
+        if outer > inner:
+            assert limiter.retry_delay(60.0) == 60.0
 
 
 def test_rate_limiter_throttle_persistence_across_instances(tmp_path: Path) -> None:

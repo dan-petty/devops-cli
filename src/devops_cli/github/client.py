@@ -561,10 +561,12 @@ _DISABLE_AUTO_MERGE_MUTATION: Final = (
 class _TreeEntry(BaseModel):
     path: str
     sha: str
+    mode: str = ""
 
 
 class GitTree(BaseModel):
-    """A recursive tree read: the object ID of each file, folder, link and submodule by its path.
+    """A recursive tree read: the object ID and the git mode of each file, folder, link and
+    submodule by its path. An entry with no mode is of no known type.
     GitHub cuts a tree that is too large, so only a path that it names is known."""
 
     tree: list[_TreeEntry]
@@ -857,15 +859,26 @@ class GitHubClient:
         only the commits that add, change or delete the path, so for a path that `ref` lacks, the
         newest commit is the one that deleted or moved it."""
         query = urlencode({"sha": ref, "path": path, "per_page": 1})
+        return self._newest_commit(repo, query, of=path)
+
+    def head_commit(self, repo: str) -> str:
+        """The sha of the head commit of the default branch (#11742)."""
+        found = self._newest_commit(repo, urlencode({"per_page": 1}), of="the default branch")
+        if found is None:
+            raise GitHubUnreadError(f"GitHub gives no commit of {repo}", details={"repo": repo})
+        return found
+
+    def _newest_commit(self, repo: str, query: str, *, of: str) -> str | None:
+        """The sha of the first commit that the listing with `query` gives, or None for none."""
         answer = self._session.rest("GET", _repo_path(repo, f"commits?{query}"))
         if not isinstance(answer, list):
             raise GitHubUnreadError(
-                f"GitHub's answer to the history of {path} in {repo} is no list",
-                details={"path": path},
+                f"GitHub's answer to the history of {of} in {repo} is no list",
+                details={"path": of},
             )
         if not answer:
             return None
-        return _read_as(_CommitRef, answer[0], path=f"commits of {path}").sha
+        return _read_as(_CommitRef, answer[0], path=f"commits of {of}").sha
 
     def folder_names_at(self, repo: str, path: str, ref: str) -> tuple[str, ...]:
         """The names of the folders in the folder `path` at a commit; none when GitHub has no

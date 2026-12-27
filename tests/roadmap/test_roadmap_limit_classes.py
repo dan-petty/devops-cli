@@ -1148,6 +1148,22 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "a longer brain entry gets no review call, because its cost has no bound (#11723)",
     ),
+    "CONST_ROADMAP_BRAIN_REVIEW_FILES": (
+        "kept",
+        "files of the repository in one case of the brain review (#11742)",
+    ),
+    "CONST_ROADMAP_BRAIN_REVIEW_FILE_BYTES": (
+        "kept",
+        "a larger file gives the brain review the parts about the entry only (#11742)",
+    ),
+    "CONST_ROADMAP_BRAIN_REVIEW_CASE_BYTES": (
+        "kept",
+        "keeps the files of a case below the token limit of a review request (#11742)",
+    ),
+    "CONST_ROADMAP_BRAIN_REVIEW_PART_LINES": (
+        "kept",
+        "the lines of a file that the gate of the brain keeps out together (#11742)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD": (
         "setting",
         "daily spend ceiling for brain upkeep tasks (#4687)",

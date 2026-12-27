@@ -37,6 +37,8 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import load_settings
 from devops_cli.core import clock
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.git import GitHubRateLimitError
+from devops_cli.github.rate_limiter import github_waits_have_an_end
 from devops_cli.github.repo_ref import RepoRef
 
 logger = logging.getLogger(__name__)
@@ -107,13 +109,17 @@ def visibility_of(repo: str, is_private: Callable[[], bool]) -> Visibility:
     """The visibility of `repo`: the answer that the process holds, else the answer of
     `is_private`, the read of GitHub of the caller, which the process then keeps for its time to
     live (`_expiry`). A read that fails with a `DevOpsCLIError` gives `Visibility.UNKNOWN`: the
-    shared tier gets no data that could be private (ADR 0071 item 8)."""
+    shared tier gets no data that could be private (ADR 0071 item 8). A rate limit raises for a
+    caller that set an end for its waits (`github_waits_end_by`), and the process keeps no answer
+    (#11742)."""
     held = held_visibility(repo)
     if held is not None:
         return held
     try:
         answer = Visibility.PRIVATE if is_private() else Visibility.PUBLIC
     except DevOpsCLIError as exc:
+        if isinstance(exc, GitHubRateLimitError) and github_waits_have_an_end():
+            raise
         logger.warning(
             "The visibility of %s is not known, so the process does not use or write its data in "
             "the shared tier, and reads the visibility again after %s s: %s",

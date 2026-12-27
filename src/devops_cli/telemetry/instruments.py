@@ -1062,10 +1062,10 @@ BRAIN_REVIEW_TOTAL = Instrument(
     "devops_cli_brain_review_total",
     InstrumentKind.COUNTER,
     "1",
-    "Cases that the daily review of the project brain judged (#11723), by class (approval or "
-    "pair) and verdict: approve, publish or refuse for an approval, distinct, conflict or "
-    "supersede for a pair, and none for a case with no valid reply. Mode plan counts a verdict "
-    "that it does not apply",
+    "Cases that the daily review of the project brain judged (#11723, #11742), by class and "
+    "verdict: approve, publish or refuse for an approval, stale for a conflict, confirm or stale "
+    "for a due entry, distinct, conflict or supersede for a pair, and none for a case with no "
+    "valid reply. Mode plan counts a verdict that it does not apply",
 )
 BRAIN_TASK_MODE = Instrument(
     "devops_cli_brain_task_mode",
