@@ -149,7 +149,7 @@ def _format_label_mapping(labels: Mapping[str, Any]) -> str:
     if "sync_status" in clean and "health_status" in clean:
         return f"{clean['sync_status']} / {clean['health_status']}"
     ns = clean.get("namespace")
-    pod = clean.get("pod")
+    pod = clean.get("pod") or clean.get("workload")
     container = clean.get("container")
     reason = clean.get("reason")
     if ns and (pod or container):

@@ -930,6 +930,9 @@ facts:
     base: 'kube_pod_container_info'
     unit: containers
     definition: The containers with no memory request at the end (Kubernetes Q4).
+  # The part after `or` reads the pods under gVisor (#11819), as the alert CPUThrottlingHigh does: a
+  # pod with more than 100 periods, and more than 10 times the counters of all its containers. The
+  # counters and not their increase: a container of a short job has one sample, so no increase.
   - id: prometheus.cpu_throttling
     reader: prometheus
     section: kubernetes
@@ -938,12 +941,45 @@ facts:
       namespace=~"{namespaces}", container!=""}[{range}])) / sum by (namespace, container)
       (increase(container_cpu_cfs_periods_total{namespace=~"{namespaces}", container!=""}[{range}]))
       > 0.25
+      or
+      sum by (namespace, workload) (
+      sum by (namespace, pod) (increase(container_cpu_cfs_throttled_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}]))
+      * on (namespace, pod) group_left (workload)
+      topk by (namespace, pod) (1, label_replace(label_replace(
+      max_over_time(kube_pod_labels{namespace=~"{namespaces}"}[{range}]) or on (namespace, pod)
+      group by (namespace, pod) (last_over_time(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}])), "workload", "$1", "pod", "(.+)"),
+      "workload", "$1", "label_app_kubernetes_io_component", "(.+)"))
+      and on (namespace, pod)
+      (sum by (namespace, pod) (increase(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}])) > 100 unless on (namespace, pod)
+      10 * sum by (namespace, pod) (max_over_time(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container!=""}[{range}])) >= on (namespace, pod)
+      sum by (namespace, pod) (increase(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}]))))
+      / sum by (namespace, workload) (
+      (sum by (namespace, pod) (increase(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}])) > 100 unless on (namespace, pod)
+      10 * sum by (namespace, pod) (max_over_time(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container!=""}[{range}])) >= on (namespace, pod)
+      sum by (namespace, pod) (increase(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}])))
+      * on (namespace, pod) group_left (workload)
+      topk by (namespace, pod) (1, label_replace(label_replace(
+      max_over_time(kube_pod_labels{namespace=~"{namespaces}"}[{range}]) or on (namespace, pod)
+      group by (namespace, pod) (last_over_time(container_cpu_cfs_periods_total{
+      namespace=~"{namespaces}", container=""}[{range}])), "workload", "$1", "pod", "(.+)"),
+      "workload", "$1", "label_app_kubernetes_io_component", "(.+)")))
+      > 0.25
     shape: rows
     base: 'container_cpu_cfs_periods_total{namespace=~"{namespaces}"}'
     unit: ratio
     definition: >-
       The containers of the project namespaces throttled in more than 25 % of their CPU periods
-      (Kubernetes Q5).
+      (Kubernetes Q5). Under gVisor the kernel counts the periods of the pod and not of its
+      containers: such pods have one row for each component label, or for each pod with no such
+      label.
   - id: prometheus.restarting_containers
     reader: prometheus
     section: kubernetes
