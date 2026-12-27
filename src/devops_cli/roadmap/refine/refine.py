@@ -4966,13 +4966,6 @@ def _old_section_unrunnable(item: Item) -> bool:
     return bool(unrunnable_commands(section, exempt_text=required))
 
 
-def _ready_body_masked(item: Item) -> bool:
-    """Whether the secret mask changes the body of the Ready `item`, so that the stage job leaves it
-    out in each run (#11860). A round gives it a new design, or returns it to New. An item whose
-    tries on this body ended keeps its wait."""
-    return _recorded_step(item) is not NextStep.FAILED and find_secret(item.body) is not None
-
-
 def _has_trusted_comment_since_last_round(
     item: Item,
     comments: Sequence[IssueComment],
@@ -5011,9 +5004,8 @@ def _refinable(
 ) -> list[Item]:
     """`items`' open New items, their unrefined Ready ones when `unrefined_ready`, the Ready ones
     that hold a covering tool no round asked about (#2652), the Ready ones whose outside body or
-    trusted comments changed since their last round (#6452), the Ready ones whose body the secret
-    mask changes (#11860), and the Ready ones that a bot opened and whose approval no longer holds
-    (#3502), highest priority first."""
+    trusted comments changed since their last round (#6452), and the Ready ones that a bot opened
+    and whose approval no longer holds (#3502), highest priority first."""
     trusted_check = (
         trusted if trusted is not None else (lambda comment: is_person_comment(comment, None))
     )
@@ -5034,7 +5026,6 @@ def _refinable(
                 or not is_approved(it)
                 or _ready_body_edited(it)
                 or _old_section_unrunnable(it)
-                or _ready_body_masked(it)
                 or (
                     comments_on is not None
                     and _has_trusted_comment_since_last_round(

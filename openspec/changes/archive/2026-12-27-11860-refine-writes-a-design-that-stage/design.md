@@ -53,11 +53,11 @@ After the job-failure branch of `decide_round`, a draft whose `design_secret` is
 
 After the appended section gives `new_body` and after the too-big check (`refine.py:6406`), when `is_ready` is still true after a review refusal and a deferral refusal, `finish_round` runs `find_secret` on `new_body`. The predicate is the one of `_secret` of stage selection. On a match, `finish_round` sets `is_ready=False`, `step=NextStep.EDIT`, `blocked_by=()` and `details=(sanitize_text(detail, allowed_urls),)`, with the detail from `MESSAGES.roadmap.refine_secret_line` that names the body, the line and the label. The comment comes from `step_comment` on `NextStep.EDIT` and holds the detail. The new section is still written, because the reply passed the reply check; only the Ready mark and the next step change. A Ready item that refine finds not ready goes back to New through the existing branch of `_apply_refined` (`refine.py:7822`).
 
-### D5: The selection takes a Ready item with a masked body, and the rules version stays
+### D5: An item that is Ready already gets no new round
 
-`_refinable` takes a Ready item when `find_secret` changes its body (`_ready_body_masked`). The round writes a readable design, or returns the item to New, so the condition ends with the round. An item whose tries ended (`failed`) is left to its body edit.
+The selection does not read the mask for a Ready item. A round can leave such an item Ready with the same text: `owns_status` is false when a person set the label, so `_apply_refined` keeps the Status. Each sweep would then pay for a round. A staged item also keeps the Status Ready, and a round would return it to New under its open plan. A run with `--item` refines the item one time, and an edit of the text outside the design brings it back.
 
-A later `CONST_ROADMAP_REFINE_RULES_SINCE` does not do this. For a Ready item, the selection reads the version only in `_old_section_unrunnable`, which asks for a `devops` command that cannot run. A later version would give a paid round to each item that waits on a person or on a blocker, and this check changes none of these waits.
+A later `CONST_ROADMAP_REFINE_RULES_SINCE` does not help. It would give a paid round to each item that waits on a person or on a blocker, and this check changes none of these waits.
 
 ### D6: A title that fails waits before the round
 
@@ -97,7 +97,7 @@ The guard on the Ready mark is the one write site `if r.is_ready` of `_apply_ref
 ## Risks / Trade-offs
 
 - A round with a masked first reply spends one extra proposal model call. The retry is bounded at one per `draft_round`.
-- A Ready item whose body holds a masked value returns to New with an `edit` comment when the text outside the design fails, which asks a person to edit that text. That is the intended result, and the comment names the line.
+- A Ready item from before this change whose body fails the check stays out of the stage job until a run with `--item` or an edit.
 - The check reads the rendered section without `block_paths` and `open_questions`; the final check reads the whole assembled body, so a match that they add still stops the Ready mark, without a model retry.
 
 ## Open Questions

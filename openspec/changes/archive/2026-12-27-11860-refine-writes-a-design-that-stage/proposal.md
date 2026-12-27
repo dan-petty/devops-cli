@@ -11,7 +11,7 @@ The refine job writes its `Proposed design` section without the check that stage
 - When both design replies fail the check, refine writes no design section, sets the next step `edit`, keeps the item not Ready, and posts a comment with the first changed line and mask label from `find_secret`.
 - Before refine marks an item Ready, it runs the same `redact_text` equality check as stage selection on the assembled body, which holds the existing body text and the new section. A failure keeps the item not Ready, sets the next step `edit`, and posts a comment with the first changed line and mask label.
 - An item whose title fails the check waits with no model call, as an item with an unlisted title type does. The correction of the title ends the wait.
-- A Ready item whose body fails the check gets a new round, so an item such as #11817 gets a readable design.
+- An item that is Ready already gets no new round from this check. A run with `--item` gives an item such as #11817 a readable design.
 - `docs/roadmap/refine.md` states the reply check, the retry, the `edit` comment and the check before the Ready mark.
 
 ## Capabilities
@@ -31,7 +31,7 @@ None.
 - Tests: `tests/roadmap/refine/test_roadmap_refine_round.py`.
 - Documents: `docs/roadmap/refine.md`.
 - No new dependency, command, option, setting, manifest, metric or egress. The change calls `redact_text` and `find_secret` of `src/devops_cli/security/sanitizer.py`, which the project already owns.
-- The rules version `CONST_ROADMAP_REFINE_RULES_SINCE` does not move. It gives a new round to items that wait on a person or a blocker, which this check does not change, and to no Ready item with a masked body.
+- The rules version `CONST_ROADMAP_REFINE_RULES_SINCE` does not move. It gives a new round to items that wait on a person or a blocker, which this check does not change.
 
 ## Feasibility
 

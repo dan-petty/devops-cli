@@ -23,16 +23,16 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/stage/stage.py`, `src/devops_cli/
 
 Kind: behavior. Changes: `src/devops_cli/roadmap/refine/refine.py`, `src/devops_cli/lang/en/messages.py`, `tests/roadmap/refine/test_roadmap_refine_round.py`.
 
-- [x] 2.1 Add three tests to `tests/roadmap/refine/test_roadmap_refine_round.py`: a masked title waits with no model call until its correction, a Ready item with a masked body gets a new design and then no further round, and two masked replies on an item with answers of resolve spend no call in the next round.
+- [x] 2.1 Add two tests to `tests/roadmap/refine/test_roadmap_refine_round.py`: a masked title waits with no model call until its correction, and two masked replies on an item with answers of resolve spend no call in the next round.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_round.py -k masked`
-- [x] 2.2 Add `_title_wait` and `_ready_body_masked` to the selection, and give `_design_secret_edit` the fields that `finish_round` records.
+- [x] 2.2 Add `_title_wait` to the selection, and give `_design_secret_edit` the fields that `finish_round` records.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/refine`
 
 ## 3. Documents
 
 Kind: other. Changes: `docs/roadmap/refine.md`.
 
-- [x] 3.1 In `docs/roadmap/refine.md` under `## What refine writes` (from line 5), state that refine checks the rendered design section of a reply with `redact_text` before write; that it asks the model once more, with the first changed line and mask label from `find_secret`, when the mask changes the section; that every reply that fails the check returns the item on `edit` with a comment that names the line and label and with no design section; and that before a Ready mark refine runs the same check as stage selection on the assembled body, returning the item on `edit` with a comment when it fails. State the wait of a title that fails, and the new round of a Ready item whose body fails.
+- [x] 3.1 In `docs/roadmap/refine.md` under `## What refine writes` (from line 5), state that refine checks the rendered design section of a reply with `redact_text` before write; that it asks the model once more, with the first changed line and mask label from `find_secret`, when the mask changes the section; that every reply that fails the check returns the item on `edit` with a comment that names the line and label and with no design section; and that before a Ready mark refine runs the same check as stage selection on the assembled body, returning the item on `edit` with a comment when it fails. State the wait of a title that fails, and what to do for an item that is Ready already.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up

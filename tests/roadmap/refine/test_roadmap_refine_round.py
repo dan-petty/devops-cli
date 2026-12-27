@@ -659,38 +659,6 @@ def test_a_masked_title_waits_with_no_model_call_until_its_correction(
     ) == ([], 0, True, False, "Ready")
 
 
-def test_a_ready_item_with_a_masked_body_gets_a_new_design(
-    git_repo: Path, model_fake: ModelFake
-) -> None:
-    """The stage job leaves out a Ready item whose design the mask changes, so refine gives it a new
-    design. The readable result gets no further round (#11860)."""
-    secret = _masked_secret()
-    store = InMemoryRoadmapStore(repo=REPO)
-    number = _seed_round_item(store)
-    model_fake.answer(_READY)
-    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
-    ready_body = store.read_issue_body(number)
-    masked_body = ready_body.replace("The item needs a design.", f"The value is {secret}.")
-    store.edit_body_by_hand(number, masked_body)
-    before = require_item(store, number)
-    section_hash = body_hashes(before.body)[1]
-    store.set_marks(before, {RefineRecordKey.SECTION_HASH: section_hash})
-    model_fake.answer(_READY)
-
-    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
-    calls = len(proposal_calls(model_fake))
-    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
-
-    assert (
-        secret in before.body,
-        before.status,
-        secret in store.read_issue_body(number),
-        require_item(store, number).status,
-        calls,
-        len(proposal_calls(model_fake)),
-    ) == (True, "Ready", False, "Ready", 2, 2)
-
-
 def test_two_masked_design_replies_spend_no_call_in_the_next_round(
     git_repo: Path, model_fake: ModelFake
 ) -> None:

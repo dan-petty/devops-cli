@@ -451,10 +451,3 @@ The refine job SHALL mark an item Ready only when `redact_text` leaves the issue
 #### Scenario: A Ready item is readable by the stage secret check
 - **WHEN** Refine finishes with an accepted design and marks the item Ready.
 - **THEN** A test confirms that `redact_text` leaves the written issue title and body unchanged.
-
-### Requirement: A Ready item with a masked body gets a new round
-The refine job SHALL take a Ready item whose body `redact_text` changes, unless the tries on that body ended with the step `failed`. The round SHALL give the item a design that passes the check, or SHALL return it to New.
-
-#### Scenario: A Ready item with a masked design
-- **WHEN** a Ready item holds a design section that `redact_text` changes, and the new design reply passes the check
-- **THEN** the round writes the new design, the item stays Ready, and the next round makes no model call for it
