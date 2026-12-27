@@ -217,7 +217,7 @@ def test_a_run_reports_one_name_for_each_count(tmp_path: Path, qdrant: Any, embe
     first = indexer.index_workspace(tmp_path, visibility="public")
     second = indexer.index_workspace(tmp_path, visibility="public")
 
-    expected = {"indexed_files", "total_chunks", "removed_files", "skipped_files"}
+    expected = {"indexed_files", "total_chunks", "removed_files", "skipped_files", "files_left"}
     assert (set(first), set(second)) == (expected, expected)
 
 

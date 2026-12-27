@@ -1123,7 +1123,8 @@ RAG_INGEST_RUNS_TOTAL = Instrument(
     "devops_cli_rag_ingest_runs_total",
     InstrumentKind.COUNTER,
     "1",
-    "RAG repository ingestion runs, by repo and result: success or error",
+    "RAG repository ingestion runs, by repo and result: success, error, or deadline for a run "
+    "that stopped before the deadline of its pod",
 )
 RAG_INGEST_LAST_SUCCESS_TIMESTAMP = Instrument(
     "devops_cli_rag_ingest_last_success_timestamp_seconds",

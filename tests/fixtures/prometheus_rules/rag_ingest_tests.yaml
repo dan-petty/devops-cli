@@ -1,7 +1,7 @@
 # promtool rule unit tests of the alert group rag-ingest in
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#4566, #11326, #11887). The rule reads the
-# freshness metric over the last hour, so RagIngestBehind fires with the repo label when the last
-# success of a repository is older than 30 minutes, also when its series is stale, and fires with no
+# freshness metric of a repository over the last day, so RagIngestBehind fires with the repo label
+# when its last success is older than 30 minutes, also when its series is stale, and fires with no
 # repo label when Prometheus has no sample of the metric in the last hour, as before the first run
 # that reports a success. A gap of up to 30 minutes stays quiet, because a pass after a merge can
 # take that part of it.

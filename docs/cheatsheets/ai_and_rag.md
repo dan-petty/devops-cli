@@ -33,6 +33,7 @@ devops ai rag ingest --dry-run
    - The command stores the new points of a file before it deletes the old points of that file, so a search finds the file at each moment.
    - Each point holds the key of its vector (`vector_key`): the digest of the text, the model and the service that answered. A run takes the vector of an equal text from Qdrant and embeds only the text that is new. When another model answers under the same name, delete the collection with `devops ai rag clear`, and the next pass embeds each chunk again.
    - Points with no `file_hash`, no `chunker_version` or no `vector_key` are from an older release. The first run after the update embeds each such file once.
+   - In a pod of Argo Workflows, a run stops by itself before the deadline of the pod, exits 0, and shows the files that are left. The next run goes on with them.
    - An older release does not replace the points of a newer chunker. So a workstation and a pod with different releases do not index the same file again and again.
 4. **Collection Refill**:
    - If `devops ai rag clear` deletes the collection, the next ingestion pass detects missing points and refills all configured repositories.

@@ -1,0 +1,30 @@
+# promtool rule unit test of the alert group rag-ingest over one day (#11750). A pass that stops
+# at its deadline fires no ArgoWorkflowFailed, so RagIngestBehind keeps firing with the repo label
+# of a late repository, and it ends 24 hours after the last success. The file has an evaluation
+# interval of its own, so the case stays below the limit of rounds.
+rule_files:
+  - rag_ingest.rules.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: A repository that stays late fires for one day while another one succeeds
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_rag_ingest_last_success_timestamp_seconds{repo="example/late"}'
+        values: '0'
+      - series: 'devops_cli_rag_ingest_last_success_timestamp_seconds{repo="example/devops-cli"}'
+        values: '0+300x300'
+    alert_rule_test:
+      - eval_time: 23h55m
+        alertname: RagIngestBehind
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/late
+            exp_annotations:
+              summary: "RAG index for repository example/late is behind"
+              description: "No RAG ingestion run succeeded for repository example/late in the last 30 minutes (k8s/README.md, Alerting)."
+      - eval_time: 24h5m
+        alertname: RagIngestBehind
+        exp_alerts: []

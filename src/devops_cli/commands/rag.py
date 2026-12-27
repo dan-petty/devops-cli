@@ -813,6 +813,16 @@ def drift_cmd(
         raise typer.Exit(code=1)
 
 
+def _ingest_status(result: Any) -> str:
+    """The status cell of one repository: what the pass did with it."""
+    if result.stopped:
+        left = "no file read" if result.files_left is None else f"files left: {result.files_left}"
+        return f"[status.warn]stopped, {left}[/status.warn]"
+    if not result.success:
+        return "[status.error]failed[/status.error]"
+    return "[muted]unchanged[/muted]" if result.skipped else "[status.ok]indexed[/status.ok]"
+
+
 def _render_ingest_results(
     results: list[Any],
     output_format: str = DEFAULT_TABLE_FORMAT,
@@ -828,6 +838,8 @@ def _render_ingest_results(
                 "head": r.head,
                 "visibility": r.visibility,
                 "success": r.success,
+                "stopped": r.stopped,
+                "files_left": r.files_left,
             }
             for r in results
         ]
@@ -840,13 +852,7 @@ def _render_ingest_results(
             r.branch or "-",
             r.head[:8] if r.head else "-",
             r.visibility or "public",
-            "[muted]unchanged[/muted]"
-            if r.success and r.skipped
-            else (
-                "[status.ok]indexed[/status.ok]"
-                if r.success
-                else "[status.error]failed[/status.error]"
-            ),
+            _ingest_status(r),
         ]
         for r in results
     ]
@@ -917,9 +923,9 @@ def ingest_cmd(
         render_request_plan("Plan for AI RAG ingest on managed repositories", plan)
         return
 
-    from devops_cli.ai.rag.ingest import run_ingest_pass
+    from devops_cli.ai.rag.ingest import pass_end, run_ingest_pass
 
-    results = run_ingest_pass(repo_filter=repo)
+    results = run_ingest_pass(repo_filter=repo, stop_at=pass_end())
     _render_ingest_results(results, output_format=output_format, json_output=json_output)
 
 

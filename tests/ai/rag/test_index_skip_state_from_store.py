@@ -65,6 +65,7 @@ def _unchanged_run(skipped: int, removed: int = 0) -> dict[str, Any]:
         "total_chunks": 0,
         "removed_files": removed,
         "skipped_files": skipped,
+        "files_left": 0,
     }
 
 
