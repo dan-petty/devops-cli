@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.0](https://github.com/dan-petty/devops-cli/compare/v0.449.2...v0.450.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** the brain review decides the proposals of jobs ([#11954](https://github.com/dan-petty/devops-cli/issues/11954)) ([7a6d334](https://github.com/dan-petty/devops-cli/commit/7a6d334f38ef4a38729eb0336fb3e226bc00e5b4)), refs [#11863](https://github.com/dan-petty/devops-cli/issues/11863)
+
 ## [0.449.2](https://github.com/dan-petty/devops-cli/compare/v0.449.1...v0.449.2) (2026-12-27)
 
 
