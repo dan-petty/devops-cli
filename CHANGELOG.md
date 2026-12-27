@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.440.2](https://github.com/dan-petty/devops-cli/compare/v0.440.1...v0.440.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **roadmap:** refine writes a design that stage refuses ([#11873](https://github.com/dan-petty/devops-cli/issues/11873)) ([37fabaa](https://github.com/dan-petty/devops-cli/commit/37fabaab571202f256121e858c9ba70e3b99ce81))
+
 ## [0.440.1](https://github.com/dan-petty/devops-cli/compare/v0.440.0...v0.440.1) (2026-12-27)
 
 
