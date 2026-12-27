@@ -201,17 +201,6 @@ The stage selection SHALL leave out an item whose `refine.blocked_by` record nam
 - **WHEN** an item's job record holds `refine.blocked_by` with the number of its open parent tracker
 - **THEN** the stage selection does not leave out the item for that record
 
-### Requirement: A left-out item counts and logs its reason
-A stage round SHALL count a skipped item in `devops_cli_roadmap_stage_total` with the label `reason`, a bounded kind of the rule that left it out, such as `title_type`, `held`, `returned` or `rejected`, and `none` for another result. The Service SHALL log the kind and the text of the reason of a left-out item once, and again only when its kind changes.
-
-#### Scenario: Each result carries a reason label
-- **WHEN** a round leaves one item out for its title type, stages one, returns one and finds one rejected
-- **THEN** the counter has one point each for `title_type`, `returned` and `rejected` under `skipped`, and one for `none` under `staged`
-
-#### Scenario: A reason logs once until it changes
-- **WHEN** three rounds leave one item out, the first two for its title type and the third for the label `needs-split`
-- **THEN** each round counts the item, and two log lines name the item, one with `title_type` and one with `needs_split`
-
 ### Requirement: The stage job reads a dependency named by its title
 The stage job SHALL leave out an item whose Dependencies section names an open issue by its quoted Conventional Commit title, as it does for `#N`. A title SHALL name the one open Item of a trusted account with that exact title, else the one closed Item of a trusted account with it (`roadmap-author-trust`). A closed issue SHALL hold nothing back.
 
@@ -297,3 +286,18 @@ When `--job-item` names an issue that is no item, the stage selection SHALL give
 
 - **WHEN** a test in the same file selects an issue by number whose author is in `roadmap.skip_authors`
 - **THEN** the stage verdict gives the skipped-author reason, and `uv run pytest tests/roadmap/stage/test_roadmap_stage_selection.py -q` passes
+
+### Requirement: A left-out item counts under its reason
+A stage round SHALL count a skipped item in `devops_cli_roadmap_stage_total` with the label `reason`, a bounded kind of the rule that left it out, such as `title_type`, `held`, `returned` or `rejected`, and `none` for another result. It SHALL log no line for a left-out item. `devops roadmap explain` SHALL give the text of the reason of one item.
+
+#### Scenario: Each result carries a reason label
+- **WHEN** a round leaves one item out for its title type, stages one, returns one and finds one rejected
+- **THEN** the counter has one point each for `title_type`, `returned` and `rejected` under `skipped`, and one for `none` under `staged`
+
+#### Scenario: Each round counts the reason that it finds
+- **WHEN** three rounds leave one item out, the first two for its title type and the third for the label `needs-split`
+- **THEN** the counter holds 2 for `title_type` and 1 for `needs_split`
+
+#### Scenario: A person asks for the reason of one item
+- **WHEN** a live check runs `devops roadmap explain <n> --repo <owner/repo>` for an open item that the row `stage` leaves out
+- **THEN** the line `Stage job: no.` gives the reason

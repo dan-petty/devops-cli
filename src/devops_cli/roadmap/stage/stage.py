@@ -154,7 +154,7 @@ from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.stage.plan_state import event_key, state_text, write_state
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_filter import split_filter_entry
-from devops_cli.roadmap.stage.stage_left_out import LeftOutKind, log_left_out
+from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stage.stage_pending import PendingStage, orphan_mark
 from devops_cli.roadmap.stage.stage_phases import delete_plan_branch, push_plan
 from devops_cli.roadmap.stage.stage_rejected import (
@@ -306,8 +306,8 @@ def _slug_of(title: str) -> str:
 @dataclass(frozen=True)
 class LeftOut:
     """An issue the job did not stage, and why. `title` is empty for an issue that is no item.
-    `kind` names the rule that left the stage item out, as the metric and the log line name it
-    (#4521); it is a name of `reason`, so two items compare by their text only."""
+    `kind` names the rule that left the stage item out, as the metric names it (#4521); it is a
+    name of `reason`, so two items compare by their text only."""
 
     number: int
     reason: str
@@ -2224,16 +2224,15 @@ def stage_results(plan: StagePlan, applied: StageApplied) -> dict[int, StageResu
     return results
 
 
-def skipped_reasons(plan: StagePlan, applied: StageApplied) -> dict[int, tuple[LeftOutKind, str]]:
-    """The kind and the text of the reason of each item that `stage_results` counts as skipped
-    (#4521): the reason of the selection, or the write that returned, rejected or closed the
-    item."""
-    reasons = {left.number: (left.kind, left.reason) for left in plan.left_out}
-    reasons |= {number: (LeftOutKind.RETURNED, "") for number in applied.returned}
-    reasons |= {number: (LeftOutKind.REJECTED, "") for number in applied.rejected}
-    reasons |= {number: (LeftOutKind.CLOSED, "") for number in applied.closed}
+def skipped_kinds(plan: StagePlan, applied: StageApplied) -> dict[int, LeftOutKind]:
+    """The kind of the reason of each item that `stage_results` counts as skipped (#4521): the
+    kind of the selection, or the write that returned, rejected or closed the item."""
+    kinds = {left.number: left.kind for left in plan.left_out}
+    kinds |= dict.fromkeys(applied.returned, LeftOutKind.RETURNED)
+    kinds |= dict.fromkeys(applied.rejected, LeftOutKind.REJECTED)
+    kinds |= dict.fromkeys(applied.closed, LeftOutKind.CLOSED)
     return {
-        number: reasons.get(number, (LeftOutKind.OTHER, ""))
+        number: kinds.get(number, LeftOutKind.OTHER)
         for number, result in stage_results(plan, applied).items()
         if result is StageResult.SKIPPED
     }
@@ -2281,17 +2280,16 @@ def emit_stage_results(
     unit: str | None = None,
 ) -> None:
     """Add 1 to `devops_cli_roadmap_stage_total` for each item of a run that wrote, by repository,
-    result, reason kind, `size_bucket` and `item_class` (#2659, #3069, #4521, #4815), and log the
-    reason of a skipped item when its kind changes. A plan with no write counts nothing. Each item
-    that the round tried, all but the skipped ones, logs one result line with its counts (#4845).
-    With `attempt_lines` False, the caller logs these lines later with `log_stage_attempts`, as the
-    stage Job does after its check-in (#5556). `unit` is the name of the Job that ran the attempts,
-    for the field `unit` of their lines (#6260)."""
+    result, reason kind, `size_bucket` and `item_class` (#2659, #3069, #4521, #4815). A plan with
+    no write counts nothing. Each item that the round tried, all but the skipped ones, logs one
+    result line with its counts (#4845). With `attempt_lines` False, the caller logs these lines
+    later with `log_stage_attempts`, as the stage Job does after its check-in (#5556). `unit` is
+    the name of the Job that ran the attempts, for the field `unit` of their lines (#6260)."""
     results = stage_results(plan, applied)
-    reasons = skipped_reasons(plan, applied)
+    kinds = skipped_kinds(plan, applied)
     titles, staged_buckets = _result_metadata(plan, applied)
     for number, result in results.items():
-        kind = reasons[number][0] if number in reasons else LeftOutKind.NONE
+        kind = kinds.get(number, LeftOutKind.NONE)
         bucket = (
             staged_buckets.get(number, SizeBucket.NONE)
             if result is StageResult.STAGED
@@ -2308,7 +2306,6 @@ def emit_stage_results(
                 "item_class": item_class_of(titles.get(number, "")),
             },
         )
-    log_left_out(repo, reasons, results)
     if attempt_lines:
         _log_attempts(plan, applied, results, repo, unit)
 
@@ -2603,7 +2600,7 @@ __all__ = [
     "read_stage_selection",
     "render_stage_plan",
     "select_stageable",
-    "skipped_reasons",
+    "skipped_kinds",
     "stage_results",
     "task_window",
     "unmatched_items",

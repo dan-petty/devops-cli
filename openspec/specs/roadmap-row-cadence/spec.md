@@ -42,13 +42,6 @@ When a row with a cadence succeeds and its outcome holds a queue, the round SHAL
 - **WHEN** A test writes `{not json` to `queues.json` and runs a due round of a table with a stage row.
 - **THEN** The round raises `RoadmapRunError` that names the file, and no row runs.
 
-### Requirement: The round logs and sends the queue and the interval in use
-After a row with a cadence succeeds and gives its queue, the round SHALL log one line that names the row, the repository, the queue and the minutes of the interval that this queue gives, and that names the threshold while the backlog rule applies. It SHALL send the gauge `devops_cli_roadmap_row_queue_items` with the queue and the gauge `devops_cli_roadmap_row_interval_seconds` with that interval in seconds, both with the attributes `repo` and `row`.
-
-#### Scenario: A backlog round logs and sends the backlog interval
-- **WHEN** The stage threshold is 50 and the backlog interval is 13 minutes, and a stage row that gives a queue of 177 succeeds.
-- **THEN** The log names stage, the repository, 177 items, 13 minutes and the threshold 50, and the gauges hold 177 and 780 under `repo` and `row` `stage`.
-
 ### Requirement: The registry lists the gauges of the cadence
 `INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_queue_items` as a gauge with the unit `1` and `devops_cli_roadmap_row_interval_seconds` as a gauge with the unit `s`, and `docs/TELEMETRY.md` SHALL list both.
 
@@ -84,3 +77,10 @@ The queue SHALL be: for `intake`, the candidates of the round (decided, left and
 #### Scenario: Implement cadence uses interval_minutes when idle and backlog_interval_minutes while a Job runs
 - **WHEN** `_run_implement_adapter` runs with `SubmitResult(created=(), waiting=False)` or `SubmitResult(created=(), waiting=True)`.
 - **THEN** It returns `queue=0` (using `interval_minutes`) when idle and `queue=1` (using `backlog_interval_minutes`) while a Job runs.
+
+### Requirement: The round sends the queue and the interval in use
+After a row with a cadence succeeds and gives its queue, the round SHALL send the gauge `devops_cli_roadmap_row_queue_items` with the queue and the gauge `devops_cli_roadmap_row_interval_seconds` with the interval in seconds that this queue gives, both with the attributes `repo` and `row`. It SHALL log no line for the two values.
+
+#### Scenario: A backlog round sends the backlog interval
+- **WHEN** The stage threshold is 50 and the backlog interval is 13 minutes, and a stage row that gives a queue of 177 succeeds.
+- **THEN** The gauges hold 177 and 780 under `repo` and `row` `stage`.

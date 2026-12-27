@@ -7,8 +7,6 @@ real on a clone with an `origin`, GitHub and the Kubernetes API are faked at the
 
 from __future__ import annotations
 
-import logging
-import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -221,28 +219,17 @@ def test_a_skipped_item_counts_under_the_kind_of_its_reason(otlp: FakeCollector)
     ]
 
 
-def test_a_round_logs_the_reason_of_a_left_out_item_once_until_it_changes(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    kube: FakeCluster,
-    otlp: FakeCollector,
-    caplog: pytest.LogCaptureFixture,
+def test_each_round_counts_a_left_out_item_under_the_reason_of_the_round(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster, otlp: FakeCollector
 ) -> None:
-    """Three rounds leave one item out; the third for another reason (#4521). Each round counts
-    the item, and only a new reason writes a log line."""
+    """Three rounds leave one item out, the third for another reason (#4521)."""
     number = seed_stageable(store, "security(roadmap): the job drops a comment")
 
-    with caplog.at_level(logging.INFO):
-        _round(store, stage_repo)
-        _round(store, stage_repo)
-        store.add_label(number, "needs-split")
-        _round(store, stage_repo)
+    _round(store, stage_repo)
+    _round(store, stage_repo)
+    store.add_label(number, "needs-split")
+    _round(store, stage_repo)
 
-    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("stage left out")]
-    assert [re.findall(r"(?:item|reason)=(\S+)", line) for line in lines] == [
-        [f"#{number}", "title_type"],
-        [f"#{number}", "needs_split"],
-    ]
     assert _labelled(otlp) == [("skipped", "needs_split", 1.0), ("skipped", "title_type", 2.0)]
 
 
@@ -252,23 +239,16 @@ def test_a_round_in_a_repository_without_openspec_holds_each_item_and_reports_th
     kube: FakeCluster,
     model_fake: ModelFake,
     otlp: FakeCollector,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A default branch with no `openspec/config.yaml` gets no plan (#4629): the round creates no
     stage Job, pushes no branch and calls no model, it records the hold of each item, and its
     outcome names the file for onboarding."""
     stage_repo.untrack("openspec/config.yaml")
-    number = seed_stageable(store)
+    seed_stageable(store)
 
-    with caplog.at_level(logging.INFO):
-        outcome = _round(store, stage_repo)
+    outcome = _round(store, stage_repo)
 
-    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("stage left out")]
     assert outcome == JobOutcome(missing=("openspec/config.yaml",), queue=1)
     assert (_pushed(stage_repo), _job_items(kube)) == (["main"], [])
     assert model_fake.calls == []
     assert _labelled(otlp) == [("skipped", "no_openspec", 1.0)]
-    assert [re.findall(r"(?:item|reason)=(\S+)", line) for line in lines] == [
-        [f"#{number}", "no_openspec"]
-    ]
-    assert "openspec/config.yaml" in lines[0]
