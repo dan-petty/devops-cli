@@ -38,6 +38,25 @@ customChecks:
     params:
       key: ^argocd\.argoproj\.io/sync-options$
       value: ^(.*,)?(Prune=false,(.*,)?Delete=false|Delete=false,(.*,)?Prune=false)(,.*)?$
+  # SC3: each NetworkPolicy has one type (k8s/README.md, NetworkPolicy). kube-router does not apply
+  # the ingress rules of a policy with both types to each connection, and the environment refuses
+  # such a policy at admission, so Argo CD cannot sync the release that holds it (#11934). A policy
+  # with no `policyTypes` gets `Ingress` from the API server, and `Egress` too when it has an egress
+  # rule. The check is stricter than the admission: it also finds both types with no egress rule.
+  - name: network-policy-one-type
+    description: Indicates when a NetworkPolicy has the types Ingress and Egress.
+    remediation: >-
+      Split the policy in two with the same podSelector, <name>-ingress with the type Ingress and
+      the ingress rules, and <name>-egress with the type Egress and the egress rules.
+    template: cel-expression
+    scope:
+      objectKinds: [NetworkPolicy]
+    params:
+      check: |-
+        (has(object.spec.policyTypes) && size(object.spec.policyTypes) > 0
+          ? "Ingress" in object.spec.policyTypes && "Egress" in object.spec.policyTypes
+          : has(object.spec.egress) && size(object.spec.egress) > 0)
+        ? "a NetworkPolicy has the types Ingress and Egress" : ""
   # SC4: a model writes the commands of the container that runs `--phase agent` in WorkflowTemplates
   # roadmap-implement and roadmap-stage, so its pod runs under RuntimeClass gvisor (#11325). Argo has
   # no field for the class, so the check reads the `podSpecPatch` of the template. PID 1 of an Argo
