@@ -49,6 +49,13 @@ Refine looks at the item again after a reply, a body edit, or the close of those
 
 Refine writes the new body, the job record and the Status of an item with one request. The comment follows as a separate request. A stop after the write leaves the new body and its marks together.
 
+The new body replaces only the body that the round read. Another writer can change the item during the round, such as the alternatives check that adds its block. Then refine writes no body, no Status and no comment, and the next round reads the item again (#11968). The log has one of these lines for the item:
+
+- `Skipping #<n>: the body changed between the read and the write.`, when refine finds the change before its write. This is the usual case.
+- `Refine did not write #<n>`, when the store refuses the write.
+
+When the round holds the check-out of the item, it checks in with the result `changed`.
+
 The store posts no comment of a roadmap job that repeats a recent comment of the same job (#4793). Before it posts, it reads the comments of the item. It refuses the comment when the job's comments after the last comment of a person or of another job hold the same text, made less than 7 days ago. The text compares with its commits, image digests and run IDs left out, so a new look that finds the same next step at a new commit posts nothing. The hash of the question of an owner-question frame is no such identifier: two frames of two questions are no repeat. Each refusal adds 1 to `devops_cli_roadmap_comment_repeats_refused_total` under the `row` of the job.
 
 The wait starts at `refine.read_at`, falling back to refine's last comment when absent (#6371). A trusted reply, or an answer to a frame on another item, made after that start ends the wait, while refine's own comment and replies at or before `refine.read_at` do not. A reply that a person makes while a round runs, after its read, is newer than `refine.read_at` and reaches the model in the next round. The change of a cited file or the close of a named issue before the start ends no wait either. A stage return counts from refine's last comment.
