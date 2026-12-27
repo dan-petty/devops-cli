@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
+from typing import Final
 
 import pytest
 
@@ -15,6 +16,8 @@ from devops_cli.config.settings import (
     RoadmapConfig,
     Settings,
 )
+from devops_cli.github.repo_ref import RepoRef
+from devops_cli.k8s.cluster_job import runner_job_name, stage_job_name
 from devops_cli.roadmap.brain_gate import (
     GateOrigin,
     gate_text,
@@ -101,6 +104,53 @@ def test_high_entropy_token_refused_while_hex_sha_and_uuid_pass() -> None:
     assert tok_res.refused == "entropy"
     assert sha_res.refused is None
     assert uuid_res.refused is None
+
+
+@pytest.mark.parametrize("name", ["github-workflows", "platform-monitoring", "widgets"])
+def test_the_link_of_a_run_is_no_secret(name: str) -> None:
+    """The number and the hash give many run names the entropy of a secret (#11863)."""
+    repo = RepoRef(f"acme/{name}")
+    stages = [f"{stage_job_name(repo, item, str(item))}-1" for item in range(4000, 4200)]
+    runs = [*stages, *(runner_job_name(repo, item) for item in (None, *range(4000, 4200)))]
+
+    link_results = {
+        gate_text(f"A title\nrun:{run}\ngh:acme/x#1", settings=_settings()).refused for run in runs
+    }
+    plain_results = {
+        gate_text(f"The run {run} failed.", settings=_settings()).refused for run in stages
+    }
+
+    assert link_results == {None}
+    assert name != "github-workflows" or "entropy" in plain_results
+
+
+RUN: Final = "devops-cli-stage-github-workflows-4762-6f3c6f8d90-1"
+LOW_SECRET: Final = "x7k2m9q4w8z1c5v3b6n0j2hd8f4g1s9pa"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(f"run:{RUN}\n{_HIGH_ENTROPY_TOKEN}", id="a-secret-beside-a-link"),
+        pytest.param(f"run:{RUN} {_HIGH_ENTROPY_TOKEN}", id="a-secret-in-the-line"),
+        pytest.param(f"run:{RUN}{_HIGH_ENTROPY_TOKEN}", id="a-secret-after-the-name"),
+        pytest.param(f"run:devops-cli-stage-{_HIGH_ENTROPY_TOKEN}", id="a-prefix-only"),
+        pytest.param(
+            f"run:devops-cli-stage-x-1-{_HIGH_ENTROPY_TOKEN}-1", id="in-place-of-the-hash"
+        ),
+        pytest.param(
+            f"run:devops-cli-stage-{LOW_SECRET}-1-6f3c6f8d90-1", id="in-place-of-the-slug"
+        ),
+        pytest.param(f"run:devops-cli-implement-{LOW_SECRET}-6f3c6f", id="as-the-slug-of-a-runner"),
+        pytest.param(f"run:{RUN[:-1]}{'1234567890' * 4}", id="a-long-attempt"),
+        pytest.param(f"See run:{RUN}", id="a-name-in-a-sentence"),
+        pytest.param(RUN, id="a-name-with-no-link"),
+        pytest.param(f"path:{RUN}", id="another-link"),
+    ],
+)
+def test_a_text_that_looks_like_the_link_of_a_run_is_refused(text: str) -> None:
+    """Only a whole line with a full name is the link of a run, and its slug is read as each text."""
+    assert gate_text(text, settings=_settings()).refused == "entropy"
 
 
 def test_email_address_refused() -> None:

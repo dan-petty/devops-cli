@@ -67,6 +67,8 @@ pytestmark = pytest.mark.usefixtures(
     "keyring_store", "roadmap_state_valkey", "brain_review_settings"
 )
 
+UNREAD = "A title that no model read"
+
 
 @pytest.fixture
 def reader(valkey_server: FakeServer) -> FakeValkey:
@@ -283,6 +285,127 @@ def test_a_verdict_does_not_reach_a_text_that_came_during_the_call(
     after = stored(reader)
     assert (after["body"], after["review_state"]) == ("A new text.", "pending_review")
     assert after["visibility"] == "private"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"rev": "f" * 64}, id="rev"),
+        pytest.param({"links": [{"ref": f"gh:{REPO}#8", "checked": False}]}, id="link"),
+    ],
+)
+def test_a_verdict_does_not_reach_an_entry_that_changed_during_the_call(
+    reader: FakeValkey,
+    model_fake: ModelFake,
+    lines: Callable[[str], list[dict[str, Any]]],
+    change: dict[str, Any],
+) -> None:
+    """The text is the same. The rev of a note also covers its class, and the names of the links are a
+    part of the request."""
+    changed = seed(reader) | change
+
+    def _change_first(prompt: str) -> str:
+        seed(reader, **change)
+        return says("publish")(prompt)
+
+    model_fake.answer(_change_first)
+
+    review()
+
+    assert stored(reader) == changed
+    (line,) = lines("brain_review")
+    assert line["reason"] == "changed"
+
+
+def _leave_an_unread_title(name: str) -> None:
+    """Leave a text for the entry `name` with its body and another title. The rev covers the body, so
+    it is the judged one. The store takes such a text while the entry holds another body, so that one
+    goes first."""
+    for title, body in (("Another title", "Another text."), (UNREAD, body_of(name))):
+        accept_proposals(REPO, NOW)
+        request = ProposalRequest(
+            "update", "insight", REPO, title, body, name, sources=(f"gh:{REPO}#8",)
+        )
+        assert propose(WORKSTATION_CALLER, request, now=NOW).status == "pending"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(says("publish"), id="publish"),
+        pytest.param(says("approve", _finding("private_data", "stage plan")), id="approve"),
+        pytest.param(says("refuse", _finding("command", "stage plan")), id="refuse"),
+    ],
+)
+def test_an_approval_does_not_reach_a_title_that_the_model_did_not_read(
+    reader: FakeValkey,
+    model_fake: ModelFake,
+    lines: Callable[[str], list[dict[str, Any]]],
+    answer: Answer,
+) -> None:
+    """The accept step of a case also writes the texts that wait for the entries of later cases."""
+    seed(reader, A)
+    seed(reader, B)
+    later: list[str] = []
+
+    def _text_for_the_later_case(prompt: str) -> str:
+        if later:
+            return answer(prompt)
+        later.append(B if body_of(A) in prompt else A)
+        _leave_an_unread_title(later[0])
+        return says("publish")(prompt)
+
+    model_fake.answer(_text_for_the_later_case)
+
+    review()
+
+    after = stored(reader, later[0])
+    assert (after["title"], after["body"]) == (UNREAD, body_of(later[0]))
+    assert (after["review_state"], after["visibility"]) == ("pending_review", "private")
+    assert lines("brain_review")[-1]["reason"] == "changed"
+
+
+@pytest.mark.parametrize("relation", ["same_need", "conflict", "different"])
+def test_a_relation_does_not_reach_a_title_that_the_model_did_not_read(
+    reader: FakeValkey,
+    model_fake: ModelFake,
+    lines: Callable[[str], list[dict[str, Any]]],
+    relation: str,
+) -> None:
+    """The entry with the new title keeps its approval step, and neither entry ends or gets a
+    label."""
+    before = approved(reader, A)
+    approved(reader, B)
+    seed(reader, C)
+
+    def _text_for_the_pair(prompt: str) -> str:
+        _leave_an_unread_title(B)
+        return says("publish")(prompt)
+
+    model_fake.route("stage plan c", _text_for_the_pair)
+    model_fake.route("stage plan a", relates(relation))
+
+    review(pairs=[(A, B)])
+
+    assert stored(reader, A) == before
+    after = stored(reader, B)
+    assert (after["title"], after["state"]) == (UNREAD, "active")
+    assert after["review_state"] == "pending_review"
+    assert after.keys().isdisjoint({"distinct_from", "conflict_with"})
+    assert lines("brain_review")[-1]["reason"] == "changed"
+
+
+def test_a_label_of_an_earlier_pair_is_no_change_of_a_text(
+    reader: FakeValkey, model_fake: ModelFake
+) -> None:
+    """So a run gives each pair of one entry its verdict, and no pair waits for the next day."""
+    for name in (A, B, C):
+        approved(reader, name)
+    model_fake.answer(relates("different"))
+
+    review(pairs=[(A, B), (A, C)])
+
+    assert stored(reader, A)["distinct_from"] == [B, C]
 
 
 def test_the_rev_of_a_verdict_is_the_rev_that_the_store_holds(
@@ -686,7 +809,7 @@ def test_mode_plan_sends_no_text_of_a_deleted_note(
 
 
 @pytest.mark.parametrize(
-    ("waiting", "given"), [((3, 2), (3, 2)), ((99, 99), (30, 20)), ((0, 99), (0, 50))]
+    ("waiting", "given"), [((3, 2), (3, 2)), ((99, 99), (25, 25)), ((0, 99), (0, 50))]
 )
 def test_a_class_gets_its_slots_and_the_free_ones_before_it(
     reader: FakeValkey,
@@ -708,7 +831,13 @@ def test_a_class_gets_its_slots_and_the_free_ones_before_it(
     review(pairs=list(pairwise(names)), cap=SpendCap(5.0))
 
     (run,) = lines("brain_review_run")
-    assert run["judged"] == {"approval": given[0], "due": 0, "conflict": 0, "pair": given[1]}
+    assert run["judged"] == {
+        "topic": 0,
+        "approval": given[0],
+        "due": 0,
+        "conflict": 0,
+        "pair": given[1],
+    }
 
 
 def test_a_run_has_50_cases_at_most(
@@ -725,7 +854,7 @@ def test_a_run_has_50_cases_at_most(
 
     assert model_fake.call_count == 50
     (run,) = lines("brain_review_run")
-    assert run["waiting"] == {"approval": 10, "due": 0, "conflict": 0, "pair": 19}
+    assert run["waiting"] == {"topic": 0, "approval": 15, "due": 0, "conflict": 0, "pair": 14}
 
 
 @pytest.mark.parametrize("mode", ["on", "plan"])

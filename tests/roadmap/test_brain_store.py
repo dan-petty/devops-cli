@@ -904,7 +904,8 @@ def test_a_job_wrong_flag_is_no_variant_of_a_pending_lesson(store: Any, reader: 
 
 def test_a_topic_holds_at_most_three_variants(store: Any, reader: FakeValkey) -> None:
     """Four runs send four bodies for one topic. The pending hash keeps one field, the record
-    keeps three variants, and the fourth run joins an existing variant."""
+    keeps three variants, and the fourth run joins an existing variant, which says that nobody
+    can read its text."""
     callers = (JOB, JOB_2, JOB_3, JOB_4)
     results = [
         propose(caller, _job_request(body=f"Body {number} of the topic."), now=NOW)
@@ -924,6 +925,7 @@ def test_a_topic_holds_at_most_three_variants(store: Any, reader: FakeValkey) ->
         ["run-2"],
         ["run-3"],
     ]
+    assert [variant.get("unread") for variant in record["variants"]] == [["run-4"], None, None]
 
 
 def test_the_same_body_from_another_run_joins_its_variant(store: Any, reader: FakeValkey) -> None:
@@ -932,6 +934,51 @@ def test_the_same_body_from_another_run_joins_its_variant(store: Any, reader: Fa
     propose(JOB_2, _job_request(), now=NOW)
 
     assert [v["runs"] for v in _only(reader, PENDING_JOB)["variants"]] == [["run-1", "run-2"]]
+
+
+def test_a_later_variant_keeps_its_own_title(store: Any, reader: FakeValkey) -> None:
+    propose(JOB, _job_request(), now=NOW)
+    propose(JOB_2, _job_request(title="Another title", body="Another body."), now=NOW)
+
+    record = _only(reader, PENDING_JOB)
+    assert (record["title"], record["variants"][1]["title"]) == (TITLE, "Another title")
+
+
+@pytest.mark.parametrize("other", ["joins", "ends"])
+def test_a_variant_is_not_lost_to_another_writer(
+    valkey_server: FakeServer, reader: FakeValkey, other: str
+) -> None:
+    """Between the scan of a run and its write, another run joins the topic, or the review takes the
+    field (#11863). The store then holds the text of the run beside the other one, or alone."""
+    waits: list[str] = []
+
+    def meanwhile(command: tuple[object, ...]) -> None:
+        if command[0] == "HSCAN" and waits:
+            waits.clear()
+            if other == "joins":
+                propose(JOB_3, _job_request(body="The text of run 3."), now=NOW)
+            else:
+                reader.delete(PENDING_JOB)
+
+    client = valkey_client_on(valkey_server, after_command=meanwhile)
+    install_roadmap_state_tier(ValkeyCacheTier(client))
+    try:
+        propose(JOB, _job_request(body="The text of run 1."), now=NOW)
+        waits.append("run-2")
+        late = propose(JOB_2, _job_request(body="The text of run 2."), now=NOW)
+    finally:
+        install_roadmap_state_tier(None)
+        client.close()
+
+    record = _only(reader, PENDING_JOB)
+    held = {(v["body"], *v["runs"]) for v in record["variants"]}
+    own = ("The text of run 2.", "run-2")
+    if other == "joins":
+        first, third = ("The text of run 1.", "run-1"), ("The text of run 3.", "run-3")
+        assert (held, late.answer) == ({first, own, third}, "known:pending")
+    else:
+        assert (held, record["id"], late.answer) == ({own}, late.id, "pending")
+    assert _field_ttl(reader, PENDING_JOB, record["id"], 7 * 86_400)
 
 
 # ── the writer ────────────────────────────────────────────────────────────────────────────

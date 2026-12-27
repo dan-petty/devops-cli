@@ -595,8 +595,8 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 
 #### Scenario: A daily command starts the counter
 - **WHEN** a test primes the brain task series for the `daily` command and reads the exporter
-- **THEN** the exporter holds a `devops_cli_brain_review_total` sample with the value 0 for each of the 13 pairs, and no sample for another pair
+- **THEN** the exporter holds a `devops_cli_brain_review_total` sample with the value 0 for each of the 16 pairs, and no sample for another pair
 
 #### Scenario: The pairs of the counter
 - **WHEN** a person reads `REVIEW_VERDICTS`
-- **THEN** it holds `approval` with `approve`, `publish`, `refuse` and `none`, `conflict` with `stale` and `none`, `due` with `confirm`, `stale` and `none`, and `pair` with `distinct`, `conflict`, `supersede` and `none`
+- **THEN** it holds `topic` with `add`, `refuse` and `none`, `approval` with `approve`, `publish`, `refuse` and `none`, `conflict` with `stale` and `none`, `due` with `confirm`, `stale` and `none`, and `pair` with `distinct`, `conflict`, `supersede` and `none`

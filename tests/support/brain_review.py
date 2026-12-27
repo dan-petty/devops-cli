@@ -1,5 +1,6 @@
-"""What the tests of the brain review share (#11723, #11742): the settings of a run, the entries in
-the in-memory Valkey, the model that answers a case, and the run itself.
+"""What the tests of the brain review share (#11723, #11742, #11863): the settings of a run, the
+entries and the proposals of jobs in the in-memory Valkey, the files of a repository, the model that
+answers a case, and the run itself.
 """
 
 from __future__ import annotations
@@ -13,13 +14,17 @@ import pytest
 from fakeredis import FakeValkey
 
 from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.github.repo_ref import RepoRef
+from devops_cli.k8s.cluster_job import stage_job_name
 from devops_cli.roadmap import brain_store
 from devops_cli.roadmap.brain_audit import BrainRunResult
+from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_review import run_review
-from devops_cli.roadmap.brain_store import rev_of
+from devops_cli.roadmap.brain_store import Caller, ProposalRequest, ProposeResult, rev_of
 from devops_cli.roadmap.brain_upkeep import EntryPair
 from devops_cli.roadmap.resolve_answer import SpendCap
 from devops_cli.roadmap.stores.visibility import visibility_of
+from tests.support.fakes.github import GitHubApiFake, github_json, route_file
 from tests.support.paths import TESTS_ROOT
 
 REPO, HIDDEN, UNSEEN = "acme/widgets", "acme/hidden", "acme/unseen"
@@ -34,6 +39,9 @@ REVS = "roadmap:v1:brain-rev"
 HOSTED_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 CREDENTIAL = "hush-hush-hush"
 A, B, C = "a" * 16, "b" * 16, "c" * 16
+HEAD = "c0ffee" + "0" * 34
+PLAN = "src/widgets/plan.py"
+TEXT = "BUDGET = 40_000  # the token budget of a stage plan\n"
 
 type Answer = Callable[[str], str]
 
@@ -102,6 +110,56 @@ def approved(reader: FakeValkey, name: str, **changes: Any) -> dict[str, Any]:
 def stored(reader: FakeValkey, name: str = A, scope: str = REPO) -> dict[str, Any]:
     record: dict[str, Any] = json.loads(reader.hget(key_of(scope), name) or "{}")
     return record
+
+
+def serve(
+    api: GitHubApiFake,
+    files: Mapping[str, str],
+    *,
+    repo: str = REPO,
+    head: str = HEAD,
+    modes: Mapping[str, str] | None = None,
+    truncated: bool = False,
+) -> None:
+    """Serve `files` as the tree of the commit `head` of `repo`. `modes` gives other entries of the
+    tree, such as a link, by path."""
+    path = f"/repos/{repo}"
+    api.route("GET", f"{path}/commits?per_page=1", github_json([{"sha": head}]))
+    kinds = dict.fromkeys(files, "100644") | dict(modes or {})
+    tree = [{"path": name, "mode": mode, "sha": "1" * 40} for name, mode in kinds.items()]
+    api.route(
+        "GET",
+        f"{path}/git/trees/{head}?recursive=1",
+        github_json({"sha": head, "tree": tree, "truncated": truncated}),
+    )
+    for name in kinds:
+        route_file(api, repo, name, head, files.get(name, "the text behind a link"))
+
+
+def run_name(item: int, attempt: int = 1, *, repo: str = REPO, text: str = "") -> str:
+    """The name of a stage run of `item`, as its publish step gives it. A changed `text` of the item
+    gives another Workflow."""
+    return f"{stage_job_name(RepoRef(repo), item, text)}-{attempt}"
+
+
+def job_proposes(run: str, request: ProposalRequest) -> ProposeResult:
+    """Send `request` as the publish step of `run` does."""
+    caller = Caller(GateOrigin.JOB, "kilo", scope=request.scope, run=run)
+    result = brain_store.propose(caller, request, now=NOW)
+    assert result.ok, result.answer
+    return result
+
+
+def flag(run: str, name: str = A, scope: str = REPO) -> None:
+    """Flag the entry `name` as wrong from `run` in `scope`."""
+    request = ProposalRequest("wrong", "", scope, identifier=name, topic="check:wrong")
+    job_proposes(run, request)
+
+
+def job_records(reader: FakeValkey, scope: str = REPO) -> list[dict[str, Any]]:
+    """The proposals of jobs that wait in `scope`."""
+    key = brain_store.pending_key(GateOrigin.JOB, scope)
+    return [json.loads(raw) for raw in reader.hvals(key)]
 
 
 def store_hashes(reader: FakeValkey) -> dict[str, dict[str, str]]:

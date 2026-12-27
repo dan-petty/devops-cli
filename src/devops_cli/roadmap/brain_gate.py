@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict
 
 from devops_cli.config.env import CREDENTIALS
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.github.repo_ref import slug_of_run
 from devops_cli.security.gitleaks import find_gitleaks_domain_config
 from devops_cli.security.prompt_injection import scan_injection_text
 from devops_cli.security.sanitizer import find_secret, mask_private_hosts
@@ -36,6 +37,7 @@ _PURE_HEX_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]+$")
 _UUID_RE: Final[re.Pattern[str]] = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+_RUN_LINK: Final[str] = "run:"
 _EMAIL_RE: Final[re.Pattern[str]] = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
 )
@@ -223,6 +225,17 @@ def _shannon_entropy(token: str) -> float:
     return -sum((count / length) * math.log2(count / length) for count in counts.values())
 
 
+def _without_run_hashes(text: str) -> str:
+    """`text` with the slug of the repository in place of each line that is the link of a run. The
+    number and the hash in the name of a run give many names the entropy of a secret (#11863). The
+    slug stays, so a secret in its place is found."""
+    lines = text.split("\n")
+    for number, line in enumerate(lines):
+        if line.startswith(_RUN_LINK):
+            lines[number] = slug_of_run(line.removeprefix(_RUN_LINK)) or line
+    return "\n".join(lines)
+
+
 def _has_high_entropy_token(text: str) -> bool:
     for match in _TOKEN_RUN_RE.finditer(text):
         token = match.group(0)
@@ -321,7 +334,7 @@ def _check_universal_refusal(text: str, env: Mapping[str, str]) -> str | None:
         return "secret"
     if _has_process_credential(text, env):
         return "secret_value"
-    if _has_high_entropy_token(text):
+    if _has_high_entropy_token(_without_run_hashes(text)):
         return "entropy"
     if _EMAIL_RE.search(text) is not None:
         return "email"

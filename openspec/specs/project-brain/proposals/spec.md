@@ -247,6 +247,21 @@ A note with the security class SHALL get the mark `security` and `gate_private` 
 - **WHEN** a test sends a proposal with the sources `gh:acme/widgets#7` and `url:https://[your-host`, one with `https://[your-host` and one with `https://docs.example.com:port/x`
 - **THEN** each answer is the refusal `source`, and no pending hash holds a record
 
+### Requirement: A record of a topic says which texts it holds
+Each later variant of a topic SHALL hold the title of its run. A run whose text has no place, because 3 variants are there, SHALL be in `unread` of the variant that it joins. The write of a run SHALL read the record again in its transaction, so that it loses no text of another run. When the record is gone at that moment, the text SHALL be a new proposal.
+
+#### Scenario: A run whose text has no place
+- **WHEN** 4 runs send 4 bodies for one topic
+- **THEN** the first variant names the fourth run in `runs` and in `unread`
+
+#### Scenario: Two runs write at the same time
+- **WHEN** another run joins the topic between the scan and the write of a run
+- **THEN** the record holds the texts of both runs
+
+#### Scenario: The review takes the record away
+- **WHEN** the field goes between the scan and the write of a run
+- **THEN** the answer is `pending`, and a new field holds the text of the run for 7 days
+
 ### Requirement: A damaged pending record ends as a proposal does
 A run of the accept step in mode `on` SHALL give the pending field of each damaged record an end after 45 days, unless the field ends before that. A run in mode `plan` SHALL change no field, and no run SHALL change the value of a damaged record. The field of a newer schema SHALL keep its end.
 

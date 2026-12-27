@@ -116,7 +116,7 @@ devops brain add [OPTIONS]
 | `--body` | `string` | - | The text of the proposal. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--kind` | `string` | `insight` | The kind of the entry: insight, lesson, decision, reference or environment. |
-| `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `--source` | `string` | - | A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link. |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--origin-key` | `string` | `` | The stable name of a note. A later text with the same name, harness and repository updates the same entry, also with another title. |
@@ -152,7 +152,7 @@ devops brain update [OPTIONS] <entry_id>
 | `--body` | `string` | - | The text of the proposal. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--title` | `string` | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
-| `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `--source` | `string` | - | A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link. |
 | `--recorded-in` | `string` | - | The docs line that records the decision: a path: link such as path:docs/adr/0001.md. The entry is a decision of the same client. Its text stays, so leave out --title, --body and --source. |
 | `--owner-scope` | `boolean` | - | Update an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the update is for an entry of the repository. |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |

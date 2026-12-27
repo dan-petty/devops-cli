@@ -68,6 +68,9 @@ TASK_RESULT_PAIRS: Final[tuple[tuple[str, str], ...]] = (
 """The (task, result) pairs that `record_task_metrics` records, a closed set (#9153, #9640)."""
 
 REVIEW_VERDICTS: Final[tuple[tuple[str, str], ...]] = (
+    ("topic", "add"),
+    ("topic", "refuse"),
+    ("topic", "none"),
     ("approval", "approve"),
     ("approval", "publish"),
     ("approval", "refuse"),

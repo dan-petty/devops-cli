@@ -3542,7 +3542,7 @@ class BrainCommandHelp:
     title: str = "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note."
     body: str = "The text of the proposal."
     kind: str = "The kind of the entry: insight, lesson, decision, reference or environment."
-    source: str = "A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link."
+    source: str = "A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link."
     json_output: str = "Print the result as JSON."
     dry_run: str = "Print the request that the command would send, and send nothing."
 

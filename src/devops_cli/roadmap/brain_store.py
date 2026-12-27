@@ -136,7 +136,8 @@ _REPOSITORY_RE: Final = re.compile(
 )
 _JOB_KINDS: Final = frozenset({"insight", "lesson"})
 _TOPIC_RE: Final = re.compile(r"(?:check|test|tool|path|items):\S[^\n]*")
-_LINK_KINDS: Final = ("gh:", "adr:", "path:", "url:")
+# `run:` is the name of a run that sent the lesson of an entry (#11863).
+_LINK_KINDS: Final = ("gh:", "adr:", "path:", "url:", "run:")
 _WEB_SCHEMES: Final = ("http:", "https:")
 _DAY: Final[int] = 86_400
 _PENDING_TTL: Final = {
@@ -149,7 +150,7 @@ _DENY_REASONS: Final = frozenset({"wrong", "purged", "tombstone", "capacity"})
 _STATE_NAMES: Final = {"active": "accepted"}
 _MAX_VARIANTS: Final[int] = 3
 _MAX_TITLE: Final[int] = 200
-_MAX_LINKS: Final[int] = 20
+MAX_LINKS: Final[int] = 20
 _FILL_LIMIT: Final[float] = 0.70
 _MIN_MAJOR: Final[int] = 9
 _WRITE_TRIES: Final[int] = 3
@@ -324,6 +325,11 @@ class ProposeResult:
     def ok(self) -> bool:
         """Whether the proposal is held, new or known."""
         return self.status in ("pending", "known")
+
+    @property
+    def is_final(self) -> bool:
+        """Whether a rule refuses the request each time. A full hash or an old server can change."""
+        return self.status == "refused" and self.rule != "version"
 
     @property
     def answer(self) -> str:
@@ -607,7 +613,7 @@ def _check_schema(draft: _Draft) -> ProposeResult | None:
         return _refuse("schema", draft)
     if request.op in CONTENT_OPS and not (request.title.strip() and request.body.strip()):
         return _refuse("schema", draft)
-    if len(request.body.encode("utf-8")) > limit or len(request.sources) > _MAX_LINKS:
+    if len(request.body.encode("utf-8")) > limit or len(request.sources) > MAX_LINKS:
         return _refuse("schema", draft)
     if draft.origin is GateOrigin.JOB and not _TOPIC_RE.fullmatch(request.topic):
         return _refuse("schema", draft)
@@ -787,49 +793,90 @@ def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     """A job record with a known topic adds its run to the variant of the same rev, or adds a
     variant (at most 3 for each topic); it makes no new proposal. A fourth body joins the variant
     with the most runs. Only a record of the same op is the topic: a `wrong` flag is no variant of
-    a lesson, and a lesson is no variant of a flag (#11727)."""
-    key = pending_key(GateOrigin.JOB, draft.scope.casefold())
-    found: tuple[str, dict[str, Any]] | None = None
+    a lesson, and a lesson is no variant of a flag (#11727).
+
+    The write reads the record again inside its `WATCH`, so it loses no text of another run. The
+    review can take the record away before that (#11863). Then the text is a new proposal."""
+    scope = draft.scope.casefold()
+    key = pending_key(GateOrigin.JOB, scope)
+    name = _topic_field(client, key, draft)
+    if name is None:
+        return None
+    joined = [False]
+
+    def decide(read: Callable[..., Any]) -> list[tuple[Any, ...]]:
+        record = _json(read("HGET", key, name))
+        joined[0] = record is not None
+        return [] if record is None else [_kept_field(key, name, _joined(record, draft))]
+
+    _transact(client, [key], decide, lambda: joined[0])
+    return ProposeResult("known", id=name, state="pending", scope=scope) if joined[0] else None
+
+
+def _topic_field(client: ValkeyClient, key: str, draft: _Draft) -> str | None:
+    """The field of the pending record with the identifier and the op of `draft`, or None."""
     cursor = 0
-    while found is None:
+    while True:
         cursor, fields = client.hscan(key, cursor, _SCAN_COUNT)
         for name, raw in fields.items():
-            record = _json(raw)
-            if (
-                record is not None
-                and record.get("identifier") == draft.identifier
-                and record.get("op") == draft.request.op
-            ):
-                found = (name, record)
-                break
+            record = _json(raw) or {}
+            found = (record.get("identifier"), record.get("op"))
+            if found == (draft.identifier, draft.request.op):
+                return str(name)
         if cursor == 0:
-            break
-    if found is None:
-        return None
-    name, record = found
-    run = draft.caller.run
-    variants: list[dict[str, Any]] = list(record.get("variants", []))
-    match = next((v for v in variants if v.get("rev") == draft.rev), None)
+            return None
+
+
+def _joined(record: Mapping[str, Any], draft: _Draft) -> dict[str, Any]:
+    """`record` with the run and the text of `draft`. `unread` of a variant names the runs that
+    joined it with another text, which the record does not hold."""
+    run, variants = draft.caller.run, [dict(held) for held in record.get("variants", ())]
+    match = next((held for held in variants if held.get("rev") == draft.rev), None)
     if match is None and len(variants) < _MAX_VARIANTS:
-        variants.append({"rev": draft.rev, "body": draft.request.body, "runs": [run]})
+        text = {"title": draft.request.title, "body": draft.request.body}
+        variants.append({"rev": draft.rev, **text, "runs": [run]})
     else:
-        match = match or max(variants, key=lambda v: len(v.get("runs", [])))
-        if run not in match["runs"]:
-            match["runs"] = [*match["runs"], run]
-    record["variants"] = variants
+        target = match or max(variants, key=lambda held: len(held.get("runs", [])))
+        if run not in target["runs"]:
+            target["runs"] = [*target["runs"], run]
+            if match is None:
+                target["unread"] = [*target.get("unread", ()), run]
+    return {**record, "variants": variants}
+
+
+def _kept_field(key: str, name: str, record: Mapping[str, Any]) -> tuple[Any, ...]:
+    """The command that writes `record` to a pending field and keeps the end of the field."""
     payload = json.dumps(record, sort_keys=True)
-    try:
-        client.watch_and_run(
-            (key,),
-            lambda read: (
-                [("HSETEX", key, "KEEPTTL", "FIELDS", 1, name, payload)]
-                if read("HEXISTS", key, name)
-                else []
-            ),
-        )
-    except ValkeyError as exc:
-        raise BrainStoreError(f"The brain store failed HSETEX: {type(exc).__name__}") from exc
-    return ProposeResult("known", id=name, state="pending", scope=draft.scope.casefold())
+    return ("HSETEX", key, "KEEPTTL", "FIELDS", 1, name, payload)
+
+
+def settle_job(scope: str, name: str, judged: Mapping[str, Collection[str]]) -> None:
+    """Take the runs of `judged`, by rev, out of the pending job field `name` of `scope`, after the
+    review decided them (#11863). A variant with another run stays, the first one that stays gives
+    the text of the record, and the field goes with its last variant."""
+    client, key, wrote = store_client(), pending_key(GateOrigin.JOB, scope), [False]
+
+    def decide(read: Callable[..., Any]) -> list[tuple[Any, ...]]:
+        record = _json(read("HGET", key, name))
+        wrote[0] = record is not None
+        if record is None:
+            return []
+        kept: list[dict[str, Any]] = []
+        for variant in record.get("variants", ()):
+            done = judged.get(variant["rev"], ())
+            runs = {
+                field: [run for run in variant[field] if run not in done]
+                for field in ("runs", "unread")
+                if field in variant
+            }
+            if runs["runs"]:
+                kept.append({**variant, **runs})
+        if not kept:
+            return [("HDEL", key, name)]
+        text = _without(kept[0], "runs", "unread")
+        return [_kept_field(key, name, {**record, **text, "variants": kept})]
+
+    _transact(client, [key], decide, lambda: wrote[0])
 
 
 def _measure(
@@ -1158,7 +1205,7 @@ def check_links(
     and no request goes out. For any other origin, a `url:` link to a host of
     `roadmap.brain.url_hosts` gets one `HEAD` at the public level, and it follows a redirect to the
     same host only. A link to another host gets no request, and so does a link that cannot be read.
-    `gh:`, `adr:` and `path:` links stay as they are: their review resolves them."""
+    `gh:`, `adr:`, `path:` and `run:` links stay as they are: their review resolves them."""
     allowed = {host.casefold() for host in hosts}
     links: list[dict[str, Any]] = []
     client = None
@@ -1205,8 +1252,8 @@ def _head_resolves(client: Any, url: str) -> bool:
 
 
 def source_links(sources: Sequence[str]) -> list[str]:
-    """The typed links of the sources of a proposal: a link that starts `gh:`, `adr:`, `path:` or
-    `url:` stays, and an `http` or `https` source becomes a `url:` link."""
+    """The typed links of the sources of a proposal: a link that starts `gh:`, `adr:`, `path:`,
+    `url:` or `run:` stays, and an `http` or `https` source becomes a `url:` link."""
     typed = [s for s in sources if s.startswith(_LINK_KINDS)]
     typed += [f"url:{s}" for s in sources if s.strip().casefold().startswith(_WEB_SCHEMES)]
     return typed
@@ -1765,6 +1812,7 @@ __all__ = [
     "CURATOR_CALLER",
     "DECISION_PROTECTED_OPS",
     "KINDS",
+    "MAX_LINKS",
     "OWNER_SCOPE",
     "PLAIN_SCHEMA",
     "REVIEW_DAYS",
@@ -1801,6 +1849,7 @@ __all__ = [
     "rev_key",
     "rev_of",
     "scope_key",
+    "settle_job",
     "source_links",
     "store_client",
     "write_canary",

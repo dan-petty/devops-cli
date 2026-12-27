@@ -597,7 +597,7 @@ Add a pending proposal to the project brain, as the client ws-1.
 | `body` | `string` | Yes | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `kind` | `string` | No | `insight` | The kind of the entry: insight, lesson, decision, reference or environment. |
-| `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link. |
 | `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `origin_key` | `string` | No | `` | The stable name of a note. A later text with the same name, harness and repository updates the same entry, also with another title. |
@@ -711,7 +711,7 @@ Write a pending proposal that gives a brain entry a new text, or that names the 
 | `body` | `string` | No | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `title` | `string` | No | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
-| `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path:, url: or run:, or an http(s) address. Repeat the option for each link. |
 | `recorded_in` | `string` | No | - | The docs line that records the decision: a path: link such as path:docs/adr/0001.md. The entry is a decision of the same client. Its text stays, so leave out --title, --body and --source. |
 | `owner_scope` | `boolean` | No | `False` | Update an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the update is for an entry of the repository. |
 | `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
