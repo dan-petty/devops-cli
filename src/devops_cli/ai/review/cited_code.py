@@ -18,7 +18,7 @@ from devops_cli.config.defaults import (
     DEFAULT_CITED_EXCERPT_MAX_LINES,
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
 )
-from devops_cli.core.repo import main_checkout_of
+from devops_cli.core.repo import main_checkout_of, nearest_checkout
 from devops_cli.security.sanitizer import mask_secrets
 
 
@@ -26,8 +26,9 @@ def cited_code(location: str, file_path: Path, checkout: Path) -> CitedCode | No
     """The code `location` cites in `file_path`, a file of the checkout rooted at `checkout`.
 
     None when the location cites no line, or none the file holds, or the file lies outside the
-    checkout. The project is the name of the main checkout of the repository that holds the
-    checkout, so a clone under a workspace and a linked worktree name the clone repository.
+    checkout. The project is the name of the main checkout of the repository that holds the cited
+    file, resolved separately for each file, so a clone under a workspace and a linked worktree
+    name the clone repository. `checkout` bounds the files a review can cite.
     """
     _, start, end = _parse_location(location)
     resolved, root = file_path.resolve(), checkout.resolve()
@@ -43,9 +44,15 @@ def cited_code(location: str, file_path: Path, checkout: Path) -> CitedCode | No
         return None
     last = min(end or start, len(lines), start + DEFAULT_CITED_EXCERPT_MAX_LINES - 1)
     syntax = detect_syntax(resolved)
+    nearest = nearest_checkout(resolved.parent)
+    file_root = (
+        nearest.resolve()
+        if nearest is not None and nearest.resolve().is_relative_to(root)
+        else root
+    )
     return CitedCode(
-        project=main_checkout_of(root).name,
-        file=resolved.relative_to(root).as_posix(),
+        project=main_checkout_of(file_root).name,
+        file=resolved.relative_to(file_root).as_posix(),
         line=start,
         excerpt=mask_secrets("\n".join(lines[start - 1 : last]), syntax=syntax),
     )
@@ -59,7 +66,8 @@ def record_cited_code(
     """Record on each finding the code its location cites, as this review read it.
 
     `resolve_file_path` turns the location's file into a path, as the review resolved the files
-    it read; `checkout` is the reviewed checkout's root.
+    it read; `checkout` bounds the files the review can cite. Each finding's project and file come
+    from the repository root of its own cited file.
     """
     for finding in findings:
         file_part = _parse_location(finding.location)[0]

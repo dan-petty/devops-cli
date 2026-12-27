@@ -137,6 +137,82 @@ def test_a_saved_review_of_a_workspace_clone_names_the_clone(
     ]
 
 
+def test_a_saved_review_of_a_workspace_names_the_clone_of_each_finding(
+    tmp_path: Path, model_fake: ModelFake
+) -> None:
+    """A finding in a clone under `repos/` names the clone and its path in the clone (#11854)."""
+    from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
+
+    workspace = tmp_path / "workspace"
+    (workspace / ".git").mkdir(parents=True)
+    (workspace / "AGENTS.md").write_text("# Workspace\n", encoding="utf-8")
+    clone = _checkout(workspace / "repos" / "owner" / "name", {"runner.py": _RUNNER})
+    (clone / ".git").mkdir()
+    session = tmp_path / "reviews" / "s11854-workspace"
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="s11854-workspace",
+        llm_client=model_fake,
+        target_dir=workspace,
+        session_dir=session,
+    )
+
+    orchestrator.generate_consolidated_report(
+        [
+            FileReviewPayload(
+                file_path="repos/owner/name/runner.py",
+                findings=[_finding("repos/owner/name/runner.py:6")],
+            )
+        ],
+    )
+    orchestrator.session.publish()
+
+    saved = json.loads((session / "findings.json").read_text(encoding="utf-8"))["findings"]
+    assert [(f["cited_code"]["project"], f["cited_code"]["file"]) for f in saved] == [
+        ("name", "runner.py")
+    ]
+
+
+def test_a_saved_review_of_a_workspace_keeps_two_clones_separate(
+    tmp_path: Path, model_fake: ModelFake
+) -> None:
+    """Each finding in a workspace review records the clone that holds its cited file (#11854)."""
+    from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
+
+    workspace = tmp_path / "workspace"
+    (workspace / ".git").mkdir(parents=True)
+    (workspace / "AGENTS.md").write_text("# Workspace\n", encoding="utf-8")
+    for name, file_name in (("one", "one.py"), ("two", "two.py")):
+        clone = _checkout(workspace / "repos" / "owner" / name, {file_name: _RUNNER})
+        (clone / ".git").mkdir()
+    session = tmp_path / "reviews" / "s11854-two-clones"
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="s11854-two-clones",
+        llm_client=model_fake,
+        target_dir=workspace,
+        session_dir=session,
+    )
+
+    orchestrator.generate_consolidated_report(
+        [
+            FileReviewPayload(
+                file_path="repos/owner/one/one.py",
+                findings=[_finding("repos/owner/one/one.py:6")],
+            ),
+            FileReviewPayload(
+                file_path="repos/owner/two/two.py",
+                findings=[_finding("repos/owner/two/two.py:6")],
+            ),
+        ],
+    )
+    orchestrator.session.publish()
+
+    saved = json.loads((session / "findings.json").read_text(encoding="utf-8"))["findings"]
+    assert sorted((f["cited_code"]["project"], f["cited_code"]["file"]) for f in saved) == [
+        ("one", "one.py"),
+        ("two", "two.py"),
+    ]
+
+
 def test_a_saved_session_carries_the_cited_code_of_its_findings_and_candidates(
     tmp_path: Path, model_fake: ModelFake
 ) -> None:
