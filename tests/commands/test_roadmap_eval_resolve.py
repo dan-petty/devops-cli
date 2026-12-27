@@ -1,4 +1,4 @@
-"""CLI command tests for `devops roadmap eval resolve` (#8283, #11402)."""
+"""CLI command tests for `devops roadmap eval resolve` (#8283, #11402, #11650)."""
 
 from __future__ import annotations
 
@@ -134,3 +134,19 @@ def test_the_cap_of_the_gold_run_stops_it_before_the_next_case(
     assert "spend_cap" in result.output
     # A case after the stop has no result, so a person step counts as none too.
     assert _written().p_step_matched == 0
+
+
+# Reads checkout git tracking (not available in mutmut mutants/).
+@pytest.mark.mutation_skip
+def test_a_judge_with_a_wrong_planted_pair_stops_the_command(
+    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = LiveGoldFake(verdict=lambda *_texts: True).install(monkeypatch)
+
+    result = cli("roadmap", "eval", "resolve")
+
+    assert result.exit_code == 10
+    for kind in ("opposite", "other subject"):
+        assert f"{kind} (The texts.)" in " ".join(result.output.split())
+    assert live.asked == []
+    assert not gold_score_path().exists()
