@@ -7,12 +7,14 @@ import itertools
 import json
 import random
 import re
+from collections.abc import Callable
 
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
 from devops_cli.security.sanitizer import (
+    _JSON_STRING_LITERAL_RE,
     mask_dict_secrets,
     mask_secrets,
     mask_uri_credentials,
@@ -1328,6 +1330,314 @@ def test_a_python_dictionary_that_a_log_cut_inside_a_string_loses_no_other_field
 def test_a_cut_dictionary_with_no_value_leaves_the_next_field_alone() -> None:
     """The mark that ends the outer string does not open a value."""
     text = json.dumps({"log": ["{'password': ", 12345678], "note": "it stays"})
+
+    assert redact_text(text) == text
+
+
+_NESTED_JSON_LABELS = {
+    "password": "<masked-password>",
+    "token": "<masked-token>",
+    "api_key": "<masked-api-key>",
+    "client_secret": "<masked-secret>",
+    "DB_PASSWORD": "<masked-password>",
+    "accessToken": "<masked-token>",
+    "apiKey": "<masked-api-key>",
+    "clientSecret": "<masked-secret>",
+}
+
+
+def _document_at_depth(name: str, depth: int) -> str:
+    """A JSON document whose member `name` holds `_VALUE`, inside `body` strings `depth` deep."""
+    text = json.dumps({name: _VALUE, "user": "alice"})
+    for _ in range(depth):
+        text = json.dumps({"body": text})
+    return text
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize("name", list(_NESTED_JSON_LABELS))
+def test_nested_json_masks_a_value_at_each_depth(name: str, depth: int) -> None:
+    """The keys of a document inside two or more strings are read, and the JSON stays valid."""
+    masked = redact_text(_document_at_depth(name, depth))
+
+    assert _VALUE not in masked
+    assert _NESTED_JSON_LABELS[name] in masked
+    inner = masked
+    for _ in range(depth):
+        inner = json.loads(inner)["body"]
+        assert _VALUE not in inner
+    assert json.loads(inner) == {name: _NESTED_JSON_LABELS[name], "user": "alice"}
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize("name", list(_NESTED_JSON_LABELS))
+def test_nested_json_a_second_mask_changes_nothing(name: str, depth: int) -> None:
+    """A second call of `redact_text` returns the masked text as it is."""
+    masked = redact_text(_document_at_depth(name, depth))
+
+    assert redact_text(masked) == masked
+
+
+def _dumps_with_unicode_quotes(item: object) -> str:
+    """Write each quote mark in a string as a `\\u0022` escape, as `System.Text.Json` does."""
+    return re.sub(r"\\(.)", lambda pair: "\\u0022" if pair[1] == '"' else pair[0], json.dumps(item))
+
+
+@pytest.mark.parametrize("depth", range(5))
+@pytest.mark.parametrize("writers", ["unicode", "unicode inside", "unicode outside"])
+@pytest.mark.parametrize("name", list(_NESTED_JSON_LABELS))
+def test_nested_json_with_unicode_quote_marks_is_masked(
+    name: str, writers: str, depth: int
+) -> None:
+    """A document of one writer inside the string of another writer is masked too (#11796)."""
+    text = json.dumps({name: _VALUE, "path": "C:\\", "user": 'the "x" one'})
+    for layer in range(depth):
+        inside = layer < depth / 2
+        plain = writers == ("unicode outside" if inside else "unicode inside")
+        text = (json.dumps if plain else _dumps_with_unicode_quotes)({"body": text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert redact_text(masked) == masked
+    for _ in range(depth):
+        masked = json.loads(masked)["body"]
+    label = _NESTED_JSON_LABELS[name]
+    assert json.loads(masked) == {name: label, "path": "C:\\", "user": 'the "x" one'}
+
+
+@pytest.mark.parametrize("depth", range(8))
+@pytest.mark.parametrize("dumps", [json.dumps, _dumps_with_unicode_quotes])
+@pytest.mark.parametrize("names", [("password", "content"), ("content", "password")])
+def test_nested_json_beside_an_export_line_is_masked(
+    names: tuple[str, str], dumps: Callable[[object], str], depth: int
+) -> None:
+    """A second credential in the document does not change the escapes before the decode (#11791)."""
+    members = {"password": _VALUE, "content": 'export TOKEN="abc"'}
+    text = dumps({name: members[name] for name in names})
+    for _ in range(depth):
+        text = dumps({"body": text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert redact_text(masked) == masked
+    for _ in range(depth):
+        masked = json.loads(masked)["body"]
+    assert json.loads(masked)["password"] == "<masked-password>"
+
+
+@pytest.mark.parametrize("first", ['monitor is 5" wide', '{"body": "{\\u0022password'])
+def test_a_stray_quote_mark_does_not_hide_the_values_of_the_next_lines(first: str) -> None:
+    """The search for JSON strings starts again on each line, because no JSON string has a line break."""
+    line = _dumps_with_unicode_quotes({"body": json.dumps({"password": _VALUE})})
+
+    masked = redact_text("\n".join([first, line, line]))
+
+    assert masked.split("\n")[1:] == [redact_text(line)] * 2
+    assert _VALUE not in masked
+
+
+def _dumps_as_dotnet(item: object) -> str:
+    """Write a quote mark and an apostrophe in a string as `System.Text.Json` does."""
+    return _dumps_with_unicode_quotes(item).replace("'", "\\u0027")
+
+
+@pytest.mark.parametrize("mark", ["'", '"', "!'", '"!', '$"', "''", '""', "\\'"])
+@pytest.mark.parametrize("quote", ["", '"', "'"])
+def test_a_quote_mark_in_a_password_of_a_dotnet_log_shows_no_part_of_it(
+    quote: str, mark: str
+) -> None:
+    """The decode for other escapes of the string does not end the value at the mark."""
+    value = f"{quote}Tr0ub4dor{mark}{_VALUE}{quote}"
+    text = f'Login failed for user "app". Server=db;Password={value};Encrypt=true'
+
+    masked = redact_text(_dumps_as_dotnet({"Message": text}))
+
+    assert _VALUE not in masked
+    assert json.loads(masked)["Message"].endswith(";Encrypt=true")
+    assert redact_text(masked) == masked
+
+
+@pytest.mark.parametrize("writers", ["pu", "uu", "ppu", "pup", "puu", "uuu"])
+@pytest.mark.parametrize("mark", ["'", '"', "!'", '!"', "'!", '"!'])
+def test_a_quote_mark_in_a_password_of_a_nested_document_shows_no_part_of_it(
+    mark: str, writers: str
+) -> None:
+    """The mark is an escape in the inner document, and the decode of the outer string keeps it."""
+    text = f"cannot open orders: Password=Tr0ub4dor{mark}{_VALUE};Timeout=5"
+    for writer in writers:
+        text = (json.dumps if writer == "p" else _dumps_as_dotnet)({"body": text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    for _ in writers:
+        masked = json.loads(masked)["body"]
+    assert masked.endswith(";Timeout=5")
+
+
+@pytest.mark.parametrize("space", ["", "\n  "])
+def test_nested_json_array_beside_an_export_line_is_masked(space: str) -> None:
+    """A JSON array is a document too, also after white space."""
+    text = _dumps_with_unicode_quotes(['export TOKEN="abc"', {"password": _VALUE}])
+    text = _dumps_with_unicode_quotes({"body": space + text})
+
+    masked = redact_text(text)
+
+    assert _VALUE not in masked
+    assert json.loads(json.loads(masked)["body"])[1] == {"password": "<masked-password>"}
+
+
+@pytest.mark.parametrize("dumps", [json.dumps, _dumps_with_unicode_quotes])
+@pytest.mark.parametrize("first", ["1" * 4301, "[" * 100_000])
+def test_nested_json_that_the_parser_refuses_raises_nothing(
+    first: str, dumps: Callable[[object], str]
+) -> None:
+    """`json.loads` refuses an integer of more than 4300 digits and a very deep array."""
+    reply = _dumps_with_unicode_quotes({"password": _VALUE})
+    text = _dumps_with_unicode_quotes({"body": f'{{"n": {first}, "log": {dumps(reply)}}}'})
+
+    assert _VALUE not in redact_text(text)
+
+
+def test_nested_json_with_no_credential_keeps_its_text() -> None:
+    """The pass encodes no string that the mask did not change, so each escape stays as it is."""
+    text = _dumps_with_unicode_quotes({"body": json.dumps({"user": "Zo\u00eb", "path": "a/b"})})
+    text = text.replace("/", "\\/")
+
+    assert redact_text(text) == text
+
+
+def test_nested_json_is_read_with_the_syntax_of_the_text() -> None:
+    """In code, the name of a variable after a credential name stays at each depth."""
+    text = json.dumps({"a": json.dumps({"b": json.dumps({"code": "password=os.environ"})})})
+
+    assert redact_text(text, "code") == text
+    assert redact_text(text, "data") != text
+
+
+def test_nested_json_is_read_through_nine_strings_and_no_more() -> None:
+    """The rules read one string, and the pass decodes eight more."""
+    assert _VALUE not in redact_text(_document_at_depth("password", 9))
+    assert _VALUE in redact_text(_document_at_depth("password", 10))
+
+
+def test_nested_json_a_log_with_no_deep_escape_parses_no_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A log of depth 0 and depth 1 JSON lines calls `json.loads` zero times."""
+    calls: list[str] = []
+    real_loads = json.loads
+
+    def spy(text: str) -> object:
+        calls.append(text)
+        return real_loads(text)
+
+    lines = [_document_at_depth("password", 0), _document_at_depth("password", 1)]
+    log = "\n".join(line for _ in range(500) for line in lines)
+    monkeypatch.setattr(json, "loads", spy)
+
+    assert _VALUE not in redact_text(log)
+    assert calls == []
+
+
+def test_nested_json_a_backslash_before_a_quote_parses_no_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A log of depth 0 and depth 1 lines whose value ends in a backslash calls no `json.loads`."""
+    calls: list[str] = []
+    real_loads = json.loads
+
+    def spy(text: str) -> object:
+        calls.append(text)
+        return real_loads(text)
+
+    lines = [
+        json.dumps({"path": "C:\\"}),
+        json.dumps({"body": json.dumps({"path": "C:\\"})}),
+    ]
+    log = "\n".join(line for _ in range(500) for line in lines)
+    monkeypatch.setattr(json, "loads", spy)
+
+    assert redact_text(log) == log
+    assert calls == []
+
+
+def test_nested_json_a_deep_document_starts_no_parse_of_the_other_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a log with one deep document, a string of a depth 1 line is not decoded."""
+    calls: list[str] = []
+    real_loads = json.loads
+
+    def spy(text: str) -> object:
+        calls.append(text)
+        return real_loads(text)
+
+    shallow = _document_at_depth("token", 1)
+    monkeypatch.setattr(json, "loads", spy)
+
+    masked = redact_text("\n".join([shallow, _document_at_depth("password", 2), shallow]))
+
+    assert _VALUE not in masked
+    assert any("password" in call for call in calls)
+    assert not any("token" in call for call in calls)
+
+
+def _rows_two_strings_deep() -> str:
+    rows = json.dumps([{"file": f"src/token_{i}.py", "line": i} for i in range(20)])
+    return json.dumps({"body": json.dumps({"args": rows})})
+
+
+@pytest.mark.parametrize("cut", [1, 2, 3, 4, 5, 6, 40])
+def test_nested_json_a_cut_document_is_searched_one_time(cut: int) -> None:
+    """The unclosed string takes the rest of the text, so no later quote mark starts a new search.
+
+    With a new search at each quote mark, the time grows with the square of the length.
+    """
+    text = _rows_two_strings_deep()[:-cut]
+
+    spans = [match.span() for match in _JSON_STRING_LITERAL_RE.finditer(text)]
+
+    assert spans == [(1, 7), (9, len(text))]
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize("depth", range(2, 5))
+def test_nested_json_a_cut_line_does_not_hide_the_value_of_the_next_line(depth: int) -> None:
+    """Each cut of a line, also inside a run of backslashes, leaves the next line masked.
+
+    The search ends the unclosed string at the first quote mark of the next line. It starts again
+    at the first escaped quote mark in the string of that line, and reads the rest from there.
+    """
+    whole = _document_at_depth("password", depth)
+    note = _document_at_depth("note", depth).replace(_VALUE, "some text")
+
+    for cut in range(1, len(note)):
+        masked = redact_text(f"{note[:cut]}\n{whole}")
+
+        assert _VALUE not in masked
+        assert masked.rpartition("\n")[2] == redact_text(whole)
+
+
+@pytest.mark.parametrize("depth", range(1, 9))
+def test_nested_json_a_cut_text_keeps_the_next_line_after_a_value(depth: int) -> None:
+    """The escape of a line break ends a value, however many backslashes the strings give it."""
+    text = f"token: {_VALUE}\nregion: eu"
+    for _ in range(depth):
+        text = json.dumps({"body": text})
+
+    masked = redact_text(text[:-2])
+
+    assert _VALUE not in masked
+    assert "region: eu" in masked
+
+
+@pytest.mark.parametrize("wrong", ["\\x1b", "\\u12", "\n", "\x00"])
+def test_nested_json_a_string_that_is_no_json_stays_as_it_is(wrong: str) -> None:
+    """A string with a wrong escape or a raw control character raises nothing."""
+    text = _rows_two_strings_deep().replace("src/token_3.py", f"src/token_{wrong}.py")
 
     assert redact_text(text) == text
 

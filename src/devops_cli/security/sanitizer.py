@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import ipaddress
+import json
 import re
 import string
 from collections.abc import Callable
@@ -295,13 +296,14 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # ends the value. JSON text writes a quote mark inside a string in that way. A mask of the
 # backslash alone leaves a quote mark that ends the string early (#2569). A double backslash is one
 # character, so a value never splits it. A document inside a string of another one has more
-# backslashes before the mark, and the value ends before the first of them.
-_VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\(?!\\{1,15}["'])|\\(?![\\\"']))"""
+# backslashes before the mark, and the value ends before the first of them. The pattern reads such a
+# run of backslashes as a whole, because its length doubles with each string around the document.
+_VALUE_CHAR = r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"']))"""
 
 # The next line of a text in a JSON string: the escape of a line break, and white space or a name
 # with a separator. It ends a value with no quote marks, so the value does not take the name of the
 # next one. The escape has more backslashes in a document inside a string of another one.
-_NEXT_LINE = r"""\\{1,15}(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
+_NEXT_LINE = r"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
 # `pw` is a name only as a word of its own, as in `pw`, `DB_PW` and `dbPw`, because a Base64 value can
 # end in `pw=`. In JSON text, the `n` of a line break is no letter of the word after it.
 _PW_AFTER_A_MARK = r"pw(?:(?<![A-Za-z0-9]pw)|(?<=\\[nrt]pw))"
@@ -1063,21 +1065,134 @@ def mask_private_hosts(text: str) -> str:
     return _PRIVATE_HOST_RE.sub(CONST_MASKED_HOST, text)
 
 
+# The most nested strings that the pass for nested JSON decodes and masks.
+_NESTED_JSON_MAX_DEPTH: Final = 8
+# A quote mark with 3, 7, 11 or more backslashes before it stays escaped after one string decode,
+# so it can be the quote mark of a JSON document two strings deep or deeper. A run of 5, 9 or
+# more backslashes holds an even number of backslashes after one decode and ends a string instead.
+_NESTED_JSON_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(r'(?<!\\)(?:\\\\\\\\)*\\\\\\"')
+# One JSON string literal, from its opening quote mark to its closing one. A backslash takes the
+# character after it, so an escaped quote mark ends no literal. A literal with no closing quote mark
+# takes the rest of its line. Without that, a cut document starts a search at each later quote mark,
+# and the time grows with the square of the length.
+_JSON_STRING_LITERAL_RE: Final[re.Pattern[str]] = re.compile(
+    r'"(?:[^"\\\n]++|\\[^\n])*+(?:"|\\?(?=\n|\Z))'
+)
+
+
+def _redact_flat(text: str, is_code: bool) -> str:
+    """Mask the credentials of `text` at the one depth of strings that the rules read."""
+    result = _mask_inner_values(text, is_code)
+    for pattern, replacement in _SECRET_PATTERNS_CODE if is_code else _SECRET_PATTERNS_DATA:
+        result = pattern.sub(replacement, result)
+    # The names come last, so the label of a known format stays: `API_KEY=<masked-openai-key>`.
+    return _mask_named_values(result, is_code)
+
+
+def _has_deep_quote_mark(text: str) -> bool:
+    """Whether `text` can hold a JSON document that the rules for one string do not read."""
+    # `System.Text.Json` and other writers write a quote mark in a string as this escape.
+    if "\\u0022" in text:
+        return True
+    # The search for a plain text comes first, because it costs much less on a log with no match.
+    return '\\\\\\"' in text and _NESTED_JSON_TRIGGER_RE.search(text) is not None
+
+
+# The escape of a quote mark inside a string of the document that a JSON string holds, or another
+# escape pair. The second alternative is an apostrophe, which some writers escape too.
+_INNER_QUOTE_RE: Final[re.Pattern[str]] = re.compile(r"\\\\\\u0022|\\u0027|\\.")
+
+
+def _keep_quote_escape(match: re.Match[str]) -> str:
+    """Write the escape of an inner quote mark so that one decode gives `\\u0022` or `\\u0027`."""
+    escape = match.group(0)
+    return "\\\\" + escape[-5:] if escape[-5:] in ("u0022", "u0027") else escape
+
+
+def _is_json_document(text: str) -> bool:
+    """Whether `text` is a JSON object or a JSON array."""
+    if not text.lstrip().startswith(("{", "[")):
+        return False
+    try:
+        json.loads(text)
+    except ValueError, RecursionError:
+        return False
+    return True
+
+
+def _decode_json_string(literal: str) -> str | None:
+    """Return the text of a JSON string literal, or `None` when the literal is no JSON string."""
+    try:
+        decoded = json.loads(literal)
+    except json.JSONDecodeError:
+        return None
+    return decoded if isinstance(decoded, str) else None
+
+
+def _decode_for_mask(literal: str, is_code: bool) -> str | None:
+    """Decode a JSON string so that the decode shows no part of a value that the rules mask.
+
+    The rules read `\\u0022` in a value as letters, and a quote mark as the end of the value. So the
+    mask runs on a string of text before its decode, and `Password=pass"word` shows no part.
+
+    In a JSON document that mask can take the marks around a value, and then the document is no
+    JSON. So a document is decoded first, and the quote marks inside its strings stay escapes.
+    """
+    document = _decode_json_string(_INNER_QUOTE_RE.sub(_keep_quote_escape, literal))
+    if document is not None and _is_json_document(document):
+        return document
+    return _decode_json_string(_redact_flat(literal, is_code))
+
+
+def _mask_nested_json_strings(text: str, is_code: bool, depth: int = 0) -> str:
+    """Decode each JSON string that can hold a deeper document, mask it, and encode it again.
+
+    The deepest document is masked first. The rules for one string can change a long run of
+    backslashes in the text, and then the pass cannot decode the documents inside it (#11791).
+
+    A string that the mask changed goes back as valid JSON between its quote marks. A string that
+    the mask leaves as it was keeps its text. The pass stops at `_NESTED_JSON_MAX_DEPTH`.
+    """
+    if depth >= _NESTED_JSON_MAX_DEPTH:
+        return text
+    parts: list[str] = []
+    last = 0
+    for match in _JSON_STRING_LITERAL_RE.finditer(text):
+        literal = match.group(0)
+        # A string that holds no quote mark at the next depth holds no deeper JSON document, so it
+        # needs no decode. This keeps a log with no such escape from a JSON parse for each string.
+        if not _has_deep_quote_mark(literal):
+            continue
+        decoded = _decode_for_mask(literal, is_code)
+        if decoded is None:
+            continue
+        masked = _redact_flat(_mask_nested_json_strings(decoded, is_code, depth + 1), is_code)
+        if masked == _decode_json_string(literal):
+            continue
+        parts.append(text[last : match.start()])
+        parts.append(json.dumps(masked))
+        last = match.end()
+    if last == 0:
+        return text
+    parts.append(text[last:])
+    return "".join(parts)
+
+
 def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> str:
     """Sanitize and redact known credential and secret patterns in the input text.
 
     A URL in the text has its userinfo masked, whatever the scheme: `<masked-user>:<masked-password>`
     for a user and a password, and `<masked-user>` for a user with no password. See the module
     docstring for the rule.
+
+    A JSON document that two or more strings hold has its keys read too (#11776).
     """
     if not text:
         return ""
     is_code = _is_code_syntax(syntax)
-    result = _mask_inner_values(text, is_code)
-    for pattern, replacement in _SECRET_PATTERNS_CODE if is_code else _SECRET_PATTERNS_DATA:
-        result = pattern.sub(replacement, result)
-    # The names come last, so the label of a known format stays: `API_KEY=<masked-openai-key>`.
-    return _mask_named_values(result, is_code)
+    if _has_deep_quote_mark(text):
+        text = _mask_nested_json_strings(text, is_code)
+    return _redact_flat(text, is_code)
 
 
 @dataclass(frozen=True)
