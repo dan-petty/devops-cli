@@ -1046,7 +1046,11 @@ def _is_code_syntax(syntax: str) -> bool:
 
 
 PRIVATE_HOST_PATTERNS: tuple[str, ...] = (
-    r"\b[a-zA-Z0-9_.-]+\.(?:internal|local|lan|corp|home\.arpa)\b",
+    # The search starts at the first character of a word only. `\b` is true at each part of a word, so
+    # the time grew with the square of its length, and a letter outside ASCII hid a part of a name.
+    # A word with only dots and hyphens before the last part, such as `..local`, names no host.
+    r"(?<![a-zA-Z0-9_.-])[.-]*[a-zA-Z0-9_][a-zA-Z0-9_.-]*"
+    r"\.(?:internal|local|lan|corp|home\.arpa)\b",
     r"\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b",
     r"\b172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b",
     r"\b192\.168\.\d{1,3}\.\d{1,3}\b",

@@ -310,6 +310,21 @@ The secret masking system SHALL leave the value of a credential name as written 
 - **WHEN** secret masking processes `cost_per_token: 0.00000125` or `if api_token==expected_token:`
 - **THEN** the text comes back unchanged
 
+### Requirement: The host mask reads a word one time
+`mask_private_hosts` SHALL need a time that grows with the length of the text, also for one long word of letters, digits, dots, hyphens and underscores. The mask of a private host name SHALL start at the first character of its word, so no part of the name stays in the text. A text with only dots and hyphens before the last part names no host and SHALL stay.
+
+#### Scenario: A word of 400 KB
+- **WHEN** a test masks a word of 400 KB that repeats `a.`, `a-`, `00-`, `_`, `.` or `-.` and holds no private host
+- **THEN** the text comes back as it was, before the limit of pytest-timeout
+
+#### Scenario: A name after another character
+- **WHEN** a test masks a private host name after `-`, `--`, `.`, `_`, `a.b-` or a letter outside ASCII
+- **THEN** no part of the name stays in the text
+
+#### Scenario: A relative import
+- **WHEN** a test masks `from ..local import x`, `...internal` or `ls -.local/bin`
+- **THEN** the text comes back as it was
+
 ### Requirement: The name of a Kubernetes Secret stays after a credential name
 The secret masking system SHALL leave words of letters with hyphens between them as written after a `secret` or `key` word and a colon, and in the label `secret="..."` of a metric, which follows a `{` or a comma. After an equals sign that is no label, and after a key in quote marks, it SHALL mask such a value.
 
