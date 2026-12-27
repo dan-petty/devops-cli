@@ -383,12 +383,12 @@ def test_gitleaks_is_needed_by_hook_and_static_gate() -> None:
 
 
 def test_kilo_is_registered_for_stage_job_and_absent_from_not_in_runner() -> None:
-    """`RUNNER_TOOLS` holds `kilo` from devtools for `job:stage`, and `NOT_IN_RUNNER` excludes it (#7269)."""
+    """`RUNNER_TOOLS` holds `kilo` from devtools for `job:stage` and the contract tests, and `NOT_IN_RUNNER` excludes it (#7269)."""
     kilo_tool = next((tool for tool in RUNNER_TOOLS if tool.name == "kilo"), None)
     assert kilo_tool is not None
     assert (kilo_tool.source, kilo_tool.check, kilo_tool.needed_by) == (
         ToolSource.DEVTOOLS,
         ("kilo", "--version"),
-        ("job:stage",),
+        ("job:stage", "make:test-openspec"),
     )
     assert "kilo" not in NOT_IN_RUNNER

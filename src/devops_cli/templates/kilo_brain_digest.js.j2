@@ -1,0 +1,38 @@
+// `devops brain hooks install --harness kilo` wrote this file. Do not edit it.
+//
+// It adds the brain digest of the repository of a session to its system prompt. Kilo calls the hook
+// for each model request of a session and of its subagents. An error in the hook ends the answer and
+// a wait blocks it, so each fault gives no text and the read has a limit. A session reads the file
+// one time, because a system prompt that changes makes the provider read the whole session again.
+//
+// Kilo marks the hook as experimental. It was proved with Kilo 7.8.40 and 7.11.3.
+import { execFile } from "node:child_process"
+
+// The command of the Claude Code hook, for the folder in $1 and the file of Kilo. It drops GIT_DIR and
+// such variables first, because git prefers them to the folder.
+const READ = "unset $(git rev-parse --local-env-vars 2>/dev/null); p=${1:?}; d=$(git -C \"$p\" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && u=$(git -C \"$p\" config --get remote.origin.url 2>/dev/null) && h=$(printf '%s\\n%s' \"$d\" \"$u\" | sha256sum | cut -c1-16) && head -c 8000 \"${XDG_STATE_HOME:-$HOME/.local/state}/devops-cli/brain/$h/kilo.md\" 2>/dev/null; exit 0"
+
+const read = (folder) =>
+  new Promise((resolve) => {
+    execFile("sh", ["-c", READ, "sh", folder], { timeout: 3000 }, (error, text) => resolve(error ? "" : text))
+  })
+
+export default {
+  id: "devops-brain-digest",
+  server: async ({ directory }) => {
+    const digests = new Map()
+    return {
+      "experimental.chat.system.transform": async (input, output) => {
+        try {
+          const session = input.sessionID
+          if (!session) return
+          if (!digests.has(session)) digests.set(session, read(directory))
+          const digest = await digests.get(session)
+          if (digest) output.system.push(digest)
+        } catch {
+          // No digest is better than no answer.
+        }
+      },
+    }
+  },
+}

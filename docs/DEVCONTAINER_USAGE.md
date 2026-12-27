@@ -445,15 +445,33 @@ The Antigravity IDE reads a copy with the paths of the clone, which each contain
 
 ### The brain digest of a session
 
-A new session of Claude Code or Antigravity starts with the notes that the other harnesses gave the project brain. `.claude/settings.json` and `.agents/hooks.json` hold one hook each for it. The hook prints a file of the workstation and makes no network call.
+A new session of Claude Code, Antigravity or Kilo starts with the notes that the other harnesses gave the project brain. `.claude/settings.json` and `.agents/hooks.json` hold one hook each for it, and Kilo needs a [plugin of the user](#kilo-plugin). The hook prints a file of the workstation and makes no network call.
 
 - **Turn it on**: set `roadmap.brain.url` once on the workstation. Each start of the stdio MCP server then runs `devops brain memory pull` beside the server. So a session reads the digest of the start before it. Run the command by hand to have the newest one now.
-- **The files**: `~/.local/state/devops-cli/brain/<hash>/claude-code.md` and `antigravity.md`, with at most 8,000 bytes each. The hash covers the path of the git folder and the URL of the origin, so a checkout and its worktrees share the files. A session in another repository, in a checkout with no origin, or in a folder with no git repository gets no digest. A session in a subfolder gets the digest of the repository that holds it. When the subfolder has its own `pyproject.toml`, a start there refreshes nothing.
+- **The files**: `~/.local/state/devops-cli/brain/<hash>/claude-code.md`, `antigravity.md` and `kilo.md`, with at most 8,000 bytes each. The hash covers the path of the git folder and the URL of the origin, so a checkout and its worktrees share the files. A session in another repository, in a checkout with no origin, or in a folder with no git repository gets no digest. A session in a subfolder gets the digest of the repository that holds it. When the subfolder has its own `pyproject.toml`, a start there refreshes nothing.
 - **When the files go**: a pull that fails deletes the files of its checkout, except when git does not name the checkout in 3 seconds. Each pull also deletes the files that no pull renewed for 7 days, such as the ones of a deleted checkout or of an earlier origin.
 - **The limits**: a pull reads for 50 seconds at most, and one pull of a checkout runs at a time. When GitHub does not give the visibility of the repository in 10 seconds, such as with an empty quota, the digest has no private entry until the next pull.
 - **No URL**: the hook prints nothing, and the next start deletes the files.
 - **Antigravity**: its hook needs `jq`, which the published image has. The tests check the output of the command against the [documented format](https://antigravity.google/docs/hooks), and no test runs Antigravity itself.
-- **An existing `.claude/settings.json`**: a start keeps it, so it gets no hook. Copy the second `SessionStart` group from the [settings of devops-cli](../.claude/settings.json).
+- **An existing `.claude/settings.json` or `.agents/hooks.json`**: a start keeps it, so it gets no hook and no newer one. Copy the second `SessionStart` group from the [settings of devops-cli](../.claude/settings.json), or the whole [`.agents/hooks.json`](../.agents/hooks.json). A command that does not start with `unset` is an old one: with `GIT_DIR` of another repository in the environment, it prints the digest of that one.
+
+#### Kilo plugin
+
+Kilo has no hook in the files of a project that can add text to a session. So one plugin in the config folder of the user gives each session the digest of its repository, and no repository holds the plugin.
+
+```bash
+devops brain hooks install --harness kilo              # write the plugin
+devops brain hooks install --harness kilo --uninstall  # remove it
+```
+
+- **After each of the two**: start Kilo again, or reload the window of the editor. The Kilo extension of the editor and the command `kilo` read the same folder.
+- **The file**: `~/.config/kilo/plugins/devops-brain-digest.js`, or the same path below `XDG_CONFIG_HOME`. The command does not change `kilo.jsonc`. A file of this name that the command did not write stays, and the command exits 1.
+- **When to run it again**: after an update of devops-cli, and in a new home volume. With the newest file in place, the command changes nothing.
+- **What Kilo writes next to it**: a file in `plugins/` makes Kilo install its package `@kilocode/plugin`, in the version of Kilo, with about 32 packages from registry.npmjs.org. This plugin does not need them. Kilo runs no install script, and nobody pins the versions of the dependencies. In `~/.config/kilo/` you then find `package.json`, `package-lock.json`, `.gitignore` and `node_modules/` (about 70 MB). `--uninstall` leaves them. With no network, the first session in each folder waits 1 to 2 minutes, until one installation succeeds.
+- **With no package and no wait**: install the plugin, move the file to `~/.config/kilo/devops/`, and add `"plugin": ["./devops/devops-brain-digest.js"]` to `~/.config/kilo/kilo.jsonc` yourself. Kilo 7.8.40 and 7.11.3 then install nothing, but the documentation of Kilo does not promise it. The command does not find a file at this path, so do it again after an update of devops-cli.
+- **What a session gets**: the digest is in the system prompt of each request, also in the ones of a subagent. A session reads the file one time, so a later pull is for the next session. The provider of the model that you choose in Kilo gets the text, as it gets the code of the repository.
+- **When it gives nothing**: with no file, no origin or no git repository, and when the read fails or takes more than 3 seconds. The session then runs with no digest. `kilo --pure` loads no plugin.
+- **The proof**: Kilo marks the hook `experimental.chat.system.transform` as experimental, so a release can change it. The plugin was proved with Kilo 7.8.40 and 7.11.3. `make test-openspec` repeats the proof with the Kilo of the devtools image, also in CI. The extension of the editor updates by itself, and no check covers its version.
 
 ---
 

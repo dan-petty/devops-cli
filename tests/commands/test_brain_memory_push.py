@@ -1260,6 +1260,7 @@ def test_a_note_of_one_harness_is_in_the_digest_of_the_other_one(
 
     assert {name: "About alpha" in text for name, text in given.items()} == {
         "antigravity": True,
+        "kilo": True,
         "claude-code": False,
     }
     assert ("kiln" in given["antigravity"], "kiln" in later["antigravity"]) == (True, False)

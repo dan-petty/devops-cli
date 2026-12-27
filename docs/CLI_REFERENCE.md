@@ -431,3 +431,4 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops brain export [OPTIONS]` | Print each durable brain entry that the caller may read, as one JSON line with the field names of the store. A session of a public repository gets the public entries only. |
 | | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |
 | | `devops brain memory COMMAND [ARGS]...` | Exchange the memory notes of the agent harnesses with the project brain. |
+| | `devops brain hooks COMMAND [ARGS]...` | Install the session hook of an agent harness that a project file cannot hold. |

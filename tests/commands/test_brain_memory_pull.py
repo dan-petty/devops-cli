@@ -1,14 +1,17 @@
-"""`devops brain memory pull` and the session hooks that print its files (#9697).
+"""`devops brain memory pull` and the session hooks that print its files (#9697, #11861).
 
 The endpoint is the real app behind the web fake, and a test scripts what its commands print. The
 working folder is a real git checkout, because a digest folder has its name from git. A hook is the
-command line of the scaffold, in a real shell. Each home folder and note is invented.
+command line of the scaffold, in a real shell. The plugin of Kilo is JavaScript, so a test here runs
+the shell line that the plugin gives to `sh`; `test_brain_hooks_kilo.py` runs the plugin itself. Each
+home folder and note is invented.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import resource
 import subprocess
 import threading
@@ -24,7 +27,7 @@ import time_machine
 from filelock import FileLock
 from typer.testing import CliRunner
 
-from devops_cli.core.templating import render_json_template
+from devops_cli.core.templating import render_json_template, render_template
 from devops_cli.main import app
 from devops_cli.roadmap import brain_pull
 from devops_cli.roadmap.brain_client import state_folder
@@ -44,7 +47,7 @@ pytestmark = [
 
 REPO: Final = "acme/widgets"
 START: Final = datetime(2026, 12, 27, 8, 0, tzinfo=UTC)
-NAMES: Final = ("claude-code", "antigravity")
+NAMES: Final = ("claude-code", "antigravity", "kilo")
 PRIVATE_WORD: Final = "zebrahost"
 
 
@@ -171,7 +174,7 @@ def test_a_pull_writes_the_digest_of_each_harness_below_the_header(
     ]
     assert files["claude-code"].endswith(f"{_line('for-claude-code')}\n")
     assert {file.stat().st_mode & 0o777 for file in digest_folder(checkout).iterdir()} == {0o600}
-    assert [command[1] for command in brain_endpoint.commands] == ["list", "digest", "digest"]
+    assert [command[1] for command in brain_endpoint.commands] == ["list", *["digest"] * 3]
 
 
 def test_the_header_names_the_notes_to_fix_of_its_own_harness(
@@ -251,7 +254,7 @@ def test_notes_that_cannot_be_read_count_as_unknown_and_stop_no_pull(
     _pull()
 
     files = _files(checkout)
-    assert ["local notes: unknown\n" in text for text in files.values()] == [True, True]
+    assert ["local notes: unknown\n" in text for text in files.values()] == [True] * 3
     assert _line("for-antigravity") in files["antigravity"]
 
 
@@ -261,7 +264,7 @@ def test_an_entry_that_the_brain_purged_leaves_with_the_next_pull(
     _answer(brain_endpoint, {name: [_line("gone"), _line("stays")] for name in NAMES})
     _pull()
     before = _files(checkout)
-    _answer(brain_endpoint, {"claude-code": [_line("stays")], "antigravity": []})
+    _answer(brain_endpoint, {"claude-code": [_line("stays")], "antigravity": [], "kilo": []})
 
     _pull()
 
@@ -345,7 +348,7 @@ def silent_github(
 
 
 @pytest.mark.usefixtures("silent_github")
-@pytest.mark.parametrize(("marked", "entries"), [("private", [0, 0]), ("public", [1, 1])])
+@pytest.mark.parametrize(("marked", "entries"), [("private", [0] * 3), ("public", [1] * 3)])
 def test_a_pull_does_not_wait_for_the_quota_of_github(
     brain_endpoint: BrainEndpointFake,
     checkout: Path,
@@ -451,7 +454,7 @@ def test_no_file_holds_a_word_that_the_server_repeats_in_an_error(
     result = _pull(code=1 if command == "digest" else 0)
 
     assert ("wombat" in result.output, len(_files(checkout))) == (
-        (True, 0) if command == "digest" else (False, 2)
+        (True, 0) if command == "digest" else (False, 3)
     )
     kept = [file for file in state_folder().rglob("*") if file.is_file()]
     assert [file.name for file in kept if b"wombat" in file.read_bytes()] == []
@@ -499,7 +502,7 @@ def test_a_digest_that_only_the_client_kept_goes_while_the_brain_answers(
 
     _pull()
 
-    assert sorted(_files(checkout)) == ["antigravity"]
+    assert sorted(_files(checkout)) == ["antigravity", "kilo"]
 
 
 def test_a_repository_that_the_brain_does_not_serve_gets_no_file(
@@ -572,6 +575,7 @@ def test_a_pull_says_what_each_harness_got(
     assert [line.split("  ")[:2] for line in plain.splitlines()] == [
         ["claude-code", "2 entries"],
         ["antigravity", "1 entries"],
+        ["kilo", "1 entries"],
     ]
     assert "About one" not in plain
 
@@ -640,15 +644,22 @@ def _antigravity_command() -> str:
     return str(hook["command"])
 
 
-def _run_hook(command: str, extra: dict[str, str], stdin: str) -> tuple[int, str]:
-    env = {**os.environ, **extra}
-    ran = subprocess.run(
-        ["sh", "-c", command], input=stdin, env=env, capture_output=True, text=True, check=False
-    )
+def _kilo(folder: Path) -> tuple[int, str]:
+    """The exit code and the text that the plugin of Kilo reads for a session in `folder`."""
+    plugin = render_template("kilo_brain_digest.js.j2")
+    (line,) = re.findall(r"^const READ = (.+)$", plugin, re.MULTILINE)
+    return _run_hook(json.loads(line), {}, "", str(folder))
+
+
+def _run_hook(command: str, extra: dict[str, str], stdin: str, *arguments: str) -> tuple[int, str]:
+    env, argv = {**os.environ, **extra}, ["sh", "-c", command, "sh", *arguments]
+    ran = subprocess.run(argv, input=stdin, env=env, capture_output=True, text=True, check=False)
     return ran.returncode, ran.stdout
 
 
-@pytest.fixture(params=[("claude-code", _claude), ("antigravity", _antigravity)], ids=NAMES)
+@pytest.fixture(
+    params=[("claude-code", _claude), ("antigravity", _antigravity), ("kilo", _kilo)], ids=NAMES
+)
 def hook(request: pytest.FixtureRequest) -> tuple[str, Hook]:
     """The name of the file that a hook reads, and the run of the hook."""
     name, run = request.param
@@ -712,6 +723,37 @@ def test_a_hook_gives_no_text_of_the_repository_that_was_at_the_path_before(
     change(checkout)
 
     assert (before, has_text()) == ([True, True], [False, False])
+
+
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"])
+def test_a_hook_follows_its_folder_and_no_git_variable_of_the_environment(
+    brain_endpoint: BrainEndpointFake,
+    checkout: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hook: tuple[str, Hook],
+    variable: str,
+) -> None:
+    """A git hook and some dotfiles tools export them, and a harness that starts below keeps them. git
+    prefers them to the folder, so each session would get the private text of that one repository."""
+    name, run = hook
+    tree, plain = _worktree(checkout), tmp_path / "plain"
+    other, bare = (_repository(tmp_path / part, f"acme/{part}") for part in ("gadgets", "bare"))
+    _git(bare, "remote", "remove", "origin")
+    plain.mkdir()
+    _answer(brain_endpoint)
+    _pull()
+    text = _files(checkout)[name]
+
+    def export(root: Path) -> None:
+        monkeypatch.setenv(variable, str(root if variable == "GIT_WORK_TREE" else root / ".git"))
+
+    export(checkout)
+    outside = [run(folder) for folder in (other, bare, plain)]
+    export(other)
+    inside = [run(folder) for folder in (checkout, tree)]
+
+    assert (outside, inside) == ([(0, "")] * 3, [(0, text)] * 2)
 
 
 def test_a_hook_of_a_worktree_reads_the_pull_of_that_worktree(

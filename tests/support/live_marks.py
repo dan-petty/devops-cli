@@ -39,7 +39,9 @@ LIVE_ALLOWLIST: Final[frozenset[str]] = frozenset(
 LIVE_EXTERNAL_ALLOWLIST: Final[frozenset[str]] = frozenset()
 
 # Opt-in suite markers that admit external `@pytest.mark.live(...)` programs on the same item.
-OPT_IN_LIVE_SUITE_MARKERS: Final[frozenset[str]] = frozenset({"record", "k8s", "browser"})
+OPT_IN_LIVE_SUITE_MARKERS: Final[frozenset[str]] = frozenset(
+    {"record", "k8s", "browser", "kilo_contract"}
+)
 
 
 def _has_opt_in_suite_marker(item: Any) -> bool:

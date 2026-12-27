@@ -1482,4 +1482,5 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     _deselect_by_marker(config, items, "k8s")
     _deselect_by_marker(config, items, "record")
     _deselect_by_marker(config, items, "openspec_contract")
+    _deselect_by_marker(config, items, "kilo_contract")
     _deselect_by_marker(config, items, "browser")

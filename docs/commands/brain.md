@@ -269,7 +269,7 @@ devops brain memory push [OPTIONS]
 
 ### `devops brain memory pull`
 
-**Replace the brain digest that a new session of Claude Code or Antigravity reads. The files are in the state folder of the user, one folder for each repository. With no roadmap.brain.url, delete them.**
+**Replace the brain digest that a new session of Claude Code, Antigravity or Kilo reads. The files are in the state folder of the user, one folder for each repository. With no roadmap.brain.url, delete them.**
 
 ```bash
 devops brain memory pull [OPTIONS]
@@ -281,5 +281,31 @@ devops brain memory pull [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
+
+---
+
+## `devops brain hooks`
+
+**Install the session hook of an agent harness that a project file cannot hold.**
+
+```bash
+devops brain hooks COMMAND [ARGS]...
+```
+
+### `devops brain hooks install`
+
+**Write the plugin that gives each new session of Kilo the brain digest of its repository. The plugin is one file in the config folder of the user, for all repositories. A file of this name that the command did not write stays.**
+
+```bash
+devops brain hooks install [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--harness` | `choice (kilo)` | - | The harness of the hook. The scaffold gives the other ones to a project. |
+| `--uninstall` | `boolean` | - | Remove the plugin. |
+| `--dry-run` | `boolean` | - | Print the file that would change, and change nothing. |
 
 ---

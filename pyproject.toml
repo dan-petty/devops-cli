@@ -318,6 +318,7 @@ markers = [
     "bwrap: live sandbox tests requiring bubblewrap; a default run deselects them, -m bwrap (`make test-bwrap`) selects them, and they skip where bwrap is not installed",
     "browser: live browser layout tests requiring Chrome and Node; a default run deselects them, and -m browser (`make test-browser`) selects them",
     "openspec_contract: live OpenSpec contract tests requiring the pinned openspec CLI; a default run deselects them, and -m openspec_contract (`make test-openspec`) selects them",
+    "kilo_contract: live tests of the digest plugin in the Kilo of the devtools image; a default run deselects them, -m kilo_contract (`make test-openspec`) selects them, and they skip where kilo is not installed, but not in CI",
     "k8s: live cluster tests; a default run deselects them, and -m k8s selects them on a host with a reachable cluster",
     "record: live fixture recording tests; a default run deselects them, and -m record selects them",
     "live: live tests requiring the named local tool binaries; a live mark outside LIVE_ALLOWLIST without an opt-in suite marker fails collection",
