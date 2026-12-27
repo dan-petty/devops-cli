@@ -170,8 +170,7 @@ native histogram under the instrument's own name, with no `_bucket`, `_sum` or
 `histogram_count`.
 Each metric is an entry of `INSTRUMENTS` in
 `src/devops_cli/telemetry/instruments.py`, which gives its kind, and is sent with
-`emit()`. `tests/test_telemetry_instruments.py` fails on a metric that a module
-writes by name.
+`emit()`.
 `devops telemetry connect` points devops-cli at the cluster's collector.
 
 | Metric Name | Type | Unit | Description |

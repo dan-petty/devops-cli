@@ -351,7 +351,7 @@ The images of one paragraph of a page of the Vue site SHALL stand in a row that 
 
 ### Requirement: The Vue site serves Mermaid to the pages with a diagram
 
-`devops docs site build --renderer vue` SHALL install the pins of `web/docs-site/` with the install step of the Zensical stage and SHALL put the browser build of Mermaid at `docs/assets/js/mermaid.min.js` of the site. Only a page with a Mermaid fence SHALL load it, after the UI bundle. A failed install SHALL stop the build. A repository with no lockfile in `web/docs-site/` SHALL get no file, SHALL need no npm, and its pages SHALL show the source of the diagram.
+`devops docs site build --renderer vue` SHALL install the pins of `web/docs-site/` with the install step of the Zensical stage and SHALL put the browser build of Mermaid at `/docs/assets/js/mermaid.min.js` below the root of the site. Only a page with a Mermaid fence SHALL load it, after the UI bundle. A failed install SHALL stop the build. A repository with no lockfile in `web/docs-site/` SHALL get no file, SHALL need no npm, and its pages SHALL show the source of the diagram.
 
 #### Scenario: Two of three pages hold a diagram
 

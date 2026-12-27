@@ -6,7 +6,7 @@ processor adds a series' deltas up across processes before Prometheus stores the
 is exponential, so Prometheus stores it as a native histogram under the instrument's own name,
 with no `_bucket`, `_sum` or `_count` series (#792); a dashboard reads it with
 `histogram_quantile`, `histogram_avg` and `histogram_count`. Dashboards query only the metrics
-defined here; `tests/test_telemetry_instruments.py` checks each query.
+defined here; `tests/telemetry/test_telemetry_instruments.py` checks each query.
 The series that the Service serves on its `/metrics` route, such as
 `devops_cli_service_triggers_total`, are declared in the config constants and are no instrument
 of this module. `SERVICE_SERIES_NAMES` holds their names.
