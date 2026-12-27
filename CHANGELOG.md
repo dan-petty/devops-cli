@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.448.0](https://github.com/dan-petty/devops-cli/compare/v0.447.0...v0.448.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** give a new session the brain digest ([#11933](https://github.com/dan-petty/devops-cli/issues/11933)) ([20721ee](https://github.com/dan-petty/devops-cli/commit/20721eedc7c9fc316325725a2ea38bd3cb805a3d)), refs [#9697](https://github.com/dan-petty/devops-cli/issues/9697)
+
 ## [0.447.0](https://github.com/dan-petty/devops-cli/compare/v0.446.1...v0.447.0) (2026-12-27)
 
 
