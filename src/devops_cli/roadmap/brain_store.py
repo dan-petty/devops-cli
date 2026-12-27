@@ -42,8 +42,9 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Final
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import SplitResult, urljoin, urlsplit
 
+import httpx2
 from limits import RateLimitItemPerDay
 from limits.storage import RedisStorage
 from limits.strategies import MovingWindowRateLimiter
@@ -127,6 +128,7 @@ _REPOSITORY_RE: Final = re.compile(
 _JOB_KINDS: Final = frozenset({"insight", "lesson"})
 _TOPIC_RE: Final = re.compile(r"(?:check|test|tool|path|items):\S[^\n]*")
 _LINK_KINDS: Final = ("gh:", "adr:", "path:", "url:")
+_WEB_SCHEMES: Final = ("http:", "https:")
 _DAY: Final[int] = 86_400
 _PENDING_TTL: Final = {
     GateOrigin.WORKSTATION: 45 * _DAY,
@@ -146,6 +148,9 @@ _SCAN_COUNT: Final[int] = 500
 _STALE_DAYS: Final[int] = 60
 _RETIRED_DAYS: Final[int] = 30
 _LINK_HOPS: Final[int] = 3
+# The limit of one read of a link check. The default read limit is for a model answer: one silent
+# host would use the full time of the accept run.
+_LINK_TIMEOUT_SECONDS: Final[float] = 10.0
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 _SECURITY: Final = "security"
 _MARKS: Final = ("injection", "action", _SECURITY)
@@ -559,6 +564,13 @@ def _check_schema(draft: _Draft) -> ProposeResult | None:
     if request.op not in CONTENT_OPS and not request.identifier:
         return _refuse("schema", draft)
     return None
+
+
+def _check_sources(draft: _Draft) -> ProposeResult | None:
+    """Each web address of the sources is one that the accept step can read. The rule is not
+    `schema`: no later release takes such a source, so the client keeps no copy of the record."""
+    links = [ref for ref in source_links(draft.request.sources) if ref.startswith("url:")]
+    return _refuse("source", draft) if any(_address(ref) is None for ref in links) else None
 
 
 def _check_rights(draft: _Draft) -> ProposeResult | None:
@@ -986,12 +998,13 @@ def propose(
 ) -> ProposeResult:
     """Write `request` as a pending proposal, or give the answer of the store or the refusal.
 
-    The checks run in this order: caller, schema, rights of the origin class, gate, deny, dedupe,
-    caps, fill guard, version guard, write. A refusal gives its rule, never the value. A write
-    that the store does not take raises `BrainStoreError`.
+    The checks run in this order: caller, schema, sources, rights of the origin class, gate, deny,
+    dedupe, caps, fill guard, version guard, write. A refusal gives its rule, never the value. A
+    write that the store does not take raises `BrainStoreError`.
     """
     draft = _Draft(caller, request, load_settings().roadmap.brain, now or datetime.now(UTC))
-    refusal = _check_caller(caller) or _check_schema(draft) or _check_rights(draft)
+    refusal = _check_caller(caller) or _check_schema(draft) or _check_sources(draft)
+    refusal = refusal or _check_rights(draft)
     if refusal is None:
         _identify(draft)
         refusal = _check_gate(draft)
@@ -1064,8 +1077,21 @@ def _deny_command(scope: str, identifier: str, reason: str, rev: str) -> tuple[A
 # ── links ─────────────────────────────────────────────────────────────────────────────────
 
 
+def _address(ref: str) -> SplitResult | None:
+    """The parts of the address that `ref` names, or None for a text that the URL parser refuses,
+    such as a host in brackets that is no IPv6 address (`https://[name]`) or a port that is no
+    number."""
+    try:
+        parts = urlsplit(ref.removeprefix("url:"))
+        _ = parts.port  # a port that is no number raises here
+        return parts
+    except ValueError:
+        return None
+
+
 def _link_host(ref: str) -> str:
-    return (urlsplit(ref.removeprefix("url:")).hostname or "").casefold()
+    parts = _address(ref)
+    return "" if parts is None else (parts.hostname or "").casefold()
 
 
 def check_links(
@@ -1074,8 +1100,8 @@ def check_links(
     """Each link of an entry with its `checked` flag. A `url:` link of a job entry is not checked
     and no request goes out. For any other origin, a `url:` link to a host of
     `roadmap.brain.url_hosts` gets one `HEAD` at the public level, and it follows a redirect to the
-    same host only. A link to another host gets no request. `gh:`, `adr:` and `path:` links stay
-    as they are: their review resolves them."""
+    same host only. A link to another host gets no request, and so does a link that cannot be read.
+    `gh:`, `adr:` and `path:` links stay as they are: their review resolves them."""
     allowed = {host.casefold() for host in hosts}
     links: list[dict[str, Any]] = []
     client = None
@@ -1084,8 +1110,10 @@ def check_links(
             checked = False
             if ref.startswith("url:") and origin is not GateOrigin.JOB:
                 if _link_host(ref) in allowed:
-                    client = client or http_client(EgressLevel.PUBLIC)
-                    checked = _head_resolves(client, ref.removeprefix("url:"))
+                    client = client or http_client(
+                        EgressLevel.PUBLIC, read_timeout=_LINK_TIMEOUT_SECONDS
+                    )
+                    checked = _answers(client, ref.removeprefix("url:"))
             links.append({"ref": ref, "checked": checked})
     finally:
         if client is not None:
@@ -1093,15 +1121,26 @@ def check_links(
     return links
 
 
+def _answers(client: Any, url: str) -> bool:
+    """Whether `url` resolves. A host that gives no answer in time, a host at a private address and
+    an address that cannot be read say nothing about the entry: it keeps its link with
+    `checked: false`."""
+    try:
+        return _head_resolves(client, url)
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
+        logger.warning("A link check of the project brain failed (%s).", type(exc).__name__)
+        return False
+
+
 def _head_resolves(client: Any, url: str) -> bool:
     """Whether one `HEAD` of `url` answers with a 2xx status, with at most 3 redirects to its own
     host."""
-    host = (urlsplit(url).hostname or "").casefold()
+    host = _link_host(url)
     for _ in range(_LINK_HOPS + 1):
         response = client.head(url, follow_redirects=False)
         if response.status_code in _REDIRECTS:
             url = urljoin(url, response.headers.get("location", ""))
-            if (urlsplit(url).hostname or "").casefold() != host:
+            if _link_host(url) != host:
                 return False
             continue
         return bool(200 <= response.status_code < 300)
@@ -1112,7 +1151,7 @@ def source_links(sources: Sequence[str]) -> list[str]:
     """The typed links of the sources of a proposal: a link that starts `gh:`, `adr:`, `path:` or
     `url:` stays, and an `http` or `https` source becomes a `url:` link."""
     typed = [s for s in sources if s.startswith(_LINK_KINDS)]
-    typed += [f"url:{s}" for s in sources if urlsplit(s).scheme in {"http", "https"}]
+    typed += [f"url:{s}" for s in sources if s.strip().casefold().startswith(_WEB_SCHEMES)]
     return typed
 
 

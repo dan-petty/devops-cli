@@ -238,7 +238,11 @@ def _has_action_text(text: str, allowed_hosts: frozenset[str]) -> bool:
         return True
     for match in _URL_RE.finditer(text):
         raw_url = match.group(0).rstrip(".,;:!?")
-        host = (urlsplit(raw_url).hostname or "").casefold()
+        try:
+            host = (urlsplit(raw_url).hostname or "").casefold()
+        except ValueError:
+            # The address of a placeholder, such as `https://[your-host]:80`, names no host.
+            return True
         if not host or host not in allowed_hosts:
             return True
     return False

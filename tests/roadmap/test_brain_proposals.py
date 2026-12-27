@@ -120,6 +120,27 @@ def test_a_pending_text_that_the_gate_refuses_again_is_refused_with_its_rule(
     assert reader.exists(ENTRIES) == 0
 
 
+def test_a_pending_link_that_cannot_be_read_does_not_stop_the_other_proposals(
+    reader: FakeValkey,
+) -> None:
+    """A record that an older endpoint took with an unreadable link is accepted with its link
+    unchecked, and one run decides the proposals before and after it."""
+    first, bad, last = (
+        _propose(origin_key=f"note-{n}", body=f"{BODY} Note {n}.") for n in range(3)
+    )
+    record = json.loads(reader.hget(PENDING, bad.id) or "{}")
+    link = "url:https://[your-host"
+    reader.hset(PENDING, bad.id, json.dumps(record | {"sources": [link]}))
+
+    decisions = accept_proposals(REPO, NOW)
+
+    assert {decision.proposal.id for decision in decisions} == {first.id, bad.id, last.id}
+    assert {decision.state for decision in decisions} == {ProposalState.ACCEPTED}
+    assert reader.hlen(PENDING) == 0
+    entry = json.loads(reader.hget(ENTRIES, record["identifier"]) or "{}")
+    assert entry["links"] == [{"ref": link, "checked": False}]
+
+
 def test_the_decisions_come_oldest_first_and_an_update_changes_its_entry(
     reader: FakeValkey,
 ) -> None:
