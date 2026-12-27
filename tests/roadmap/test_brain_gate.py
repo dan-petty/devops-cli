@@ -153,6 +153,16 @@ def test_a_text_that_looks_like_the_link_of_a_run_is_refused(text: str) -> None:
     assert gate_text(text, settings=_settings()).refused == "entropy"
 
 
+def test_the_lines_beside_the_link_of_a_run_stay_apart() -> None:
+    """Two lines that are no secret become none, and the parts of a secret in one line are found."""
+    first, second = _HIGH_ENTROPY_TOKEN[:20], _HIGH_ENTROPY_TOKEN[20:]
+    apart, joined = (f"run:{RUN}\n{first}{between}{second}" for between in ("\n", ""))
+
+    results = [gate_text(text, settings=_settings()).refused for text in (apart, joined)]
+
+    assert results == [None, "entropy"]
+
+
 def test_email_address_refused() -> None:
     """An email address triggers `refused='email'`."""
     result = gate_text("contact alice@example.com for details", settings=_settings())

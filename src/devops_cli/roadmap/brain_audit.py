@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import signal
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import chain
@@ -259,12 +259,14 @@ def write_run_record(
     mode: str,
     cursor: str = "",
     unjudged: int | None = None,
+    failed: Iterable[str] | None = None,
     now: datetime | None = None,
 ) -> None:
     """Write the terminal run record and cursor last in one WATCH/MULTI/EXEC transaction.
 
-    `unjudged` is the count of shortlists that the run left with no judge result (#6596). A task
-    that judges nothing writes no such field.
+    `unjudged` is the count of shortlists that the run left with no judge result (#6596), and
+    `failed` holds the ids of the cases of the review whose last call gave no valid reply (#11916).
+    A task that has none of them writes no such field.
     """
     if tier is None or not hasattr(tier, "watch_and_write"):
         return
@@ -280,6 +282,8 @@ def write_run_record(
     }
     if unjudged is not None:
         fields["unjudged"] = str(unjudged)
+    if failed is not None:
+        fields["failed"] = " ".join(failed)
     watched_write_hash(tier, run_key, fields)
 
 

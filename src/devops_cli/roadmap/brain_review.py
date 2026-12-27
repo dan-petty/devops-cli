@@ -45,15 +45,21 @@ so a text can mislead it. The rules of code hold the result:
   after a verdict only, and a run that came during the call stays.
 - The class `topic` comes after the entries that wait for an approval and after the claims, so
   lessons with no valid reply take no slot and no spend of these.
+- A case whose last call gave no valid reply waits behind the other cases of all classes (#11916),
+  because such a call counts as the worst cost, and 3 of them use up the cap of a day. The run
+  record of the review keeps the ids of these cases for the next run, in mode `plan` too.
+- A class ends after its first such call in a run, and its other cases come after the last class. So
+  many new entries with no valid reply leave a call for the later classes.
 
 **Limits of a run**, over all scopes together: the slots of `CONST_ROADMAP_BRAIN_REVIEW_SLOTS`, the
 time, the requests to GitHub, the tokens of a request and of a reply, and the spend cap of the whole
 daily run. A call goes out only when its worst cost fits below the cap. No wait for GitHub goes past
 the time of the run.
 
-**Mode `plan`** makes the same calls, writes the verdicts to the run log, and changes nothing in the
-store. So the next run can judge the same text again. The order of the cases comes from the date and
-the ids, so each entry gets its turn, and a run of the same day has the same order.
+**Mode `plan`** makes the same calls, writes the verdicts to the run log, and changes only the run
+record in the store. So the next run can judge the same text again. The order of the cases comes from
+the date and the ids, so each entry gets its turn, and a run of the same day has the same order. The
+cases with a failed try come last, the oldest try first.
 """
 
 from __future__ import annotations
@@ -62,7 +68,7 @@ import json
 import logging
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -571,10 +577,10 @@ class _Class:
 
 # In the order of the slots.
 _JUDGES: Final[Mapping[str, _Class]] = {
-    _TOPIC: _Class("roadmap_brain_review_topic.md", TopicReply, _topic_verdict),
     _APPROVAL: _Class("roadmap_brain_review_entry.md", EntryReply, _entry_verdict),
     _CONFLICT: _Class("roadmap_brain_review_conflict.md", ConflictReply, _conflict_verdict),
     _DUE: _Class("roadmap_brain_review_due.md", DueReply, _due_verdict),
+    _TOPIC: _Class("roadmap_brain_review_topic.md", TopicReply, _topic_verdict),
     _PAIR: _Class("roadmap_brain_review_pair.md", PairReply, _pair_verdict),
 }
 
@@ -607,13 +613,15 @@ class _Stopped(Exception):
 
 @dataclass
 class _Judge:
-    """The model of the task `brain_review` within the limits of one run."""
+    """The model of the task `brain_review` within the limits of one run. `failed` holds the ids of
+    the cases whose last call gave no valid reply, the oldest try first."""
 
     ai: AIConfig
     cap: SpendCap
     deadline: float
     clock: Callable[[], float]
     client: ReviewClient | None = None
+    failed: list[str] = field(default_factory=list)
 
     def check_time(self) -> float:
         """The seconds that one request of a call can take now. It raises `_Stopped` for less than
@@ -644,6 +652,8 @@ class _Judge:
         if not self.cap.allows(cost):
             raise _Stopped("spend")
         left = self.check_time()
+        # The case is a failed one until a valid reply is there, also when the call ends the run.
+        self.failed = [*(name for name in self.failed if name != case.id), case.id]
         spent, reply = self.cap.spent_usd, None
         try:
             reply = self._client().chat_structured(
@@ -665,7 +675,10 @@ class _Judge:
             # no recorded cost. Both count as the worst cost.
             if reply is None or not priced:
                 self.cap.spent_usd = max(self.cap.spent_usd, spent + cost)
-        return reply if reply.case == case.id else "case"
+        if reply.case != case.id:
+            return "case"
+        self.failed.remove(case.id)
+        return reply
 
     def _worst_cost(self, tokens: int) -> tuple[float, bool]:
         """The most that one call can cost in USD, and whether the price of the model is known."""
@@ -706,15 +719,24 @@ class _Run:
 
     def judge(self, judge: _Judge, cases: Mapping[str, Sequence[ReviewCase]]) -> None:
         """Ask for each case of the slots until a limit of the run stops it. A class gets its own
-        slots and requests to GitHub, and those that the classes before it leave free. A case that
-        is not ready takes no slot."""
+        slots and requests to GitHub, and those that the classes before it leave free. It ends after
+        its first failed try, and the rest of it comes after the last class. The cases that failed
+        in an earlier run come last. A case that is not ready takes no slot."""
         reader, free = EvidenceReader(), 0
         reads = dict(CONST_ROADMAP_BRAIN_REVIEW_GITHUB_READS)
+        waiting = {case.id: case for found in cases.values() for case in found}
+        judge.failed = [name for name in judge.failed if name in waiting]
+        failed = [waiting.pop(name) for name in judge.failed]
+        rounds = [
+            (own, reads.get(kind, 0), [case for case in waiting.values() if case.kind == kind])
+            for kind, own in CONST_ROADMAP_BRAIN_REVIEW_SLOTS
+        ]
+        rest: list[ReviewCase] = []
         try:
-            for kind, own in CONST_ROADMAP_BRAIN_REVIEW_SLOTS:
+            for own, requests, found in (*rounds, (0, 0, rest), (0, 0, failed)):
                 free += own
-                reader.left += reads.get(kind, 0)
-                for case in cases.get(kind, ()):
+                reader.left += requests
+                for place, case in enumerate(found, 1):
                     if not free:
                         break
                     if any((case.scope, name) in self.closed for name in case.entries):
@@ -724,6 +746,10 @@ class _Run:
                     if ready:
                         self._decide(judge, ready)
                         free -= 1
+                    # Only a class has slots of its own, so the last two rounds do not end here.
+                    if own and case.id in judge.failed:
+                        rest += found[place:]
+                        break
         except _Stopped as stop:
             self.stopped = stop.reason
         except GitHubRateLimitError:
@@ -878,9 +904,12 @@ def _log_verdict(
     logger.info(json.dumps(line, sort_keys=True))
 
 
-def _log_run(run: _Run, cases: Mapping[str, Sequence[ReviewCase]], cap: SpendCap) -> None:
-    """One log line of the run: what it judged, what got no call and why, what waits, the spend and
-    the limit that stopped it. In mode `plan` the line says that the run remembers nothing."""
+def _log_run(
+    run: _Run, cases: Mapping[str, Sequence[ReviewCase]], failed: Collection[str], cap: SpendCap
+) -> None:
+    """One log line of the run: what it judged, what got no call and why, what waits, what waits
+    after a failed try, the spend and the limit that stopped it. In mode `plan` the line says that
+    the run remembers no verdict."""
     out = {kind: found.total() for kind, found in run.left_out.items()}
     line: dict[str, Any] = {
         "event": "brain_review_run",
@@ -890,6 +919,7 @@ def _log_run(run: _Run, cases: Mapping[str, Sequence[ReviewCase]], cap: SpendCap
         "waiting": {
             kind: len(found) - run.judged[kind] - out.get(kind, 0) for kind, found in cases.items()
         },
+        "failed": {kind: sum(case.id in failed for case in found) for kind, found in cases.items()},
         "spent_usd": round(cap.spent_usd, 6),
         "stopped_by": run.stopped,
     }
@@ -900,6 +930,16 @@ def _log_run(run: _Run, cases: Mapping[str, Sequence[ReviewCase]], cap: SpendCap
 
 def _repositories(scopes: Sequence[str]) -> Iterator[RepoRef]:
     return (RepoRef(scope) for scope in scopes if scope != OWNER_SCOPE)
+
+
+def _failed_before(scopes: Sequence[str]) -> list[str]:
+    """The ids of the cases of all scopes whose last call gave no valid reply, the oldest try first.
+    Each run record of the review holds all of them, because the owner scope has no run record."""
+    found: dict[str, None] = {}
+    for repo in _repositories(scopes):
+        held = brain_store.hash_fields(repo.valkey_key("brain-run", "review"))
+        found |= dict.fromkeys(str(held.get("failed", "")).split())
+    return list(found)
 
 
 def run_review(
@@ -940,13 +980,17 @@ def run_review(
     try:
         with github_waits_end_by(time.time() + CONST_ROADMAP_BRAIN_REVIEW_RUN_SECONDS):
             cases = _cases(names, held, mode, moment)
+            judge.failed = _failed_before(names)
             run.judge(judge, cases)
         result = "planned" if mode == "plan" else "partial" if run.is_partial else "ok"
         if run.stopped == "model":
             result = "tempfail"
-        _log_run(run, cases, cap)
+        failed = judge.failed
+        _log_run(run, cases, failed, cap)
         for repo in _repositories(names):
-            write_run_record(tier, repo, task="review", result=result, mode=mode, now=moment)
+            write_run_record(
+                tier, repo, task="review", result=result, mode=mode, failed=failed, now=moment
+            )
     except (BrainStoreError, ValkeyError) as exc:
         logger.warning("brain review: the store does not answer: %s", type(exc).__name__)
         result = "tempfail"
