@@ -3277,6 +3277,7 @@ def test_llm_stack_applies_gateway_servicemonitor_after_helm_and_deletes_before_
     teardown-stack deletes it before Helm uninstalls, and both dry runs list it (#1367)."""
     monitor = str(Path("k8s", "llm", "gateway", "servicemonitor.yaml"))
     database = str(Path("k8s", "llm", "gateway-db.yaml"))
+    reranker = str(Path("k8s", "llm", "tei-reranker.yaml"))
     name_contexts(cluster, "minikube")
     deploy_dry = runner.invoke(
         app, ["deploy-stack", "--stack", "llm", "--k8s-dir", "k8s", "--dry-run"]
@@ -3292,7 +3293,7 @@ def test_llm_stack_applies_gateway_servicemonitor_after_helm_and_deletes_before_
         [call for call in process_fake.calls if not call.local_read],
         cluster.core.calls,
         cluster.custom_objects.calls,
-    ) == (0, 0, [database, monitor], [monitor, database], [], [], [])
+    ) == (0, 0, [database, reranker, monitor], [monitor, reranker, database], [], [], [])
 
     answer_helm_version(process_fake)
     answer_no_pending_releases(process_fake)
