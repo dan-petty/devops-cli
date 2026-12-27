@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from collections import Counter
 
 from devops_cli.roadmap.duplicate_eval import checkout_labels
 from devops_cli.roadmap.intake.intake_model import ModelEvidence, ModelPriorityFact, ModelProposal
@@ -30,15 +31,18 @@ def test_load_priority_cases_validates_17_cases_about_quotes_and_privacy() -> No
     """load_priority_cases loads 17 clean cases with RFC 5737 hygiene, quotes, and evidence."""
     raw = json.loads(PRIORITY_CASES.read_text(encoding="utf-8"))
     about = raw["about"].casefold()
-    assert "agent-filed items of devops-cli and homelab" in about
-    assert "open or closed" in about
+    assert "13 cases of dan-petty/devops-cli are agent-filed items, open or closed" in about
     assert "corrected priority is the priority after an agent check" in about
+    assert "4 cases of example/platform are invented" in about
 
     cases = load_priority_cases()
-    assert len(cases) == 17
+    assert Counter(case.repository for case in cases) == {
+        "dan-petty/devops-cli": 13,
+        "example/platform": 4,
+    }
 
     evidence_cases = {case.name for case in cases if case.model_evidence is not None}
-    assert evidence_cases == {"dan-petty/devops-cli#9486", "dan-petty/homelab#1318"}
+    assert evidence_cases == {"dan-petty/devops-cli#9486", "example/platform#104"}
 
     for case in cases:
         assert not ("<!--" in case.body and "stage." in case.body), case.name

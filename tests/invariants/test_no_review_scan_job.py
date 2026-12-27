@@ -27,7 +27,7 @@ _REMOVED = re.compile(
     r"|\bscan Jobs?\b|planner run (?:Jobs?|pods?|CronJob)\b|devops-cli-planner-run|cronjob-planner-run"
 )
 # The records of what was: the changelog, the archived changes and the decision records. The
-# fixtures and the cases of the priority evaluation hold recorded texts of other days.
+# fixtures and the devops-cli cases of the priority evaluation hold recorded texts of other days.
 _RECORDS = (
     "CHANGELOG.md",
     "openspec/changes/archive/",

@@ -61,6 +61,15 @@ Four counterexamples do not qualify as P0 or P1 facts: a latent risk is not live
 
 A candidate that has no urgent impact receives `P2-Medium` or `P3-Low`. Confirmed evidence (a commit SHA, a failed run ID or an advisory ID) verbatim in the text or attached by the caller can also grant `P0-Critical`: an agent-filed item needs no author trust test, while any other item requires an author with write access.
 
+`devops roadmap eval intake --priority` tests these rules with the intake model on the 17 cases of `src/devops_cli/roadmap/intake_priority_cases.json`. The 13 cases of `dan-petty/devops-cli` are public issues, with the title and the body as filed. The 4 cases of `example/platform` are invented, and the repository name shows it:
+
+| Invented case | Rule that it tests | Correct Priority |
+| :--- | :--- | :--- |
+| `example/platform#101` | A manual after-merge check that fails is not a CI failure, and an increased error rate is a P1 fact. | `P1-High` |
+| `example/platform#102` | A feature that never worked is not a regression. | `P2-Medium` |
+| `example/platform#103` | The severity of an incident does not move to its fix item, and a queue that stays slow is a P1 fact. | `P1-High` |
+| `example/platform#104` | A production CronJob that stops before it does its task is a failed job. | `P0-Critical` |
+
 ## Duplicates
 
 The model compares each candidate with the items and with the issues that a person closed as not planned. It does not compare a candidate with an issue that has sub-issues, because the sub-issues deliver that issue.
