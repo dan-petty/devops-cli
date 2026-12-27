@@ -256,6 +256,8 @@ CONST_DOCS_DIR_PATH = Path(CONST_DOCS_DIR_NAME)
 # The settings of the docs site, at the repository root: `devops docs site build` builds the site
 # from it, and `devops gh pages verify` checks it (#5152).
 CONST_DOCS_SITE_CONFIG_FILE: Final[str] = "zensical.toml"
+# The JSON event file that GitHub Actions writes for each run.
+CONST_GITHUB_EVENT_PATH_ENV: Final[str] = "GITHUB_EVENT_PATH"
 CONST_DOCS_SITE_URL: Final[str] = "https://dan-petty.github.io/devops-cli/"
 CONST_GUIDELINES_INDEX: Final[str] = "docs/guidelines/index.md"
 CONST_VSCODE_DIR_NAME = ".vscode"
