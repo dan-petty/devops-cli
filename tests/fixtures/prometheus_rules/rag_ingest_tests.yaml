@@ -1,9 +1,10 @@
 # promtool rule unit tests of the alert group rag-ingest in
-# k8s/devops/monitoring/prometheus-rules-values.yaml (#4566, #11326). The rule reads the freshness
-# metric over the last hour, so RagIngestBehind fires with the repo label when the last success of
-# a repository is older than two schedule periods (360 s), also when its series is stale, and fires
-# with no repo label when Prometheus has no sample of the metric in the last hour, as before the
-# first run that reports a success. A recent success stays quiet.
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4566, #11326, #11887). The rule reads the
+# freshness metric over the last hour, so RagIngestBehind fires with the repo label when the last
+# success of a repository is older than 30 minutes, also when its series is stale, and fires with no
+# repo label when Prometheus has no sample of the metric in the last hour, as before the first run
+# that reports a success. A gap of up to 30 minutes stays quiet, because a pass after a merge can
+# take that part of it.
 rule_files:
   - rag_ingest.rules.yaml
 
@@ -23,13 +24,16 @@ tests:
               summary: "RAG index is behind"
               description: "Prometheus has no sample of devops_cli_rag_ingest_last_success_timestamp_seconds in the last hour, so no RAG ingestion run reported a success (k8s/README.md, Alerting)."
 
-  - name: A success older than two schedule periods fires RagIngestBehind for its repository
+  - name: A success older than 30 minutes fires RagIngestBehind for its repository
     interval: 1m
     input_series:
       - series: 'devops_cli_rag_ingest_last_success_timestamp_seconds{repo="example/devops-cli"}'
-        values: '0x10'
+        values: '0x31'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 30m
+        alertname: RagIngestBehind
+        exp_alerts: []
+      - eval_time: 31m
         alertname: RagIngestBehind
         exp_alerts:
           - exp_labels:
@@ -37,7 +41,7 @@ tests:
               repo: example/devops-cli
             exp_annotations:
               summary: "RAG index for repository example/devops-cli is behind"
-              description: "No RAG ingestion run succeeded for repository example/devops-cli in the last two schedule periods (k8s/README.md, Alerting)."
+              description: "No RAG ingestion run succeeded for repository example/devops-cli in the last 30 minutes (k8s/README.md, Alerting)."
 
   - name: A stale series with a success within the limit stays quiet
     interval: 1m
@@ -45,7 +49,7 @@ tests:
       - series: 'devops_cli_rag_ingest_last_success_timestamp_seconds{repo="example/devops-cli"}'
         values: '0 60 120 180 270 stale'
     alert_rule_test:
-      - eval_time: 10m
+      - eval_time: 32m
         alertname: RagIngestBehind
         exp_alerts: []
 
@@ -55,7 +59,7 @@ tests:
       - series: 'devops_cli_rag_ingest_last_success_timestamp_seconds{repo="example/devops-cli"}'
         values: '500x15'
     alert_rule_test:
-      - eval_time: 20m
+      - eval_time: 45m
         alertname: RagIngestBehind
         exp_alerts:
           - exp_labels:
@@ -63,7 +67,7 @@ tests:
               repo: example/devops-cli
             exp_annotations:
               summary: "RAG index for repository example/devops-cli is behind"
-              description: "No RAG ingestion run succeeded for repository example/devops-cli in the last two schedule periods (k8s/README.md, Alerting)."
+              description: "No RAG ingestion run succeeded for repository example/devops-cli in the last 30 minutes (k8s/README.md, Alerting)."
 
   - name: Samples older than the lookback fire with no repository
     interval: 1m
