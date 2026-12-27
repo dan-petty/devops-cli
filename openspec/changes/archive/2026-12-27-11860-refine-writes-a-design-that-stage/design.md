@@ -20,7 +20,7 @@ See `proposal.md` for the problem. The facts that shape the design:
 - A design reply whose rendered section `redact_text` changes is not written.
 - Refine asks the model once for a replacement design, and names the first changed line and mask label.
 - A repeated masked reply returns the item with the next step `edit`, a comment with the line and label, and no Ready mark.
-- Before a Ready mark, refine runs the stage predicate on the issue title and the assembled body.
+- Before a Ready mark, refine runs the stage predicate on the assembled body, and an item whose title fails gets no round.
 - An item that refine marks Ready passes the stage secret check.
 
 **Non-Goals:**
@@ -51,11 +51,21 @@ After the job-failure branch of `decide_round`, a draft whose `design_secret` is
 
 ### D4: The final check is in `finish_round`, after the body is assembled
 
-After the appended section gives `new_body` and after the too-big check (`refine.py:6406`), when `is_ready` is still true after a review refusal and a deferral refusal, `_final_secret_detail(item.title, new_body)` runs `find_secret` on the title and then on `new_body`. The predicate of each text is the one of `_secret` of stage selection. On a match, `finish_round` sets `is_ready=False`, `step=NextStep.EDIT`, `blocked_by=()` and `details=(sanitize_text(detail, allowed_urls),)`, with the detail from `MESSAGES.roadmap.refine_secret_line` that names the title or the body, the line and the label. The comment comes from `step_comment` on `NextStep.EDIT` and holds the detail. The new section is still written, because the reply passed the reply check; only the Ready mark and the next step change. A Ready item that refine finds not ready goes back to New through the existing branch of `_apply_refined` (`refine.py:7822`).
+After the appended section gives `new_body` and after the too-big check (`refine.py:6406`), when `is_ready` is still true after a review refusal and a deferral refusal, `finish_round` runs `find_secret` on `new_body`. The predicate is the one of `_secret` of stage selection. On a match, `finish_round` sets `is_ready=False`, `step=NextStep.EDIT`, `blocked_by=()` and `details=(sanitize_text(detail, allowed_urls),)`, with the detail from `MESSAGES.roadmap.refine_secret_line` that names the body, the line and the label. The comment comes from `step_comment` on `NextStep.EDIT` and holds the detail. The new section is still written, because the reply passed the reply check; only the Ready mark and the next step change. A Ready item that refine finds not ready goes back to New through the existing branch of `_apply_refined` (`refine.py:7822`).
 
-### D5: The rules version moves
+### D5: The selection takes a Ready item with a masked body, and the rules version stays
 
-`CONST_ROADMAP_REFINE_RULES_SINCE` becomes `datetime(2026, 12, 27, 0, 0, 0, tzinfo=UTC)`, with a comment that names #11860. The change sets the step `edit` where older rules set Ready, so an item whose `refine.rules` is older gets one new round. That new round rechecks the item title and body with the new rule, so a Ready item that already holds a masked value (the example #11817) returns to the next step `edit` with a comment that names the line. A guard test in `tests/roadmap/refine/test_roadmap_refine_person_wait.py` asserts the new floor, as the tests beside it do (`test_refine_rules_since_is_later_than_2026_12_09` at line 685).
+`_refinable` takes a Ready item when `find_secret` changes its body (`_ready_body_masked`). The round writes a readable design, or returns the item to New, so the condition ends with the round. An item whose tries ended (`failed`) is left to its body edit.
+
+A later `CONST_ROADMAP_REFINE_RULES_SINCE` does not do this. For a Ready item, the selection reads the version only in `_old_section_unrunnable`, which asks for a `devops` command that cannot run. A later version would give a paid round to each item that waits on a person or on a blocker, and this check changes none of these waits.
+
+### D6: A title that fails waits before the round
+
+No design reply can correct a title, and the hashes of an item do not hold its title. An `edit` step that a title sets would thus not end when the title is corrected. `_title_wait` holds the item back in the selection, beside the wait for an unlisted title type, and reads the title in each round.
+
+### D7: The early `edit` result records what the round read
+
+`_design_secret_edit` records the hash of the answers of resolve, the owner answer, the read time and the counts of the round, as `finish_round` does. Without the hash, `resolve_answers_changed` stays true and each sweep asks the model again.
 
 ### Census of the `RefinementProposal` fields
 
@@ -87,7 +97,7 @@ The guard on the Ready mark is the one write site `if r.is_ready` of `_apply_ref
 ## Risks / Trade-offs
 
 - A round with a masked first reply spends one extra proposal model call. The retry is bounded at one per `draft_round`.
-- A Ready item whose body holds a masked value returns to New with an `edit` comment when the rules version moves, which asks a person to edit that text. That is the intended result, and the comment names the line.
+- A Ready item whose body holds a masked value returns to New with an `edit` comment when the text outside the design fails, which asks a person to edit that text. That is the intended result, and the comment names the line.
 - The check reads the rendered section without `block_paths` and `open_questions`; the final check reads the whole assembled body, so a match that they add still stops the Ready mark, without a model retry.
 
 ## Open Questions

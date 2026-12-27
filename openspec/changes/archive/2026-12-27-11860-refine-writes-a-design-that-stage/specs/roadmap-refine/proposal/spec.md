@@ -15,7 +15,7 @@ When `redact_text` changes the rendered section of a design reply, the refine jo
 - **THEN** The refine job writes the second design and does not write the first design.
 
 ### Requirement: Refine returns an item after repeated masked design replies
-When every design reply in the bounded retry differs after `redact_text`, the refine job MUST write no design section, MUST set the item's next step to `edit`, MUST NOT mark the item Ready, and MUST post a comment that holds the first changed line number and the mask label from `find_secret`.
+When every design reply in the bounded retry differs after `redact_text`, the refine job MUST write no design section, MUST set the item's next step to `edit`, MUST NOT mark the item Ready, and MUST post a comment that holds the first changed line number and the mask label from `find_secret`. The next round MUST make no model call for the item while its body and the answers of resolve are unchanged.
 
 #### Scenario: A repeated masked reply returns the item with a line comment
 - **WHEN** Every design reply in the bounded retry differs after `redact_text`.

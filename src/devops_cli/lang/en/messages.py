@@ -3408,6 +3408,10 @@ class RoadmapMessages:
         "a collaborator, the Service App's bot and github-actions[bot]. A person refines this "
         "item with --item {number}."
     )
+    refine_left_title_secret: str = (
+        "The title holds text that the secret mask changes (`{label}`), so the stage job does not "
+        "read the item. Refine takes it after an edit of the title."
+    )
     refine_left_title_type: str = (
         "{reason} Refine does not set the item Ready while its title has this type "
         "(invalid-title-type). The first round after the title change refines it."

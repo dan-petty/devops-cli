@@ -3542,7 +3542,7 @@ def _select_single_candidate(
         return [], [WaitingItem(item, NextStep.NONE, (texts.refine_left_tracker,))]
     if item.is_task:
         return [], [WaitingItem(item, NextStep.NONE, (texts.refine_left_task,))]
-    title_wait = _title_type_wait(item)
+    title_wait = _title_wait(item)
     return ([], [title_wait]) if title_wait is not None else ([item], [])
 
 
@@ -4667,6 +4667,18 @@ def _title_type_wait(item: Item) -> WaitingItem | None:
     return WaitingItem(item, step, (MESSAGES.roadmap.refine_left_title_type.format(reason=reason),))
 
 
+def _title_wait(item: Item) -> WaitingItem | None:
+    """The wait of an item whose title the stage job cannot take, or None: its type is not listed
+    (#4508), or the secret mask changes it (#11860). No round can correct a title, so refine asks
+    no model. The title is read in each round, so a corrected title ends the wait."""
+    if (type_wait := _title_type_wait(item)) is not None:
+        return type_wait
+    if (secret := find_secret(item.title)) is None:
+        return None
+    reason = MESSAGES.roadmap.refine_left_title_secret.format(label=secret.label)
+    return WaitingItem(item, NextStep.PERSON, (reason,))
+
+
 def _counts_toward_comment_cap(
     comment: IssueComment, *, since: datetime, questions_only: bool
 ) -> bool:
@@ -4841,7 +4853,7 @@ class _Selection:
             )
             self.waiting.append(replace(outside, notice=not told))
             return
-        title_wait = _title_type_wait(item)
+        title_wait = _title_wait(item)
         if title_wait is not None:
             self.waiting.append(title_wait)
             return
@@ -4954,6 +4966,13 @@ def _old_section_unrunnable(item: Item) -> bool:
     return bool(unrunnable_commands(section, exempt_text=required))
 
 
+def _ready_body_masked(item: Item) -> bool:
+    """Whether the secret mask changes the body of the Ready `item`, so that the stage job leaves it
+    out in each run (#11860). A round gives it a new design, or returns it to New. An item whose
+    tries on this body ended keeps its wait."""
+    return _recorded_step(item) is not NextStep.FAILED and find_secret(item.body) is not None
+
+
 def _has_trusted_comment_since_last_round(
     item: Item,
     comments: Sequence[IssueComment],
@@ -4992,8 +5011,9 @@ def _refinable(
 ) -> list[Item]:
     """`items`' open New items, their unrefined Ready ones when `unrefined_ready`, the Ready ones
     that hold a covering tool no round asked about (#2652), the Ready ones whose outside body or
-    trusted comments changed since their last round (#6452), and the Ready ones that a bot opened
-    and whose approval no longer holds (#3502), highest priority first."""
+    trusted comments changed since their last round (#6452), the Ready ones whose body the secret
+    mask changes (#11860), and the Ready ones that a bot opened and whose approval no longer holds
+    (#3502), highest priority first."""
     trusted_check = (
         trusted if trusted is not None else (lambda comment: is_person_comment(comment, None))
     )
@@ -5014,6 +5034,7 @@ def _refinable(
                 or not is_approved(it)
                 or _ready_body_edited(it)
                 or _old_section_unrunnable(it)
+                or _ready_body_masked(it)
                 or (
                     comments_on is not None
                     and _has_trusted_comment_since_last_round(
@@ -6238,7 +6259,12 @@ def _design_secret_edit(round_: RoundInput, draft: RoundDraft) -> RefinedItem:
         next_step=NextStep.EDIT,
         step_details=(detail,),
         read_body_hash=hash_text(round_.body),
-        read_at=datetime.now(UTC),
+        owner_answer=round_.answer,
+        read_at=round_.read_at,
+        context_before=round_.context_before,
+        context_after=round_.context_after,
+        tool_calls=draft.tool_calls,
+        resolve_answers_hash=resolve_answers_hash_of(round_.item),
     )
 
 
@@ -6479,23 +6505,18 @@ def finish_round(
     if len(new_body) > CONST_ROADMAP_REFINE_MAX_BODY_CHARS:
         return _too_big_round(round_, decision)
 
-    # Stage selection reads an item only when `redact_text` leaves its title and body unchanged
-    # (#11860). Refine marks an item Ready only after the same check on the title and the
-    # assembled body, which holds the existing text and the new section.
-    if is_ready:
-        title_secret = find_secret(item.title)
-        body_secret = None if title_secret is not None else find_secret(new_body)
-        secret = title_secret or body_secret
-        if secret is not None:
-            where = "title" if title_secret is not None else "body"
-            detail = MESSAGES.roadmap.refine_secret_line.format(
-                where=where, line=secret.line, label=secret.label
-            )
-            is_ready = False
-            step = NextStep.EDIT
-            blocked_by = ()
-            details = (sanitize_text(detail, allowed_urls),)
-            deferred = ()
+    # The stage job reads an item only when `redact_text` leaves its title and body unchanged
+    # (#11860). The selection holds back an item whose title fails (`_title_wait`), so this check
+    # reads the assembled body: the text of the issue with the new section.
+    if is_ready and (secret := find_secret(new_body)) is not None:
+        detail = MESSAGES.roadmap.refine_secret_line.format(
+            where="body", line=secret.line, label=secret.label
+        )
+        is_ready = False
+        step = NextStep.EDIT
+        blocked_by = ()
+        details = (sanitize_text(detail, allowed_urls),)
+        deferred = ()
 
     # One comment gives the next step; a Ready item refine finds not ready goes back to New (#1515).
     # A refusal of the review is a job failure, which writes no comment (#4798). A wait on a person

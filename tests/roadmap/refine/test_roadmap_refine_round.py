@@ -36,7 +36,7 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.run import _row_span
 from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
-from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
+from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey, ResolveRecordKey
 from devops_cli.security.sanitizer import find_secret, redact_text
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
@@ -631,3 +631,79 @@ def test_a_ready_item_passes_the_stage_secret_check(git_repo: Path, model_fake: 
         redact_text(item.title),
         redact_text(item.body),
     ) == (True, "Ready", item.title, item.body)
+
+
+def test_a_masked_title_waits_with_no_model_call_until_its_correction(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """No round can correct a title, so refine asks no model while the mask changes the title, and
+    takes the item after the correction (#11860)."""
+    secret = _masked_secret()
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store)
+    store.rename_by_hand(number, f"fix: the token {secret} stays")
+
+    held = plan_refine(store, repo=REPO, source=git_repo)
+    calls_while_held = len(model_fake.calls)
+    store.rename_by_hand(number, "fix: the token stays")
+    model_fake.answer(_READY)
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+
+    (reason,) = held.waiting_items[0].details
+    assert (
+        held.refined_items,
+        calls_while_held,
+        "The title" in reason,
+        secret in reason,
+        require_item(store, number).status,
+    ) == ([], 0, True, False, "Ready")
+
+
+def test_a_ready_item_with_a_masked_body_gets_a_new_design(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The stage job leaves out a Ready item whose design the mask changes, so refine gives it a new
+    design. The readable result gets no further round (#11860)."""
+    secret = _masked_secret()
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store)
+    model_fake.answer(_READY)
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+    ready_body = store.read_issue_body(number)
+    masked_body = ready_body.replace("The item needs a design.", f"The value is {secret}.")
+    store.edit_body_by_hand(number, masked_body)
+    before = require_item(store, number)
+    section_hash = body_hashes(before.body)[1]
+    store.set_marks(before, {RefineRecordKey.SECTION_HASH: section_hash})
+    model_fake.answer(_READY)
+
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+    calls = len(proposal_calls(model_fake))
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+
+    assert (
+        secret in before.body,
+        before.status,
+        secret in store.read_issue_body(number),
+        require_item(store, number).status,
+        calls,
+        len(proposal_calls(model_fake)),
+    ) == (True, "Ready", False, "Ready", 2, 2)
+
+
+def test_two_masked_design_replies_spend_no_call_in_the_next_round(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The round records the answers of resolve that it read, so an item with such answers waits
+    for its body edit and asks no model again (#11860)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store)
+    store.set_marks(require_item(store, number), {ResolveRecordKey.ANSWERS_HASH: "h-1"})
+    masked = json.dumps(_masked_reply(_masked_secret()))
+    model_fake.answer(masked, masked, masked, masked)
+
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+    calls = len(proposal_calls(model_fake))
+    apply_refine(store, plan_refine(store, repo=REPO, source=git_repo))
+
+    assert (calls, len(proposal_calls(model_fake))) == (2, 2)
