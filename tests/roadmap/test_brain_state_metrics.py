@@ -17,6 +17,7 @@ from devops_cli.roadmap import brain_state_metrics
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_store import entries_key, pending_key
 from devops_cli.telemetry import instruments
+from tests.support.brain_pending import pending_record
 
 if TYPE_CHECKING:
     from devops_cli.valkey.cache import ValkeyCacheTier
@@ -82,8 +83,9 @@ def test_the_pending_gauges_give_the_count_and_the_age_of_the_oldest_by_origin(
 ) -> None:
     """Two workstation proposals, the older one 3 days old, and no job proposal."""
     key = pending_key(GateOrigin.WORKSTATION, REPO)
-    _put(roadmap_state_valkey, key, "p1", {"created_at": (NOW - timedelta(days=3)).isoformat()})
-    _put(roadmap_state_valkey, key, "p2", {"created_at": (NOW - timedelta(hours=1)).isoformat()})
+    for pid, age in {"p1": timedelta(days=3), "p2": timedelta(hours=1)}.items():
+        record = pending_record(pid, REPO, created_at=(NOW - age).isoformat())
+        _put(roadmap_state_valkey, key, pid, record)
 
     pending = _values("devops_cli_brain_pending")
     oldest = _values("devops_cli_brain_proposal_oldest_age_seconds")
@@ -92,6 +94,26 @@ def test_the_pending_gauges_give_the_count_and_the_age_of_the_oldest_by_origin(
     assert pending[(("origin", "job"),)] == 0
     assert oldest[(("origin", "workstation"),)] == 3 * 86400
     assert oldest[(("origin", "job"),)] == 0
+
+
+def test_a_damaged_proposal_is_no_backlog(roadmap_state_valkey: ValkeyCacheTier) -> None:
+    """The accept step decides no damaged proposal, so the count and the age leave it out. A record
+    of a newer schema waits for a newer release, and it counts."""
+    key, old = pending_key(GateOrigin.WORKSTATION, REPO), (NOW - timedelta(days=9)).isoformat()
+    good = pending_record("p1", REPO, created_at=(NOW - timedelta(days=1)).isoformat())
+    newer = {"schema": 9, "created_at": (NOW - timedelta(days=2)).isoformat()}
+    _put(roadmap_state_valkey, key, "p1", good)
+    _put(roadmap_state_valkey, key, "p2", newer)
+    _put(roadmap_state_valkey, key, "p3", pending_record("p3", REPO, created_at=old, sources=7))
+    _put(roadmap_state_valkey, key, "p4", pending_record("p1", REPO, created_at=old))
+    for name, raw in {"p5": "[]", "p6": "7" * 5_000, "p7": "[" * 200_000}.items():
+        roadmap_state_valkey.client.execute("HSET", key, name, raw)
+
+    pending = _values("devops_cli_brain_pending")
+    oldest = _values("devops_cli_brain_proposal_oldest_age_seconds")
+
+    assert pending[(("origin", "workstation"),)] == 2
+    assert oldest[(("origin", "workstation"),)] == 2 * 86400
 
 
 def test_the_conflict_gauge_counts_the_active_entries_with_a_conflict_label(

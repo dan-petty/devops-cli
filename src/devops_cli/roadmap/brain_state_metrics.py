@@ -24,6 +24,7 @@ from typing import Any, Final
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_gate import GateOrigin
+from devops_cli.roadmap.brain_pending import read_field
 from devops_cli.roadmap.brain_store import (
     OWNER_SCOPE,
     entries_of,
@@ -110,28 +111,23 @@ def _entry_samples(now: datetime) -> list[Sample]:
 
 
 def _pending_samples(now: datetime) -> list[Sample]:
+    """The count and the greatest age of the proposals that wait. The accept step decides no damaged
+    record, so it is no backlog (#11885)."""
     samples: list[Sample] = []
     for origin in GateOrigin:
         count, oldest = 0, 0.0
         for scope in known_scopes():
-            for raw in hash_fields(pending_key(origin, scope)).values():
+            for name, raw in hash_fields(pending_key(origin, scope)).items():
+                field = read_field(name, raw, origin, scope)
+                if field.is_damaged:
+                    continue
                 count += 1
-                created = _created_at(raw)
+                created = _when(field.record.get("created_at"))
                 if created is not None:
                     oldest = max(oldest, (now - created).total_seconds())
         samples.append((BRAIN_PENDING, count, {"origin": origin.value}))
         samples.append((BRAIN_PROPOSAL_OLDEST_AGE_SECONDS, oldest, {"origin": origin.value}))
     return samples
-
-
-def _created_at(raw: Any) -> datetime | None:
-    import json
-
-    try:
-        record = json.loads(raw)
-    except TypeError, ValueError:
-        return None
-    return _when(record.get("created_at")) if isinstance(record, dict) else None
 
 
 def _byte_samples() -> list[Sample]:

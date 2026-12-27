@@ -1035,15 +1035,16 @@ BRAIN_PENDING = Instrument(
     "devops_cli_brain_pending",
     InstrumentKind.GAUGE,
     "1",
-    "Pending proposals of the project brain (#9693), by origin (workstation, job, curator). "
+    "Pending proposals of the project brain (#9693), by origin (workstation, job, curator), "
+    "without a damaged record, which gets no decision (#11885). "
     "The state loop of the brain endpoint sets it every 60 s",
 )
 BRAIN_PROPOSAL_OLDEST_AGE_SECONDS = Instrument(
     "devops_cli_brain_proposal_oldest_age_seconds",
     InstrumentKind.GAUGE,
     "s",
-    "Age of the oldest pending proposal of the project brain (#9693), by origin. It is 0 when "
-    "no proposal waits",
+    "Age of the oldest pending proposal of the project brain (#9693), by origin, without a "
+    "damaged record (#11885). It is 0 when no proposal waits",
 )
 BRAIN_CONFLICTS_OPEN = Instrument(
     "devops_cli_brain_conflicts_open",
