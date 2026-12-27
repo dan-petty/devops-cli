@@ -171,6 +171,7 @@ from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
     RoadmapJob,
     item_effort,
+    log_job_line,
     log_job_result,
     stop_names,
 )
@@ -473,7 +474,7 @@ def _report_skip(
         item.number,
         {ImplementRecordKey.JOB_STATE: state, ImplementRecordKey.SKIPS: str(count)},
     )
-    logger.info(
+    log_job_line(
         MESSAGES.roadmap.implement_job_skipped.format(
             name=name, number=item.number, repo=repo, count=count
         )

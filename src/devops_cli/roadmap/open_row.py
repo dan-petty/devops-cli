@@ -50,6 +50,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.commit_title import commit_summary
+from devops_cli.roadmap.job_result import log_job_line
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
 from devops_cli.roadmap.stage.stage import STOP_THE_RUN
 from devops_cli.roadmap.stage.stage_change import (
@@ -243,12 +244,13 @@ def run_open_round(
     for candidate in result.candidates:
         number = candidate.item.number
         if mode != "on":
-            logger.info(
-                texts.open_row_would_open,
-                repo,
-                number,
-                candidate.branch,
-                candidate.sha[:_SHORT_SHA],
+            log_job_line(
+                texts.open_row_would_open.format(
+                    repo=repo,
+                    number=number,
+                    branch=candidate.branch,
+                    sha=candidate.sha[:_SHORT_SHA],
+                )
             )
             continue
         try:

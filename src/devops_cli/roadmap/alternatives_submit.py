@@ -10,7 +10,6 @@ waiting.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -35,11 +34,10 @@ from devops_cli.roadmap.alternatives import (
 )
 from devops_cli.roadmap.brain_sync import sync_alternatives_round
 from devops_cli.roadmap.job_launcher import is_service_poll_paused, refusal_noted
+from devops_cli.roadmap.job_result import log_job_line
 from devops_cli.roadmap.refine.refine import web_search_of
 from devops_cli.roadmap.run_record import workflow_start_recorder
 from devops_cli.roadmap.stores.store import Item, RoadmapStore
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -77,7 +75,8 @@ def run_alternatives_round(
     web = web_search_of(store)
     if not web.on:
         plan = AlternativesPlan(repo=repo, off_reason=web.off_reason)
-        logger.info("The alternatives check of %s is off: %s", repo, plan.off_reason)
+        # The alert table of docs/CLUSTER.md names this line, one for each round of the row (#11846).
+        log_job_line(f"The alternatives check of {repo} is off: {plan.off_reason}")
         return AlternativesSubmitResult(plan=plan)
     settings = load_settings()
     config = settings.roadmap.alternatives
