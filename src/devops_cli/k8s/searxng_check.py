@@ -13,9 +13,9 @@ image can change six points, and this module tests each one on a running cluster
 - The bang `!!name`: the service answers with a redirect to an external site. The check records the
   answer and never follows it.
 - A category that no kept engine serves: the check records the status and the number of hits.
-- The NetworkPolicy of the pod (`k8s/devops/searxng/networkpolicy*.yaml`): a pod that is not a
-  client of the service gets no connection to port 8080, and a pod with the label of the service
-  cannot open a connection to the metadata address or to a private ClusterIP.
+- The NetworkPolicy of the pod (`k8s/bases/searxng/networkpolicy.yaml` of dan-petty/infra): a pod
+  that is not a client of the service gets no connection to port 8080, and a pod with the label of
+  the service cannot open a connection to the metadata address or to a private ClusterIP.
 
 The forward and the throwaway pods are the code of `devops_cli.k8s.service_probe`. The report names
 each pod and target by a role, never by an address or a host name.
