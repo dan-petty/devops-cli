@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.444.0](https://github.com/dan-petty/devops-cli/compare/v0.443.0...v0.444.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** review the entries of the brain in the daily run ([#11920](https://github.com/dan-petty/devops-cli/issues/11920)) ([0493573](https://github.com/dan-petty/devops-cli/commit/04935732cb3e5ee11828bb0c1c212ddecba5b2de)), refs [#11723](https://github.com/dan-petty/devops-cli/issues/11723)
+
+
+### Bug Fixes
+
+* **security:** renew the pillow ignore entry to 2027-01-03 ([#11919](https://github.com/dan-petty/devops-cli/issues/11919)) ([25e9fd4](https://github.com/dan-petty/devops-cli/commit/25e9fd4c8c8bdb0e738ec1bbd6ebddfc412bfd81))
+
 ## [0.443.0](https://github.com/dan-petty/devops-cli/compare/v0.442.0...v0.443.0) (2026-12-27)
 
 
