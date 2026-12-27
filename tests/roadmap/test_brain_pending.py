@@ -19,7 +19,11 @@ from fakeredis import FakeServer, FakeValkey
 from devops_cli.config.defaults import DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES
 from devops_cli.roadmap import brain_pending, brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin
-from devops_cli.roadmap.brain_proposals import accept_proposals, plan_proposals
+from devops_cli.roadmap.brain_proposals import (
+    accept_proposals,
+    plan_proposals,
+    planned_entries,
+)
 from devops_cli.roadmap.brain_store import (
     CURATOR_CALLER,
     WORKSTATION_CALLER,
@@ -114,6 +118,7 @@ LIMITS: list[Any] = [
         {"body": "b" * (DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES + 1)}, "schema", id="long-body"
     ),
     pytest.param({"sources": [f"gh:{REPO}#{n}" for n in range(21)]}, "schema", id="21-sources"),
+    pytest.param({"sources": [SOURCE, "url:" + "x" * 2045]}, "schema", id="source-of-2049"),
     pytest.param({"identifier": "_canary"}, "identifier", id="identifier-of-the-canary"),
     pytest.param({"identifier": MARKER}, "identifier", id="identifier-is-a-text"),
     pytest.param({"identifier": f"{NAME}\n"}, "identifier", id="identifier-with-a-line-end"),
@@ -146,6 +151,16 @@ def test_the_accept_step_refuses_what_propose_refuses(
     assert {attrs["outcome"]: value for attrs, value in points if value} == {"refused_gate": 1.0}
     held = f"{json.dumps(decision.value())}{caplog.text}".casefold()
     assert not any(text in held for text in (MARKER.casefold(), "_canary", "t" * 201))
+
+
+def test_the_output_of_a_decision_names_known_ops_only(reader: FakeValkey) -> None:
+    _waiting(reader, op=MARKER)
+    _propose(origin_key="note-2")
+    _propose(CURATOR_CALLER, **VERDICT | {"op": "publish", "target_rev": rev_of("x")})
+
+    ops = [item.value()["proposal"]["op"] for item in accept_proposals(REPO, NOW)]
+
+    assert sorted(ops) == ["add", "publish", "unknown"]
 
 
 @pytest.mark.parametrize(
@@ -323,6 +338,19 @@ def test_the_gate_of_the_accept_step_adds_marks_and_takes_none(
     assert (entry["marks"], entry["gate_private"]) == (marks, private)
 
 
+def test_a_planned_entry_has_the_marks_and_the_rev_that_the_checks_give(reader: FakeValkey) -> None:
+    """In mode `plan` the review reads the planned entries, so they hold what the accept step would
+    write and not what the record claims."""
+    _waiting(reader, body=INJECTION)
+
+    (planned,) = planned_entries(REPO, NOW).values()
+    accept_proposals(REPO, NOW)
+
+    (entry,) = _entries(reader)
+    assert (planned["marks"], planned["rev"]) == (["injection"], rev_of(INJECTION))
+    assert (planned["marks"], planned["rev"]) == (entry["marks"], entry["rev"])
+
+
 # ── the records of each writer ────────────────────────────────────────────────────────────
 
 NOTE = Note(
@@ -339,6 +367,7 @@ VERDICT: dict[str, Any] = {"identifier": NAME, "title": "", "body": "", "sources
         pytest.param(
             WORKSTATION_CALLER, {"sources": tuple(f"gh:{REPO}#{n}" for n in range(20))}, id="20"
         ),
+        pytest.param(WORKSTATION_CALLER, {"sources": ("url:" + "x" * 2044,)}, id="source-of-2048"),
         pytest.param(WORKSTATION_CALLER, {"scope": "owner"}, id="owner"),
         pytest.param(WORKSTATION_CALLER, {"scope": REPO.upper()}, id="scope-in-capitals"),
         pytest.param(WORKSTATION_CALLER, {"private_source": True}, id="private-source"),
@@ -379,7 +408,7 @@ def test_the_checks_take_each_record_that_propose_writes(
     reader: FakeValkey, caller: Caller, changes: dict[str, Any]
 ) -> None:
     """The record of each writer has the form of a pending record. The checks give no rule, and the
-    marks that `propose` wrote."""
+    rev and the marks that `propose` wrote."""
     scope = str(changes.get("scope", REPO)).casefold()
     sent = _propose(caller, **changes)
     raw = reader.hget(brain_store.pending_key(caller.origin, scope), sent.id) or ""
@@ -390,6 +419,7 @@ def test_the_checks_take_each_record_that_propose_writes(
     assert found.held is not None
     check = brain_pending.check_record(found.held)
     assert (check.rule, found.held.identifier) == ("", found.record["identifier"])
+    assert check.rev == found.record["rev"]
     assert (list(check.marks), check.gate_private) == (
         found.record["marks"],
         found.record["gate_private"],

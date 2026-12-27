@@ -26,12 +26,17 @@ class _PersistenceClient:
         self._base = base
         self._infos = list(infos)
         self.commands: list[tuple[Any, ...]] = []
+        self.batches: list[list[Any]] = []
 
     def scan(self, cursor: int = 0, match: str | None = None) -> tuple[int, list[str]]:
         return self._base.scan(cursor=cursor, match=match)
 
     def get(self, key: str) -> bytes | None:
         return self._base.get(key)
+
+    def pipeline(self, commands: Any) -> list[Any]:
+        self.batches.append(list(commands))
+        return self._base.pipeline(commands)  # type: ignore[no-any-return]
 
     def set(self, key: str, value: str) -> bool:
         return self._base.set(key, value)
@@ -232,6 +237,61 @@ def test_a_pending_value_that_is_no_record_stops_no_purge(damaged: str) -> None:
     client = _PersistenceClient(base, [{"rdb_last_save_time": "100"}])
     result = purge_entry("damaged", reason="damaged", client=client, now=_NOW)  # type: ignore[arg-type]
     assert (result.deleted_pending, base.execute("HKEYS", pending)) == (1, ["other"])
+
+
+def test_a_key_of_another_type_stops_no_purge(caplog: pytest.LogCaptureFixture) -> None:
+    """The store user of the endpoint can write a text or a list under a key of the pending prefix.
+    `HGETALL` of it fails, and the purge deleted the entry before (#11930)."""
+    base = valkey_client_on(FakeServer(server_type="valkey"))
+    eid, scope, digests = "entry-abc123", "acme/repo", "roadmap:v1:brain-jobdigest"
+    pending = pending_key(GateOrigin.WORKSTATION, scope)
+    text, listed = pending_key(GateOrigin.WORKSTATION, "owner"), f"{pending}-Private text"
+    base.set(text, "Private text")
+    base.execute("RPUSH", listed, "Private text")
+    base.execute("SADD", f"{digests}:acme/other", eid)
+    base.execute("HSET", entries_key(scope), eid, json.dumps({"identifier": eid}))
+    base.execute("HSET", pending, "copy", json.dumps({"identifier": eid}))
+    base.set(f"{digests}:{scope}", json.dumps({"entries": [eid, "keep-1"]}))
+    client = _PersistenceClient(base, [{"rdb_last_save_time": "100"}])
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.brain"):
+        result = purge_entry(eid, reason="privacy", client=client, now=_NOW)  # type: ignore[arg-type]
+
+    assert (result.deleted_entries, result.deleted_pending, result.rewritten_digests) == (1, 1, 1)
+    assert base.execute("EXISTS", pending, text, listed) == 2
+    assert json.loads(base.get(f"{digests}:{scope}")) == {"entries": ["keep-1"]}
+    assert json.loads(base.execute("HGET", deny_key(scope), eid))["reason"] == "purged"
+    assert base.execute("HGET", rev_key(), "purged_at") == _NOW.isoformat()
+    lines = [json.loads(item.message) for item in caplog.records if item.message.startswith("{")]
+    left_out = {"event": "brain_purge_left_out"}
+    assert lines == [
+        left_out | {"prefix": "roadmap:v1:brain-pending-", "key": text, "type": "string"},
+        left_out | {"prefix": "roadmap:v1:brain-pending-", "key": "", "type": "list"},
+        left_out | {"prefix": "roadmap:v1:brain-jobdigest:", "key": "", "type": "set"},
+    ]
+    assert "Private text" not in caplog.text
+    # One round trip reads the types of all keys of a prefix.
+    assert [len(batch) for batch in client.batches] == [1, 3, 2]
+
+
+def test_a_key_that_ends_after_the_scan_gets_no_log_line(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A digest key with a time to live can end between the scan and the read of the types."""
+    base = valkey_client_on(FakeServer(server_type="valkey"))
+    client = _PersistenceClient(base, [{"rdb_last_save_time": "100"}])
+    gone = "roadmap:v1:brain-jobdigest:acme/repo"
+
+    def scan(cursor: int, match: str) -> tuple[int, list[str]]:
+        return 0, [gone] if gone.startswith(match.removesuffix("*")) else []
+
+    monkeypatch.setattr(client, "scan", scan)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.brain"):
+        purge_entry("entry-abc123", reason="privacy", client=client, now=_NOW)  # type: ignore[arg-type]
+
+    assert client.batches[-1] == [("TYPE", gone)]
+    assert "brain_purge_left_out" not in caplog.text
 
 
 def test_purge_fails_immediately_when_bgrewriteaof_errors() -> None:

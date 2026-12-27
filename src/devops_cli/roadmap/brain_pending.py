@@ -201,8 +201,9 @@ def _request(held: PendingRecord) -> ProposalRequest:
 
 def check_record(held: PendingRecord) -> RequestCheck:
     """Check a waiting record of a workstation or of the curator as `propose` checks its request.
-    The marks are those of the record and of its text, so a check adds one and takes none. The
-    record of a job has no caller here: a review decides it."""
+    The marks are those of the record and of its text, so a check adds one and takes none. The rev
+    is the one of the text, and not the one that the record claims. The record of a job has no
+    caller here: a review decides it."""
     source = held.provenance
     try:
         request = _request(held)
