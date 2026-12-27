@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.443.0](https://github.com/dan-petty/devops-cli/compare/v0.442.0...v0.443.0) (2026-12-27)
+
+
+### Features
+
+* **k8s:** deploy the TEI servers with the llm stack ([#11911](https://github.com/dan-petty/devops-cli/issues/11911)) ([55ad14d](https://github.com/dan-petty/devops-cli/commit/55ad14d3c035efde395104f9003d053be22272c2))
+
+
+### Bug Fixes
+
+* **docs:** describe a site with its repository description ([#11909](https://github.com/dan-petty/devops-cli/issues/11909)) ([98b462c](https://github.com/dan-petty/devops-cli/commit/98b462cc458d58f969e5b131f7efa17476272d62)), refs [#11908](https://github.com/dan-petty/devops-cli/issues/11908)
+
 ## [0.442.0](https://github.com/dan-petty/devops-cli/compare/v0.441.1...v0.442.0) (2026-12-27)
 
 
