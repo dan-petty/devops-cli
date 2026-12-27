@@ -331,10 +331,20 @@ class SemanticRetriever:
         if configured_model:
             _verify_single_collection_for_search(self.qdrant, self.collection, configured_model)
 
+    def embed(self, query: str) -> list[float]:
+        """The vector of `query` for the collection, also for a caller that searches with it more
+        than one time (`query_vector` of `search`). An `EmbeddingsError` goes to the caller: the
+        query cannot be embedded, or the points of the collection come from another model."""
+        with _timed_stage("embedding"):
+            vector = _embed_search_query(self.embedder, query)
+        self._verify_collection_for_search()
+        return vector
+
     def search(
         self,
         query: str,
         *,
+        query_vector: list[float] | None = None,
         top_k: int | None = None,
         project: str | None = None,
         language: str | None = None,
@@ -349,7 +359,8 @@ class SemanticRetriever:
         The search sees public points and the points of the repository of the run
         (`task_repository`), read at each call. With no repository it sees public points only.
         `project` narrows the result to one project and never widens it, and `doc_classes` keeps
-        the points of those document classes, both decided by Qdrant.
+        the points of those document classes, both decided by Qdrant. With the `query_vector` that
+        `embed` gave, the search sends no embedding request.
 
         `hybrid` asks Qdrant for dense, lexical text, and optional identifier rankings fused by weighted RRF, so exact symbol and
         identifier matches are not lost to embedding smoothing. A hybrid search asks Qdrant for
@@ -389,12 +400,10 @@ class SemanticRetriever:
                 },
             ) as search_span,
         ):
-            with _timed_stage("embedding"):
-                query_vec = _embed_search_query(self.embedder, query)
+            query_vec = self.embed(query) if query_vector is None else query_vector
             search_span.set_attribute("rag.collection", self.collection)
             search_span.set_attribute("rag.hybrid", hybrid)
 
-            self._verify_collection_for_search()
             base_limit = k + CONST_RAG_RRF_TIE_MARGIN if hybrid else k
             fetch_limit = (
                 max(base_limit, self.reranker.max_candidates)

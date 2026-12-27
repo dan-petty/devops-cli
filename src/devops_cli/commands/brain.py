@@ -162,12 +162,14 @@ class FeedbackOp(StrEnum):
 
 
 def _entry_line(record: BrainRecord) -> str:
-    """The one line of `record`: index check summary or cited source snippet, with a mark on a
-    private entry."""
+    """The one line of `record`: index check summary or cited source snippet, with the change and
+    the section of an archived decision and a mark on a private entry."""
     value = record.value()
     mark = " (private)" if value.get("visibility") == "private" else ""
     if record.source != "index":
-        return f"[{record.source}] {record.text}{mark}"
+        folder = value.get("folder")
+        place = f"{folder}, {value.get('section')}: " if folder else ""
+        return f"[{record.source}] {place}{record.text}{mark}"
     tool = value["tool"]["name"] or value["tool"]["id"] or "-"
     checked_date = value["checked_at"][:10] or "-"
     return f"{value['number']}  {value['verdict'] or '-'}  {checked_date}  {tool}{mark}"

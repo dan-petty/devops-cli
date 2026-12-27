@@ -1,23 +1,36 @@
 """Classify the Markdown files of the documentation inventory (#1103, #3204).
 
 `CONST_DOCS_INVENTORY` lists the globs of every class but the hand-written one. A Markdown file
-that no listed class matches is hand-written, so a new page needs no entry.
+that no listed class matches is hand-written, so a new page needs no entry. The RAG index labels each
+section on its own: `section_class` also knows the decisions of an archived OpenSpec change (#9698).
 """
 
 from __future__ import annotations
 
 import glob
 import re
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
+from typing import Final
 
 from devops_cli.config.constants import (
+    CONST_DOCS_CLASS_DECISION,
     CONST_DOCS_CLASS_GENERATED,
     CONST_DOCS_CLASS_HAND_WRITTEN,
     CONST_DOCS_INVENTORY,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import list_repo_files
+
+# The documents of an archived OpenSpec change that hold its decisions, and the level-2 headings of
+# the sections with the decisions, in lowercase.
+_DECISION_DOCUMENT: Final = re.compile(r"openspec/changes/archive/[^/]+/(?:design|proposal)\.md")
+_DECISION_HEADINGS: Final = frozenset({"decisions", "rejected alternatives"})
+# The version of the rule of `section_class`, which the next ingest pass compares with the one that
+# the store records. Raise it with each change of the rule, so that pass labels the points of the
+# files that did not change (`devops_cli.ai.rag.labels`).
+SECTION_CLASS_VERSION: Final = 1
 
 
 @lru_cache(maxsize=32)
@@ -48,6 +61,28 @@ def explicit_classes(path: str) -> list[str]:
 def document_class(path: str) -> str:
     """The class of a Markdown file: the first class that lists it, else hand-written."""
     return next(iter(explicit_classes(path)), CONST_DOCS_CLASS_HAND_WRITTEN)
+
+
+def decision_section(path: str, section_path: Sequence[str]) -> list[str]:
+    """The headings of a section from its `Decisions` or `Rejected alternatives` heading down, when
+    `path` is the design or the proposal of an archived OpenSpec change; empty for each other section.
+
+    `section_path` is the title of the document and then the level-2 heading, or starts with the
+    level-2 heading when the document has no title. So the first two names decide.
+    """
+    if _DECISION_DOCUMENT.fullmatch(path):
+        for position, heading in enumerate(section_path[:2]):
+            if heading.casefold() in _DECISION_HEADINGS:
+                return list(section_path[position:])
+    return []
+
+
+def section_class(path: str, section_path: Sequence[str]) -> str:
+    """The class of one section of a Markdown file in the RAG index: `decision`, or the class of the
+    file."""
+    if decision_section(path, section_path):
+        return CONST_DOCS_CLASS_DECISION
+    return document_class(path)
 
 
 def documents_of_class(root: Path, name: str) -> list[Path]:

@@ -13,9 +13,12 @@ through this module, so the rank, the fallback and the repository scope live in 
   it in its verdict. The newest check comes first, then the lowest number. The text is compared
   as lowercase words, so `Token-budget` and `token budget` are the same text.
 - **The order.** `search_brain` gives the digest facts first. It then sends the top docs passages,
-  the top index entries and the top durable entries to the gateway cross-encoder in one call, and
-  gives the first hits of that order as one list. With no rerank route, or when it fails,
-  reciprocal rank fusion merges the lists.
+  the top index entries, the top durable entries and the top archived decisions to the gateway
+  cross-encoder in one call, and gives the first hits of that order as one list. With no rerank
+  route, or when it fails, reciprocal rank fusion merges the lists.
+- **The archived decisions.** The decisions tier (ADR 0072 item 7, #9698) reads the passages of the
+  class `decision`: the Decisions and Rejected alternatives sections of the archived OpenSpec
+  changes. A default search leaves them out. Each hit names its change folder and its section.
 - **The durable entries.** The entries tier (`devops_cli.roadmap.brain_durable`) reads the durable
   entries of the repository and of the owner scope, and the pending proposals of the client of
   the reader, and ranks them with BM25. `devops_cli.roadmap.brain_visibility.allowed_visibility`
@@ -28,15 +31,16 @@ through this module, so the rank, the fallback and the repository scope live in 
   brain of each repository of `service.repos` instead, also of a private one, and of no other
   (#11659). A process is the endpoint when it logs in to the store as the ACL user `brainmcp`. Each
   entry that this opens comes from the store over that login, so the name of the user alone opens
-  nothing. The docs tier reads Qdrant and keeps the rule of a RAG search in each process. Only the
-  endpoint takes a private scope from a call, and it marks each index entry with its scope and its
-  visibility.
-- **The limits.** The digest, docs, index and entries tiers run in parallel under
-  `roadmap.brain.server_budget_seconds`. The docs tier holds its own Qdrant and embedding limits
+  nothing. The docs tier and the decisions tier read Qdrant and keep the rule of a RAG search in each
+  process. Only the endpoint takes a private scope from a call, and it marks each index entry with
+  its scope and its visibility.
+- **The limits.** The digest, docs, index, entries and decisions tiers run in parallel under
+  `roadmap.brain.server_budget_seconds`. The docs tier and the decisions tier share one embedding,
+  and each one sends its own Qdrant query. Both hold the Qdrant and embedding limits of a brain read
   (`tier_timeout_seconds`, `embed_timeout_seconds`), so the socket stops a stalled call, and a tier
-  that fails or stops is named in `unavailable` while the others answer. A docs tier that is off
-  (`ai.rag.enabled` is false, or no `qdrant.url`) did not fail, so it is not named. The digest tier
-  opens no socket and has no deadline.
+  that fails or stops is named in `unavailable` while the others answer. The two tiers are off when
+  `ai.rag.enabled` is false or there is no `qdrant.url`. A tier that is off did not fail, so it is
+  not named. The digest tier opens no socket and has no deadline.
 - **The tiers.** A search reads the shared tier of `valkey-roadmap` (`roadmap_state_tier`). It
   keeps its last result in the local tier of the process, and while the store does not answer,
   that result answers, marked `local`. With no such result the search gives no entry and marks
@@ -67,6 +71,7 @@ from typing import TYPE_CHECKING, Any, Final
 from devops_cli.ai.rag import scope as rag_scope
 from devops_cli.citation import StructuredCitation, render_permalink, span_hash
 from devops_cli.config.constants import (
+    CONST_DOCS_CLASS_DECISION,
     CONST_DOCS_CLASS_GENERATED,
     CONST_DOCS_CLASS_HAND_WRITTEN,
     CONST_DOCS_CLASS_RECORD,
@@ -76,7 +81,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
-from devops_cli.docs.inventory import document_class
+from devops_cli.docs.inventory import decision_section, document_class
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.ai import http_status_of_cause
 from devops_cli.exceptions.roadmap import BrainStoreError
@@ -92,6 +97,7 @@ from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from devops_cli.valkey.cache import roadmap_state_tier
 
 if TYPE_CHECKING:
+    from devops_cli.ai.rag.models import CodeChunk
     from devops_cli.config.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -104,6 +110,7 @@ _TIER_UNAVAILABLE: Final[str] = "unavailable"
 _TIER_NOT_CONFIGURED: Final[str] = "not configured"
 _SOURCE_DIGEST: Final[str] = "digest"
 _SOURCE_DOCS: Final[str] = "docs"
+_SOURCE_DECISIONS: Final[str] = "decisions"
 _SOURCE_INDEX: Final[str] = "index"
 _SOURCE_ENTRIES: Final[str] = "entries"
 _SOURCE_CHECKOUT: Final[str] = "checkout"
@@ -161,6 +168,8 @@ class BrainRecord:
     hit: dict[str, Any] | None = None
     # The scope and the visibility of an index entry, which the brain endpoint sets.
     mark: dict[str, str] | None = None
+    # The change folder and the section of an archived decision. The citation has no field for them.
+    place: dict[str, str] | None = None
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -179,6 +188,7 @@ class BrainRecord:
                 "text": self.text,
                 "citation": self.citation,
                 "sources": list(self.sources),
+                **(self.place or {}),
             }
         return {
             "source": self.source,
@@ -516,13 +526,13 @@ _BOUNDED_LOCK = threading.Lock()
 
 
 def _has_docs_tier(settings: Settings) -> bool:
-    """Whether the docs tier is on: `ai.rag.enabled` is true and `qdrant.url` is set. A tier that is
-    off has no answer and is no failure (#11847)."""
+    """Whether the docs tier and the decisions tier are on: `ai.rag.enabled` is true and `qdrant.url`
+    is set. A tier that is off has no answer and is no failure (#11847)."""
     return settings.ai.rag.enabled and bool(settings.qdrant.url)
 
 
-def _warn_of_docs_failure(cause: str) -> None:
-    logger.warning("The docs tier of the project brain failed: %s", cause)
+def _warn_of_failure(cause: str, tiers: str = "docs and decisions tiers") -> None:
+    logger.warning("The %s of the project brain failed: %s", tiers, cause)
 
 
 def _cause_of(exc: Exception) -> str:
@@ -535,11 +545,11 @@ def _cause_of(exc: Exception) -> str:
 
 
 def _open_retriever() -> Any | None:
-    """The retriever of the docs tier; None when the tier is off (`_has_docs_tier`) or the store
-    does not answer, which logs one warning. Its Qdrant client and its embedder carry the limits of
-    a brain read (`roadmap.brain.tier_timeout_seconds` and `embed_timeout_seconds`), so the socket
-    stops the call: an outer deadline cannot stop a worker thread. The retriever that other callers
-    share keeps the settings of the process."""
+    """The retriever of the docs tier and the decisions tier; None when they are off
+    (`_has_docs_tier`) or the store does not answer, which logs one warning. Its Qdrant client and
+    its embedder carry the limits of a brain read (`roadmap.brain.tier_timeout_seconds` and
+    `embed_timeout_seconds`), so the socket stops the call: an outer deadline cannot stop a worker
+    thread. The retriever that other callers share keeps the settings of the process."""
     global _BOUNDED
     try:
         from devops_cli.ai.rag.indexer import resolve_rag_components
@@ -563,7 +573,7 @@ def _open_retriever() -> Any | None:
             bounded.ai.tasks.embedding.timeout = limits[2]
             components = resolve_rag_components(bounded)
             if not components.qdrant.is_alive():
-                _warn_of_docs_failure("Qdrant does not answer")
+                _warn_of_failure("Qdrant does not answer")
                 return None
             retriever = SemanticRetriever(
                 qdrant=components.qdrant,
@@ -574,73 +584,127 @@ def _open_retriever() -> Any | None:
             _BOUNDED = (limits, retriever)
             return retriever
     except (DevOpsCLIError, OSError) as exc:
-        _warn_of_docs_failure(_cause_of(exc))
+        _warn_of_failure(_cause_of(exc))
         return None
 
 
-def _docs_records(
-    text: str, repo: str, retriever: Any | None
-) -> tuple[tuple[BrainRecord, ...], bool]:
-    """Query the docs of the RAG collection; return `(records, answered)`.
+@dataclass(frozen=True)
+class _SharedQuery:
+    """What the docs tier and the decisions tier share in one search: the retriever, and the vector
+    of the text. A part that failed, or that the settings turn off, is None."""
+
+    retriever: Any | None = None
+    vector: list[float] | None = None
+
+
+def _share_query(text: str, retriever: Any | None) -> _SharedQuery:
+    """Open the retriever and embed the text one time for both tiers, so a refused embedding is one
+    request and one warning."""
+    if not text.strip():
+        return _SharedQuery(retriever)
+    opened = _open_retriever() if retriever is None else retriever
+    if opened is None:
+        return _SharedQuery()
+    try:
+        return _SharedQuery(opened, opened.embed(text))
+    except (DevOpsCLIError, OSError) as exc:
+        _warn_of_failure(_cause_of(exc))
+        return _SharedQuery(opened)
+
+
+def _passages(
+    tier: str, text: str, repo: str, shared: _SharedQuery, **narrowed: Any
+) -> tuple[list[CodeChunk], bool]:
+    """One search of the RAG collection for `tier`; return `(chunks, answered)`.
 
     Qdrant decides the visibility, the document class and the excluded points, so the search
     returns the allowed hits only. The repository narrows the search to its project. It is no
     task repository: `repo` comes from the `--repo` option and the `brain_search` tool, which a
     model sets, so the task repository is the one of the run (`ai.rag.scope`). The hits come in
-    the fused order, because `search_brain` ranks them with the index entries. No retriever, a
-    failed search, or a store with no index, gives `answered = False`. A search that fails logs one
-    warning with its cause.
+    the fused order, because `search_brain` ranks them with the index entries. No retriever, no
+    vector, a failed search, or a store with no index, gives `answered = False`. A search that fails
+    logs one warning with its cause.
     """
     if not text.strip():
-        return (), True
-    if retriever is None:
-        return (), False
+        return [], True
+    if shared.retriever is None or shared.vector is None:
+        return [], False
     try:
-        raw = retriever.without_reranker().search(
-            text,
-            project=repo,
-            category="docs",
-            doc_classes=sorted(_ALLOWED_DOC_CLASSES),
-            top_k=_RANKED_HITS_PER_SOURCE,
+        found = shared.retriever.without_reranker().search(
+            text, query_vector=shared.vector, project=repo, category="docs", **narrowed
         )
     except (DevOpsCLIError, OSError) as exc:
-        _warn_of_docs_failure(_cause_of(exc))
-        return (), False
+        _warn_of_failure(_cause_of(exc), f"{tier} tier")
+        return [], False
+    return [item.chunk for item in found], True
 
-    records: list[BrainRecord] = []
-    for item in raw:
-        chunk = item.chunk
-        if not _is_allowed_path(chunk.file_path):
-            continue
-        doc_class = chunk.doc_class or document_class(chunk.file_path)
-        commit = chunk.commit or ""
-        lines = (chunk.start_line, chunk.end_line)
-        cit = StructuredCitation(
-            path=chunk.file_path,
-            commit=commit,
-            lines=lines,
-            span_hash=(chunk.content_hash or span_hash(chunk.content))[:16],
-            doc_class=doc_class,
-            generated_from=chunk.generated_from,
-            adr_status=chunk.adr_status,
-        )
-        link = render_permalink(repo, commit, cit.path, lines) if commit else cit.path
-        citation_dict: dict[str, Any] = {
-            "path": cit.path,
-            "lines": [lines[0], lines[1]],
-            "commit": cit.commit,
-            "doc_class": cit.doc_class,
-            "permalink": link,
-        }
-        records.append(
-            BrainRecord(
-                source=_SOURCE_DOCS,
-                text=chunk.content,
-                citation=citation_dict,
-                refs=(link,),
-            )
-        )
-    return tuple(records), True
+
+def _passage_record(
+    source: str, repo: str, chunk: CodeChunk, place: dict[str, str] | None = None
+) -> BrainRecord:
+    """The record of one passage with its citation."""
+    commit = chunk.commit or ""
+    lines = (chunk.start_line, chunk.end_line)
+    cit = StructuredCitation(
+        path=chunk.file_path,
+        commit=commit,
+        lines=lines,
+        span_hash=(chunk.content_hash or span_hash(chunk.content))[:16],
+        doc_class=chunk.doc_class or document_class(chunk.file_path),
+        generated_from=chunk.generated_from,
+        adr_status=chunk.adr_status,
+    )
+    link = render_permalink(repo, commit, cit.path, lines) if commit else cit.path
+    citation: dict[str, Any] = {
+        "path": cit.path,
+        "lines": [lines[0], lines[1]],
+        "commit": cit.commit,
+        "doc_class": cit.doc_class,
+        "permalink": link,
+    }
+    return BrainRecord(
+        source=source, text=chunk.content, citation=citation, refs=(link,), place=place
+    )
+
+
+def _docs_records(
+    text: str, repo: str, shared: _SharedQuery
+) -> tuple[tuple[BrainRecord, ...], bool]:
+    """The passages of the documents that the index does not leave out, and whether the docs tier
+    answered."""
+    chunks, answered = _passages(
+        _SOURCE_DOCS,
+        text,
+        repo,
+        shared,
+        doc_classes=sorted(_ALLOWED_DOC_CLASSES),
+        top_k=_RANKED_HITS_PER_SOURCE,
+    )
+    allowed = (chunk for chunk in chunks if _is_allowed_path(chunk.file_path))
+    return tuple(_passage_record(_SOURCE_DOCS, repo, chunk) for chunk in allowed), answered
+
+
+def _decision_records(
+    text: str, repo: str, shared: _SharedQuery, count: int
+) -> tuple[tuple[BrainRecord, ...], bool]:
+    """At most `count` decisions and rejected alternatives of the archived OpenSpec changes, each with
+    its change folder and its section, and whether the decisions tier answered (ADR 0072 item 7).
+    The index leaves the archive out of a default search, so this search asks for it."""
+    chunks, answered = _passages(
+        _SOURCE_DECISIONS,
+        text,
+        repo,
+        shared,
+        doc_classes=[CONST_DOCS_CLASS_DECISION],
+        include_excluded=True,
+        top_k=count,
+    )
+    records = []
+    for chunk in chunks:
+        section = " > ".join(decision_section(chunk.file_path, chunk.section_path))
+        place = {"folder": Path(chunk.file_path).parent.name, "section": section}
+        records.append(_passage_record(_SOURCE_DECISIONS, repo, chunk, place))
+    return tuple(records), answered
 
 
 def _checkout_records(text: str, repo: str, root: Path | None) -> tuple[BrainRecord, ...]:
@@ -709,8 +773,8 @@ def _index_search(text: str, repo: str) -> BrainSearch:
 
 
 def _rerank_text(record: BrainRecord) -> str:
-    """What the cross-encoder reads of `record`: the passage of a docs hit; the tool, the verdict,
-    the references and the uses of an index entry, which holds no text."""
+    """What the cross-encoder reads of `record`: the passage of a docs or decisions hit; the tool,
+    the verdict, the references and the uses of an index entry, which holds no text."""
     if record.source != _SOURCE_INDEX:
         return record.text
     verdict = record.verdict.value if record.verdict is not None else ""
@@ -729,16 +793,11 @@ def _fused(*lists: tuple[BrainRecord, ...]) -> tuple[BrainRecord, ...]:
 
 
 def _one_ranking(
-    text: str,
-    retriever: Any | None,
-    docs: tuple[BrainRecord, ...],
-    index: tuple[BrainRecord, ...],
-    entries: tuple[BrainRecord, ...] = (),
+    text: str, retriever: Any | None, *lists: tuple[BrainRecord, ...]
 ) -> tuple[BrainRecord, ...]:
-    """The docs hits, the index entries and the durable entries as one list: in the order of one
-    call to the rerank route of `retriever`, and by reciprocal rank fusion with no route or when
-    the call fails."""
-    pool = (*docs, *index, *entries)
+    """The hits of the ranked `lists` as one list: in the order of one call to the rerank route of
+    `retriever`, and by reciprocal rank fusion with no route or when the call fails."""
+    pool = tuple(record for ranked in lists for record in ranked)
     reranker = None if retriever is None else retriever.reranker
     if reranker is not None and pool:
         from devops_cli.ai.rag.retriever import observe_rerank
@@ -748,7 +807,7 @@ def _one_ranking(
         observe_rerank(start, "fallback" if ranked is None else "ok")
         if ranked is not None:
             return tuple(pool[position] for position, _ in ranked)
-    return _fused(docs, index, entries)
+    return _fused(*lists)
 
 
 def _default_reader(repo: str, private_scope: str = "") -> Reader:
@@ -798,21 +857,11 @@ def _entries_records(
     return tuple(_entry_record(hit) for hit in hits[:_RANKED_HITS_PER_SOURCE]), True
 
 
-def _docs_tier(
-    text: str, repo: str, retriever: Any | None
-) -> tuple[tuple[BrainRecord, ...], bool, Any | None]:
-    """The docs records, whether the tier answered, and the retriever that it used."""
-    if retriever is None and text.strip():
-        retriever = _open_retriever()
-    records, answered = _docs_records(text, repo, retriever)
-    return records, answered, retriever
-
-
 def _run_tiers(
     calls: dict[str, Callable[[], Any]], budget: float, *, local: frozenset[str] = frozenset()
-) -> tuple[dict[str, Any], tuple[str, ...]]:
+) -> dict[str, Any]:
     """Run the tiers in parallel under one deadline. A tier that is not done at the deadline is left
-    out and named: its worker stops at the limit of its client, because a thread cannot be
+    out: its worker stops at the limit of its client, because a thread cannot be
     stopped from outside. A `local` tier opens no socket, so it has no deadline: its cold build
     can take longer than the budget, and it runs beside the other tiers. The pool gives each worker
     a copy of the context, so it reads the repository of the run."""
@@ -826,7 +875,7 @@ def _run_tiers(
         name: future.result() for name, future in futures.items() if name in local or future in done
     }
     pool.shutdown(wait=False, cancel_futures=True)
-    return results, tuple(name for name in futures if name not in results)
+    return results
 
 
 def search_brain(
@@ -837,11 +886,12 @@ def search_brain(
     retriever: Any | None = None,
     reader: Reader | None = None,
 ) -> BrainSearch:
-    """The digest facts, then the RAG docs, the brain index and the durable entries as one ranked
-    list (#10244, #9692), then the git checkout fallback (#8888). `reader` says who reads: it
-    defaults to the workstation client of the session repository, which also reads the private
-    entries of `private_scope`. The digest, docs, index and entries tiers run in parallel under
-    `roadmap.brain.server_budget_seconds`. A tier that fails or stops at its limit is named in
+    """The digest facts, then the RAG docs, the brain index, the durable entries and the archived
+    decisions as one ranked list (#10244, #9692, #9698), then the git checkout fallback (#8888).
+    `reader` says who reads: it defaults to the workstation client of the session repository, which
+    also reads the private entries of `private_scope`. The digest, docs, index, entries and decisions
+    tiers run in parallel under `roadmap.brain.server_budget_seconds`. The docs tier and the
+    decisions tier wait for one embedding. A tier that fails or stops at its limit is named in
     `unavailable`, and the call goes on. The checkout answers for a docs tier that failed and for one
     that is off, and only the first is named (#11847)."""
     from devops_cli.config.settings import load_settings
@@ -850,10 +900,17 @@ def search_brain(
     settings = load_settings()
     root = _checkout_root(repo)
     key = (repo, _normalized(text))
-    tiers, late = _run_tiers(
+    docs_on = retriever is not None or _has_docs_tier(settings)
+    pool = ContextPropagatingThreadPoolExecutor(max_workers=1, thread_name_prefix="brain-query")
+    query = pool.submit(_share_query, text, retriever)
+    pool.shutdown(wait=False)
+    tiers = _run_tiers(
         {
             "digest": lambda: _digest_records(text, repo, root),
-            "docs": lambda: _docs_tier(text, repo, retriever),
+            "docs": lambda: _docs_records(text, repo, query.result()),
+            "decisions": lambda: _decision_records(
+                text, repo, query.result(), settings.roadmap.brain.decision_k
+            ),
             "index": lambda: _index_search(text, repo),
             "entries": lambda: _entries_records(text, repo, reader, private_scope),
         },
@@ -861,20 +918,29 @@ def search_brain(
         local=frozenset({"digest"}),
     )
     digest_recs = tiers.get("digest", ())
-    docs_recs, docs_ok, retriever = tiers.get("docs", ((), False, retriever))
+    docs_recs, docs_ok = tiers.get("docs", ((), False))
+    decision_recs, decisions_ok = tiers.get("decisions", ((), False))
     index_found = tiers["index"] if "index" in tiers else _local_search(key)
     entries_recs, entries_ok = tiers.get("entries", ((), False))
     checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
-    index_recs = index_found.records[:_RANKED_HITS_PER_SOURCE]
-    ranked = _one_ranking(text, retriever, docs_recs, index_recs, entries_recs)[:_MAX_HITS_PER_LIST]
-    docs_off = retriever is None and not _has_docs_tier(settings)
-    failed = (
-        *late,
-        *(["docs"] if "docs" in tiers and not docs_ok and not docs_off else []),
-        *(["entries"] if "entries" in tiers and not entries_ok else []),
+    ranked = _one_ranking(
+        text,
+        query.result().retriever if query.done() else retriever,
+        docs_recs,
+        index_found.records[:_RANKED_HITS_PER_SOURCE],
+        entries_recs,
+        decision_recs,
     )
+    answered = {
+        "docs": docs_ok or not docs_on,
+        "decisions": decisions_ok or not docs_on,
+        "index": "index" in tiers,
+        "entries": entries_ok,
+    }
     return BrainSearch(
-        (*digest_recs, *ranked, *checkout_recs), index_found.tier, tuple(dict.fromkeys(failed))
+        (*digest_recs, *ranked[:_MAX_HITS_PER_LIST], *checkout_recs),
+        index_found.tier,
+        tuple(name for name, ok in answered.items() if not ok),
     )
 
 

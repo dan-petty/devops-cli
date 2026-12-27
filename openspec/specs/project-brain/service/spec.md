@@ -73,7 +73,7 @@ A read of the brain SHALL give only the entries whose scope is the repository of
 - **THEN** the result holds both hits, and the field `scope` of each hit names its scope
 
 ### Requirement: Brain search merges digest, docs citations, index, and checkout fallback
-`search_brain` and `devops brain search` SHALL give `digest`, then `docs`, `index` and `entries` as one ranked list, then `checkout`, tagging each record's `source` and keeping `tier`. Repo commands, settings, pins and ADRs are `digest` records at `head_commit`. `docs` keeps the `generated`, `hand-written` and `record` classes outside excluded prefixes. With Qdrant or embeddings down, or with `roadmap.brain.url` set, `checkout` greps tracked Markdown at `HEAD`.
+`search_brain` and `devops brain search` SHALL give `digest`, then `docs`, `index`, `entries` and `decisions` as one ranked list, then `checkout`, tagging each record's `source` and keeping `tier`. Repo commands, settings, pins and ADRs are `digest` records at `head_commit`. `docs` keeps the `generated`, `hand-written` and `record` classes outside excluded prefixes. With Qdrant or embeddings down, or with `roadmap.brain.url` set, `checkout` greps tracked Markdown at `HEAD`.
 
 #### Scenario: Digest fact leads before docs passages and excluded paths stay out
 - **WHEN** `search_brain` runs on `org/a` for `roadmap.state.url` with a fake docs retriever that returns a `hand-written` passage of `docs/CLUSTER.md` and a `hand-written` passage of `tests/fixtures/guide.md`
@@ -97,7 +97,7 @@ The docs search of `search_brain` SHALL name the repository as `project`, the ca
 
 #### Scenario: The docs search asks the store for the allowed classes
 - **WHEN** `search_brain` runs on `org/a` for a text that no digest fact names, with a fake docs retriever that returns one `generated` and one `record` passage
-- **THEN** the retriever receives exactly one call with `project` `org/a`, `category` `docs` and `doc_classes` `["generated", "hand-written", "record"]` and `top_k` 25, the call holds no other argument, and both passages appear as `docs` records
+- **THEN** the docs search is one call with `project` `org/a`, `category` `docs`, `doc_classes` `["generated", "hand-written", "record"]`, `top_k` 25 and the vector of the text, the call holds no other argument, and both passages appear as `docs` records
 
 #### Scenario: A class that the store filters is not crowded out by better scoring chunks
 - **WHEN** the RAG collection holds six `tool-owned` chunks that match the text exactly and one `hand-written` chunk of `docs/CLUSTER.md` that matches it less, and `search_brain` runs with the real retriever
@@ -112,12 +112,16 @@ The docs search of `search_brain` SHALL name the repository as `project`, the ca
 - **THEN** it returns no record and reports that it did not answer
 
 ### Requirement: Brain search ranks the docs passages and the index entries as one list
-`search_brain` SHALL send the top 25 docs passages and the top 25 brain index entries to the gateway rerank route in one call, and SHALL give the first 10 of that order as one list. Each record SHALL keep its `source`. The digest facts SHALL stay before the list and the checkout hits after it. One search SHALL read the brain index once and the retriever once.
+`search_brain` SHALL send the top 25 docs passages, the top 25 brain index entries and the archived decisions to the gateway rerank route in one call, and SHALL give the first 10 of that order as one list. Each record SHALL keep its `source`. The digest facts SHALL stay before the list and the checkout hits after it. One search SHALL read the brain index once and the retriever once for each of the docs and decisions tiers.
 
 #### Scenario: A rerank route orders the two sources
 - **WHEN** a test runs `search_brain` with a fake docs retriever, 27 index entries, and a fake rerank route that orders the documents
 - **THEN** the route receives one request with 25 index entries and the docs passages, 10 records come back in the order of the route, and each record keeps its `source`
-- **AND** the brain index and the retriever are read once each
+- **AND** the brain index is read once, and the retriever once for the docs and once for the decisions
+
+#### Scenario: A decision joins the list
+- **WHEN** a docs passage, an index entry and an archived decision match, and the route puts the decision first
+- **THEN** the route receives one request with the three documents, and the decision is the first record
 
 #### Scenario: Digest facts stay first
 - **WHEN** a test runs `search_brain` for a setting that the project digest holds, with a rerank route that orders the docs passages
@@ -214,19 +218,34 @@ The brain read SHALL run its tiers in parallel under `roadmap.brain.server_budge
 - **THEN** the settings refuse the load
 
 ### Requirement: A search names the docs tier only when it failed
-A search SHALL name `docs` in `unavailable` when the docs tier is on and the embedding endpoint or Qdrant refuses or does not answer, or the store has no docs collection. It SHALL NOT name a docs tier that is off: `ai.rag.enabled` is false, or `qdrant.url` is not set. The checkout SHALL answer in both cases. A failure SHALL log one warning with the type of the error and its HTTP status, and SHALL log no text of the query.
+A search SHALL name `docs` and `decisions` in `unavailable` when they are on and the embedding endpoint or Qdrant refuses or does not answer, or the store has no docs collection. It SHALL NOT name them when they are off: `ai.rag.enabled` is false, or `qdrant.url` is not set. The checkout SHALL answer in both cases. A failure SHALL log one warning with its tiers, the type of the error and its HTTP status, and no text of the query.
 
 #### Scenario: The embedding endpoint refuses the key
 - **WHEN** the embedding endpoint answers 401 with the text of the query in its body
-- **THEN** the answer has `docs` in `unavailable` and the hits of the index and of the checkout, the search asked for one embedding, and the warning has the status 401 and not the text
+- **THEN** the answer has `docs` and `decisions` in `unavailable` and the hits of the index and of the checkout, the search asked for one embedding, and one warning names both tiers and the status 401 and not the text
 
 #### Scenario: Qdrant refuses, does not answer or has no collection
 - **WHEN** Qdrant answers 403 for the docs collection, is down, or has no docs collection
-- **THEN** the answer has `docs` in `unavailable` and the hits of the index and of the checkout, and the command exits 0
+- **THEN** the answer has `docs` and `decisions` in `unavailable` and the hits of the index and of the checkout, and the command exits 0
 
 #### Scenario: The docs tier is off
 - **WHEN** `ai.rag.enabled` is false, or `qdrant.url` is not set
 - **THEN** the answer has no key `unavailable`, holds the hits of the checkout, and no warning is logged
+
+### Requirement: The decisions tier of a search reads the archived decisions
+The decisions tier of `search_brain` SHALL ask the RAG collection for the class `decision` of the repository, with the excluded points, and SHALL give at most `roadmap.brain.decision_k` passages (default 3). It SHALL use the vector that the docs tier uses, so one search embeds the text once. The access rule of a RAG search SHALL hold. The checkout SHALL give no hit below `openspec/changes/`.
+
+#### Scenario: More decisions match than the setting takes
+- **WHEN** five archived decisions of `org/a` match the text and `decision_k` is not set
+- **THEN** the search gives three `decisions` records and no archived text as `docs`, and the embedder gets the text once
+
+#### Scenario: A private repository
+- **WHEN** the collection holds a private decision of `org/a`, and a search on `org/a` has no run repository or the run repository `org/b`
+- **THEN** the search does not give the private decision, and a search in the run scope of `org/a` gives it
+
+#### Scenario: One of the two searches stalls
+- **WHEN** the search for the decisions waits longer than the budget
+- **THEN** `unavailable` holds `decisions` only, the docs passages and the index entries answer, and no `checkout` hit appears
 
 ### Requirement: The plain output of a search names each tier that failed
 The plain output of the brain search command SHALL have one line with the names of the tiers in `unavailable`, for a local search and for an answer of the endpoint. It SHALL have no such line when `unavailable` is empty.

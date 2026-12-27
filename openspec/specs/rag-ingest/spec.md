@@ -83,7 +83,7 @@ The checkout and indexer cache SHALL sit under `repos/<owner>/<name>` in `data.r
 - **THEN** each path is under `data.rag_dir/repos/owner/name`, no `state.json` exists there, and a traversal path is refused
 
 ### Requirement: Atomic state write
-The pass SHALL record `head`, `branch` and `chunker_version` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
+The pass SHALL record `head`, `branch`, `chunker_version` and `doc_class_version` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
 
 #### Scenario: Failed run records no state
 - **WHEN** the indexer raises an error after embedding part of a repository
@@ -131,7 +131,7 @@ Each repository's run SHALL be one `trace_span` and MUST count `devops_cli_rag_i
 - **THEN** the counter has a sample with `result="deadline"` for it, and the warning names the repository and the count 2
 
 ### Requirement: Head check with ls-remote
-The pass SHALL read the default branch and head with `git ls-remote --symref <remote> HEAD`, and MUST skip cloning and indexing when the stored head equals the remote head, the stored `chunker_version` is not older than the version of the chunker and `points_intact` is true. A stored state with no `chunker_version` SHALL count as version 0. `points_intact` SHALL be false when a `head` is recorded, the data folder holds no count of the project and the store holds no point of it.
+The pass SHALL read the default branch and head with `git ls-remote --symref <remote> HEAD`, and MUST skip cloning and indexing when the stored head equals the remote head, the stored `chunker_version` and `doc_class_version` are not older than the current ones, and `points_intact` is true. A missing version SHALL count as 0. `points_intact` SHALL be false when a `head` is recorded, the data folder holds no count of the project and the store holds no point of it.
 
 #### Scenario: Second run at the same head
 - **WHEN** a second pass runs in a new empty data folder at the head recorded in the vector store and `points_intact` returns true
@@ -152,6 +152,32 @@ The pass SHALL read the default branch and head with `git ls-remote --symref <re
 #### Scenario: The same head in an earlier release
 - **WHEN** a pass of a release with an earlier chunker version runs at the head that a later version recorded
 - **THEN** the pass returns `IngestResult.skipped` as `True`
+
+### Requirement: Archived Decisions and Rejected alternatives sections are indexed as doc class decision
+The indexer SHALL give the class `decision` to each chunk of `openspec/changes/archive/<change>/design.md` or `proposal.md` whose `section_path` has a level-2 heading `Decisions` or `Rejected alternatives`, in upper or lower case. Subsections SHALL count. Each other chunk SHALL keep the class of its file. Each decision chunk SHALL keep `default_excluded` as `true`.
+
+#### Scenario: An archived design
+- **WHEN** a repository holds `openspec/changes/archive/2026-01-01-1-example/design.md` with the headings `## Context`, `## Decisions`, `### 1. One`, `## Rejected Alternatives` and `## Risks`
+- **THEN** the chunks of `Decisions`, `1. One` and `Rejected Alternatives` have the class `decision`, the chunks of `Context` and `Risks` have the class `record`, and all of them have `default_excluded` as `true`
+
+#### Scenario: The design of an active change
+- **WHEN** the same file is in `openspec/changes/2-example/`
+- **THEN** each of its chunks has the class `record`
+
+### Requirement: A pass labels the stored points after a new class rule
+When the stored `doc_class_version` is older than the one of the release, the pass SHALL write the class of the release on each point of the repository that holds another class. The write SHALL change the payload only, with no embedding and no new point. The pass SHALL record the version after the last write. A write that fails SHALL fail the pass of that repository.
+
+#### Scenario: The first pass after the release
+- **WHEN** the head did not change, and the points of an archived design hold the class `record` of an earlier release
+- **THEN** the pass sends one payload write for the points of the decision sections and no embedding request, no other point changes, and the next pass returns `IngestResult.skipped` as `True`
+
+#### Scenario: A write stops midway
+- **WHEN** the second of two label writes fails
+- **THEN** the pass of the repository fails and records no `doc_class_version`, and the next pass writes the labels that are left
+
+#### Scenario: A dry run
+- **WHEN** a person runs `devops ai rag ingest --repo org/repo-a --dry-run`
+- **THEN** the plan names the read of the stored classes and the payload write of `org/repo-a`, and no request is sent
 
 ### Requirement: Shallow single-branch checkout
 The pass SHALL keep a shallow, single-branch checkout at `repos/<owner>/<name>/tree` and MUST use `git clone --depth 1 --single-branch --no-tags` on the first run and `git fetch --depth 1 origin <branch>` then `git checkout --detach FETCH_HEAD` later.

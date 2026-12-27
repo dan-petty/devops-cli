@@ -388,6 +388,9 @@ def test_the_brain_role_opens_no_private_document(
         def without_reranker(self) -> Docs:
             return self
 
+        def embed(self, text: str) -> list[float]:
+            return [1.0]
+
         def search(self, text: str, **_: Any) -> list[Any]:
             from devops_cli.ai.rag.scope import task_repository
 
@@ -399,7 +402,7 @@ def test_the_brain_role_opens_no_private_document(
 
     _search("--repo", SECRET, "--private-scope", SECRET)
 
-    assert asked == [None]
+    assert asked == [None, None]
 
 
 # ── the repositories that the endpoint serves ─────────────────────────────────────────────

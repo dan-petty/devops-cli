@@ -154,6 +154,25 @@ def test_a_search_that_finds_no_recorded_model_checks_the_model_again_on_the_nex
         retriever.search("test query")
 
 
+def test_the_searches_with_one_vector_share_the_embedding_and_the_check_of_the_model(
+    qdrant: Any, embedder: Any
+) -> None:
+    """The collection records no model, so no check is cached. `embed` checks it, and the searches
+    with its vector ask for no embedding and check nothing again (#9698)."""
+    _store_indexed_with(qdrant, embedder, "")
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+    embedder.calls.clear()
+    qdrant.calls.clear()
+
+    vector = retriever.embed("def old(): pass")
+    found = [retriever.search("def old(): pass", query_vector=vector) for _ in range(2)]
+
+    assert [[hit.chunk.file_path for hit in hits] for hits in found] == [["existing.py"]] * 2
+    assert embedder.calls == [(["def old(): pass"], True)]
+    reads = [call[0] for call in qdrant.calls if call[0] in {"scroll_points", "search_points"}]
+    assert reads == ["scroll_points", "search_points", "search_points"]
+
+
 def test_two_servers_with_one_label_are_checked_against_their_own_model(
     qdrant: Any, embedder: Any
 ) -> None:

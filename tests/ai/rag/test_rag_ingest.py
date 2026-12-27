@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 import pytest
 
+from devops_cli.ai.rag import ingest as ingest_mod
+from devops_cli.ai.rag import labels
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
@@ -27,8 +31,10 @@ from devops_cli.config.constants import (
     CONST_EXIT_FAILURE,
     CONST_EXIT_TEMPFAIL,
     CONST_RAG_FACET_LIMIT,
+    CONST_RAG_LABEL_PAYLOAD_FIELDS,
 )
 from devops_cli.config.settings import AIConfig, Settings
+from devops_cli.docs.inventory import SECTION_CLASS_VERSION
 from devops_cli.exceptions import ConfigurationError, GitOperationError
 from devops_cli.exceptions.ai import RagIngestError
 from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
@@ -220,6 +226,7 @@ def test_first_run_indexes_and_records_head(tmp_path: Path) -> None:
         "head": res.head,
         "branch": "main",
         "chunker_version": SemanticChunker.version,
+        "doc_class_version": SECTION_CLASS_VERSION,
     }
 
     # Second run at same head makes no embedding calls
@@ -2050,7 +2057,12 @@ def test_ingest_repository_sends_no_gh_call_when_visibility_is_given(tmp_path: P
         ],
     )
     indexer.write_project_state(
-        "owner/repo", {"head": "a" * 40, "chunker_version": SemanticChunker.version}
+        "owner/repo",
+        {
+            "head": "a" * 40,
+            "chunker_version": SemanticChunker.version,
+            "doc_class_version": SECTION_CLASS_VERSION,
+        },
     )
     gh_calls: list[list[str]] = []
 
@@ -2180,6 +2192,7 @@ class _Pass:
         )
 
     def push(self, name: str, content: str) -> None:
+        (self.work / name).parent.mkdir(parents=True, exist_ok=True)
         (self.work / name).write_text(content, encoding="utf-8")
         for args in (["add", "."], ["commit", "-m", "next"], ["push"]):
             subprocess.run(["git", *args], cwd=self.work, check=True, capture_output=True)
@@ -2237,6 +2250,26 @@ class _HalfWrittenQdrant(FakeQdrantClient):
         super().set_payload(name, payload, filter_payload, wait=wait)
 
 
+class _LabelsCutQdrant(FakeQdrantClient):
+    """A store that fails the label writes after the first `label_writes_left` ones."""
+
+    label_writes_left = 0
+
+    def set_payload(
+        self,
+        name: str,
+        payload: dict[str, Any],
+        filter_payload: dict[str, Any] | None = None,
+        *,
+        wait: bool = True,
+    ) -> None:
+        if "doc_class" in payload:
+            if not self.label_writes_left:
+                raise QdrantClientError("cut midway")
+            self.label_writes_left -= 1
+        super().set_payload(name, payload, filter_payload, wait=wait)
+
+
 def test_a_pass_that_changes_one_file_writes_no_payload_on_the_points(tmp_path: Path) -> None:
     """A write on each point of a repository took 31 to 60 s and held up the reads (#11075)."""
     passes = _Pass(tmp_path, FakeQdrantClient())
@@ -2250,6 +2283,7 @@ def test_a_pass_that_changes_one_file_writes_no_payload_on_the_points(tmp_path: 
         "head": second.head,
         "branch": "main",
         "chunker_version": SemanticChunker.version,
+        "doc_class_version": SECTION_CLASS_VERSION,
     }
 
 
@@ -2300,6 +2334,158 @@ def test_a_pass_of_an_earlier_release_skips_the_head_that_a_later_one_indexed(
     monkeypatch.setattr(SemanticChunker, "version", earlier)
 
     assert passes.run("public").skipped is True
+
+
+_ARCHIVED = "openspec/changes/archive/2026-01-01-1-example/design.md"
+_ACTIVE = "openspec/changes/2-example/design.md"
+_DESIGN = "# Title\n\n## Context\nWhy.\n\n## Decisions\n### 1. One\nThis.\n\n## Rejected Alternatives\nThat.\n"
+
+
+def _classes(passes: _Pass) -> dict[tuple[str, str], str]:
+    """The class of each stored section, by its file and its heading."""
+    payloads = [point["payload"] for point in passes.qdrant.collections["devops_rag"]]
+    return {
+        (p["file_path"], p["section_path"][-1]): p["doc_class"]
+        for p in payloads
+        if p["section_path"]
+    }
+
+
+def _label_reads(qdrant: FakeQdrantClient) -> list[dict[str, Any]]:
+    """The filter of each request that read the stored classes."""
+    return [
+        named["filter_payload"]
+        for operation, _, named in qdrant.calls
+        if operation == "scroll_payloads" and named["keys"] == list(CONST_RAG_LABEL_PAYLOAD_FIELDS)
+    ]
+
+
+def _stored_by_an_earlier_release(passes: _Pass) -> dict[tuple[str, str], str]:
+    """Index an archived and an active design, and give the store the labels and the record of a
+    release that had one class for each file. The result is the classes of this release."""
+    for path in (_ARCHIVED, _ACTIVE):
+        passes.push(path, _DESIGN)
+    passes.run("public")
+    expected = _classes(passes)
+    for point in passes.qdrant.collections["devops_rag"]:
+        if point["payload"]["doc_class"] == "decision":
+            point["payload"]["doc_class"] = "record"
+    state = passes.state
+    del state["doc_class_version"]
+    passes.indexer.write_project_state("owner/repo", state)
+    return expected
+
+
+def test_a_pass_after_a_new_class_rule_labels_the_stored_points_and_embeds_nothing(
+    tmp_path: Path,
+) -> None:
+    """The head did not change, and the points of the decisions hold the class of their file. One
+    pass writes the class of these points only, and the next pass reads no point (#9698)."""
+    qdrant = FakeQdrantClient()
+    passes = _Pass(tmp_path, qdrant)
+    expected = _stored_by_an_earlier_release(passes)
+    before = copy.deepcopy(qdrant.collections["devops_rag"])
+    passes.rag_dir = tmp_path / "new-pod"
+    embedder = FixedVectorEngine()
+    qdrant.calls.clear()
+
+    second = passes.run("public", indexer=passes.indexer_with(embedder))
+    writes = [call for call in qdrant.calls if call[0] in {"set_payload", "upsert_points"}]
+    reads = _label_reads(qdrant)
+    qdrant.calls.clear()
+    third = passes.run("public", indexer=passes.indexer_with(embedder))
+
+    decided = {key for key, doc_class in expected.items() if doc_class == "decision"}
+    assert decided == {
+        (_ARCHIVED, heading) for heading in ("Decisions", "1. One", "Rejected Alternatives")
+    }
+    assert _classes(passes) == expected
+    for point in before:
+        path, sections = point["payload"]["file_path"], point["payload"]["section_path"]
+        if sections and (path, sections[-1]) in decided:
+            point["payload"]["doc_class"] = "decision"
+    assert qdrant.collections["devops_rag"] == before
+    # The first write is the one of the visibility, which each pass sends.
+    assert [(call[0], call[1][1]) for call in writes] == [
+        ("set_payload", {"visibility": "public"}),
+        ("set_payload", {"doc_class": "decision"}),
+    ]
+    assert (second.success, third.skipped, embedder.call_count) == (True, True, 0)
+    assert reads == [{"project_name": "owner/repo"}]
+    assert not [call for call in qdrant.calls if call[0] == "scroll_payloads"]
+
+
+def test_a_label_write_that_stops_midway_is_repeated_by_the_next_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record of the version comes after the last write, so the next pass writes the rest."""
+    monkeypatch.setattr(labels, "_BATCH_POINTS", 2)
+    qdrant = _LabelsCutQdrant()
+    passes = _Pass(tmp_path, qdrant)
+    expected = _stored_by_an_earlier_release(passes)
+    qdrant.label_writes_left = 1
+
+    with pytest.raises(QdrantClientError, match="cut midway"):
+        passes.run("public")
+    after_the_cut = Counter(_classes(passes).values())
+    recorded = passes.state.get("doc_class_version")
+    qdrant.label_writes_left = 10
+    passes.run("public")
+
+    assert (after_the_cut["decision"], recorded) == (2, None)
+    assert _classes(passes) == expected
+    assert qdrant.label_writes_left == 9
+    assert passes.state["doc_class_version"] == SECTION_CLASS_VERSION
+
+
+def test_a_pass_at_a_new_head_labels_the_points_of_the_unchanged_files_one_time(
+    tmp_path: Path,
+) -> None:
+    """The read takes 20 s for a large repository, so only the first pass after a new rule sends it."""
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    expected = _stored_by_an_earlier_release(passes)
+    passes.push("f0.py", "def changed(): pass\n")
+    passes.run("public")
+    classes = _classes(passes)
+    passes.qdrant.calls.clear()
+    passes.push("f0.py", "def changed_again(): pass\n")
+
+    passes.run("public")
+
+    assert (classes, _classes(passes)) == (expected, expected)
+    assert _label_reads(passes.qdrant) == []
+
+
+def test_a_later_class_rule_labels_the_points_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version serves each later change of the rule, also one that takes a class away."""
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    _stored_by_an_earlier_release(passes)
+    passes.run("public")
+    monkeypatch.setattr(ingest_mod, "SECTION_CLASS_VERSION", SECTION_CLASS_VERSION + 1)
+    monkeypatch.setattr(labels, "section_class", lambda path, sections: "record")
+
+    passes.run("public")
+
+    assert set(_classes(passes).values()) == {"record"}
+    assert passes.state["doc_class_version"] == SECTION_CLASS_VERSION + 1
+
+
+def test_the_labels_of_another_repository_stay(tmp_path: Path) -> None:
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    _stored_by_an_earlier_release(passes)
+    points = passes.qdrant.collections["devops_rag"]
+    other = [copy.deepcopy(p) for p in points if p["payload"]["file_path"] == _ARCHIVED]
+    for number, point in enumerate(other):
+        point["id"] = f"other-{number}"
+        point["payload"]["project_name"] = "owner/other"
+    points.extend(other)
+
+    passes.run("public")
+
+    others = [p for p in points if p["payload"]["project_name"] == "owner/other"]
+    assert {p["payload"]["doc_class"] for p in others} == {"record"}
 
 
 def test_a_rewrite_that_stops_midway_is_repeated_when_the_repository_flips_back(

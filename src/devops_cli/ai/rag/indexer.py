@@ -53,7 +53,7 @@ from devops_cli.config.defaults import (
 from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import is_ignored_by_git
-from devops_cli.docs.inventory import document_class
+from devops_cli.docs.inventory import document_class, section_class
 from devops_cli.exceptions import ConfigurationError, DevOpsCLIError, ValidationError
 from devops_cli.git.operations import git_show_toplevel, paths_with_attributes
 from devops_cli.lang.en.errors import ERRORS
@@ -745,7 +745,7 @@ def _apply_chunk_provenance(
     resolved_commit = commit or None
     for chunk in chunks:
         chunk.commit = resolved_commit
-        chunk.doc_class = doc_class
+        chunk.doc_class = section_class(rel_posix, chunk.section_path)
         chunk.generated_from = gen_from
         chunk.adr_status = adr_status
         chunk.default_excluded = default_excluded
@@ -1134,7 +1134,8 @@ class WorkspaceIndexer:
         )
 
     def read_project_state(self, project: str) -> dict[str, Any]:
-        """Read the recorded ingest state (`head`, `branch`, `chunker_version`) of `project`.
+        """Read the recorded ingest state of `project`: `head`, `branch`, and the versions of the
+        chunker and of the class rule, `chunker_version` and `doc_class_version`.
 
         The metadata of the collection holds one object for each project. A collection that Qdrant
         does not hold, and a project with no record, give `{}`.
