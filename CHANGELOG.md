@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.449.0](https://github.com/dan-petty/devops-cli/compare/v0.448.0...v0.449.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** give Kilo sessions the brain digest by a plugin ([#11944](https://github.com/dan-petty/devops-cli/issues/11944)) ([682f154](https://github.com/dan-petty/devops-cli/commit/682f154980cb99501bae0103287385fea4e75a5a)), refs [#11861](https://github.com/dan-petty/devops-cli/issues/11861)
+* **roadmap:** name the docs line of a decision entry ([#11945](https://github.com/dan-petty/devops-cli/issues/11945)) ([83532c9](https://github.com/dan-petty/devops-cli/commit/83532c9497fabcf4b9c67f99ff06c58aff2085ef)), refs [#11855](https://github.com/dan-petty/devops-cli/issues/11855)
+* **roadmap:** the brain review checks claims at the head ([#11943](https://github.com/dan-petty/devops-cli/issues/11943)) ([188bee4](https://github.com/dan-petty/devops-cli/commit/188bee4e8ae8cfe18e3d386f4e2730bc421119ab)), refs [#11742](https://github.com/dan-petty/devops-cli/issues/11742)
+
+
+### Bug Fixes
+
+* **security:** split the agent-egress policy by type ([#11941](https://github.com/dan-petty/devops-cli/issues/11941)) ([b216a8b](https://github.com/dan-petty/devops-cli/commit/b216a8b12db5b3a1430c779a4bdff6e4e42f25e9)), refs [#11934](https://github.com/dan-petty/devops-cli/issues/11934)
+
 ## [0.448.0](https://github.com/dan-petty/devops-cli/compare/v0.447.0...v0.448.0) (2026-12-27)
 
 
