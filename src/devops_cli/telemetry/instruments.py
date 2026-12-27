@@ -1044,6 +1044,15 @@ BRAIN_REVIEW_QUEUE_DEPTH = Instrument(
     "Brain entries that wait for review (#9693), by class: approval (review_state is "
     "pending_review) and due (an active entry that is no decision and has a past review_by)",
 )
+BRAIN_REVIEW_TOTAL = Instrument(
+    "devops_cli_brain_review_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Cases that the daily review of the project brain judged (#11723), by class (approval or "
+    "pair) and verdict: approve, publish or refuse for an approval, distinct, conflict or "
+    "supersede for a pair, and none for a case with no valid reply. Mode plan counts a verdict "
+    "that it does not apply",
+)
 BRAIN_TASK_MODE = Instrument(
     "devops_cli_brain_task_mode",
     InstrumentKind.GAUGE,
@@ -1484,6 +1493,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_PROPOSAL_OLDEST_AGE_SECONDS,
     BRAIN_CONFLICTS_OPEN,
     BRAIN_REVIEW_QUEUE_DEPTH,
+    BRAIN_REVIEW_TOTAL,
     BRAIN_TASK_MODE,
     BRAIN_MCP_REQUESTS_TOTAL,
     BRAIN_MCP_REQUEST_DURATION_SECONDS,
@@ -1678,6 +1688,7 @@ __all__ = [
     "BRAIN_READS_TOTAL",
     "BRAIN_REFERENCES_TOTAL",
     "BRAIN_REVIEW_QUEUE_DEPTH",
+    "BRAIN_REVIEW_TOTAL",
     "BRAIN_SYNC_LAG",
     "BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS",
     "BRAIN_TASK_MODE",

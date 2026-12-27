@@ -66,6 +66,7 @@ from devops_cli.config.constants import (
     CONST_PROJECT_CONFIG_ENV as PROJECT_CONFIG_ENV,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_AI_BRAIN_REVIEW_MAX_TOKENS,
     DEFAULT_AI_CONTEXT_WINDOW,
     DEFAULT_AI_GATEWAY_ENABLED,
     DEFAULT_AI_GATEWAY_PROVIDER,
@@ -1042,6 +1043,17 @@ class AIReviewDefectsTaskOverride(AIReviewTaskOverride):
     local Qwen model named none."""
 
 
+class AIBrainReviewTaskOverride(AIReviewTaskOverride):
+    """The task of the review of the project brain (#11723). It has the model, the window and the
+    effort of `review`, and a reply limit of its own."""
+
+    max_tokens: int | None = Field(
+        default=DEFAULT_AI_BRAIN_REVIEW_MAX_TOKENS,
+        gt=0,
+        description="Limit of the reply of this task in tokens, in place of `ai.max_tokens`",
+    )
+
+
 class AITaskJobOverride(AITaskOverride):
     """The task of the agent of the task job (#11368), which works one `type/task` item. It has the
     model, the window and the reply limit of refine until a source sets another."""
@@ -1156,6 +1168,12 @@ class AITasksConfig(BaseModel):
     ] = Field(
         default_factory=AIReviewDefectsTaskOverride,
         description="The task of the second reviewer of `devops roadmap step review`: does the diff of a bot pull request add a defect",
+    )
+    brain_review: Annotated[
+        AIBrainReviewTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
+    ] = Field(
+        default_factory=AIBrainReviewTaskOverride,
+        description="The task of the review of `devops roadmap brain daily`: the approval of a brain entry, and the relation of two entries",
     )
     project_review: _JobTask = Field(
         default_factory=AITaskOverride,

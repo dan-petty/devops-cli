@@ -144,6 +144,9 @@ DEFAULT_AI_TASK_JOB_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_AI_TASK_JOB_CONTEXT_WINDOW: int = 256000
 DEFAULT_AI_TASK_JOB_REASONING_EFFORT: Final = "medium"
 DEFAULT_AI_TASK_JOB_MAX_TOKENS: int = 64000
+# The reply limit of the brain review (#11723): a verdict is short, and the limit bounds the cost of
+# a call under the daily cap of the brain run.
+DEFAULT_AI_BRAIN_REVIEW_MAX_TOKENS: int = 16000
 DEFAULT_OLLAMA_MAX_PARALLEL: int = 2
 DEFAULT_OLLAMA_SLOT_TIMEOUT_SECONDS: float = 900.0
 DEFAULT_OLLAMA_SLOT_POLL_INTERVAL_SECONDS: float = 2.0

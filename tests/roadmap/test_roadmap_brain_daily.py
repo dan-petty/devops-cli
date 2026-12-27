@@ -17,6 +17,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
 from devops_cli.roadmap.brain_index import SCHEMA, BrainIndex, Related
 from devops_cli.roadmap.brain_store import (
+    CURATOR_CALLER,
     WORKSTATION_CALLER,
     ProposalRequest,
     propose,
@@ -694,6 +695,11 @@ _TASK_RESULT_PAIRS = {
     ("evaluate", "tempfail"),
     ("evaluate", "off"),
     ("evaluate", "planned"),
+    ("review", "ok"),
+    ("review", "partial"),
+    ("review", "tempfail"),
+    ("review", "off"),
+    ("review", "planned"),
     ("daily", "ok"),
     ("daily", "partial"),
     ("daily", "stopped"),
@@ -701,11 +707,11 @@ _TASK_RESULT_PAIRS = {
     ("daily", "off"),
     ("daily", "planned"),
 }
-"""The (task, result) pairs that `brain_upkeep` records, a closed set (#9153, #9640)."""
+"""The (task, result) pairs that `brain_upkeep` records, a closed set (#9153, #9640, #11723)."""
 
 
 def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> None:
-    """Test first for #9153: the brain command starts a zero run counter for each of the 25
+    """Test first for #9153: the brain command starts a zero run counter for each of the 30
     (task, result) pairs that it records and the last success gauge at the process start time for
     each task of the command."""
     from devops_cli.roadmap import brain_audit
@@ -729,7 +735,7 @@ def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> N
     ) == (
         _TASK_RESULT_PAIRS,
         {0.0},
-        {"repair", "proposals", "consolidate", "evaluate", "daily"},
+        {"repair", "proposals", "consolidate", "evaluate", "review", "daily"},
         True,
     )
 
@@ -1094,77 +1100,135 @@ def test_a_plan_run_sets_the_last_success_sample_of_each_task(
     assert reader.exists(REPO_REF.valkey_key("brain-entries")) == 0
 
 
-def test_consolidate_sends_five_nearest_unlabelled_pairs_of_durable_entries(
-    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer
-) -> None:
-    """Ten unlabelled entries in `brain-entries` give the review 5 cases, a labelled entry is
-    skipped, and no relation label is written."""
+def _seed_entries(reader: FakeValkey, count: int, **changes: Any) -> str:
+    """Write `count` active, approved entries of the repository and give the key of their hash."""
+    entries_key = REPO_REF.valkey_key("brain-entries")
+    for index in range(count):
+        record = {
+            "schema": 1,
+            "rev": f"{index:064x}",
+            "kind": "insight",
+            "state": "active",
+            "review_state": "approved",
+            "title": f"Insight {index}",
+            "body": f"The module src/m{index}.py drops a row in parse_row_{index}.",
+            "links": [f"gh:acme/widgets#{index + 1}"],
+        } | changes
+        reader.hset(entries_key, f"e-{index:02d}", json.dumps(record))
+    return entries_key
+
+
+def _consolidated_pairs(tier: FakeValkey, mode: str = "on") -> tuple[list[Any], Any]:
+    """The pairs that one consolidate run gives to the review, and the result of the run."""
     from devops_cli.roadmap import brain_upkeep
 
-    reader = FakeValkey(server=valkey_server, decode_responses=True)
-    entries_key = REPO_REF.valkey_key("brain-entries")
-    for index in range(10):
-        reader.hset(
-            entries_key,
-            f"e-{index:02d}",
-            json.dumps(
-                {
-                    "schema": SCHEMA,
-                    "kind": "insight",
-                    "state": "active",
-                    "title": f"Insight {index}",
-                    "body": f"The module src/m{index}.py drops a row in parse_row_{index}.",
-                    "links": [f"gh:acme/widgets#{index + 1}"],
-                }
-            ),
-        )
-    before = reader.hgetall(entries_key)
     cases: list[Any] = []
-
     result = brain_upkeep.run_consolidate(
         REPO,
-        mode="on",
-        tier=roadmap_state_valkey,
+        mode=mode,  # type: ignore[arg-type]
+        tier=tier,
         store=InMemoryRoadmapStore(),
         edges=_edges(_Judge()),
         review_fn=lambda pairs: cases.extend(pairs),
         now=NOW,
     )
+    return cases, result
+
+
+@pytest.mark.parametrize("label", ["distinct_from", "conflict_with"])
+def test_consolidate_sends_five_nearest_unlabelled_pairs_of_durable_entries(
+    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer, label: str
+) -> None:
+    """Ten approved entries in `brain-entries` give the review 5 cases, and no relation label is
+    written. A label takes its own pair out, and both entries stay in other pairs (#11723)."""
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    entries_key = _seed_entries(reader, 10)
+    before = reader.hgetall(entries_key)
+
+    cases, result = _consolidated_pairs(roadmap_state_valkey)
 
     assert len(cases) == 5
     assert result.cases_recorded == 5
     assert reader.hgetall(entries_key) == before
 
-    labelled_key = f"e-{0:02d}"
-    record = json.loads(reader.hget(entries_key, labelled_key) or "{}")
-    record["distinct_from"] = ["e-01"]
-    reader.hset(entries_key, labelled_key, json.dumps(record))
-    skipped: list[Any] = []
-    brain_upkeep.run_consolidate(
-        REPO,
-        mode="on",
-        tier=roadmap_state_valkey,
-        store=InMemoryRoadmapStore(),
-        edges=_edges(_Judge()),
-        review_fn=lambda pairs: skipped.extend(pairs),
-        now=NOW,
-    )
-    assert all(pair.a != labelled_key and pair.b != labelled_key for pair in skipped)
+    nearest = cases[0]
+    record = json.loads(reader.hget(entries_key, nearest.b) or "{}")
+    reader.hset(entries_key, nearest.b, json.dumps(record | {label: [nearest.a]}))
+    later, _ = _consolidated_pairs(roadmap_state_valkey)
 
-    record["distinct_from"] = []
-    record["conflict_with"] = ["e-01"]
-    reader.hset(entries_key, labelled_key, json.dumps(record))
-    conflict: list[Any] = []
-    brain_upkeep.run_consolidate(
-        REPO,
-        mode="on",
-        tier=roadmap_state_valkey,
-        store=InMemoryRoadmapStore(),
-        edges=_edges(_Judge()),
-        review_fn=lambda pairs: conflict.extend(pairs),
-        now=NOW,
-    )
-    assert all(pair.a != labelled_key and pair.b != labelled_key for pair in conflict)
+    pairs = [(pair.a, pair.b) for pair in cases]
+    assert [(pair.a, pair.b) for pair in later][:4] == pairs[1:]
+    assert len(later) == 5
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"review_state": "refused"}, {"marks": ["injection"]}, {"state": "stale"}],
+    ids=["refused", "marked", "stale"],
+)
+@pytest.mark.parametrize("mode", ["on", "plan"])
+def test_consolidate_sends_no_pair_of_an_entry_that_no_reader_gets(
+    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer, changes: dict[str, Any], mode: str
+) -> None:
+    _seed_entries(FakeValkey(server=valkey_server, decode_responses=True), 3, **changes)
+
+    assert _consolidated_pairs(roadmap_state_valkey, mode)[0] == []
+
+
+def test_only_mode_plan_pairs_entries_that_wait_for_approval(
+    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer
+) -> None:
+    """Mode `plan` approves no entry, so its run log would hold no pair at all (#11723)."""
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    _seed_entries(reader, 2, review_state="pending_review")
+    before = reader.hgetall(REPO_REF.valkey_key("brain-entries"))
+
+    assert _consolidated_pairs(roadmap_state_valkey, "on")[0] == []
+    assert len(_consolidated_pairs(roadmap_state_valkey, "plan")[0]) == 1
+    assert reader.hgetall(REPO_REF.valkey_key("brain-entries")) == before
+
+
+def test_mode_plan_pairs_an_entry_with_a_proposal_that_the_plan_accepts(
+    roadmap_state_valkey: FakeValkey,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review and consolidate run in plan over the entries and the proposals whose planned verdict
+    is `accept` (decision 4.2 of #9643)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    entries_key = _seed_entries(reader, 1)
+    _propose_pending()
+
+    (pair,) = _consolidated_pairs(roadmap_state_valkey, "plan")[0]
+
+    assert "e-00" in (pair.a, pair.b)
+    assert reader.hlen(entries_key) == 1
+
+
+@pytest.mark.parametrize("mode", ["on", "plan"])
+def test_an_embedding_model_that_does_not_answer_gives_no_pair(
+    roadmap_state_valkey: FakeValkey,
+    valkey_server: FakeServer,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+) -> None:
+    from devops_cli.exceptions.ai import ModelGatewayUnreachableError
+    from devops_cli.roadmap import brain_upkeep
+
+    def fails(_texts: Any) -> list[list[float]]:
+        raise ModelGatewayUnreachableError(
+            "http://gateway.example.com:4000", OSError("refused"), consequence="no pair"
+        )
+
+    _seed_entries(FakeValkey(server=valkey_server, decode_responses=True), 2)
+
+    pairs = brain_upkeep.entry_pairs(REPO, fails, mode=mode, now=NOW)  # type: ignore[arg-type]
+
+    assert pairs == ()
+    assert [r.levelname for r in caplog.records if "no pair for scope" in r.getMessage()] == [
+        "WARNING"
+    ]
 
 
 def test_consolidate_reads_the_entry_that_the_proposals_step_wrote(
@@ -1173,43 +1237,27 @@ def test_consolidate_reads_the_entry_that_the_proposals_step_wrote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The consolidate step reads `brain-entries` at run time, so it sees the entry that the
-    proposals step wrote in the same run."""
+    proposals step wrote and approved in the same run. Before its approval the entry is in no
+    pair (#11723)."""
     from devops_cli.roadmap import brain_upkeep
 
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
     reader = FakeValkey(server=valkey_server, decode_responses=True)
-    entries_key = REPO_REF.valkey_key("brain-entries")
-    reader.hset(
-        entries_key,
-        "existing",
-        json.dumps(
-            {
-                "schema": SCHEMA,
-                "kind": "insight",
-                "state": "active",
-                "title": "Token budget of the stage plan",
-                "body": "The stage plan of item 7 keeps its token budget below 40k.",
-                "links": ["gh:acme/widgets#7"],
-            }
-        ),
-    )
-    _propose_pending()
+    entries_key = _seed_entries(reader, 1)
+    sent = _propose_pending()
     brain_upkeep.run_proposals(REPO, mode="on", tier=roadmap_state_valkey, now=NOW)
-    cases: list[Any] = []
+    (name,) = set(reader.hkeys(entries_key)) - {"e-00"}
+    assert sent.status == "pending"
+    assert _consolidated_pairs(roadmap_state_valkey)[0] == []
 
-    result = brain_upkeep.run_consolidate(
-        REPO,
-        mode="on",
-        tier=roadmap_state_valkey,
-        store=InMemoryRoadmapStore(),
-        edges=_edges(_Judge()),
-        review_fn=lambda pairs: cases.extend(pairs),
-        now=NOW,
-    )
+    rev = json.loads(reader.hget(entries_key, name) or "{}")["rev"]
+    verdict = ProposalRequest("approve", "", REPO, identifier=name, target_rev=rev)
+    assert propose(CURATOR_CALLER, verdict, now=NOW).status == "pending"
+    brain_upkeep.run_proposals(REPO, mode="on", tier=roadmap_state_valkey, now=NOW)
+    cases, result = _consolidated_pairs(roadmap_state_valkey)
 
     assert result.cases_recorded == 1
-    assert len(cases) == 1
-    assert {cases[0].a, cases[0].b} >= {"existing"}
+    assert [{pair.a, pair.b} for pair in cases] == [{"e-00", name}]
 
 
 def test_evaluate_reads_350_active_entries_and_scores_300(

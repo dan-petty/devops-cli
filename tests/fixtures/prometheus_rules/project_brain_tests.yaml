@@ -17,6 +17,8 @@ tests:
         values: '86400x30'
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="evaluate"}'
         values: '86400x30'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="review"}'
+        values: '86400x30'
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="daily"}'
         values: '86400x30'
       - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="repair", result="planned"}'
@@ -26,6 +28,8 @@ tests:
       - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="consolidate", result="planned"}'
         values: '1x30'
       - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="evaluate", result="planned"}'
+        values: '1x30'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="review", result="planned"}'
         values: '1x30'
       - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="daily", result="planned"}'
         values: '1x30'
@@ -49,6 +53,8 @@ tests:
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="consolidate"}'
         values: '1000x28'
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="evaluate"}'
+        values: '1000x28'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="review"}'
         values: '1000x28'
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="daily"}'
         values: '1000x28'
@@ -82,6 +88,12 @@ tests:
               description: "The daily project brain upkeep task evaluate has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
           - exp_labels:
               severity: warning
+              task: review
+            exp_annotations:
+              summary: "Project brain task review has not started or succeeded for over 26 hours"
+              description: "The daily project brain upkeep task review has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - exp_labels:
+              severity: warning
               task: daily
             exp_annotations:
               summary: "Project brain task daily has not started or succeeded for over 26 hours"
@@ -97,6 +109,8 @@ tests:
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="consolidate"}'
         values: '108000x32'
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="evaluate"}'
+        values: '108000x32'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="review"}'
         values: '108000x32'
     alert_rule_test:
       - eval_time: 31h

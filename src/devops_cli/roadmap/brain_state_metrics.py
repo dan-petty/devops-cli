@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 INTERVAL_SECONDS: Final = 60.0
 # The tasks of `devops roadmap brain` that write a `brain-run` record (`brain_audit`).
-_TASKS: Final = ("repair", "proposals", "consolidate", "evaluate", "daily")
+_TASKS: Final = ("repair", "proposals", "consolidate", "evaluate", "review", "daily")
 _SUCCESS_RESULTS: Final = frozenset({"ok", "planned"})
 # The decision entries are never due for review (decision 5 of #9643).
 _NEVER_DUE_KIND: Final = "decision"

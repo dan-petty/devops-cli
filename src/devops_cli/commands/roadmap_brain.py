@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 from valkey.exceptions import ValkeyError
 
+from devops_cli.ai.spend.ledger import observe_llm_calls
 from devops_cli.commands.roadmap_shared import (
     RepoOption,
     SkipIfPausedOption,
@@ -24,14 +27,16 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.lang import HELP
 from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat
-from devops_cli.roadmap import brain_upkeep, brain_weekly
+from devops_cli.roadmap import brain_review, brain_upkeep, brain_weekly
 from devops_cli.roadmap.brain_audit import prime_brain_task_series, record_task_metrics
 from devops_cli.roadmap.brain_store import OWNER_SCOPE
 from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.request_plan import render_dry_run
+from devops_cli.roadmap.resolve_answer import SpendCap
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.brain_audit import BrainRunResult
+    from devops_cli.roadmap.brain_upkeep import EntryPair
     from devops_cli.roadmap.consolidate import Edges
     from devops_cli.roadmap.stores.store import RoadmapStore
 
@@ -138,6 +143,50 @@ def _planned_daily(repos: Sequence[str]) -> list[PlannedRequest]:
     return planned
 
 
+def _first_failure(results: Sequence[BrainRunResult]) -> int:
+    """The exit code of the first run that failed, or 0."""
+    return next((res.exit_code for res in results if res.exit_code != 0), 0)
+
+
+def _run_daily_scopes(
+    repos: Sequence[str], mode: RowMode, brain_tier: Any, devops_tier: Any
+) -> list[BrainRunResult]:
+    """The daily step of each repository, the proposals step of the owner scope and one review of
+    all scopes. One spend cap holds each model call of the run, in each mode.
+
+    A repository step that fails ends the run with the exit code 75, and the retry of the Workflow
+    runs the review. So one day pays for one review."""
+    results: list[BrainRunResult] = []
+    pairs: dict[str, Sequence[EntryPair]] = {}
+    edges: Edges | None = None
+    cap = SpendCap(load_settings().roadmap.brain.daily_cap_usd)
+    with observe_llm_calls(cap.observe):
+        for repo in repos:
+            consolidate_store, edges = _consolidate_inputs("daily", repo, mode)
+            results.append(
+                brain_upkeep.run_daily(
+                    repo,
+                    mode=mode,
+                    tier=brain_tier,
+                    devops_tier=devops_tier,
+                    consolidate_store=consolidate_store,
+                    edges=edges,
+                    review_fn=partial(pairs.__setitem__, repo),
+                    spent_usd=cap.spent_usd,
+                )
+            )
+        results.append(brain_upkeep.run_proposals(OWNER_SCOPE, mode=mode, tier=brain_tier))
+        if _first_failure(results) != 0:
+            return results
+        if edges is not None:
+            pairs[OWNER_SCOPE] = brain_upkeep.entry_pairs(
+                OWNER_SCOPE, edges.embed, mode=mode, now=datetime.now(UTC)
+            )
+        scopes = [*repos, OWNER_SCOPE]
+        results.append(brain_review.run_review(scopes, pairs, mode=mode, cap=cap, tier=brain_tier))
+    return results
+
+
 def _execute_brain_daily(
     all_scopes: bool,
     confirm: bool,
@@ -145,7 +194,8 @@ def _execute_brain_daily(
     fmt: TableJsonFormat,
     skip_if_paused: bool = False,
 ) -> None:
-    """Run the daily step for each repository of `service.repos` and proposals for the owner.
+    """Run the daily step for each repository of `service.repos`, proposals for the owner, and then
+    one review of the entries of all scopes (#11723).
 
     Each repository run honors the pause gate and writes its own result line. The exit code is 75
     when one repository run fails, and 0 when all succeed (#9640)."""
@@ -169,25 +219,9 @@ def _execute_brain_daily(
         raise typer.Exit(code=CONST_EXIT_TEMPFAIL) from None
     prime_brain_task_series(OWNER_SCOPE, "daily")
 
-    results: list[BrainRunResult] = []
-    failed = 0
     try:
         with job_lines_to_stderr():
-            for repo in repos:
-                consolidate_store, edges = _consolidate_inputs("daily", repo, mode)
-                res = brain_upkeep.run_daily(
-                    repo,
-                    mode=mode,
-                    tier=brain_tier,
-                    devops_tier=devops_tier,
-                    consolidate_store=consolidate_store,
-                    edges=edges,
-                )
-                results.append(res)
-                if res.exit_code != 0 and failed == 0:
-                    failed = res.exit_code
-            proposals = brain_upkeep.run_proposals(OWNER_SCOPE, mode=mode, tier=brain_tier)
-            results.append(proposals)
+            results = _run_daily_scopes(repos, mode, brain_tier, devops_tier)
     except Exception:
         record_task_metrics("daily", "tempfail")
         raise
@@ -197,6 +231,7 @@ def _execute_brain_daily(
     else:
         for res in results:
             print_success(f"brain {res.task}: mode={res.mode} result={res.result}")
+    failed = _first_failure(results)
     if failed != 0:
         raise typer.Exit(code=failed)
 
@@ -204,14 +239,15 @@ def _execute_brain_daily(
 def _consolidate_inputs(
     task: str, target: str, mode: RowMode
 ) -> tuple[RoadmapStore | None, Edges | None]:
-    """The store and the edges of the consolidate step: built in mode `on`, None in the other
-    modes, and only for the tasks that judge a shortlist."""
-    if mode != "on" or task not in ("daily", "consolidate"):
+    """The store and the edges of the consolidate step, only for the tasks that run it. Mode `plan`
+    gets the edges, because the step embeds the entries to pick the pairs of the review, and no
+    store, because it judges no shortlist."""
+    if mode == "off" or task not in ("daily", "consolidate"):
         return None, None
     from devops_cli.roadmap.consolidate import edges_for
     from devops_cli.roadmap.stores.store import get_roadmap_store
 
-    return get_roadmap_store(target), edges_for(target)
+    return (get_roadmap_store(target) if mode == "on" else None), edges_for(target)
 
 
 @brain_app.command("daily", help=HELP.roadmap.brain_daily)

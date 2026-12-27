@@ -1500,6 +1500,15 @@ serverFiles:
               description: "The daily project brain upkeep task evaluate has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
           - alert: BrainTaskLate
             expr: >-
+              absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="review"}[30h])
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task review has no success sample"
+              description: "The daily project brain upkeep task review has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
+          - alert: BrainTaskLate
+            expr: >-
               absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="daily"}[30h])
             for: 0m
             labels:
