@@ -14,6 +14,12 @@ hold a purged entry. The answer of the endpoint names no revs, so the first line
 A pull that fails, such as on a full disk, deletes the files too. No pull renews the files of a
 deleted checkout or of an earlier origin, so each pull deletes the folders that are too old.
 
+**The digests that the client keeps.** `devops brain digest`, and so each pull, keeps its last answer
+for an outage in `digest-<hash>.json` beside the folders (`brain_remote`). Only the same call renews
+one. So the rules of the folders hold for these files too: all go when the user names no URL, else
+the ones that nobody renewed for `DEFAULT_ROADMAP_BRAIN_DIGEST_RETENTION_DAYS`. Each start of the
+stdio server deletes the old ones itself, because it can have no checkout to pull for.
+
 **The limits.** Each start of a server starts a pull, so pulls that wait would pile up. A pull reads
 for `DEFAULT_ROADMAP_BRAIN_PUSH_LIMIT_SECONDS` at most, and one that finds another pull of the
 checkout at work ends at once. GitHub can hold a request until its quota is full again. So one lookup
@@ -79,6 +85,8 @@ PULLED_HARNESSES: Final = ("claude-code", "antigravity", "kilo")
 AUTOMATIC_PULL: Final = ("brain", "memory", "pull")
 # The part of a file that the names of the notes to fix can take, so the entries keep their place.
 _MAX_NOTES_BYTES: Final = 2_000
+# The files of `state_file("digest", …)`: the last answer of each call of `devops brain digest`.
+_KEPT_DIGESTS: Final = "digest-*.json"
 # The lock of a pull, in the folder of the files that it replaces.
 _LOCK: Final = "pull.lock"
 _UNKNOWN: Final = "unknown"
@@ -139,37 +147,60 @@ def digest_folder(root: Path) -> Path:
     return state_folder() / hashlib.sha256(os.fsencode(f"{common}\n{origin}")).hexdigest()[:16]
 
 
-def _delete(folders: Iterable[Path]) -> None:
-    for folder in folders:
-        for name in (*(f"{harness}.md" for harness in PULLED_HARNESSES), _LOCK):
-            (folder / name).unlink(missing_ok=True)
-        with contextlib.suppress(OSError):
-            folder.rmdir()
+def _all_digests() -> list[Path]:
+    """The digest folder of each checkout, and each digest that the client keeps for an outage."""
+    state = state_folder()
+    return sorted({*state.glob("*/"), *state.glob(_KEPT_DIGESTS)})
 
 
-def folders_with_no_pull() -> list[Path]:
-    """The folders whose files no pull replaces: the ones of each repository when the user names no
-    URL, else the one of the checkout. The config file of a checkout names no other folder."""
+def is_digest_folder(digest: Path) -> bool:
+    """Whether `digest` is a folder of this command. A link is none: its target can hold the files of
+    somebody else, also with the names that a pull writes."""
+    return digest.is_dir() and not digest.is_symlink()
+
+
+def _delete(digests: Iterable[Path]) -> None:
+    """Delete each kept digest, each link and the files of each folder. One that cannot go keeps no
+    other one, and the first failure comes at the end."""
+    failure: OSError | None = None
+    names = (*(f"{harness}.md" for harness in PULLED_HARNESSES), _LOCK)
+    for digest in digests:
+        is_folder = is_digest_folder(digest)
+        for file in [digest / name for name in names] if is_folder else [digest]:
+            try:
+                file.unlink(missing_ok=True)
+            except OSError as exc:
+                failure = failure or exc
+        if is_folder:
+            with contextlib.suppress(OSError):
+                digest.rmdir()
+    if failure is not None:
+        raise failure
+
+
+def digests_with_no_pull() -> list[Path]:
+    """The folders and the kept digests that no pull renews: all when the user names no URL, else the
+    folder of the checkout. The config file of a checkout deletes nothing of another repository."""
     if own_brain_config().url is None:
-        return sorted(state_folder().glob("*/"))
+        return _all_digests()
     checkout = pulled_checkout()
     return [] if checkout is None else [digest_folder(checkout[0])]
 
 
 def drop_digests() -> None:
     """Delete the files that no pull replaces."""
-    _delete(folders_with_no_pull())
+    _delete(digests_with_no_pull())
 
 
 def _delete_old() -> None:
-    """Delete the folders that no pull renewed for `DEFAULT_ROADMAP_BRAIN_DIGEST_RETENTION_DAYS`. A
-    pull that writes a file changes the time of its folder."""
+    """Delete what nobody renewed for `DEFAULT_ROADMAP_BRAIN_DIGEST_RETENTION_DAYS`. A pull that
+    writes a file changes the time of its folder."""
     limit = time.time() - DEFAULT_ROADMAP_BRAIN_DIGEST_RETENTION_DAYS * 86_400
-    for folder in list(state_folder().glob("*/")):
-        # Another pull can delete the same folder at this time.
+    for digest in _all_digests():
+        # Another pull can delete the same one at this time.
         with contextlib.suppress(OSError):
-            if folder.stat().st_mtime < limit:
-                _delete([folder])
+            if digest.stat().st_mtime < limit:
+                _delete([digest])
 
 
 # ── the text of a file ────────────────────────────────────────────────────────────────────
@@ -310,9 +341,10 @@ def due_pull() -> bool:
 
 
 def start_pull() -> str:
-    """Start a pull, wait for nothing, and give the line that says so. Where no pull may start, the
-    files that no pull replaces go, and the line is empty."""
+    """Delete the old files, start a pull, wait for nothing, and give the line that says so. Where no
+    pull may start, the files that no pull replaces go, and the line is empty."""
     try:
+        _delete_old()
         if _is_due():
             start_command(*AUTOMATIC_PULL)
             return MESSAGES.mcp.memory_pull_started
@@ -327,9 +359,10 @@ __all__ = [
     "PULLED_HARNESSES",
     "PulledDigest",
     "digest_folder",
+    "digests_with_no_pull",
     "drop_digests",
     "due_pull",
-    "folders_with_no_pull",
+    "is_digest_folder",
     "pull_digests",
     "pulled_checkout",
     "start_pull",

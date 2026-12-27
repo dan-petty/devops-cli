@@ -6,9 +6,11 @@ The stdio start also starts a push of the memory notes when the settings of the 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -628,6 +630,16 @@ def _digests(*folders: str) -> dict[str, Path]:
     return files
 
 
+def _kept_digests(*days: int) -> list[Path]:
+    """A digest that `devops brain digest` kept for an outage, for each age in days (#11881)."""
+    state_folder().mkdir(parents=True, exist_ok=True)
+    files = [state_folder() / f"digest-{age}.json" for age in days]
+    for file, age in zip(files, days, strict=True):
+        file.write_text("private text", encoding="utf-8")
+        os.utime(file, (time.time() - age * 86_400,) * 2)
+    return files
+
+
 def _folder_of(root: Path, process_fake: ProcessFake) -> str:
     """The name of the digest folder of the checkout `root`, whose git folder and origin git
     names."""
@@ -667,12 +679,56 @@ def test_a_start_of_a_user_with_no_url_deletes_the_digests_from_before(
     monkeypatch.delenv("DEVOPS_CLI_CONFIG")
     brain = {"roadmap": {"brain": {"url": clone}}}
     (checkout / "config.yaml").write_text(json.dumps(brain), encoding="utf-8")
-    files = _digests("a" * 16, "b" * 16)
+    files = [*_digests("a" * 16, "b" * 16).values(), *_kept_digests(1, 8)]
 
     said = _serve(cli)
 
-    assert [file.exists() for file in files.values()] == [False, False]
+    assert [file.exists() for file in files] == [False] * 4
     assert (process_fake.calls, "brain digest" in said) == ([], False)
+
+
+@pytest.mark.usefixtures("fastmcp_runner")
+@pytest.mark.parametrize("folder", [".", ".."], ids=["checkout", "no-checkout"])
+def test_a_start_deletes_the_kept_digests_that_nobody_renewed_for_7_days(
+    cli: Any, push_on: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    """A start does it itself, because in a folder with no repository it starts no pull."""
+    monkeypatch.chdir(push_on / folder)
+    new, old = _kept_digests(6, 8)
+
+    cli(["mcp", "serve", "--dry-run"])
+    planned = [new.exists(), old.exists()]
+    _serve(cli)
+
+    assert (planned, [new.exists(), old.exists()]) == ([True, True], [True, False])
+
+
+@pytest.mark.usefixtures("fastmcp_runner")
+@pytest.mark.parametrize("has_url", [True, False])
+def test_a_digest_that_a_start_cannot_delete_keeps_no_other_one(
+    cli: Any,
+    checkout: Path,
+    push_on: Path,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    has_url: bool,
+) -> None:
+    """A folder that nobody can write to comes before the kept digests. The server starts, and with
+    no URL a line names the failure, because private text is left (#11881)."""
+    if not has_url:
+        monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_URL")
+    [fixed] = _digests("0" * 16).values()
+    os.utime(fixed.parent, (time.time() - 8 * 86_400,) * 2)
+    fixed.parent.chmod(0o500)
+    [old] = _kept_digests(8 if has_url else 1)
+
+    said = _serve(cli)
+    fixed.parent.chmod(0o700)
+
+    assert (fixed.exists(), old.exists()) == (True, False)
+    assert ("PermissionError" in said, len(_started(process_fake, PULL))) == (
+        (False, 1) if has_url else (True, 0)
+    )
 
 
 @pytest.mark.usefixtures("fastmcp_runner")
