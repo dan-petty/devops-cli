@@ -28,6 +28,9 @@ it. It names the rev that it judged. The writer reads the entry inside its `WATC
 verdict only when the entry holds that rev and a state that the op can change. So a verdict on an
 older text changes nothing, and one verdict applies once. `publish` also checks the stored entry for
 private data, because a model made the verdict.
+
+**A record** (`RECORD`, #11855) is the proposal of a client that names the docs line of its own
+decision entry. The writer sets `recorded_in` and leaves the text and its rev as they are.
 """
 
 from __future__ import annotations
@@ -74,7 +77,9 @@ KINDS: Final[tuple[str, ...]] = ("insight", "lesson", "decision", "reference", "
 CONTENT_OPS: Final[frozenset[str]] = frozenset({"add", "update"})
 # A curator op that changes the lifecycle of an entry. It never touches a decision entry.
 DECISION_PROTECTED_OPS: Final[frozenset[str]] = frozenset({"retire", "supersede", "merge"})
-_WORKSTATION_OPS: Final = frozenset({"add", "update", "tombstone", "stale", "wrong", "confirm"})
+_WORKSTATION_OPS: Final = frozenset(
+    {"add", "update", "tombstone", "stale", "wrong", "confirm", "record"}
+)
 _JOB_OPS: Final = frozenset({"add", "wrong"})
 # What each verdict of the brain review sets (#11728): the review state and the visibility, the
 # state of an entry that ends, or the label that both entries of a pair hold.
@@ -105,6 +110,10 @@ _FROM_STATES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 # The op of a client that deleted its note, and the mark that the retired entry gets.
 TOMBSTONE: Final[str] = "tombstone"
+# The op of a client that names the docs line of its decision, and the form of that link. Each
+# output line of the entry holds the link, so it has no space and no control character.
+RECORD: Final[str] = "record"
+_RECORD_LINK_RE: Final = re.compile(r"path:[\w.-]+(?:/[\w.-]+)*(?:#[\w.-]+)?")
 # The fields that only an entry that ended holds.
 _END_FIELDS: Final = ("invalid_at", "superseded_by", "ended_by")
 _CURATOR_OPS: Final = CONTENT_OPS | VERDICT_OPS | {"merge"}
@@ -207,14 +216,14 @@ class Note:
 @dataclass(frozen=True)
 class ProposalRequest:
     """One proposal that a caller sends. `identifier` names the entry of an op on an entry that
-    exists (`update`, `tombstone`, the feedback ops and each curator op but `add`), also in the form
-    `entry:<id>` that a search prints. `origin_key`
-    gives the identifier of a new workstation note, and `topic` the one of a job topic. A verdict
-    names in `target_rev` the rev that it judged, and a verdict on a pair names the second entry in
-    `other` and its rev in `other_rev`. `private_source` says that the text comes from a repository
-    that is not public: the pod of the brain endpoint cannot look that up (#11655). `note` holds the
-    fields of record schema 2. A request with a note is an `add` to the repository of the note or to
-    the owner scope."""
+    exists (`update`, `record`, `tombstone`, the feedback ops and each curator op but `add`), also
+    in the form `entry:<id>` that a search prints. `origin_key` gives the identifier of a new
+    workstation note, and `topic` the one of a job topic. A verdict names in `target_rev` the rev
+    that it judged, and a verdict on a pair names the second entry in `other` and its rev in
+    `other_rev`. `private_source` says that the text comes from a repository that is not public: the
+    pod of the brain endpoint cannot look that up (#11655). `note` holds the fields of record schema
+    2. A request with a note is an `add` to the repository of the note or to the owner scope. A
+    `record` has no text, and its one source is the docs line of the decision."""
 
     op: str
     kind: str
@@ -234,6 +243,11 @@ class ProposalRequest:
     note: Note | None = None
 
     def __post_init__(self) -> None:
+        if self.op == RECORD and (self.title or self.body or _record_link(self.sources) is None):
+            raise ValidationError(
+                "A record names one docs line in the form path:docs/adr/0001.md and no text.",
+                field="recorded_in",
+            )
         if self.note is None:
             return
         scopes = (OWNER_SCOPE, self.note.repository.casefold())
@@ -336,8 +350,8 @@ class ProposeResult:
 class WriteOutcome:
     """What `write_entries` did with one proposal: `written`, `skipped` (the pending field was
     gone, so another writer took it), `missing` (an `update` of an entry that the store does not
-    hold), `refused_cap` (the entry does not fit its hash) or `refused` (the verdict or the tombstone
-    does not fit its entry, for the reason in `rule`)."""
+    hold), `refused_cap` (the entry does not fit its hash) or `refused` (the verdict, the tombstone
+    or the record does not fit its entry, for the reason in `rule`)."""
 
     id: str
     status: str
@@ -356,6 +370,23 @@ _RIGHTS: Final[Mapping[GateOrigin, _Right]] = {
     GateOrigin.JOB: _Right(_JOB_KINDS, _JOB_OPS, "job"),
     GateOrigin.CURATOR: _Right(frozenset(KINDS), _CURATOR_OPS, ""),
 }
+
+
+def is_record_link(value: object) -> bool:
+    """Whether `value` is a `path:` link that a decision entry can hold in `recorded_in`."""
+    return (
+        isinstance(value, str)
+        and len(value) <= _MAX_TITLE
+        and _RECORD_LINK_RE.fullmatch(value) is not None
+    )
+
+
+def _record_link(sources: object) -> str | None:
+    """The docs line that a record names: its one source. None for any other sources."""
+    match sources:
+        case [link] if is_record_link(link):
+            return str(link)
+    return None
 
 
 def h16(*parts: str) -> str:
@@ -382,6 +413,8 @@ def request_rev(request: ProposalRequest) -> str:
     class: a change of one of them is a new text."""
     if request.op == TOMBSTONE:
         return rev_of("", TOMBSTONE)
+    if request.op == RECORD:
+        return rev_of(request.sources[0], RECORD)
     text = request.body
     if request.note is not None:
         text = "\x00".join([request.title, request.kind, str(request.note.security), text])
@@ -679,7 +712,8 @@ def _known(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
     entry = _json(raw)
     if deleted or entry is None or entry.get("ended_by") == TOMBSTONE:
         return None
-    if draft.request.op in CONTENT_OPS and entry.get("rev") == draft.rev:
+    recorded = draft.request.op == RECORD and entry.get("recorded_in") in draft.request.sources
+    if recorded or (draft.request.op in CONTENT_OPS and entry.get("rev") == draft.rev):
         state = str(entry.get("state", "active"))
         return ProposeResult(
             "known", id=draft.pid, state=_STATE_NAMES.get(state, state), scope=scope
@@ -698,13 +732,17 @@ def _check_decision_ops(client: ValkeyClient, draft: _Draft) -> ProposeResult | 
     return None
 
 
-def _check_confirm(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
-    """A workstation client confirms only its own entries."""
-    if draft.origin is not GateOrigin.WORKSTATION or draft.request.op != "confirm":
+def _check_own(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """A workstation client confirms and records only its own entries, and records only a
+    decision."""
+    op = draft.request.op
+    if draft.origin is not GateOrigin.WORKSTATION or op not in ("confirm", RECORD):
         return None
     entry = _json(_send(client, "HGET", entries_key(draft.scope.casefold()), draft.identifier))
     if client_of(entry) != draft.caller.client:
         return _refuse("rights", draft)
+    if op == RECORD and (entry or {}).get("kind") != "decision":
+        return _refuse("kind", draft)
     return None
 
 
@@ -1024,7 +1062,7 @@ def propose(
         _log(draft, refusal.status, refusal.rule)
         return refusal
     client = store_client()
-    for check in (_check_deny, _check_decision_ops, _check_confirm):
+    for check in (_check_deny, _check_decision_ops, _check_own):
         refusal = check(client, draft)
         if refusal is not None:
             _log(draft, refusal.status, refusal.rule)
@@ -1326,8 +1364,8 @@ def _transact(
 
 
 class _Misfit(Exception):
-    """A verdict or a tombstone that does not fit its entry. It holds the rule and never leaves the
-    writer."""
+    """A verdict, a tombstone or a record that does not fit its entry. It holds the rule and never
+    leaves the writer."""
 
     def __init__(self, rule: str) -> None:
         super().__init__(rule)
@@ -1500,6 +1538,23 @@ def _deleted(
     return {name: entry | ended | {"invalid_at": now, "updated_at": now}}
 
 
+def _recorded(read: Callable[..., Any], pending: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The decision entry with the docs line that records it. Its text, rev and dates stay, so a
+    push of the note finds it unchanged. A link of a private place keeps the entry private. The
+    form of the link is checked again, because `propose` is not the only writer of a pending hash."""
+    name = pending["identifier"]
+    entry = _held_entry(read, pending["scope"], name)
+    if client_of(entry) != client_of(pending):
+        raise _Misfit("rights")
+    if entry.get("kind") != "decision":
+        raise _Misfit("kind")
+    link = _record_link(pending.get("sources"))
+    if link is None:
+        raise _Misfit("link")
+    hidden = {"visibility": "private", "gate_private": True} if pending.get("gate_private") else {}
+    return {name: entry | hidden | {"recorded_in": link}}
+
+
 def _tombstone_deny(read: Callable[..., Any], scope: str, name: str) -> list[tuple[Any, ...]]:
     """The command that writes the deny of a tombstone, or none when the hash holds a deny that
     refuses each rev."""
@@ -1512,7 +1567,7 @@ def _tombstone_deny(read: Callable[..., Any], scope: str, name: str) -> list[tup
 def _write_verdict(
     client: ValkeyClient, pending: Mapping[str, Any], moment: datetime, public: Collection[str]
 ) -> WriteOutcome:
-    """One verdict or one tombstone in one `WATCH`/`MULTI`: the fields of the entries that it
+    """One verdict, tombstone or record in one `WATCH`/`MULTI`: the fields of the entries that it
     changes, the delete of its pending field and the deny of a tombstone. One that does not fit its
     entry writes nothing."""
     scope, pid, is_tombstone = pending["scope"], pending["id"], pending["op"] == TOMBSTONE
@@ -1529,6 +1584,8 @@ def _write_verdict(
             if is_tombstone:
                 records = _deleted(read, pending, moment)
                 denies = _tombstone_deny(read, scope, pending["identifier"])
+            elif pending["op"] == RECORD:
+                records, denies = _recorded(read, pending), []
             else:
                 records, denies = _judge(read, pending, moment, public), []
         except _Misfit as misfit:
@@ -1544,12 +1601,12 @@ def _write_verdict(
 
 
 def _check_writable(pending: Mapping[str, Any]) -> None:
-    """The writer takes `add`, `update`, a verdict of the curator and a tombstone of a workstation.
-    A verdict that ends a decision entry raises, and so does any other op."""
+    """The writer takes `add`, `update`, a verdict of the curator, and a tombstone and a record of a
+    workstation. A verdict that ends a decision entry raises, and so does any other op."""
     op, origin = pending["op"], pending["origin_class"]
     verdict = op in VERDICT_OPS and origin == GateOrigin.CURATOR.value
-    tombstone = op == TOMBSTONE and origin == GateOrigin.WORKSTATION.value
-    if op not in CONTENT_OPS and not (verdict or tombstone):
+    own = op in (TOMBSTONE, RECORD) and origin == GateOrigin.WORKSTATION.value
+    if op not in CONTENT_OPS and not (verdict or own):
         raise BrainStoreError(f"The brain writer does not apply the op {op}")
     if op in DECISION_PROTECTED_OPS and pending.get("kind") == "decision":
         raise BrainStoreError(f"The brain writer does not apply the op {op} to a decision entry")
@@ -1566,8 +1623,8 @@ def write_entries(
 
     This is the one writer of durable entries. Only the accept step and the restore call it. A
     proposal whose pending field is gone is skipped. An op other than `add`, `update`, a verdict of
-    the curator and a tombstone of a workstation raises. After the batch of a scope, one
-    `HINCRBY brain-rev <scope> 1` tells the readers that the scope changed.
+    the curator, and a tombstone or a record of a workstation raises. After the batch of a scope,
+    one `HINCRBY brain-rev <scope> 1` tells the readers that the scope changed.
 
     `public_repositories` holds the casefolded repositories that the caller knows as public. A
     `publish` of an entry that names another repository is refused, so a caller that names none

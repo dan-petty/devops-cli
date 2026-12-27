@@ -60,8 +60,11 @@ Record a pending proposal with the `brain add` or `brain update` subcommand (or 
 ```bash
 uv run devops brain add --title "<title>" --body "<text>" --source "<url>" --json
 uv run devops brain update item:7 --body "<text>" --source "<url>" --json
+uv run devops brain update entry:<id> --recorded-in path:docs/adr/0001.md --json
 uv run devops brain feedback entry:<id> --op stale --json
 ```
+
+`--recorded-in` (or `recorded_in`) names the docs line that records a decision entry of your own client. Name a merged line only: this is step 10 of Cadence F in `docs/ROUTINE_TASKS.md`, and it writes no docs line. The text of the entry stays, so give no other field of the text. For an entry whose `scope` is `owner`, add `--owner-scope`.
 
 Mark a durable entry that you read with `brain feedback` (or `brain_feedback`) and one of four ops: `stale` (it is out of date), `wrong` (it states a false claim), `confirm` (you checked it and it holds) or `tombstone` (you deleted the note, so its entry must go). `confirm` and `tombstone` work for an entry of your own client. For an entry whose `scope` is `owner`, add `--owner-scope` (or `owner_scope`), because the call marks an entry of your repository without it. The call writes a pending proposal, as `add` does, and the accept step decides it. A call sends the client of the workstation, so no argument names a client.
 

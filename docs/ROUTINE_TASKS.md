@@ -349,13 +349,15 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
      Owner decision YYYY-MM-DD (#<item>): "<quote>"
      ```
   9. A second agent checks each draft against its note. It also checks the coverage: each note of the census has one disposition. It posts one comment on the item. The retry limit is 1 ([SECURITY.md](../SECURITY.md#agent-steps)).
-  10. After each merge, find each confirmed claim that the brain holds as a decision entry. Send an update that sets `recorded_in` to the `path:` link of the docs line. `devops brain memory push` and the accept step bring the decision entries into the brain. With no such entry, this step has no work.
+  10. After each merge, find each confirmed claim that the brain holds as a decision entry. `devops brain list --own-ids` prints a row with `decision` and `no` for each unrecorded one. Run `devops brain update <identifier> --recorded-in path:<file of the docs line>`, with `--owner-scope` for a row of the scope `owner`. The accept step then sets `recorded_in`, and `unrecorded_decisions` goes down. `devops brain memory push` and the accept step bring the decision entries into the brain. With no such entry, this step has no work.
 - **Commands**:
   ```bash
   devops brain status
   cat <draft> | devops brain gate --stdin --origin workstation --json
   devops roadmap intake --title "<title>" --body-file <draft> --confirm
   devops gh issue view <n> --json body --jq .body
+  devops brain list --own-ids
+  devops brain update <identifier> --recorded-in path:<file of the docs line> --owner-scope
   ```
   Check the cap of an item with `devops gh issue view <n> --json body --jq .body | grep -c "Claimed by an agent memory note"`. The count is 5 or less.
 

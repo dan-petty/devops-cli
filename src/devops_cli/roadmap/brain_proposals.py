@@ -29,6 +29,10 @@ decides the tombstones of a scope before each other proposal, so no full scope d
 writer retires the entry and makes it private. A proposal of the curator that waits for the same
 entry was made before its end, so it is refused.
 
+**A record names the docs line of a decision.** It is the op of a client that found its claim on
+GitHub (#11855). It passes the checks of a proposal with a text, and the writer sets `recorded_in`
+of the entry and changes no text.
+
 **A plan writes nothing.** `plan_proposals` gives the same verdict, support and reason for each
 pending `add`, `update` and `tombstone` proposal and writes no entry, no pending field and no event.
 It writes one `brain_plan` log line with ids for each tombstone. The daily run writes the planned
@@ -71,6 +75,13 @@ _REASON_VERDICT: Final[str] = "the verdict fits its entry"
 _REASON_MISFIT: Final[str] = "the verdict does not fit its entry"
 _REASON_DELETED: Final[str] = "the client deleted its note"
 _REASON_NO_NOTE: Final[str] = "the client has no such entry"
+_REASON_RECORDED: Final[str] = "a docs line records the decision"
+_REASON_NO_RECORD: Final[str] = "the entry takes no docs line"
+# The reasons of an op with no text: the one of a write, and the one of an op that does not fit.
+_OP_REASONS: Final[Mapping[str, tuple[str, str]]] = {
+    brain_store.TOMBSTONE: (_REASON_DELETED, _REASON_NO_NOTE),
+    brain_store.RECORD: (_REASON_RECORDED, _REASON_NO_RECORD),
+}
 PROPOSAL_OUTCOMES: Final[tuple[str, ...]] = (
     "accepted",
     "refused_no_source",
@@ -285,7 +296,7 @@ def _planned_outcome(decision: ProposalDecision) -> str:
         return "refused_no_source"
     if decision.reason == _REASON_CAPACITY:
         return "refused_cap"
-    if decision.reason.startswith((_REASON_MISFIT, _REASON_NO_NOTE)):
+    if decision.reason.startswith((_REASON_MISFIT, _REASON_NO_NOTE, _REASON_NO_RECORD)):
         return "refused_verdict"
     return "refused_gate"
 
@@ -298,6 +309,11 @@ def _is_verdict(proposal: PendingProposal) -> bool:
 def _is_tombstone(proposal: PendingProposal) -> bool:
     """Whether `proposal` says that its client deleted the note."""
     return proposal.origin is GateOrigin.WORKSTATION and proposal.op == brain_store.TOMBSTONE
+
+
+def _is_record(proposal: PendingProposal) -> bool:
+    """Whether `proposal` names the docs line of a decision."""
+    return proposal.origin is GateOrigin.WORKSTATION and proposal.op == brain_store.RECORD
 
 
 def _tombstones_first(scope: str) -> list[PendingProposal]:
@@ -326,11 +342,11 @@ def _public_repositories(client: ValkeyClient, proposal: PendingProposal) -> fro
 def _decide(
     proposal: PendingProposal, now: datetime, deleted: frozenset[str] = frozenset()
 ) -> ProposalDecision | None:
-    """The decision of one `add` or `update` proposal, one verdict or one tombstone, and its write;
+    """The decision of one `add` or `update` proposal, verdict, tombstone or record, and its write;
     None when another writer took the proposal first. `deleted` holds the entries that a tombstone
     of this run ended: a proposal of the curator for one of them is refused."""
     client, has_text = brain_store.store_client(), proposal.op in brain_store.CONTENT_OPS
-    refusal = _refusal(proposal) if has_text else None
+    refusal = _refusal(proposal) if has_text or _is_record(proposal) else None
     if proposal.origin is GateOrigin.CURATOR and proposal.identifier in deleted:
         refusal = f"{_REASON_MISFIT}: deleted"
     if refusal is not None:
@@ -346,16 +362,14 @@ def _decide(
     (outcome,) = brain_store.write_entries(
         [record], now=now, public_repositories=_public_repositories(client, proposal)
     )
-    tombstone = _is_tombstone(proposal)
+    applied, misfit = _OP_REASONS.get(proposal.op, (_REASON_VERDICT, _REASON_MISFIT))
     if outcome.status == "written":
-        reason = _REASON_DELETED if tombstone else _REASON_VERDICT
         return ProposalDecision(
-            proposal, ProposalState.ACCEPTED, _REASON_SOURCED if has_text else reason
+            proposal, ProposalState.ACCEPTED, _REASON_SOURCED if has_text else applied
         )
     if outcome.status == "refused":
         _drop(client, proposal)
-        reason = f"{_REASON_NO_NOTE if tombstone else _REASON_MISFIT}: {outcome.rule}"
-        return ProposalDecision(proposal, ProposalState.REFUSED, reason)
+        return ProposalDecision(proposal, ProposalState.REFUSED, f"{misfit}: {outcome.rule}")
     if outcome.status == "missing":
         _drop(client, proposal)
         return ProposalDecision(proposal, ProposalState.REFUSED, _REASON_MISSING)
@@ -367,7 +381,7 @@ def _decide(
 
 
 def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
-    """Decide each pending `add` and `update` proposal, each verdict and each tombstone of `scope`,
+    """Decide each pending `add` and `update` proposal, verdict, tombstone and record of `scope`,
     the tombstones first, and write the entry of each accepted one through the writer function.
 
     A proposal that another writer decided first is left out of the result. Another op waits in
@@ -377,7 +391,8 @@ def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
     deleted: set[str] = set()
     for proposal in _tombstones_first(scope):
         tombstone = _is_tombstone(proposal)
-        if not (tombstone or proposal.op in brain_store.CONTENT_OPS or _is_verdict(proposal)):
+        own = tombstone or _is_record(proposal)
+        if not (own or proposal.op in brain_store.CONTENT_OPS or _is_verdict(proposal)):
             continue
         decision = _decide(proposal, now, frozenset(deleted))
         if decision is not None:

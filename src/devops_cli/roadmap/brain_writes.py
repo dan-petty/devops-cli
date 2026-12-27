@@ -55,7 +55,7 @@ from devops_cli.roadmap.brain_client import ask_brain, state_folder
 from devops_cli.roadmap.brain_contract import SCHEMA_REFUSED, unknown_argument
 from devops_cli.roadmap.brain_gate import GateResult, gate_text
 from devops_cli.roadmap.brain_remote import _session_repository, _visibility
-from devops_cli.roadmap.brain_store import OWNER_SCOPE, ProposalRequest, ProposeResult
+from devops_cli.roadmap.brain_store import OWNER_SCOPE, RECORD, ProposalRequest, ProposeResult
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,9 @@ def _tool_call(request: ProposalRequest, repository: str) -> tuple[str, dict[str
     """The tool of `request` and its arguments. Each tool takes a repository, also for an entry of
     the owner scope."""
     target = {"repo": repository, **_owner_argument(request)}
+    if request.op == RECORD:
+        [link] = request.sources
+        return "brain_update", {"entry_id": request.identifier, "recorded_in": link, **target}
     if request.op not in ("add", "update"):
         return "brain_feedback", {"entry_id": request.identifier, "op": request.op, **target}
     text = {"title": request.title, "body": request.body, "source": list(request.sources)}
@@ -103,7 +106,8 @@ def _note_arguments(request: ProposalRequest) -> dict[str, Any]:
 def _gate(arguments: dict[str, Any]) -> GateResult:
     """The result of the local gate for each text that a tool call holds."""
     sources = arguments.get("source")
-    texts = [arguments.get(name, "") for name in ("title", "body", "entry_id", "origin_key")]
+    names = ("title", "body", "entry_id", "origin_key", "recorded_in")
+    texts = [arguments.get(name, "") for name in names]
     return gate_text("\n".join(map(str, texts + (sources if isinstance(sources, list) else []))))
 
 
