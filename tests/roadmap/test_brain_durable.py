@@ -13,8 +13,9 @@ from typing import Any
 import pytest
 
 from devops_cli.roadmap.brain_gate import GateOrigin
-from devops_cli.roadmap.brain_store import entries_key, pending_key, rev_key
+from devops_cli.roadmap.brain_store import entries_key, h16, pending_key, rev_key
 from devops_cli.roadmap.brain_visibility import Reader
+from tests.support.brain_pending import pending_record
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -317,40 +318,124 @@ def test_a_marked_entry_shows_in_an_explicit_search_with_its_marks(client: Any) 
 # ── the pending tier ──────────────────────────────────────────────────────────────────────
 
 
-def _pending(client: Any, scope: str, pid: str, author: str, **fields: Any) -> None:
-    record = {
-        "id": pid,
-        "identifier": f"i-{pid}",
-        "kind": "insight",
-        "title": f"title {pid}",
-        "body": f"retry of {pid}",
-        "scope": scope,
-        "author": author,
-        "origin_class": "workstation",
-        "marks": [],
-        "links": [],
-        "gate_private": False,
-    }
-    record.update(fields)
-    client.execute("HSET", pending_key(GateOrigin.WORKSTATION, scope), pid, json.dumps(record))
+P1, P2 = "1" * 16, "2" * 16
+# The value of a field that a test takes out of a record.
+GONE: Any = object()
+
+
+def _pending(client: Any, place: str, pid: str, author: str, **fields: Any) -> None:
+    """Write a waiting record of the scope `place` in the form of `propose`, with `fields` set."""
+    record = pending_record(pid, place, author) | {"body": f"retry of {pid}"} | fields
+    raw = json.dumps({name: value for name, value in record.items() if value is not GONE})
+    client.execute("HSET", pending_key(GateOrigin.WORKSTATION, place), pid, raw)
 
 
 def test_only_the_own_pending_entries_appear(client: Any) -> None:
-    _pending(client, REPO, "p1", "ws-1")
-    _pending(client, REPO, "p2", "ws-2")
+    _pending(client, REPO, P1, "ws-1")
+    _pending(client, REPO, P2, "ws-2")
 
     hits = _search("retry", _reader(), client)
 
-    assert [hit["id"] for hit in hits] == ["proposal:p1"]
+    assert [hit["id"] for hit in hits] == [f"proposal:{P1}"]
     assert hits[0]["tier"] == "pending"
     assert hits[0]["state"] == "pending"
 
 
 def test_a_public_session_reads_no_pending_entry_that_is_private(client: Any) -> None:
     """A pending proposal holds no visibility yet, so a public session reads none of them."""
-    _pending(client, REPO, "p1", "ws-1")
+    _pending(client, REPO, P1, "ws-1")
 
     assert _search("retry", _reader(repo_public=True), client) == []
+
+
+def _reads(client: Any) -> dict[str, Any]:
+    """What each read gives of the pending proposals of the client."""
+    from devops_cli.roadmap import brain_durable
+
+    brain_durable.reset_entries_cache()
+    ids = brain_durable.own_ids(_reader(), client=client)["ids"]
+    lines = brain_durable.digest_lines(_reader(harness="kilo"), 8_000, client=client)
+    return {
+        "search": [hit["id"] for hit in _search("retry", _reader(), client)],
+        "ids": [row["identifier"] for row in ids],
+        "digest": [line.split()[1] for line in lines],
+        "show": [
+            pid
+            for pid in (P1, P2)
+            if brain_durable.read_entry(f"proposal:{pid}", _reader(), client=client)
+        ],
+    }
+
+
+GOOD = {
+    "search": [f"proposal:{P1}"],
+    "ids": [h16(P1)],
+    "digest": [f"proposal:{P1}"],
+    "show": [P1],
+}
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        pytest.param({"provenance": 7}, id="provenance-number"),
+        pytest.param({"provenance": ["retry"]}, id="provenance-list"),
+        pytest.param({"provenance": GONE}, id="no-provenance"),
+        pytest.param({"marks": 7}, id="marks"),
+        pytest.param({"title": ["retry"]}, id="title"),
+        pytest.param({"id": P1}, id="id-of-another"),
+        pytest.param({"scope": OTHER}, id="scope"),
+        pytest.param({"origin_class": "curator"}, id="origin"),
+        pytest.param({"created_at": "retry"}, id="time"),
+        pytest.param({"valid_from": "2026-12-16\ud83d06:00:00"}, id="time-with-half-a-pair"),
+        pytest.param({"schema": 99, "provenance": 7}, id="newer-schema"),
+    ],
+)
+def test_a_damaged_pending_record_costs_that_record_only(
+    client: Any, caplog: pytest.LogCaptureFixture, damage: dict[str, Any]
+) -> None:
+    """The endpoint can write the pending hash directly. Each read gives the good proposal, raises
+    nothing and writes no log line: the accept step names the record once a day."""
+    _pending(client, REPO, P1, "ws-1")
+    _pending(client, REPO, P2, "ws-1", **damage)
+
+    assert _reads(client) == GOOD
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    "raw", ["retry", "[]", "[" * 200_000, b"\xff"], ids=["text", "list", "deep", "bytes"]
+)
+def test_a_pending_field_that_holds_no_record_costs_that_field_only(client: Any, raw: Any) -> None:
+    _pending(client, REPO, P1, "ws-1")
+    client.execute("HSET", pending_key(GateOrigin.WORKSTATION, REPO), P2, raw)
+
+    assert _reads(client) == GOOD
+
+
+def test_a_read_gives_no_field_that_propose_does_not_write(client: Any) -> None:
+    """The accept step checks no such field, and a read of the good record keeps its form."""
+    foreign = {"links": 7, "visibility": "public", "review_state": "approved", "valid_until": "x"}
+    _pending(client, REPO, P1, "ws-1", kind="decision", recorded_in="path:docs/a.md", **foreign)
+
+    (hit,) = _search("retry", _reader(), client)
+
+    assert (hit["links"], hit["visibility"], hit["review_state"]) == (
+        [],
+        "private",
+        "pending_review",
+    )
+    assert (hit["validity"]["valid_until"], hit["decision"]) == (
+        "",
+        "claim, not a rule; possibly replaced",
+    )
+
+
+def test_a_read_shows_a_record_of_a_newer_schema_that_it_can_read(client: Any) -> None:
+    """An endpoint can go back to an older release while a record waits."""
+    _pending(client, REPO, P1, "ws-1", schema=99, later={"form": 1})
+
+    assert _reads(client) == GOOD
 
 
 def test_an_empty_query_gives_no_hit(client: Any) -> None:
@@ -375,25 +460,14 @@ def test_a_store_that_does_not_answer_raises_the_store_error(client: Any) -> Non
 def test_a_digest_holds_no_pending_feedback_proposal(client: Any) -> None:
     from devops_cli.roadmap import brain_durable
 
-    _put(client, REPO, _entry("a"))
-    provenance = {"client": "ws-1", "harness": "claude-code"}
-    _pending(client, REPO, "p1", "ws-1", op="add", provenance=provenance)
-    _pending(
-        client,
-        REPO,
-        "p2",
-        "ws-1",
-        op="stale",
-        kind="",
-        title="",
-        body="",
-        provenance=provenance,
-    )
+    _put(client, REPO, _entry("a", updated_at="2026-12-21T10:00:00+00:00"))
+    _pending(client, REPO, P1, "ws-1")
+    _pending(client, REPO, P2, "ws-1", op="stale", kind="", title="", body="")
 
     brain_durable.reset_entries_cache()
     lines = brain_durable.digest_lines(_reader(harness="kilo"), 8_000, client=client)
 
-    assert [line.split()[1] for line in lines] == ["entry:a", "proposal:p1"]
+    assert [line.split()[1] for line in lines] == ["entry:a", f"proposal:{P1}"]
 
 
 def test_a_digest_of_more_than_the_limit_is_refused(client: Any) -> None:

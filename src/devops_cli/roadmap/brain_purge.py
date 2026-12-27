@@ -199,6 +199,8 @@ def _strip_entry_from_digest(raw_value: str, entry_id: str) -> str | None:
 
 
 def _delete_pending_copies(client: ValkeyClient, entry_id: str) -> int:
+    """Delete each pending field that has the id or names the entry. A value that is no record names
+    none, and an error here would stop the purge between its steps (#11904)."""
     deleted = 0
     for key in _scan_keys(client, f"{_PENDING_PREFIX}*"):
         fields = hash_fields(key, client=client)
@@ -209,7 +211,9 @@ def _delete_pending_copies(client: ValkeyClient, entry_id: str) -> int:
                 continue
             try:
                 payload = json.loads(_decode(raw_val))
-            except json.JSONDecodeError:
+            except ValueError, RecursionError:
+                continue
+            if not isinstance(payload, dict):
                 continue
             if payload.get("identifier") == entry_id or payload.get("id") == entry_id:
                 to_delete.append(field_name)

@@ -996,8 +996,9 @@ BRAIN_PROPOSALS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Decisions of pending project brain proposals (#9640), by outcome: accepted, "
-    "refused_no_source, refused_gate, refused_cap or refused_verdict (a verdict that does not "
-    "fit its entry, #11728) in mode on, and planned_accept, "
+    "refused_no_source, refused_gate (a check of propose refuses the waiting record, #11905), "
+    "refused_cap or refused_verdict (a verdict that does not fit its entry, #11728) in mode on, "
+    "and planned_accept, "
     "planned_refuse or planned_refused_cap in mode plan. A brain command sends a zero sample of "
     "each of these outcomes when it starts, so the rule BrainCapRefusals reads a series before the "
     "first refusal at the cap (#10779). The publish phase of a stage or implement run counts "

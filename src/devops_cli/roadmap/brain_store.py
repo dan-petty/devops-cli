@@ -11,10 +11,14 @@ one writer function (#9691, #11728, ADR 0072 items 1 to 3 and 5).
 
 The owner scope has no `<owner>/<name>` suffix (ADR 0022). `<scope>` is `owner` in a record.
 
-**`propose`** is the one door of a proposal. It runs, in this order: caller, schema, rights of the
-origin class, the privacy gate of #9687, deny, dedupe, caps, fill guard, version guard, write and
-one ids-only log line. A refusal names its rule and never the value. A write that the store does
-not take raises `BrainStoreError`.
+**`propose`** is the one door of a proposal. It runs, in this order: caller, schema, identifier,
+sources, rights of the origin class, the privacy gate of #9687, deny, dedupe, caps, fill guard,
+version guard, write and one ids-only log line. A refusal names its rule and never the value. A
+write that the store does not take raises `BrainStoreError`.
+
+**`check_request`** runs the checks of `propose` that read no store. The accept step gives it the
+request of each waiting record, because the store user of the endpoint can write the pending hashes
+of the workstations directly (#11905).
 
 **`write_entries`** is the one writer of an entry. Its callers are the accept step of
 `brain_proposals` and the restore of `brain_purge`. For each proposal it watches the entries hashes
@@ -163,7 +167,9 @@ _LINK_HOPS: Final[int] = 3
 _LINK_TIMEOUT_SECONDS: Final[float] = 10.0
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 _SECURITY: Final = "security"
-_MARKS: Final = ("injection", "action", _SECURITY)
+MARKS: Final[tuple[str, ...]] = ("injection", "action", _SECURITY)
+# The form of the id of an entry and of a proposal, which `h16` gives.
+ID_RE: Final = re.compile(r"[0-9a-f]{16}")
 # The fields of a note that an entry holds beside its provenance.
 _NOTE_FIELDS: Final = ("valid_from", "review_by", _SECURITY)
 
@@ -547,7 +553,7 @@ def _json(raw: bytes | str | None) -> dict[str, Any] | None:
         return None
     try:
         record = json.loads(raw)
-    except ValueError:
+    except ValueError, RecursionError:
         return None
     return record if isinstance(record, dict) else None
 
@@ -599,11 +605,23 @@ def _check_caller(caller: Caller) -> ProposeResult | None:
     return None
 
 
+def _check_text(draft: _Draft) -> ProposeResult | None:
+    """UTF-8 can encode each text of the request. Half of a surrogate pair is no character, so no
+    output can hold it. The rule is not `schema`, for the reason that `_check_identifier` gives."""
+    request = draft.request
+    texts = [request.title, request.body, request.topic, request.origin_key, *request.sources]
+    try:
+        "\n".join([*texts, *request.judged.values()]).encode()
+    except UnicodeEncodeError:
+        return _refuse("text", draft)
+    return None
+
+
 def _check_schema(draft: _Draft) -> ProposeResult | None:
     """One record a call: a known op and kind, a title and a body in the limits, a schema that
-    this release reads, and sources of a known form."""
-    request, config = draft.request, draft.config
-    limit = config.variant_max_bytes if draft.origin is GateOrigin.JOB else config.entry_max_bytes
+    this release reads, sources of a known form, and a topic for a job only."""
+    request, config, is_job = draft.request, draft.config, draft.origin is GateOrigin.JOB
+    limit = config.variant_max_bytes if is_job else config.entry_max_bytes
     if request.schema > SCHEMA:
         return _refuse("schema", draft)
     if len(request.title) > _MAX_TITLE or request.kind not in (
@@ -615,16 +633,25 @@ def _check_schema(draft: _Draft) -> ProposeResult | None:
         return _refuse("schema", draft)
     if len(request.body.encode("utf-8")) > limit or len(request.sources) > MAX_LINKS:
         return _refuse("schema", draft)
-    if draft.origin is GateOrigin.JOB and not _TOPIC_RE.fullmatch(request.topic):
+    if (is_job and not _TOPIC_RE.fullmatch(request.topic)) or (request.topic and not is_job):
         return _refuse("schema", draft)
     if request.op not in CONTENT_OPS and not request.identifier:
         return _refuse("schema", draft)
     return None
 
 
+def _check_identifier(draft: _Draft) -> ProposeResult | None:
+    """The identifier that a request names has the form of an id. The rule is not `schema`: no later
+    release takes another one, so the client keeps no copy of the record."""
+    named = draft.request.identifier
+    if named and not ID_RE.fullmatch(named.removeprefix("entry:")):
+        return _refuse("identifier", draft)
+    return None
+
+
 def _check_sources(draft: _Draft) -> ProposeResult | None:
     """Each web address of the sources is one that the accept step can read. The rule is not
-    `schema`: no later release takes such a source, so the client keeps no copy of the record."""
+    `schema`, for the reason that `_check_identifier` gives."""
     links = [ref for ref in source_links(draft.request.sources) if ref.startswith("url:")]
     return _refuse("source", draft) if any(_address(ref) is None for ref in links) else None
 
@@ -663,19 +690,57 @@ def _identify(draft: _Draft) -> None:
 
 
 def _check_gate(draft: _Draft) -> ProposeResult | None:
-    """The gate of #9687 over each text of the request. A refusal gives its rule; a mark goes to
-    the record, and a private finding makes the entry private. The security class of a note marks it
-    as a word of that class does."""
-    request = draft.request
-    text = "\n".join([request.title, request.body, request.topic, *request.sources])
+    """The gate of #9687 over each text of the request and the names of its caller. A refusal gives
+    its rule; a mark goes to the record, and a private finding makes the entry private. The security
+    class of a note marks it as a word of that class does."""
+    request, names = draft.request, (draft.caller.client, draft.caller.harness)
+    text = "\n".join([request.title, request.body, request.topic, *request.sources, *names])
     private = draft.origin is GateOrigin.WORKSTATION and request.is_private_source
     result = gate_text(text, origin=draft.origin, private_source=private or request.private_source)
     if result.refused is not None:
         return _refuse(result.refused, draft)
     named = {_SECURITY} if request.note is not None and request.note.security else set()
-    draft.marks = [mark for mark in _MARKS if getattr(result, mark) or mark in named]
+    draft.marks = [mark for mark in MARKS if getattr(result, mark) or mark in named]
     draft.gate_private = bool(result.private_rules or named)
     return None
+
+
+def _check_request(draft: _Draft, *, waits: bool = False) -> ProposeResult | None:
+    """The checks that read no store. They give the draft its ids and its marks. An older release
+    took a web address that cannot be read (#11851), so a request that `waits` keeps it, and its
+    link gets `checked: false`."""
+    refusal = (
+        _check_caller(draft.caller)
+        or _check_text(draft)
+        or _check_schema(draft)
+        or _check_identifier(draft)
+        or (None if waits else _check_sources(draft))
+        or _check_rights(draft)
+    )
+    if refusal is not None:
+        return refusal
+    _identify(draft)
+    return _check_gate(draft)
+
+
+@dataclass(frozen=True)
+class RequestCheck:
+    """What the checks of a request give: the `rule` that refuses it, or an empty text with the
+    `marks` of its text and whether the text is private."""
+
+    rule: str = ""
+    marks: tuple[str, ...] = ()
+    gate_private: bool = False
+
+
+def check_request(caller: Caller, request: ProposalRequest) -> RequestCheck:
+    """Check the request of a waiting record as `propose` does. It reads and writes no store, so
+    deny, dedupe, caps and guards are no part of it."""
+    draft = _Draft(caller, request, load_settings().roadmap.brain, datetime.now(UTC))
+    refusal = _check_request(draft, waits=True)
+    if refusal is not None:
+        return RequestCheck(refusal.rule)
+    return RequestCheck(marks=tuple(draft.marks), gate_private=draft.gate_private)
 
 
 def _check_deny(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
@@ -774,7 +839,7 @@ def _take_back(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
         for pid, raw in hash_fields(key, client=client).items()
         if (record := _json(raw)) is not None
         and record.get("identifier") == name
-        and record.get("op") in CONTENT_OPS
+        and str(record.get("op")) in CONTENT_OPS
         and client_of(record) == draft.caller.client
     ]
     if own:
@@ -1095,16 +1160,12 @@ def propose(
 ) -> ProposeResult:
     """Write `request` as a pending proposal, or give the answer of the store or the refusal.
 
-    The checks run in this order: caller, schema, sources, rights of the origin class, gate, deny,
-    dedupe, caps, fill guard, version guard, write. A refusal gives its rule, never the value. A
-    write that the store does not take raises `BrainStoreError`.
+    The checks run in this order: those of `_check_request`, deny, dedupe, caps, fill guard, version
+    guard, write. A refusal gives its rule, never the value. A write that the store does not take
+    raises `BrainStoreError`.
     """
     draft = _Draft(caller, request, load_settings().roadmap.brain, now or datetime.now(UTC))
-    refusal = _check_caller(caller) or _check_schema(draft) or _check_sources(draft)
-    refusal = refusal or _check_rights(draft)
-    if refusal is None:
-        _identify(draft)
-        refusal = _check_gate(draft)
+    refusal = _check_request(draft)
     if refusal is not None:
         _log(draft, refusal.status, refusal.rule)
         return refusal
@@ -1288,15 +1349,12 @@ def _entry(
         "updated_at": now,
         **{name: pending[name] for name in _NOTE_FIELDS if name in pending},
     }
-    if "variants" in pending:
-        known["variants"] = list(pending["variants"])
-        known["topic"] = pending.get("topic", "")
     entry: dict[str, Any] = _without(old or {}, *_END_FIELDS) | known
     entry.setdefault("created_at", pending.get("created_at", now))
     entry.setdefault("valid_from", now)
     if entry.get(_SECURITY):
         # A caller sets the security class and never clears it, so a later text keeps it (#11734).
-        entry["marks"] = [mark for mark in _MARKS if mark == _SECURITY or mark in entry["marks"]]
+        entry["marks"] = [mark for mark in MARKS if mark == _SECURITY or mark in entry["marks"]]
         entry["gate_private"] = True
     return entry
 
@@ -1459,7 +1517,7 @@ def _check_public(entry: Mapping[str, Any], public: Collection[str]) -> None:
     result = gate_text(
         "\n".join(texts_of(entry)), origin=GateOrigin.WORKSTATION if own else GateOrigin.JOB
     )
-    found = result.refused or result.private_rules or any(getattr(result, m) for m in _MARKS)
+    found = result.refused or result.private_rules or any(getattr(result, m) for m in MARKS)
     if found or not result.public_allowed:
         raise _Misfit("gate")
     if not entry_repositories(entry) <= frozenset(public):
@@ -1811,7 +1869,9 @@ __all__ = [
     "CONTENT_OPS",
     "CURATOR_CALLER",
     "DECISION_PROTECTED_OPS",
+    "ID_RE",
     "KINDS",
+    "MARKS",
     "MAX_LINKS",
     "OWNER_SCOPE",
     "PLAIN_SCHEMA",
@@ -1827,8 +1887,10 @@ __all__ = [
     "Note",
     "ProposalRequest",
     "ProposeResult",
+    "RequestCheck",
     "WriteOutcome",
     "check_links",
+    "check_request",
     "check_store",
     "deny_key",
     "end_pending",

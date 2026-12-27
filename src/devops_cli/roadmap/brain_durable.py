@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -34,8 +33,10 @@ from devops_cli.config.settings import RoadmapBrainConfig, load_settings
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.brain_gate import GateOrigin
+from devops_cli.roadmap.brain_pending import read_field
 from devops_cli.roadmap.brain_store import (
     CONTENT_OPS,
+    ID_RE,
     OWNER_SCOPE,
     deny_key,
     entries_of,
@@ -110,7 +111,6 @@ ID_FIELDS: Final[tuple[str, ...]] = (
 )
 # What a hit says of the origin of a note.
 _NOTE_NAMES: Final = ("repository", "harness", "adapter")
-_ENTRY_ID: Final = re.compile(r"[0-9a-f]{16}")
 _PENDING: Final = "pending"
 SELF: Final = "self"
 # The share of words that two entries hold in common before the collapse treats them as one hit.
@@ -364,8 +364,7 @@ def _note(provenance: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _docs_line(record: Mapping[str, Any]) -> str:
-    """The docs line that records a decision; empty for a value that the writer would refuse. A
-    pending proposal is read before the accept step, so its fields are not checked yet."""
+    """The docs line that records a decision; empty for a value that the writer would refuse."""
     link = record.get("recorded_in")
     return str(link) if is_record_link(link) else ""
 
@@ -395,14 +394,16 @@ def _haystack(hit: Mapping[str, Any]) -> str:
 
 
 def _pending_records(client: Any, scope: str, author: str) -> dict[str, dict[str, Any]]:
-    """The pending proposals of `author` in `scope`, by proposal id."""
-    fields = hash_fields(pending_key(GateOrigin.WORKSTATION, scope.casefold()), client=client)
-    found: dict[str, dict[str, Any]] = {}
-    for name, raw in fields.items():
-        record = _object(raw)
-        if record is not None and record.get("author") == author:
-            found[name] = record
-    return found
+    """The pending proposals of `author` in `scope`, by proposal id. A damaged record is left out
+    with no log line: each daily run names it (#11904)."""
+    origin = GateOrigin.WORKSTATION
+    fields = hash_fields(pending_key(origin, scope.casefold()), client=client)
+    found = {name: read_field(name, raw, origin, scope) for name, raw in fields.items()}
+    return {
+        name: field.known()
+        for name, field in found.items()
+        if field.held is not None and field.held.author == author
+    }
 
 
 def _pending(client: Any, reader: Reader, scope: str) -> list[dict[str, Any]]:
@@ -537,7 +538,7 @@ def own_ids(
     rows.sort(key=lambda row: tuple(row.values()))
     found = {"ids": rows, "deny": _denies(connection, scopes, reader)}
     return {
-        name: [row for row in listed if _ENTRY_ID.fullmatch(row["identifier"])]
+        name: [row for row in listed if ID_RE.fullmatch(row["identifier"])]
         for name, listed in found.items()
     }
 

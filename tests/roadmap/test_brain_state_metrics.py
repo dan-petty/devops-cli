@@ -7,6 +7,7 @@ of #9691 writes, and reads the samples that one cycle of the state loop would se
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +16,15 @@ import pytest
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import brain_state_metrics
 from devops_cli.roadmap.brain_gate import GateOrigin
-from devops_cli.roadmap.brain_store import entries_key, pending_key
+from devops_cli.roadmap.brain_store import (
+    CURATOR_CALLER,
+    WORKSTATION_CALLER,
+    Caller,
+    ProposalRequest,
+    entries_key,
+    pending_key,
+    propose,
+)
 from devops_cli.telemetry import instruments
 from tests.support.brain_pending import pending_record
 
@@ -83,7 +92,7 @@ def test_the_pending_gauges_give_the_count_and_the_age_of_the_oldest_by_origin(
 ) -> None:
     """Two workstation proposals, the older one 3 days old, and no job proposal."""
     key = pending_key(GateOrigin.WORKSTATION, REPO)
-    for pid, age in {"p1": timedelta(days=3), "p2": timedelta(hours=1)}.items():
+    for pid, age in {"a" * 16: timedelta(days=3), "b" * 16: timedelta(hours=1)}.items():
         record = pending_record(pid, REPO, created_at=(NOW - age).isoformat())
         _put(roadmap_state_valkey, key, pid, record)
 
@@ -96,18 +105,43 @@ def test_the_pending_gauges_give_the_count_and_the_age_of_the_oldest_by_origin(
     assert oldest[(("origin", "job"),)] == 0
 
 
+@pytest.mark.usefixtures("roadmap_state_valkey")
+def test_the_pending_gauges_take_the_record_of_each_writer() -> None:
+    """The gauges read a record with the checks of its own hash, so the record that `propose` writes
+    for a workstation, for the curator and for a job is no damage there."""
+    request = ProposalRequest("add", "lesson", REPO, title="Title", body="Body", origin_key="a")
+    job = Caller(GateOrigin.JOB, "engine-1", scope=REPO, run="run-1")
+    for days, caller, sent in (
+        (1, WORKSTATION_CALLER, request),
+        (2, CURATOR_CALLER, request),
+        (3, job, replace(request, topic="check:tests", origin_key="")),
+    ):
+        assert propose(caller, sent, now=NOW - timedelta(days=days)).status == "pending"
+
+    pending = _values("devops_cli_brain_pending")
+    oldest = _values("devops_cli_brain_proposal_oldest_age_seconds")
+
+    ages = {"workstation": 1, "curator": 2, "job": 3}
+    assert pending == {(("origin", origin),): 1 for origin in ages}
+    assert oldest == {(("origin", origin),): days * 86400 for origin, days in ages.items()}
+
+
 def test_a_damaged_proposal_is_no_backlog(roadmap_state_valkey: ValkeyCacheTier) -> None:
     """The accept step decides no damaged proposal, so the count and the age leave it out. A record
     of a newer schema waits for a newer release, and it counts."""
     key, old = pending_key(GateOrigin.WORKSTATION, REPO), (NOW - timedelta(days=9)).isoformat()
-    good = pending_record("p1", REPO, created_at=(NOW - timedelta(days=1)).isoformat())
+    first, third = "a" * 16, "c" * 16
+    good = pending_record(first, REPO, created_at=(NOW - timedelta(days=1)).isoformat())
     newer = {"schema": 9, "created_at": (NOW - timedelta(days=2)).isoformat()}
-    _put(roadmap_state_valkey, key, "p1", good)
+    _put(roadmap_state_valkey, key, first, good)
     _put(roadmap_state_valkey, key, "p2", newer)
-    _put(roadmap_state_valkey, key, "p3", pending_record("p3", REPO, created_at=old, sources=7))
-    _put(roadmap_state_valkey, key, "p4", pending_record("p1", REPO, created_at=old))
+    _put(roadmap_state_valkey, key, third, pending_record(third, REPO, created_at=old, sources=7))
+    _put(roadmap_state_valkey, key, "d" * 16, pending_record(first, REPO, created_at=old))
     for name, raw in {"p5": "[]", "p6": "7" * 5_000, "p7": "[" * 200_000}.items():
         roadmap_state_valkey.client.execute("HSET", key, name, raw)
+    # The client reads the byte 0xff in a name as U+FFFD.
+    no_text = json.dumps(pending_record("\ufffd", REPO, created_at=old))
+    roadmap_state_valkey.client.execute("HSET", key, b"\xff", no_text)
 
     pending = _values("devops_cli_brain_pending")
     oldest = _values("devops_cli_brain_proposal_oldest_age_seconds")

@@ -566,7 +566,7 @@ def sweep_sends_a_job_proposal(client: valkey.Valkey) -> tuple[Any, ...]:
                         kind="",
                         scope=scope,
                         body=f"Wrong flag {number}.",
-                        identifier=f"wrong-{number}",
+                        identifier=f"{number:016x}",
                         topic="check:wrong",
                     ),
                     now=now,

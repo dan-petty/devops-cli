@@ -41,6 +41,7 @@ NO_SOURCE = "the proposal names no source"
 SOURCED = "the proposal names a source"
 # The value of a field that a test takes out of a record.
 GONE: Any = object()
+SENT_BY = {"client": "ws-1", "harness": "devops-cli", "session": "", "adapter": "devops-cli"}
 
 
 @pytest.fixture(autouse=True)
@@ -306,8 +307,11 @@ def _assert_only_the_good_ones_are_decided(
         ("schema", True),
         ("identifier", ""),
         ("rev", 7),
+        ("rev", "Damaged text"),
         ("op", None),
         ("created_at", "Damaged text"),
+        ("created_at", "2026-12-16T06:00:00.0000000000000"),
+        ("created_at", "2026-12-16\ud83d06:00:00"),
         ("kind", GONE),
         ("kind", 7),
         ("title", GONE),
@@ -317,18 +321,27 @@ def _assert_only_the_good_ones_are_decided(
         ("body", "\ud800"),
         ("author", GONE),
         ("author", 7),
+        ("author", "ws-2"),
         ("provenance", GONE),
         ("provenance", None),
         ("provenance", "Damaged text"),
         ("provenance", {"Damaged text": 7}),
+        ("provenance", SENT_BY | {"harness": "Damaged text"}),
+        ("provenance", SENT_BY | {"adapter": "damaged"}),
+        ("provenance", SENT_BY | {"session": "damaged"}),
+        ("provenance", SENT_BY | {"later": "damaged"}),
         ("gate_private", GONE),
         ("gate_private", "Damaged text"),
         ("marks", GONE),
         ("marks", None),
         ("marks", [7]),
+        ("marks", ["Damaged text"]),
         ("security", "Damaged text"),
         ("valid_from", None),
+        ("valid_from", "2026-12-16\ud83d06:00:00"),
+        ("valid_from", "2026-12-16\n06:00:00"),
         ("review_by", "Damaged text"),
+        ("review_by", "2026-12-16\ud83d06:00:00"),
         ("target_rev", 7),
         ("other", 7),
         ("other_rev", 7),

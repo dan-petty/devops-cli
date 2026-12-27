@@ -306,6 +306,26 @@ def test_a_tombstone_takes_back_a_pending_note(reader: FakeValkey) -> None:
     assert reader.hgetall(ENTRIES) == {}
 
 
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        pytest.param(json.dumps({"identifier": NOTE, "op": ["add"]}), id="op-is-a-list"),
+        pytest.param("[" * 200_000, id="too-deep"),
+        pytest.param("7", id="number"),
+    ],
+)
+def test_a_damaged_record_stops_no_tombstone(reader: FakeValkey, damaged: str) -> None:
+    """The tombstone reads each pending record of the scope. One that is damaged stays, and the note
+    of the client goes (#11904)."""
+    _add()
+    reader.hset(PENDING, "damaged", damaged)
+
+    deleted = _delete()
+
+    assert deleted.answer == "known:withdrawn"
+    assert reader.hkeys(PENDING) == ["damaged"]
+
+
 def test_a_tombstone_takes_back_a_pending_update_and_ends_the_old_text(
     reader: FakeValkey,
 ) -> None:

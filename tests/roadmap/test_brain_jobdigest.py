@@ -312,17 +312,18 @@ def test_a_deleted_note_leaves_the_digest_before_the_accept_step(reader: FakeVal
     """Repair runs before the step that applies a tombstone, and in mode `plan` that step applies
     none. An entry that another client wrote under the name stays, and so does one with a new
     text that waits."""
+    changed, mine, theirs = "a" * 16, "b" * 16, "c" * 16
     note = {"origin_class": "workstation", **PUBLIC}
-    for name in ("mine", "theirs", "changed"):
+    for name in (mine, theirs, changed):
         _seed(reader, name, provenance={"client": "ws-1", "harness": "claude"}, **note)
-    _propose(TOMBSTONE, "mine", "ws-1")
-    _propose(TOMBSTONE, "theirs", "ws-1")
-    _seed(reader, "theirs", provenance={"client": "ws-2", "harness": "claude"}, **note)
-    _propose("update", "changed", "ws-1", title="New title", body="New text.")
+    _propose(TOMBSTONE, mine, "ws-1")
+    _propose(TOMBSTONE, theirs, "ws-1")
+    _seed(reader, theirs, provenance={"client": "ws-2", "harness": "claude"}, **note)
+    _propose("update", changed, "ws-1", title="New title", body="New text.")
 
     _repair(mode="plan")
 
-    assert _names(reader) == ["changed", "theirs"]
+    assert _names(reader) == [changed, theirs]
 
 
 # ── Order and size ─────────────────────────────────────────────────────────────────────────

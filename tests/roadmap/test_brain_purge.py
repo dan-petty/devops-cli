@@ -196,6 +196,44 @@ def test_purge_writes_no_digest_that_ended_during_the_run() -> None:
     assert base.execute("EXISTS", key) == 0
 
 
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        pytest.param("[]", id="list"),
+        pytest.param("7", id="number"),
+        pytest.param('"x"', id="text"),
+        pytest.param("null", id="null"),
+        pytest.param("7" * 5_000, id="too-many-digits"),
+        pytest.param("[" * 200_000 + "]" * 200_000, id="too-deep"),
+    ],
+)
+def test_a_pending_value_that_is_no_record_stops_no_purge(damaged: str) -> None:
+    """The purge deletes the entry first, so an error in the pending hashes would leave the copies,
+    the digest, the deny and the files on disk as they were (#11904)."""
+    base = valkey_client_on(FakeServer(server_type="valkey"))
+    eid, scope, digest = "entry-abc123", "acme/repo", "roadmap:v1:brain-jobdigest:acme/repo"
+    pending = pending_key(GateOrigin.WORKSTATION, scope)
+    base.execute("HSET", entries_key(scope), eid, json.dumps({"identifier": eid}))
+    copy = json.dumps({"identifier": eid})
+    base.execute("HSET", pending, "damaged", damaged, "copy", copy, "other", "7")
+    base.set(digest, json.dumps({"entries": [eid, "keep-1"]}))
+    client = _PersistenceClient(base, [{"rdb_last_save_time": "100"}])
+
+    result = purge_entry(eid, reason="privacy", client=client, now=_NOW)  # type: ignore[arg-type]
+
+    assert (result.deleted_entries, result.deleted_pending, result.rewritten_digests) == (1, 1, 1)
+    assert base.execute("HKEYS", pending) == ["damaged", "other"]
+    assert json.loads(base.get(digest)) == {"entries": ["keep-1"]}
+    assert json.loads(base.execute("HGET", deny_key(scope), eid))["reason"] == "purged"
+    assert base.execute("HGET", rev_key(), "purged_at") == _NOW.isoformat()
+    assert {"BGREWRITEAOF", "BGSAVE"} <= {str(command[0]) for command in client.commands}
+
+    # The id of the damaged proposal deletes it: a field goes by its name.
+    client = _PersistenceClient(base, [{"rdb_last_save_time": "100"}])
+    result = purge_entry("damaged", reason="damaged", client=client, now=_NOW)  # type: ignore[arg-type]
+    assert (result.deleted_pending, base.execute("HKEYS", pending)) == (1, ["other"])
+
+
 def test_purge_fails_immediately_when_bgrewriteaof_errors() -> None:
     """`aof_last_bgrewrite_status:err` raises `BrainStoreError` without retrying."""
     base = valkey_client_on(FakeServer(server_type="valkey"))

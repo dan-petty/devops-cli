@@ -11,18 +11,18 @@ proposals of a scope and decides each one. It is the only caller of the writer f
 | `roadmap:v1:brain-pending-ws\\|curator[:<owner>/<name>]` | hash | pending proposals, one field for each id | field TTL 45 days |
 | `roadmap:v1:brain-entries[:<owner>/<name>]` | hash | durable entries, one field for each entry id | no TTL |
 
-**One decision, one transaction.** An `add` or `update` proposal with no source is refused. One
-that the gate of #9687 refuses a second time is refused. Any other is accepted: its links get the
-checks of `check_links`, and the writer function writes the entry in one `WATCH`/`MULTI` that also
-deletes the pending field. A refusal deletes the pending field and gives the reason. A proposal
-that does not fit its scope gets a deny of the reason `capacity` for its rev, so the same text does
-not come back until it changes.
+**One decision, one transaction.** An `add` or `update` proposal with no source is refused. Any other
+is accepted: its links get the checks of `check_links`, and the writer function writes the entry in
+one `WATCH`/`MULTI` that also deletes the pending field. A refusal deletes the pending field and
+gives the reason. A proposal that does not fit its scope gets a deny of the reason `capacity` for its
+rev, so the same text does not come back until it changes.
 
 **A verdict of the curator** (`brain_store.VERDICT_OPS`) goes to the same writer function, which
 applies it only to the text that it judged. A verdict that does not fit its entry is refused with
 the rule of the writer. For a `publish`, the accept step asks GitHub for the visibility of each
 repository that the entry names, and an unknown visibility counts as private. Each other op that
 `propose` takes waits in its pending hash: the op `merge`, and the feedback ops of a workstation.
+One that `propose` does not take is refused too.
 
 **A tombstone goes first.** It is the op of a client that deleted its note (#11736). The accept step
 decides the tombstones of a scope before each other proposal, so no full scope delays one. The
@@ -33,14 +33,19 @@ entry was made before its end, so it is refused.
 GitHub (#11855). It passes the checks of a proposal with a text, and the writer sets `recorded_in`
 of the entry and changes no text.
 
-**A damaged record stays where it is.** The store user of the endpoint can write the pending hashes
-of the workstations, so `propose` is not their only writer. A record with a field that `propose`
-does not write in this form gets no decision, counts as none and stops no other proposal (#11885).
-Each run writes one `brain_left_out` log line that names the field and holds no text of the record.
-A run in mode `on` gives its field the end of a proposal, 45 days, unless it ends before that.
+**Each proposal passes the checks of `propose` again.** The store user of the endpoint can write the
+pending hashes of the workstations, so `propose` is not their only writer. A record that breaks a
+limit, a right or the gate of `propose` is refused with the rule that `propose` gives (#11905).
+
+**A damaged record stays where it is.** A record with a field that `propose` does not write in this
+form (`devops_cli.roadmap.brain_pending`) gets no decision, counts as none and stops no other
+proposal (#11885). Each run writes one `brain_left_out` log line that names the field and holds no
+text of the record. A run in mode `on` gives its field the end of a proposal, 45 days, unless it
+ends before that.
 
 **A plan writes nothing.** `plan_proposals` gives the same verdict, support and reason for each
-pending `add`, `update` and `tombstone` proposal and writes no entry, no pending field and no event.
+pending `add`, `update` and `tombstone` proposal, and for each other op that a check refuses. It
+writes no entry, no pending field and no event.
 It writes one `brain_plan` log line with ids for each tombstone. The daily run writes the planned
 fields into the pending record with `HSETEX ... KEEPTTL`.
 
@@ -52,11 +57,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import cached_property
 from typing import Any, Final
 
 from devops_cli.config.settings import load_settings
@@ -64,8 +69,14 @@ from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import repo_ref_or_none
 from devops_cli.roadmap import brain_store
-from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
-from devops_cli.roadmap.brain_pending import PendingField, read_field
+from devops_cli.roadmap.brain_gate import GateOrigin
+from devops_cli.roadmap.brain_pending import (
+    PendingField,
+    PendingRecord,
+    check_record,
+    read_field,
+    shown_id,
+)
 from devops_cli.roadmap.stores.listing_shared import repository_visibility
 from devops_cli.roadmap.stores.visibility import Visibility
 from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
@@ -104,8 +115,6 @@ PROPOSAL_OUTCOMES: Final[tuple[str, ...]] = (
 _SCAN_COUNT: Final[int] = 500
 # The pending hashes that this step decides. The review decides the proposals of jobs (#11863).
 _ACCEPTED_ORIGINS: Final = (GateOrigin.WORKSTATION, GateOrigin.CURATOR)
-# The form of a proposal id. A log line about a damaged record prints no other field name.
-_ID_RE: Final = re.compile(r"[0-9a-f]{16}")
 
 
 class ProposalState(StrEnum):
@@ -119,7 +128,8 @@ class ProposalState(StrEnum):
 @dataclass(frozen=True)
 class PendingProposal:
     """One pending proposal as the accept step reads it: the ids, the op and the kind, the text,
-    the author, the time of the write, the links that it cites, and the whole record."""
+    the author, the time of the write, the links that it cites, the whole record and its checked
+    fields."""
 
     id: str
     identifier: str
@@ -134,17 +144,25 @@ class PendingProposal:
     sources: tuple[str, ...]
     origin: GateOrigin
     record: Mapping[str, Any]
+    held: PendingRecord
+
+    @cached_property
+    def check(self) -> brain_store.RequestCheck:
+        """What the checks of `propose` give for the waiting record."""
+        return check_record(self.held)
 
     def value(self) -> dict[str, Any]:
         """The proposal as the JSON of a command holds it: its ids and its metadata, and never its
-        text, because a proposal that the gate refuses holds the value that it refused."""
+        text, because a proposal that the gate refuses holds the value that it refused. A text in
+        the place of an id or of a kind gives an empty one, and so does the author of a proposal
+        that breaks a check."""
         return {
             "id": self.id,
-            "identifier": self.identifier,
+            "identifier": shown_id(self.identifier),
             "op": self.op,
-            "kind": self.kind,
+            "kind": self.kind if self.kind in brain_store.KINDS else "",
             "scope": self.scope,
-            "author": self.author,
+            "author": "" if self.check.rule else self.author,
             "created_at": self.created_at.isoformat(),
             "origin_class": self.origin.value,
         }
@@ -216,6 +234,7 @@ def _proposal(found: PendingField, origin: GateOrigin) -> PendingProposal | None
         sources=tuple(held.sources),
         origin=origin,
         record=found.record,
+        held=held,
     )
 
 
@@ -257,13 +276,20 @@ def pending_proposals(
     return tuple(found)
 
 
-def _refusal(proposal: PendingProposal) -> str | None:
-    """The reason to refuse `proposal` before any write: no source, or a text that the gate of
-    #9687 refuses again; None when it can pass."""
-    if not proposal.sources:
+def _refusal(proposal: PendingProposal, deleted: Collection[str] = ()) -> str | None:
+    """The reason to refuse `proposal` before any write: a text or a record with no source, the
+    rule of `propose` that the waiting record breaks, or a proposal of the curator that names one of
+    the `deleted` entries or the end of a decision; None when it can pass."""
+    needs_source = proposal.op in brain_store.CONTENT_OPS or _is_record(proposal)
+    if needs_source and not proposal.sources:
         return _REASON_NO_SOURCE
-    text = "\n".join([proposal.title, proposal.body, *proposal.sources])
-    return gate_text(text, origin=proposal.origin).refused
+    if rule := proposal.check.rule:
+        return f"{_REASON_NO_RECORD}: link" if rule == "link" else rule
+    if proposal.origin is GateOrigin.CURATOR and proposal.identifier in deleted:
+        return f"{_REASON_MISFIT}: deleted"
+    if proposal.op in brain_store.DECISION_PROTECTED_OPS and proposal.kind == "decision":
+        return f"{_REASON_MISFIT}: decision"
+    return None
 
 
 def _drop(client: ValkeyClient, proposal: PendingProposal) -> None:
@@ -282,7 +308,7 @@ def _log(decision: ProposalDecision) -> None:
             {
                 "event": "brain_accept",
                 "id": decision.proposal.id,
-                "identifier": decision.proposal.identifier,
+                "identifier": shown_id(decision.proposal.identifier),
                 "scope": decision.proposal.scope,
                 "state": decision.state.value,
                 "reason": decision.reason,
@@ -296,7 +322,7 @@ def _log_left_out(name: str, origin: GateOrigin, scope: str, field: str) -> None
     form. An empty `field` means that the value is no record."""
     line = {
         "event": "brain_left_out",
-        "id": name if _ID_RE.fullmatch(name) else "",
+        "id": shown_id(name),
         "origin": origin.value,
         "scope": scope.casefold(),
         "field": field,
@@ -332,6 +358,14 @@ def _is_record(proposal: PendingProposal) -> bool:
     return proposal.origin is GateOrigin.WORKSTATION and proposal.op == brain_store.RECORD
 
 
+def _waits(proposal: PendingProposal) -> bool:
+    """Whether a run decides no op of this kind: the op `merge` and the feedback ops."""
+    has_text = proposal.op in brain_store.CONTENT_OPS
+    return not (
+        has_text or _is_verdict(proposal) or _is_tombstone(proposal) or _is_record(proposal)
+    )
+
+
 def _tombstones_first(scope: str, *, ends_damaged: bool = False) -> list[PendingProposal]:
     """The pending proposals of `scope`: the tombstones, then the others, each the oldest first."""
     pending = pending_proposals(scope, ends_damaged=ends_damaged)
@@ -357,21 +391,17 @@ def _public_repositories(client: ValkeyClient, proposal: PendingProposal) -> fro
 
 
 def _decide(
-    proposal: PendingProposal, now: datetime, deleted: frozenset[str] = frozenset()
+    proposal: PendingProposal, now: datetime, deleted: Collection[str]
 ) -> ProposalDecision | None:
-    """The decision of one `add` or `update` proposal, verdict, tombstone or record, and its write;
-    None when another writer took the proposal first. `deleted` holds the entries that a tombstone
-    of this run ended: a proposal of the curator for one of them is refused."""
+    """The decision of one proposal, and its write; None when another writer took the proposal first.
+    `deleted` holds the entries that a tombstone of this run ended."""
     client, has_text = brain_store.store_client(), proposal.op in brain_store.CONTENT_OPS
-    refusal = _refusal(proposal) if has_text or _is_record(proposal) else None
-    if proposal.origin is GateOrigin.CURATOR and proposal.identifier in deleted:
-        refusal = f"{_REASON_MISFIT}: deleted"
-    elif proposal.op in brain_store.DECISION_PROTECTED_OPS and proposal.kind == "decision":
-        refusal = f"{_REASON_MISFIT}: decision"
+    refusal = _refusal(proposal, deleted)
     if refusal is not None:
         _drop(client, proposal)
         return ProposalDecision(proposal, ProposalState.REFUSED, refusal)
-    record = dict(proposal.record)
+    check = proposal.check
+    record = {**proposal.record, "marks": list(check.marks), "gate_private": check.gate_private}
     if has_text:
         record["links"] = brain_store.check_links(
             brain_store.source_links(proposal.sources),
@@ -404,18 +434,17 @@ def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
     the tombstones first, and write the entry of each accepted one through the writer function.
 
     A proposal that another writer decided first is left out of the result. Another op waits in
-    its pending hash. A store that does not answer raises `BrainStoreError`.
+    its pending hash when it passes the checks. A store that does not answer raises
+    `BrainStoreError`.
     """
     decided: list[ProposalDecision] = []
     deleted: set[str] = set()
     for proposal in _tombstones_first(scope, ends_damaged=True):
-        tombstone = _is_tombstone(proposal)
-        own = tombstone or _is_record(proposal)
-        if not (own or proposal.op in brain_store.CONTENT_OPS or _is_verdict(proposal)):
+        if _waits(proposal) and _refusal(proposal, deleted) is None:
             continue
-        decision = _decide(proposal, now, frozenset(deleted))
+        decision = _decide(proposal, now, deleted)
         if decision is not None:
-            if tombstone and decision.state is ProposalState.ACCEPTED:
+            if _is_tombstone(proposal) and decision.state is ProposalState.ACCEPTED:
                 deleted.add(proposal.identifier)
             _log(decision)
             emit(BRAIN_PROPOSALS_TOTAL, 1, {"outcome": _planned_outcome(decision)})
@@ -428,7 +457,8 @@ def _planned_tombstone(
 ) -> PlannedProposal:
     """What a run would do with a tombstone: it applies it to an entry of the same client."""
     own = brain_store.client_of(entry) == brain_store.client_of(proposal.record) is not None
-    verdict, reason = ("accept", _REASON_DELETED) if own else ("refuse", _REASON_NO_NOTE)
+    refusal = _refusal(proposal) or (None if own else _REASON_NO_NOTE)
+    verdict, reason = ("refuse", refusal) if refusal else ("accept", _REASON_DELETED)
     return PlannedProposal(proposal, verdict, 0, reason)
 
 
@@ -452,7 +482,7 @@ def _log_planned_tombstone(planned: PlannedProposal) -> None:
         "event": "brain_plan",
         "op": proposal.op,
         "id": proposal.id,
-        "identifier": proposal.identifier,
+        "identifier": shown_id(proposal.identifier),
         "scope": proposal.scope,
         "verdict": planned.verdict,
         "reason": planned.reason,
@@ -461,12 +491,12 @@ def _log_planned_tombstone(planned: PlannedProposal) -> None:
 
 
 def plan_proposals(scope: str, now: datetime) -> tuple[PlannedProposal, ...]:
-    """The planned decision of each pending `add`, `update` and `tombstone` proposal of `scope`, the
-    tombstones first: `accept` or `refuse`, the support count (the distinct sources) and the reason.
-    It reads the pending hash and the entries hash and writes nothing but the log line of a
-    tombstone. `now` is kept for a caller that stamps a plan.
+    """The planned decision of each pending `add`, `update` and `tombstone` proposal of `scope`, and
+    of each other op that a run refuses, the tombstones first: `accept` or `refuse`, the support
+    count (the distinct sources) and the reason. It reads the pending hash and the entries hash and
+    writes nothing but the log line of a tombstone. `now` is kept for a caller that stamps a plan.
 
-    Another op waits in its pending hash. A store that does not answer raises `BrainStoreError`."""
+    A store that does not answer raises `BrainStoreError`."""
     _ = now
     planned = _planned(scope, brain_store.entries_of(scope))
     for found in planned:
@@ -482,10 +512,10 @@ def _planned(scope: str, entries: Mapping[str, Mapping[str, Any]]) -> tuple[Plan
         if _is_tombstone(proposal):
             planned.append(_planned_tombstone(proposal, entries.get(proposal.identifier)))
             continue
-        if proposal.op not in brain_store.CONTENT_OPS:
+        refusal = _refusal(proposal)
+        if refusal is None and proposal.op not in brain_store.CONTENT_OPS:
             continue
         support = len(set(proposal.sources))
-        refusal = _refusal(proposal)
         if refusal is not None:
             verdict, reason = "refuse", refusal
         elif proposal.op == "update" and proposal.identifier not in entries:
