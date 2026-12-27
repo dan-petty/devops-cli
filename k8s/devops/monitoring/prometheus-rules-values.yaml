@@ -114,7 +114,9 @@ serverFiles:
           # When all jobs of one row of a repository fail in one hour, alert after 30 minutes (#4574).
           # No pod sends 0 for a result that it did not count, so the recorded successes end 1 hour
           # after the last one. The ranges are 5 minutes, because a longer one keeps the last value
-          # of the ended series (#11126).
+          # of the ended series (#11126). The Loki query of the description finds the record that
+          # `keep_going` (src/devops_cli/roadmap/sweep.py) writes for a failed row or metrics run.
+          # Only the OpenTelemetry handler sends it, so the pod log does not hold it (#11827).
           - alert: RoadmapServiceJobsFailing
             expr: >-
               sum by (repo, row) (last_over_time(repo_lane_row:devops_cli_service_jobs_total:increase1h{result="error"}[5m])) > 0
@@ -125,7 +127,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: "All {{ $labels.row }} jobs of {{ $labels.repo }} failed in the last hour"
-              description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" | row="{{ $labels.row }}" (docs/CLUSTER.md, Roadmap service)'
+              description: '{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?{{ $labels.row }} of [^ ]+ (failed|ended)" | repo="{{ $labels.repo }}" (docs/CLUSTER.md, Roadmap service)'
           # A fix-checks Job that ended with no result line (#5027). The watch row counts it with
           # the result `none` when an eviction, a drain (exit 75) or a kill ended it, and starts
           # the next attempt within its cap; with `error` when the command exited 1, and with

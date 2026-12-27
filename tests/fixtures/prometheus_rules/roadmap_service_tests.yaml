@@ -177,7 +177,7 @@ tests:
               row: refine
             exp_annotations:
               summary: "All refine jobs of example/app failed in the last hour"
-              description: '{namespace="devops"} | json | repo="example/app" | row="refine" (docs/CLUSTER.md, Roadmap service)'
+              description: '{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?refine of [^ ]+ (failed|ended)" | repo="example/app" (docs/CLUSTER.md, Roadmap service)'
 
   - name: An error series that the last 5 minutes do not hold leaves the alert quiet
     interval: 10m
@@ -216,7 +216,7 @@ tests:
               row: refine
             exp_annotations:
               summary: "All refine jobs of example/app failed in the last hour"
-              description: '{namespace="devops"} | json | repo="example/app" | row="refine" (docs/CLUSTER.md, Roadmap service)'
+              description: '{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?refine of [^ ]+ (failed|ended)" | repo="example/app" (docs/CLUSTER.md, Roadmap service)'
 
   - name: A row that fails each round fires while another row succeeds
     interval: 1m
@@ -237,7 +237,7 @@ tests:
               row: implement
             exp_annotations:
               summary: "All implement jobs of example/app failed in the last hour"
-              description: '{namespace="devops"} | json | repo="example/app" | row="implement" (docs/CLUSTER.md, Roadmap service)'
+              description: '{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?implement of [^ ]+ (failed|ended)" | repo="example/app" (docs/CLUSTER.md, Roadmap service)'
 
   - name: A restart of the service container fires with its last termination reason; a pod with no restart and another namespace do not
     interval: 1m

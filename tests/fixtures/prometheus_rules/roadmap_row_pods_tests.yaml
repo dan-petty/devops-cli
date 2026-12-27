@@ -106,7 +106,7 @@ tests:
               row: refine
             exp_annotations:
               summary: "All refine jobs of example/app failed in the last hour"
-              description: "{namespace=\"devops\"} | json | repo=\"example/app\" | row=\"refine\" (docs/CLUSTER.md, Roadmap service)"
+              description: '{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?refine of [^ ]+ (failed|ended)" | repo="example/app" (docs/CLUSTER.md, Roadmap service)'
 
   - name: Each round of the row metrics fails beside the successes of the row watch, and only metrics fires
     interval: 1m
@@ -137,7 +137,7 @@ tests:
               row: metrics
             exp_annotations:
               summary: "All metrics jobs of example/app failed in the last hour"
-              description: "{namespace=\"devops\"} | json | repo=\"example/app\" | row=\"metrics\" (docs/CLUSTER.md, Roadmap service)"
+              description: '{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?metrics of [^ ]+ (failed|ended)" | repo="example/app" (docs/CLUSTER.md, Roadmap service)'
 
   # A pod ends after one sample, so no pod reports the row for 3 hours. The 4 pods in turn do.
   - name: Four sweep pods in turn report a row as suspended, so the alert fires after 3 hours
