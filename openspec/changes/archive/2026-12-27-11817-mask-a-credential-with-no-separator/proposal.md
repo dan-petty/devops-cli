@@ -1,0 +1,38 @@
+# Proposal: #11817
+
+## Why
+
+In a JSON string, `redact_text` leaves a credential readable when it has no separator after its name, such as `Bearer <value>` or `--password <value>`, and starts the line after another credential (#11817). The value before the line break takes the escape of the break and the name. The value after the name then has no name, so no rule reads it. `_NEXT_LINE` ends a value only before white space, or before a name with `:` or `=`.
+
+## What Changes
+
+- `_NEXT_LINE` also ends a value before a name that the rules read with a space after it: `token`, `bearer`, `basic`, `secret`, `password` and `api_key`, alone or after a prefix such as `--` or `--db-`.
+- After such a name and a space, an option or a name with a separator is no value. The line then stays masked as a whole, as before.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `secret-masking`: the requirement "A bare value in JSON text ends at the end of its line" names the third end of a value and gains two scenarios.
+
+## Impact
+
+- Code: `src/devops_cli/security/sanitizer.py` (`_NEXT_LINE`).
+- Tests: `tests/security/test_secret_redaction.py`.
+- No option, setting, message, manifest or dependency change. The change fits one pull request.
+
+## Feasibility
+
+**Premise verdict:** holds
+
+- The script of the issue prints `False True` two times on `main` at e0f0c4a46.
+- 60,000 random texts with one to four credentials each, in plain text and in one to three JSON strings: 733 values that `main` leaves readable are masked, no value that `main` masks is readable, and each result stays valid JSON.
+- The time for a JSON log of 328,000 characters with no credential changes by less than 3 % (median of 15 runs). The slowest text of the test, a value with 2,000 escapes that each have 45 hyphens after them, takes 37 ms in the place of 32 ms.
+
+## Existing Tool Considered
+
+The alternatives check of 2026-12-26 in the issue body gives the verdict none. The change extends one rule of the masker of this project and builds no new component. Cost: about 10 lines of code, 60 lines of tests and 15,000 tokens.

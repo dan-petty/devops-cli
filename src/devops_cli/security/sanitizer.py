@@ -300,10 +300,6 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # run of backslashes as a whole, because its length doubles with each string around the document.
 _VALUE_CHAR = r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"']))"""
 
-# The next line of a text in a JSON string: the escape of a line break, and white space or a name
-# with a separator. It ends a value with no quote marks, so the value does not take the name of the
-# next one. The escape has more backslashes in a document inside a string of another one.
-_NEXT_LINE = r"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
 # `pw` is a name only as a word of its own, as in `pw`, `DB_PW` and `dbPw`, because a Base64 value can
 # end in `pw=`. In JSON text, the `n` of a line break is no letter of the word after it.
 _PW_AFTER_A_MARK = r"pw(?:(?<![A-Za-z0-9]pw)|(?<=\\[nrt]pw))"
@@ -319,6 +315,17 @@ _CREDENTIAL_WORDS = rf"{_LONG_CREDENTIAL_WORDS}|{_PW}"
 # Base64 values with `==` ends in `Pw==` after a small letter or a digit, so `dbPw` is no such name.
 _NAME_START = r"(?:(?<![\w-])[\w-]{1,40})?"
 _CREDENTIAL_NAME = rf"{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS}|{_PW_AFTER_A_MARK})"
+# The next line of a text in a JSON string: the escape of a line break, and white space, a name with a
+# separator, or a name that the rules read with a space before its value, such as `Bearer` or
+# `--password` (#11817). It ends a value with no quote marks, so the value does not take the name of the
+# next one. The escape has more backslashes in a document inside a string of another one. After a name
+# and a space, an option or a name with a separator is no value, and the line stays masked as a whole.
+_NAME_BEFORE_A_SPACE = (
+    r"""(?:[^\s\\"',;:=]{0,40}[^\w\s\\"',;:=])?"""
+    r"(?i:token|bearer|basic|secret|password|api_key)[^\S\r\n]++"
+    rf"(?!-|{_CREDENTIAL_NAME}[^\S\r\n]*[:=])"
+)
+_NEXT_LINE = rf"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=]|{_NAME_BEFORE_A_SPACE})"""
 # Such a name in the text after a `Bearer` token, or the first word of a credential with no name. A
 # token can end in `/pw=`, so `pw` is no name here.
 _NEXT_CREDENTIAL = rf"(?:{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS})(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"

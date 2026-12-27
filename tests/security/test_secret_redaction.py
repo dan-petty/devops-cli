@@ -1820,6 +1820,71 @@ def test_each_line_of_a_json_string_keeps_its_name_and_loses_its_credential(
     assert json.loads(redact_text(text)) == {"env": want}
 
 
+# A line whose credential has a space and no separator after its name.
+_NEXT_LINES_WITH_NO_SEPARATOR = [
+    "Bearer {}",
+    "bearer {}",
+    "Basic {}",
+    "--password {}",
+    "--db-password {}",
+    "--token {}",
+    "token {}",
+    "secret {}",
+    "api_key {}",
+]
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["token=abc", "DB_PASSWORD=$(get-it)", "password = {}", "api_token: {}", "API_KEY=get_key(x)"],
+)
+@pytest.mark.parametrize("line", _NEXT_LINES_WITH_NO_SEPARATOR)
+@pytest.mark.parametrize("depth", [0, 1, 2, 3])
+def test_a_credential_with_no_separator_is_masked_on_the_line_after_another_one(
+    before: str, line: str, depth: int
+) -> None:
+    """The value before the line break does not take the name of the next credential (#11817)."""
+    value = base64.b64encode(b"ada:Zq7xT4mWb9Lk2Rv8").decode()
+    text = f"{before.format(_VALUE)}\n{line.format(value)}\nstatus=ok"
+    for _ in range(depth):
+        text = json.dumps({"msg": text})
+
+    masked = redact_text(text)
+    inner = masked
+    for _ in range(depth):
+        inner = json.loads(inner)["msg"]
+
+    name = line.removesuffix("{}")
+    second = inner.split("\n")[1]
+    assert (
+        value in masked,
+        second.startswith(f"{name}<masked-"),
+        inner.endswith("\nstatus=ok"),
+    ) == (
+        False,
+        True,
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    "line", ["--token DB_PASSWORD={}", "secret DB_PASSWORD={}", "Bearer --password {}"]
+)
+def test_two_names_on_the_line_after_a_credential_in_json_text_hide_the_value(line: str) -> None:
+    """A second name is no value of the first one, so the line stays masked as before (#11817)."""
+    text = json.dumps({"msg": f"token=abcdefghijkl\n{line.format(_VALUE)}"})
+
+    assert _VALUE not in redact_text(text)
+
+
+@pytest.mark.parametrize("rest", ["nBearers {}", "nmytoken {}", "nsecretary {}", "nBearer{}"])
+def test_a_value_with_a_backslash_does_not_end_before_a_word_that_is_no_name(rest: str) -> None:
+    """A value ends before the whole word of a credential only (#11817)."""
+    text = json.dumps({"msg": f"password={_VALUE}"})[:-2] + "\\" + rest.format("x y") + '"}'
+
+    assert redact_text(text).startswith('{"msg": "password=<masked-password> ')
+
+
 def test_a_quoted_password_that_looks_like_two_lines_is_masked_whole() -> None:
     """Quote marks show where the value ends."""
     text = f"password='{_VALUE}\\nname={_VALUE}' x"
