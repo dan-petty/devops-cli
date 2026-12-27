@@ -388,6 +388,7 @@ from devops_cli.roadmap.trust import (
     trusted_replies,
 )
 from devops_cli.security.code_scanning import CodeScanningAlert
+from devops_cli.security.sanitizer import SecretMatch, find_secret
 from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, emit
 
 if TYPE_CHECKING:
@@ -6022,6 +6023,7 @@ class RoundDraft:
     stop_reason: str | None = None
     searched: tuple[str, ...] = ()
     tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
+    design_secret: SecretMatch | None = None
 
 
 @dataclass(frozen=True)
@@ -6139,7 +6141,27 @@ def read_round(
     )
 
 
-def draft_round(
+def _draft_secret(round_: RoundInput, draft: RoundDraft) -> SecretMatch | None:
+    """The first changed line and mask label of the rendered design section, or None (#11860)."""
+    if draft.reply.cannot_build is not None:
+        return None
+    proposal = draft.reply.proposal
+    if proposal is None:
+        return None
+    section = render_proposal_section(proposal, [], round_.sha, set(draft.allowed_urls))
+    return find_secret(section)
+
+
+def _with_secret_finding(request: dict[str, Any], match: SecretMatch) -> dict[str, Any]:
+    """`request` with the secret retry message added to its `judge_findings` (#11860)."""
+    finding = MESSAGES.roadmap.refine_secret_retry.format(line=match.line, label=match.label)
+    return {
+        **request,
+        "judge_findings": [*request.get("judge_findings", ()), finding],
+    }
+
+
+def _draft_call(
     round_: RoundInput,
     *,
     source: Path,
@@ -6147,8 +6169,7 @@ def draft_round(
     investigator: Any = None,
     files: BlobReader | None = None,
 ) -> RoundDraft:
-    """Ask the proposal model, and investigate what its proposal leaves open (#2398). It reads the
-    clone at `source` and no roadmap."""
+    """Ask the proposal model one time, and investigate what its proposal leaves open (#2398)."""
     files = BlobReader(source, round_.sha) if files is None else files
     alert_urls = _alert_urls(round_.alert, round_.repo)
     outcome = _reply_outcome(
@@ -6168,6 +6189,56 @@ def draft_round(
         source=source,
         investigator=investigator,
         files=files,
+    )
+
+
+def draft_round(
+    round_: RoundInput,
+    *,
+    source: Path,
+    client: LLMClient | Any,
+    investigator: Any = None,
+    files: BlobReader | None = None,
+) -> RoundDraft:
+    """Ask the proposal model, and investigate what its proposal leaves open (#2398). It asks one
+    more time when the secret mask changes the rendered design section (#11860)."""
+    files = BlobReader(source, round_.sha) if files is None else files
+    first = _draft_call(
+        round_, source=source, client=client, investigator=investigator, files=files
+    )
+    match = _draft_secret(round_, first)
+    if match is None:
+        return first
+    retry_round = replace(round_, request=_with_secret_finding(round_.request, match))
+    second = _draft_call(
+        retry_round, source=source, client=client, investigator=investigator, files=files
+    )
+    return replace(second, design_secret=_draft_secret(round_, second))
+
+
+def _design_secret_edit(round_: RoundInput, draft: RoundDraft) -> RefinedItem:
+    """The result of a round whose design replies all fail the secret check (#11860)."""
+    match = draft.design_secret
+    if match is None:
+        raise ValidationError("_design_secret_edit requires a design secret match")
+    detail = MESSAGES.roadmap.refine_secret_line.format(
+        where="design section", line=match.line, label=match.label
+    )
+    seen_body_hash, seen_section_hash = body_hashes(round_.body)
+    return RefinedItem(
+        item=round_.item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=step_comment(round_.item, NextStep.EDIT, (detail,)),
+        new_body=round_.body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=NextStep.EDIT,
+        step_details=(detail,),
+        read_body_hash=hash_text(round_.body),
+        read_at=datetime.now(UTC),
     )
 
 
@@ -6213,6 +6284,8 @@ def decide_round(
             tool_calls=draft.tool_calls,
             stop_reason=draft.stop_reason,
         )
+    if draft.design_secret is not None:
+        return _design_secret_edit(round_, draft)
     if cannot_build is None:
         decision = _with_blockers(
             store,
@@ -6405,6 +6478,24 @@ def finish_round(
 
     if len(new_body) > CONST_ROADMAP_REFINE_MAX_BODY_CHARS:
         return _too_big_round(round_, decision)
+
+    # Stage selection reads an item only when `redact_text` leaves its title and body unchanged
+    # (#11860). Refine marks an item Ready only after the same check on the title and the
+    # assembled body, which holds the existing text and the new section.
+    if is_ready:
+        title_secret = find_secret(item.title)
+        body_secret = None if title_secret is not None else find_secret(new_body)
+        secret = title_secret or body_secret
+        if secret is not None:
+            where = "title" if title_secret is not None else "body"
+            detail = MESSAGES.roadmap.refine_secret_line.format(
+                where=where, line=secret.line, label=secret.label
+            )
+            is_ready = False
+            step = NextStep.EDIT
+            blocked_by = ()
+            details = (sanitize_text(detail, allowed_urls),)
+            deferred = ()
 
     # One comment gives the next step; a Ready item refine finds not ready goes back to New (#1515).
     # A refusal of the review is a job failure, which writes no comment (#4798). A wait on a person

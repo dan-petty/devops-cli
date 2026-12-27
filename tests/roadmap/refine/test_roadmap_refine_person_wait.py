@@ -688,6 +688,12 @@ def test_refine_rules_since_is_later_than_2026_12_09() -> None:
     assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
 
 
+def test_refine_rules_since_is_later_than_2026_12_15() -> None:
+    """Refine checks the secret mask before the Ready mark, so each item under the older rules
+    gets one new round (#11860)."""
+    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 15, 0, 0, tzinfo=UTC)
+
+
 def test_wait_refs_ignores_cross_repo_pr_link_and_resolves_qualified_repo_refs() -> None:
     """Cross-repo PR/issue/discussion links and foreign `owner/name#n` do not watch the own repo (#7379)."""
     cross_pr = _wait_refs(

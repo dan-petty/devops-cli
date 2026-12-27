@@ -27,13 +27,25 @@ from devops_cli.exceptions import RoadmapRefineError, ServiceStoppingError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.body_hash import body_hashes
-from devops_cli.roadmap.refine.refine import apply_refine, plan_refine
+from devops_cli.roadmap.refine.refine import (
+    NextStep,
+    RefinementProposal,
+    apply_refine,
+    plan_refine,
+    render_proposal_section,
+)
 from devops_cli.roadmap.run import _row_span
 from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
+from devops_cli.security.sanitizer import find_secret, redact_text
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
-from tests.support.roadmap_refine import proposal_calls, require_item, run_refine_adapter
+from tests.support.roadmap_refine import (
+    comment_bodies,
+    proposal_calls,
+    require_item,
+    run_refine_adapter,
+)
 from tests.support.service_stop import stop_error
 
 if TYPE_CHECKING:
@@ -484,3 +496,138 @@ def test_a_section_that_changes_during_the_round_is_not_written(
         applied.changed_count,
         store.job_writes() == writes_before,
     ) == (person_body, 1, True)
+
+
+# ── The secret check of the design reply and the Ready mark (#11860) ──────────
+
+
+def _masked_secret() -> str:
+    """A credential token, built at runtime so this file holds no masked text."""
+    return "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+
+
+def _masked_reply(secret: str) -> dict[str, object]:
+    reply = json.loads(_READY)
+    reply["acceptance_criteria"][0]["then"] = f"the value {secret} is in use"
+    return reply
+
+
+def _section_match(reply: dict[str, object]) -> object:
+    section = render_proposal_section(RefinementProposal.model_validate(reply), [], "0" * 40, set())
+    match = find_secret(section)
+    assert match is not None
+    return match
+
+
+def _seed_round_item(store: InMemoryRoadmapStore, body: str = "Body") -> int:
+    store.seed_visibility(is_private=True)
+    return store.seed_issue(
+        "Item", body=body, fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"}
+    )
+
+
+def test_a_masked_design_reply_is_replaced_by_a_readable_reply(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """A design reply that holds a masked example gets one replacement request that names the
+    changed line and mask label, and refine writes the readable reply (#11860)."""
+    secret = _masked_secret()
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store)
+    first = _masked_reply(secret)
+    first["problem_statement"] = "The first masked design."
+    model_fake.answer(json.dumps(first), _READY)
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    body = store.read_issue_body(number)
+    match = _section_match(first)
+    calls = proposal_calls(model_fake)
+    findings = json.loads(calls[1].prompt)["judge_findings"]
+    assert (
+        len(calls),
+        plan.refined_items[0].is_ready,
+        require_item(store, number).status,
+        "The item needs a design." in body,
+        "The first masked design." in body,
+        secret in body,
+        any(str(match.line) in finding and match.label in finding for finding in findings),
+        any(secret in call.prompt for call in model_fake.calls),
+    ) == (2, True, "Ready", True, False, False, True, False)
+
+
+def test_two_masked_design_replies_write_no_design_and_return_the_item_on_edit(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """When both design replies fail the secret check, refine writes no section, comments the
+    changed line, and returns the item with the next step `edit` (#11860)."""
+    secret = _masked_secret()
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store)
+    before = store.read_issue_body(number)
+    masked = _masked_reply(secret)
+    model_fake.answer(json.dumps(masked), json.dumps(masked))
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    refined = plan.refined_items[0]
+    match = _section_match(masked)
+    comments = comment_bodies(store, number)
+    body = store.read_issue_body(number)
+    assert (
+        refined.next_step,
+        refined.is_ready,
+        require_item(store, number).status,
+        body,
+        "## Proposed design" in body,
+        any(str(match.line) in comment and match.label in comment for comment in comments),
+        len(proposal_calls(model_fake)),
+    ) == (NextStep.EDIT, False, "New", before, False, True, 2)
+
+
+def test_a_masked_existing_body_text_prevents_the_ready_mark(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """A masked value in existing body text keeps the item off Ready, writes the readable design
+    section, and posts a comment that names the changed line (#11860)."""
+    secret = _masked_secret()
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store, body=f"Body with {secret}")
+    model_fake.answer(_READY)
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    refined = plan.refined_items[0]
+    body = store.read_issue_body(number)
+    match = find_secret(body)
+    comments = comment_bodies(store, number)
+    assert match is not None
+    assert (
+        "## Proposed design" in body,
+        refined.is_ready,
+        refined.next_step,
+        require_item(store, number).status,
+        any(str(match.line) in comment and match.label in comment for comment in comments),
+    ) == (True, False, NextStep.EDIT, "New", True)
+
+
+def test_a_ready_item_passes_the_stage_secret_check(git_repo: Path, model_fake: ModelFake) -> None:
+    """A Ready item that refine writes has a title and body that `redact_text` leaves unchanged,
+    the predicate of stage selection (#11860)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _seed_round_item(store)
+    model_fake.answer(_READY)
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    item = require_item(store, number)
+    assert (
+        plan.refined_items[0].is_ready,
+        item.status,
+        redact_text(item.title),
+        redact_text(item.body),
+    ) == (True, "Ready", item.title, item.body)
