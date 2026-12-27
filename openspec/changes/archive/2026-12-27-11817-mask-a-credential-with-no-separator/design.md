@@ -8,4 +8,5 @@
 
 ## Rejected alternatives
 
-- End a value before each such name, also when a second name comes after it. In `secret DB_PASSWORD=<value>`, the rule for `secret` takes `DB_PASSWORD` as the value and leaves the real value readable. `main` has this fault in plain text. In JSON text after another credential, the first value took the word `secret`, so the line was masked. In 60,000 random texts, this alternative made 570 masked values readable.
+- Keep #11894 for a later pull request. In 60,000 random texts, this change alone made 570 values readable that `main` masks.
+- End a value before such a name only when no second name comes after it. A pattern for the second name must read each name that the mask reads. The first version did not, and a name such as `service.account.key1.secret` still showed its value.

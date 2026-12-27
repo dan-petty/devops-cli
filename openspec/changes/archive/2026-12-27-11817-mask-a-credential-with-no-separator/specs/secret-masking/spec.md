@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A bare value in JSON text ends at the end of its line
-In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with white space, a name and a separator, or a credential name and a space before a value, after it. A value in quote marks SHALL end at its closing mark. In a JSON document, the mark that ends a string SHALL open no value.
+In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with white space, a name and a separator, or a credential word and a space, after it. A value in quote marks SHALL end at its closing mark. In a JSON document, the mark that ends a string SHALL open no value.
 
 #### Scenario: A reference on the line before a password in a JSON string
 - **WHEN** secret masking processes `{"env": "VAULT_TOKEN=$(vault-login)\nDB_PASSWORD=hunter2hunter2"}`
@@ -25,4 +25,4 @@ In JSON text, the secret masking system SHALL end a value with no quote marks at
 
 #### Scenario: Two names on the line after a credential
 - **WHEN** secret masking processes `{"msg": "token=hunter2hunter2\nsecret DB_PASSWORD=hunter2hunter2"}`
-- **THEN** the result does not hold `hunter2hunter2`
+- **THEN** the result is `{"msg": "token=<masked-token>\nsecret DB_PASSWORD=<masked-password>"}`

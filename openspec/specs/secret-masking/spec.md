@@ -281,7 +281,7 @@ The secret masking system SHALL apply the rule above to a key in quote marks, al
 - **THEN** the value under `password` is `<masked-password>` in quote marks, and `json.loads` parses the result
 
 ### Requirement: A bare value in JSON text ends at the end of its line
-In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with white space, a name and a separator, or a credential name and a space before a value, after it. A value in quote marks SHALL end at its closing mark. In a JSON document, the mark that ends a string SHALL open no value.
+In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with white space, a name and a separator, or a credential word and a space, after it. A value in quote marks SHALL end at its closing mark. In a JSON document, the mark that ends a string SHALL open no value.
 
 #### Scenario: A reference on the line before a password in a JSON string
 - **WHEN** secret masking processes `{"env": "VAULT_TOKEN=$(vault-login)\nDB_PASSWORD=hunter2hunter2"}`
@@ -305,7 +305,7 @@ In JSON text, the secret masking system SHALL end a value with no quote marks at
 
 #### Scenario: Two names on the line after a credential
 - **WHEN** secret masking processes `{"msg": "token=hunter2hunter2\nsecret DB_PASSWORD=hunter2hunter2"}`
-- **THEN** the result does not hold `hunter2hunter2`
+- **THEN** the result is `{"msg": "token=<masked-token>\nsecret DB_PASSWORD=<masked-password>"}`
 
 ### Requirement: A reference stays after a credential name
 The secret masking system SHALL leave the value of a credential name as written when it is a variable, a template, the output of a command, a placeholder, the mask of another tool, a path in lower case, or a call of a function. It SHALL leave an unquoted number after a `token` word. `==` SHALL be no separator.
@@ -626,3 +626,18 @@ The secret masking system SHALL end the search for the string of a nested JSON d
 #### Scenario: A line with one quote mark before lines of JSON
 - **WHEN** secret masking processes a line with one quote mark, and then lines that each hold a nested JSON document with a credential
 - **THEN** each of these lines is masked as it is masked alone
+
+### Requirement: The value after two credential names is masked
+When the text after a credential word and a space is a name that ends in a credential word and has a separator and a value, the secret masking system SHALL keep that credential word and SHALL mask the value after it. It SHALL mask the text before that word when the text has 10 characters or more. An option such as `--password` after such a word and a space SHALL be no value. This holds at each depth of JSON strings, and a second run SHALL change nothing.
+
+#### Scenario: A sentence word before an assignment
+- **WHEN** secret masking processes `secret DB_PASSWORD=hunter2hunter2`
+- **THEN** the result is `secret DB_PASSWORD=<masked-password>`
+
+#### Scenario: A long name before the credential word
+- **WHEN** secret masking processes `token spring.redis.password=hunter2hunter2`
+- **THEN** the result is `token <masked-token>password=<masked-password>`
+
+#### Scenario: A credential word before an option
+- **WHEN** secret masking processes `secret --password hunter2hunter2`
+- **THEN** the result is `secret --password <masked-token>`

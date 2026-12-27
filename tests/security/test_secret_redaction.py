@@ -1868,13 +1868,58 @@ def test_a_credential_with_no_separator_is_masked_on_the_line_after_another_one(
 
 
 @pytest.mark.parametrize(
-    "line", ["--token DB_PASSWORD={}", "secret DB_PASSWORD={}", "Bearer --password {}"]
+    ("line", "masked"),
+    [
+        ("secret DB_PASSWORD={}", "secret DB_PASSWORD=<masked-password>"),
+        ('token spring.redis.password: "{}"', "token <masked-token>password=<masked-password>"),
+        ("secret prod1_dbPw={}", "secret prod1_dbPw=<masked-password>"),
+        ("Bearer Prod1DatabasePassword={}", "Bearer <masked-token>Password=<masked-password>"),
+        ("Bearer app1.secret={}", "Bearer app1.secret=<masked-secret>"),
+        ("secret --password {}", "secret --password <masked-token>"),
+        ("token db-password {}", "token db-password <masked-token>"),
+    ],
 )
-def test_two_names_on_the_line_after_a_credential_in_json_text_hide_the_value(line: str) -> None:
-    """A second name is no value of the first one, so the line stays masked as before (#11817)."""
-    text = json.dumps({"msg": f"token=abcdefghijkl\n{line.format(_VALUE)}"})
+def test_the_value_after_two_credential_names_is_masked(line: str, masked: str) -> None:
+    """The second name is no value of the first one (#11894). A second run changes nothing."""
+    result = redact_text(line.format(_VALUE))
 
-    assert _VALUE not in redact_text(text)
+    assert (result, redact_text(result)) == (masked, masked)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "secret DB_PASSWORD={}",
+        'secret service.account.key1.secret="{}"',
+        "secret prod1_dbPw={}",
+        'secret DB_PASSWORD\\": \\"{}\\"',
+        "Bearer --password {}",
+    ],
+)
+@pytest.mark.parametrize("before", ["", "token=abcdefghijkl\n"])
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_the_value_after_two_credential_names_is_masked_in_json_text(
+    before: str, line: str, depth: int
+) -> None:
+    """The name counts with each number of backslashes before its quote mark (#11894)."""
+    text = before + line.format(_VALUE)
+    for _ in range(depth):
+        text = json.dumps({"msg": text})
+
+    masked = redact_text(text)
+
+    assert (_VALUE in masked, redact_text(masked) == masked) == (False, True)
+
+
+def test_a_token_that_ends_in_a_credential_word_is_masked() -> None:
+    """A token with `pw` and `==` at its end is no name, and one before a colon stays hidden."""
+    assert (
+        redact_text(f"token {_VALUE}7Pw== is old"),
+        _VALUE in redact_text(f"token {_VALUE}7Pw: old"),
+    ) == (
+        "token <masked-token> is old",
+        False,
+    )
 
 
 @pytest.mark.parametrize("rest", ["nBearers {}", "nmytoken {}", "nsecretary {}", "nBearer{}"])

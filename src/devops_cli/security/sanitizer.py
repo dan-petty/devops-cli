@@ -91,12 +91,35 @@ def _has_a_token_shape(value: str) -> bool:
     return any(char.isupper() for char in value[1:])
 
 
+# The shortest text after a credential word and a space that the rules read as a token.
+_SPACED_VALUE_MIN_LENGTH = 10
+
+
+def _mask_spaced_value(match: re.Match[str], group: int | str) -> str:
+    """Mask the value after a credential word and a space, and keep the name of a next credential.
+
+    In `secret DB_PASSWORD=value`, the text after the space is the name of a value. The rule for names
+    runs last and needs the word `PASSWORD` to mask that value, so the word stays (#11894). A text
+    before the word that is long enough for a token is masked.
+    """
+    text, start, end = match.string, match.start(group), match.end(group)
+    before = text[match.start() : start]
+    words = (word.start() for word in _CREDENTIAL_WORD_START_RE.finditer(text, start, end))
+    name_end = next((word for word in words if _SPACED_NAME_RE.match(text, word)), None)
+    if name_end is None:
+        return before + "<masked-token>"
+    prefix = text[start:name_end]
+    if len(prefix) >= _SPACED_VALUE_MIN_LENGTH:
+        prefix = "<masked-token>"
+    return before + prefix + text[name_end : match.end()]
+
+
 def _mask_credential_like_value(match: re.Match[str]) -> str:
     """Replace a keyword-prefixed value only when it looks like a credential."""
     value = match.group(1)
     if not _looks_like_a_credential(value) or not _has_a_token_shape(value):
         return match.group(0)
-    return match.group(0)[: match.start(1) - match.start()] + "<masked-token>"
+    return _mask_spaced_value(match, 1)
 
 
 def _mask_bearer_token(match: re.Match[str]) -> str:
@@ -105,7 +128,7 @@ def _mask_bearer_token(match: re.Match[str]) -> str:
     has_both_cases = any(map(str.isupper, value)) and any(map(str.islower, value))
     if not (has_both_cases and any(char.isdigit() or char in "+~=" for char in value)):
         return match.group(0)
-    return match.group(0)[: match.start("value") - match.start()] + "<masked-token>"
+    return _mask_spaced_value(match, "value")
 
 
 # The quote mark that ends a string, with the backslashes that a JSON document inside a string of
@@ -315,20 +338,31 @@ _CREDENTIAL_WORDS = rf"{_LONG_CREDENTIAL_WORDS}|{_PW}"
 # Base64 values with `==` ends in `Pw==` after a small letter or a digit, so `dbPw` is no such name.
 _NAME_START = r"(?:(?<![\w-])[\w-]{1,40})?"
 _CREDENTIAL_NAME = rf"{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS}|{_PW_AFTER_A_MARK})"
+# The words that the rules read with a space before the value, such as `Bearer value`.
+_WORD_BEFORE_A_SPACE = r"(?i:token|bearer|basic|secret|password|api_key)"
 # The next line of a text in a JSON string: the escape of a line break, and white space, a name with a
-# separator, or a name that the rules read with a space before its value, such as `Bearer` or
-# `--password` (#11817). It ends a value with no quote marks, so the value does not take the name of the
-# next one. The escape has more backslashes in a document inside a string of another one. After a name
-# and a space, an option or a name with a separator is no value, and the line stays masked as a whole.
-_NAME_BEFORE_A_SPACE = (
-    r"""(?:[^\s\\"',;:=]{0,40}[^\w\s\\"',;:=])?"""
-    r"(?i:token|bearer|basic|secret|password|api_key)[^\S\r\n]++"
-    rf"(?!-|{_CREDENTIAL_NAME}[^\S\r\n]*[:=])"
+# separator, or such a word with a space (#11817). It ends a value with no quote marks, so the value
+# does not take the name of the next one. The escape has more backslashes in a document inside a string
+# of another one.
+_NEXT_LINE = (
+    r"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=]"""
+    rf"""|(?:[^\s\\"',;:=]{{0,40}}[^\w\s\\"',;:=])?{_WORD_BEFORE_A_SPACE}[^\S\r\n])"""
 )
-_NEXT_LINE = rf"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=]|{_NAME_BEFORE_A_SPACE})"""
 # Such a name in the text after a `Bearer` token, or the first word of a credential with no name. A
 # token can end in `/pw=`, so `pw` is no name here.
 _NEXT_CREDENTIAL = rf"(?:{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS})(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
+
+
+# Each place where a credential word starts, also inside another word.
+_CREDENTIAL_WORD_START_RE: Final[re.Pattern[str]] = re.compile(
+    rf"(?={_CREDENTIAL_WORDS})", re.IGNORECASE
+)
+# The credential word at the end of a name that has a separator and a value, masked or not. The mark
+# after the name can have the backslashes of a document at any depth.
+_SPACED_NAME = (
+    rf"""(?:{_CREDENTIAL_WORDS})(?=(?:\\*+["'])?[^\S\r\n]*(?::=|=>|[:=])(?!=)[^\S\r\n]*\S)"""
+)
+_SPACED_NAME_RE: Final[re.Pattern[str]] = re.compile(_SPACED_NAME, re.IGNORECASE)
 
 
 # The text between a name and the opening mark of its value.
@@ -958,7 +992,10 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             re.compile(
                 _at_word_start("[TtBbSsPpAa]")
                 + r"(?i:(?<=t)oken|(?<=b)earer|(?<=s)ecret|(?<=p)assword|(?<=a)pi_key)"
-                rf"[^\S\r\n]+([A-Za-z0-9_\-.]{{10,}})\b{_BEARER_REST}"
+                # An option with a space, such as `--password`, is no value: the word before its own
+                # value is the next match. Such a text has no digit and no capital of a token.
+                rf"[^\S\r\n]+(?!(?-i:[a-z_-]{{0,12}}-){_WORD_BEFORE_A_SPACE}[^\S\r\n])"
+                rf"([A-Za-z0-9_\-.]{{{_SPACED_VALUE_MIN_LENGTH},}})\b{_BEARER_REST}"
             ),
             _mask_credential_like_value,
         ),

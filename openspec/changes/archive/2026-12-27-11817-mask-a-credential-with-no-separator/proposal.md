@@ -7,7 +7,7 @@ In a JSON string, `redact_text` leaves a credential readable when it has no sepa
 ## What Changes
 
 - `_NEXT_LINE` also ends a value before a name that the rules read with a space after it: `token`, `bearer`, `basic`, `secret`, `password` and `api_key`, alone or after a prefix such as `--` or `--db-`.
-- After such a name and a space, an option or a name with a separator is no value. The line then stays masked as a whole, as before.
+- The pull request also closes #11894. Without it, this change would show a value that `main` hides: in `secret DB_PASSWORD=<value>`, the rule for `secret` takes the name as the value. In JSON text after another credential, the first value took the word `secret`, so `main` masked the line by chance.
 
 ## Capabilities
 
@@ -30,8 +30,8 @@ None.
 **Premise verdict:** holds
 
 - The script of the issue prints `False True` two times on `main` at e0f0c4a46.
-- 60,000 random texts with one to four credentials each, in plain text and in one to three JSON strings: 733 values that `main` leaves readable are masked, no value that `main` masks is readable, and each result stays valid JSON.
-- The time for a JSON log of 328,000 characters with no credential changes by less than 3 % (median of 15 runs). The slowest text of the test, a value with 2,000 escapes that each have 45 hyphens after them, takes 37 ms in the place of 32 ms.
+- 60,000 random texts with one to four credentials each, in plain text and in one to three JSON strings: 4,503 values that `main` leaves readable are masked with both changes, no value that `main` masks is readable, and each result stays valid JSON.
+- The time for a JSON log of 328,000 characters with no credential changes by less than 3 % (median of 15 runs). The slowest text of the test, a value with 2,000 escapes that each have 45 hyphens after them, takes 38 ms in the place of 32 ms.
 
 ## Existing Tool Considered
 
