@@ -469,6 +469,50 @@ def test_the_head_holds_no_empty_tag_without_the_site_settings(
     }
 
 
+@pytest.mark.parametrize(
+    ("settings", "event", "expected"),
+    [
+        pytest.param(
+            'site_name = "demo"\n',
+            '{"repository": {"description": "A <b> & \\"Co\\" tool"}}',
+            'A <b> & "Co" tool',
+            id="event-text",
+        ),
+        pytest.param(
+            'site_description = "The setting"\n',
+            '{"repository": {"description": "The event"}}',
+            "The setting",
+            id="setting-first",
+        ),
+        pytest.param(
+            'site_name = "demo"\n',
+            '{"repository": {"description": null}}',
+            None,
+            id="null-description",
+        ),
+        pytest.param('site_name = "demo"\n', '{"schedule": "0 5 * * *"}', None, id="no-repository"),
+    ],
+)
+def test_the_repository_description_of_github_actions_describes_a_site_with_no_setting(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: str,
+    event: str,
+    expected: str | None,
+) -> None:
+    """GitHub Actions writes the event of a run to the file of `GITHUB_EVENT_PATH` (#11908)."""
+    _stub_git(process_fake)
+    event_file = tmp_path / "event.json"
+    event_file.write_text(event, encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_file))
+
+    page_html = _build_one_page(tmp_path, "# Install guide\n", settings=settings, site_title="demo")
+    tags = _link_tags(page_html)
+
+    assert (tags.get("description"), tags.get("og:description")) == (expected, expected)
+
+
 def test_a_github_alert_is_a_callout_and_a_quotation_stays_a_quotation(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:

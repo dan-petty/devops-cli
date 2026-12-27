@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -20,7 +21,10 @@ import yaml
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
-from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
+from devops_cli.config.constants import (
+    CONST_DOCS_SITE_CONFIG_FILE,
+    CONST_GITHUB_EVENT_PATH_ENV,
+)
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
 from devops_cli.design import docs_site_css
@@ -123,8 +127,9 @@ class _DocPage:
 @dataclass(frozen=True)
 class _LinkPreview:
     """The settings of `zensical.toml` that a search engine and a link preview show: the text
-    `site_description`, the address `site_url` and the absolute URL `extra.og_image`. A setting
-    that is absent is an empty text."""
+    `site_description`, the address `site_url` and the absolute URL `extra.og_image`. In GitHub
+    Actions, the description of the repository replaces an absent `site_description`. Each other
+    setting that is absent is an empty text."""
 
     description: str
     site_url: str
@@ -138,6 +143,16 @@ def _normalize_repo_url(raw: str) -> str:
     return text.removesuffix(".git").rstrip("/")
 
 
+def _event_repository_description() -> str:
+    """The description of the repository in the event file that GitHub Actions writes for each run,
+    or an empty text outside a run (#11908)."""
+    event_path = Path(os.environ.get(CONST_GITHUB_EVENT_PATH_ENV, ""))
+    if not event_path.is_file():
+        return ""
+    event = json.loads(event_path.read_text(encoding="utf-8"))
+    return str((event.get("repository") or {}).get("description") or "")
+
+
 def _infer_repo_metadata(
     repo_root: Path, *, built_at: datetime, site_title: str | None, repo_url: str | None
 ) -> tuple[str, str, _LinkPreview, BuildData]:
@@ -148,7 +163,7 @@ def _infer_repo_metadata(
         zensical = dict(raw.get("project", raw))
 
     preview = _LinkPreview(
-        description=str(zensical.get("site_description") or ""),
+        description=str(zensical.get("site_description") or _event_repository_description()),
         site_url=str(zensical.get("site_url") or ""),
         image=str((zensical.get("extra") or {}).get("og_image") or ""),
     )
