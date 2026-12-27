@@ -94,6 +94,32 @@ def test_a_finding_records_the_lines_its_location_cites_inside_the_checkout(
     )
 
 
+def test_cited_code_of_a_workspace_clone_and_its_worktree_names_the_clone(tmp_path: Path) -> None:
+    """A finding in a clone under `repos/` of a workspace, and in a linked worktree of that
+    clone, records the name of the clone repository, not the workspace (#11838)."""
+    workspace = (tmp_path / "workspace").resolve()
+    (workspace / ".git").mkdir(parents=True)
+    (workspace / "AGENTS.md").write_text("# Workspace\n", encoding="utf-8")
+    clone = workspace / "repos" / "owner" / "name"
+    (clone / ".git").mkdir(parents=True)
+    (clone / "pyproject.toml").write_text("[project]\nname = 'name'\n", encoding="utf-8")
+    (clone / "runner.py").write_text(_RUNNER, encoding="utf-8")
+    worktree = workspace / "repos" / "owner" / "name-wt"
+    worktree.mkdir(parents=True)
+    gitdir = clone / ".git" / "worktrees" / "feature"
+    gitdir.mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+    (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    (worktree / "runner.py").write_text(_RUNNER, encoding="utf-8")
+    in_clone, in_worktree = _finding("runner.py:6"), _finding("runner.py:6")
+
+    record_cited_code([in_clone], lambda path: clone / path, clone)
+    record_cited_code([in_worktree], lambda path: worktree / path, worktree)
+
+    assert [f.cited_code.project for f in (in_clone, in_worktree)] == ["name", "name"]
+    assert "workspace" not in {in_clone.cited_code.project, in_worktree.cited_code.project}
+
+
 def test_a_saved_session_carries_the_cited_code_of_its_findings_and_candidates(
     tmp_path: Path, model_fake: ModelFake
 ) -> None:

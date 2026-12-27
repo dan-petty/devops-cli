@@ -31,6 +31,8 @@ from devops_cli.security.ruff import (
     filter_or_group_advisories,
     run_ruff_scan,
 )
+from tests.support.fakes.git import GitFake
+from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer, ToolExecutorFake
 from tests.support.paths import FIXTURES
@@ -548,6 +550,94 @@ def test_mypy_runs_over_one_tree_share_a_cache_in_the_data_directory(
         (path.is_relative_to(isolate_data_dir / "cache"), path.is_relative_to(tmp_path / "tree-a"))
         for path in (first, other)
     ] == [(True, False), (True, False)]
+
+
+def _answer_clone_git(git_fake: GitFake) -> None:
+    """The fake git answers for the commit that the tool runs record of the clone."""
+    git_fake.answer(
+        lambda call: bool(call.argv and "rev-parse" in call.argv),
+        ProcessAnswer(stdout="0123456789abcdef0123456789abcdef01234567\n"),
+    )
+    git_fake.answer(
+        lambda call: bool(call.argv and "ls-files" in call.argv),
+        ProcessAnswer(stdout="canary.py\0"),
+    )
+    git_fake.answer(
+        lambda call: bool(call.argv and "status" in call.argv),
+        ProcessAnswer(stdout=""),
+    )
+    git_fake.answer(
+        lambda call: bool(call.argv and "config" in call.argv),
+        ProcessAnswer(returncode=1),
+    )
+
+
+def _workspace_with_clone(tmp_path: Path) -> tuple[Path, Path]:
+    """A workspace with `AGENTS.md`, `.git`, a project and its lock, and a clone under `repos/`
+    with a different lock, its Python interpreter and a canary file (#11838)."""
+    workspace = (tmp_path / "workspace").resolve()
+    workspace.mkdir(parents=True)
+    (workspace / ".git").mkdir()
+    (workspace / "AGENTS.md").write_text("# Workspace\n", encoding="utf-8")
+    (workspace / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=3.14"\n\n[tool.mypy]\npython_version = "3.14"\n',
+        encoding="utf-8",
+    )
+    (workspace / "uv.lock").write_text("lock-version-workspace", encoding="utf-8")
+    clone = workspace / "repos" / "owner" / "name"
+    clone.mkdir(parents=True)
+    (clone / ".git").mkdir()
+    (clone / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=3.14"\n\n[tool.mypy]\npython_version = "3.15"\n',
+        encoding="utf-8",
+    )
+    (clone / "uv.lock").write_text("lock-version-clone", encoding="utf-8")
+    (clone / ".venv" / "bin").mkdir(parents=True)
+    (clone / ".venv" / "bin" / "python").write_text("", encoding="utf-8")
+    (clone / "canary.py").write_text("x = 1\n" * 20 + "def f(x=[]):\n    return x\n", "utf-8")
+    return workspace, clone
+
+
+def test_a_review_of_a_workspace_clone_runs_mypy_with_the_clone_interpreter(
+    tmp_path: Path, scanner_fake: ScannerFake, isolate_data_dir: Path, git_fake: GitFake
+) -> None:
+    """The review compares the clone's `uv.lock` with the clone main checkout and selects the
+    clone interpreter, not the workspace one (#11838)."""
+    _answer_clone_git(git_fake)
+    _, clone = _workspace_with_clone(tmp_path)
+    scanner_fake.script(
+        BIN_RUFF, ToolAnswer(exit_code=1, stdout=json.dumps(_recorded_ruff_sarif(clone)))
+    )
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="mypy-workspace-clone",
+        target_dir=clone,
+        tool_executor=scanner_fake,
+    )
+
+    orchestrator._run_review_evidence(["canary.py"])
+
+    assert [request.program for request in scanner_fake.requests if request.tool == "mypy"] == [
+        clone / ".venv" / "bin" / "python"
+    ]
+
+
+def test_a_mypy_scan_with_no_checkout_uses_the_clone_at_repos(
+    tmp_path: Path,
+    tool_executor_fake: ToolExecutorFake,
+    isolate_data_dir: Path,
+    git_fake: GitFake,
+) -> None:
+    """A mypy scan with no checkout given compares the clone `uv.lock` with the clone main
+    checkout and selects the clone interpreter (#11838)."""
+    _answer_clone_git(git_fake)
+    _, clone = _workspace_with_clone(tmp_path)
+
+    outcome = run_mypy_scan([clone / "canary.py"], tree=clone, tool_executor=tool_executor_fake)
+
+    assert (outcome.status, [request.program for request in tool_executor_fake.requests]) == (
+        "ran",
+        [clone / ".venv" / "bin" / "python"],
+    )
 
 
 def test_mypy_output_parsing() -> None:

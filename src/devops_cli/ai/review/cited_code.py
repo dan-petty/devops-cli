@@ -18,7 +18,7 @@ from devops_cli.config.defaults import (
     DEFAULT_CITED_EXCERPT_MAX_LINES,
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
 )
-from devops_cli.core.repo import main_worktree_root
+from devops_cli.core.repo import main_checkout_of
 from devops_cli.security.sanitizer import mask_secrets
 
 
@@ -26,8 +26,8 @@ def cited_code(location: str, file_path: Path, checkout: Path) -> CitedCode | No
     """The code `location` cites in `file_path`, a file of the checkout rooted at `checkout`.
 
     None when the location cites no line, or none the file holds, or the file lies outside the
-    checkout. The project is the name of the checkout's main worktree, so a linked worktree's
-    code belongs to the repository it was made from.
+    checkout. The project is the name of the main checkout of the repository that holds the
+    checkout, so a clone under a workspace and a linked worktree name the clone repository.
     """
     _, start, end = _parse_location(location)
     resolved, root = file_path.resolve(), checkout.resolve()
@@ -44,7 +44,7 @@ def cited_code(location: str, file_path: Path, checkout: Path) -> CitedCode | No
     last = min(end or start, len(lines), start + DEFAULT_CITED_EXCERPT_MAX_LINES - 1)
     syntax = detect_syntax(resolved)
     return CitedCode(
-        project=main_worktree_root(root).name,
+        project=main_checkout_of(root).name,
         file=resolved.relative_to(root).as_posix(),
         line=start,
         excerpt=mask_secrets("\n".join(lines[start - 1 : last]), syntax=syntax),

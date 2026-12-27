@@ -23,7 +23,7 @@ from devops_cli.config.constants import (
     CONST_TOOL_TARGETS_PLACEHOLDER,
 )
 from devops_cli.config.defaults import DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS
-from devops_cli.core.repo import main_worktree_root, resolve_data_path
+from devops_cli.core.repo import main_checkout_of, resolve_data_path
 from devops_cli.exceptions.sandbox import SandboxError, SandboxUnavailableError
 from devops_cli.security.base import BaseSecurityScanner, ScanOutcome
 from devops_cli.security.normalization import normalize_severity
@@ -236,7 +236,8 @@ def run_mypy_scan(
     that cannot start the sandbox runs no mypy, and the scan is a coverage gap with the cause.
 
     `tree` is the reviewed tree that the caller gives: mypy starts there and reads its config from
-    there. Without `checkout_root`, the checkout is the main worktree of `tree` (#2098).
+    there. Without `checkout_root`, the checkout is the main checkout of the repository that
+    holds `tree` (#2098, #11838).
     """
     from devops_cli.dry_run.state import is_dry_run
     from devops_cli.security.tool_executor import SandboxToolExecutor, ToolLimits, ToolRequest
@@ -244,7 +245,7 @@ def run_mypy_scan(
     if is_dry_run():
         return ScanOutcome(status="dry_run", findings=MypyScanner().dry_run_scan(target))
 
-    effective_checkout = checkout_root if checkout_root is not None else main_worktree_root(tree)
+    effective_checkout = checkout_root if checkout_root is not None else main_checkout_of(tree)
 
     resolved_ver, gap_outcome = _check_mypy_preconditions(tree, effective_checkout, python_version)
     if gap_outcome is not None:

@@ -2519,7 +2519,7 @@ class ReviewPipelineOrchestrator:
         """Run Ruff, mypy, and C901 complexity evidence with project settings (#873)."""
         evidence_findings_by_file: dict[str, list[SavedFinding]] = {}
         all_evidence: list[SavedFinding] = []
-        from devops_cli.core.repo import main_worktree_root
+        from devops_cli.core.repo import main_checkout_of
         from devops_cli.security.mypy import run_mypy_scan
         from devops_cli.security.ruff import run_ruff_scan
 
@@ -2533,7 +2533,7 @@ class ReviewPipelineOrchestrator:
 
         self._ensure_tool_canaries(("ruff", "mypy"))
         rev_tree = reviewed_tree(self.target_dir)
-        checkout_root = main_worktree_root(self.target_dir) if self.target_dir else None
+        checkout_root = main_checkout_of(self.target_dir) if self.target_dir else None
         is_branch_pr = self.subject.get("type") in ("branch", "pr")
         hunks = getattr(self, "diff_hunks", None)
         ruff_res = run_ruff_scan(

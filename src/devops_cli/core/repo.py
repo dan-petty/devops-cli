@@ -321,6 +321,15 @@ def _main_checkout_of(root: Path) -> Path:
     )
 
 
+def main_checkout_of(start_path: Path | str | None = None) -> Path:
+    """The main checkout of the repository that holds `start_path`.
+
+    A path in a clone under `repos/` of a workspace gives the clone, not the workspace. A path in
+    a linked worktree gives the main checkout of that worktree's repository.
+    """
+    return _main_checkout_of(find_repo_root(start_path))
+
+
 def main_worktree_root(start_path: Path | str | None = None) -> Path:
     """The main worktree of the repository at `start_path`; a linked worktree resolves to it.
 
