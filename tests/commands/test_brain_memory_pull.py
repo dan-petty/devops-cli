@@ -425,6 +425,123 @@ def test_a_pull_deletes_the_folders_that_no_pull_renewed_for_7_days(
     assert sorted(_files(checkout)) == sorted(NAMES)
 
 
+def _kept_digests() -> list[Path]:
+    """The digests that the client keeps for an outage of the endpoint (#9694)."""
+    return sorted(state_folder().glob("digest-*.json"))
+
+
+def _age(days: float, *files: Path) -> None:
+    then = time.time() - days * 86_400
+    for file in files:
+        os.utime(file, (then, then))
+
+
+def test_a_pull_deletes_the_kept_digests_that_nobody_renewed_for_7_days(
+    brain_endpoint: BrainEndpointFake, checkout: Path
+) -> None:
+    """Only the same call renews one: the endpoint, the repository, the harness and the size. So the
+    one of a deleted checkout or of an earlier URL would stay, with an entry that the brain purged.
+    The other state of the client is no digest."""
+    _answer(brain_endpoint)
+    names = ("digest-old.json", "digest-new.json", "memory-push-old.json", "quarantine.jsonl")
+    old, new, *others = (state_folder() / name for name in names)
+    state_folder().mkdir(parents=True)
+    for file in (old, new, *others):
+        file.write_text("{}", encoding="utf-8")
+    _age(7.1, old, *others)
+    _age(6.9, new)
+
+    _pull()
+
+    assert [file.exists() for file in (old, new, *others)] == [False, True, True, True]
+    assert len(_kept_digests()) == 1 + len(NAMES)
+
+
+@pytest.mark.parametrize("has_url", [True, False])
+@pytest.mark.parametrize("name", ["digest-link.json", "0" * 16])
+@pytest.mark.parametrize("target", ["claude-code.md", "."], ids=["to-a-file", "to-a-folder"])
+def test_a_cleanup_deletes_a_link_and_never_its_target(
+    brain_endpoint: BrainEndpointFake,
+    checkout: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_url: bool,
+    name: str,
+    target: str,
+) -> None:
+    """The target is no file of this command, also when a file in it has the name of one (#11881).
+    A link to a file with no name of a digest is none of the two, so it stays."""
+    _answer(brain_endpoint)
+    if not has_url:
+        monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_URL")
+    own = tmp_path / "own"
+    own.mkdir()
+    files = [own / file for file in ("claude-code.md", "kilo.md", "pull.lock")]
+    for file in files:
+        file.write_text("text of the user", encoding="utf-8")
+    link = state_folder() / name
+    link.parent.mkdir(parents=True)
+    link.symlink_to(own / target)
+    _age(8, *files, own)
+    is_listed = target == "." or name.startswith("digest-")
+
+    plan = _pull("--dry-run").output
+    _pull()
+
+    assert [file.exists() for file in files] == [True] * 3
+    assert link.is_symlink() is not is_listed
+    assert has_url or (name in plan, "claude-code.md" in plan) == (is_listed, False)
+
+
+@pytest.mark.parametrize("has_url", [True, False])
+def test_a_folder_with_the_name_of_a_kept_digest_keeps_its_own_file(
+    brain_endpoint: BrainEndpointFake,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_url: bool,
+) -> None:
+    """The cleanup deletes only the files that a pull writes, and the pull goes on."""
+    _answer(brain_endpoint)
+    if not has_url:
+        monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_URL")
+    own = state_folder() / "digest-folder.json" / "own.txt"
+    own.parent.mkdir(parents=True)
+    own.write_text("text of the user", encoding="utf-8")
+    _age(8, own.parent)
+
+    _pull()
+
+    assert own.exists()
+    assert sorted(_files(checkout)) == (sorted(NAMES) if has_url else [])
+
+
+@pytest.mark.parametrize("has_url", [True, False])
+def test_a_digest_that_cannot_be_deleted_keeps_no_other_one(
+    brain_endpoint: BrainEndpointFake,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_url: bool,
+) -> None:
+    """The folder comes before the kept digests, and nobody can write to it. With a URL the pull goes
+    on. With none its work is the cleanup, so it says what failed (#11881)."""
+    _answer(brain_endpoint)
+    if not has_url:
+        monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_URL")
+    fixed, old = state_folder() / ("0" * 16) / "claude-code.md", state_folder() / "digest-old.json"
+    fixed.parent.mkdir(parents=True)
+    for file in (fixed, old):
+        file.write_text("private text", encoding="utf-8")
+    _age(8, old, fixed.parent)
+    fixed.parent.chmod(0o500)
+
+    result = _pull(code=0 if has_url else 1)
+    fixed.parent.chmod(0o700)
+
+    assert (fixed.exists(), old.exists()) == (True, False)
+    assert ("PermissionError" in result.output) is not has_url
+    assert sorted(_files(checkout)) == (sorted(NAMES) if has_url else [])
+
+
 # ── a brain that does not answer ──────────────────────────────────────────────────────────
 
 
@@ -491,6 +608,22 @@ def test_an_outage_gives_no_digest_of_a_private_time_to_a_public_repository(
     assert _files(checkout) == {}
 
 
+@pytest.mark.parametrize(("days", "is_there"), [(6.9, True), (7.1, False)])
+def test_an_outage_leaves_no_digest_that_nobody_renewed_for_7_days(
+    brain_endpoint: BrainEndpointFake, checkout: Path, days: float, is_there: bool
+) -> None:
+    """The time since the last answer counts, and not the time of the outage: the kept digest goes
+    also when the brain is away for this one pull. No pull can learn of a purge."""
+    _answer(brain_endpoint)
+    _pull()
+    _age(days, *_kept_digests())
+    brain_endpoint.time_out()
+
+    _pull(code=0 if is_there else 1)
+
+    assert (bool(_files(checkout)), bool(_kept_digests())) == (is_there, is_there)
+
+
 def test_a_digest_that_only_the_client_kept_goes_while_the_brain_answers(
     brain_endpoint: BrainEndpointFake, checkout: Path
 ) -> None:
@@ -529,16 +662,18 @@ def test_a_pull_with_no_url_deletes_the_files_of_each_repository(
     other = _repository(tmp_path / "gadgets", "acme/gadgets")
     monkeypatch.chdir(other)
     _pull()
-    before = {root: _files(root) for root in (checkout, other)}
+    before, kept = {root: _files(root) for root in (checkout, other)}, _kept_digests()
     sent = len(brain_endpoint.requests)
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_URL")
     monkeypatch.chdir(tmp_path / folder)
 
     plan = _pull("--dry-run").output
-    planned = {root: _files(root) for root in (checkout, other)}
+    planned, planned_kept = {root: _files(root) for root in (checkout, other)}, _kept_digests()
     result = _pull()
 
     assert ([sorted(files) for files in before.values()], planned) == ([sorted(NAMES)] * 2, before)
+    assert (len(kept), planned_kept, _kept_digests()) == (len(NAMES), kept, [])
+    assert [file.name in plan for file in kept] == [True] * len(kept)
     assert [str(digest_folder(root).name) in plan for root in (checkout, other)] == [True, True]
     assert [_files(root) for root in (checkout, other)] == [{}, {}]
     assert ("not configured" in result.output, len(brain_endpoint.requests)) == (True, sent)

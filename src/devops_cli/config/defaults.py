@@ -1236,7 +1236,7 @@ DEFAULT_ROADMAP_BRAIN_PUSH_WINDOW_MINUTES: int = 15
 DEFAULT_ROADMAP_BRAIN_PUSH_LIMIT_SECONDS: int = 50
 DEFAULT_ROADMAP_BRAIN_START_GIT_TIMEOUT_SECONDS: float = 3.0
 # The age at which a pull deletes the digest files of another checkout, because no pull renews them
-# (#9697).
+# (#9697), and each digest that the client keeps for an outage (#11881).
 DEFAULT_ROADMAP_BRAIN_DIGEST_RETENTION_DAYS: int = 7
 DEFAULT_ROADMAP_BRAIN_DENSE: bool = False
 DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES: bool = False

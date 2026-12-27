@@ -126,10 +126,18 @@ def _plan_pull(action: str, target: str, files: Iterable[Path], requests: list[s
 
 def _drop(*, is_plan: bool) -> None:
     """Delete the files that no pull replaces, because no URL is set, or list them."""
-    from devops_cli.roadmap.brain_pull import drop_digests, folders_with_no_pull
+    from devops_cli.roadmap.brain_pull import (
+        digests_with_no_pull,
+        drop_digests,
+        is_digest_folder,
+    )
 
     if is_plan:
-        files = [file for folder in folders_with_no_pull() for file in sorted(folder.glob("*.md"))]
+        files = [
+            file
+            for digest in digests_with_no_pull()
+            for file in (sorted(digest.glob("*.md")) if is_digest_folder(digest) else [digest])
+        ]
         action = "delete the digest files, because roadmap.brain.url has no value"
         _plan_pull(action, "the digest files of this workstation", files, [])
         return
