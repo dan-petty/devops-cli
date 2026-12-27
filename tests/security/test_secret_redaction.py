@@ -1820,6 +1820,135 @@ def test_each_line_of_a_json_string_keeps_its_name_and_loses_its_credential(
     assert json.loads(redact_text(text)) == {"env": want}
 
 
+# A line whose credential has a space and no separator after its name.
+_NEXT_LINES_WITH_NO_SEPARATOR = [
+    "Bearer {}",
+    "bearer {}",
+    "Basic {}",
+    "--password {}",
+    "--db-password {}",
+    "--token {}",
+    "token {}",
+    "secret {}",
+    "api_key {}",
+]
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["token=abc", "DB_PASSWORD=$(get-it)", "password = {}", "api_token: {}", "API_KEY=get_key(x)"],
+)
+@pytest.mark.parametrize("line", _NEXT_LINES_WITH_NO_SEPARATOR)
+@pytest.mark.parametrize("depth", [0, 1, 2, 3])
+def test_a_credential_with_no_separator_is_masked_on_the_line_after_another_one(
+    before: str, line: str, depth: int
+) -> None:
+    """The value before the line break does not take the name of the next credential (#11817)."""
+    value = base64.b64encode(b"ada:Zq7xT4mWb9Lk2Rv8").decode()
+    text = f"{before.format(_VALUE)}\n{line.format(value)}\nstatus=ok"
+    for _ in range(depth):
+        text = json.dumps({"msg": text})
+
+    masked = redact_text(text)
+    inner = masked
+    for _ in range(depth):
+        inner = json.loads(inner)["msg"]
+
+    name = line.removesuffix("{}")
+    second = inner.split("\n")[1]
+    assert (
+        value in masked,
+        second.startswith(f"{name}<masked-"),
+        inner.endswith("\nstatus=ok"),
+    ) == (
+        False,
+        True,
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "masked"),
+    [
+        ("secret DB_PASSWORD={}", "secret <masked-token>PASSWORD=<masked-password>"),
+        ('token spring.redis.password: "{}"', "token <masked-token>password=<masked-password>"),
+        ("secret prod1_dbPw={}", "secret <masked-token>Pw=<masked-password>"),
+        ("Bearer Prod1DatabasePassword={}", "Bearer <masked-token>Password=<masked-password>"),
+        ("Bearer app1.secret={}", "Bearer <masked-token>secret=<masked-secret>"),
+        ("secret --password {}", "secret --password <masked-token>"),
+        ("secret PRIVATE_KEY={}", "secret PRIVATE_KEY=<masked-api-key>"),
+        ("token db-password {}", "token db-password <masked-token>"),
+        ("secret --DB-PASSWORD {}", "secret <masked-token>PASSWORD <masked-token>"),
+        ("Bearer App1.Password {}", "Bearer <masked-token>Password <masked-token>"),
+        (
+            "token --db2-token --a.secret {}",
+            "token <masked-token>token <masked-token>secret <masked-token>",
+        ),
+    ],
+)
+def test_the_value_after_two_credential_names_is_masked(line: str, masked: str) -> None:
+    """The second name is no value of the first one (#11894). A second run changes nothing."""
+    result = redact_text(line.format(_VALUE))
+
+    assert (result, redact_text(result)) == (masked, masked)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "secret DB_PASSWORD={}",
+        'secret service.account.key1.secret="{}"',
+        "secret prod1_dbPw={}",
+        'secret DB_PASSWORD\\": \\"{}\\"',
+        "Bearer --password {}",
+        "secret --postgres-admin-password {}",
+        "token spring.datasource.password {}",
+        "Bearer Prod-1-Token {}",
+        'secret app1.password\t{} \\"',
+        'token app1.token --db2-password\t{} \\"',
+        'secret app1.password\t=\t{} \\"',
+    ],
+)
+@pytest.mark.parametrize("before", ["", "token=abcdefghijkl\n"])
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_the_value_after_two_credential_names_is_masked_in_json_text(
+    before: str, line: str, depth: int
+) -> None:
+    """The name counts with each number of backslashes before its quote mark (#11894)."""
+    text = before + line.format(_VALUE)
+    for _ in range(depth):
+        text = json.dumps({"msg": text})
+
+    masked = redact_text(text)
+
+    assert (_VALUE in masked, redact_text(masked) == masked) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("line", "masked"),
+    [
+        # A Base64 token can end in `Pw==`, so `==` is no separator.
+        ("token Zq7xT4mWb9Pw== is old", "token <masked-token> is old"),
+        ("token Zq7xT4mWb9Pw: old", "token <masked-token>Pw: old"),
+        ("password Hunt3rSecret: denied", "password <masked-token>Secret: denied"),
+        ("Bearer Zq7xT4mWpassword: bad", "Bearer <masked-token>password: bad"),
+        ("password zqxwv-Secret done", "password <masked-token> done"),
+        ("password zqxwv7Secret authentication", "password <masked-token> authentication"),
+    ],
+)
+def test_a_token_that_ends_in_a_credential_word_is_masked(line: str, masked: str) -> None:
+    """The text before the word stays hidden at each length (#11894)."""
+    assert redact_text(line) == masked
+
+
+@pytest.mark.parametrize("rest", ["nBearers {}", "nmytoken {}", "nsecretary {}", "nBearer{}"])
+def test_a_value_with_a_backslash_does_not_end_before_a_word_that_is_no_name(rest: str) -> None:
+    """A value ends before the whole word of a credential only (#11817)."""
+    text = json.dumps({"msg": f"password={_VALUE}"})[:-2] + "\\" + rest.format("x y") + '"}'
+
+    assert redact_text(text).startswith('{"msg": "password=<masked-password> ')
+
+
 def test_a_quoted_password_that_looks_like_two_lines_is_masked_whole() -> None:
     """Quote marks show where the value ends."""
     text = f"password='{_VALUE}\\nname={_VALUE}' x"

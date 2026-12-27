@@ -91,12 +91,21 @@ def _has_a_token_shape(value: str) -> bool:
     return any(char.isupper() for char in value[1:])
 
 
+def _mask_spaced_value(match: re.Match[str]) -> str:
+    """Mask the value after a credential word and a space, or the text before the word of a next name.
+
+    The match ends before that word, so the rules read the word and mask its own value (#11894).
+    """
+    before = match.group(0)[: match.start("value") - match.start()]
+    return before if match["prefix"] == "" else before + "<masked-token>"
+
+
 def _mask_credential_like_value(match: re.Match[str]) -> str:
     """Replace a keyword-prefixed value only when it looks like a credential."""
-    value = match.group(1)
+    value = match["value"]
     if not _looks_like_a_credential(value) or not _has_a_token_shape(value):
         return match.group(0)
-    return match.group(0)[: match.start(1) - match.start()] + "<masked-token>"
+    return _mask_spaced_value(match)
 
 
 def _mask_bearer_token(match: re.Match[str]) -> str:
@@ -105,7 +114,7 @@ def _mask_bearer_token(match: re.Match[str]) -> str:
     has_both_cases = any(map(str.isupper, value)) and any(map(str.islower, value))
     if not (has_both_cases and any(char.isdigit() or char in "+~=" for char in value)):
         return match.group(0)
-    return match.group(0)[: match.start("value") - match.start()] + "<masked-token>"
+    return _mask_spaced_value(match)
 
 
 # The quote mark that ends a string, with the backslashes that a JSON document inside a string of
@@ -300,10 +309,6 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # run of backslashes as a whole, because its length doubles with each string around the document.
 _VALUE_CHAR = r"""(?:[^\s\"',;\\]|(?>(?:\\\\)+)(?!\\?["'])|\\\\(?=["'])|\\(?![\\\"']))"""
 
-# The next line of a text in a JSON string: the escape of a line break, and white space or a name
-# with a separator. It ends a value with no quote marks, so the value does not take the name of the
-# next one. The escape has more backslashes in a document inside a string of another one.
-_NEXT_LINE = r"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
 # `pw` is a name only as a word of its own, as in `pw`, `DB_PW` and `dbPw`, because a Base64 value can
 # end in `pw=`. In JSON text, the `n` of a line break is no letter of the word after it.
 _PW_AFTER_A_MARK = r"pw(?:(?<![A-Za-z0-9]pw)|(?<=\\[nrt]pw))"
@@ -319,9 +324,38 @@ _CREDENTIAL_WORDS = rf"{_LONG_CREDENTIAL_WORDS}|{_PW}"
 # Base64 values with `==` ends in `Pw==` after a small letter or a digit, so `dbPw` is no such name.
 _NAME_START = r"(?:(?<![\w-])[\w-]{1,40})?"
 _CREDENTIAL_NAME = rf"{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS}|{_PW_AFTER_A_MARK})"
+# The words that the rules read with a space before the value, such as `Bearer value`.
+_WORD_BEFORE_A_SPACE = r"(?i:token|bearer|basic|secret|password|api_key)"
+# The next line of a text in a JSON string: the escape of a line break, and white space, a name with a
+# separator, or such a word with a space (#11817). It ends a value with no quote marks, so the value
+# does not take the name of the next one. The escape has more backslashes in a document inside a string
+# of another one.
+_NEXT_LINE = (
+    r"""\\++(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=]"""
+    rf"""|(?:[^\s\\"',;:=]{{0,40}}[^\w\s\\"',;:=])?{_WORD_BEFORE_A_SPACE}[^\S\r\n])"""
+)
 # Such a name in the text after a `Bearer` token, or the first word of a credential with no name. A
 # token can end in `/pw=`, so `pw` is no name here.
 _NEXT_CREDENTIAL = rf"(?:{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS})(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
+
+
+# White space on one line. In JSON text, a tab is the escape `\t`.
+_SPACE = r"(?:[^\S\r\n]|\\++t)"
+# The credential word at the end of a name that has its own value: after a separator, with the
+# backslashes of a document at any depth before a quote mark, or after a space, where no rule reads
+# a value with fewer than 8 characters.
+_WORD_WITH_A_VALUE = (
+    rf"""(?i:(?:{_CREDENTIAL_WORDS})(?:\\*+["'])?{_SPACE}*(?::=|=>|[:=])(?!=){_SPACE}*\S"""
+    rf"""|(?<![A-Za-z0-9_]){_WORD_BEFORE_A_SPACE}{_SPACE}+\S{{8}})"""
+)
+
+
+def _spaced_value(value: str, rest: str = "") -> str:
+    """Match a value after a space, or only its text before a credential word that has a value."""
+    return (
+        rf"(?=(?P<whole>(?P<value>{value}){rest}))"
+        rf"(?:(?P<prefix>[A-Za-z0-9_\-.~+/|]*?)(?={_WORD_WITH_A_VALUE})|(?P=whole))"
+    )
 
 
 # The text between a name and the opening mark of its value.
@@ -942,8 +976,11 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         (
             # Laravel writes a number and `|` before its token.
             re.compile(
-                _at_word_start("[Bb]") + r"(?i:earer)[^\S\r\n]+"
-                rf"(?P<value>(?:\d{{1,20}}\|)?(?={_BEARER_CHAR}{{16}})[A-Za-z0-9_\-.]*{_BEARER_REST})"
+                _at_word_start("[Bb]")
+                + r"(?i:earer)[^\S\r\n]+"
+                + _spaced_value(
+                    rf"(?:\d{{1,20}}\|)?(?={_BEARER_CHAR}{{16}})[A-Za-z0-9_\-.]*{_BEARER_REST}"
+                )
             ),
             _mask_bearer_token,
         ),
@@ -951,7 +988,7 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             re.compile(
                 _at_word_start("[TtBbSsPpAa]")
                 + r"(?i:(?<=t)oken|(?<=b)earer|(?<=s)ecret|(?<=p)assword|(?<=a)pi_key)"
-                rf"[^\S\r\n]+([A-Za-z0-9_\-.]{{10,}})\b{_BEARER_REST}"
+                r"[^\S\r\n]+" + _spaced_value(r"[A-Za-z0-9_\-.]{10,}\b", _BEARER_REST)
             ),
             _mask_credential_like_value,
         ),
