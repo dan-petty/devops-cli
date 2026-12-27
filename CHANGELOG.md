@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.446.0](https://github.com/dan-petty/devops-cli/compare/v0.445.0...v0.446.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** start the memory push with the stdio server ([#11931](https://github.com/dan-petty/devops-cli/issues/11931)) ([737f5ed](https://github.com/dan-petty/devops-cli/commit/737f5ed9baf48c12042027ef9ea912b76ef1faa2)), refs [#11839](https://github.com/dan-petty/devops-cli/issues/11839)
+
+
+### Bug Fixes
+
+* **ci:** repair the manual build of the devcontainer image ([#11914](https://github.com/dan-petty/devops-cli/issues/11914)) ([340e072](https://github.com/dan-petty/devops-cli/commit/340e072cf59b211aae25709e2586576830d642a7))
+
 ## [0.445.0](https://github.com/dan-petty/devops-cli/compare/v0.444.0...v0.445.0) (2026-12-27)
 
 
