@@ -33,7 +33,7 @@ from devops_cli.ai.prompt_eval import evaluate_persona_prompts
 from devops_cli.commands.ai import app as ai_app
 from devops_cli.commands.workspace import app as workspace_app
 from devops_cli.core.cleanup import cleanup_data_tier
-from devops_cli.core.repo import main_worktree_root, resolve_data_path
+from devops_cli.core.repo import main_checkout_of, main_worktree_root, resolve_data_path
 from devops_cli.exceptions import SecurityError
 from devops_cli.review.session import ReviewSessionStore
 from devops_cli.server.routes.workspace import list_workspaces
@@ -275,6 +275,36 @@ def test_a_pruned_worktree_of_a_moved_checkout_keeps_its_own_data(
     main.rename(tmp_path / "moved")
 
     assert main_worktree_root(linked) == linked.resolve()
+
+
+def test_a_workspace_clone_resolves_to_its_own_main_checkout(
+    nested_worktree: tuple[Path, Path],
+) -> None:
+    """Verify `main_checkout_of` gives the clone of a workspace and its main checkout, while
+    `main_worktree_root` keeps giving the workspace (#11838)."""
+    main, _ = nested_worktree
+    clone = main / "repos" / "org" / "clone"
+    clone.mkdir(parents=True, exist_ok=True)
+    (clone / ".git").mkdir(parents=True, exist_ok=True)
+    (clone / "src").mkdir(parents=True, exist_ok=True)
+    clone_worktree = main / "repos" / "org" / "clone-wt"
+    _make_worktree(clone, clone_worktree, "clone-wt")
+
+    roots = (
+        main_checkout_of(clone),
+        main_checkout_of(clone / "src"),
+        main_checkout_of(clone_worktree),
+        main_worktree_root(clone),
+        main_worktree_root(clone_worktree),
+    )
+
+    assert roots == (
+        clone.resolve(),
+        clone.resolve(),
+        clone.resolve(),
+        main.resolve(),
+        main.resolve(),
+    )
 
 
 def test_a_clone_under_repos_and_its_worktree_share_the_workspace_data(

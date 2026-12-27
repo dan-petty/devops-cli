@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from devops_cli.ai.review.cited_code import record_cited_code
 from devops_cli.ai.review_schema import CitedCode, FileReviewPayload, SavedFinding
 from devops_cli.config.defaults import DEFAULT_CITED_EXCERPT_MAX_LINES
@@ -92,6 +94,47 @@ def test_a_finding_records_the_lines_its_location_cites_inside_the_checkout(
             None,
         ],
     )
+
+
+def _workspace_clone_and_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    """A clone under `repos/` of a workspace, and a linked worktree of that clone."""
+    workspace = tmp_path / "workspace"
+    (workspace / ".git").mkdir(parents=True)
+    (workspace / "AGENTS.md").write_text("# Workspace\n", encoding="utf-8")
+    clone = _checkout(workspace / "repos" / "owner" / "name", {"runner.py": _RUNNER})
+    worktree = _checkout(workspace / "repos" / "owner" / "name-wt", {"runner.py": _RUNNER})
+    gitdir = clone / ".git" / "worktrees" / "feature"
+    gitdir.mkdir(parents=True)
+    (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    (worktree / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+    return clone, worktree
+
+
+@pytest.mark.parametrize("tree_index", [0, 1], ids=["clone", "linked worktree of the clone"])
+def test_a_saved_review_of_a_workspace_clone_names_the_clone(
+    tmp_path: Path, model_fake: ModelFake, tree_index: int
+) -> None:
+    """A saved finding names the clone repository, not the workspace around it, and gives the
+    file relative to the reviewed tree (#11838)."""
+    from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
+
+    session = tmp_path / "reviews" / "s11838-cited"
+    orchestrator = ReviewPipelineOrchestrator(
+        session_id="s11838-cited",
+        llm_client=model_fake,
+        target_dir=_workspace_clone_and_worktree(tmp_path)[tree_index],
+        session_dir=session,
+    )
+
+    orchestrator.generate_consolidated_report(
+        [FileReviewPayload(file_path="runner.py", findings=[_finding("runner.py:6")])],
+    )
+    orchestrator.session.publish()
+
+    saved = json.loads((session / "findings.json").read_text(encoding="utf-8"))["findings"]
+    assert [(f["cited_code"]["project"], f["cited_code"]["file"]) for f in saved] == [
+        ("name", "runner.py")
+    ]
 
 
 def test_a_saved_session_carries_the_cited_code_of_its_findings_and_candidates(
