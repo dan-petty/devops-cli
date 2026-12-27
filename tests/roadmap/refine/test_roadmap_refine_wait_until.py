@@ -206,6 +206,39 @@ def test_wait_until_due_jobs_names_refine_at_deadline(store: InMemoryRoadmapStor
     assert Job.REFINE in due_at
 
 
+def test_a_verdict_does_not_end_the_date_wait_in_the_due_jobs(store: InMemoryRoadmapStore) -> None:
+    """The round of refine keeps the date wait of an item with a verdict of the alternatives check,
+    so `devops roadmap explain` must not name refine as due before the date (#11710)."""
+    number = seed_item(store, "New", "P1-High")
+    item = require_item(store, number)
+    b_hash, s_hash = body_hashes(item.body)
+    store.set_marks(
+        item,
+        {
+            RefineRecordKey.BODY_HASH: b_hash,
+            RefineRecordKey.SECTION_HASH: s_hash,
+            RefineRecordKey.NEXT_STEP: "date",
+            RefineRecordKey.READ_AT: NOW.isoformat(),
+            RefineRecordKey.RULES: CONST_ROADMAP_REFINE_RULES_SINCE.isoformat(),
+            RefineRecordKey.COMMENTS_SEEN: "0",
+            RefineRecordKey.COMMENTED_AT: NOW.isoformat(),
+            RefineRecordKey.WAIT_UNTIL: ONE_DAY_LATER.isoformat(),
+            AlternativesRecordKey.VERDICT: "none",
+        },
+    )
+    waiting = require_item(store, number)
+
+    with time_machine.travel(NOW, tick=False) as clock:
+        due_before = due_jobs(DueSubject(item=waiting))
+        still_waiting = _still_waiting(store, waiting, store.comments_on, _Questions(store))
+        clock.move_to(ONE_DAY_LATER)
+        due_at = due_jobs(DueSubject(item=waiting))
+
+    assert still_waiting is not None
+    assert Job.REFINE not in due_before
+    assert Job.REFINE in due_at
+
+
 def test_wait_until_explain_prints_end_time_and_inbox_skips_person_wait(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
@@ -251,7 +284,7 @@ def test_wait_until_explain_prints_end_time_and_inbox_skips_person_wait(
     ] == []
 
 
-def test_wait_until_due_jobs_wakes_on_body_edit_alternatives_or_bad_timestamp(
+def test_wait_until_due_jobs_wakes_on_body_edit_or_bad_timestamp(
     store: InMemoryRoadmapStore,
 ) -> None:
     def _marks_for(b_hash: str, s_hash: str) -> dict[Any, Any]:
@@ -265,7 +298,6 @@ def test_wait_until_due_jobs_wakes_on_body_edit_alternatives_or_bad_timestamp(
 
     overrides_list: list[dict[Any, Any]] = [
         {RefineRecordKey.BODY_HASH: "stale-hash"},
-        {AlternativesRecordKey.VERDICT: "reject"},
         {RefineRecordKey.WAIT_UNTIL: ""},
         {RefineRecordKey.WAIT_UNTIL: "not-a-date"},
     ]
