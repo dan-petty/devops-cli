@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.449.2](https://github.com/dan-petty/devops-cli/compare/v0.449.1...v0.449.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **roadmap:** delete the kept brain digests that nobody renews ([#11951](https://github.com/dan-petty/devops-cli/issues/11951)) ([8ed2d9e](https://github.com/dan-petty/devops-cli/commit/8ed2d9e743fbe266475713eee9d9ca62206fa3d7)), refs [#11881](https://github.com/dan-petty/devops-cli/issues/11881)
+* **roadmap:** leave out a damaged pending record of the brain ([#11952](https://github.com/dan-petty/devops-cli/issues/11952)) ([ddaa4bc](https://github.com/dan-petty/devops-cli/commit/ddaa4bcea100d6d9e0793ca7e11752bd8e0d8ff1)), refs [#11885](https://github.com/dan-petty/devops-cli/issues/11885)
+
 ## [0.449.1](https://github.com/dan-petty/devops-cli/compare/v0.449.0...v0.449.1) (2026-12-27)
 
 
