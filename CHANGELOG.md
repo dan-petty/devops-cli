@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.445.0](https://github.com/dan-petty/devops-cli/compare/v0.444.0...v0.445.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** push the local memory notes to the brain ([#11923](https://github.com/dan-petty/devops-cli/issues/11923)) ([02d5a08](https://github.com/dan-petty/devops-cli/commit/02d5a08c6868d67dc33519538ff098af7afbc25d)), refs [#9696](https://github.com/dan-petty/devops-cli/issues/9696)
+* **roadmap:** write the job digest in the daily repair step ([#11922](https://github.com/dan-petty/devops-cli/issues/11922)) ([c4f7a3c](https://github.com/dan-petty/devops-cli/commit/c4f7a3cec1ff80f3b8ebd9effc0dafa2761fb18f)), refs [#11724](https://github.com/dan-petty/devops-cli/issues/11724)
+* **security:** limit agent pod egress to named hosts ([#11917](https://github.com/dan-petty/devops-cli/issues/11917)) ([ade61d3](https://github.com/dan-petty/devops-cli/commit/ade61d3897112f60cb7abce8f5a1b3bd5f208238)), refs [#11328](https://github.com/dan-petty/devops-cli/issues/11328)
+
 ## [0.444.0](https://github.com/dan-petty/devops-cli/compare/v0.443.0...v0.444.0) (2026-12-27)
 
 
