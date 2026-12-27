@@ -262,6 +262,114 @@ def test_scan_report_fail_on_evaluation(
     ) == (0, True)
 
 
+def _report_of(
+    outcomes: dict[str, ScanOutcome], target: Path, cli: Callable[..., Any], *options: str
+) -> Any:
+    """Run `scan report` on `target` with one scanner for each outcome, by its name."""
+    for name, outcome in outcomes.items():
+        global_scanner_registry.register(_MockScanner(name, outcome))
+    try:
+        return cli(["scan", "report", str(target), "--scanner", ",".join(outcomes), *options])
+    finally:
+        for name in outcomes:
+            global_scanner_registry._scanners.pop(name, None)
+
+
+_RAN = ScanOutcome("ran")
+_MISSING = ScanOutcome("not installed", [], "no program on PATH")
+_GAP = ScanOutcome("coverage_gap", [], "no cached rules")
+_NOTHING_TO_READ = ScanOutcome("not_applicable", [], "no manifest in the target")
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "printed"),
+    [
+        pytest.param(
+            {"one": _RAN, "two": _RAN},
+            "✓ No findings at or above the configured threshold in {target} from the scanners "
+            "that ran: one, two.",
+            id="each scanner ran",
+        ),
+        pytest.param(
+            {"four": _NOTHING_TO_READ, "one": _RAN, "three": _GAP, "two": _MISSING},
+            "✓ No findings at or above the configured threshold in {target} from the scanners "
+            "that ran: one. ! Scanner 'three' has a coverage gap: no cached rules ! Scanner 'two' "
+            "was not run (no program on PATH).",
+            id="one scanner ran",
+        ),
+        pytest.param(
+            {"three": _GAP, "two": _MISSING},
+            "! No findings at or above the configured threshold in {target}, and no scanner "
+            "checked all of it. ! Scanner 'three' has a coverage gap: no cached rules ! Scanner "
+            "'two' was not run (no program on PATH).",
+            id="only a coverage gap",
+        ),
+        pytest.param(
+            {"four": _NOTHING_TO_READ, "two": _MISSING},
+            "! No scanner ran on {target}, so nothing was checked. ! Scanner 'four' was not run "
+            "(no manifest in the target). ! Scanner 'two' was not run (no program on PATH).",
+            id="no scanner ran",
+        ),
+    ],
+)
+def test_a_report_with_no_finding_claims_no_more_than_the_scanners_checked(
+    outcomes: dict[str, ScanOutcome], printed: str, tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """The table output names the scanners that ran. It gives a success line only when one ran,
+    and the exit code stays 0 with no `--fail-on`."""
+    result = _report_of(outcomes, tmp_path, cli)
+
+    assert (result.exit_code, " ".join(result.output.split())) == (
+        0,
+        printed.format(target=tmp_path),
+    )
+
+
+def test_a_report_on_a_host_with_no_scanner_says_that_nothing_was_checked(
+    tmp_path: Path, cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no program on PATH, no registered scanner runs, and the report names each reason, also
+    that of Gitleaks, whose adapter has a status word of its own."""
+    monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
+
+    result = cli(["scan", "report", str(tmp_path)])
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        f"! No scanner ran on {tmp_path}, so nothing was checked." in output,
+        "No findings" in output,
+        "Scanner 'gitleaks' was not run (Binary 'gitleaks' not found on PATH)." in output,
+    ) == (0, True, False, True)
+
+
+def test_the_json_of_a_report_gives_the_outcome_of_each_scanner(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """A reader of the JSON can tell a scanner that found nothing from one that did not run."""
+    result = _report_of({"one": _RAN, "two": _MISSING}, tmp_path, cli, "--json")
+
+    payload = json.loads(result.stdout)
+    assert (payload["total"], payload["outcomes"]) == (
+        0,
+        {
+            "one": {"status": "ran", "reason": ""},
+            "two": {"status": "not installed", "reason": "no program on PATH"},
+        },
+    )
+
+
+def test_the_json_of_a_report_does_not_call_a_folder_with_no_lock_file_clean(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """osv-scanner starts nothing for a folder with no lock file, so its outcome is no result."""
+    result = cli(["scan", "report", str(tmp_path), "--scanner", "osv-scanner", "--json"])
+
+    assert json.loads(result.stdout)["outcomes"] == {
+        "osv-scanner": {"status": "not_applicable", "reason": "No lockfiles found"}
+    }
+
+
 def test_scan_report_runs_only_the_scanners_it_is_given(
     tmp_path: Path, cli: Callable[..., Any]
 ) -> None:

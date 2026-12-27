@@ -25,6 +25,7 @@ def test_consolidated_markdown_report_clean_executive_summary() -> None:
             reportable_findings=[],
             dependencies=[],
             network_references=[],
+            static_analyzers={"Bandit": "ran", "Trivy": "no files"},
         )
     )
 

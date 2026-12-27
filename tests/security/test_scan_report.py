@@ -239,6 +239,21 @@ def test_the_sarif_command_ingests_a_document(tmp_path: Path, cli: Callable[...,
     assert (result.exit_code, "B602" in result.stdout) == (0, True)
 
 
+def test_the_sarif_command_says_that_a_document_holds_no_finding(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """The command runs no scanner. Its text for a document with no result speaks of the document
+    alone, and not of a scanner that ran or did not run."""
+    document = write_sarif([], tmp_path / "in.sarif")
+
+    result = cli(["scan", "sarif", str(document)])
+
+    assert (result.exit_code, " ".join(result.output.split())) == (
+        0,
+        f"✓ No findings at or above the configured threshold in {document}.",
+    )
+
+
 def test_the_sarif_command_rejects_a_document_that_is_not_sarif(
     tmp_path: Path, cli: Callable[..., Any]
 ) -> None:

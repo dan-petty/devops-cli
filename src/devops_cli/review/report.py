@@ -51,6 +51,7 @@ from devops_cli.config.constants import (
     CONST_STATUS_VERIFIED,
 )
 from devops_cli.config.defaults import DEFAULT_REVIEW_HEADLINE_THEMES
+from devops_cli.lang import MESSAGES
 from devops_cli.models.vulnerability import (
     DependencySpec,
     NetworkReference,
@@ -66,6 +67,7 @@ from devops_cli.output import (
     print_panel,
     print_success,
     print_table,
+    print_warning,
 )
 from devops_cli.review.analysis import render_model_analysis_markdown
 from devops_cli.security.reference_extractor import (
@@ -337,6 +339,31 @@ def _executive_summary(report: ReportInput) -> list[str]:
     return lines
 
 
+# ── What the review left unchecked ────────────────────────────────────────────
+
+# The states of a static analyzer that has no gap: it ran, or it had no file to read.
+_ANALYZER_STATES_WITHOUT_GAP = ("ran", "no files")
+
+
+def _unchecked(report: ReportInput) -> str:
+    """What the review left unchecked, in words. It is empty when a static analyzer ran, none has
+    a gap and no file was skipped, and only then is a result with no finding a clean one."""
+    states = report.static_analyzers
+    gaps = [
+        f"{name} ({state.replace('_', ' ')})"
+        for name, state in sorted(states.items())
+        if state not in _ANALYZER_STATES_WITHOUT_GAP
+    ]
+    sentences = []
+    if not any(state.startswith("ran") for state in states.values()):
+        sentences.append(MESSAGES.review.no_analyzer_ran)
+    if gaps:
+        sentences.append(MESSAGES.review.analyzer_gaps.format(gaps=", ".join(gaps)))
+    if report.errored_files:
+        sentences.append(MESSAGES.review.files_skipped.format(count=len(report.errored_files)))
+    return " ".join(sentences)
+
+
 # ── review.md ─────────────────────────────────────────────────────────────────
 
 # The review.md sections the terminal points at for what it only summarizes (#987).
@@ -374,9 +401,12 @@ def _format_markdown_description(description: str) -> str:
     return f"- **Description**: {indented}"
 
 
-def _findings_table(reportable_findings: Sequence[SavedFinding]) -> list[str]:
-    """Summary table of reportable findings."""
+def _findings_table(report: ReportInput) -> list[str]:
+    """Summary table of reportable findings, or one line that says there is none."""
+    reportable_findings = report.reportable_findings
     if not reportable_findings:
+        if unchecked := _unchecked(report):
+            return [f"**No critical issues found during review.** {unchecked}"]
         return ["**No critical issues found during review: Pass.**"]
 
     lines = [
@@ -438,7 +468,7 @@ def _dependencies_table(all_deps: Sequence[DependencySpec]) -> list[str]:
     """External dependencies audit table."""
     lines = [f"## {_REPORT_DEPENDENCIES_SECTION} (OSV.dev)"]
     if not all_deps:
-        lines.extend(["**No external dependencies declared in review scope: Pass.**", ""])
+        lines.extend([f"**{MESSAGES.review.no_dependency_looked_up}**", ""])
         return lines
 
     lines.extend(
@@ -470,12 +500,7 @@ def _network_table(all_nets: Sequence[NetworkReference]) -> list[str]:
 
     lines = [f"## {_REPORT_NETWORK_SECTION} (Shodan InternetDB & Cloudflare Radar)"]
     if not sorted_md_nets:
-        lines.extend(
-            [
-                "**No network endpoints or remote addresses referenced in review scope: Pass.**",
-                "",
-            ]
-        )
+        lines.extend([f"**{MESSAGES.review.no_network_reference_looked_up}**", ""])
         return lines
 
     lines.extend(
@@ -721,7 +746,7 @@ def render_markdown(report: ReportInput) -> str:
     lines.append("")
     lines.extend(_executive_summary(report))
     lines.extend(_summary_section(report))
-    lines.extend(_findings_table(findings))
+    lines.extend(_findings_table(report))
     lines.extend(_detailed_findings_section(findings))
     lines.extend(introduced_findings_section(findings))
     lines.extend(preexisting_findings_section(findings))
@@ -773,14 +798,7 @@ _CONSOLE_DEPENDENCY_COLUMNS: list[Any] = [
     "Security Status",
     ("Location", "muted"),
 ]
-_CONSOLE_NO_DEPENDENCIES_ROW = [
-    "[status.ok]CLEAN[/status.ok]",
-    "No external package dependencies declared in reviewed files",
-    "—",
-    "—",
-    "[status.ok]✓ Clean (0 dependencies)[/status.ok]",
-    "—",
-]
+_CONSOLE_NO_DEPENDENCIES_ROW = ["—", MESSAGES.review.no_dependency_looked_up, "—", "—", "—", "—"]
 _CONSOLE_NETWORK_COLUMNS: list[Any] = [
     ("Target", "accent"),
     "Type",
@@ -788,13 +806,7 @@ _CONSOLE_NETWORK_COLUMNS: list[Any] = [
     "Security Status",
     ("Location", "muted"),
 ]
-_CONSOLE_NO_NETWORK_ROW = [
-    "No network endpoints or remote addresses referenced in reviewed files",
-    "—",
-    "—",
-    "[status.ok]✓ Clean (0 endpoints)[/status.ok]",
-    "—",
-]
+_CONSOLE_NO_NETWORK_ROW = [MESSAGES.review.no_network_reference_looked_up, "—", "—", "—", "—"]
 _DEP_SEV_STYLES: dict[str, tuple[str, str]] = {
     "CRITICAL": (
         f"[{SEV_COLOR_MAP['CRITICAL']}]CRITICAL[/{SEV_COLOR_MAP['CRITICAL']}]",
@@ -904,7 +916,7 @@ def _dependency_line(
 ) -> str:
     """One line for the dependency scan: scanned, vulnerable by severity, and not checked."""
     if not dependencies:
-        return "Dependencies: none declared in the reviewed files."
+        return MESSAGES.review.no_dependency_looked_up
     by_severity = _format_counts(
         Counter(d.severity.upper() for d in vulnerable), CONST_SEVERITY_ORDER
     )
@@ -930,7 +942,7 @@ def _network_line(
 ) -> str:
     """One line for the network references: found, local and external, and flagged."""
     if not references:
-        return "Network references: none in the reviewed files."
+        return MESSAGES.review.no_network_reference_looked_up
     local = sum(1 for r in references if r.is_local)
     return (
         f"Network references: {len(references)} found ({local} local, "
@@ -1023,7 +1035,11 @@ def _print_findings(report: ReportInput, console: Console | None) -> None:
     Each finding keeps its number in review.md.
     """
     if not report.reportable_findings:
-        print_success("No reportable findings across reviewed files.", console=console)
+        none_found = MESSAGES.review.no_reportable_findings
+        if unchecked := _unchecked(report):
+            print_warning(f"{none_found} {unchecked}", console=console, safe=True)
+        else:
+            print_success(none_found, console=console)
         return
 
     tabled, panelled, minor = select_console_findings(
@@ -1125,9 +1141,15 @@ def _severity_count_label(severity: str, count: int) -> str:
     return f"[{style}]{count} {label}[/{style}]"
 
 
-def _findings_count(reportable_findings: Sequence[SavedFinding]) -> tuple[str, str]:
+def _findings_count(report: ReportInput) -> tuple[str, str]:
     """The terminal's count of the findings by severity, and their verification rate."""
+    reportable_findings = report.reportable_findings
     if not reportable_findings:
+        if unchecked := _unchecked(report):
+            return (
+                f"0 findings. [status.warn]{escape_text(unchecked)}[/status.warn]",
+                "0/0 verified",
+            )
         return (
             "[bold][status.ok]0 findings (Clean)[/status.ok][/bold]",
             "[status.ok]✓ All clean[/status.ok]",
@@ -1153,7 +1175,7 @@ def _findings_count(reportable_findings: Sequence[SavedFinding]) -> tuple[str, s
 def _dependency_summary(all_deps: Sequence[DependencySpec]) -> str:
     """The external dependency audit's summary."""
     if not all_deps:
-        return "0 scanned"
+        return MESSAGES.review.none_looked_up
     vuln_count = sum(
         1
         for dep in all_deps
@@ -1180,7 +1202,7 @@ def _dependency_summary(all_deps: Sequence[DependencySpec]) -> str:
 def _network_summary(all_nets: Sequence[NetworkReference]) -> str:
     """The network endpoints audit's summary."""
     if not all_nets:
-        return "0 detected"
+        return MESSAGES.review.none_looked_up
     external_count = sum(1 for net in all_nets if not net.is_local)
     local_count = sum(1 for net in all_nets if net.is_local)
     return f"{len(all_nets)} audited ({external_count} External, {local_count} Local)"
@@ -1224,7 +1246,7 @@ def _status_rows(reportable_findings: Sequence[SavedFinding]) -> list[list[str]]
 def _print_summary(report: ReportInput, console: Console | None) -> None:
     """The review summary table."""
     findings = report.reportable_findings
-    findings_str, ver_rate_str = _findings_count(findings)
+    findings_str, ver_rate_str = _findings_count(report)
     findings_pool: Sequence[SavedFinding] = (
         report.candidate_findings
         if report.candidate_findings is not None

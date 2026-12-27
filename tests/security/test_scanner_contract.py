@@ -116,7 +116,7 @@ def test_a_registry_scan_whose_program_is_missing_returns_unavailable_with_no_fa
         (name, outcome.status, len(outcome.findings))
         for name, outcome in outcomes.items()
         if outcome.findings
-        or outcome.status not in {"unavailable", "not installed", "not_applicable", "clean"}
+        or outcome.status not in {"unavailable", "not installed", "not_applicable"}
     ] == []
 
 

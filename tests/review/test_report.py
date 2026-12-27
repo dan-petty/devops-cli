@@ -27,7 +27,7 @@ from devops_cli.models.vulnerability import (
 from devops_cli.review.admission import admit
 from devops_cli.review.analysis import AnalysisReport, RatioRecord, SamplingRecord
 from devops_cli.review.anchors import ToolAnchor
-from devops_cli.review.report import render_markdown
+from devops_cli.review.report import render_console, render_markdown
 from tests.support.builders import make_report_input
 
 _SESSION = "20261028-120000"
@@ -245,6 +245,95 @@ def _section(markdown: str, heading: str) -> list[str]:
     if f"\n{heading}\n" not in markdown:
         return []
     return markdown.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0].strip().splitlines()
+
+
+@pytest.mark.parametrize(
+    ("states", "errored_files", "unchecked"),
+    [
+        pytest.param({}, {}, "No static analyzer ran.", id="the static scan is off"),
+        pytest.param(
+            {"Semgrep": "coverage_gap", "Bandit": "not installed", "Trivy": "no files"},
+            {},
+            "No static analyzer ran. "
+            "Static analyzers with a gap: Bandit (not installed), Semgrep (coverage gap).",
+            id="no analyzer ran",
+        ),
+        pytest.param(
+            {"Bandit": "ran", "Gitleaks": "failed", "Trivy": "no files"},
+            {},
+            "Static analyzers with a gap: Gitleaks (failed).",
+            id="some analyzers ran",
+        ),
+        pytest.param(
+            {"Bandit": "ran; 1 of 3 files failed"},
+            {},
+            "Static analyzers with a gap: Bandit (ran; 1 of 3 files failed).",
+            id="an analyzer failed on a file",
+        ),
+        pytest.param(
+            {"Bandit": "ran"},
+            {"src/a.py": "Pre-analysis: Permission denied"},
+            "1 file(s) skipped.",
+            id="a file was skipped",
+        ),
+    ],
+)
+def test_a_report_with_no_finding_says_what_the_review_left_unchecked(
+    terminal: Console, states: dict[str, str], errored_files: dict[str, str], unchecked: str
+) -> None:
+    """Verify review.md, the terminal line and the summary table each name what the review left
+    unchecked, and none of them calls the result a pass or clean."""
+    report = make_report_input(static_analyzers=states, errored_files=errored_files)
+
+    render_console(report)
+
+    printed = [
+        _CELL_PADDING.sub("  ", line).strip() for line in terminal.export_text().splitlines()
+    ]
+    results = ("! No reportable", "✓ No reportable", "Reportable Findings", "Verification Rate")
+    assert (
+        _section(render_markdown(report), "## Summary of Reportable Findings")[-1],
+        [line for line in printed if line.startswith(results)],
+    ) == (
+        f"**No critical issues found during review.** {unchecked}",
+        [
+            f"! No reportable findings across reviewed files. {unchecked}",
+            f"Reportable Findings  0 findings. {unchecked}",
+            "Verification Rate  0/0 verified",
+        ],
+    )
+
+
+@pytest.mark.parametrize("full_output", [False, True], ids=["summary view", "full view"])
+def test_a_report_says_that_no_dependency_and_no_network_reference_was_looked_up(
+    terminal: Console, full_output: bool
+) -> None:
+    """Verify review.md and both terminal views name the lookups that did not run, and call no
+    result of them a pass or clean."""
+    report = make_report_input(full_output=full_output)
+
+    render_console(report)
+
+    markdown = render_markdown(report)
+    printed = terminal.export_text()
+    rows = [_CELL_PADDING.sub("  ", line).strip() for line in printed.splitlines()]
+    assert (
+        _section(markdown, "## External Dependencies (OSV.dev)"),
+        _section(
+            markdown, "## Network References & Endpoints (Shodan InternetDB & Cloudflare Radar)"
+        ),
+        "No dependency was looked up at OSV.dev." in printed,
+        "No network reference was looked up at Shodan or Cloudflare." in printed,
+        [row for row in rows if row.startswith(("Dependencies", "Network Endpoints"))],
+        "clean" in printed.lower(),
+    ) == (
+        ["**No dependency was looked up at OSV.dev.**"],
+        ["**No network reference was looked up at Shodan or Cloudflare.**"],
+        True,
+        True,
+        ["Dependencies  0 looked up", "Network Endpoints  0 looked up"],
+        False,
+    )
 
 
 def test_the_report_lists_the_knowledge_base_drift_when_no_group_analysis_ran() -> None:
