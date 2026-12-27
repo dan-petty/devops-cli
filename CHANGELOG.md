@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.447.0](https://github.com/dan-petty/devops-cli/compare/v0.446.1...v0.447.0) (2026-12-27)
+
+
+### Features
+
+* **roadmap:** jobs read a brain digest and propose lessons ([#11929](https://github.com/dan-petty/devops-cli/issues/11929)) ([7c6853a](https://github.com/dan-petty/devops-cli/commit/7c6853a341ad5ec87578c67853787e40793d046b)), refs [#9695](https://github.com/dan-petty/devops-cli/issues/9695)
+
 ## [0.446.1](https://github.com/dan-petty/devops-cli/compare/v0.446.0...v0.446.1) (2026-12-27)
 
 
