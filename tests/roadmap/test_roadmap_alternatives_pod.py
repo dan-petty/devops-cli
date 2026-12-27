@@ -59,6 +59,7 @@ from devops_cli.telemetry.instruments import (
 )
 from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_alternatives import with_check_block
 from tests.support.scripted_model import Script, call
 
 if TYPE_CHECKING:
@@ -251,8 +252,7 @@ def test_submit_row_keeps_coverage_gauges_and_brain_sync(
 ) -> None:
     _seed(store, "Unchecked", "Need scanner.")
     checked = _seed(store, "Checked", "Already checked.")
-    item = store.item(checked)
-    assert item is not None
+    item = with_check_block(store, checked)
     store.set_marks(
         item,
         {
@@ -279,8 +279,7 @@ def test_job_item_checks_selected_item_and_skips_current_item(
 ) -> None:
     due = _seed(roadmap_store, "Due item", "Need scanner.")
     current = _seed(roadmap_store, "Current item", "Already checked.")
-    current_item = roadmap_store.item(current)
-    assert current_item is not None
+    current_item = with_check_block(roadmap_store, current)
     roadmap_store.set_marks(
         current_item,
         {
@@ -336,8 +335,7 @@ def test_explicit_item_override_checks_current_item(
     roadmap_store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     current = _seed(roadmap_store, "Current item", "Already checked.")
-    current_item = roadmap_store.item(current)
-    assert current_item is not None
+    current_item = with_check_block(roadmap_store, current)
     roadmap_store.set_marks(
         current_item,
         {

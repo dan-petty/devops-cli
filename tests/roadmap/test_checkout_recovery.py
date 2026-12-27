@@ -723,6 +723,26 @@ def test_checkout_edge_cases_and_pod_only_recovery(cluster: FakeCluster) -> None
     assert still_running.job_record.get(RefineRecordKey.JOB) == u_run
 
 
+@pytest.mark.parametrize(("before", "after"), [(None, "0"), ("0", "0"), ("2", "2")])
+def test_a_unit_whose_item_changed_is_no_attempt(before: str | None, after: str) -> None:
+    """The check-out counts an attempt. The check-in `changed` takes it back, because another writer
+    ended the unit (#11968)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    num = store.seed_issue("feat(roadmap): changed item", fields={**PLACED})
+    seeded = store.item(num)
+    assert seeded is not None
+    if before is not None:
+        store.set_marks(seeded, {RefineRecordKey.ATTEMPTS: before})
+    unit = check_out(store, num, CheckoutJob.REFINE, repo=REPO, unit="refine-changed")
+
+    check_in(store, num, CheckoutJob.REFINE, unit=unit, result="changed")
+
+    item = store.item(num)
+    assert item is not None
+    assert item.job_record.get(RefineRecordKey.ATTEMPTS) == after
+    assert item.job_record.get(RefineRecordKey.JOB) is None
+
+
 def test_checkout_attempts_increment_across_failures_and_reset_on_intended_result(
     cluster: FakeCluster, caplog: pytest.LogCaptureFixture
 ) -> None:

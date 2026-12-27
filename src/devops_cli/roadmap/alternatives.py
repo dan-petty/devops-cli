@@ -151,7 +151,11 @@ from devops_cli.exceptions.git import (
     GitHubOperationError,
     GitHubRateLimitError,
 )
-from devops_cli.exceptions.roadmap import RoadmapAlternativesError
+from devops_cli.exceptions.roadmap import (
+    RoadmapAlternativesError,
+    RoadmapEditLostError,
+    RoadmapItemChangedError,
+)
 from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -2277,15 +2281,24 @@ def record_coverage(plan: AlternativesPlan) -> None:
         emit(ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE, coverage.oldest_age.total_seconds(), attributes)
 
 
-def _unchanged_since_read(store: RoadmapStore, check: Check) -> bool:
-    """Whether issue `check.item` still holds the text the check read, so a person's edit since
-    is not written over."""
-    if body_hash_of(store.read_issue_body(check.item.number)) == check.body_hash:
-        return True
+def on_present_body(store: RoadmapStore, check: Check) -> Check | None:
+    """`check` with its block in the body that issue `check.item` holds now, or None when a person
+    changed the text that the check read, so that edit is not written over. Refine can write its
+    section while the model works, and the write of the check must keep it (#11968)."""
+    body = store.read_issue_body(check.item.number)
+    if body_hash_of(body) != check.body_hash:
+        log_changed(check)
+        return None
+    if body == check.item.body:
+        return check
+    return _completed(replace(check, item=check.item.model_copy(update={"body": body})))
+
+
+def log_changed(check: Check) -> None:
+    """Report the check that the job did not write: the next round checks the item again."""
     logger.warning(
         "Skipping #%d: the body changed between the read and the write.", check.item.number
     )
-    return False
 
 
 def _result_changed(check: Check) -> bool:
@@ -2305,6 +2318,16 @@ def _brain_used_mark(check: Check) -> dict[str, str | None]:
     the key, and writes none when the record holds none."""
     if check.brain_used or AlternativesRecordKey.BRAIN_USED in check.item.job_record:
         return {AlternativesRecordKey.BRAIN_USED: " ".join(check.brain_used) or None}
+    return {}
+
+
+def _references_mark(check: Check) -> dict[str, str | None]:
+    """The mark `alternatives.refs` of the write of `check`: the links of its reference step. A
+    step that found none clears the key, and writes none when the record holds none."""
+    recorded = AlternativesRecordKey.REFS in check.item.job_record
+    if check.writes_references and (check.references.links or recorded):
+        links = " ".join(link.url for link in check.references.links)
+        return {AlternativesRecordKey.REFS: links or None}
     return {}
 
 
@@ -2335,8 +2358,9 @@ class AlternativesWriter:
         `devops_cli_roadmap_alternatives_total` by its verdict, and its searches in
         `devops_cli_roadmap_alternatives_searches` (#2950). A failure is recorded in the job record
         of its item: the time and the class of the error. Each written check and each failure logs
-        one result line for the repository (#4845); a check whose body a person changed since the
-        read logs none, as the next run checks the item again. The recorded body hash is the hash
+        one result line for the repository (#4845); a check whose body changed since the
+        read, or whose write the store refuses for such a change (#11968), logs none, as the next
+        run checks the item again. The recorded body hash is the hash
         of the body that the check writes, so the close of an open block that the write adds
         before the block is no change on the next run (#6627). A check that writes the links of
         the reference step puts them in `alternatives.refs`, clears the key when the step found
@@ -2364,12 +2388,13 @@ class AlternativesWriter:
             )
             self._log(outcome, attempt=attempt)
             return
-        if not _unchanged_since_read(self._store, outcome):
+        present = on_present_body(self._store, outcome)
+        if present is None:
             return
+        outcome = present
         unit, attempt = check_out_with_attempt(
             self._store, number, CheckoutJob.ALTERNATIVES, repo=self._repo, item=outcome.item
         )
-        posts = _posts_comment(outcome)
         marks: dict[str, str | None] = {
             AlternativesRecordKey.CHECKED_AT: outcome.checked_at.isoformat(),
             AlternativesRecordKey.BODY_HASH: body_hash_of(outcome.new_body),
@@ -2396,36 +2421,24 @@ class AlternativesWriter:
             )
         elif AlternativesRecordKey.ADR_CONFLICT in outcome.item.job_record:
             marks[AlternativesRecordKey.ADR_CONFLICT] = None
-        links = outcome.references.links if outcome.writes_references else ()
-        recorded = AlternativesRecordKey.REFS in outcome.item.job_record
-        if outcome.writes_references and (links or recorded):
-            marks[AlternativesRecordKey.REFS] = " ".join(link.url for link in links) or None
-        marks |= _brain_used_mark(outcome)
-        write_check_in_end(
-            self._store,
-            outcome.item,
-            CheckoutJob.ALTERNATIVES,
-            unit=unit,
-            result=outcome.verdict.value,
-            marks=marks,
-            body=outcome.new_body,
-        )
-        if posts:
-            self._store.job_comment(
-                CommentTarget.issue(number),
-                JobComment(
-                    job=CommentJob.ALTERNATIVES,
-                    key=f"alternatives-{number}",
-                    kind=CommentKind.EVENT,
-                    body=outcome.comment,
-                    facts={
-                        "verdict": outcome.verdict.value,
-                        "tool": outcome.tool.url if outcome.tool else "",
-                        "body_hash": body_hash_of(outcome.new_body),
-                    },
-                ),
+        marks |= _references_mark(outcome) | _brain_used_mark(outcome)
+        try:
+            write_check_in_end(
+                self._store,
+                outcome.item,
+                CheckoutJob.ALTERNATIVES,
+                unit=unit,
+                result=outcome.verdict.value,
+                marks=marks,
+                body=outcome.new_body,
             )
-        for link in links:
+        except RoadmapEditLostError:
+            raise  # An edit of a person is gone (#9783), so this is no skipped check.
+        except RoadmapItemChangedError:
+            log_changed(outcome)
+            return
+        self._post_comment(outcome)
+        for link in outcome.references.links if outcome.writes_references else ():
             count(link.provider, Result.LINKED)
         emit(ROADMAP_ALTERNATIVES_TOTAL, 1, {"verdict": outcome.verdict.value})
         emit(
@@ -2435,6 +2448,26 @@ class AlternativesWriter:
         )
         self.written += 1
         self._log(outcome, attempt=attempt)
+
+    def _post_comment(self, check: Check) -> None:
+        """Post the comment of `check`, when its write posts one (`_posts_comment`)."""
+        if not _posts_comment(check):
+            return
+        number = check.item.number
+        self._store.job_comment(
+            CommentTarget.issue(number),
+            JobComment(
+                job=CommentJob.ALTERNATIVES,
+                key=f"alternatives-{number}",
+                kind=CommentKind.EVENT,
+                body=check.comment,
+                facts={
+                    "verdict": check.verdict.value,
+                    "tool": check.tool.url if check.tool else "",
+                    "body_hash": body_hash_of(check.new_body),
+                },
+            ),
+        )
 
     def _log(self, outcome: Check | CheckFailure, *, attempt: int | None = None) -> None:
         """Log the result line of one item: the verdict of a check, or `refused` for a reply that
@@ -2609,7 +2642,9 @@ __all__ = [
     "failure_marks",
     "fast_lane_due",
     "item_names_tool",
+    "log_changed",
     "next_try",
+    "on_present_body",
     "package_systems_of",
     "plan_alternatives",
     "raise_for_failed_checks",

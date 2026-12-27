@@ -21,6 +21,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
 )
+from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.refine.refine import (
     DesignOption,
     QuestionAnswer,
@@ -504,6 +505,33 @@ def test_a_ready_item_whose_covers_question_the_model_leaves_open_goes_back_to_n
         item.job_record.get(RefineRecordKey.NEXT_STEP),
         _asked(store, number),
     ) == ([("retry", False)], "New", "retry", None)
+
+
+def test_a_failed_job_on_an_item_whose_status_a_person_changed_frees_the_item(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """The write of the record of a failed job sets the Status too. When the store refuses it for
+    the Status of the person, refine checks in with `changed` and keeps no check-out (#11968)."""
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "Ready", "P1-High", refined=True)
+    _record_check(store, number, "covers")
+    model_fake.answer(_with_questions())
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    person = store.as_actor("octocat")
+    person.remove_label(number, "status/ready")
+    person.add_label(number, "status/blocked")
+
+    with pytest.raises(RoadmapItemChangedError, match=rf"#{number}\b.*Blocked.*Ready"):
+        apply_refine(store, plan)
+
+    item = require_item(store, number)
+    assert (
+        item.status,
+        item.job_record.get("refine.job"),
+        json.loads(item.job_record["refine.job_result"])["result"],
+        item.job_record["refine.attempts"],
+        _asked(store, number),
+    ) == ("Blocked", None, "changed", "0", None)
 
 
 def test_the_same_covering_tool_found_again_asks_nothing_and_a_new_tool_asks_again(

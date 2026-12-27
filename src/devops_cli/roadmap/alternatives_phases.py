@@ -46,7 +46,12 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS, RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.git import GitHubOperationError
-from devops_cli.exceptions.roadmap import PhaseOutputError, RoadmapAlternativesError
+from devops_cli.exceptions.roadmap import (
+    PhaseOutputError,
+    RoadmapAlternativesError,
+    RoadmapEditLostError,
+    RoadmapItemChangedError,
+)
 from devops_cli.git.operations import clone_repo
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, AdrFrontMatter, read_adrs
@@ -63,9 +68,9 @@ from devops_cli.roadmap.alternatives import (
     _brain_used_mark,
     _OutputChecker,
     _posts_comment,
+    _references_mark,
     _skip_check,
     _stopped_failure,
-    _unchanged_since_read,
     _with_references,
     adr_hash_of,
     alternatives_prompt,
@@ -74,6 +79,8 @@ from devops_cli.roadmap.alternatives import (
     body_hash_of,
     failure_marks,
     job_comments_fit,
+    log_changed,
+    on_present_body,
     package_systems_of,
     select_items,
     validate_reply,
@@ -891,11 +898,7 @@ def _proposals_for_check(check: Check) -> list[WriteProposal]:
         )
     elif AlternativesRecordKey.ADR_CONFLICT in check.item.job_record:
         marks[AlternativesRecordKey.ADR_CONFLICT] = None
-    links = check.references.links if check.writes_references else ()
-    recorded = AlternativesRecordKey.REFS in check.item.job_record
-    if check.writes_references and (links or recorded):
-        marks[AlternativesRecordKey.REFS] = " ".join(link.url for link in links) or None
-    marks |= _brain_used_mark(check)
+    marks |= _references_mark(check) | _brain_used_mark(check)
 
     proposals = [
         WriteProposal(
@@ -1038,9 +1041,17 @@ def _apply_publish_outcome(
             publisher.publish_proposals(_proposals_for_failure(outcome), item_obj=item)
             writer_logger._log(outcome)
             return
-        if not _unchanged_since_read(store, outcome):
+        present = on_present_body(store, outcome)
+        if present is None:
             return
-        publisher.publish_proposals(_proposals_for_check(outcome), item_obj=item)
+        outcome = present
+        try:
+            publisher.publish_proposals(_proposals_for_check(outcome), item_obj=outcome.item)
+        except RoadmapEditLostError:
+            raise  # An edit of a person is gone (#9783), so this is no skipped check.
+        except RoadmapItemChangedError:
+            log_changed(outcome)
+            return
         links = outcome.references.links if outcome.writes_references else ()
         for link in links:
             count(link.provider, Result.LINKED)

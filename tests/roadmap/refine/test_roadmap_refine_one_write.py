@@ -9,6 +9,7 @@ The roadmap is the in-memory store, the model edge is the fake, and git runs on 
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -115,12 +116,13 @@ def test_an_item_with_no_status_change_is_written_with_one_request_that_holds_th
     ) == (["set_marks", "set_marks", "comment"], "New", True, NextStep.PERSON.value)
 
 
-def test_a_ready_item_whose_status_a_person_changed_during_the_round_gets_no_write(
+def test_a_ready_item_whose_status_a_person_changed_during_the_round_gets_only_the_check_in(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
     """Refine reads a Ready item and calls the model; a person moves the item to New before the
     write. Refine writes no body, no mark and no comment for the old decision, and the write
-    fails with the change, as a Status write does (ADR 0042, #5114)."""
+    fails with the change, as a Status write does (ADR 0042, #5114). The unit checks in with
+    `changed`, so the item does not wait for the deadline of its check-out (#11968)."""
     _private(store)
     number = seed_item(store, "Ready", "P1-High")
     model_fake.answer(READY)
@@ -140,7 +142,9 @@ def test_a_ready_item_whose_status_a_person_changed_during_the_round_gets_no_wri
         _DESIGN in item.body,
         RefineRecordKey.NEXT_STEP in item.job_record,
         store.comments_on(number),
-    ) == (["set_marks", "set_marks"], "New", False, False, [])
+        json.loads(item.job_record["refine.job_result"])["result"],
+        item.job_record.get("refine.job"),
+    ) == (["set_marks"] * 3, "New", False, False, [], "changed", None)
 
 
 def test_a_ready_item_that_goes_back_to_new_is_written_with_one_request_for_body_and_status(

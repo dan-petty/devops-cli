@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -19,7 +20,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_OWNER_AGENT,
     CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES,
 )
-from devops_cli.exceptions import GitHubNotAnIssueError
+from devops_cli.exceptions import GitHubNotAnIssueError, RoadmapItemChangedError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import ITEM_LABEL, REPO_LABEL
@@ -57,6 +58,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The result of a unit that wrote nothing, because another writer changed the item during its work.
+CHECKOUT_CHANGED: Final[str] = "changed"
 _DEFAULT_DEADLINE: Final[timedelta] = timedelta(minutes=30)
 _DEADLINE_MARGIN: Final[timedelta] = timedelta(minutes=5)
 _DEADLINE_EXCEEDED: Final[str] = "DeadlineExceeded"
@@ -300,7 +303,9 @@ def end_write_check_in(
 
     Returns `{}` when `unit` is empty or `<job>.job` names another unit so the end write
     writes no `<job>.job_result` and leaves the check-out unchanged. Resets `<job>.attempts`
-    to `"0"` when `result` is an intended result of `job` (`SUCCESS_RESULTS`, #7077).
+    to `"0"` when `result` is an intended result of `job` (`SUCCESS_RESULTS`, #7077). The result
+    `CHECKOUT_CHANGED` takes the attempt of the check-out back: another writer ended it, so it says
+    nothing about the item (#11968).
     """
     if not unit:
         return {}
@@ -317,7 +322,23 @@ def end_write_check_in(
     }
     if result in SUCCESS_RESULTS.get(RoadmapJob(job.value), frozenset()):
         marks[keys.attempts] = "0"
+    elif result == CHECKOUT_CHANGED:
+        marks[keys.attempts] = str((current_attempt(item, job) or 1) - 1)
     return marks
+
+
+@contextmanager
+def changed_checks_in(
+    store: RoadmapStore, number: int, job: CheckoutJob, *, unit: str | None
+) -> Iterator[None]:
+    """Check `unit` in with the result `CHECKOUT_CHANGED` when the store refuses the end write of
+    the job because item `number` changed since the read, and give the error on (#11968). The next
+    round reads the item again, with no wait for the deadline of the check-out."""
+    try:
+        yield
+    except RoadmapItemChangedError:
+        check_in(store, number, job, unit=unit, result=CHECKOUT_CHANGED)
+        raise
 
 
 def write_check_in_end(
@@ -331,11 +352,14 @@ def write_check_in_end(
     body: str | None = None,
     now: datetime | None = None,
 ) -> None:
-    """Write `marks` and `body` together with `<job>.job_result` and cleared `<job>.job*`."""
+    """Write `marks` and `body` together with `<job>.job_result` and cleared `<job>.job*`. An item
+    that changed since the read gets only the check-in, and the error goes on
+    (`changed_checks_in`)."""
     checkin = end_write_check_in(store, item.number, job, unit=unit, result=result, now=now)
     all_marks = {**(marks or {}), **checkin}
     if all_marks or body is not None:
-        store.set_marks(item, all_marks, body=body)
+        with changed_checks_in(store, item.number, job, unit=unit):
+            store.set_marks(item, all_marks, body=body)
 
 
 def check_in(
@@ -756,6 +780,7 @@ def recover_idle_claims(
 
 
 __all__ = [
+    "CHECKOUT_CHANGED",
     "CHECKOUT_KEYS",
     "CheckoutJob",
     "CheckoutKeys",
@@ -763,6 +788,7 @@ __all__ = [
     "RecoveredCheckout",
     "active_checkouts",
     "attempt_count",
+    "changed_checks_in",
     "check_in",
     "check_out",
     "check_out_with_attempt",

@@ -8,13 +8,16 @@ the new body with the old marks.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 import pytest
 
+from devops_cli.exceptions import RoadmapItemChangedError
 from devops_cli.roadmap.stores.github_store import body_edits_args, issue_edit_args
-from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey, RoadmapStore
+from devops_cli.roadmap.stores.store import Item, ItemField, RefineRecordKey, RoadmapStore
+from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_github_store import REPO, read, seeded
+from tests.support.roadmap_github_store import REPO, fake_store, read, seeded
 
 RECORD = "<!-- devops-roadmap-record"
 
@@ -139,3 +142,61 @@ def test_set_marks_body_in_memory_writes_the_body_with_the_marks() -> None:
         {RefineRecordKey.BODY_HASH: "b1"},
         ["write_issue_body", "set_mark"],
     )
+
+
+def _open_store(adapter: str, body: str) -> tuple[RoadmapStore, int]:
+    """The store of `adapter`, and the number of its New issue with `body`."""
+    if adapter == "memory":
+        memory = InMemoryRoadmapStore(repo=REPO)
+        fields = {ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "New"}
+        return memory, memory.seed_issue("Text", body=body, fields=fields)
+    github = GitHubFake(REPO)
+    github.seed_issue(7, labels=("priority/p2-medium", "status/new"), body=body)
+    return fake_store(github), 7
+
+
+WRITES: dict[str, Callable[[RoadmapStore, Item, str], None]] = {
+    "set_marks": lambda store, item, body: store.set_marks(
+        item, {RefineRecordKey.BODY_HASH: "b1"}, body=body
+    ),
+    "set_field": lambda store, item, body: store.set_field(
+        item, ItemField.STATUS, "Ready", body=body
+    ),
+    "set_fields": lambda store, item, body: store.set_fields(
+        item, {ItemField.STATUS: "Ready"}, body=body
+    ),
+}
+
+
+@pytest.mark.parametrize("adapter", ["memory", "github"])
+@pytest.mark.parametrize("write", list(WRITES))
+def test_a_new_body_replaces_only_the_text_that_the_item_was_read_with(
+    adapter: str, write: str
+) -> None:
+    """The caller made the new body from the text of the item. Another writer changed the text
+    since, so the write raises and changes nothing. A second read then lets the write pass
+    (#11968)."""
+    store, number = _open_store(adapter, "Old text")
+    item = read(store, number)
+    store.write_issue_body(number, "Old text\n\nA block of another job")
+    before = read(store, number)
+
+    with pytest.raises(RoadmapItemChangedError, match=f"The body of #{number} changed"):
+        WRITES[write](store, item, "New text")
+    refused = read(store, number)
+    WRITES[write](store, refused, "New text")
+
+    assert (refused, store.read_issue_body(number)) == (before, "New text")
+
+
+@pytest.mark.parametrize("adapter", ["memory", "github"])
+def test_a_new_body_passes_after_a_write_of_the_caller_closed_an_open_block(adapter: str) -> None:
+    """A write of marks from the same read adds the close of a fence that the text leaves open
+    (#6729). That is no change of another writer, so the write of the body passes (#11968)."""
+    store, number = _open_store(adapter, "Text.\n\n```python\nx = 1")
+    item = read(store, number)
+    store.set_marks(item, {RefineRecordKey.JOB: "unit"})
+
+    store.set_marks(item, {RefineRecordKey.JOB: None}, body="New text")
+
+    assert store.read_issue_body(number) == "New text"

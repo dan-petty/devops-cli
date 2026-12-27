@@ -47,7 +47,11 @@ from devops_cli.roadmap.stores.store import AlternativesRecordKey, ItemField
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import FIXTURES, REPO_ROOT
-from tests.support.roadmap_alternatives import apply_alternatives, record_deps_dev_package
+from tests.support.roadmap_alternatives import (
+    apply_alternatives,
+    record_deps_dev_package,
+    with_check_block,
+)
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -691,8 +695,7 @@ def _checked(
 ) -> int:
     """An item that a check `days` ago recorded with `adr_hash`, its body unchanged since."""
     number = _item(store, title)
-    item = store.item(number)
-    assert item is not None
+    item = with_check_block(store, number)
     store.set_marks(
         item,
         {
