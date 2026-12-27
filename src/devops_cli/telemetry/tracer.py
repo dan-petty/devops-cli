@@ -22,7 +22,7 @@ from collections.abc import Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor  # noqa: TID251
 from concurrent.futures import wait as wait_futures
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -68,6 +68,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The metric labels that hold the `owner/name` of a GitHub repository.
+_REPOSITORY_LABELS: Final = frozenset({"repo", "repository"})
+
 F = TypeVar("F", bound=Callable[..., Any])
 
 _SPAN_HANDLES: contextvars.ContextVar[tuple[SpanHandle, ...]] = contextvars.ContextVar(
@@ -109,14 +112,20 @@ def _generate_span_id() -> str:
 def _sdk_metric_attributes(
     attributes: dict[str, Any] | None,
 ) -> dict[str, str | bool | int | float]:
-    """Normalize metric attributes to scalar values accepted by the OTel SDK."""
+    """Normalize metric attributes to scalar values accepted by the OTel SDK.
+
+    GitHub ignores the case of a repository name, so its label is the casefolded name (ADR 0022).
+    Each metric of a command comes here, and thus a sender can give the spelling of the setting."""
     if not attributes:
         return {}
-    return {
+    labels = {
         str(k): v if isinstance(v, (str, bool, int, float)) else str(v)
         for k, v in attributes.items()
         if v is not None
     }
+    for name in _REPOSITORY_LABELS & labels.keys():
+        labels[name] = str(labels[name]).casefold()
+    return labels
 
 
 def _sdk_attr_value(val: Any) -> Any:

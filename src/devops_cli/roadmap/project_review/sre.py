@@ -12,6 +12,7 @@ from typing import Any, Final
 
 from devops_cli.config.settings import RoadmapIncidentTriggersConfig
 from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.http.egress import EgressLevel
 from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
@@ -74,7 +75,8 @@ def _collapse(expr: str) -> str:
 
 
 def _render_sloth_query(template: str, span: str, repo: str) -> str:
-    """The event count of a Sloth SLI query template over `span`, with `{repo}` filled."""
+    """The event count of a Sloth SLI query template over `span`, with `{repo}` filled by the
+    `repo` label."""
     return _collapse(event_count_query(template, span).replace("{repo}", repo))
 
 
@@ -618,6 +620,7 @@ def _collect_prometheus_sre(
     list[AlertSilenceFact],
 ]:
     """Query Prometheus for Sloth SLOs, 7-day stage SLI, golden signals, capacity, and firing `ALERTS` series."""
+    label = RepoRef(repo).key
     slo_rows: list[SloRow] = []
     fired_reasons: list[str] = []
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
@@ -627,7 +630,7 @@ def _collect_prometheus_sre(
             row, reasons = _evaluate_sloth_spec(
                 client,
                 spec,
-                repo=repo,
+                repo=label,
                 span=span,
                 window=window,
                 triggers=triggers,
@@ -638,7 +641,7 @@ def _collect_prometheus_sre(
 
         stage_row, stage_sli, stage_budget_trigger = _query_stage_row(
             client,
-            repo=repo,
+            repo=label,
             span=span,
             window=window,
             triggers=triggers,

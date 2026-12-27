@@ -1,9 +1,9 @@
-"""The repository in the spans and the log records of `devops roadmap sweep` and `devops roadmap
-metrics` (#11757).
+"""The repository in the spans, the log records and the metrics of `devops roadmap sweep` and
+`devops roadmap metrics` (#11757, #11826).
 
-One pod of each command serves all repositories of `service.repos`, so only the span or the record
-can name the repository. The setting holds a GitHub spelling with capitals, and each name in the
-telemetry is casefolded.
+One pod of each command serves all repositories of `service.repos`, so only the telemetry can name
+the repository. The setting holds a GitHub spelling with capitals, and each name in the telemetry
+is casefolded.
 """
 
 from __future__ import annotations
@@ -75,6 +75,16 @@ def _exported(otlp: FakeCollector) -> list[tuple[str, Any]]:
     ]
 
 
+def _repo_labels(otlp: FakeCollector) -> dict[str, set[Any]]:
+    """The `repo` values of each exported metric that has the label, by the name of the metric."""
+    named: dict[str, set[Any]] = {}
+    for metric in otlp.metrics:
+        for attributes, _ in otlp.points(metric["name"]):
+            if "repo" in attributes:
+                named.setdefault(metric["name"], set()).add(attributes["repo"])
+    return named
+
+
 @pytest.mark.usefixtures("failing_row")
 def test_each_span_of_a_sweep_names_its_repository(cli: Cli, otlp: FakeCollector) -> None:
     cli("roadmap", "sweep")
@@ -118,3 +128,36 @@ def test_each_log_record_of_a_metrics_run_names_its_repository(
 
     assert result.exit_code == 1, result.output
     assert _exported(otlp) == [("The metrics of Ex", KEY)]
+
+
+@pytest.mark.usefixtures("failing_row")
+def test_each_metric_of_a_sweep_names_its_repository(
+    cli: Cli, otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One row is good and one fails (#11826)."""
+    good = JobRow(
+        name="premise",
+        interval=timedelta(0),
+        runner=lambda **_: JobOutcome(),
+        first_run_due=True,
+    )
+    monkeypatch.setattr(sweep, "SWEEP_ROWS", (good, *sweep.SWEEP_ROWS))
+
+    cli("roadmap", "sweep")
+
+    assert _repo_labels(otlp) == {
+        name: {KEY}
+        for name in (
+            "devops_cli_roadmap_row_seconds",
+            "devops_cli_roadmap_step_seconds",
+            "devops_cli_service_job_retry_after_seconds",
+            "devops_cli_service_job_suspended",
+            "devops_cli_service_jobs_total",
+        )
+    }
+
+
+def test_each_metric_of_a_metrics_run_names_its_repository(cli: Cli, otlp: FakeCollector) -> None:
+    cli("roadmap", "metrics")
+
+    assert _repo_labels(otlp) == {"devops_cli_service_jobs_total": {KEY}}

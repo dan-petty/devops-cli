@@ -1161,3 +1161,27 @@ def test_the_last_success_gauge_description_names_the_process_start() -> None:
         True,
         True,
     )
+
+
+@pytest.mark.parametrize(
+    "instrument",
+    [
+        instruments_module.GITHUB_REQUESTS_TOTAL,
+        instruments_module.SERVICE_JOB_SUSPENDED,
+        instruments_module.ROADMAP_ROW_SECONDS,
+    ],
+    ids=["counter", "gauge", "histogram"],
+)
+@pytest.mark.parametrize("label", ["repo", "repository"])
+def test_the_repository_label_of_each_metric_is_the_casefolded_key(
+    otlp: FakeCollector, instrument: instruments_module.Instrument, label: str
+) -> None:
+    """A GitHub name ignores case, so two spellings of one repository are one series. Each other
+    label, and a `repo` that names no repository, keep their value (ADR 0022, #11826)."""
+    for repo in ("Example-Org/App", "example-org/app", "other"):
+        instruments_module.emit(instrument, 1.0, attributes={label: repo, "row": "Refine"})
+
+    assert {tuple(sorted(labels.items())) for labels, _ in otlp.points(instrument.name)} == {
+        ((label, "example-org/app"), ("row", "Refine")),
+        ((label, "other"), ("row", "Refine")),
+    }

@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.prometheus.client import PrometheusClient
 from devops_cli.roadmap.project_review.catalog import namespaces_value, utc_text
@@ -193,13 +194,15 @@ def collect_golden_signals(
 ) -> list[GoldenSignalFact]:
     """Collect the four Service golden signals in DESIGN C12(d) order: latency, traffic, errors,
     saturation (#7350). The saturation reads the `namespaces` of the review, and with no
-    namespace it sends no read and gives the reason (#10853)."""
+    namespace it sends no read and gives the reason (#10853). The `repo` label of a metric is the
+    casefolded name of the repository."""
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
 
-    count_q = _LATENCY_COUNT_TEMPLATE.format(repo=repo, window=span)
-    p50_q = _LATENCY_QUANTILE_TEMPLATE.format(quantile="0.5", repo=repo, window=span)
-    p95_q = _LATENCY_QUANTILE_TEMPLATE.format(quantile="0.95", repo=repo, window=span)
-    p99_q = _LATENCY_QUANTILE_TEMPLATE.format(quantile="0.99", repo=repo, window=span)
+    label = RepoRef(repo).key
+    count_q = _LATENCY_COUNT_TEMPLATE.format(repo=label, window=span)
+    p50_q = _LATENCY_QUANTILE_TEMPLATE.format(quantile="0.5", repo=label, window=span)
+    p95_q = _LATENCY_QUANTILE_TEMPLATE.format(quantile="0.95", repo=label, window=span)
+    p99_q = _LATENCY_QUANTILE_TEMPLATE.format(quantile="0.99", repo=label, window=span)
     raw_count = _query_scalar(client, count_q, start_utc=start_utc, end_utc=end_utc, span=span)
     sample_count = max(0, round(raw_count)) if raw_count is not None else 0
     p50_val = _query_scalar(client, p50_q, start_utc=start_utc, end_utc=end_utc, span=span)
@@ -223,14 +226,14 @@ def collect_golden_signals(
         p99_query=p99_q,
     )
 
-    traffic_q = _TRAFFIC_TEMPLATE.format(repo=repo, window=span)
+    traffic_q = _TRAFFIC_TEMPLATE.format(repo=label, window=span)
     traffic_val = _query_scalar(client, traffic_q, start_utc=start_utc, end_utc=end_utc, span=span)
 
-    errors_q = _ERRORS_TEMPLATE.format(repo=repo, window=span)
+    errors_q = _ERRORS_TEMPLATE.format(repo=label, window=span)
     errors_val = _query_scalar(client, errors_q, start_utc=start_utc, end_utc=end_utc, span=span)
 
     saturation_q = _SATURATION_TEMPLATE.format(
-        repo=repo, window=span, namespaces=namespaces_value(namespaces.names)
+        repo=label, window=span, namespaces=namespaces_value(namespaces.names)
     )
     saturation_val: float | None = None
     if namespaces.names:

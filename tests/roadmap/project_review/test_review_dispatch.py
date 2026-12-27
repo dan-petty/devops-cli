@@ -192,6 +192,33 @@ def test_a_failed_loki_read_marks_its_fact_and_the_review_reads_the_others(
     assert (facts["prometheus.up"].status, facts["prometheus.up"].value) == (FactStatus.OK, 3.0)
 
 
+def test_only_a_metric_query_names_the_repository_by_its_key(
+    tmp_path: Path, web: WebFake, config: Callable[..., Path]
+) -> None:
+    """The `repo` label of a metric is the casefolded name (ADR 0022), and a result line in Loki
+    holds the spelling of the setting. The plan shows the queries that the review sends (#11826)."""
+    config(prometheus={"url": PROMETHEUS}, loki={"url": LOKI}, roadmap=ONE_NAMESPACE)
+    web.serve(_by_query(lambda query: _vector() if "group(" not in query else _vector(({}, 1))))
+    metric = {**_prometheus_fact("prometheus.x", 'sum(x_total{repo="{repo}"})')}
+    metric["base"] = 'x_total{repo="{repo}"}'
+    line = 'sum(count_over_time({app="x"} |= "repo={repo} "[{range}]))'
+    loki = {**_prometheus_fact("loki.lines", line), "reader": "loki"}
+    catalog = _catalog(tmp_path, [metric, loki])
+    context = replace(_context(tmp_path), repo="Example-Org/App")
+
+    read_catalog(catalog, context)
+    values = window_placeholders(context.window, context.repo, ("devops",))
+    planned = plan_catalog(catalog, values, tmp_path)
+
+    queries = [
+        'sum(x_total{repo="example-org/app"})',
+        'group(x_total{repo="example-org/app"})',
+        'sum(count_over_time({app="x"} |= "repo=Example-Org/App "[604800s]))',
+    ]
+    assert [request.url.params["query"] for request in web.sent] == queries
+    assert [request.target.partition(": ")[2] for request in planned] == queries
+
+
 def test_the_slo1_of_the_service_is_the_value_of_the_repository_of_the_review(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:

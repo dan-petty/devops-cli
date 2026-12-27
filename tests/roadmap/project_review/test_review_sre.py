@@ -663,6 +663,15 @@ def test_seven_day_stage_sli_equals_0_372_from_query_range(web: WebFake, tmp_pat
     assert sre.stage_sli.value == pytest.approx(0.372)
 
 
+# One metric of each group of queries that select one repository: the SLO, the stage and the signals.
+_SCOPED = (
+    "svc_requests_total",
+    "devops_cli_roadmap_stage_total",
+    "devops_cli_roadmap_row_seconds",
+    "devops_cli_service_jobs_total",
+)
+
+
 def _golden_signal_prom_answer(
     query: str, end_ts: float
 ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
@@ -684,6 +693,42 @@ def _golden_signal_prom_answer(
         if all(needle in query for needle in needles):
             return [({}, [(end_ts, value)])]
     return []
+
+
+def test_each_metric_query_of_the_review_names_the_repository_by_its_key(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """The `repo` label of a metric is the casefolded name (ADR 0022), so a review of a repository
+    whose spelling has capitals finds its series, and leaves out the series of another (#11826)."""
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0, total_metric='svc_requests_total{repo="{repo}"}')
+    end_ts = END.timestamp()
+    sent: list[str] = []
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        sent.append(query)
+        return [
+            ({"repo": "example-org/app"}, [(end_ts, "5")]),
+            ({"repo": "example-org/other"}, [(end_ts, "90")]),
+        ]
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo="Example-Org/App",
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        now=END,
+    )
+
+    scoped = [query for query in sent if 'repo="' in query]
+    assert {name for name in _SCOPED if any(name in query for query in scoped)} == set(_SCOPED)
+    assert [query for query in scoped if 'repo="example-org/app"' not in query] == []
+    assert [slo.events.value for slo in sre.slos] == [5.0, 5.0]
 
 
 def test_golden_signals_and_capacity_appear_in_data_json_with_units_and_headroom(
