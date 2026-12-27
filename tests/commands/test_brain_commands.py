@@ -28,6 +28,7 @@ from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.brain_store import SCHEMA
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
+from tests.support.brain_pending import pending_record
 from tests.support.fakes.tool_executor import ToolAnswer
 
 if TYPE_CHECKING:
@@ -48,6 +49,8 @@ REPO = "acme/widgets"
 OTHER = "other/repo"
 PENDING = f"roadmap:v1:brain-pending-ws:{REPO}"
 SOURCE = "gh:acme/widgets#7"
+# The ids of two pending proposals.
+P1, P2 = "1" * 16, "2" * 16
 CHECKED_AT = datetime(2026, 11, 26, 5, 10, 18, tzinfo=UTC)
 TOOL_ID = "github.com/acme/token-budget"
 TOOL_URL = "https://github.com/acme/token-budget"
@@ -148,7 +151,7 @@ def test_brain_show_reports_an_entry_that_the_index_does_not_hold(brain: BrainIn
     )
 
 
-@pytest.mark.parametrize("entry_id", ["item:7", "item:8", "entry:e1", "proposal:p1"])
+@pytest.mark.parametrize("entry_id", ["item:7", "item:8", "entry:e1", f"proposal:{P1}"])
 def test_brain_show_gives_the_error_of_a_store_that_does_not_answer(
     brain: BrainIndex, valkey_server: FakeServer, private_repo: None, entry_id: str
 ) -> None:
@@ -679,22 +682,7 @@ def _seed_pending(tier: ValkeyCacheTier, pid: str, *, author: str = "ws-1", **fi
     from devops_cli.roadmap.brain_gate import GateOrigin
     from devops_cli.roadmap.brain_store import pending_key
 
-    record: dict[str, Any] = {
-        "id": pid,
-        "identifier": f"i-{pid}",
-        "kind": "insight",
-        "title": f"pending {pid}",
-        "body": f"body of {pid}",
-        "scope": REPO,
-        "author": author,
-        "origin_class": "workstation",
-        "provenance": {"client": author, "harness": "claude-code"},
-        "marks": [],
-        "links": [],
-        "gate_private": False,
-        "op": "add",
-    }
-    record.update(fields)
+    record = pending_record(pid, REPO, author, **fields)
     tier.client.execute("HSET", pending_key(GateOrigin.WORKSTATION, REPO), pid, json.dumps(record))
 
 
@@ -739,11 +727,11 @@ def test_plain_output_marks_a_decision_and_names_its_docs_line(
 def test_show_reads_a_proposal_of_its_own_client_only(
     roadmap_state_valkey: ValkeyCacheTier, private_repo: None
 ) -> None:
-    _seed_pending(roadmap_state_valkey, "p1", author="ws-1")
-    _seed_pending(roadmap_state_valkey, "p2", author="ws-2")
+    _seed_pending(roadmap_state_valkey, P1, author="ws-1")
+    _seed_pending(roadmap_state_valkey, P2, author="ws-2")
 
-    own = _run("show", "proposal:p1", "--json")
-    other = _run("show", "proposal:p2", "--json")
+    own = _run("show", f"proposal:{P1}", "--json")
+    other = _run("show", f"proposal:{P2}", "--json")
 
     assert (own.exit_code, json.loads(own.stdout)["state"]) == (0, "pending")
     assert other.exit_code != 0
@@ -840,7 +828,7 @@ def test_export_with_no_url_gives_the_whole_entries_of_the_store(
         _seed(roadmap_state_valkey, "c", scope="owner", kind="decision"),
     ]
     _seed(roadmap_state_valkey, "other", scope=OTHER)
-    _seed_pending(roadmap_state_valkey, "p1")
+    _seed_pending(roadmap_state_valkey, P1)
 
     assert _exported(_run("export")) == seeded
     assert _exported(_run("export", "--scope", "owner")) == seeded[2:]
@@ -904,12 +892,12 @@ def test_a_digest_of_a_public_repository_holds_no_private_finding(
 def test_a_digest_holds_the_own_pending_entries_of_other_harnesses(
     roadmap_state_valkey: ValkeyCacheTier, private_repo: None
 ) -> None:
-    _seed_pending(roadmap_state_valkey, "p1")
-    _seed_pending(roadmap_state_valkey, "p2", author="ws-2")
+    _seed_pending(roadmap_state_valkey, P1)
+    _seed_pending(roadmap_state_valkey, P2, author="ws-2")
 
     payload = json.loads(_digest("kilo").stdout)
 
-    assert [line.split()[1] for line in payload["lines"]] == ["proposal:p1"]
+    assert [line.split()[1] for line in payload["lines"]] == [f"proposal:{P1}"]
 
 
 @pytest.mark.parametrize("op", ["confirm", "stale", "wrong", "tombstone"])
@@ -917,7 +905,7 @@ def test_a_digest_holds_no_pending_feedback_proposal(
     roadmap_state_valkey: ValkeyCacheTier, private_repo: None, op: str
 ) -> None:
     _seed(roadmap_state_valkey, "e1")
-    _seed_pending(roadmap_state_valkey, "p1", op=op, kind="", title="", body="")
+    _seed_pending(roadmap_state_valkey, P1, op=op, kind="", title="", body="")
 
     payload = json.loads(_digest("kilo").stdout)
 
@@ -927,27 +915,27 @@ def test_a_digest_holds_no_pending_feedback_proposal(
 def test_a_digest_holds_a_pending_add_and_a_pending_update(
     roadmap_state_valkey: ValkeyCacheTier, private_repo: None
 ) -> None:
-    _seed_pending(roadmap_state_valkey, "p1", op="add")
+    _seed_pending(roadmap_state_valkey, P1, op="add")
     _seed_pending(
-        roadmap_state_valkey, "p2", op="update", kind="", title="Update of i-p2", body="more on p2"
+        roadmap_state_valkey, P2, op="update", kind="", title="Update of it", body="more on it"
     )
 
     payload = json.loads(_digest("kilo").stdout)
 
     by_id = {line.split()[1]: line for line in payload["lines"]}
-    assert sorted(by_id) == ["proposal:p1", "proposal:p2"]
-    assert "pending p1" in by_id["proposal:p1"]
-    assert "body of p1" in by_id["proposal:p1"]
-    assert "Update of i-p2" in by_id["proposal:p2"]
-    assert "more on p2" in by_id["proposal:p2"]
+    assert sorted(by_id) == [f"proposal:{P1}", f"proposal:{P2}"]
+    assert f"title {P1}" in by_id[f"proposal:{P1}"]
+    assert f"body of {P1}" in by_id[f"proposal:{P1}"]
+    assert "Update of it" in by_id[f"proposal:{P2}"]
+    assert "more on it" in by_id[f"proposal:{P2}"]
 
 
 def test_show_reads_a_pending_feedback_proposal_of_its_own_client(
     roadmap_state_valkey: ValkeyCacheTier, private_repo: None
 ) -> None:
-    _seed_pending(roadmap_state_valkey, "p1", op="stale", kind="", title="", body="")
+    _seed_pending(roadmap_state_valkey, P1, op="stale", kind="", title="", body="")
 
-    result = _run("show", "proposal:p1", "--json")
+    result = _run("show", f"proposal:{P1}", "--json")
 
     assert result.exit_code == 0
     assert json.loads(result.stdout)["state"] == "pending"

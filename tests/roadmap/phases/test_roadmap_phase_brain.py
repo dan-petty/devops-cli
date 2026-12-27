@@ -63,6 +63,8 @@ from tests.support.roadmap_stage import (
 from tests.support.roadmap_stage_phases import PHASE_CHANGE, PHASE_ROOT, plan_files, prepare_run
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
+A, B, C = "a" * 16, "b" * 16, "c" * 16
+
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.openspec import OpenSpecFake
@@ -216,16 +218,16 @@ def test_the_digest_holds_the_entries_of_the_one_key(
     folders: RunFolders, reader: FakeValkey
 ) -> None:
     """An entry that waits beside the digest stays in the store."""
-    _store_digest(reader, _entry("a"), _entry("b", scope="owner"))
+    _store_digest(reader, _entry(A), _entry(B, scope="owner"))
     private = _entry("hidden", visibility="private", body="A private text.")
     reader.hset(f"roadmap:v1:brain-entries:{REPO}", "hidden", json.dumps(private))
 
     brain = _prepare(folders)
 
     text = _digest_file(folders).read_text(encoding="utf-8")
-    assert (brain.arm, brain.exposed, brain.run) == (BrainArm.DIGEST, ("a", "b"), RUN)
+    assert (brain.arm, brain.exposed, brain.run) == (BrainArm.DIGEST, (A, B), RUN)
     assert brain.digest == str(_digest_file(folders))
-    assert ("## entry:a" in text, "## entry:b" in text) == (True, True)
+    assert (f"## entry:{A}" in text, f"## entry:{B}" in text) == (True, True)
     assert "private" not in text
 
 
@@ -274,12 +276,12 @@ def test_the_digest_holds_whole_entries_up_to_the_token_cap(
     ],
 )
 def test_no_body_leaves_its_data_block(folders: RunFolders, reader: FakeValkey, body: str) -> None:
-    _store_digest(reader, _entry("a", title="```", body=body), _entry("b"))
+    _store_digest(reader, _entry(A, title="```", body=body), _entry(B))
 
     _prepare(folders)
 
     tokens = MarkdownIt("commonmark").parse(_digest_file(folders).read_text(encoding="utf-8"))
-    assert [block["body"] for block in _blocks(folders)] == [body, "Body b."]
+    assert [block["body"] for block in _blocks(folders)] == [body, f"Body {B}."]
     assert [token.type for token in tokens if token.type in {"heading_open", "html_block"}] == [
         "heading_open"
     ] * 3
@@ -399,7 +401,7 @@ def test_a_private_repository_keeps_the_private_entries_of_its_own_scope(
 
 
 def test_a_holdout_run_gets_no_digest(folders: RunFolders, reader: FakeValkey) -> None:
-    _store_digest(reader, _entry("a"))
+    _store_digest(reader, _entry(A))
 
     brain = _prepare(folders, HELD)
 
@@ -428,11 +430,11 @@ def test_a_run_of_a_person_is_never_in_the_holdout(
     """It has no Workflow and so no name. The name that it gets keeps its proposals apart from
     those of another run."""
     config(roadmap={"brain": {"job_holdout_percent": 100}})
-    _store_digest(reader, _entry("a"))
+    _store_digest(reader, _entry(A))
 
     first, second = _prepare(folders, ""), _prepare(folders, "")
 
-    assert (first.arm, first.exposed) == (BrainArm.DIGEST, ("a",))
+    assert (first.arm, first.exposed) == (BrainArm.DIGEST, (A,))
     assert first.run.startswith("manual-")
     assert first.run != second.run
 
@@ -465,7 +467,7 @@ def test_git_of_the_clone_does_not_see_the_brain_folder(
 
 
 def test_the_task_names_the_digest_as_data_and_the_file_for_one_lesson() -> None:
-    brain = _exposed("a")
+    brain = _exposed(A)
 
     text = "\n\n".join(brain_task(brain))
 
@@ -629,17 +631,17 @@ def test_publish_sends_the_lesson_and_the_flag_as_a_job(
 ) -> None:
     """The store sets the origin class. The client is the engine, and the run is the name that
     `prepare` gave."""
-    _out(folders, _lines(LESSON, {"wrong": "entry:a"}, {"wrong": "entry:c"}))
+    _out(folders, _lines(LESSON, {"wrong": f"entry:{A}"}, {"wrong": f"entry:{C}"}))
 
-    result = _publish(folders, _exposed("a", "b", "c"))
+    result = _publish(folders, _exposed(A, B, C))
 
-    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=("a", "b", "c"), wrong_flags=2)
+    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=(A, B, C), wrong_flags=2)
     records = [json.loads(raw) for raw in reader.hvals(PENDING)]
     for record in records:
         assert (record["origin_class"], record["provenance"]["client"]) == ("job", "coder")
         assert [variant["runs"] for variant in record["variants"]] == [[RUN]]
     flagged = [record["identifier"] for record in records if record["op"] == "wrong"]
-    assert sorted(flagged) == ["a", "c"]
+    assert sorted(flagged) == [A, C]
     (added,) = [record for record in records if record["op"] == "add"]
     assert (added["title"], added["body"], added["scope"]) == (
         LESSON["title"],
@@ -668,9 +670,9 @@ def test_publish_counts_a_store_that_fails(
     _out(folders, _lines(LESSON))
     valkey_server.connected = False
 
-    result = _publish(folders, _exposed("a"))
+    result = _publish(folders, _exposed(A))
 
-    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=("a",), unsent=1)
+    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=(A,), unsent=1)
     assert otlp.points("devops_cli_brain_proposals_total") == [({"outcome": "unsent"}, 1)]
 
 
@@ -681,12 +683,12 @@ def test_publish_leaves_a_store_that_hangs_at_the_limit(
 ) -> None:
     config(roadmap={"brain": {"job_publish_seconds": 0.2}})
     over = hang("propose")
-    _out(folders, _lines(LESSON, {"wrong": "entry:a"}))
+    _out(folders, _lines(LESSON, {"wrong": f"entry:{A}"}))
 
-    result = _publish(folders, _exposed("a"))
+    result = _publish(folders, _exposed(A))
 
     assert over == []
-    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=("a",), wrong_flags=1, unsent=2)
+    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=(A,), wrong_flags=1, unsent=2)
 
 
 def test_a_store_that_hangs_does_not_hold_the_exit_of_the_process(
@@ -718,9 +720,9 @@ def test_no_proposal_goes_out_after_the_limit(
         raise BrainStoreError("late")
 
     monkeypatch.setattr(brain_phase, "propose", _slow)
-    _out(folders, _lines(LESSON, {"wrong": "entry:a"}))
+    _out(folders, _lines(LESSON, {"wrong": f"entry:{A}"}))
 
-    result = _publish(folders, _exposed("a"))
+    result = _publish(folders, _exposed(A))
     late.set()
     for thread in threading.enumerate():
         if thread.name == "job-brain":
@@ -737,9 +739,9 @@ def test_publish_checks_the_file_again(
     wrapper checked."""
     _out(folders, _lines({"wrong": "entry:other"}))
 
-    result = _publish(folders, _exposed("a"), dropped=1)
+    result = _publish(folders, _exposed(A), dropped=1)
 
-    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=("a",), dropped=2)
+    assert result == JobBrain(arm=BrainArm.DIGEST, exposed=(A,), dropped=2)
     assert reader.hvals(PENDING) == []
     assert "names no entry of the digest" in caplog.text
 
@@ -747,9 +749,9 @@ def test_publish_checks_the_file_again(
 def test_publish_counts_the_exposed_entries_and_the_flags(
     folders: RunFolders, otlp: FakeCollector
 ) -> None:
-    _out(folders, _lines({"wrong": "entry:a"}))
+    _out(folders, _lines({"wrong": f"entry:{A}"}))
 
-    _publish(folders, _exposed("a", "b"))
+    _publish(folders, _exposed(A, B))
 
     row = {"row": "implement"}
     assert otlp.points("devops_cli_brain_job_exposed_total") == [(row, 2)]
@@ -844,17 +846,17 @@ def test_a_stage_run_reads_the_digest_and_sends_its_proposals(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level("INFO")
-    _store_digest(reader, _entry("a"), _entry("b"))
+    _store_digest(reader, _entry(A), _entry(B))
 
     folders, script, end = stage_run(
-        lambda clone: _leave(clone, _lines(LESSON, {"wrong": "entry:b"}))
+        lambda clone: _leave(clone, _lines(LESSON, {"wrong": f"entry:{B}"}))
     )
 
     assert end is StageJobExit.RESULT
     assert str(_digest_file(folders)) in str(script.seen[0])
     for name in ("state/state.json", "work/input.json"):
         brain = json.loads((folders.root / name).read_text(encoding="utf-8"))["brain"]
-        assert (brain["arm"], brain["exposed"]) == ("digest", ["a", "b"])
+        assert (brain["arm"], brain["exposed"]) == ("digest", [A, B])
     (line,) = result_fields(caplog)
     assert {name: value for name, value in line.items() if name.startswith("brain")} == {
         "brain_arm": "digest",
@@ -862,7 +864,7 @@ def test_a_stage_run_reads_the_digest_and_sends_its_proposals(
         "brain_wrong_flags": "1",
         "brain_unsent": "0",
         "brain_dropped": "0",
-        "brain_exposed": '["a","b"]',
+        "brain_exposed": f'["{A}","{B}"]',
     }
     assert reader.hlen(PENDING) == 2
     assert ".brain" not in stage_repo.origin_git("log", "--all", "--name-only", "--format=")
@@ -894,7 +896,7 @@ def test_a_stage_run_in_the_holdout_gets_no_digest(
     """The hash of the first attempt of this Workflow is under the share of the holdout."""
     caplog.set_level("INFO")
     config(roadmap={"stage": {"job": STAGE_JOB}})
-    _store_digest(reader, _entry("a"))
+    _store_digest(reader, _entry(A))
 
     folders, script, _ = stage_run(lambda _clone: None)
 
@@ -1007,16 +1009,16 @@ def test_an_implement_run_reads_the_digest_and_records_its_end(
 ) -> None:
     """The row that starts the Job writes its result line, so `publish` leaves the facts of the
     brain in the record of the item."""
-    _store_digest(reader, _entry("a"), _entry("b"))
+    _store_digest(reader, _entry(A), _entry(B))
 
     folders, script, end = _implement(
-        job_world, tmp_path, lambda clone: _leave(clone, _lines(LESSON, {"wrong": "entry:b"}))
+        job_world, tmp_path, lambda clone: _leave(clone, _lines(LESSON, {"wrong": f"entry:{B}"}))
     )
 
     assert end is ImplementResult.DRAFTED
     assert str(_digest_file(folders)) in str(script.seen[0])
     assert JobBrain.model_validate_json(_record(job_world)["implement.brain"]) == JobBrain(
-        arm=BrainArm.DIGEST, exposed=("a", "b"), wrong_flags=1
+        arm=BrainArm.DIGEST, exposed=(A, B), wrong_flags=1
     )
     assert reader.hlen(PENDING) == 2
     assert ".brain" not in job_world.repo.origin_git("log", BRANCH, "--name-only", "--format=")
@@ -1031,7 +1033,7 @@ def test_an_implement_run_in_the_holdout_records_its_arm(
     item = job_world.store.item(1)
     assert item is not None
     job_world.store.set_marks(item, {ImplementRecordKey.JOB: name})
-    _store_digest(reader, _entry("a"))
+    _store_digest(reader, _entry(A))
 
     folders, script, _ = _implement(job_world, tmp_path, lambda _clone: None)
 
@@ -1047,17 +1049,17 @@ def test_a_run_that_yields_its_item_records_what_it_got(
 ) -> None:
     """A person takes the item while the agent works. The proposals of the run go out, so its record
     holds them."""
-    _store_digest(reader, _entry("a"))
+    _store_digest(reader, _entry(A))
 
     def act(clone: Path) -> None:
-        _leave(clone, _lines({"wrong": "entry:a"}))
+        _leave(clone, _lines({"wrong": f"entry:{A}"}))
         job_world.store.add_label(1, "owner/human")
 
     _, _, end = _implement(job_world, tmp_path, act)
 
     assert end is ImplementResult.YIELDED
     assert JobBrain.model_validate_json(_record(job_world)["implement.brain"]) == JobBrain(
-        arm=BrainArm.DIGEST, exposed=("a",), wrong_flags=1
+        arm=BrainArm.DIGEST, exposed=(A,), wrong_flags=1
     )
     assert reader.hlen(PENDING) == 1
 

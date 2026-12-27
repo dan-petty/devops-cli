@@ -45,6 +45,7 @@ from platformdirs import user_data_path
 from devops_cli.ai.agent_audit.sources import _CLAUDE_PROJECTS, _project_dir_name
 from devops_cli.config.settings import load_settings
 from devops_cli.roadmap.brain_store import (
+    _MAX_SOURCE,
     _MAX_TITLE,
     MAX_LINKS,
     OWNER_SCOPE,
@@ -194,7 +195,8 @@ def note_sources(text: str, repo: str, repos: Sequence[str]) -> tuple[str, ...]:
     A typed link (`gh:`, `adr:`, `path:`, `url:`) stays, and a web address becomes a `url:` link.
     `owner/name#12` is an item of that repository, and so is `name #12` for a name of `repos`. A
     plain `#12` is an item of `repo` and `ADR 0044` is one of its records, but not when `text` names
-    another repository of `repos`: the number could be one of that repository."""
+    another repository of `repos`: the number could be one of that repository. A link that is too
+    long for the endpoint is left out."""
     own, others = repo.casefold(), _named_repositories(text, repos) - {repo.casefold()}
     known = {name: held for held in repos for name in (held, held.rpartition("/")[2])}
     known = {name.casefold(): held.casefold() for name, held in known.items()}
@@ -219,7 +221,8 @@ def note_sources(text: str, repo: str, repos: Sequence[str]) -> tuple[str, ...]:
     for match in _ADR.finditer(rest):
         if not others or known.get((match["name"] or "").casefold()) == own:
             found.append((match.start(), f"adr:{match['number']}"))
-    return tuple(dict.fromkeys(ref for _, ref in sorted(found)))[:MAX_LINKS]
+    refs = dict.fromkeys(ref for _, ref in sorted(found) if len(ref) <= _MAX_SOURCE)
+    return tuple(refs)[:MAX_LINKS]
 
 
 def _review_by(kind: str, text: str, modified: datetime) -> datetime | None:

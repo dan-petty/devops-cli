@@ -27,6 +27,8 @@ REPO: Final = "acme/widgets"
 OTHER: Final = "acme/gadgets"
 REPOS: Final = (REPO, OTHER, "acme/website")
 SOURCE: Final = "Seen in #12."
+# The longest address that a source can hold: 2,048 characters with the `url:` before it.
+LONGEST: Final = f"https://example.com/{'a' * 2_024}"
 MODIFIED: Final = datetime(2026, 1, 1, tzinfo=UTC)
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -350,6 +352,9 @@ def test_the_client_and_the_server_give_a_note_the_same_identifier_and_rev(
         # An address of a template names no host.
         ("Set https://[your-host]:80 or url:http://[host], see #12", ["gh:acme/widgets#12"]),
         ("Open http://localhost:PORT/x or url:http://a.test:70000, #12", ["gh:acme/widgets#12"]),
+        # The endpoint takes no longer source.
+        (LONGEST, [f"url:{LONGEST}"]),
+        (f"{LONGEST}a and #12", ["gh:acme/widgets#12"]),
         ("no source", []),
     ],
 )

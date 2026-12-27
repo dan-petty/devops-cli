@@ -285,7 +285,7 @@ def test_a_job_proposal_reads_only_the_keys_of_the_sweep_user(
             propose(JOB, _job_request(kind="lesson"), now=NOW),
             propose(
                 JOB,
-                _job_request(op="wrong", kind="", identifier="wrong-1", body="Wrong flag."),
+                _job_request(op="wrong", kind="", identifier="e" * 16, body="Wrong flag."),
                 now=NOW,
             ),
             propose(outside, _job_request(kind="lesson", scope=OUTSIDE), now=NOW),
@@ -671,7 +671,7 @@ def test_the_job_windows_hold_one_proposal_a_run_and_ten_a_day(
 def _wrong_flag(number: int) -> ProposalRequest:
     """One job `wrong` flag of the repository, with its own identifier."""
     return _job_request(
-        op="wrong", kind="", identifier=f"wrong-{number}", body=f"Wrong flag {number}."
+        op="wrong", kind="", identifier=brain_store.h16(str(number)), body=f"Wrong flag {number}."
     )
 
 
@@ -886,7 +886,7 @@ def test_a_job_wrong_flag_is_no_variant_of_a_pending_lesson(store: Any, reader: 
                 _job_request(
                     op=op,
                     kind="lesson" if op == "add" else "",
-                    identifier=f"entry-{number}",
+                    identifier=str(number) * 16,
                     body=f"The text of {op}.",
                 ),
                 now=NOW,
@@ -895,10 +895,10 @@ def test_a_job_wrong_flag_is_no_variant_of_a_pending_lesson(store: Any, reader: 
 
     records = [json.loads(raw) for raw in reader.hvals(PENDING_JOB)]
     assert sorted((r["identifier"], r["op"], len(r["variants"])) for r in records) == [
-        ("entry-0", "add", 1),
-        ("entry-0", "wrong", 1),
-        ("entry-1", "add", 1),
-        ("entry-1", "wrong", 1),
+        ("0" * 16, "add", 1),
+        ("0" * 16, "wrong", 1),
+        ("1" * 16, "add", 1),
+        ("1" * 16, "wrong", 1),
     ]
 
 

@@ -194,7 +194,7 @@ In mode `on` the accept step SHALL decide each tombstone of a scope before its o
 - **THEN** the accept step ends the entry and refuses the curator proposal
 
 ### Requirement: A damaged pending record stops no other proposal
-The accept step SHALL read a pending record only when each field has the form that `propose` writes, and when its id, scope and origin class name the field and the hash that hold it. A damaged record SHALL get no decision in the modes `on` and `plan` and SHALL count under no outcome. Each run SHALL write one `brain_left_out` log line with its id, origin, scope and damaged field, and with no text of the record. A record of a newer schema SHALL get no such line.
+The accept step SHALL read a pending record only when each field has the form that `propose` writes, its id, scope and origin class name its place, and its author is its client. An id, a rev, a mark and a name in `provenance` have a closed form. A damaged record SHALL get no decision in the modes `on` and `plan` and count as none. Each run SHALL write one `brain_left_out` log line with its id, origin, scope and damaged field, and no text of it, but none for a newer schema.
 
 #### Scenario: A damaged record between two good ones
 - **WHEN** the pending hash holds a record with `sources` of `null`, of `7` or of `[7]` between two good ones, and a plan run and an accept run read it
@@ -268,3 +268,77 @@ A run of the accept step in mode `on` SHALL give the pending field of each damag
 #### Scenario: Fields with no end, an earlier one and a later one
 - **WHEN** three damaged fields have no end, an end in 1 hour and one in 10 years, beside a record of a newer schema with no end, and a plan run and then an accept run read them
 - **THEN** the plan run changes no end, and the accept run leaves ends of 45 days, 1 hour and 45 days and none for the newer schema
+
+### Requirement: The accept step repeats the checks of propose
+`propose` and the accept step SHALL check the caller, the limits, the identifier, the rights and the gate of a proposal with one function. A waiting record of each op that breaks one SHALL get the rule that `propose` gives, in the modes `on` and `plan`. Mode `on` SHALL delete its pending field and count it as `refused_gate`. A mark that the gate finds SHALL go to the entry, and each mark of the record SHALL stay. No log line SHALL hold a text of the record.
+
+#### Scenario: Limits
+- **WHEN** a waiting record gets an unknown kind, a title of 201 characters, 21 sources or an identifier that starts with `_`, and a plan run and an accept run read it
+- **THEN** both runs refuse it with the rule that `propose` gives for the same request, the store holds no entry, and the pending field is gone
+
+#### Scenario: An op that the step does not decide
+- **WHEN** a waiting record of a workstation gets the op `zz` or `publish`, or a `wrong` gets a title of 201 characters, beside a good `wrong`
+- **THEN** both runs refuse the changed record with the rule `rights`, `rights` or `schema`, and the good one waits
+
+#### Scenario: A text that no gate read
+- **WHEN** a waiting record holds a text of the form of a secret in `provenance`, `marks`, `topic` or `variants`, and a good record waits beside it
+- **THEN** the good record gets its entry, and no entry and no log line holds the text
+
+#### Scenario: A mark that the record leaves out
+- **WHEN** the body of a waiting record holds an injection text and its `marks` are empty
+- **THEN** the entry holds the mark `injection`
+
+#### Scenario: A record of an older release
+- **WHEN** a record that the first release of the pending hashes wrote waits, with a web address that cannot be read among its sources
+- **THEN** the accept step writes its entry, with `checked` false for that link
+
+### Requirement: A request names an entry by its id
+`propose` SHALL refuse a request with the rule `identifier` when its identifier is not 16 lowercase hex characters, with or without `entry:` before them, and SHALL write nothing. The rule SHALL NOT be `schema`, because a client keeps a record that got `refused:schema` and sends it again. A request that is no job proposal and names a topic key SHALL get the rule `schema`.
+
+#### Scenario: A text in the place of an id
+- **WHEN** a test sends an `update`, a `wrong` and a `tombstone` whose identifier is a text
+- **THEN** each answer is `refused:identifier`, no pending hash holds a record, and no log line holds the text
+
+### Requirement: A request holds only text that an output can encode
+`propose` SHALL refuse a request with the rule `text` when its title, body, topic, origin key, a source or a name of a verdict holds half of a surrogate pair, and SHALL write nothing and raise nothing. The rule SHALL NOT be `schema`. A whole pair is one character and SHALL pass.
+
+#### Scenario: Half of a pair
+- **WHEN** a test sends a proposal with half of a surrogate pair in one of its texts, and one with an emoji in each text
+- **THEN** the first answer is `refused:text` and leaves no pending field, and the second proposal waits
+
+### Requirement: The accept step makes the rev of a waiting record again
+The accept step SHALL write the rev that `propose` makes from the text of the waiting record, and not the rev that the record claims. A deny of `capacity` SHALL hold it too. When the entry in the scope of an `add` or `update` holds this rev, the step SHALL leave the entry as it is and refuse the proposal, in the modes `on` and `plan`. The text of a deleted note SHALL count as new.
+
+#### Scenario: A new body under the judged rev
+- **WHEN** a waiting `update` has a new body and the rev of the entry, beside a waiting `publish` on this rev, and the accept step runs
+- **THEN** the verdict applies to the judged text first, and the entry then holds the new body and its rev, is private and waits for a review
+
+#### Scenario: The judged body with a new title
+- **WHEN** the same record holds the body of the entry and a new title
+- **THEN** the entry keeps its title and its links, and the verdict makes it public
+
+#### Scenario: A note of release 0.444.0
+- **WHEN** a note that release 0.444.0 wrote waits, the accept step runs, and its client sends the same note again
+- **THEN** the store holds its entry, and the answer is `known`
+
+### Requirement: A run decides each verdict before it writes a text
+The accept step SHALL decide the waiting proposals of a scope in this order: the tombstones, the verdicts of the curator, then the texts and the records. Each group SHALL start with the oldest one. So a verdict SHALL apply only to an entry from before the texts of its run, also when a failure ends a run early.
+
+#### Scenario: The judged body comes back with a new title
+- **WHEN** a first waiting record puts another text into the entry, ends it or takes it into another scope, and a second one has the judged body and a new title, beside a waiting `publish`
+- **THEN** the entry with the new title is private and waits for a review, and no verdict waits
+
+#### Scenario: A run that ends early
+- **WHEN** the store fails after the same run wrote the new title, and the next run ends
+- **THEN** the entry with the new title is private and waits for a review
+
+#### Scenario: A new text for the second entry of a pair
+- **WHEN** a waiting `supersede` names a second entry, and a waiting record has a new text for it
+- **THEN** the first entry is superseded, and the second one then gets the new text
+
+### Requirement: One source has at most 2,048 characters
+`propose` and the accept step SHALL refuse a proposal with a longer source with the rule `schema`, and SHALL write no entry. The push of memory notes SHALL leave out a longer link of a note.
+
+#### Scenario: A source above the limit
+- **WHEN** a test sends a source of 2,049 characters to `propose`, writes the same record into the pending hash, and runs the accept step
+- **THEN** both give the refusal `schema`, and the store holds no entry

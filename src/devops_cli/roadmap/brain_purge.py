@@ -3,7 +3,7 @@
 - `purge_entry`: removes an entry field, its pending fields, matching `brain-jobdigest:*` entries,
   records a `purged` deny with no TTL, sets `brain-rev` `purged_at`, runs `BGREWRITEAOF` and waits
   until done, runs `BGSAVE SCHEDULE` and waits for a newer save timestamp, and logs one ids-only
-  tombstone line (never entry text).
+  tombstone line (never entry text). A key of another type stays and gets a log line (#11930).
 - `restore_entries`: validates `--from` is strictly loopback before any request, reads
   `brain-entries*` and `brain-deny*` hashes from the snapshot, preserves live `purged` denies,
   deletes live entry fields absent from the snapshot or purged, writes each entry of the snapshot as
@@ -31,6 +31,7 @@ from devops_cli.roadmap.brain_store import (
     deny_key,
     entries_key,
     hash_fields,
+    known_scopes,
     pending_key,
     rev_key,
     store_client,
@@ -90,6 +91,29 @@ def _scan_keys(client: ValkeyClient, pattern: str) -> list[str]:
         if next_cursor == 0:
             return sorted(found)
         cursor = next_cursor
+
+
+def _keys_of_type(client: ValkeyClient, prefix: str, kind: str) -> list[str]:
+    """The keys that start with `prefix` and hold the type `kind`. The store user of the endpoint can
+    write another type under the prefix of the pending hashes. A read of such a key fails, and an
+    error here would stop the purge between its steps (#11930). So one round trip reads all types,
+    and a log line names each other key. It prints no name that a caller could choose."""
+    keys = _scan_keys(client, f"{prefix}*")
+    found: list[str] = []
+    for key, raw in zip(keys, client.pipeline([("TYPE", key) for key in keys]), strict=True):
+        held = _decode(raw)
+        if held == kind:
+            found.append(key)
+        elif held != "none":
+            shown = key if key in _known_keys() else ""
+            line = {"event": "brain_purge_left_out", "prefix": prefix, "key": shown, "type": held}
+            logger.warning(json.dumps(line))
+    return found
+
+
+def _known_keys() -> set[str]:
+    """The pending keys of each origin and scope that the service holds."""
+    return {pending_key(origin, scope) for origin in GateOrigin for scope in known_scopes()}
 
 
 def _scope_from_key(key: str, prefix: str) -> str:
@@ -199,8 +223,10 @@ def _strip_entry_from_digest(raw_value: str, entry_id: str) -> str | None:
 
 
 def _delete_pending_copies(client: ValkeyClient, entry_id: str) -> int:
+    """Delete each pending field that has the id or names the entry. A value that is no record names
+    none, and an error here would stop the purge between its steps (#11904)."""
     deleted = 0
-    for key in _scan_keys(client, f"{_PENDING_PREFIX}*"):
+    for key in _keys_of_type(client, _PENDING_PREFIX, "hash"):
         fields = hash_fields(key, client=client)
         to_delete: list[str] = []
         for field_name, raw_val in fields.items():
@@ -209,7 +235,9 @@ def _delete_pending_copies(client: ValkeyClient, entry_id: str) -> int:
                 continue
             try:
                 payload = json.loads(_decode(raw_val))
-            except json.JSONDecodeError:
+            except ValueError, RecursionError:
+                continue
+            if not isinstance(payload, dict):
                 continue
             if payload.get("identifier") == entry_id or payload.get("id") == entry_id:
                 to_delete.append(field_name)
@@ -220,7 +248,7 @@ def _delete_pending_copies(client: ValkeyClient, entry_id: str) -> int:
 
 def _rewrite_matching_digests(client: ValkeyClient, entry_id: str) -> int:
     rewritten = 0
-    for key in _scan_keys(client, f"{_JOBDIGEST_PREFIX}*"):
+    for key in _keys_of_type(client, _JOBDIGEST_PREFIX, "string"):
         raw = client.get(key)
         if raw is None:
             continue
@@ -255,7 +283,7 @@ def purge_entry(
 
     deleted_entries = 0
     affected_scopes: list[str] = []
-    for key in _scan_keys(active, f"{_ENTRIES_PREFIX}*"):
+    for key in _keys_of_type(active, _ENTRIES_PREFIX, "hash"):
         removed = int(active.hdel(key, entry_id))
         if removed > 0:
             deleted_entries += removed

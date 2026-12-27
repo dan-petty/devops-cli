@@ -812,15 +812,21 @@ def test_another_client_gets_no_id_of_the_client() -> None:
     assert own_ids(reader)["ids"] == []
 
 
-def test_an_identifier_that_is_a_text_has_no_row() -> None:
-    """An `update` holds the identifier that its caller gave, before the accept step reads it."""
+def test_an_identifier_that_is_a_text_has_no_row(store: Any) -> None:
+    """A release before #11905 took an `update` with the identifier that its caller gave. Its record
+    waits for the accept step, which refuses it."""
     request = ProposalRequest(
-        "update", "", REPO, title="A", body="B", identifier="alpha secret", sources=(SOURCE,)
+        "update", "", REPO, title="A", body="B", identifier="e" * 16, sources=(SOURCE,)
     )
-
     sent = propose(brain_store.WORKSTATION_CALLER, request)
+    key = brain_store.pending_key(GateOrigin.WORKSTATION, REPO)
+    record = json.loads(store.execute("HGET", key, sent.id))
+    text = json.dumps(record | {"identifier": "alpha secret"})
 
-    assert (sent.status, brain_service.own_brain_ids(REPO)["ids"]) == ("pending", [])
+    named = [row["identifier"] for row in brain_service.own_brain_ids(REPO)["ids"]]
+    store.execute("HSET", key, sent.id, text)
+
+    assert (named, brain_service.own_brain_ids(REPO)["ids"]) == (["e" * 16], [])
 
 
 @pytest.mark.usefixtures("endpoint")

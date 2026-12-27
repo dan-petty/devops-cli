@@ -29,6 +29,7 @@ from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_index import BrainEntry, BrainIndex, Related
 from devops_cli.roadmap.brain_store import entries_key, pending_key, rev_key
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
+from tests.support.brain_pending import pending_record
 from tests.support.fakes.brain_endpoint import BRAIN_TOKEN
 
 if TYPE_CHECKING:
@@ -595,8 +596,9 @@ def test_a_pending_proposal_needs_the_named_scope_in_a_public_session(
 ) -> None:
     """A proposal holds no visibility yet, so it is private. One of another client never shows."""
     github[SESSION] = index[SESSION] = "public"
-    for pid, author in (("p1", "ws-1"), ("p2", "ws-2")):
-        record = {"id": pid, "title": WORD, "body": "", "author": author}
+    own, other = "1" * 16, "2" * 16
+    for pid, author in ((own, "ws-1"), (other, "ws-2")):
+        record = pending_record(pid, SESSION, author, title=WORD)
         roadmap_state_valkey.client.execute(
             "HSET", pending_key(GateOrigin.WORKSTATION, SESSION), pid, json.dumps(record)
         )
@@ -606,8 +608,25 @@ def test_a_pending_proposal_needs_the_named_scope_in_a_public_session(
 
     assert (proposals(), proposals("--private-scope", SESSION)) == (
         [],
-        [("proposal:p1", SESSION, "private")],
+        [(f"proposal:{own}", SESSION, "private")],
     )
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_waiting_time_that_no_output_can_encode_stops_no_search(
+    github: dict[str, str], index: dict[str, str], roadmap_state_valkey: Any
+) -> None:
+    """The endpoint can write the hash directly. An answer with half of a surrogate pair is no
+    JSON, so the client would read it as an outage."""
+    github[SESSION] = index[SESSION] = "private"
+    good, bad = "1" * 16, "2" * 16
+    for pid, fields in ((good, {}), (bad, {"valid_from": "2026-12-16\ud83d06:00:00"})):
+        record = pending_record(pid, SESSION, title=WORD, **fields)
+        roadmap_state_valkey.client.execute(
+            "HSET", pending_key(GateOrigin.WORKSTATION, SESSION), pid, json.dumps(record)
+        )
+
+    assert _search() == [(f"proposal:{good}", SESSION, "private")]
 
 
 @pytest.mark.usefixtures("endpoint", "entries")

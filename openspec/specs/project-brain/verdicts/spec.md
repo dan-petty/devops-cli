@@ -36,7 +36,7 @@ The rev of an entry of a note SHALL be the rev of the note. A verdict on an earl
 - **THEN** the first decision is `refused` with the rule `changed`, and the second is `accepted`
 
 ### Requirement: One verdict applies once
-The writer SHALL apply a verdict only while its pending field exists, and SHALL delete the field in the transaction that writes the entries. An approval op SHALL need the state `active` and `review_state` `pending_review`, a lifecycle op SHALL need a state that it can change, and a label op SHALL need a label that is new on one of the entries.
+The writer SHALL apply a verdict only while its pending field exists, and SHALL delete the field in the transaction that writes the entries. An approval op SHALL need the state `active` and `review_state` `pending_review`, a lifecycle op SHALL need a state that it can change, and a label op SHALL need two active entries and a label that is new on one of them.
 
 #### Scenario: Two runs hold one verdict
 - **WHEN** a test gives one pending verdict of each op to `write_entries` two times
