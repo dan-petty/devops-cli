@@ -34,6 +34,14 @@ A list of refused commands does not show that the two kept kinds are enough. The
 
 valkey-py removes the error code `NOPERM` from the text of an error, so a log line of the product holds "No permissions to access a key". A search for `NOPERM` finds no refusal of a client: in 14 days of logs it found 1 line, and the text "no permissions" found more than 43,000. The check uses the text, and `redis_commands_rejected_calls_total` of the exporter, which counts each refused command by its name.
 
+### D5: A count in the running store proves the push
+
+The aclfile is a `subPath` mount, so only a new pod reads a new file. The plan after the push compares the Secret with the keyring and not with the pod, and the row `acl` of the check passes with the old file too. So the step counts a removed kind in the file that the store loaded.
+
+### D6: The step waits for one of the four templates of `agent`
+
+`grade-check`, `outcome-fit`, `project-review` and `roadmap-usage-errors` send the user `agent`, and each one reads only the pause as this user. `project-review` runs each hour. The other three run each 6 hours, each week and each day, so a wait for them holds the merge and proves the same read.
+
 ## Rejected alternatives
 
 - **Keep the four index kinds for `router`**: rejected, because a right with no user hides a wrong writer. When a later change makes the Service pod write the index as `router`, the refusal shows it.
@@ -43,7 +51,9 @@ valkey-py removes the error code `NOPERM` from the text of an error, so a log li
 ## Risks / Trade-offs
 
 - [A process that this search did not find needs a removed right] → The cache tier logs the refusal and gives a miss, and the exporter counts it. The step before the merge covers one round of each user, and the way back is a push of the aclfile of `main`.
-- [The push restarts the store, whose rollout strategy is `Recreate`] → A coordination call waits up to 60 seconds and then ends with exit 75, and the engine tries again.
+- [The push restarts the store, whose rollout strategy is `Recreate`] → No job waits for the store. A job that needs it in this time ends with exit 75 at the first refused connection or after 2 seconds. The next attempt depends on the kind of the job, so the push runs only when no Workflow that uses the store and no runner Job is active:
+  - **Workflow:** the engine starts its pod again, at most 3 times (2 for a stage). `roadmap-refine` and `roadmap-alternatives` have one retried step, which holds the model call, so such a run pays for that call again.
+  - **Runner Job** (`review`, `fix-checks`, `fix-conflict`, `docs-audit`, `infra-plan` and `infra-apply`): it runs its pod once. The row starts a new attempt for most of them. A lost `infra-apply` gets no new attempt and leaves its node cordoned, so a person must repair it.
 
 ## Migration Plan
 

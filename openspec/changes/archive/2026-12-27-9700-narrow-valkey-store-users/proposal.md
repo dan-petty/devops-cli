@@ -16,6 +16,8 @@
 
 Difference from the refined design of #9700: that design keeps the four index kinds for `router`, and this change takes them away, because the Service pod runs no round and has written no brain key since 2026-12-22. The refined design also gives `sweep` a write on `brain-deny*`: `sweep` keeps its read of the denies, as #9691 decided.
 
+Difference from the check in #9700: the issue asks for one run of each of the six WorkflowTemplates that send `agent`. Today four templates send it: `grade-check`, `outcome-fit`, `project-review` and `roadmap-usage-errors`. The step before the merge waits only for `project-review`, because each of the four reads only the pause as `agent`.
+
 ## Capabilities
 
 ### New Capabilities

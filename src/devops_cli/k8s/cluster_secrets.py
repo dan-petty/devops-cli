@@ -647,7 +647,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The ACL users of `valkey-roadmap` (#7294). The pod mounts key `users.acl` as its aclfile
     # (k8s/devops/valkey-roadmap), and the exporter scrapes as `metrics`. A client pod reads the
     # key of its user as `DEVOPS_CLI_ROADMAP_STATE_PASSWORD`: the roadmap Service pod reads key
-    # `brain` at its start (#4676), so a change restarts it after the store.
+    # `router` at its start, so a change restarts it after the store.
     ClusterSecret(
         namespace="devops",
         name="valkey-roadmap-auth",
