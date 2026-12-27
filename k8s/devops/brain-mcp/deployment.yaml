@@ -3,7 +3,8 @@
 # `/brain/mcp` behind the bearer token of `roadmap.brain.token`, and each call is a stateless
 # request. The pod runs under the default perimeter (`devops-default-perimeter-ingress` and
 # `devops-default-perimeter-egress`), and `networkpolicy.yaml` adds TCP 6379 to valkey-roadmap.
-# The Secret `brain-mcp` holds the four credentials, and no `envFrom` reads another Secret.
+# The Secret `brain-mcp` holds three credentials, and the Secret `brain-mcp-llm-key` holds the
+# embedding key of the gateway. No `envFrom` reads another Secret.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -96,13 +97,15 @@ spec:
                   name: brain-mcp
                   key: DEVOPS_CLI_QDRANT_API_KEY
                   optional: true
-            # The embedding-only key of the LLM gateway. Without it, the search falls back to
-            # the text match and answers with outcome degraded.
+            # The embedding-only key of the LLM gateway, which External Secrets mints (#11850).
+            # Without it, the search falls back to the text match and answers with outcome
+            # degraded. The pod reads the key at its start, so restart a pod that is older than
+            # the Secret.
             - name: DEVOPS_CLI_AI_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: brain-mcp
-                  key: DEVOPS_CLI_AI_API_KEY
+                  name: brain-mcp-llm-key
+                  key: api-key
                   optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml

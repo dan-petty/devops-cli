@@ -575,15 +575,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             None,
             ("deployment/brain-mcp",),
         ),
-        (
-            "devops/brain-mcp",
-            "DEVOPS_CLI_AI_API_KEY",
-            "devops",
-            False,
-            None,
-            None,
-            ("deployment/brain-mcp",),
-        ),
         ("devops/infra-ssh-key", "id_ed25519", "devops", False, None, None, ()),
         ("devops/renovate", "DEVOPS_CLI_RENOVATE_GITHUB_APP_ID", "devops", False, None, None, ()),
         (

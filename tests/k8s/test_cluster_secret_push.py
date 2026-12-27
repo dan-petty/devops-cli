@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -662,6 +663,35 @@ def test_a_live_key_that_no_row_writes_restarts_the_workloads(
     )
 
 
+def test_the_plan_of_brain_mcp_names_three_keys_and_the_old_embedding_key_as_removed(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """The endpoint reads its embedding key from the minted Secret `brain-mcp-llm-key` (#11850).
+    The push writes three keys. A key that an earlier push stored in `devops/brain-mcp` leaves
+    the Secret, and the plan and the push both say so and print no value."""
+    values = {**FULL_KEYRING, "valkey_roadmap_brainmcp": "example-brainmcp-password-0001"}
+    _install(monkeypatch, cluster, keyring_store, values=values)
+    first = _push("--only", "devops/brain-mcp", "--plan")
+    cluster.add_secret(
+        "devops",
+        "brain-mcp",
+        {"DEVOPS_CLI_AI_API_KEY": "sk-example-old-key"},
+        manager="devops-cli",
+    )
+    second = _push("--only", "devops/brain-mcp", "--plan")
+    push = _push("--only", "devops/brain-mcp")
+
+    assert (first.exit_code, second.exit_code, push.exit_code) == (0, 0, 0)
+    assert sorted(set(re.findall(r"DEVOPS_CLI_\w+", first.output))) == [
+        "DEVOPS_CLI_QDRANT_API_KEY",
+        "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",
+        "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",
+    ]
+    assert "DEVOPS_CLI_AI_API_KEY (no row) would remove" in " ".join(second.output.split())
+    assert "DEVOPS_CLI_AI_API_KEY (no row) removed" in " ".join(push.output.split())
+    assert "sk-example-old-key" not in first.output + second.output + push.output
+
+
 def test_a_live_key_that_another_manager_also_owns_is_not_removed(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
@@ -1213,7 +1243,6 @@ def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
             "qdrant_api_key",
             "qdrant_read_only_api_key",
             "roadmap_brain_token",
-            "roadmap_brain_embedding_key",
             *VALKEY_ROADMAP_KEYS,
             *ROADMAP_API_KEYS,
         },

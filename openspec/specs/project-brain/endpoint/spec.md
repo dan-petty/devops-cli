@@ -95,13 +95,6 @@ Each JSON answer of the brain role SHALL hold an integer `contract` and an integ
 - **WHEN** a FastMCP client calls `brain_search` of the brain role server
 - **THEN** the client gives the structured answer with `records` and `contract` and raises no error
 
-### Requirement: The Secret of brain-mcp holds exactly 4 keys
-The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 4 keys: `roadmap.brain.token`, `roadmap.state.password`, `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`) and `ai.api_key` (an embedding-only gateway key). The rows of Secret `devops/mcp-server` SHALL NOT change. The push MAY skip the gateway key when no agent made it, and the search then answers with outcome `degraded`. No ESO copy of the Secret SHALL go to another namespace.
-
-#### Scenario: The plan holds 4 keys
-- **WHEN** A test builds the push plan of `devops/brain-mcp`.
-- **THEN** The plan names the 4 keys and no other, prints no value, and the rows of `devops/mcp-server` are the same as before.
-
 ### Requirement: The brain-mcp pod has no cluster rights
 The manifests of `brain-mcp` SHALL set `automountServiceAccountToken` to false, SHALL use no `envFrom`, SHALL bind no Role or ClusterRole to the ServiceAccount, and SHALL pass `kubeconform` and `kube-linter`.
 
@@ -248,3 +241,25 @@ The endpoint SHALL count the answer of a brain tool that is no JSON object as `e
 #### Scenario: Mark of the owner scope
 - **WHEN** a workstation sends each op with `owner_scope` and the name of a repository to the endpoint
 - **THEN** the store gets one proposal in the scope `owner` and none in the scope of the repository
+
+### Requirement: The Secret of brain-mcp holds exactly 3 keys
+The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 3 keys: `roadmap.brain.token`, `roadmap.state.password` and `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`). The rows of Secret `devops/mcp-server` SHALL NOT change. No ESO copy of the Secret SHALL go to another namespace.
+
+#### Scenario: The plan holds 3 keys
+- **WHEN** A test builds the push plan of `devops/brain-mcp`.
+- **THEN** The plan names the 3 keys and no other, prints no value, and the rows of `devops/mcp-server` are the same as before.
+
+#### Scenario: An old embedding key leaves the Secret with a word
+- **WHEN** A test plans and pushes `devops/brain-mcp`, and the live Secret holds a key `DEVOPS_CLI_AI_API_KEY` that an earlier push wrote.
+- **THEN** The plan says `DEVOPS_CLI_AI_API_KEY (no row) would remove`, the push says `DEVOPS_CLI_AI_API_KEY (no row) removed`, and neither prints the value.
+
+### Requirement: The brain-mcp pod reads its embedding key from a minted Secret
+Deployment `brain-mcp` SHALL read `DEVOPS_CLI_AI_API_KEY` from key `api-key` of Secret `brain-mcp-llm-key`, with `optional: true`. The operator of the cluster SHALL mint this Secret, and the key SHALL serve the embedding model only. Without the Secret the pod SHALL start, and a search SHALL answer with outcome `degraded`.
+
+#### Scenario: The manifest names the minted Secret
+- **WHEN** An agent runs `devops k8s validate k8s/devops/brain-mcp` and `devops k8s lint k8s/devops`, and reads the variable `DEVOPS_CLI_AI_API_KEY` of the Deployment.
+- **THEN** Both commands pass, and the variable has one optional `secretKeyRef` to `brain-mcp-llm-key` with key `api-key`.
+
+#### Scenario: A search reads the document index
+- **WHEN** After the release, an agent sends one search to the endpoint of a cluster that has the Secret.
+- **THEN** The answer has records of the source `docs`, and the outcome is `ok`.
