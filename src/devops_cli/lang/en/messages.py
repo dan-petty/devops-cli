@@ -3336,6 +3336,13 @@ class RoadmapMessages:
         "This item cannot be built as written. A body edit, or a reply by the owner, "
         "a member or a collaborator, makes refine try again."
     )
+    refine_secret_line: str = (
+        "The {where} at line {line} holds text that the secret mask changes: `{label}`."
+    )
+    refine_secret_retry: str = (
+        "The earlier reply has text at line {line} that the secret mask changes ({label}). "
+        "Give a new reply whose design the secret mask changes in no text."
+    )
     # The wait of an item that the stage job returned to New twice on the same body (#3483).
     refine_stage_returned_twice: str = (
         "The stage job returned the item to New twice on the same body. A reply or a body edit "
@@ -3400,6 +3407,10 @@ class RoadmapMessages:
         "refine round refines only the items that these accounts opened: the owner, a member, "
         "a collaborator, the Service App's bot and github-actions[bot]. A person refines this "
         "item with --item {number}."
+    )
+    refine_left_title_secret: str = (
+        "The title holds text that the secret mask changes (`{label}`), so the stage job does not "
+        "read the item. Refine takes it after an edit of the title."
     )
     refine_left_title_type: str = (
         "{reason} Refine does not set the item Ready while its title has this type "
