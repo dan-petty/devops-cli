@@ -535,6 +535,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "3 days; a digest with no write expires, and the next repair step writes it again",
     ),
+    "CONST_ROADMAP_BRAIN_PROPOSALS_MAX_BYTES": (
+        "kept",
+        "bytes of the proposals file of one agent; the wrapper drops and counts a longer file (#9695)",
+    ),
     "DEFAULT_ROADMAP_RETITLE_LIMIT": ("setting", "items that one retitle run examines"),
     "CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE": (
         "kept",
@@ -1199,6 +1203,22 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_BRAIN_JOB_WRONG_PER_RUN": (
         "setting",
         "hard cap `roadmap.brain.job_wrong_per_run`: most `wrong` flags of one job run (#11727)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_HOLDOUT_PERCENT": (
+        "setting",
+        "`roadmap.brain.job_holdout_percent`: percentage of the runs with no brain digest (#9695)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_DIGEST_MAX_TOKENS": (
+        "setting",
+        "hard cap `roadmap.brain.job_digest_max_tokens`: most tokens of the brain digest of one run (#9695)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_PREPARE_SECONDS": (
+        "setting",
+        "`roadmap.brain.job_prepare_seconds`: most seconds that a run waits for its brain digest (#9695)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_PUBLISH_SECONDS": (
+        "setting",
+        "`roadmap.brain.job_publish_seconds`: most seconds that a run sends its brain proposals (#9695)",
     ),
     "DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX": (
         "setting",

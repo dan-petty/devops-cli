@@ -39,7 +39,9 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from statistics import median
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Annotated, Final
+
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
 
 from devops_cli import __version__
 from devops_cli.config.constants import (
@@ -262,6 +264,55 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         ),
     }
 )
+
+
+class BrainArm(StrEnum):
+    """What a stage or implement run got of the project brain (#9695): `DIGEST`, the digest of its
+    repository, or `HOLDOUT`, no digest, as the base of the measure."""
+
+    DIGEST = "digest"
+    HOLDOUT = "holdout"
+
+
+class JobBrain(BaseModel):
+    """What the result line of a stage or implement run holds of the project brain (#9695): the arm,
+    the ids of the entries that the digest gave to the agent, the count of those that the agent
+    flagged as wrong, the count of proposals that the store did not take in time, and the count of
+    proposals files that were refused. It holds no text of an entry. The record of an item keeps it
+    for the row that writes the line of an implement Job."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    arm: BrainArm
+    exposed: tuple[Annotated[str, Field(pattern=f"^{NAME_CHARSET_PATTERN}$")], ...] = ()
+    wrong_flags: NonNegativeInt = 0
+    unsent: NonNegativeInt = 0
+    dropped: NonNegativeInt = 0
+
+    def fields(self) -> list[str]:
+        """The fields of the result line. The ids are one JSON list with no space."""
+        ids = json.dumps(self.exposed, separators=(",", ":"))
+        return [
+            f"brain_arm={self.arm.value}",
+            f"brain_exposed_count={len(self.exposed)}",
+            f"brain_wrong_flags={self.wrong_flags}",
+            f"brain_unsent={self.unsent}",
+            f"brain_dropped={self.dropped}",
+            f"brain_exposed={ids}",
+        ]
+
+
+_JOB_BRAIN: ContextVar[JobBrain | None] = ContextVar("job_brain", default=None)
+
+
+@contextmanager
+def job_brain(brain: JobBrain | None) -> Iterator[None]:
+    """Add the fields of `brain` to each result line that the block writes; None adds none."""
+    token = _JOB_BRAIN.set(brain)
+    try:
+        yield
+    finally:
+        _JOB_BRAIN.reset(token)
 
 
 @dataclass(frozen=True)
@@ -722,6 +773,8 @@ def log_job_result(
         fields.append(
             f"tool_calls={json.dumps(cleaned_tools, separators=(',', ':'), sort_keys=True)}"
         )
+    if (brain := _JOB_BRAIN.get()) is not None:
+        fields += brain.fields()
     fields.append(f"pipeline={PIPELINE_VERSION}")
     fields.append(f"unit={_name(unit) if unit else _TEXT_NONE}")
     fields.append(f"version={__version__}")
@@ -800,6 +853,12 @@ class JobResultContract:
     intended_notes: str = ""
 
 
+_BRAIN_FIELDS: Final[str] = (
+    "The line of a run whose `publish` phase ran holds what it got of the project brain (#9695): "
+    "`brain_arm` (`digest` or `holdout`), `brain_exposed_count`, `brain_wrong_flags`, "
+    "`brain_unsent` (proposals that the store did not take), `brain_dropped` (proposals files "
+    "that were refused) and `brain_exposed`, the ids of the entries of its digest as one JSON list."
+)
 JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
     JobResultContract(
         job=RoadmapJob.STAGE,
@@ -817,7 +876,7 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
             "`plan_calls` (#5166). The line of an agent run that the spend ledger counted holds "
             "`cost_usd_micros`, `models`, `input_tokens_p50`, `input_tokens_max`, `model` and "
             "`route`, as the line of refine does; a run with no counted request has none of them "
-            "(#9645)."
+            "(#9645). " + _BRAIN_FIELDS
         ),
     ),
     JobResultContract(
@@ -831,7 +890,7 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
             "`error` (the class name of the error), or `none` for a stop that the runner did not "
             "record (#9275). When the runner counted the cost of the run, the line also holds "
             "`cost_usd_micros`, next to `models`, `input_tokens_p50`, `input_tokens_max`, "
-            "`model` and `route` (#9645)."
+            "`model` and `route` (#9645). " + _BRAIN_FIELDS
         ),
     ),
     JobResultContract(
@@ -1041,6 +1100,7 @@ __all__ = [
     "SUCCESS_RESULTS",
     "WATCH_STOP",
     "AttemptContext",
+    "BrainArm",
     "CodeReviewResult",
     "CountLimit",
     "FindingStepResult",
@@ -1048,11 +1108,13 @@ __all__ = [
     "InfraApplyResult",
     "InfraPlanResult",
     "JevResult",
+    "JobBrain",
     "JobResultContract",
     "RoadmapJob",
     "attempt_context",
     "is_first_pass",
     "item_effort",
+    "job_brain",
     "job_lines_to_stderr",
     "log_job_line",
     "log_job_result",

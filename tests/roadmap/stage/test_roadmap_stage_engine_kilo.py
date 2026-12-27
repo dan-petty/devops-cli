@@ -414,3 +414,42 @@ def test_kilo_refuses_gh_login_before_starting_kilo(
 
     assert recorded == []
     assert not folders.out.exists()
+
+
+@pytest.mark.usefixtures("gateway_provider")
+def test_a_kilo_run_hands_over_its_brain_proposals(
+    stage_repo: StageRepo,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The task of a Kilo run names the proposals file, and the wrapper takes it as it takes that of
+    a Coder run (#9695)."""
+    lesson = json.dumps(
+        {"topic": "check:docs", "title": "The docs check", "body": "It needs the index."}
+    )
+    calls: list[ProcessCall] = []
+
+    def run_kilo(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        calls.append(call)
+        args = list(call.argv)
+        clone = Path(args[args.index("--dir") + 1])
+        (clone / ROOT / "design.md").write_text("# Design\n\nBy Kilo.\n", encoding="utf-8")
+        (clone / ".brain").mkdir()
+        (clone / ".brain" / "proposals.jsonl").write_text(f"{lesson}\n", encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, stdout=KILO_SAMPLE, stderr="")
+
+    folders = _prepare_kilo(tmp_path, stage_repo, monkeypatch)
+    fail_the_github_lookup(monkeypatch)
+    process_fake.answer("kilo", ProcessAnswer(side_effect=run_kilo))
+
+    outcome = run_stage_agent(folders)
+
+    assert outcome is not None
+    assert outcome.brain_dropped == 0
+    task = " ".join(calls[0].argv) + str(calls[0].stdin or "")
+    assert ".brain/proposals.jsonl" in task
+    assert (folders.out / "brain-proposals.jsonl").read_text(encoding="utf-8") == f"{lesson}\n"
+    assert not (folders.work / "model-clone" / ".brain").exists()
+    patch = (folders.out / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE).read_text(encoding="utf-8")
+    assert ("design.md" in patch, ".brain" in patch) == (True, False)

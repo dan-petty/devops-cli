@@ -86,12 +86,19 @@ from devops_cli.roadmap.checkout import CheckoutJob, current_attempt
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
-from devops_cli.roadmap.job_result import AttemptContext, attempt_context, item_effort
+from devops_cli.roadmap.job_result import AttemptContext, attempt_context, item_effort, job_brain
 from devops_cli.roadmap.phases.agent import (
     environment,
     pre_commit,
     repository_warnings,
     trusted_config,
+)
+from devops_cli.roadmap.phases.brain import (
+    RunBrain,
+    brain_task,
+    hand_over_brain,
+    prepare_brain,
+    publish_brain,
 )
 from devops_cli.roadmap.phases.files import (
     AgentSummary,
@@ -187,10 +194,9 @@ class StageState(_Model):
     target of the item (its branch, its change folder and the draft that a re-stage replaces), the
     base (the staged commit), the lease of the push, the default branch, the date of the change,
     the identity of the commits, the rejection of the item, the end time of the time budget, the
-    GitHub requests that `prepare` sent, and what
-    `StageWriter.begin` wrote. `ended` says that a decision of `prepare` ended the run with the
-    exit code `end` and `result`: the agent phase then has no inputs, and `publish` writes
-    nothing."""
+    GitHub requests that `prepare` sent, what `StageWriter.begin` wrote, and what the run got of the
+    project brain. `ended` says that a decision of `prepare` ended the run with the exit code `end`
+    and `result`: the agent phase then has no inputs, and `publish` writes nothing."""
 
     repo: str
     item: int
@@ -212,6 +218,7 @@ class StageState(_Model):
     requests: int = 0
     begun: StageApplied = Field(default_factory=StageApplied)
     engine: StageEngine = StageEngine.CODER
+    brain: RunBrain | None = None
 
 
 class AgentComment(_Model):
@@ -232,7 +239,8 @@ class AgentComment(_Model):
 class StageAgentInput(_Model):
     """`work/input.json`, the inputs of the agent phase (#6705): the repository, the item with its
     whole body and each comment, the base, the default branch, the branch, the change folder, the
-    reason of a rejected plan and the end time of the time budget."""
+    reason of a rejected plan, the end time of the time budget, and what the run got of the project
+    brain."""
 
     repo: str
     item: int
@@ -250,6 +258,7 @@ class StageAgentInput(_Model):
     attempt: int | None = None
     alert: AlertFacts | None = None
     refused: str | None = None
+    brain: RunBrain | None = None
 
 
 def _write_state(folders: RunFolders, state: StageState) -> None:
@@ -509,6 +518,17 @@ class _Prepare:
             repo=self.repo,
             item=target.item,
         )
+        # The name of the Workflow is the hash of the text of the item, so the attempt tells two runs
+        # of one text apart.
+        name = f"{self.settings.job}-{self.attempt or 1}" if self.settings.job else ""
+        brain = prepare_brain(
+            self.folders,
+            clone.path,
+            repo=self.repo,
+            title=target.item.title,
+            body=target.item.body,
+            run=name,
+        )
         rejection = next((r for r in plan.rejections if r.number == number), None)
         write_json(
             self.folders.work / CONST_ROADMAP_PHASE_INPUT_FILE,
@@ -529,6 +549,7 @@ class _Prepare:
                 attempt=self.attempt,
                 alert=reads.alert,
                 refused=_refused_plan(target.item),
+                brain=brain,
             ),
         )
         _write_state(
@@ -551,6 +572,7 @@ class _Prepare:
                 requests=self.windows.spent() if self.windows is not None else 0,
                 begun=begun,
                 engine=self.engine,
+                brain=brain,
             ),
         )
 
@@ -648,6 +670,8 @@ class StageOutcome(_Model):
     output_tokens: NonNegativeInt = 0
     seconds: NonNegativeInt = 0
     facts: RunFacts | None = None
+    # The proposals files for the project brain that the wrapper refused (#9695).
+    brain_dropped: NonNegativeInt = 0
     # What the spend ledger tallied for the run, as the result line of refine holds it (#9645).
     # A run with no counted model request leaves each of them None.
     cost_usd_micros: NonNegativeInt | None = None
@@ -673,7 +697,8 @@ def _refuse_credentials() -> None:
 
 def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...]) -> str:
     """The user message of the agent: the task, the item and its comments as data, the folder of
-    the GitHub snapshot, the alert of an incident issue, and each warning of the repository."""
+    the GitHub snapshot, the project brain, the alert of an incident issue, and each warning of the
+    repository."""
     texts = MESSAGES.roadmap
     parts = [
         texts.stage_agent_task.format(
@@ -693,6 +718,7 @@ def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...])
         for comment in inputs.comments
     )
     parts.append(texts.stage_agent_task_github.format(folder=github))
+    parts.extend(brain_task(inputs.brain))
     if inputs.alert is not None:
         filed = inputs.alert.filed
         parts.append(
@@ -906,6 +932,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
         shutil.rmtree(home, ignore_errors=True)
     if end is StageEnd.ENDED and log.unverified is not None:
         end = StageEnd.UNVERIFIED
+    dropped = hand_over_brain(folders, clone, inputs.brain)
     _hand_over(folders, clone, inputs)
     counts = kilo_counts if kilo_counts is not None else _counts(messages)
     elapsed_seconds = round(clock.monotonic() - started)
@@ -922,7 +949,14 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
             folders.out / CONST_ROADMAP_PHASE_SUMMARY_FILE,
             AgentSummary(counts={**counts, "seconds": elapsed_seconds}),
         )
-    outcome = StageOutcome(end=end, seconds=elapsed_seconds, facts=facts, **counts, **_usage(spend))
+    outcome = StageOutcome(
+        end=end,
+        seconds=elapsed_seconds,
+        facts=facts,
+        brain_dropped=dropped,
+        **counts,
+        **_usage(spend),
+    )
     write_json(folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     return outcome
 
@@ -1112,9 +1146,26 @@ class _Publish:
         return self.finish(failure, writer)
 
     def run(self) -> StageJobRun:
-        texts = MESSAGES.roadmap
+        """Read the outcome, send the proposals of the agent for the project brain, and end the
+        run: each result line of the end holds what the run got of the brain."""
+        outcome = self.outcome()
+        brain = publish_brain(
+            self.folders,
+            self.state.brain,
+            repo=self.state.repo,
+            row="stage",
+            engine=self.state.engine.value,
+            dropped=outcome.brain_dropped if isinstance(outcome, StageOutcome) else 0,
+        )
+        with job_brain(brain):
+            if isinstance(outcome, StageFailure):
+                return self.refuse(outcome)
+            return self.end(outcome)
+
+    def outcome(self) -> StageOutcome | StageFailure:
+        """The outcome of the agent phase, or the failure of a file that is refused."""
         try:
-            outcome = StageOutcome.model_validate_json(
+            return StageOutcome.model_validate_json(
                 read_output(
                     self.folders,
                     CONST_ROADMAP_PHASE_OUTCOME_FILE,
@@ -1123,8 +1174,11 @@ class _Publish:
             )
         except (PhaseOutputError, ValidationError) as exc:
             error = exc if isinstance(exc, PhaseOutputError) else f"{exc.error_count()} error(s)"
-            reason = texts.stage_publish_outcome_refused.format(error=error)
-            return self.refuse(self.failure(FailureClass.PLAN_DEFECT, reason))
+            reason = MESSAGES.roadmap.stage_publish_outcome_refused.format(error=error)
+            return self.failure(FailureClass.PLAN_DEFECT, reason)
+
+    def end(self, outcome: StageOutcome) -> StageJobRun:
+        """End the run as `outcome` says."""
         self.attempt = StageAttempt(
             self.state.item,
             # One agent run is one plan call, however many model requests it sent: the first-pass
@@ -1160,7 +1214,7 @@ class _Publish:
                 known=self.state.known,
                 facts=outcome.facts,
             )
-        reason = texts.stage_publish_agent_end.format(end=end.value)
+        reason = MESSAGES.roadmap.stage_publish_agent_end.format(end=end.value)
         if end in (StageEnd.PROVIDER, StageEnd.SPEND_LIMIT):
             return self.refuse(self.failure(FailureClass(end.value), reason))
         if end in (StageEnd.CI_INFRA, StageEnd.SETUP):

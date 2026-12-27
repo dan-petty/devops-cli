@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -30,14 +31,17 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_durable import kind_rank
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_proposals import deleted_notes
+from devops_cli.roadmap.brain_store import OWNER_SCOPE
 from devops_cli.roadmap.brain_visibility import Purpose, Reader, allowed_visibility
+from devops_cli.roadmap.job_result import NAME_CHARSET_PATTERN
 from devops_cli.roadmap.stores.listing_shared import repository_visibility
 from devops_cli.roadmap.stores.visibility import Visibility
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
 
 SCHEMA: Final[int] = 1
-# What a job gets of an entry. The provenance names a client and a session, so it stays here.
+# What a job gets of an entry. The provenance names a client and a session, so it stays here. The
+# visibility lets the reader refuse an entry that is not for its repository (#9695).
 ENTRY_FIELDS: Final[tuple[str, ...]] = (
     "identifier",
     "scope",
@@ -45,7 +49,9 @@ ENTRY_FIELDS: Final[tuple[str, ...]] = (
     "title",
     "body",
     "updated_at",
+    "visibility",
 )
+_TEXTS: Final[tuple[str, ...]] = ("scope", "kind", "title", "body", "updated_at")
 
 type _Entries = Mapping[str, Mapping[str, Any]]
 
@@ -76,6 +82,58 @@ def write_job_digest(
         "bytes": len(text),
     }
     logger.info(json.dumps(line))
+
+
+def read_job_digest(client: Any, repo_ref: RepoRef) -> list[dict[str, Any]]:
+    """The entries of the digest of `repo_ref` that a job of it may read, in the order of the
+    writer, from one `GET`. No key gives no entry. A store that does not answer and a digest that
+    is not of this repository or not of this schema raise `BrainStoreError`.
+
+    The reader holds no right to the entries hash, so it checks what the digest says of each entry
+    and does not trust that the writer was right: the ids of a run go to the record of its item,
+    which everyone reads in a public repository (#9695)."""
+    try:
+        raw = client.get(repo_ref.valkey_key("brain-jobdigest"))
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed GET: {type(exc).__name__}") from exc
+    if raw is None:
+        return []
+    try:
+        digest = json.loads(raw)
+    except ValueError as exc:
+        raise BrainStoreError("The job digest is no JSON") from exc
+    if (
+        not isinstance(digest, dict)
+        or digest.get("schema") != SCHEMA
+        or digest.get("repo") != repo_ref.key
+        or not isinstance(entries := digest.get("entries"), list)
+    ):
+        raise BrainStoreError("The job digest is not of this repository and this schema")
+    formed = [entry for entry in entries if _is_entry(entry)]
+    public = [entry for entry in formed if _is_for(entry, repo_ref, repo_private=False)]
+    wide = [entry for entry in formed if _is_for(entry, repo_ref, repo_private=True)]
+    if len(wide) == len(public) or repository_visibility(repo_ref.key) is not Visibility.PRIVATE:
+        return public
+    return wide
+
+
+def _is_entry(entry: Any) -> bool:
+    """Whether `entry` has the form of an entry of a digest."""
+    return (
+        isinstance(entry, dict)
+        and all(isinstance(entry.get(name), str) for name in _TEXTS)
+        and isinstance(name := entry.get("identifier"), str)
+        and re.fullmatch(NAME_CHARSET_PATTERN, name) is not None
+    )
+
+
+def _is_for(entry: Mapping[str, Any], repo_ref: RepoRef, *, repo_private: bool) -> bool:
+    """Whether a job of `repo_ref` may read `entry`: a public entry of the repository or of the
+    owner scope, and in a private repository also an entry of its own scope that is not public."""
+    scope = entry["scope"].casefold()
+    if scope not in (repo_ref.key, OWNER_SCOPE):
+        return False
+    return entry.get("visibility") == "public" or (repo_private and scope == repo_ref.key)
 
 
 def _settled(client: Any, scope: str, entries: _Entries) -> _Entries:
@@ -126,4 +184,9 @@ def _fitting(found: list[Mapping[str, Any]], size: int) -> list[dict[str, Any]]:
     return kept
 
 
-__all__ = ["ENTRY_FIELDS", "SCHEMA", "write_job_digest"]
+__all__ = [
+    "ENTRY_FIELDS",
+    "SCHEMA",
+    "read_job_digest",
+    "write_job_digest",
+]

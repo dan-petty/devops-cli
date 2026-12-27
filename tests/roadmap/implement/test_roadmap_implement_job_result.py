@@ -30,6 +30,7 @@ CRONJOBS = ("batch", "v1", "cronjobs")
 STARTED = "2026-11-12T10:00:00Z"
 ENDED = "2026-11-12T10:20:00Z"
 # The counts of the tool calls that the runner of a Job records with its result.
+BRAIN = json.dumps({"arm": "digest", "exposed": ["a1", "b2"], "wrong_flags": 1})
 TOOLS = json.dumps({"calls": 37, "errors": 2, "top": "shell", "class": "exit_nonzero"})
 
 
@@ -239,7 +240,11 @@ def test_a_job_that_left_no_result_logs_no_counts_of_an_earlier_job(
         staged_repo,
         kube,
         "Failed",
-        earlier={ImplementRecordKey.TOOLS: TOOLS, ImplementRecordKey.REPAIR_ROUNDS: "2"},
+        earlier={
+            ImplementRecordKey.TOOLS: TOOLS,
+            ImplementRecordKey.BRAIN: BRAIN,
+            ImplementRecordKey.REPAIR_ROUNDS: "2",
+        },
     )
     store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
     kube.core.answers["read_namespaced_pod_log"] = "MemoryError: Cannot allocate memory\n"
@@ -251,8 +256,59 @@ def test_a_job_that_left_no_result_logs_no_counts_of_an_earlier_job(
     assert (
         line["result"],
         line["repair_rounds"],
-        sorted(key for key in line if key.startswith("tool_")),
+        sorted(key for key in line if key.startswith(("tool_", "brain_"))),
     ) == ("stopped", "0", [])
+
+
+@pytest.mark.parametrize(
+    ("held", "fields"),
+    [
+        (
+            BRAIN,
+            {
+                "brain_arm": "digest",
+                "brain_exposed_count": "2",
+                "brain_wrong_flags": "1",
+                "brain_unsent": "0",
+                "brain_dropped": "0",
+                "brain_exposed": '["a1","b2"]',
+            },
+        ),
+        ('{"arm":"digest","exposed":["a b"]}', {}),
+        ("no JSON", {}),
+    ],
+    ids=["recorded", "an-id-of-another-form", "no-json"],
+)
+def test_the_line_of_a_job_holds_what_its_run_got_of_the_brain(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    held: str,
+    fields: dict[str, str],
+) -> None:
+    """`publish` of the run records the arm and the ids, and the Service writes the line. A person
+    can edit the record in the body of the item, so a text of another form gives no field
+    (#9695)."""
+    number, _ = _ended_job(store, staged_repo, kube, "Complete")
+    store.set_field(
+        _held(store, number),
+        ItemField.STATUS,
+        "In Review",
+        marks={
+            ImplementRecordKey.RESULT: "drafted",
+            ImplementRecordKey.PR: "42",
+            ImplementRecordKey.BRAIN: held,
+        },
+    )
+    kube.core.answers["read_namespaced_pod_log"] = "The draft pull request is open.\n"
+
+    with caplog.at_level(logging.INFO):
+        IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=staged_repo.clone)
+
+    (line,) = result_fields(caplog)
+    assert {key: value for key, value in line.items() if key.startswith("brain_")} == fields
 
 
 def test_a_job_whose_runner_ended_at_the_draft_logs_a_success(

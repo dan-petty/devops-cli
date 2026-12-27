@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 from enum import StrEnum
 
+from devops_cli.roadmap.hash_share import in_hash_share
+
 _MAX_PERCENT: int = 100
-_UINT32_SPACE: int = 1 << 32
 
 
 class StageEngine(StrEnum):
@@ -33,14 +33,7 @@ def select_stage_engine(
     normalized = str(engine).strip().casefold()
     if normalized == StageEngine.KILO:
         return StageEngine.KILO
-    if engine_share <= 0:
-        return StageEngine.CODER
-    if engine_share >= _MAX_PERCENT:
-        return StageEngine.KILO
-    key = f"{item}:{job_name or ''}"
-    digest = hashlib.sha256(key.encode("utf-8")).digest()
-    bucket = int.from_bytes(digest[-4:], "big")
-    if bucket < (engine_share / _MAX_PERCENT) * _UINT32_SPACE:
+    if in_hash_share(f"{item}:{job_name or ''}", engine_share / _MAX_PERCENT):
         return StageEngine.KILO
     return StageEngine.CODER
 

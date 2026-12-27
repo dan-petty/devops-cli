@@ -20,7 +20,7 @@ from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin
-from devops_cli.roadmap.brain_jobdigest import write_job_digest
+from devops_cli.roadmap.brain_jobdigest import read_job_digest, write_job_digest
 from devops_cli.roadmap.brain_store import (
     OWNER_SCOPE,
     TOMBSTONE,
@@ -148,6 +148,7 @@ def test_repair_writes_the_digest_for_three_days(reader: FakeValkey, mode: str) 
                 "title": "Title a",
                 "body": "Body a.",
                 "updated_at": BEFORE,
+                "visibility": "public",
             }
         ],
     }
@@ -388,6 +389,47 @@ def test_the_digest_holds_at_most_64_kib(
         "left_out": 1,
         "bytes": len(raw.encode()),
     }
+
+
+# ── The reader of a job ────────────────────────────────────────────────────────────────────
+
+
+def test_a_job_reads_what_the_repair_step_wrote(reader: FakeValkey) -> None:
+    """The run of a private repository gets its private entries too, with the visibility of each
+    one, so it can check them (#9695)."""
+    _seed(reader, "job", HIDDEN)
+    _seed(reader, "owner-public", OWNER_SCOPE, **PUBLIC)
+    _repair(HIDDEN)
+
+    entries = read_job_digest(brain_store.store_client(), RepoRef("Acme/Hidden"))
+
+    assert [(entry["identifier"], entry["visibility"]) for entry in entries] == [
+        ("job", "private"),
+        ("owner-public", "public"),
+    ]
+
+
+def test_a_job_reads_with_one_get_and_no_github_request(
+    reader: FakeValkey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The visibility of the repository decides only about an entry that is not public (#9695)."""
+    _seed(reader, "a", **PUBLIC)
+    _repair()
+    sent: list[str] = []
+
+    class _Client:
+        def get(self, key: str) -> Any:
+            sent.append(key)
+            return reader.get(key)
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.brain_jobdigest.repository_visibility",
+        lambda _repo: pytest.fail("a GitHub request"),
+    )
+
+    entries = read_job_digest(_Client(), RepoRef(OPEN))
+
+    assert ([entry["identifier"] for entry in entries], sent) == (["a"], [_key(OPEN)])
 
 
 # ── Failures ───────────────────────────────────────────────────────────────────────────────

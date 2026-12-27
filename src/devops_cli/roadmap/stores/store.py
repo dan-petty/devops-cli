@@ -520,7 +520,9 @@ class ImplementRecordKey(StrEnum):
     (`ImplementStep`) and `implement.stop_error` the class name of its error, which the Service
     writes on the result line of the Job (#9275); they go with the stop.
     `implement.cancel_try` holds the value `<pull>:<head sha>` of the cancelled check or the failed
-    check of class `ci_infra` that got the one new try of the item (#11599, #11652)."""
+    check of class `ci_infra` that got the one new try of the item (#11599, #11652).
+    `implement.brain` holds what the last run got of the project brain as JSON (`JobBrain`, #9695):
+    ids and counts, no text of an entry."""
 
     SHA = "implement.sha"
     BRANCH = "implement.branch"
@@ -549,6 +551,7 @@ class ImplementRecordKey(StrEnum):
     REPAIR_ROUNDS = "implement.repair_rounds"
     SKIPS = "implement.skips"
     TOOLS = "implement.tools"
+    BRAIN = "implement.brain"
 
 
 class RetitleRecordKey(StrEnum):

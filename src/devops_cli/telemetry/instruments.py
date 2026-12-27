@@ -999,8 +999,22 @@ BRAIN_PROPOSALS_TOTAL = Instrument(
     "refused_no_source, refused_gate, refused_cap or refused_verdict (a verdict that does not "
     "fit its entry, #11728) in mode on, and planned_accept, "
     "planned_refuse or planned_refused_cap in mode plan. A brain command sends a zero sample of "
-    "each outcome when it starts, so the rule BrainCapRefusals reads a series before the first "
-    "refusal at the cap (#10779)",
+    "each of these outcomes when it starts, so the rule BrainCapRefusals reads a series before the "
+    "first refusal at the cap (#10779). The publish phase of a stage or implement run counts "
+    "unsent for each proposal that the store did not take in time (#9695)",
+)
+BRAIN_JOB_EXPOSED_TOTAL = Instrument(
+    "devops_cli_brain_job_exposed_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Brain entries that the digest of a stage or implement run gave to its agent (#9695), by row",
+)
+BRAIN_JOB_WRONG_FLAGS_TOTAL = Instrument(
+    "devops_cli_brain_job_wrong_flags_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Entries of its digest that the agent of a stage or implement run flagged as wrong (#9695), "
+    "by row",
 )
 BRAIN_HASH_BYTES = Instrument(
     "devops_cli_brain_hash_bytes",
@@ -1494,6 +1508,8 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_ENTRIES_CHANGED_TOTAL,
     BRAIN_KEYS_REMOVED_TOTAL,
+    BRAIN_JOB_EXPOSED_TOTAL,
+    BRAIN_JOB_WRONG_FLAGS_TOTAL,
     BRAIN_PROPOSALS_TOTAL,
     BRAIN_HASH_BYTES,
     BRAIN_HASH_TOTAL_BYTES,
@@ -1688,6 +1704,8 @@ __all__ = [
     "BRAIN_GITHUB_REQUESTS_SAVED_TOTAL",
     "BRAIN_HASH_BYTES",
     "BRAIN_HASH_TOTAL_BYTES",
+    "BRAIN_JOB_EXPOSED_TOTAL",
+    "BRAIN_JOB_WRONG_FLAGS_TOTAL",
     "BRAIN_KEYS_REMOVED_TOTAL",
     "BRAIN_MCP_REQUESTS_TOTAL",
     "BRAIN_MCP_REQUEST_DURATION_SECONDS",

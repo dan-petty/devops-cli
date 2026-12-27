@@ -9,8 +9,10 @@ does, in a new repository of its own, and reads the patch as data:
    base.
 2. `git apply --index` applies the patch. git refuses a path in `.git`, a path outside the tree
    and a write through a link. `git diff --cached --raw` lists each change, and `publish` refuses a
-   new or changed link (mode 120000) or gitlink (mode 160000), each change of `.gitmodules`, and
-   each workflow file that the merged plan of the item does not name (`plan_workflows`, #2695).
+   new or changed link (mode 120000) or gitlink (mode 160000), each change of `.gitmodules`, each
+   path of `.brain/`, the folder of the project brain in the clone (#9695), and each workflow file
+   that the merged plan of the item does not name (`plan_workflows`, #2695). `publish_branch` also
+   refuses a branch with a commit that touches `.brain/`, when a later commit deletes the file too.
    `git commit` writes one commit with the bot as author and committer, so a line of the patch
    cannot set the author, and a later take-over accepts the commit.
 3. The step reads the new tree from its objects (`NewTree`) and checks the claim (`before_push`).
@@ -42,6 +44,7 @@ from devops_cli.config.constants import (
     CONST_GIT_MODULES_FILE,
     CONST_GITHUB_WORKFLOWS_DIR,
     CONST_OPENSPEC_CHANGES_DIR,
+    CONST_ROADMAP_BRAIN_CLONE_DIR,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
@@ -194,7 +197,8 @@ def _diff_changes(repo: Path, base_ref: str, head_ref: str, home: Path) -> list[
 
 def _refusals(changes: Sequence[_Change], workflow_paths: Sequence[str]) -> list[str]:
     """Why `publish` refuses `changes`: each new or changed link or gitlink, each change of
-    `.gitmodules`, and each workflow file that `workflow_paths` does not name."""
+    `.gitmodules`, each path of `.brain/`, and each workflow file that `workflow_paths` does not
+    name."""
     named = frozenset(workflow_paths)
     reasons: list[str] = []
     for change in changes:
@@ -205,9 +209,32 @@ def _refusals(changes: Sequence[_Change], workflow_paths: Sequence[str]) -> list
             reasons.append(f"{path} changes a link or gitlink")
         if change.path == CONST_GIT_MODULES_FILE:
             reasons.append(f"{path} changes the submodules")
+        if PurePosixPath(change.path).parts[:1] == (CONST_ROADMAP_BRAIN_CLONE_DIR,):
+            reasons.append(f"{path} is a file of the project brain and no part of a change")
         if change.path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and change.path not in named:
             reasons.append(f"{path} is a workflow file that the plan does not name")
     return reasons
+
+
+def _history_refusals(repo: Path, base_ref: str, home: Path) -> list[str]:
+    """Why `publish` refuses the commits from `base_ref` to `HEAD`: each one that touches `.brain/`.
+    The changes of the branch do not show a file that a later commit deletes, but the push would
+    still give its text to everyone who reads the branch (#9695). The rebase made the commits one
+    line with no merge, so the log leaves none of them out."""
+    listed = git_call(
+        repo,
+        "log",
+        "--format=%h",
+        f"{base_ref}..HEAD",
+        "--",
+        CONST_ROADMAP_BRAIN_CLONE_DIR,
+        home=home,
+    )
+    return [
+        f"commit {commit} holds a file of `{CONST_ROADMAP_BRAIN_CLONE_DIR}/`, which belongs to the "
+        "project brain and is no part of a change"
+        for commit in listed.split()
+    ]
 
 
 def _commit(repo: Path, target: PublishTarget, patch: Path, message: str) -> list[str]:
@@ -401,7 +428,9 @@ def publish_branch(
         changes = _diff_changes(repo, default_ref, "HEAD", parent)
         if not changes:
             return None
-        reasons = _refusals(changes, target.workflow_paths)
+        reasons = _refusals(changes, target.workflow_paths) or _history_refusals(
+            repo, default_ref, parent
+        )
         if reasons:
             raise PublishRefusedError(f"publish refused the branch: {'; '.join(reasons)}")
         paths = tuple(change.path for change in changes)

@@ -1213,6 +1213,15 @@ DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS: float = 2.0
 DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS: float = 3.0
 DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS: float = 8.0
 DEFAULT_ROADMAP_BRAIN_DECISION_K: int = 3
+# The project brain in a stage Job and in an implement Job (#9695, decision 6 of #9643). One run of
+# ten gets no digest: nine of ten have the use of it, and the rest is the base of its measure. The
+# token cap is that of the digest of the alternatives check. One command of the store client ends
+# after 2 s, so 5 s hold a slow connection, the one read and a lookup of the visibility, and 10 s
+# hold a lesson and its flags on a store with some slow commands. Both are small beside a run.
+DEFAULT_ROADMAP_BRAIN_JOB_HOLDOUT_PERCENT: int = 10
+DEFAULT_ROADMAP_BRAIN_JOB_DIGEST_MAX_TOKENS: int = 2_000
+DEFAULT_ROADMAP_BRAIN_JOB_PREPARE_SECONDS: float = 5.0
+DEFAULT_ROADMAP_BRAIN_JOB_PUBLISH_SECONDS: float = 10.0
 # The limits of the workstation client of the brain endpoint (#9694, decision 6 of #9643). One call
 # waits longer than the budget of the server, so the server ends a slow read first. After an outage
 # the client sends no request for the breaker time.
