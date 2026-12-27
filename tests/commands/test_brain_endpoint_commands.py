@@ -170,6 +170,16 @@ def test_search_prints_the_records_of_the_endpoint_as_the_local_ones(
     assert '[entries] "public title" "private body"' in lines
 
 
+def test_a_claim_mark_of_the_endpoint_forges_no_line(brain_endpoint: BrainEndpointFake) -> None:
+    """An endpoint of another release can send a mark with a line break."""
+    forged = {**PUBLIC_HIT, "decision": "claim, not a rule; recorded in path:a.md\ndeny  forged"}
+    brain_endpoint.answer("show", forged)
+
+    (line, _) = _run("show", "entry:p2").stdout.splitlines()
+
+    assert line.endswith(' ("claim, not a rule; recorded in path:a.md\\ndeny  forged")')
+
+
 def test_search_names_the_tier_that_failed_behind_the_endpoint(
     brain_endpoint: BrainEndpointFake, visibility: dict[str, str]
 ) -> None:

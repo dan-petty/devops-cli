@@ -40,6 +40,7 @@ from devops_cli.roadmap.brain_store import (
     deny_key,
     entries_of,
     hash_fields,
+    is_record_link,
     pending_key,
     rev_key,
     store_client,
@@ -362,12 +363,19 @@ def _note(provenance: Mapping[str, Any]) -> dict[str, Any]:
     return {"note": {name: provenance.get(name, "") for name in _NOTE_NAMES}}
 
 
+def _docs_line(record: Mapping[str, Any]) -> str:
+    """The docs line that records a decision; empty for a value that the writer would refuse. A
+    pending proposal is read before the accept step, so its fields are not checked yet."""
+    link = record.get("recorded_in")
+    return str(link) if is_record_link(link) else ""
+
+
 def _decision(record: Mapping[str, Any]) -> str:
     """The claim mark of a decision entry: it names the docs line that records it, or says that it
     may be replaced. An entry of another kind has no mark."""
     if record.get("kind") != "decision":
         return ""
-    recorded = record.get("recorded_in")
+    recorded = _docs_line(record)
     return (
         f"{CLAIM_MARK}; recorded in {recorded}" if recorded else f"{CLAIM_MARK}; possibly replaced"
     )
@@ -545,7 +553,7 @@ def _id_row(record: Mapping[str, Any], scope: str, state: str) -> dict[str, str]
         "repository": provenance.get("repository"),
         "harness": provenance.get("harness"),
         "kind": record.get("kind"),
-        "recorded": "yes" if record.get("recorded_in") else "no",
+        "recorded": "yes" if _docs_line(record) else "no",
     }
     return {name: str(values[name] or "") for name in ID_FIELDS}
 

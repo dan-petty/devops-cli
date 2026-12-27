@@ -41,7 +41,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`brain_list`](#brain_list) | `true` | List the durable brain entries that the caller may read, one page at a time. |
 | [`brain_search`](#brain_search) | `true` | Search the project brain and print the ranked entries with their sources. |
 | [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID. |
-| [`brain_update`](#brain_update) | `false` | Write a pending proposal that updates a brain entry, as the client ws-1. |
+| [`brain_update`](#brain_update) | `false` | Write a pending proposal that gives a brain entry a new text, or that names the docs line that records your decision entry, as the client ws-1. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
 | [`config_audit_keys`](#config_audit_keys) | `true` | Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak. |
 | [`config_output`](#config_output) | `true` | Output environment variables available for devops-cli configuration. |
@@ -699,7 +699,7 @@ Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID
 
 ### `brain_update`
 
-Write a pending proposal that updates a brain entry, as the client ws-1.
+Write a pending proposal that gives a brain entry a new text, or that names the docs line that records your decision entry, as the client ws-1.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -708,10 +708,12 @@ Write a pending proposal that updates a brain entry, as the client ws-1.
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters, with or without the prefix that a search prints. |
-| `body` | `string` | Yes | - | The text of the proposal. |
+| `body` | `string` | No | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `title` | `string` | No | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `recorded_in` | `string` | No | - | The docs line that records the decision: a path: link such as path:docs/adr/0001.md. The entry is a decision of the same client. Its text stays, so leave out --title, --body and --source. |
+| `owner_scope` | `boolean` | No | `False` | Update an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the update is for an entry of the repository. |
 | `schema` | `integer` | No | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `private_source` | `boolean` | No | `False` | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |

@@ -1227,6 +1227,31 @@ def test_the_status_after_a_push_counts_the_claims_that_no_docs_line_records(
     assert (accepted["quarantine_lines"], accepted["last_push"]["counts"]["created"]) == (1, 3)
 
 
+@pytest.mark.usefixtures("endpoint")
+def test_a_recorded_claim_leaves_the_count_and_a_push_of_its_note_keeps_the_record(
+    folder: Path,
+) -> None:
+    """Step 10 of Cadence F on a workstation: the update names the docs line of one claim (#11855)."""
+    link = "path:docs/adr/0001.md"
+    for name in ("alpha", "bravo"):
+        _write(folder, name, f"Use uv for {name} (owner 2026-12-13), see #13.")
+    _push()
+    pushed = _accepted("owner")
+    before = _status()["unrecorded_decisions"]
+    entry = pushed["About alpha"]["identifier"]
+    command = ["brain", "update", entry, "--recorded-in", link, "--owner-scope", "--json"]
+
+    sent = json.loads(CliRunner().invoke(app, command).stdout)
+    recorded = _accepted("owner")
+    after = _status()["unrecorded_decisions"]
+    counts = _counts()
+
+    assert (sent["answer"], before, after) == ("pending", 2, 1)
+    alpha = pushed["About alpha"] | {"recorded_in": link}
+    assert recorded == pushed | {"About alpha": alpha}
+    assert (counts, _accepted("owner")) == ({"known": 2}, recorded)
+
+
 def _status() -> dict[str, Any]:
     value: dict[str, Any] = json.loads(
         CliRunner().invoke(app, ["brain", "status", "--json"]).stdout

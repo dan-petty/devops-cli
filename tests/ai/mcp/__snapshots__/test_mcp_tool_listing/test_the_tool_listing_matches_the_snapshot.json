@@ -1520,13 +1520,21 @@
     }
   },
   "brain_update": {
-    "description": "Write a pending proposal that updates a brain entry, as the client ws-1.",
+    "description": "Write a pending proposal that gives a brain entry a new text, or that names the docs line that records your decision entry, as the client ws-1.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "body": {
-          "description": "The text of the proposal.",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The text of the proposal."
         },
         "dry_run": {
           "default": false,
@@ -1542,10 +1550,27 @@
           "description": "Print the result as JSON.",
           "type": "boolean"
         },
+        "owner_scope": {
+          "default": false,
+          "description": "Update an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the update is for an entry of the repository.",
+          "type": "boolean"
+        },
         "private_source": {
           "default": false,
           "description": "Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public.",
           "type": "boolean"
+        },
+        "recorded_in": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The docs line that records the decision: a path: link such as path:docs/adr/0001.md. The entry is a decision of the same client. Its text stays, so leave out --title, --body and --source."
         },
         "repo": {
           "anyOf": [
@@ -1594,8 +1619,7 @@
         }
       },
       "required": [
-        "entry_id",
-        "body"
+        "entry_id"
       ],
       "type": "object"
     }

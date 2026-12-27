@@ -133,7 +133,7 @@ devops brain add [OPTIONS]
 
 ## `devops brain update`
 
-**Write a pending proposal that updates a brain entry, as the client ws-1.**
+**Write a pending proposal that gives a brain entry a new text, or that names the docs line that records your decision entry, as the client ws-1.**
 
 ```bash
 devops brain update [OPTIONS] <entry_id>
@@ -153,6 +153,8 @@ devops brain update [OPTIONS] <entry_id>
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--title` | `string` | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `--recorded-in` | `string` | - | The docs line that records the decision: a path: link such as path:docs/adr/0001.md. The entry is a decision of the same client. Its text stays, so leave out --title, --body and --source. |
+| `--owner-scope` | `boolean` | - | Update an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the update is for an entry of the repository. |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
 | `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--json` | `boolean` | - | Print the result as JSON. |

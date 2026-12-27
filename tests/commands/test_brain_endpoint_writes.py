@@ -161,6 +161,7 @@ def test_an_answer_with_no_result_is_never_a_success(brain_endpoint: BrainEndpoi
         ("add", "--title", "{secret}", "--body", BODY),
         ("add", "--title", "A title", "--body", BODY, "--source", "https://example.com/{secret}"),
         ("update", ENTRY, "--body", "{secret}"),
+        ("update", ENTRY, "--recorded-in", "path:docs/{secret}.md"),
         ("feedback", "{secret}", "--op", "wrong"),
     ],
 )

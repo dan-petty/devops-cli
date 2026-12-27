@@ -52,6 +52,29 @@ An entry of the kind `decision` SHALL be a claim with links. No gate, digest or 
 - **WHEN** a test sends the curator op `retire` for an insight, makes the stored entry a decision with the same rev, and runs the accept step
 - **THEN** the verdict is refused with the rule `decision`, and the entry stays as it is
 
+### Requirement: A client names the docs line of its decision entry
+`devops brain update <id> --recorded-in <path: link>` SHALL send the op `record` with no text. The accept step SHALL set `recorded_in` of the entry and change no other field, but a link of a private place SHALL also make the entry private. `propose` and the accept step SHALL refuse a record of another client with the rule `rights` and one of another kind with `kind`. A value that is no `path:` link SHALL exit with code 2, and the accept step SHALL refuse it with `link`.
+
+#### Scenario: A recorded claim leaves the count
+- **WHEN** a workstation pushes two decision notes, sends `--recorded-in path:docs/adr/0001.md` for one of them, runs the accept step and pushes the unchanged notes again
+- **THEN** the entry has this `recorded_in` and its other fields are as before, `unrecorded_decisions` goes from 2 to 1, and the second push sends nothing
+
+#### Scenario: An entry of another client and of another kind
+- **WHEN** a test sends a record for a decision of another client and for an insight of its own client
+- **THEN** the answers are the refusals `rights` and `kind`, and the pending hash is empty
+
+#### Scenario: The entry changes while the record waits
+- **WHEN** the entry gets another kind or another client, or goes away, after `propose` took the record
+- **THEN** the accept step refuses the record with its rule, deletes the pending field and leaves the entry as it is
+
+#### Scenario: A direct write to the pending hash
+- **WHEN** a waiting record gets a link with a line break and a second line, a `gh:` link, or two links, and the accept step runs
+- **THEN** the accept step refuses it with the rule `link`, deletes the pending field and leaves the entry as it is
+
+#### Scenario: Other values and a text
+- **WHEN** a test runs the command with `docs/adr/0001.md`, with a `gh:` link, with `--recorded-in` beside `--body`, `--source` or `--title`, and with no option
+- **THEN** each run exits with code 2 and sends no request
+
 ### Requirement: The proposal id is a hash of the scope, the identifier and the rev
 The proposal id SHALL be the first 16 hex characters of the hash of the scope, the identifier, the rev and the names that a verdict gives (`target_rev`, `other`, `other_rev`). The id SHALL NOT depend on the time or the name of a person. It SHALL NOT depend on the title, except for a note. Two sends of the same text with the same scope and identifier SHALL give one id and one pending field.
 
@@ -98,7 +121,7 @@ Each origin class SHALL write only the kinds, scopes and ops of its row of the r
 
 #### Scenario: The rows of the table
 - **WHEN** a test reads the rights table of `brain_store`
-- **THEN** a workstation row holds the ops `add`, `update`, `tombstone`, `stale`, `wrong` and `confirm` for the scopes of `service.repos` and the owner scope, `confirm` and `tombstone` only on its own entries, and the prefix `brain-limits:ws`; a job row holds the ops `add` and `wrong` for the kinds `insight` and `lesson` in the repository of its run, and the prefix `brain-limits:job`; and a curator row holds each op, with the hash `brain-pending-curator`
+- **THEN** a workstation row holds the ops `add`, `update`, `record`, `tombstone`, `stale`, `wrong` and `confirm` for the scopes of `service.repos` and the owner scope, `record`, `confirm` and `tombstone` only on its own entries, and the prefix `brain-limits:ws`; a job row holds the ops `add` and `wrong` for the kinds `insight` and `lesson` in the repository of its run, and the prefix `brain-limits:job`; and a curator row holds each op, with the hash `brain-pending-curator`
 
 ### Requirement: A failed proposal write is an error to the writer
 A proposal write that the store does not take SHALL raise `BrainStoreError`, and no path of `propose` or of the writer function SHALL return `None` or a success for it.

@@ -3449,7 +3449,10 @@ class BrainCommandHelp:
     )
     digest_max: str = "The most characters of the digest. It stops between two lines."
     add: str = "Add a pending proposal to the project brain, as the client ws-1."
-    update: str = "Write a pending proposal that updates a brain entry, as the client ws-1."
+    update: str = (
+        "Write a pending proposal that gives a brain entry a new text, or that names the docs line "
+        "that records your decision entry, as the client ws-1."
+    )
     feedback: str = (
         "Mark a brain entry as stale or wrong, confirm it, or remove the entry of a note that you "
         "deleted, as the client ws-1. "
@@ -3508,6 +3511,15 @@ class BrainCommandHelp:
     feedback_owner_scope: str = (
         "Mark an entry of the owner scope, which `brain add --owner-scope` writes. Without this "
         "option the mark is for an entry of the repository."
+    )
+    update_owner_scope: str = (
+        "Update an entry of the owner scope, which `brain add --owner-scope` writes. Without this "
+        "option the update is for an entry of the repository."
+    )
+    recorded_in: str = (
+        "The docs line that records the decision: a path: link such as path:docs/adr/0001.md. The "
+        "entry is a decision of the same client. Its text stays, so leave out --title, --body and "
+        "--source."
     )
     harness: str = "The agent harness that wrote the note."
     adapter: str = "The adapter that sends the note. The note then arrives as private."

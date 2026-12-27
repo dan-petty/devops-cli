@@ -586,6 +586,105 @@ def test_a_pod_that_does_not_know_the_option_starts_no_command(
     assert (endpoint.commands, _held(), _pending(), _pending("owner")) == ([], [], [], [])
 
 
+@pytest.mark.usefixtures("endpoint")
+def test_a_new_text_of_an_entry_of_the_owner_scope_waits_there(shared_note: str) -> None:
+    """In the scope of the repository, the accept step would move the entry out of the owner scope."""
+    _brain("update", shared_note, "--body", "Hotel body", "--source", SOURCE, "--owner-scope")
+
+    (record,) = _pending("owner")
+    assert (record["op"], record["body"], record["gate_private"]) == ("update", "Hotel body", True)
+    assert (_pending(), list(_accepted("owner"))) == ([], [shared_note])
+
+
+@pytest.fixture
+def pod_with_no_record_option() -> Iterator[None]:
+    """The endpoint is of a release before #11855. It must come before `endpoint`."""
+    with pytest.MonkeyPatch.context() as patch:
+        hidden = {name: ArgTransform(hide=True) for name in ("recorded_in", "owner_scope")}
+        old = hidden | {"body": ArgTransform(type=str, required=True)}
+        patch.setitem(remote._TOOL_TRANSFORMS, "brain_update", lambda: old)
+        yield
+
+
+@pytest.mark.usefixtures("pod_with_no_record_option")
+@pytest.mark.parametrize("scope", [(), ("--owner-scope",)], ids=["repository", "owner"])
+def test_a_pod_that_does_not_know_the_record_starts_no_command(
+    endpoint: BrainEndpointFake, scope: tuple[str, ...]
+) -> None:
+    """The error names the record and not the text, which the older pod needs."""
+    record = ("update", "e" * 16, "--recorded-in", "path:docs/adr/0001.md", *scope)
+    result = CliRunner().invoke(app, ["brain", *record])
+
+    said = " ".join(result.output.split())
+    assert (result.exit_code, "`recorded_in`" in said, "Upgrade the endpoint" in said) == (
+        1,
+        True,
+        True,
+    )
+    assert (endpoint.commands, _held(), _pending(), _pending("owner")) == ([], [], [], [])
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_record_of_an_entry_that_is_no_decision_prints_the_rule(shared_note: str) -> None:
+    record = ("update", shared_note, "--recorded-in", "path:docs/adr/0001.md")
+
+    for scope, rule in ((("--owner-scope",), "kind"), ((), "rights")):
+        result = CliRunner().invoke(app, ["brain", *record, *scope])
+        assert (result.exit_code, f"refused:{rule}" in result.output) == (1, True)
+    assert (_pending(), _pending("owner")) == ([], [])
+
+
+@pytest.mark.usefixtures("endpoint")
+@pytest.mark.parametrize(
+    ("session", "option", "hidden"),
+    [
+        ("public", (), False),
+        ("private", (), True),
+        ("public", ("--private-source",), True),
+    ],
+)
+def test_a_record_of_a_private_session_makes_a_public_entry_private(
+    store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    session: str,
+    option: tuple[str, ...],
+    hidden: bool,
+) -> None:
+    """The path of a private docs line is private, so no public output holds its entry again."""
+    from devops_cli.ai.rag import ingest
+
+    propose(brain_store.WORKSTATION_CALLER, _request(kind="decision"))
+    ((name, entry),) = _accepted().items()
+    public = entry | {"visibility": "public", "gate_private": False, "review_state": "approved"}
+    store.hset(brain_store.entries_key(REPO), {name: json.dumps(public)})
+    monkeypatch.setattr(ingest, "github_visibility", lambda repo, runner: session)
+
+    _brain("update", name, "--recorded-in", "path:docs/adr/0001.md", *option)
+
+    recorded = public | {"recorded_in": "path:docs/adr/0001.md"}
+    private = {"visibility": "private", "gate_private": True}
+    assert _accepted() == {name: recorded | private if hidden else recorded}
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(("--recorded-in", "docs/adr/0001.md"), id="no-link"),
+        pytest.param(("--recorded-in", "gh:acme/widgets#7"), id="other-link"),
+        pytest.param(("--recorded-in", "path:docs/a.md", "--body", "Text"), id="with-text"),
+        pytest.param(("--recorded-in", "path:docs/a.md", "--source", SOURCE), id="with-source"),
+        pytest.param(("--recorded-in", "path:docs/a.md", "--title", "Title"), id="with-title"),
+        pytest.param((), id="nothing"),
+    ],
+)
+def test_an_update_is_one_text_or_one_docs_line(
+    brain_endpoint: BrainEndpointFake, options: tuple[str, ...]
+) -> None:
+    result = CliRunner().invoke(app, ["brain", "update", "e" * 16, *options])
+
+    assert (result.exit_code, brain_endpoint.requests) == (2, [])
+
+
 def test_a_mark_goes_to_the_repository_of_its_scope(brain_endpoint: BrainEndpointFake) -> None:
     """Each tool takes a repository. The caller names it for an entry of the owner scope only, so
     its value never changes the scope of another request."""

@@ -715,6 +715,27 @@ def test_show_reads_an_entry_by_its_entry_id(
     assert "claim, not a rule" in payload["decision"]
 
 
+def test_plain_output_marks_a_decision_and_names_its_docs_line(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    """A stored value that is no docs line of a decision counts as none."""
+    links = {"d1": "path:docs/adr/0001.md", "d2": "", "d3": "path:docs/a.md\ndeny  forged"}
+    for name, link in links.items():
+        _seed(roadmap_state_valkey, name, kind="decision", title="note", recorded_in=link)
+    _seed(roadmap_state_valkey, "i1", title="note")
+
+    shown = _run("show", "entry:d1").stdout.splitlines()
+    searched = _run("search", "note").stdout.splitlines()
+
+    recorded = "(claim, not a rule; recorded in path:docs/adr/0001.md) (private)"
+    assert shown == [f'[entries] "note" "body of d1" {recorded}']
+    assert {line.partition('" (')[2] for line in searched} == {
+        recorded[1:],
+        "claim, not a rule; possibly replaced) (private)",
+        "private)",
+    }
+
+
 def test_show_reads_a_proposal_of_its_own_client_only(
     roadmap_state_valkey: ValkeyCacheTier, private_repo: None
 ) -> None:

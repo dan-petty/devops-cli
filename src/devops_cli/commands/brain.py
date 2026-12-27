@@ -68,6 +68,7 @@ from devops_cli.roadmap.brain_store import (
     KINDS,
     OWNER_SCOPE,
     PLAIN_SCHEMA,
+    RECORD,
     SCHEMA,
     WORKSTATION_CALLER,
     Adapter,
@@ -75,6 +76,7 @@ from devops_cli.roadmap.brain_store import (
     Note,
     ProposalRequest,
     ProposeResult,
+    is_record_link,
     propose,
 )
 
@@ -114,6 +116,10 @@ _NO_GATE_RULES: Final[str] = (
 _NOTHING_TO_EXPORT: Final[str] = (
     "The export is empty: the brain gave no entry that this session may read. The endpoint gives "
     "none for a repository that service.repos of the cluster does not name."
+)
+_ONE_CHANGE: Final[str] = (
+    "Give --body for a new text of the entry, or --recorded-in with no --title, --body and "
+    "--source."
 )
 _STALE_DIGEST: Final[str] = (
     "The brain did not answer: this is the digest that was read at {read_at}."
@@ -156,6 +162,13 @@ def _moment_text(value: str) -> str:
     return value
 
 
+def _docs_line(value: str | None) -> str | None:
+    """The option value when it is a link that a decision entry can hold."""
+    if value is not None and not is_record_link(value):
+        raise typer.BadParameter("it is no link in the form path:docs/adr/0001.md.")
+    return value
+
+
 class FeedbackOp(StrEnum):
     """The three marks of a workstation client on an entry, and the op of a note that the client
     deleted (`brain_store._WORKSTATION_OPS`)."""
@@ -166,11 +179,17 @@ class FeedbackOp(StrEnum):
     TOMBSTONE = "tombstone"
 
 
+def _marks(value: dict[str, Any]) -> str:
+    """The marks of an entry: a decision is a claim with its docs line, and an entry is private."""
+    private = "private" if value.get("visibility") == "private" else ""
+    return "".join(f" ({_cell(mark)})" for mark in (value.get("decision"), private) if mark)
+
+
 def _entry_line(record: BrainRecord) -> str:
     """The one line of `record`: index check summary or cited source snippet, with the change and
     the section of an archived decision and a mark on a private entry."""
     value = record.value()
-    mark = " (private)" if value.get("visibility") == "private" else ""
+    mark = _marks(value)
     if record.source != "index":
         folder = value.get("folder")
         place = f"{folder}, {value.get('section')}: " if folder else ""
@@ -563,28 +582,45 @@ def feedback_cmd(
 @dry_run_class("request-plan")
 def update_cmd(
     entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
-    body: Annotated[str, typer.Option("--body", help=HELP.brain.body)],
+    body: Annotated[str | None, typer.Option("--body", help=HELP.brain.body)] = None,
     repo: RepoOption = None,
     title: Annotated[str | None, typer.Option("--title", help=HELP.brain.title)] = None,
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
+    recorded_in: Annotated[
+        str | None,
+        typer.Option("--recorded-in", callback=_docs_line, help=HELP.brain.recorded_in),
+    ] = None,
+    owner_scope: Annotated[
+        bool, typer.Option("--owner-scope", help=HELP.brain.update_owner_scope)
+    ] = False,
     schema: SchemaOption = PLAIN_SCHEMA,
     private_source: PrivateSourceOption = False,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
-    """Write a pending proposal that updates a brain entry."""
-    request = ProposalRequest(
-        op="update",
+    """Write a pending proposal that gives a brain entry a new text, or names the docs line that
+    records a decision entry."""
+    target = _target(repo)
+    entry = partial(
+        ProposalRequest,
         kind="",
-        scope=_target(repo),
-        title=title or f"Update of {entry_id}",
-        body=body,
+        scope=OWNER_SCOPE if owner_scope else target,
         identifier=entry_id,
-        sources=tuple(source or ()),
         schema=schema,
         private_source=private_source,
     )
-    _write("update", request, json_output=json_output, dry_run=dry_run)
+    if recorded_in is not None and not (body or title or source):
+        request = entry(op=RECORD, sources=(recorded_in,))
+    elif body is not None and recorded_in is None:
+        request = entry(
+            op="update",
+            title=title or f"Update of {entry_id}",
+            body=body,
+            sources=tuple(source or ()),
+        )
+    else:
+        _refuse(_ONE_CHANGE, CONST_EXIT_USAGE)
+    _write("update", request, json_output=json_output, dry_run=dry_run, repository=target)
 
 
 @dry_run_class("request-plan")

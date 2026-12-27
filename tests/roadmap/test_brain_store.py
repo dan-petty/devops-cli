@@ -306,6 +306,14 @@ def test_a_job_proposal_reads_only_the_keys_of_the_sweep_user(
 
 # ── rights ────────────────────────────────────────────────────────────────────────────────
 
+RECORD_FIELDS = {
+    "op": "record",
+    "identifier": "e" * 16,
+    "title": "",
+    "body": "",
+    "sources": ("path:docs/adr/0001.md",),
+}
+
 
 @pytest.mark.parametrize(
     ("caller", "changes", "hash_key"),
@@ -378,6 +386,8 @@ def test_each_origin_class_writes_the_rows_of_its_rights(
         pytest.param(JOB, {"kind": "reference"}, id="job-reference"),
         pytest.param(JOB, {"op": "update", "identifier": "e" * 16}, id="job-update"),
         pytest.param(JOB, {"op": "tombstone", "identifier": "e" * 16}, id="job-tombstone"),
+        pytest.param(JOB, RECORD_FIELDS, id="job-record"),
+        pytest.param(CURATOR_CALLER, RECORD_FIELDS, id="curator-record"),
     ],
 )
 def test_a_request_outside_the_rights_of_its_class_gets_the_rights_refusal(
