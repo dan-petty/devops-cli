@@ -203,6 +203,14 @@ def _lines() -> list[str]:
         return []
 
 
+def quarantine_lines() -> int | None:
+    """The number of records in the quarantine; None for a file that cannot be read."""
+    try:
+        return sum(1 for line in _lines() if line.strip())
+    except OSError, ValueError:
+        return None
+
+
 def _rewrite(change: Callable[[list[str]], list[str]]) -> None:
     """Replace the lines of the quarantine by what `change` gives, one process at a time. It raises
     the errors of `_lines` and of the write, and it then leaves the file as it is."""

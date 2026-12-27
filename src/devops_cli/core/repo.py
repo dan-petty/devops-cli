@@ -792,13 +792,17 @@ def list_repo_files(target: Path | str = ".") -> list[Path]:
 
 
 @functools.lru_cache(maxsize=32)
-def _cached_repo_origin(resolved_root: Path) -> str | None:
+def _cached_repo_origin(resolved_root: Path, timeout: float) -> str | None:
     """Execute git remote query and parse origin owner/repo with bounded caching."""
     import re
 
     if (resolved_root / ".git").exists():
         proc = run_subprocess(
-            ["git", "remote", "get-url", "origin"], cwd=resolved_root, quiet=True, local_read=True
+            ["git", "remote", "get-url", "origin"],
+            cwd=resolved_root,
+            quiet=True,
+            timeout=timeout,
+            local_read=True,
         )
         if proc.returncode == 0 and proc.stdout.strip():
             raw = proc.stdout.strip()
@@ -808,12 +812,15 @@ def _cached_repo_origin(resolved_root: Path) -> str | None:
     return None
 
 
-def get_repo_origin_name(repo_root: Path) -> str | None:
+def get_repo_origin_name(
+    repo_root: Path, *, timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+) -> str | None:
     """The owner/repo of the origin remote of the repository at `repo_root` (e.g. 'org/repo').
 
     The caller gives the root: a command gives the root of the repository that holds its working
-    directory, `find_repo_root(Path.cwd())` (#2127)."""
-    return _cached_repo_origin(repo_root.resolve())
+    directory, `find_repo_root(Path.cwd())` (#2127). A git that takes longer than `timeout` seconds
+    raises `subprocess.TimeoutExpired`."""
+    return _cached_repo_origin(repo_root.resolve(), timeout)
 
 
 def reset_repo_caches() -> None:

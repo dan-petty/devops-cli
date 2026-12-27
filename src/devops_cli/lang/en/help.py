@@ -1269,7 +1269,11 @@ class MCPCommandHelp:
         "and set browser.url to ws://127.0.0.1:13000/. "
         "The server address comes from the setting, never from a tool parameter."
     )
-    serve: str = "Launch FastMCP server to expose devops-cli tools to MCP clients."
+    serve: str = (
+        "Launch FastMCP server to expose devops-cli tools to MCP clients. With "
+        "roadmap.brain.memory_push, a stdio start also pushes the local memory notes to the "
+        "project brain, at most one time in 15 minutes."
+    )
     tools: str = "List all registered FastMCP tools and descriptions."
     transport: str = (
         "Transport protocol for FastMCP server (stdio | sse | streamable-http). "
@@ -3457,8 +3461,10 @@ class BrainCommandHelp:
     )
     status: str = (
         "Show if this workstation can use the brain endpoint: its URL, whether it answers, its "
-        "contract and its highest record schema. With no URL, print the command that sets it. The "
-        "last line names the private rule file of the local gate."
+        "contract and its highest record schema. Print the last push of the memory notes, the number "
+        "of records in the quarantine, and the number of your decision entries that no docs line "
+        "records. With no URL, print the command that sets it. The last line names the private rule "
+        "file of the local gate."
     )
     export: str = (
         "Print each durable brain entry that the caller may read, as one JSON line with the field "
@@ -3469,6 +3475,10 @@ class BrainCommandHelp:
         "Send the local memory notes of Claude Code and Kilo that the project brain lacks, and end "
         "the entry of each note that is gone. The notes are the ones of the main checkout, also in a "
         "worktree. Each one arrives as private. A note that a rule holds back stays here."
+    )
+    memory_max_seconds: str = (
+        "Send no more records after this time, and leave the rest for the next push. The push that "
+        "the stdio MCP server starts sets it. Without it, the push has no limit."
     )
     memory_dry_run: str = (
         "Print each note with its scope or the rule that holds it back, and send nothing."

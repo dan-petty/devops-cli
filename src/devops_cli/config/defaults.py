@@ -1218,6 +1218,14 @@ DEFAULT_ROADMAP_BRAIN_DECISION_K: int = 3
 # the client sends no request for the breaker time.
 DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS: float = 10.0
 DEFAULT_ROADMAP_BRAIN_CLIENT_BREAKER_SECONDS: float = 60.0
+# The push of the memory notes that the stdio MCP server starts (#11839, decision 6 of #9643). It is
+# off until a person turns it on. One push starts in the window, and it sends no record after the
+# limit. A push that a person starts has no limit. A harness waits for the server, so a git call of
+# the start has a short limit.
+DEFAULT_ROADMAP_BRAIN_MEMORY_PUSH: bool = False
+DEFAULT_ROADMAP_BRAIN_PUSH_WINDOW_MINUTES: int = 15
+DEFAULT_ROADMAP_BRAIN_PUSH_LIMIT_SECONDS: int = 50
+DEFAULT_ROADMAP_BRAIN_START_GIT_TIMEOUT_SECONDS: float = 3.0
 DEFAULT_ROADMAP_BRAIN_DENSE: bool = False
 DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES: bool = False
 DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE: bool = False

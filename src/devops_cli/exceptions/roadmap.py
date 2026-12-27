@@ -100,12 +100,18 @@ class BrainEndpointError(DevOpsCLIError):
     """Raised when a call to the brain endpoint gives no answer that the caller can use (#9694).
 
     `outcome` is the label of the call in `devops_cli_brain_client_calls_total`. The message names
-    the cause and the setting that repairs it, and never the token, the URL or an argument of the
-    call.
+    the cause and the setting that repairs it, and never the token or the URL. With `quotes_server`,
+    it is in the words of the server, which can repeat an argument of the call.
     """
 
     error_code = "BRAIN_ENDPOINT_ERROR"
     outcome = "error"
+    quotes_server = False
+
+    @property
+    def cause(self) -> str:
+        """The text for a file: the message, or the class of an error in the words of the server."""
+        return type(self).__name__ if self.quotes_server else str(self)
 
 
 class BrainEndpointRefusedError(BrainEndpointError):

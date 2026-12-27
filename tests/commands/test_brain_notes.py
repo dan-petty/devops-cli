@@ -631,11 +631,15 @@ WORDS: Final = (
 
 @pytest.mark.usefixtures("notes")
 def test_a_public_session_gets_the_ids_of_its_private_entries_and_no_word_of_them(
-    endpoint: BrainEndpointFake,
+    endpoint: BrainEndpointFake, store: Any
 ) -> None:
     """The list has each entry and each pending proposal of the client. It tells the notes of the
-    two repositories and the entry of `brain add` apart. Neither the answer of the server nor the
-    output of the command holds a word of a text."""
+    two repositories and the entry of `brain add` apart. It says that a docs line records an entry
+    and not which one. Neither the answer of the server nor the output of the command holds a word
+    of a text."""
+    ((identifier, entry),) = brain_store.entries_of("owner").items()
+    recorded = json.dumps({**entry, "kind": "decision", "recorded_in": "path:docs/golf.md#L7"})
+    store.hset(brain_store.entries_key("owner"), {identifier: recorded})
     replies: list[str] = []
     request = endpoint._app.request
 
@@ -650,13 +654,14 @@ def test_a_public_session_gets_the_ids_of_its_private_entries_and_no_word_of_the
     result = CliRunner().invoke(app, ["brain", "list", "--own-ids", "--json"])
 
     rows = json.loads(result.stdout)["ids"]
-    names = ("scope", "state", "adapter", "repository", "harness")
+    names = ("scope", "state", "adapter", "repository", "harness", "kind", "recorded")
     assert sorted(tuple(row[name] for name in names) for row in rows) == [
-        (REPO, "active", "devops-cli", "", "devops-cli"),
-        (REPO, "active", "memory", REPO, "claude-code"),
-        (REPO, "pending", "memory", REPO, "claude-code"),
-        ("owner", "active", "memory", OTHER, "claude-code"),
+        (REPO, "active", "devops-cli", "", "devops-cli", "lesson", "no"),
+        (REPO, "active", "memory", REPO, "claude-code", "lesson", "no"),
+        (REPO, "pending", "memory", REPO, "claude-code", "lesson", "no"),
+        ("owner", "active", "memory", OTHER, "claude-code", "decision", "yes"),
     ]
+    assert {name for row in rows for name in row} == {"identifier", "rev", *names}
     stored = brain_store.entries_of(REPO) | brain_store.entries_of("owner")
     assert {(i, e["rev"]) for i, e in stored.items()} <= {(r["identifier"], r["rev"]) for r in rows}
     said = (result.stdout + "".join(replies)).casefold()

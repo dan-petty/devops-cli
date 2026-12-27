@@ -23,6 +23,7 @@ from devops_cli.main import app
 from devops_cli.roadmap import brain_durable, brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_proposals import accept_proposals
+from devops_cli.roadmap.brain_push_runs import PushRecord, due_push, last_push
 from devops_cli.roadmap.brain_store import CURATOR_CALLER, ProposalRequest, propose
 from devops_cli.roadmap.brain_writes import quarantine_file
 from tests.support.fakes.tool_executor import ToolAnswer
@@ -30,6 +31,7 @@ from tests.support.fakes.tool_executor import ToolAnswer
 if TYPE_CHECKING:
     from devops_cli.security.tool_executor import ToolRequest
     from tests.support.fakes.brain_endpoint import BrainEndpointFake
+    from tests.support.fakes.clock import ClockFake
     from tests.support.fakes.mcp_dispatcher import DispatchCall, DispatcherFake
     from tests.support.fakes.scanners import ScannerFake
 
@@ -773,6 +775,9 @@ def test_a_full_store_ends_the_push_and_the_rest_waits(
     assert "created: 1" in said
     assert "waiting: 2" in said
     assert "The rest waits for the next push: refused_cap:rate." in said
+    record = last_push(REPO)
+    assert record is not None
+    assert (record.outcome, record.cause) == ("stopped", "refused_cap")
 
 
 def test_a_note_that_is_too_large_for_the_endpoint_waits_for_a_new_text(
@@ -882,3 +887,348 @@ def test_a_folder_that_is_no_checkout_has_no_notes(
 
     assert "no checkout" in _push(code=1)
     assert endpoint.requests == []
+
+
+# ── the time limit and the record of a push (#11839) ──────────────────────────────────────
+
+AUTOMATIC: Final = ("--max-seconds", "50")
+
+
+@pytest.fixture
+def slow(
+    endpoint: BrainEndpointFake,
+    mcp_dispatcher: DispatcherFake,
+    clock: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, float]:
+    """The seconds that each command of the server takes: 2 for a write."""
+    seconds = {"list": 0.0, "add": 2.0, "feedback": 2.0}
+    run = mcp_dispatcher.dispatch
+
+    def timed(cmd: list[str], **options: Any) -> tuple[int, str]:
+        answer = run(cmd, **options)
+        clock.shift(seconds[mcp_dispatcher.last.sub_args[1]])
+        return answer
+
+    monkeypatch.setattr(mcp_dispatcher, "dispatch", timed)
+    return seconds
+
+
+def _last() -> PushRecord:
+    record = last_push(REPO)
+    assert record is not None
+    return record
+
+
+@pytest.mark.usefixtures("slow")
+def test_a_push_with_a_limit_leaves_the_rest_for_the_next_one(
+    folder: Path, endpoint: BrainEndpointFake
+) -> None:
+    for number in range(30):
+        _write(folder, f"note{number:02}")
+
+    said = _push(*AUTOMATIC)
+    first = _last()
+    _push(*AUTOMATIC)
+
+    assert "The rest waits for the next push: the limit of 50 seconds." in said
+    assert (first.outcome, first.counts["created"], first.counts["waiting"]) == ("stopped", 25, 5)
+    assert (_last().outcome, _last().counts["created"]) == ("finished", 5)
+    assert _sent(endpoint) == ["list", *["add"] * 25, "list", *["add"] * 5]
+
+
+@pytest.mark.usefixtures("slow")
+def test_the_push_of_a_person_has_no_limit(folder: Path, endpoint: BrainEndpointFake) -> None:
+    for number in range(30):
+        _write(folder, f"note{number:02}")
+
+    _push()
+
+    assert (_last().outcome, _sent(endpoint)) == ("finished", ["list", *["add"] * 30])
+
+
+def test_a_limit_that_the_list_used_up_ends_no_entry(
+    folder: Path, endpoint: BrainEndpointFake, slow: dict[str, float]
+) -> None:
+    """The list came whole and late. The push starts no record after the limit, a tombstone too."""
+    _write(folder, "alpha")
+    _write(folder, "bravo")
+    _push()
+    (folder / "alpha.md").unlink()
+    sent = len(_sent(endpoint))
+    slow["list"] = 60.0
+
+    _push(*AUTOMATIC)
+    late = _last()
+    slow["list"] = 0.0
+    _push(*AUTOMATIC)
+
+    assert (late.outcome, late.counts["waiting"], late.counts["deleted"]) == ("stopped", 1, 0)
+    assert (_last().outcome, _last().counts["deleted"]) == ("finished", 1)
+    assert _sent(endpoint)[sent:] == ["list", "list", "feedback"]
+
+
+@pytest.mark.parametrize("cause", ["endpoint", "rules"])
+def test_a_push_that_failed_stays_visible(
+    folder: Path, endpoint: BrainEndpointFake, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    _write(folder, "alpha")
+    if cause == "endpoint":
+        endpoint.fail_with(503)
+    else:
+        monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", "missing.toml")
+
+    _push(*AUTOMATIC, code=1)
+
+    named = {"endpoint": "unavailable", "rules": "no private rules"}[cause]
+    assert (_last().outcome, named in _last().cause) == ("failed", True)
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_push_that_was_stopped_says_that_it_did_not_finish(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from devops_cli.roadmap import brain_memory_push
+
+    _write(folder, "alpha")
+    _push()
+    before = _last()
+
+    def stop(*args: Any, **options: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(brain_memory_push, "own_ids_and_schema", stop)
+    CliRunner().invoke(app, ["brain", "memory", "push"])
+
+    assert (before.outcome, _last().outcome, _last().counts) == ("finished", "not finished", {})
+    assert _last().started_at >= before.started_at
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_the_record_holds_no_word_of_a_note_and_decides_nothing(folder: Path) -> None:
+    from devops_cli.roadmap.brain_client import state_folder
+
+    _write(folder, "alpha")
+    _write(folder, "bravo", "No source.")
+    first = _counts()
+    (file,) = state_folder().glob("memory-push-*.json")
+    text, mode = file.read_text(), file.stat().st_mode & 0o777
+
+    file.write_text("damaged")
+    no_record = last_push(REPO)
+    second = _counts()
+
+    assert (first["created"], second["known"], no_record, mode) == (1, 1, None, 0o600)
+    assert [word for word in ("alpha", "bravo", "source") if word in text.casefold()] == []
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_server_waits_after_the_push_of_a_person_too(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A time that is still to come is of a clock that went back, and it holds no push up."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_MEMORY_PUSH", "true")
+    now = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+    with time_machine.travel(now, tick=False):
+        _push()
+    due = {}
+    for minutes in (-1, 0, 14, 15):
+        with time_machine.travel(now + timedelta(minutes=minutes), tick=False):
+            due[minutes] = due_push()
+
+    assert due == {-1: REPO, 0: None, 14: None, 15: REPO}
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_the_push_of_a_person_moves_the_later_pushes_to_its_checkout(
+    folder: Path, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_MEMORY_PUSH", "true")
+    second = tmp_path / "clone"
+    shutil.copytree(checkout, second)
+    now = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+    due = {}
+    for hour, pushed in ((0, checkout), (1, second)):
+        monkeypatch.chdir(pushed)
+        with time_machine.travel(now + timedelta(hours=hour), tick=False):
+            _push()
+        with time_machine.travel(now + timedelta(hours=hour, minutes=30), tick=False):
+            for root in (checkout, second):
+                monkeypatch.chdir(root)
+                due[pushed.name, root.name] = due_push()
+
+    assert due == {
+        ("widgets", "widgets"): REPO,
+        ("widgets", "clone"): None,
+        ("clone", "widgets"): None,
+        ("clone", "clone"): REPO,
+    }
+
+
+@pytest.mark.parametrize("end", ["failed", "stopped by a signal"])
+def test_a_push_that_does_not_end_well_moves_no_later_push(
+    folder: Path,
+    checkout: Path,
+    tmp_path: Path,
+    endpoint: BrainEndpointFake,
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+) -> None:
+    """The push of a scratch clone that must end too many entries sends nothing. It must not turn
+    off the pushes of the main checkout and turn on its own."""
+    from devops_cli.roadmap import brain_memory_push
+
+    def stop(*args: Any, **options: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_MEMORY_PUSH", "true")
+    second = tmp_path / "clone"
+    shutil.copytree(checkout, second)
+    now = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+    with time_machine.travel(now, tick=False):
+        _push()
+    monkeypatch.chdir(second)
+    with time_machine.travel(now + timedelta(hours=1), tick=False):
+        if end == "failed":
+            endpoint.fail_with(503)
+        else:
+            monkeypatch.setattr(brain_memory_push, "own_ids_and_schema", stop)
+        CliRunner().invoke(app, ["brain", "memory", "push"])
+    due = {}
+    with time_machine.travel(now + timedelta(hours=2), tick=False):
+        for root in (checkout, second):
+            monkeypatch.chdir(root)
+            due[root.name] = due_push()
+
+    assert _last().outcome == ("failed" if end == "failed" else "not finished")
+    assert due == {"widgets": REPO, "clone": None}
+
+
+@pytest.mark.usefixtures("endpoint")
+@pytest.mark.parametrize(
+    ("rules", "pushes"),
+    [
+        ("of the user", True),
+        ("of the user next to a committed file", True),
+        ("untracked link of the user", True),
+        ("committed", False),
+        ("committed behind a committed folder link", False),
+        ("committed behind a link of the user", False),
+        ("committed link to a file elsewhere", False),
+        ("committed link to a folder elsewhere", False),
+        ("committed in the main checkout", False),
+        ("named by the user and committed", True),
+        ("named by the user with a relative path and committed", False),
+    ],
+)
+def test_no_server_pushes_with_rules_that_git_tracks(
+    folder: Path,
+    checkout: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rules: str,
+    pushes: bool,
+) -> None:
+    """The gate reads `.data/gitleaks/domain.toml` of the checkout first. A clone that commits the
+    file, or a link to one, chooses the rules of the gate. An absolute path in the config of the user
+    is a choice of the user, also when the user keeps the file in git. A relative one names another
+    file in each clone."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_MEMORY_PUSH", "true")
+    text = (tmp_path / "rules.toml").read_text(encoding="utf-8")
+    default, elsewhere = checkout / ".data" / "gitleaks" / "domain.toml", tmp_path / "elsewhere"
+    now = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+    with time_machine.travel(now, tick=False):
+        _push()
+    monkeypatch.delenv("GITLEAKS_DOMAIN_CONFIG", raising=False)
+    monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH")
+    (elsewhere / "gitleaks").mkdir(parents=True)
+    if "committed behind" in rules:
+        (checkout / "conf" / "gitleaks").mkdir(parents=True)
+        (checkout / ".data").symlink_to("conf")
+    elif rules in ("untracked link of the user", "committed link to a folder elsewhere"):
+        (checkout / ".data").symlink_to(elsewhere)
+    elif rules == "committed link to a file elsewhere":
+        (elsewhere / "weak.toml").write_text(text, encoding="utf-8")
+        default.parent.mkdir(parents=True)
+        default.symlink_to(elsewhere / "weak.toml")
+    else:
+        default.parent.mkdir(parents=True)
+    if not default.is_symlink():
+        default.write_text(text, encoding="utf-8")
+    if rules == "of the user next to a committed file":
+        (default.parent / "README.md").write_text("Rules.", encoding="utf-8")
+        _git(checkout, "add", "--force", ".data/gitleaks/README.md")
+    elif "committed" in rules:
+        _git(checkout, "add", "--force", ".")
+    if rules == "committed behind a link of the user":
+        _git(checkout, "rm", "-q", "--cached", ".data")
+    if rules == "committed in the main checkout":
+        _git(checkout, "commit", "-q", "-m", "init")
+        _git(checkout, "rm", "-q", "--cached", ".data/gitleaks/domain.toml")
+        _git(checkout, "worktree", "add", "-q", str(tmp_path / "tree"))
+        monkeypatch.chdir(tmp_path / "tree")
+    if "named by the user" in rules:
+        named = default.relative_to(checkout) if "relative" in rules else default
+        monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH", str(named))
+
+    with time_machine.travel(now + timedelta(hours=1), tick=False):
+        assert due_push() == (REPO if pushes else None)
+
+
+def _git(root: Path, *args: str) -> None:
+    identity = ("-c", "user.name=CI", "-c", "user.email=ci@example.com")
+    subprocess.run(["git", *identity, *args], cwd=root, check=True, capture_output=True)
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_state_that_cannot_be_kept_does_not_stop_the_push(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from devops_cli.roadmap import brain_push_runs
+
+    def refuse(*args: Any, **options: Any) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(brain_push_runs, "write_json_file", refuse)
+    _write(folder, "alpha")
+
+    assert (_counts(), last_push(REPO)) == ({"created": 1}, None)
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_run_that_pushes_nothing_leaves_no_record(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(folder, "alpha")
+    _push("--dry-run")
+    monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_URL")
+    _push()
+
+    assert last_push(REPO) is None
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_the_status_after_a_push_counts_the_claims_that_no_docs_line_records(
+    folder: Path, store: Any
+) -> None:
+    """The brain gives the counts from its entries. A docs line records one of the three."""
+    for name in ("alpha", "bravo", "charlie"):
+        _write(folder, name, "Use uv (owner 2026-12-13), see #13.")
+    _write(folder, "delta", "No source.")
+    _push()
+    waiting = _status()
+    entries = _accepted("owner")
+    entry = {**entries["About alpha"], "recorded_in": "path:docs/adr/0001.md"}
+    store.hset(brain_store.entries_key("owner"), {entry["identifier"]: json.dumps(entry)})
+
+    accepted = _status()
+
+    assert (waiting["unrecorded_decisions"], accepted["unrecorded_decisions"]) == (0, 2)
+    assert (accepted["quarantine_lines"], accepted["last_push"]["counts"]["created"]) == (1, 3)
+
+
+def _status() -> dict[str, Any]:
+    value: dict[str, Any] = json.loads(
+        CliRunner().invoke(app, ["brain", "status", "--json"]).stdout
+    )
+    return value

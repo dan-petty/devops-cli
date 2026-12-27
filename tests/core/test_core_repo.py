@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import time_machine
 
+from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 from devops_cli.config.settings import reset_settings_cache
 from devops_cli.core import process
 from devops_cli.core.repo import (
     _own_source_dir,
     create_store_file,
+    get_repo_origin_name,
     install_own_source_dir,
     list_repo_files,
     own_source_state,
@@ -24,6 +26,7 @@ from devops_cli.core.repo import (
 )
 from devops_cli.core.untrusted_trees import reading_untrusted_trees
 from tests.support.fakes.git import GitFake
+from tests.support.fakes.process import ProcessFake
 
 pytestmark = pytest.mark.live("git")
 
@@ -151,6 +154,21 @@ def test_resolve_data_path_skips_gitignore_when_data_dir_is_absolute_or_user_roo
     with reading_untrusted_trees():
         resolve_data_path(Path(".data/cache"), start_path=repo)
     assert not (isolate_user_data_root / ".data" / ".gitignore").exists()
+
+
+@pytest.mark.parametrize("limit", [None, 3.0])
+def test_the_origin_lookup_has_the_limit_of_its_caller(
+    tmp_path: Path, process_fake: ProcessFake, limit: float | None
+) -> None:
+    """Only a caller that somebody waits for gives a short limit (#11839)."""
+    (tmp_path / ".git").mkdir()
+    reset_repo_caches()
+
+    get_repo_origin_name(tmp_path, **({} if limit is None else {"timeout": limit}))
+
+    assert [call.timeout for call in process_fake.calls] == [
+        DEFAULT_SUBPROCESS_TIMEOUT_SECONDS if limit is None else limit
+    ]
 
 
 def test_list_repo_files_of_a_clone_starts_no_token_lookup(

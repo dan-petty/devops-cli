@@ -202,6 +202,14 @@ cloudflare:
     bypass_policy_name: homelab-public-ip-bypass
 
 
+# ── Roadmap ───────────────────────────────────────────────────────────────────
+roadmap:
+  brain:
+    # Whether a start of the stdio MCP server sends the memory notes of the agent harnesses to
+    # roadmap.brain.url. Read the plan of "devops brain memory push --dry-run" first.
+    memory_push: false
+
+
 # ── Sandbox ───────────────────────────────────────────────────────────────────
 sandbox:
   # Exclude user home directory entirely from sandbox access (/home/**/* and ~/**/*).

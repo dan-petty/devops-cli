@@ -8,7 +8,7 @@ FastMCP server and Model Context Protocol integrations. The tool ai_fetch_page r
 
 ## `devops mcp serve`
 
-**Launch FastMCP server to expose devops-cli tools to MCP clients.**
+**Launch FastMCP server to expose devops-cli tools to MCP clients. With roadmap.brain.memory_push, a stdio start also pushes the local memory notes to the project brain, at most one time in 15 minutes.**
 
 ```bash
 devops mcp serve [OPTIONS]
