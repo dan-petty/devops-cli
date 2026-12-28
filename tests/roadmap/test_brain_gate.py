@@ -388,6 +388,75 @@ def test_a_rule_file_with_keys_in_the_usual_case_keeps_its_result(tmp_path: Path
     assert public_allowed is True
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["see example.test now", "see www.example.test now"],
+    ids=["empty group", "present group"],
+)
+def test_a_match_with_an_empty_secret_group_gives_the_private_label(
+    tmp_path: Path, text: str
+) -> None:
+    """gitleaks reports both texts, so the gate labels both as private (#12014)."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(?:(www)\\.)?example\\.test'\nsecretGroup = 1\n",
+        encoding="utf-8",
+    )
+
+    result = gate_text(text, settings=_settings(private_rules_path=path))
+
+    assert result.private_rules == ("private_rule:r",)
+    assert result.public_allowed is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["see example.test now", "see www.example.test now"],
+    ids=["empty group", "present group"],
+)
+def test_a_match_with_an_empty_secret_group_counts_as_a_match(tmp_path: Path, text: str) -> None:
+    """`CompiledGitleaksRule.matches` returns True for the rule and both texts (#12014)."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(?:(www)\\.)?example\\.test'\nsecretGroup = 1\n",
+        encoding="utf-8",
+    )
+
+    (rule,), _ = load_private_rules(path)
+
+    assert rule.matches(text) is True
+
+
+def test_a_rule_allowlist_regex_does_not_read_an_empty_secret_group(tmp_path: Path) -> None:
+    """An allowlist regex that matches the empty string does not stop the match (#12014)."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(?:(www)\\.)?example\\.test'\nsecretGroup = 1\n"
+        "[[rules.allowlists]]\nregexes = ['^$']\n",
+        encoding="utf-8",
+    )
+
+    result = gate_text("see example.test now", settings=_settings(private_rules_path=path))
+
+    assert result.private_rules == ("private_rule:r",)
+
+
+def test_a_rule_allowlist_regex_still_filters_a_non_empty_secret_group(tmp_path: Path) -> None:
+    """An allowlist regex that matches a non-empty capture keeps its result (#12014)."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(?:(www)\\.)?example\\.test'\nsecretGroup = 1\n"
+        "[[rules.allowlists]]\nregexes = ['www']\n",
+        encoding="utf-8",
+    )
+
+    empty = gate_text("see example.test now", settings=_settings(private_rules_path=path))
+    present = gate_text("see www.example.test now", settings=_settings(private_rules_path=path))
+
+    assert empty.private_rules == ("private_rule:r",)
+    assert present.private_rules == ()
+
+
 def test_the_gate_reads_the_rule_file_of_the_hook_only_with_no_setting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

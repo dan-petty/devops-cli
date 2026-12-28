@@ -104,7 +104,10 @@ class CompiledGitleaksRule:
     path_scoped: bool = False
 
     def matches(self, text: str) -> bool:
-        """Return True when `text` has at least one match not excluded by `allowlist_regexes`."""
+        """Return True when `text` has at least one match not excluded by `allowlist_regexes`.
+
+        A match with an empty secret candidate counts as a match, and `allowlist_regexes` do not
+        read that empty candidate (#12014)."""
         for match in self.pattern.finditer(text):
             candidate = (
                 match.group(self.secret_group)
@@ -112,7 +115,7 @@ class CompiledGitleaksRule:
                 else match.group(0)
             )
             if not candidate:
-                continue
+                return True
             if any(rx.search(candidate) for rx in self.allowlist_regexes):
                 continue
             return True
