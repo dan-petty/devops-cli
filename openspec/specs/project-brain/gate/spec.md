@@ -286,6 +286,17 @@ When a rule allowlist of the private rule file holds a `condition` outside `and`
 - **WHEN** a test calls `load_private_rules` with a private rule file whose rule has an allowlist that holds only `description` and `condition = 'OR'`
 - **THEN** the rules are empty and `public_allowed` is false
 
+#### Scenario: Regex that does not compile next to paths
+- **WHEN** a test calls `load_private_rules` with a private rule file whose rule has an allowlist with `paths = ['nowhere']` and `regexes = ['[']`
+- **THEN** the rules are empty and `public_allowed` is false
+
+### Requirement: A secretGroup that the regex lacks makes the rule file invalid
+When the `secretGroup` of a rule of the private rule file is negative or over the number of groups of its regex, `load_private_rules` SHALL return no rule and `public_allowed=False`.
+
+#### Scenario: secretGroup over the number of groups
+- **WHEN** a test calls `load_private_rules` with a private rule file whose rule has `regex = 'foo-(bar[0-9])'` and `secretGroup = 2`
+- **THEN** the rules are empty and `public_allowed` is false
+
 ### Requirement: A regex-only allowlist still excludes the rule match
 The gate SHALL exclude a rule match when an allowlist holds `regexes` only and one regex searches the secret candidate.
 

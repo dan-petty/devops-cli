@@ -684,6 +684,12 @@ def test_a_regex_only_allowlist_still_excludes_and_stays_public(tmp_path: Path) 
         pytest.param(
             "[[rules.allowlists]]\ndescription = 'empty'\ncondition = 'OR'\n", id="no-condition"
         ),
+        pytest.param(
+            "[[rules.allowlists]]\npaths = ['nowhere']\nregexes = ['[']\n", id="regex-with-paths"
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncommits = ['abc']\nregexes = ['[']\n", id="regex-with-commits"
+        ),
     ],
 )
 def test_an_allowlist_that_is_not_valid_makes_the_rule_file_invalid(
@@ -698,6 +704,18 @@ def test_an_allowlist_that_is_not_valid_makes_the_rule_file_invalid(
 
     assert (rules, public_allowed) == ((), False)
     assert "private_rule:r" not in result.private_rules
+    assert result.public_allowed is False
+
+
+def test_a_secret_group_that_the_regex_lacks_makes_the_rule_file_invalid(tmp_path: Path) -> None:
+    """gitleaks refuses a rule whose `secretGroup` is over the number of groups of its regex."""
+    path = _issue_rule_file(
+        tmp_path, "secretGroup = 2\n", "[[rules.allowlists]]\nregexes = ['bar1']\n"
+    )
+
+    result = gate_text(_ISSUE_TEXT, settings=_settings(private_rules_path=path))
+
+    assert load_private_rules(path) == ((), False)
     assert result.public_allowed is False
 
 

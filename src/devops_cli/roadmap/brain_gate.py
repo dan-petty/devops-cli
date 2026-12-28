@@ -152,7 +152,7 @@ class CompiledGitleaksRule:
     def _secret_of(self, match: re.Match[str]) -> str | None:
         """The text that gitleaks takes as the secret of a match: the group of `secretGroup`. With
         no `secretGroup`, or with 0, it is the first group that is not empty, else the full match."""
-        if self.secret_group and self.secret_group <= len(match.groups()):
+        if self.secret_group:
             return match.group(self.secret_group)
         return next((group for group in match.groups() if group), match.group(0))
 
@@ -211,11 +211,16 @@ def _compile_gitleaks_data(data: Mapping[str, Any]) -> tuple[CompiledGitleaksRul
             continue
         secret_group_raw = entry.get("secretgroup")
         secret_group = int(secret_group_raw) if isinstance(secret_group_raw, int) else None
+        pattern = re.compile(regex_text)
+        if secret_group is not None and not 0 <= secret_group <= pattern.groups:
+            raise ConfigurationError(
+                f"gitleaks rule {rule_id} has no group {secret_group}", key="secretgroup"
+            )
         allowlists = _compile_rule_allowlists(entry.get("allowlists", ()))
         compiled.append(
             CompiledGitleaksRule(
                 id=rule_id,
-                pattern=re.compile(regex_text),
+                pattern=pattern,
                 secret_group=secret_group,
                 allowlists=allowlists,
                 path_scoped=bool(entry.get("path")),
@@ -283,13 +288,14 @@ def _compile_rule_allowlists(
         checks = {key: _text_list(allowlist, key) for key in _ALLOWLIST_CHECK_KEYS}
         if not any(checks.values()):
             raise ConfigurationError("gitleaks allowlist holds no check", key="allowlists")
+        regexes = tuple(re.compile(text) for text in checks["regexes"])
         if checks["paths"] or checks["commits"]:
             continue
         compiled.append(
             CompiledAllowlist(
                 condition=condition,
                 regex_target=regex_target,
-                regexes=tuple(re.compile(text) for text in checks["regexes"]),
+                regexes=regexes,
                 stopwords=tuple(word.lower() for word in checks["stopwords"]),
             )
         )
