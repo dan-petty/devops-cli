@@ -125,22 +125,42 @@ _PRIVATE_RULES_CACHE: dict[
 ] = {}
 
 
+def _lowercase_keys(value: Any) -> Any:
+    """`value` of a parsed gitleaks TOML file with each key in lower case, at any depth. gitleaks
+    ignores the letter case of a key, so the gate does too (#11996)."""
+    if isinstance(value, Mapping):
+        return {key.lower(): _lowercase_keys(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_lowercase_keys(item) for item in value]
+    return value
+
+
+def _names_a_key_twice(value: Any) -> bool:
+    """Whether a table of `value` names one key in two letter cases. gitleaks does not use the
+    order of the file to choose the value, so the gate cannot know which one the hook uses."""
+    if isinstance(value, Mapping):
+        names = {key.lower() for key in value}
+        return len(names) < len(value) or any(map(_names_a_key_twice, value.values()))
+    return isinstance(value, list) and any(map(_names_a_key_twice, value))
+
+
 def _compile_gitleaks_toml(raw_toml: str) -> tuple[CompiledGitleaksRule, ...]:
     """Parse a gitleaks TOML string and compile every `[[rules]]` regex and regex allowlist."""
     if not raw_toml.strip():
         return ()
-    return _compile_gitleaks_data(tomllib.loads(raw_toml))
+    return _compile_gitleaks_data(_lowercase_keys(tomllib.loads(raw_toml)))
 
 
 def _compile_gitleaks_data(data: Mapping[str, Any]) -> tuple[CompiledGitleaksRule, ...]:
-    """Compile every `[[rules]]` regex and regex allowlist of a parsed gitleaks TOML table."""
+    """Compile every `[[rules]]` regex and regex allowlist of a parsed gitleaks TOML table, whose
+    keys are in lower case (`_lowercase_keys`)."""
     compiled: list[CompiledGitleaksRule] = []
     for entry in data.get("rules", ()):
         rule_id = str(entry.get("id", "")).strip()
         regex_text = entry.get("regex")
         if not rule_id or not isinstance(regex_text, str) or not regex_text:
             continue
-        secret_group_raw = entry.get("secretGroup")
+        secret_group_raw = entry.get("secretgroup")
         secret_group = int(secret_group_raw) if isinstance(secret_group_raw, int) else None
         allow_rxs = _compile_rule_allowlists(entry.get("allowlists", ()))
         compiled.append(
@@ -228,11 +248,13 @@ def load_private_rules(path: Path | None) -> tuple[tuple[CompiledGitleaksRule, .
         return cached
     try:
         raw = resolved.read_text(encoding="utf-8")
-        data = tomllib.loads(raw)
+        parsed = tomllib.loads(raw)
+        data = _lowercase_keys(parsed)
         rules = _compile_gitleaks_data(data)
     except OSError, tomllib.TOMLDecodeError, re.error:
         return (), False
-    public_allowed = bool(rules) and not _has_extend_path(data)
+    is_partial = _has_extend_path(data) or _names_a_key_twice(parsed)
+    public_allowed = bool(rules) and not is_partial
     result = (rules, public_allowed)
     _PRIVATE_RULES_CACHE[cache_key] = result
     return result
