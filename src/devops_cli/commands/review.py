@@ -290,9 +290,7 @@ def _resolve_multi_target_details(
     override_pages: list[str] | None,
 ) -> _PathReviewPlan:
     resolved_targets = [(working_directory / t).resolve() for t in path_targets]
-    # The pages of a watch review hold labels from the repository of each file, so no label root
-    # applies to them.
-    label_root = _multi_target_label_root(resolved_targets) if override_pages is None else None
+    label_root = _multi_target_label_root(resolved_targets)
     all_pages: list[str] = []
     target_names: list[str] = []
     routed_files: list[str] = []
@@ -387,12 +385,16 @@ def _run_path_watcher(
     """Watch target paths and review changed files on modifications."""
     from devops_cli.watchers.file_watcher import DebouncedFileWatcher
 
+    resolved_targets = [(working_directory / t).resolve() for t in path_targets]
+    label_root = _multi_target_label_root(resolved_targets)
+
     def _on_change(changed: list[Path]) -> None:
         pages = _prepare_watch_content(
             changed,
             path_targets,
             pattern,
             working_directory=working_directory,
+            label_root=label_root,
         )
         if not pages:
             print_info(MESSAGES.review.no_reviewable_files_changed)

@@ -770,8 +770,14 @@ def _prepare_watch_content(
     pattern: str,
     *,
     working_directory: Path,
+    label_root: Path | None = None,
 ) -> list[str]:
-    """Prepare paginated pages for changed files in a watch session."""
+    """Prepare paginated pages for changed files in a watch session.
+
+    `label_root` is the directory that a path review of more than one target labels its files
+    from (#12028). With no label root, a file is named from its repository, else from its
+    target folder.
+    """
     resolved_targets = [(working_directory / t).resolve() for t in path_targets]
     included_files: list[tuple[Path, Path]] = []
     seen: set[Path] = set()
@@ -791,7 +797,7 @@ def _prepare_watch_content(
     included_files.sort(key=lambda item: item[0])
     blocks: list[str] = []
     for file_path, target in included_files:
-        blocks.extend(_file_blocks(target, [file_path]))
+        blocks.extend(_file_blocks(target, [file_path], label_root=label_root))
 
     return [redact_text(b) for b in blocks]
 
