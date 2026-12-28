@@ -25,9 +25,11 @@ Add a private helper `_lowercase_keys(value)` in `src/devops_cli/roadmap/brain_g
 
 One pass covers all nine lookups, so a lookup that a later change adds reads a lower-case key by default. The gate reads one file, so the pass runs at most once per parse of that file.
 
-### D2: The later key wins when a table names one key in two cases
+### D2: A table that names one key in two cases blocks public promotion
 
-A mapping that holds both `id` and `ID` keeps one value after the pass. The helper iterates the table in document order, so the later key wins. A probe of gitleaks 8.30.1 on `[[rules]]` with `id = 'first'`, `ID = 'second'` and `regex = 'example[.]org'` reported `RuleID: second`, so the gate reads the same key that gitleaks reads. The gate therefore keeps the same rule as the hook here and needs no error path.
+A table that holds both `regex` and `Regex` has one key left after the pass. gitleaks 8.30.1 does not decide by the order in the file: in 12 runs for each order, the key with a capital letter won over the key in lower case each time, and between two keys with a capital letter (`ID` and `Id`) the result changed from run to run. So the gate cannot know which value the hook uses.
+
+`load_private_rules` therefore returns `public_allowed=False` for a file in which one table names a key in two cases, at any depth, and keeps the compiled rules in use. This is the result of a file with `extend.path` (#11902). It is not important which of the two values the gate keeps. The cache holds the mark with the rules, so a second read gives the same result.
 
 ### D3: The private cache and the call sites stay as they are
 
@@ -41,7 +43,7 @@ A mapping that holds both `id` and `ID` keeps one value after the pass. The help
 
 ## Risks / Trade-offs
 
-- A rule file that names a key in two cases loses one value (D2). gitleaks 8.30.1 behaves the same way, so the two readers agree.
+- A rule file that names a key in two cases loses one value in the gate, and it can be the value that the hook uses. The file then gives `public_allowed=False` (D2), so no text leaves the workstation.
 - The pass copies the parsed table. A gitleaks TOML file is a few hundred entries at most, and the gate already parses it once per file version (D3).
 - A key that gitleaks reads and the gate does not, such as `regexTarget` (`src/devops_cli/roadmap/brain_gate.py:135-155`), stays unread in any case. That is the existing scope of the gate and no part of this change.
 

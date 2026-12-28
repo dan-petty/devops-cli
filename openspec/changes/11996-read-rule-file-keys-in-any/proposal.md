@@ -40,7 +40,7 @@ None.
 - `_compile_gitleaks_data` reads `data.get("rules")`, `entry.get("id")`, `entry.get("regex")`, `entry.get("secretGroup")`, `entry.get("allowlists")`, `entry.get("path")` (`src/devops_cli/roadmap/brain_gate.py:138-152`), `_compile_rule_allowlists` reads `allowlist.get("regexes")` (`:175`), and `_has_extend_path` reads `data.get("extend")` and `extend.get("path")` (`:163-166`). No lookup folds letter case.
 - A plan-run probe of Python 3.15.3 through `uv run python` on the four files of the issue (rule `own` with `regex = 'zzz'`, plus a second rule with `Regex`, a second rule with `ID`, `[Extend]` with `path`, or `[extend]` with `Path`) printed `['own'] True` for each of the four.
 - With gitleaks 8.30.1, `gitleaks dir a.txt --config <file> --no-banner --redact -v` on `x.example.org` exited 1 on each of the four files, and the run reported `leaks found: 1`. The hook and the gate thus read different rule sets today.
-- On a rule with both `id = 'first'` and `ID = 'second'`, gitleaks 8.30.1 reported `RuleID: second`, so the later key wins when one table names a key in two cases.
+- On a rule with both `id` and `ID`, gitleaks 8.30.1 used the value of `ID` in both orders (12 of 12 runs each). With `ID` and `Id`, the value changed from run to run. So the gate cannot know the value that the hook uses, and such a file gives `public_allowed=False` (design D2).
 - Fits one pull request.
 
 ## Existing Tool Considered
