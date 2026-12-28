@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.13](https://github.com/dan-petty/devops-cli/compare/v0.450.12...v0.450.13) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** count a rule file with extend.path as partial ([#11992](https://github.com/dan-petty/devops-cli/issues/11992)) ([275e860](https://github.com/dan-petty/devops-cli/commit/275e860b8076cc4a09f5c184ee16e5b305fb836f))
+
 ## [0.450.12](https://github.com/dan-petty/devops-cli/compare/v0.450.11...v0.450.12) (2026-12-28)
 
 
