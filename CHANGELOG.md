@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.12](https://github.com/dan-petty/devops-cli/compare/v0.450.11...v0.450.12) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** name the filter that explain used ([#11988](https://github.com/dan-petty/devops-cli/issues/11988)) ([dafe0a4](https://github.com/dan-petty/devops-cli/commit/dafe0a4f366673e649a0d80d521619269341152d))
+
 ## [0.450.11](https://github.com/dan-petty/devops-cli/compare/v0.450.10...v0.450.11) (2026-12-28)
 
 
