@@ -43,6 +43,17 @@ OTHER: Final = "acme/gadgets"
 POD: Final = {"DEVOPS_CLI_ROADMAP_BRAIN_URL": None, "DEVOPS_CLI_ROADMAP_STATE_USER": "brainmcp"}
 PRIVATE_WORD: Final = "zebrahost"
 LEAK: Final = "gitleaks-finds-this"
+_CLIENT_TIMEOUT_SECONDS: Final = 60.0
+
+
+@pytest.fixture(autouse=True)
+def long_client_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the tests off the real 10 s limit of the brain client when the host is loaded."""
+    from devops_cli.roadmap import brain_client
+
+    monkeypatch.setattr(
+        brain_client, "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS", _CLIENT_TIMEOUT_SECONDS
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -677,7 +688,7 @@ def test_a_gitleaks_that_fails_sends_nothing(
 def test_a_note_whose_entry_is_old_or_refused_is_named(folder: Path) -> None:
     for name in ("alpha", "bravo", "charlie", "delta"):
         _write(folder, name)
-    _counts()
+    assert _counts() == {"created": 4}
     entries = _accepted()
     alpha, bravo, charlie = (entries[f"About {name}"] for name in ("alpha", "bravo", "charlie"))
     propose(

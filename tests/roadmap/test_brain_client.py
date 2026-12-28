@@ -219,8 +219,11 @@ def test_a_server_that_never_answers_ends_at_the_limit_of_the_client(
     """The limit covers the whole call, also a server that takes the request and stays silent."""
     from devops_cli.http.entry import install_transport, remove_transport
 
+    completed: list[bool] = []
+
     async def silent(_request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(30)
+        completed.append(True)
         raise AssertionError("the client waited longer than its limit")
 
     monkeypatch.setattr(brain_client, "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS", 0.05)
@@ -229,6 +232,7 @@ def test_a_server_that_never_answers_ends_at_the_limit_of_the_client(
 
     with pytest.raises(BrainEndpointUnavailableError, match="unavailable"):
         _search()
+    assert completed == []
 
 
 def test_the_client_limit_is_longer_than_the_budget_of_the_server() -> None:
