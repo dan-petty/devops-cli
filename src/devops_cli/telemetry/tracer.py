@@ -958,6 +958,12 @@ class OTelTelemetryClient:
         self.metric_export_interval = _metric_export_interval_seconds()
         self._periodic_export: threading.Thread | None = None
         self._periodic_export_stop = threading.Event()
+        # One lock guards the start, the store and the stop of the export thread, so `shutdown`
+        # never joins a thread that has not started, and leaves none running (#12025).
+        self._periodic_export_lock = threading.Lock()
+        # Whether `_stop_periodic_export` stopped the periodic export: a start that comes after it
+        # starts no thread, also in the window before `_closed` is true (#12025).
+        self._periodic_export_closed = False
 
         # Pre-computed base resource attributes (without starting a subprocess).
         vcs_meta = _detect_vcs_metadata()
@@ -1203,11 +1209,19 @@ class OTelTelemetryClient:
         SDK's `PeriodicExportingMetricReader` collects outside such a lock: a later delta can
         then reach the collector first, and `delta_to_cumulative` drops the earlier one as out of
         order.
+
+        One lock guards the check, the start and the store of the thread, so `shutdown` joins a
+        thread only after `start` returned. A client whose periodic export stopped, or that is
+        closed, starts no export thread (#12025).
         """
-        self._periodic_export = threading.Thread(
-            target=self._export_periodically, name="devops-otel-metrics", daemon=True
-        )
-        self._periodic_export.start()
+        with self._periodic_export_lock:
+            if self._closed or self._periodic_export_closed:
+                return
+            thread = threading.Thread(
+                target=self._export_periodically, name="devops-otel-metrics", daemon=True
+            )
+            thread.start()
+            self._periodic_export = thread
 
     def _export_periodically(self) -> None:
         while not self._periodic_export_stop.wait(self.metric_export_interval):
@@ -1215,9 +1229,16 @@ class OTelTelemetryClient:
 
     def _stop_periodic_export(self) -> None:
         """Stop the periodic export thread: it waits for the interval, so it ends at once, or
-        after the export it runs."""
-        self._periodic_export_stop.set()
-        thread, self._periodic_export = self._periodic_export, None
+        after the export it runs.
+
+        One lock guards the stop event, the stopped flag and the take of the thread, so a start
+        that runs at the same time either finished its store or starts no thread. The join runs
+        outside the lock, on a thread that has started (#12025).
+        """
+        with self._periodic_export_lock:
+            self._periodic_export_closed = True
+            self._periodic_export_stop.set()
+            thread, self._periodic_export = self._periodic_export, None
         if thread is not None and thread is not threading.current_thread():
             thread.join(DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS)
 
