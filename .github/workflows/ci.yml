@@ -151,7 +151,7 @@ jobs:
     name: OpenSpec
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.20.0@sha256:512345d903faaaeb41e775f842d44acf622d146864be4633f04b3bc4d0bdef34
+      image: ghcr.io/dan-petty/devtools:1.20.1@sha256:ff43465351fea6b5b5302d29a78176e891eaf25635b1025ad21c1caec2ae4ae7
     timeout-minutes: 6
     permissions:
       contents: read
@@ -236,7 +236,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
-    uses: dan-petty/github-workflows/.github/workflows/lint.yml@6cd45fbcb8e73e171de081a9bd80ba4dd033ed50 # v0.28.3
+    uses: dan-petty/github-workflows/.github/workflows/lint.yml@0cbe608ff57e928df2707ca82f2b3d6ba5487351 # v0.28.5
 
   # The test row runs in six shards on six runners (#3050, #7550). On one runner the suite took 355 s
   # to 528 s for the same tests, depending on the speed of the runner that GitHub gave: more than
