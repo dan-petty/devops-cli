@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.18](https://github.com/dan-petty/devops-cli/compare/v0.450.17...v0.450.18) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** stop a match with an empty secret group ([#12019](https://github.com/dan-petty/devops-cli/issues/12019)) ([4ddd284](https://github.com/dan-petty/devops-cli/commit/4ddd284873b586e7b63e483d43481167896c045c))
+
 ## [0.450.17](https://github.com/dan-petty/devops-cli/compare/v0.450.16...v0.450.17) (2026-12-28)
 
 
