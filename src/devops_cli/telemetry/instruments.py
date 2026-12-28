@@ -1051,7 +1051,9 @@ BRAIN_CONFLICTS_OPEN = Instrument(
     "devops_cli_brain_conflicts_open",
     InstrumentKind.GAUGE,
     "1",
-    "Active brain entries that name another entry in conflict_with (#9693), by kind",
+    "Active brain entries that have at least one active entry of the same scope in conflict_with "
+    "(#9693, #11957), by kind. A series is 0 when no active pair remains, and a restore of an "
+    "ended entry opens the pair again",
 )
 BRAIN_REVIEW_QUEUE_DEPTH = Instrument(
     "devops_cli_brain_review_queue_depth",

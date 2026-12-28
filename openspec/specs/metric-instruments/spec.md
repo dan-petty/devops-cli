@@ -600,3 +600,14 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: The pairs of the counter
 - **WHEN** a person reads `REVIEW_VERDICTS`
 - **THEN** it holds `topic` with `add`, `refuse` and `none`, `approval` with `approve`, `publish`, `refuse` and `none`, `conflict` with `stale` and `none`, `due` with `confirm`, `stale` and `none`, and `pair` with `distinct`, `conflict`, `supersede` and `none`
+
+### Requirement: The conflict gauge description names the active-peer rule
+The description of `devops_cli_brain_conflicts_open` in `INSTRUMENTS` SHALL state that the gauge counts active brain entries that have at least one active entry in `conflict_with`, by kind. `docs/TELEMETRY.md` SHALL hold the generated description.
+
+#### Scenario: The instrument text states the rule
+- **WHEN** An offline test in `tests/telemetry/test_telemetry_instruments.py` reads the description of `BRAIN_CONFLICTS_OPEN`.
+- **THEN** The description states that an entry counts only when `conflict_with` names an active entry.
+
+#### Scenario: The telemetry reference matches the instrument
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs.
+- **THEN** The hook exits 0 and `docs/TELEMETRY.md` holds the generated description with the active-peer rule.

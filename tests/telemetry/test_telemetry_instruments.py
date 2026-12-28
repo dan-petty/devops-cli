@@ -1059,6 +1059,25 @@ def test_the_stalled_items_description_names_the_parked_item() -> None:
     assert row in document
 
 
+def test_the_conflict_gauge_description_names_the_active_peer_rule() -> None:
+    """The description of the conflict gauge says that an active entry counts only when
+    `conflict_with` names at least one active entry, and docs/TELEMETRY.md holds the same text
+    (#11957)."""
+    from devops_cli.telemetry.instruments import BRAIN_CONFLICTS_OPEN
+
+    description = BRAIN_CONFLICTS_OPEN.description
+
+    assert "at least one active entry" in description
+    assert "conflict_with" in description
+
+    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
+    row = (
+        f"| `{BRAIN_CONFLICTS_OPEN.name}` | Gauge | `{BRAIN_CONFLICTS_OPEN.unit}` | "
+        f"{description}. |"
+    )
+    assert row in document
+
+
 def test_prime_counter_emits_zero_before_first_increment(otlp: FakeCollector) -> None:
     """`prime_counter` exports a zero sample with matching attributes before the first increment (#5210)."""
     from devops_cli.telemetry.instruments import COMMAND_TOTAL, prime_counter
