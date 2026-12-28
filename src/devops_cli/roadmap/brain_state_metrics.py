@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Final
 
@@ -72,12 +72,27 @@ def _when(value: Any) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
+def _conflict_peers(record: Mapping[str, Any]) -> tuple[str, ...]:
+    """The identifiers that `record` names in `conflict_with`."""
+    value = record.get("conflict_with")
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, (list, tuple)):
+        return tuple(str(item) for item in value)
+    return ()
+
+
 def _entry_samples(now: datetime) -> list[Sample]:
     labels: Counter[tuple[str, str, str, str, str]] = Counter()
     conflicts: Counter[str] = Counter()
     queue: Counter[str] = Counter()
+    kinds: set[str] = set()
     for scope in known_scopes():
-        for record in entries_of(scope).values():
+        records = entries_of(scope)
+        active = {
+            name for name, record in records.items() if str(record.get("state", "")) == "active"
+        }
+        for name, record in records.items():
             kind = str(record.get("kind", ""))
             state = str(record.get("state", ""))
             review_state = str(record.get("review_state", ""))
@@ -90,7 +105,10 @@ def _entry_samples(now: datetime) -> list[Sample]:
                     review_state,
                 )
             ] += 1
-            if state == "active" and record.get("conflict_with"):
+            kinds.add(kind)
+            if state == "active" and any(
+                peer in active and peer != name for peer in _conflict_peers(record)
+            ):
                 conflicts[kind] += 1
             if review_state == "pending_review":
                 queue["approval"] += 1
@@ -103,7 +121,7 @@ def _entry_samples(now: datetime) -> list[Sample]:
         )
         for (kind, state, vis, origin, rs), count in sorted(labels.items())
     ]
-    samples += [(BRAIN_CONFLICTS_OPEN, count, {"kind": kind}) for kind, count in conflicts.items()]
+    samples += [(BRAIN_CONFLICTS_OPEN, conflicts[kind], {"kind": kind}) for kind in sorted(kinds)]
     samples += [
         (BRAIN_REVIEW_QUEUE_DEPTH, queue[name], {"class": name}) for name in ("approval", "due")
     ]

@@ -165,6 +165,103 @@ def test_the_conflict_gauge_counts_the_active_entries_with_a_conflict_label(
     assert found == {(("kind", "insight"),): 1, (("kind", "decision"),): 1}
 
 
+def test_the_conflict_gauge_counts_both_entries_of_an_active_pair(
+    roadmap_state_valkey: ValkeyCacheTier,
+) -> None:
+    """An active entry counts only when another active entry of the scope is in its
+    `conflict_with`, so both entries of a pair count."""
+    key = entries_key(REPO)
+    _put(roadmap_state_valkey, key, "a", _entry("a", conflict_with=["b"]))
+    _put(roadmap_state_valkey, key, "b", _entry("b", conflict_with=["a"]))
+
+    found = _values("devops_cli_brain_conflicts_open")
+
+    assert found == {(("kind", "insight"),): 2}
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [
+        pytest.param({"state": "stale"}, id="stale"),
+        pytest.param({"state": "retired"}, id="retire"),
+        pytest.param({"state": "superseded"}, id="supersede"),
+        pytest.param({"state": "retired", "ended_by": "tombstone"}, id="tombstone"),
+    ],
+)
+def test_an_end_op_of_one_entry_clears_the_conflict_gauge(
+    roadmap_state_valkey: ValkeyCacheTier, ended: dict[str, Any]
+) -> None:
+    """An entry that ended is no active peer, so the other entry of the pair counts no conflict.
+    The ended record keeps its `conflict_with` label, which a restore needs."""
+    key = entries_key(REPO)
+    _put(roadmap_state_valkey, key, "a", _entry("a", conflict_with=["b"]))
+    _put(roadmap_state_valkey, key, "b", _entry("b", conflict_with=["a"]) | ended)
+
+    found = _values("devops_cli_brain_conflicts_open")
+    stored = brain_state_metrics.entries_of(REPO)
+
+    assert found == {(("kind", "insight"),): 0}
+    assert (stored["a"]["conflict_with"], stored["b"]["conflict_with"]) == (["b"], ["a"])
+
+
+def test_a_restore_of_the_ended_entry_reopens_the_conflict_count(
+    roadmap_state_valkey: ValkeyCacheTier,
+) -> None:
+    """A restore sets the state of the ended entry back to active and keeps `conflict_with`, so
+    both entries count again."""
+    key = entries_key(REPO)
+    _put(roadmap_state_valkey, key, "a", _entry("a", conflict_with=["b"]))
+    _put(roadmap_state_valkey, key, "b", _entry("b", conflict_with=["a"], state="stale"))
+    assert _values("devops_cli_brain_conflicts_open") == {(("kind", "insight"),): 0}
+
+    ended = brain_state_metrics.entries_of(REPO)["b"]
+    _put(roadmap_state_valkey, key, "b", ended | {"state": "active"})
+
+    found = _values("devops_cli_brain_conflicts_open")
+    stored = brain_state_metrics.entries_of(REPO)
+
+    assert found == {(("kind", "insight"),): 2}
+    assert (stored["a"]["conflict_with"], stored["b"]["conflict_with"]) == (["b"], ["a"])
+
+
+def test_one_active_peer_counts_the_entry(
+    roadmap_state_valkey: ValkeyCacheTier,
+) -> None:
+    """A `conflict_with` label with one active peer and one ended peer counts the entry."""
+    key = entries_key(REPO)
+    _put(roadmap_state_valkey, key, "a", _entry("a", conflict_with=["b", "c"]))
+    _put(roadmap_state_valkey, key, "b", _entry("b", kind="decision"))
+    _put(roadmap_state_valkey, key, "c", _entry("c", kind="decision", state="stale"))
+
+    found = _values("devops_cli_brain_conflicts_open")
+
+    assert found == {(("kind", "insight"),): 1, (("kind", "decision"),): 0}
+
+
+def test_a_kind_with_no_conflict_emits_a_zero_sample(
+    roadmap_state_valkey: ValkeyCacheTier,
+) -> None:
+    """A kind seen in the cycle with no active conflict pair emits 0, so a closed series clears."""
+    _put(roadmap_state_valkey, entries_key(REPO), "a", _entry("a"))
+
+    found = _values("devops_cli_brain_conflicts_open")
+
+    assert found == {(("kind", "insight"),): 0}
+
+
+def test_a_conflict_peer_of_another_scope_does_not_count(
+    roadmap_state_valkey: ValkeyCacheTier,
+) -> None:
+    """The review pairs entries within one scope, so a label that names an entry of another scope
+    is no open conflict."""
+    _put(roadmap_state_valkey, entries_key(REPO), "a", _entry("a", conflict_with=["b"]))
+    _put(roadmap_state_valkey, entries_key("owner"), "b", _entry("b", conflict_with=["a"]))
+
+    found = _values("devops_cli_brain_conflicts_open")
+
+    assert found == {(("kind", "insight"),): 0}
+
+
 def test_the_review_queue_counts_the_entries_that_wait_and_the_entries_that_are_due(
     roadmap_state_valkey: ValkeyCacheTier,
 ) -> None:
