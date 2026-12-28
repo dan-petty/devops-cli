@@ -108,6 +108,47 @@ customChecks:
               ("dev.gvisor.spec.mount.var-run-argo." + row[0]) in t.metadata.annotations
               && t.metadata.annotations["dev.gvisor.spec.mount.var-run-argo." + row[0]] == row[1]))
         ) ? "an Argo step under gVisor does not see the end of its main container" : ""
+  # gVisor runs all containers of a pod in one sandbox, so only the limit of the pod holds. The
+  # kubelet sets that limit when each container has one, and one container without a limit leaves the
+  # pod with none (#11984). Argo adds the container `supervisor`, which no field of the template
+  # holds, so the `podSpecPatch` gives it limits. CEL reads no YAML in a text, and such a patch can
+  # also add a container or take limits away. So the check admits one fixed form of the whole patch.
+  - name: gvisor-pod-limits
+    description: >-
+      Indicates when a pod of an Argo template under RuntimeClass gvisor has a container with no CPU
+      limit or no memory limit, or a podSpecPatch in another form than the fixed one, so that the
+      pod can be without a limit.
+    remediation: >-
+      Set limits.cpu and limits.memory, each above 0, on each container, init container and sidecar
+      of the template. Write the whole podSpecPatch in the fixed form of
+      `k8s/devops/workflowtemplate-stage.yaml`: the class, then only the container `supervisor` of
+      Argo with its `resources`, and `limits: {cpu: <value>, memory: <value>}` on one line. Put each
+      other field and container in the template. A podSpecPatch of the spec that sets no class and
+      names no containers can have each form.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "WorkflowTemplate" && object.spec.templates.exists(t,
+          [object.spec, t].exists(s, has(s.podSpecPatch) && s.podSpecPatch.contains("gvisor"))
+          && (((has(t.container) ? [t.container] : [])
+              + (has(t.script) ? [t.script] : [])
+              + (has(t.containerSet) ? t.containerSet.containers : [])
+              + (has(t.initContainers) ? t.initContainers : [])
+              + (has(t.sidecars) ? t.sidecars : [])
+            ).exists(c, !(has(c.resources) && has(c.resources.limits)
+              && ["cpu", "memory"].all(row, row in c.resources.limits
+                && (type(c.resources.limits[row]) == string
+                  ? c.resources.limits[row].matches("[1-9]")
+                  : c.resources.limits[row] != null && c.resources.limits[row] > 0.0))))
+            || [object.spec, t].exists(s, has(s.podSpecPatch)
+              && s.podSpecPatch.matches("gvisor|ontainers")
+              && !s.podSpecPatch.matches(
+                r"^runtimeClassName: gvisor\ncontainers:\n  - name: supervisor\n    resources:\n"
+                + r"(      requests: \{[^{}\n]+\}\n)?"
+                + r"      limits: \{cpu: [1-9][0-9]*m?, memory: [1-9][0-9]*[MG]i\}\n?$")))
+        ) ? "a container of a pod under gVisor has no CPU limit or no memory limit, or the podSpecPatch does not have the fixed form" : ""
   # A WorkflowTemplate sends an ACL user of valkey-roadmap that its job can use. The users agent and
   # brain may not write the item read model or the record lock (ROADMAP_STATE_VALKEY_ACL_TEMPLATE,
   # src/devops_cli/k8s/cluster_secrets.py), so a template sends one of them only with a command that
