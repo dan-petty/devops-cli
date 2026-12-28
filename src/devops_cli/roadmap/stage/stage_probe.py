@@ -199,11 +199,12 @@ class _Run:
             )
         return self._tree.same_name(name)
 
-    def newest_commit(self, *args: str) -> str:
+    def newest_commit(self, *args: str) -> str | None:
         """The newest commit that `git log` finds with `args` at the staging commit, as `hash
-        date subject`, or an empty text when it finds none (the command costs one of the budget)."""
+        date subject`, or an empty text when it finds none, or None when the command fails (the
+        command costs one of the budget)."""
         code, out = self.git(self.source, "log", "-n1", _LOG_FORMAT, *args)
-        return out.strip() if code == 0 else ""
+        return out.strip() if code == 0 else None
 
     def test_modules(self) -> dict[str, list[str]] | None:
         """The test modules that name each cited identifier, or None when no command is left.
@@ -298,14 +299,24 @@ class _Run:
         removal = self._removal(name)
         self.lines.append(texts.stage_probe_path_missing.format(path=name, removal=removal))
 
+    def _history_sentence(
+        self, commit: str | None, *, touched: str, never: str, failed: str
+    ) -> str:
+        """The sentence on the result of a history search: the failed text for a failed command,
+        the touched text for a commit, and the never text for a completed search with no commit."""
+        if commit is None:
+            return failed
+        return touched.format(commit=commit) if commit else never
+
     def _removal(self, name: str) -> str:
         """The sentence on the commit that deleted or renamed `name`, or that no commit did."""
         texts = MESSAGES.roadmap
         commit = self.newest_commit("--diff-filter=DR", self.sha, "--", name)
-        return (
-            texts.stage_probe_removed.format(commit=commit)
-            if commit
-            else texts.stage_probe_path_never
+        return self._history_sentence(
+            commit,
+            touched=texts.stage_probe_removed,
+            never=texts.stage_probe_path_never,
+            failed=texts.stage_probe_path_search_failed,
         )
 
     def identifier(self, name: str) -> None:
@@ -333,10 +344,11 @@ class _Run:
             self.lines.append(texts.stage_probe_undefined.format(name=name, removal="").rstrip())
             return
         commit = self.newest_commit(f"-S{name}", self.sha, "--", *SYMBOL_PATHSPECS)
-        removal = (
-            texts.stage_probe_touched.format(commit=commit)
-            if commit
-            else texts.stage_probe_name_never
+        removal = self._history_sentence(
+            commit,
+            touched=texts.stage_probe_touched,
+            never=texts.stage_probe_name_never,
+            failed=texts.stage_probe_name_search_failed,
         )
         self.lines.append(texts.stage_probe_undefined.format(name=name, removal=removal))
 
