@@ -28,7 +28,7 @@ Add the message `explain_filters_line: str = "Filters ({origin}): stage {stage};
 
 The line is not added to the tail of the report: `tests/roadmap/test_roadmap_explain.py:136-137` asserts `lines[-2] == line` for the effort line.
 
-The entries of a filter join with `", "`. An empty entry list renders as `none`, as the `Due jobs` line does (`src/devops_cli/roadmap/explain.py:555`): an empty filter names every item. The line is printed for an item that exists, as the other job lines are; an item that is closed or no item returns early from `explain_item` with an `Explanation` whose default fields give the empty filters, and that report keeps the line with `none` for both filters, which is true of it.
+The entries of a filter join with `", "`. An empty entry list renders as `none`, as the `Due jobs` line does (`src/devops_cli/roadmap/explain.py:555`): an empty filter names every item. `explain_item` returns early for a closed item and for a number that is no item. These reports hold the entries and the origin of the filters too, because `none` and `process settings` are not true for a command that took `--filter`.
 
 The example line for a workstation is:
 

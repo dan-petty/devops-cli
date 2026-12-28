@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Final, NamedTuple
 
@@ -345,15 +346,23 @@ def explain_item(
     uses for the job: `roadmap.stage.limit` for stage, one item for implement. A `planned_limit`
     left as None is `roadmap.stage.planned_limit`. `filters_from_option` says that the `--filter`
     option gave the two filters, and not the settings of this process (#11960)."""
+    explanation = partial(
+        Explanation,
+        repo,
+        number,
+        stage_filter=stage_filters.entries(),
+        implement_filter=implement_filters.entries(),
+        filters_from_option=filters_from_option,
+    )
     item = store.item(number)
     if item is not None and item.state is not GitHubState.OPEN:
         refusal = JobVerdict(False, MESSAGES.roadmap.item_left_closed)
-        return Explanation(repo, number, item.title, refusal, refusal, refusal)
+        return explanation(item.title, refusal, refusal, refusal)
     if item is None:
         issue = store.issue(number)
         refusal = JobVerdict(False, no_item_reason(issue))
         title = issue.title if issue is not None else ""
-        return Explanation(repo, number, title, refusal, refusal, refusal)
+        return explanation(title, refusal, refusal, refusal)
     checkout = Path(source)
     stage_settings = load_settings().roadmap.stage
     reads = _Reads(
@@ -403,9 +412,7 @@ def explain_item(
     onboarding_issue: int | None = None
     if not stage.takes and CONST_OPENSPEC_CONFIG_PATH in stage.reason:
         onboarding_issue = _find_onboarding_issue(store)
-    return Explanation(
-        repo,
-        number,
+    return explanation(
         item.title,
         _refine_verdict(store, item, tracked_paths),
         stage,
@@ -415,9 +422,6 @@ def explain_item(
         phase_age=item_phase_age,
         due_jobs=item_due,
         alternatives_retry=_alternatives_retry_line(item, alternatives.retry_days, moment),
-        stage_filter=stage_filters.entries(),
-        implement_filter=implement_filters.entries(),
-        filters_from_option=filters_from_option,
         stop=stop_state_of(item),
         is_tracker=item.is_tracker,
         tracker_sub_issues=work.sub_issues,

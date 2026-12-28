@@ -280,8 +280,8 @@ For an open item, the command SHALL print one line with the start time and the c
 - **THEN** the report holds the line `Filters (--filter): stage status=ready, type=bug; implement status=ready, type=bug.`, and the stage line reads `Stage job: no. The filter takes type bug. The item has type chore.`
 
 #### Scenario: An item that is no item of the roadmap
-- **WHEN** `devops roadmap explain` runs for a closed issue
-- **THEN** the report holds the line `Filters (process settings): stage none; implement none.` and the three jobs are `no`
+- **WHEN** `devops roadmap explain <issue> --filter status=ready` runs for a closed issue or for a number that is no item
+- **THEN** the report holds the line `Filters (--filter): stage status=ready; implement status=ready.` and the three jobs are `no`
 
 ### Requirement: The filter line holds the implement entries before the effort set
 The implement entries of the `Filters` line SHALL be the entries of the filter that the implement job received, before the effort set of the job applies.

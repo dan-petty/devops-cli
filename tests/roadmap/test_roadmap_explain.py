@@ -1068,12 +1068,27 @@ def test_stage_filter_entries_keep_the_order_of_the_families() -> None:
     )
 
 
-def test_the_report_of_a_closed_issue_names_no_filter_entry(job_world: JobWorld) -> None:
-    closed = _seed(job_world, state=GitHubState.CLOSED)
+@pytest.mark.parametrize("is_item", [True, False], ids=["closed item", "no item"])
+@pytest.mark.parametrize(
+    ("from_option", "origin"), [(False, "process settings"), (True, "--filter")]
+)
+def test_the_report_of_an_issue_that_no_job_takes_names_the_filters(
+    job_world: JobWorld, is_item: bool, from_option: bool, origin: str
+) -> None:
+    number = _seed(job_world, state=GitHubState.CLOSED) if is_item else 999
 
-    lines = render_explanation(_explain(job_world, closed)).splitlines()
+    explained = explain_item(
+        job_world.store,
+        repo=STAGE_REPO,
+        source=job_world.repo.clone,
+        number=number,
+        stage_filters=parse_filters(("status=ready", "type=bug")),
+        implement_filters=parse_implement_filters(("status=ready",)),
+        filters_from_option=from_option,
+    )
 
-    assert "Filters (process settings): stage none; implement none." in lines
+    line = f"Filters ({origin}): stage status=ready, type=bug; implement status=ready."
+    assert line in render_explanation(explained).splitlines()
 
 
 def test_the_report_names_the_filter_option_as_the_origin(job_world: JobWorld) -> None:
