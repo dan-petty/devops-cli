@@ -19,10 +19,16 @@ from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import AI_TOKENS_TOTAL, emit
 from devops_cli.telemetry.tracer import OTelTelemetryClient, get_tracer, reset_tracer, trace_span
 from tests.support.fakes.otlp import FakeCollector, exported_metrics, metric_points
-from tests.support.waits import wait_until
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 _TOKENS = {"operation": "chat", "type": "prompt"}
 _INTERVAL_VARIABLE = "OTEL_METRIC_EXPORT_INTERVAL"
+_EXPORT_THREAD_NAME = "devops-otel-metrics"
+
+
+def _live_export_threads(threads: list[threading.Thread]) -> list[str]:
+    """The names of the periodic export threads of `threads` that are alive now."""
+    return [thread.name for thread in threads if thread.is_alive()]
 
 
 def _received_tokens(otlp: FakeCollector) -> list[tuple[dict[str, Any], float]]:
@@ -98,6 +104,77 @@ def test_a_short_command_exports_its_metrics_once_when_it_ends(
         metric_points(collector.received(OtlpSignal.METRICS), AI_TOKENS_TOTAL.name),
         started_and_alive,
     ) == (1, [(_TOKENS, 7.0)], [])
+
+
+def test_shutdown_while_the_export_thread_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify `shutdown` ends with no exception and leaves no export thread while the periodic
+    export thread starts in another thread (#12025)."""
+    monkeypatch.setenv(_INTERVAL_VARIABLE, "10")
+    entered, release = threading.Event(), threading.Event()
+    export_threads: list[threading.Thread] = []
+    original_start = threading.Thread.start
+
+    def held_start(thread: threading.Thread) -> None:
+        if thread.name != _EXPORT_THREAD_NAME:
+            original_start(thread)
+            return
+        export_threads.append(thread)
+        entered.set()
+        assert release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        original_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", held_start)
+    client = FakeCollector().client()
+    metric_thread = threading.Thread(
+        target=lambda: client.increment_counter(AI_TOKENS_TOTAL.name, 1.0, attributes=_TOKENS)
+    )
+    metric_thread.start()
+    assert entered.wait(THREAD_HANDOFF_BOUND_SECONDS)
+
+    failures: list[BaseException] = []
+    shutdown_ready = threading.Event()
+
+    def close_client() -> None:
+        shutdown_ready.set()
+        try:
+            client.shutdown()
+        except BaseException as exc:  # noqa: BLE001
+            failures.append(exc)
+
+    shutdown_thread = threading.Thread(target=close_client)
+    shutdown_thread.start()
+    assert shutdown_ready.wait(THREAD_HANDOFF_BOUND_SECONDS)
+    # This short window checks that `shutdown` waits for the held start. It opens only once the
+    # shutdown thread is at its call, so it times the lock, not a thread start-up.
+    shutdown_ended_while_held = wait_until(lambda: not shutdown_thread.is_alive(), bound=0.2)
+    release.set()
+    metric_thread.join(THREAD_HANDOFF_BOUND_SECONDS)
+    shutdown_thread.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert (
+        failures,
+        client._periodic_export,
+        shutdown_ended_while_held,
+        len(export_threads),
+        _live_export_threads(export_threads),
+    ) == ([], None, False, 1, [])
+
+
+def test_a_metric_of_a_closed_client_starts_no_export_thread() -> None:
+    """Verify a metric that a closed client is asked for leaves no periodic export thread
+    (#12025)."""
+    client = FakeCollector().client()
+    client.shutdown()
+    before = set(threading.enumerate())
+
+    client.increment_counter(AI_TOKENS_TOTAL.name, 1.0, attributes=_TOKENS)
+
+    started_export_threads = [
+        thread.name
+        for thread in threading.enumerate()
+        if thread not in before and thread.name == _EXPORT_THREAD_NAME
+    ]
+    assert (client._periodic_export, started_export_threads) == (None, [])
 
 
 @pytest.mark.parametrize(
