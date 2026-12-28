@@ -787,17 +787,124 @@ def test_a_label_outside_the_targets_resolves_to_no_file_when_the_fallback_exist
     assert not orchestrator._resolve_file_path("outside.py").exists()
 
 
-def test_the_pages_of_a_watch_review_keep_their_labels_and_resolution(
+def test_a_watch_review_labels_a_changed_file_of_the_second_target(
     tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A watch review labels its pages from the repository of each file, so no label root applies
-    to them, and a changed file of the first target resolves as before."""
+    """A watch review of two repositories labels a changed file of the second target from the
+    multi-target label root, and resolves it to the file whose text the page holds."""
     monkeypatch.chdir(tmp_path)
     folder, one, two = _two_repositories(tmp_path, git)
-    pages = _prepare_watch_content([one / "same.py"], [one, two], "*.py", working_directory=folder)
+    pages = _prepare_watch_content(
+        [two / "same.py"],
+        [one, two],
+        "*.py",
+        working_directory=folder,
+        label_root=folder.resolve(),
+    )
 
     plan = _resolve_multi_target_details([one, two], "*.py", folder, pages)
     resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
 
-    assert (plan.label_root, plan.label_targets) == (None, ())
+    assert (plan.label_root, plan.label_targets) == (
+        folder.resolve(),
+        (one.resolve(), two.resolve()),
+    )
+    assert resolved == {"two/same.py": (two / "same.py").resolve()}
+    assert _TWO_SAME.splitlines()[-1] in _page_text(plan.pages, "two/same.py")
+
+
+def test_a_watch_review_labels_a_changed_file_of_the_first_target(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A watch review of two repositories labels a changed file of the first target from the
+    multi-target label root, and resolves it to its own file."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+    pages = _prepare_watch_content(
+        [one / "same.py"],
+        [one, two],
+        "*.py",
+        working_directory=folder,
+        label_root=folder.resolve(),
+    )
+
+    plan = _resolve_multi_target_details([one, two], "*.py", folder, pages)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
+
+    assert resolved == {"one/same.py": (one / "same.py").resolve()}
+    assert _ONE_SAME.splitlines()[-1] in _page_text(plan.pages, "one/same.py")
+
+
+def test_a_watch_review_of_one_target_keeps_its_label(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A watch review of one target sets no label root and keeps the repository-relative
+    label."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, _two = _two_repositories(tmp_path, git)
+    pages = _prepare_watch_content([one / "same.py"], [one], "*.py", working_directory=folder)
+
+    plan = _resolve_single_target_details(Path("one"), "*.py", folder, pages)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
+
+    assert (plan.label_root, _page_files(pages)) == (None, ["same.py"])
     assert resolved == {"same.py": (one / "same.py").resolve()}
+
+
+def test_a_watch_review_of_two_folders_of_one_repository_keeps_its_labels(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A watch review of two folders of one repository sets no label root, keeps the labels
+    relative to the repository, and resolves each label to its own file."""
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "project"
+    root.mkdir()
+    git(root, "init", "-q")
+    for folder in ("pkg/one", "pkg/two"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "same.py").write_text(_ONE_SAME, encoding="utf-8")
+    pages = _prepare_watch_content(
+        [root / "pkg/one/same.py", root / "pkg/two/same.py"],
+        [Path("pkg/one"), Path("pkg/two")],
+        "*.py",
+        working_directory=root,
+    )
+
+    plan = _resolve_multi_target_details([Path("pkg/one"), Path("pkg/two")], "*.py", root, pages)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
+
+    assert (plan.label_root, _page_files(pages)) == (
+        None,
+        ["pkg/one/same.py", "pkg/two/same.py"],
+    )
+    assert resolved == {
+        "pkg/one/same.py": (root / "pkg/one/same.py").resolve(),
+        "pkg/two/same.py": (root / "pkg/two/same.py").resolve(),
+    }
+
+
+def test_the_watch_path_passes_the_multi_target_label_root(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify `devops review path one two --watch` gives the review workflow the page labelled
+    from the multi-target label root, and that root and its targets."""
+    folder, one, two = _two_repositories(tmp_path, git)
+    monkeypatch.chdir(folder)
+    from devops_cli.watchers.file_watcher import DebouncedFileWatcher
+
+    def fake_watch(self: DebouncedFileWatcher) -> None:
+        self.on_change([two / "same.py"])
+
+    with (
+        patch("devops_cli.commands.review._make_review_clients"),
+        patch("devops_cli.commands.review._init_logfire_if_enabled"),
+        patch("devops_cli.commands.review.execute_review_workflow", return_value=[]) as workflow,
+        patch.object(DebouncedFileWatcher, "watch", fake_watch),
+    ):
+        result = CliRunner().invoke(review_app, ["path", "one", "two", "--watch"])
+
+    assert result.exit_code == 0
+    pages = workflow.call_args.args[0]
+    assert _page_files(pages) == ["two/same.py"]
+    assert workflow.call_args.kwargs["label_root"] == folder.resolve()
+    assert workflow.call_args.kwargs["label_targets"] == (one.resolve(), two.resolve())
