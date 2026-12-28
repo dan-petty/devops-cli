@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.16](https://github.com/dan-petty/devops-cli/compare/v0.450.15...v0.450.16) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools digest to 512345d ([#12008](https://github.com/dan-petty/devops-cli/issues/12008)) ([1604929](https://github.com/dan-petty/devops-cli/commit/16049292f1c4d404d8f411de14174dcc825a0bd9))
+
 ## [0.450.15](https://github.com/dan-petty/devops-cli/compare/v0.450.14...v0.450.15) (2026-12-28)
 
 
