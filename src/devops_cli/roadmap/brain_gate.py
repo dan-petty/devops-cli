@@ -133,11 +133,14 @@ class CompiledGitleaksRule:
     path_scoped: bool = False
 
     def matches(self, text: str) -> bool:
-        """Return True when `text` has at least one match that no allowlist of the rule excludes."""
+        """Return True when `text` has at least one match that no allowlist of the rule excludes.
+
+        A match with an empty secret candidate counts as a match, and no allowlist reads that empty
+        candidate (#12014)."""
         for match in self.pattern.finditer(text):
             candidate = self._secret_of(match)
             if not candidate:
-                continue
+                return True
             full_match = match.group(0)
             line_target = _line_of_match(text, match.start(), match.end())
             if any(
