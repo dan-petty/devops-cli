@@ -333,7 +333,7 @@ def test_weekly_cli_commands_and_branch_coverage(monkeypatch: pytest.MonkeyPatch
     from devops_cli.commands import roadmap_brain
 
     runner = CliRunner()
-    monkeypatch.setattr(roadmap_brain, "_target", lambda repo: repo or REPO)
+    monkeypatch.setattr(roadmap_brain, "_target", lambda repo, **_kw: repo or REPO)
     monkeypatch.setattr(roadmap_brain, "_skip_scheduled_run_if_paused", lambda _skip: None)
 
     assert resolve_weekly_mode(confirm=False, configured="on") == "plan"

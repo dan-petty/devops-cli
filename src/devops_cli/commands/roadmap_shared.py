@@ -60,12 +60,21 @@ def _exit_on_failure(action: str) -> Iterator[None]:
         raise typer.Exit(exc.exit_code) from exc
 
 
-def _target(repo: str | None, folder: Path | None = None) -> str:
+def _target(repo: str | None, folder: Path | None = None, *, setting: bool = False) -> str:
     """The repository: `--repo`, or the origin of the checkout at `folder` (the working folder
-    when it is absent), which reads no network."""
+    when it is absent), which reads no network. With `setting`, the first repository of
+    `service.repos` through the rule of the incident step, which the pod needs (#11967)."""
     target = repo or get_repo_origin_name(find_repo_root(folder or Path.cwd()))
+    if not target and setting:
+        from devops_cli.roadmap.steps.incident import incident_repository
+
+        target = incident_repository(None) or ""
     if not target or "/" not in target:
-        print_error("Cannot resolve the repository; pass --repo owner/name.")
+        print_error(
+            "Cannot resolve the repository; pass --repo owner/name or set service.repos."
+            if setting
+            else "Cannot resolve the repository; pass --repo owner/name."
+        )
         raise typer.Exit(1)
     return target
 
