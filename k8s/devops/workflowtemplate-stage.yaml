@@ -145,6 +145,18 @@ spec:
           dev.gvisor.spec.mount.var-run-argo.share: pod
           dev.gvisor.spec.mount.var-run-argo.type: bind
           dev.gvisor.spec.mount.var-run-argo.options: rw
+          # With these annotations, gVisor holds each `emptyDir` as a file system in the sandbox, with
+          # one file on the node behind it. Without them it asks the node at each access, and
+          # `git status` takes 3 times as long (#11973).
+          dev.gvisor.spec.mount.run.share: pod
+          dev.gvisor.spec.mount.run.type: bind
+          dev.gvisor.spec.mount.run.options: rw
+          dev.gvisor.spec.mount.agent-tmp.share: pod
+          dev.gvisor.spec.mount.agent-tmp.type: bind
+          dev.gvisor.spec.mount.agent-tmp.options: rw
+          dev.gvisor.spec.mount.agent-home.share: pod
+          dev.gvisor.spec.mount.agent-home.type: bind
+          dev.gvisor.spec.mount.agent-home.options: rw
       # A model writes the commands of `agent`, so the pod runs in the gVisor sandbox. The class
       # covers each container of a pod. Argo has no field for it, and it joins this patch with that
       # of the spec.
