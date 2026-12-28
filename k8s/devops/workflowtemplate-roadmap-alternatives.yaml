@@ -342,9 +342,11 @@ spec:
         - name: state
           emptyDir:
             sizeLimit: 64Mi
+        # The shallow clone of the repository of the item: 258 MiB for devops-cli, measured on
+        # 2026-12-28 (#12021).
         - name: prepare-tmp
           emptyDir:
-            sizeLimit: 256Mi
+            sizeLimit: 1Gi
         - name: prepare-home
           emptyDir:
             sizeLimit: 512Mi
