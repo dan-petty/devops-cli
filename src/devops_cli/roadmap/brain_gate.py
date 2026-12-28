@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict
 
 from devops_cli.config.env import CREDENTIALS
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.github.repo_ref import slug_of_run
 from devops_cli.security.gitleaks import find_gitleaks_domain_config
 from devops_cli.security.prompt_injection import scan_injection_text
@@ -94,32 +95,79 @@ class GateResult(BaseModel):
 
 
 @dataclass(frozen=True)
+class CompiledAllowlist:
+    """One compiled `[[rules.allowlists]]` entry of a gitleaks rule, with its condition
+    (`and` or `or`), the target of its regexes (`secret`, `match` or `line`), its regexes and its
+    stopwords (#12005). An empty stopword stays in the tuple: it matches nothing, and a list that
+    holds only empty words is still a condition."""
+
+    condition: str
+    regex_target: str
+    regexes: tuple[re.Pattern[str], ...] = ()
+    stopwords: tuple[str, ...] = ()
+
+    def allows(self, secret: str, full_match: str, line_target: str) -> bool:
+        """Return True when this entry excludes a rule match with these targets. An entry with no
+        regex and no stopword excludes nothing."""
+        checks: list[bool] = []
+        if self.regexes:
+            target = {"secret": secret, "match": full_match, "line": line_target}[self.regex_target]
+            checks.append(any(rx.search(target) for rx in self.regexes))
+        if self.stopwords:
+            lowered = secret.lower()
+            checks.append(any(word and word in lowered for word in self.stopwords))
+        if not checks:
+            return False
+        return all(checks) if self.condition == "and" else any(checks)
+
+
+@dataclass(frozen=True)
 class CompiledGitleaksRule:
-    """One compiled `[[rules]]` entry loaded from a gitleaks TOML configuration."""
+    """One compiled `[[rules]]` entry loaded from a gitleaks TOML configuration, with its
+    allowlist entries and the condition of each entry (#12005)."""
 
     id: str
     pattern: re.Pattern[str]
     secret_group: int | None = None
-    allowlist_regexes: tuple[re.Pattern[str], ...] = ()
+    allowlists: tuple[CompiledAllowlist, ...] = ()
     path_scoped: bool = False
 
     def matches(self, text: str) -> bool:
-        """Return True when `text` has at least one match not excluded by `allowlist_regexes`.
+        """Return True when `text` has at least one match that no allowlist of the rule excludes.
 
-        A match with an empty secret candidate counts as a match, and `allowlist_regexes` do not
-        read that empty candidate (#12014)."""
+        A match with an empty secret candidate counts as a match, and no allowlist reads that empty
+        candidate (#12014)."""
         for match in self.pattern.finditer(text):
-            candidate = (
-                match.group(self.secret_group)
-                if self.secret_group is not None and self.secret_group <= len(match.groups())
-                else match.group(0)
-            )
+            candidate = self._secret_of(match)
             if not candidate:
                 return True
-            if any(rx.search(candidate) for rx in self.allowlist_regexes):
+            full_match = match.group(0)
+            line_target = _line_of_match(text, match.start(), match.end())
+            if any(
+                (entry.regexes or entry.stopwords)
+                and entry.allows(candidate, full_match, line_target)
+                for entry in self.allowlists
+            ):
                 continue
             return True
         return False
+
+    def _secret_of(self, match: re.Match[str]) -> str | None:
+        """The text that gitleaks takes as the secret of a match: the group of `secretGroup`. With
+        no `secretGroup`, or with 0, it is the first group that is not empty, else the full match."""
+        if self.secret_group:
+            return match.group(self.secret_group)
+        return next((group for group in match.groups() if group), match.group(0))
+
+
+def _line_of_match(text: str, start: int, end: int) -> str:
+    """The line or lines that a rule match at `[start, end)` of `text` touches, with the newline
+    that ends the line before it when the match is not on the first line. `gitleaks dir` and
+    `gitleaks stdin` at 8.30.1 give these targets to `regexTarget = 'line'` (#12005). A match that
+    starts with a newline starts on the line after it."""
+    line_start = text.rfind("\n", 0, start + 1) + 1
+    line_end = text.find("\n", end - 1)
+    return text[max(0, line_start - 1) : len(text) if line_end == -1 else line_end]
 
 
 _PUBLIC_RULES_CACHE: tuple[CompiledGitleaksRule, ...] | None = None
@@ -155,8 +203,9 @@ def _compile_gitleaks_toml(raw_toml: str) -> tuple[CompiledGitleaksRule, ...]:
 
 
 def _compile_gitleaks_data(data: Mapping[str, Any]) -> tuple[CompiledGitleaksRule, ...]:
-    """Compile every `[[rules]]` regex and regex allowlist of a parsed gitleaks TOML table, whose
-    keys are in lower case (`_lowercase_keys`)."""
+    """Compile every `[[rules]]` regex and each of its allowlist entries, with the condition and
+    the regex target of each entry, of a parsed gitleaks TOML table whose keys are in lower case
+    (`_lowercase_keys`)."""
     compiled: list[CompiledGitleaksRule] = []
     for entry in data.get("rules", ()):
         rule_id = str(entry.get("id", "")).strip()
@@ -165,13 +214,18 @@ def _compile_gitleaks_data(data: Mapping[str, Any]) -> tuple[CompiledGitleaksRul
             continue
         secret_group_raw = entry.get("secretgroup")
         secret_group = int(secret_group_raw) if isinstance(secret_group_raw, int) else None
-        allow_rxs = _compile_rule_allowlists(entry.get("allowlists", ()))
+        pattern = re.compile(regex_text)
+        if secret_group is not None and not 0 <= secret_group <= pattern.groups:
+            raise ConfigurationError(
+                f"gitleaks rule {rule_id} has no group {secret_group}", key="secretgroup"
+            )
+        allowlists = _compile_rule_allowlists(entry.get("allowlists", ()))
         compiled.append(
             CompiledGitleaksRule(
                 id=rule_id,
-                pattern=re.compile(regex_text),
+                pattern=pattern,
                 secret_group=secret_group,
-                allowlist_regexes=allow_rxs,
+                allowlists=allowlists,
                 path_scoped=bool(entry.get("path")),
             )
         )
@@ -190,15 +244,65 @@ def _has_extend_path(data: Mapping[str, Any]) -> bool:
     return isinstance(path, str) and bool(path.strip())
 
 
+_ALLOWLIST_CHECK_KEYS: Final[tuple[str, ...]] = ("regexes", "stopwords", "paths", "commits")
+_ALLOWLIST_CONDITIONS: Final[tuple[str, ...]] = ("and", "or")
+_ALLOWLIST_REGEX_TARGETS: Final[tuple[str, ...]] = ("secret", "match", "line")
+
+
+def _allowlist_choice(
+    allowlist: Mapping[str, Any], key: str, accepted: tuple[str, ...], default: str
+) -> str:
+    """The value of a choice key of an allowlist entry, or `default` when the key is absent.
+    gitleaks refuses to load a file whose value is not accepted. It reads `condition` in any letter
+    case, and `regexTarget` in lower case only (#12005)."""
+    raw = allowlist.get(key)
+    if raw is None:
+        return default
+    value = str(raw).lower() if key == "condition" else str(raw)
+    if value not in accepted:
+        raise ConfigurationError(f"gitleaks allowlist has an unknown {key}: {raw!r}", key=key)
+    return value
+
+
+def _text_list(allowlist: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    """The strings of a list key of an allowlist entry. An absent key and an empty list give no
+    string, which is no condition at gitleaks. gitleaks changes another type to a list of strings,
+    and the gate refuses it, so no condition of the entry is lost (#12005)."""
+    value = allowlist.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigurationError(f"gitleaks allowlist {key} is no list of strings", key=key)
+    return tuple(value)
+
+
 def _compile_rule_allowlists(
     allowlists: Sequence[Mapping[str, Any]],
-) -> tuple[re.Pattern[str], ...]:
-    patterns: list[re.Pattern[str]] = []
+) -> tuple[CompiledAllowlist, ...]:
+    """Compile each `[[rules.allowlists]]` entry of a rule. The gate leaves out an entry that names
+    a non-empty `paths` or `commits` list, because it has no path or commit for a plain text
+    (#12005). An entry that gitleaks refuses to load raises `ConfigurationError`."""
+    compiled: list[CompiledAllowlist] = []
     for allowlist in allowlists:
-        for regex_text in allowlist.get("regexes", ()):
-            if isinstance(regex_text, str) and regex_text:
-                patterns.append(re.compile(regex_text))
-    return tuple(patterns)
+        if not isinstance(allowlist, Mapping):
+            continue
+        condition = _allowlist_choice(allowlist, "condition", _ALLOWLIST_CONDITIONS, "or")
+        regex_target = _allowlist_choice(
+            allowlist, "regextarget", _ALLOWLIST_REGEX_TARGETS, "secret"
+        )
+        checks = {key: _text_list(allowlist, key) for key in _ALLOWLIST_CHECK_KEYS}
+        if not any(checks.values()):
+            raise ConfigurationError("gitleaks allowlist holds no check", key="allowlists")
+        regexes = tuple(re.compile(text) for text in checks["regexes"])
+        if checks["paths"] or checks["commits"]:
+            continue
+        compiled.append(
+            CompiledAllowlist(
+                condition=condition,
+                regex_target=regex_target,
+                regexes=regexes,
+                stopwords=tuple(word.lower() for word in checks["stopwords"]),
+            )
+        )
+    return tuple(compiled)
 
 
 def _read_packaged_gitleaks_toml() -> str:
@@ -254,7 +358,7 @@ def load_private_rules(path: Path | None) -> tuple[tuple[CompiledGitleaksRule, .
         parsed = tomllib.loads(raw)
         data = _lowercase_keys(parsed)
         rules = _compile_gitleaks_data(data)
-    except OSError, tomllib.TOMLDecodeError, re.error:
+    except OSError, tomllib.TOMLDecodeError, re.error, ValueError:
         return (), False
     is_partial = _has_extend_path(data) or _names_a_key_twice(parsed)
     public_allowed = bool(rules) and not is_partial
