@@ -24,7 +24,7 @@ jobs:
     name: Labels
     # The pin of a long tag can be longer than 120 characters.
     # yamllint disable-line rule:line-length
-    uses: dan-petty/github-workflows/.github/workflows/labels.yml@0cbe608ff57e928df2707ca82f2b3d6ba5487351 # v0.28.5
+    uses: dan-petty/github-workflows/.github/workflows/labels.yml@bcfccce2b293b76d1345c0ca2e67654f7d5eb1c4 # v0.28.6
     permissions:
       contents: read # Read the file .github/labels.yml through the API.
       issues: write # Create and update the labels.
