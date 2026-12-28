@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 from fakeredis import FakeServer, FakeValkey
-from valkey.exceptions import ConnectionError as ValkeyConnectionError
 
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.exceptions.valkey import ValkeyConnectionError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
 from devops_cli.roadmap.brain_index import SCHEMA, BrainIndex, Related
@@ -587,8 +587,7 @@ def test_repair_retires_and_deletes_entries_by_their_validity_fields_and_writes_
 
 def test_consolidate_and_evaluate_modes_and_bounds() -> None:
     """Consolidate and evaluate honor plan/off modes, valkey errors, and score bands."""
-    from valkey.exceptions import ConnectionError as ValkeyConnectionError
-
+    from devops_cli.exceptions.valkey import ValkeyConnectionError
     from devops_cli.roadmap import brain_upkeep
     from devops_cli.valkey.cache import ValkeyCacheTier
 

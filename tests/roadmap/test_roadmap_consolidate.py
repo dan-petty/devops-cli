@@ -12,13 +12,13 @@ from pathlib import Path
 
 import pytest
 from fakeredis import FakeServer, FakeValkey
-from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.config.constants import CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS
 from devops_cli.config.defaults import DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.consolidate import (
     Edges,

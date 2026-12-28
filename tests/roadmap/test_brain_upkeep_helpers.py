@@ -8,9 +8,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from valkey.exceptions import ConnectionError as ValkeyConnectionError
 
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
+from devops_cli.exceptions.valkey import ValkeyConnectionError
 from devops_cli.exceptions.valkey import ValkeyError as StoreValkeyError
 from devops_cli.roadmap import brain_store, brain_upkeep
 from devops_cli.roadmap.brain_gate import GateOrigin
@@ -105,3 +105,16 @@ def test_run_daily_tempfails_when_the_tier_is_unreachable(
     monkeypatch.setattr(brain_upkeep, "assert_tier_reachable", refuse)
     out = brain_upkeep.run_daily("org/repo", mode="plan", tier=object(), now=NOW)
     assert (out.result, out.exit_code) == ("tempfail", CONST_EXIT_TEMPFAIL)
+
+
+def test_scan_keys_that_gives_no_step_raises_the_project_error() -> None:
+    """A scan that gives no step raises the project `ValkeyError`, which the handlers catch."""
+    from devops_cli.exceptions.valkey import ValkeyError
+    from devops_cli.roadmap import brain_audit
+
+    class _SilentTier:
+        def scan(self, *_a: Any) -> None:
+            return None
+
+    with pytest.raises(ValkeyError, match="scan failed while reading brain keys"):
+        brain_audit.scan_keys(_SilentTier(), "roadmap:v1:brain-*:*")

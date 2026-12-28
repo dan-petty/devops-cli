@@ -416,8 +416,7 @@ def test_brain_repair_valkey_refused_exits_75(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Valkey connection failure exits 75 (EX_TEMPFAIL) with 0 GitHub requests."""
-    from valkey.exceptions import ConnectionError as ValkeyConnectionError
-
+    from devops_cli.exceptions.valkey import ValkeyConnectionError
     from devops_cli.roadmap import brain_upkeep
 
     def fail_connect(*_a: Any, **_kw: Any) -> Any:
@@ -434,8 +433,7 @@ def test_brain_valkey_refused_counts_tempfail_and_keeps_the_success_gauge(
     """Test first for #9153: a start with no Valkey exits 75, counts one `tempfail` run so that
     `BrainTaskFailing` sees it, and does not set the last success gauge, so that `BrainTaskLate`
     still counts the time since the last success."""
-    from valkey.exceptions import ConnectionError as ValkeyConnectionError
-
+    from devops_cli.exceptions.valkey import ValkeyConnectionError
     from devops_cli.telemetry.instruments import (
         BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
         BRAIN_TASK_RUNS_TOTAL,
@@ -457,6 +455,41 @@ def test_brain_valkey_refused_counts_tempfail_and_keeps_the_success_gauge(
         tempfail[-1],
         otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name),
     ) == (CONST_EXIT_TEMPFAIL, 1.0, [])
+
+
+def test_brain_daily_valkey_timeout_exits_75(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cache store that gives no answer ends the daily run with exit 75 (EX_TEMPFAIL)."""
+    from devops_cli.exceptions.valkey import ValkeyTimeoutError
+    from devops_cli.roadmap import brain_upkeep
+
+    def slow_connect(*_a: Any, **_kw: Any) -> Any:
+        raise ValkeyTimeoutError("timed out")
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", slow_connect)
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--all-scopes", "--confirm"])
+
+    assert result.exit_code == CONST_EXIT_TEMPFAIL
+
+
+def test_brain_repair_valkey_refused_counts_tempfail(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """A repair run with no cache store counts one `tempfail` run for `BrainTaskFailing`."""
+    from devops_cli.exceptions.valkey import ValkeyConnectionError
+    from devops_cli.telemetry.instruments import BRAIN_TASK_RUNS_TOTAL
+
+    def fail_connect(*_a: Any, **_kw: Any) -> Any:
+        raise ValkeyConnectionError("connection refused")
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", fail_connect)
+    result = runner.invoke(roadmap_app, ["brain", "repair", "--repo", "acme/widgets", "--confirm"])
+
+    tempfail = [
+        value
+        for attributes, value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+        if attributes == {"task": "repair", "result": "tempfail"}
+    ]
+    assert (result.exit_code, tempfail[-1]) == (CONST_EXIT_TEMPFAIL, 1.0)
 
 
 @pytest.mark.parametrize("task", ["repair", "consolidate", "evaluate", "daily"])

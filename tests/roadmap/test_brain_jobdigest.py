@@ -438,7 +438,7 @@ def test_a_job_reads_with_one_get_and_no_github_request(
 
 def test_a_store_that_stops_gives_a_store_error() -> None:
     """The command reports a store that does not answer, as each other step does."""
-    from valkey.exceptions import ConnectionError as ValkeyConnectionError
+    from devops_cli.exceptions.valkey import ValkeyConnectionError
 
     class _Stopped:
         def execute(self, *_: Any) -> Any:

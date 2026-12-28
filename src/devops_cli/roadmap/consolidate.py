@@ -40,7 +40,6 @@ from typing import Any, Final, Protocol
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.config.constants import (
@@ -59,6 +58,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.validation import ValidationError as InvalidInputError
+from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
 from devops_cli.output.file_writer import write_json_file
