@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.5](https://github.com/dan-petty/devops-cli/compare/v0.450.4...v0.450.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **http:** keep the HTTP contract tests off real short time limits ([#11970](https://github.com/dan-petty/devops-cli/issues/11970)) ([18aa22b](https://github.com/dan-petty/devops-cli/commit/18aa22b2fac93d2d209ebe6578b1a4131d99d45c))
+
 ## [0.450.4](https://github.com/dan-petty/devops-cli/compare/v0.450.3...v0.450.4) (2026-12-27)
 
 
