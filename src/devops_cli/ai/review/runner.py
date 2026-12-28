@@ -1562,6 +1562,7 @@ def execute_review_workflow(
     in_runner: bool = False,
     repo: str | None = None,
     label_root: Path | None = None,
+    label_targets: Sequence[Path] = (),
 ) -> list[ReviewResult | str]:
     """Common review execution workflow for path, branch, and PR reviews.
 
@@ -1579,7 +1580,8 @@ def execute_review_workflow(
     bubblewrap sandbox (#2096).
 
     `label_root` is the directory that a path review of more than one target labels its files
-    from, and that the pipeline resolves each page's label against (#12007).
+    from, and that the pipeline resolves each page's label against. `label_targets` are the
+    targets that a resolved file must stay inside (#12007).
     """
     from devops_cli.lang import MESSAGES
 
@@ -1636,6 +1638,7 @@ def execute_review_workflow(
                 repo=repo,
                 session=session,
                 label_root=label_root,
+                label_targets=label_targets,
             )
             session.results = results
             return results
@@ -1665,6 +1668,7 @@ def _run_review_with_executor(
     repo: str | None = None,
     session: _SessionRun | None = None,
     label_root: Path | None = None,
+    label_targets: Sequence[Path] = (),
 ) -> list[ReviewResult | str]:
     """Build the orchestrator of the review with `executor` and run the review of `all_files`.
     `session` takes the orchestrator, so the caller reads the files that failed (#5170)."""
@@ -1692,6 +1696,7 @@ def _run_review_with_executor(
         partial_context=partial_context,
         tool_executor=executor,
         label_root=label_root,
+        label_targets=label_targets,
     )
     if session is not None:
         session.orchestrator = orchestrator

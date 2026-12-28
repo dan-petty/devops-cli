@@ -221,8 +221,9 @@ def _init_logfire_if_enabled(logfire: bool | None, settings: Settings) -> None:
 @dataclass(frozen=True)
 class _PathReviewPlan:
     """What a path review reads: its pages, title, the files it routes to the secret scan alone,
-    the directory the review runs in, the reference of its targets, and the directory that the
-    pages of a review of several targets label their files from (#12007)."""
+    the directory the review runs in, the reference of its targets, the directory that the pages
+    of a review of several targets label their files from, and the targets that those labels
+    resolve inside (#12007)."""
 
     pages: list[str]
     title: str
@@ -230,6 +231,7 @@ class _PathReviewPlan:
     target_dir: Path
     target_ref: str
     label_root: Path | None
+    label_targets: tuple[Path, ...] = ()
 
 
 def _multi_target_label_root(targets: Sequence[Path]) -> Path | None:
@@ -313,7 +315,13 @@ def _resolve_multi_target_details(
         f" (+{len(target_names) - 3} more)" if len(target_names) > 3 else ""
     )
     return _PathReviewPlan(
-        pages, title, routed_files, first_target_dir, target_ref, label_root=label_root
+        pages,
+        title,
+        routed_files,
+        first_target_dir,
+        target_ref,
+        label_root=label_root,
+        label_targets=tuple(resolved_targets) if label_root is not None else (),
     )
 
 
@@ -356,6 +364,7 @@ def _execute_path_review(
         routed_files=plan.routed_files,
         in_runner=in_runner,
         label_root=plan.label_root,
+        label_targets=plan.label_targets,
     )
 
 

@@ -550,18 +550,29 @@ def _two_repositories(
     return folder, one, two
 
 
-def _orchestrator(target_dir: Path, label_root: Path | None) -> ReviewPipelineOrchestrator:
-    """The review pipeline of a path review, with the label root of its plan."""
+def _orchestrator(
+    target_dir: Path, label_root: Path | None, label_targets: tuple[Path, ...] = ()
+) -> ReviewPipelineOrchestrator:
+    """The review pipeline of a path review, with the label root and targets of its plan."""
     client = MagicMock()
     client._config = None
     return ReviewPipelineOrchestrator(
-        session_id="s12007", target_dir=target_dir, llm_client=client, label_root=label_root
+        session_id="s12007",
+        target_dir=target_dir,
+        llm_client=client,
+        label_root=label_root,
+        label_targets=label_targets,
     )
 
 
-def _resolved_pages(pages: list[str], target_dir: Path, label_root: Path | None) -> dict[str, Path]:
+def _resolved_pages(
+    pages: list[str],
+    target_dir: Path,
+    label_root: Path | None,
+    label_targets: tuple[Path, ...] = (),
+) -> dict[str, Path]:
     """The path that the review pipeline resolves each page's label to."""
-    orchestrator = _orchestrator(target_dir, label_root)
+    orchestrator = _orchestrator(target_dir, label_root, label_targets)
     return {
         label: orchestrator._resolve_file_path(label)
         for page in pages
@@ -585,7 +596,7 @@ def test_a_multi_target_review_labels_each_target_s_file(
 
     plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
 
-    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
     assert sorted(resolved) == ["one/same.py", "two/only.py", "two/same.py"]
     assert resolved == {
         "one/same.py": one / "same.py",
@@ -607,7 +618,7 @@ def test_a_file_that_only_the_second_target_holds_resolves(
     folder, one, two = _two_repositories(tmp_path, git)
 
     plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
-    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
 
     assert (resolved["two/only.py"], resolved["two/only.py"].exists()) == (
         two / "only.py",
@@ -628,7 +639,7 @@ def test_a_planning_document_of_a_later_target_stays_off_the_pages(
 
     assert plan.routed_files == [f"two/{_PLANNING}"]
     assert not any(_PLANNING in label for label in _page_files(plan.pages))
-    orchestrator = _orchestrator(plan.target_dir, plan.label_root)
+    orchestrator = _orchestrator(plan.target_dir, plan.label_root, plan.label_targets)
     assert orchestrator._resolve_file_path(plan.routed_files[0]) == two / _PLANNING
 
 
@@ -647,7 +658,7 @@ def test_a_single_target_keeps_its_label_and_resolution(
         ["same.py"],
         one,
     )
-    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
     assert resolved == {"same.py": one / "same.py"}
 
 
@@ -666,9 +677,36 @@ def test_two_folders_of_one_repository_keep_their_repository_labels(
 
     plan = _resolve_multi_target_details([Path("pkg/one"), Path("pkg/two")], "*.py", root, None)
 
-    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
     assert plan.label_root is None
     assert resolved == {
         "pkg/one/same.py": root / "pkg/one/same.py",
         "pkg/two/same.py": root / "pkg/two/same.py",
     }
+
+
+def test_a_label_outside_the_targets_does_not_resolve_to_a_file_there(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a label below a label root that holds every target, but outside every target,
+    resolves to no existing file, even when that file exists below the label root."""
+    monkeypatch.chdir(tmp_path)
+    first, second = tmp_path / "trees" / "one", tmp_path / "other" / "two"
+    for root in (first, second):
+        root.mkdir(parents=True)
+        git(root, "init", "-q")
+        (root / "same.py").write_text(_ONE_SAME, encoding="utf-8")
+    outside = tmp_path / "outside.py"
+    outside.write_text(_TWO_SAME, encoding="utf-8")
+
+    plan = _resolve_multi_target_details(
+        [Path("trees/one"), Path("other/two")], "*.py", tmp_path, None
+    )
+    orchestrator = _orchestrator(plan.target_dir, plan.label_root, plan.label_targets)
+
+    resolved = orchestrator._resolve_file_path("outside.py")
+
+    assert plan.label_root == tmp_path.resolve()
+    assert resolved != outside.resolve()
+    assert not resolved.exists()
+    assert resolved.is_relative_to(first)

@@ -2111,6 +2111,7 @@ class ReviewPipelineOrchestrator:
         threat_intel: bool = False,
         tool_executor: ToolExecutor | None = None,
         label_root: Path | None = None,
+        label_targets: Sequence[Path] = (),
     ) -> None:
         # Imported here: the executor pulls in the sandbox, which a review that does not start a
         # tool does not need.
@@ -2141,6 +2142,10 @@ class ReviewPipelineOrchestrator:
         # The directory that a path review of more than one target labels its files from, and
         # that each page's label resolves against alone (#12007). None for every other review.
         self.label_root = label_root
+        # The targets that a page label of that review must resolve inside. The label root can
+        # be `/` or a shared parent of targets in different trees, so root containment alone
+        # would let a label reach any file that exists below it.
+        self.label_targets = tuple(t.resolve() for t in label_targets)
         # Print every finding, dependency and network reference to the terminal, as review.md
         # holds them, rather than the findings that matter and one line for the rest (#987).
         self.full_output = full_output
@@ -2238,10 +2243,17 @@ class ReviewPipelineOrchestrator:
 
         A path review of more than one target sets `label_root`, and then the label resolves
         against that directory alone: the folders of the targets are not tried, so the label of
-        one target can never reach a file of another (#12007).
+        one target can never reach a file of another. The resolved file must also stay inside one
+        of the targets, because the label root can be a parent of them all (#12007).
         """
         if self.label_root is not None:
-            return self._resolve_under_label_root(self.label_root.resolve(), fpath)
+            fallback_root = self.target_dir.resolve()
+            return self._resolve_under_label_root(
+                self.label_root.resolve(),
+                fpath,
+                self.label_targets or (fallback_root,),
+                fallback_root,
+            )
         target_root = self.target_dir.resolve()
         repo = find_repo_root(self.target_dir).resolve()
         p = Path(fpath)
@@ -2258,8 +2270,17 @@ class ReviewPipelineOrchestrator:
         return target_root / Path(fpath.lstrip("/\\")).name
 
     @staticmethod
-    def _resolve_under_label_root(root: Path, fpath: str) -> Path:
-        """Resolve a label of a multi-target path review below `root`, never outside it."""
+    def _resolve_under_label_root(
+        root: Path,
+        fpath: str,
+        targets: Sequence[Path],
+        fallback_root: Path,
+    ) -> Path:
+        """Resolve a label of a multi-target path review below `root` and inside one of `targets`.
+
+        A path outside the targets, absolute or through `..`, falls back to a sanitized path
+        inside the target directory, which scanners then find missing.
+        """
         p = Path(fpath)
         candidates = [p] if p.is_absolute() else [root / p]
         for candidate in candidates:
@@ -2268,9 +2289,13 @@ class ReviewPipelineOrchestrator:
             except (ValueError, OSError) as exc:
                 logger.debug("Failed resolving path %s: %s", fpath, exc)
                 continue
-            if resolved.is_relative_to(root) and resolved.exists():
+            inside_target = any(resolved.is_relative_to(t) for t in targets)
+            if resolved.is_relative_to(root) and inside_target and resolved.exists():
                 return resolved
-        return root / Path(fpath.lstrip("/\\")).name
+        name = Path(fpath.replace("\\", "/")).name
+        if name in ("", ".", ".."):
+            name = "missing"
+        return fallback_root / name
 
     def get_server_info(self, client: ReviewLLMClient | None = None) -> str:
         """Describe a client's provider, host and model; the analysis client by default."""

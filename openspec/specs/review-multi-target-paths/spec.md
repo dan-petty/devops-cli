@@ -36,7 +36,7 @@ A path review of more than one target that is in one repository SHALL keep the l
 
 ### Requirement: Each page resolves to the file whose text it holds
 
-The review pipeline SHALL resolve the file of each page of a multi-target path review against the directory that the label is relative to, and SHALL NOT resolve it inside the folder of another target. A label SHALL resolve to a file that exists when the page builder collected that file.
+The review pipeline SHALL resolve the file of each page of a multi-target path review against the directory that the label is relative to, and SHALL NOT resolve it inside the folder of another target. The resolved file SHALL stay inside one of the targets, so a label SHALL NOT resolve to a file outside every target even when that file exists below the label root. A label SHALL resolve to a file that exists when the page builder collected that file.
 
 #### Scenario: A file that only the second target holds resolves
 
