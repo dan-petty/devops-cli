@@ -259,13 +259,13 @@ The gate SHALL test a regex of an allowlist with `regexTarget = 'line'` against 
 - **WHEN** a test calls `gate_text` with the text `first\nx foo-bar1 y\nlast\n` and a private rule file whose rule has the same allowlist with `regexes = ['^x foo-bar1 y$']`
 - **THEN** `private_rules` contains `private_rule:<id>` of that rule
 
-#### Scenario: Match that starts with the newline of the line before
-- **WHEN** a test calls `gate_text` with the text `allowed here\nexample.test is private\n`, a rule whose regex takes the character before `example.test` into the match, and an allowlist with `regexTarget = 'line'` and `regexes = ['allowed']`
-- **THEN** `private_rules` contains `private_rule:<id>` of that rule
-
 #### Scenario: Line regex with the newline of the line before
 - **WHEN** a test calls `gate_text` with the same text and rule, with a regex of `^` then the newline then `x foo-bar1 y` then `$`
 - **THEN** `private_rules` holds no label of that rule
+
+#### Scenario: Match that starts with the newline of the line before
+- **WHEN** a test calls `gate_text` with the text `allowed here\nexample.test is private\n`, a rule whose regex takes the character before `example.test` into the match, and an allowlist with `regexTarget = 'line'` and `regexes = ['allowed']`
+- **THEN** `private_rules` contains `private_rule:<id>` of that rule
 
 ### Requirement: An allowlist that is not valid makes the rule file invalid
 When a rule allowlist of the private rule file holds a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, no non-empty list among `regexes`, `stopwords`, `paths` and `commits`, or a value of one of these four keys that is no list of strings, `load_private_rules` SHALL return no rule and `public_allowed=False`.
