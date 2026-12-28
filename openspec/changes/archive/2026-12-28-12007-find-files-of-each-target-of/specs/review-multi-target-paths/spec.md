@@ -6,9 +6,7 @@ How a path review of more than one target names the file of each page, resolves 
 
 ### Requirement: A page of a multi-target path review names its own target's file
 
-A path review of more than one target SHALL label each page's file relative to the deepest directory that holds every target, and SHALL label each file that it routes to the secret scan from the same directory. Two targets that hold a file of the same name SHALL give that file two labels, one for each target.
-
-A path review of one target SHALL keep the label it gives today, relative to the repository of the target and else to the target folder.
+A path review of more than one target that is not in one repository SHALL label each page's file relative to the deepest directory that holds every target. It SHALL label each file that it routes to the secret scan from the same directory. Two targets that hold a file of the same name SHALL give that file two labels, one for each target.
 
 #### Scenario: Two targets hold a file of the same name
 
@@ -20,10 +18,19 @@ A path review of one target SHALL keep the label it gives today, relative to the
 - **WHEN** the same review runs with `only.py` in `two` alone
 - **THEN** the page for `only.py` names `two/only.py`
 
+### Requirement: Targets of one repository, and one target, keep their labels
+
+A path review of more than one target that is in one repository SHALL keep the label it gives today, relative to that repository and else to the target folder. A path review of one target SHALL keep the label it gives today, relative to the repository of the target and else to the target folder.
+
 #### Scenario: One target keeps its label
 
 - **WHEN** `tests/ai/review/test_review_path_routing.py` prepares a path review of one folder `one` that holds `same.py`
 - **THEN** the page names `same.py`
+
+#### Scenario: Two folders of one repository keep their repository labels
+
+- **WHEN** `tests/ai/review/test_review_path_routing.py` prepares a path review of the folders `pkg/one` and `pkg/two` of one repository, each holding `same.py`
+- **THEN** the pages name `pkg/one/same.py` and `pkg/two/same.py`, and no label root is set
 
 ### Requirement: Each page resolves to the file whose text it holds
 
@@ -43,6 +50,11 @@ The review pipeline SHALL resolve the file of each page of a multi-target path r
 
 - **WHEN** a path review of the one folder `one` resolves the label `same.py`
 - **THEN** the resolved path is `one/same.py`
+
+#### Scenario: Two folders of one repository resolve as before
+
+- **WHEN** the review of the folders `pkg/one` and `pkg/two` of one repository resolves the labels `pkg/one/same.py` and `pkg/two/same.py`
+- **THEN** each resolved path is the file of its own folder, and both exist
 
 ### Requirement: A routed file of a later target stays off the pages
 

@@ -25,11 +25,16 @@ See `proposal.md` - Why. Three facts shape the design.
 
 ## Decisions
 
-### D1: Label each file of a multi-target path review from the deepest directory that holds every target
+### D1: Label each file of a multi-target path review from the deepest directory that holds every target, when the targets are not all in one repository
 
-`_resolve_multi_target_details` computes the label root once: the deepest common directory of the resolved targets, `Path(os.path.commonpath([...]))`, replaced by its parent when it is not a directory (two targets of one path). For `one` and `two` in one folder that is the folder. `_prepare_path_content` takes an optional keyword `label_root: Path | None = None` and labels the page of each file and each routed file as `path.relative_to(label_root)`; `_file_blocks` takes the same optional keyword and passes it in place of the repository root. The single-target resolver passes no label root, so its labels stay repository-relative.
+`_resolve_multi_target_details` computes the label root once with `_multi_target_label_root`:
 
-One rule covers every shape of multi-target review: two repositories, two folders of one repository (`src/ai` and `src/tests` label as `ai/...` and `tests/...` from `src`), a file target beside a folder target, and an absolute target. A label is then unique in the review and resolvable as `label_root / label`, which is what D2 uses. The alternative of prefixing only the colliding labels is rejected below.
+- when every target is in one repository, it is `None`, so the labels and the resolution of the review stay as they are today: `_review_label` names a file relative to the repository, and `_resolve_file_path` finds it from the root of that repository. The two folders `k8s/web` and `k8s/db` of one repository keep the labels `k8s/web/d.yaml` and `k8s/db/e.yaml`, and each one resolves to its own file (correction of dan-petty, 2026-12-28);
+- otherwise (the targets are in different repositories, or a target is in no repository), it is the deepest common directory of the resolved targets, `Path(os.path.commonpath([...]))`, replaced by its parent when it is not a directory (two targets of one path). For `one` and `two` in one folder that is the folder.
+
+`_prepare_path_content` takes an optional keyword `label_root: Path | None = None` and labels the page of each file and each routed file from that directory through `_collection_label`; `_file_blocks` takes the same optional keyword. The single-target resolver passes no label root, so its labels stay repository-relative.
+
+The rule covers every shape of a multi-target review of several repositories: two repositories, a file target beside a folder target, and an absolute target. A label of such a review is then unique in the review and resolvable as `label_root / label`, which is what D2 uses. The alternative of prefixing only the colliding labels is rejected below.
 
 Routed files get their label from the same root, so the secret scan resolves them too; which file is *routed* is still decided by the repository-relative label inside `_partition_candidate_files` (`src/devops_cli/ai/review/runner.py:435-446`), which stays unchanged.
 
@@ -50,12 +55,13 @@ They return a six-field positional tuple today (`src/devops_cli/commands/review.
 
 ### D4: The tests of the issue use the two targets of the issue and read the text of each page
 
-`tests/ai/review/test_review_path_routing.py` gets the four cases of the spec delta:
+`tests/ai/review/test_review_path_routing.py` gets the five cases of the spec delta:
 
 1. `one` and `two` are two git repositories in one folder, both holding `same.py` with different text. `_resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)` gives three pages with the labels `one/same.py`, `two/only.py` and `two/same.py`; a `ReviewPipelineOrchestrator` built with `label_root=plan.label_root` and a `MagicMock` client resolves each page's label to a path that exists, and the text of each page holds the text of the file it resolved to. That last check is the point of the issue: the text the model reads and the path the checks read are one file.
 2. The same review resolves the page of `only.py`, which only `two` holds, to `two/only.py`, and the path exists.
-3. `two` alone holding `openspec/changes/1-x/tasks.md` still routes that file off the pages, its label is `two/openspec/changes/1-x/tasks.md`, and that label resolves to the file (D1).
-4. A single target `one` gives the label `same.py` and resolves it to `one/same.py`, as today.
+3. With the pattern `*`, `two` alone holding `openspec/changes/1-x/tasks.md` still routes that file off the pages, its label is `two/openspec/changes/1-x/tasks.md`, and that label resolves to the file (D1).
+4. A single target `one` gives the label `same.py`, sets no label root, and resolves it to `one/same.py`, as today.
+5. The two folders `pkg/one` and `pkg/two` of one repository set no label root; their labels are `pkg/one/same.py` and `pkg/two/same.py`, relative to the repository, and each label resolves to its own file (correction of dan-petty, 2026-12-28).
 
 The `git` fixture of that file answers every git call with the transcript of the first repository (`lambda _: True`, `tests/ai/review/test_review_path_routing.py:198`), and a page builder of two repositories starts git in each of them (`_git_repo_root` and the `ls-files` listing of `_list_git_tracked_candidates`). The test therefore registers one answer for each repository, matched on `call.cwd` (`ProcessCall.cwd`, `tests/support/fakes/process.py:38`), or registers its repositories through one `git` helper that answers per root.
 
@@ -68,7 +74,7 @@ The `git` fixture of that file answers every git call with the transcript of the
 
 ## Risks / Trade-offs
 
-- Labels of a multi-target path review change from `same.py` to `one/same.py`. Findings and session payloads of such reviews name the file from the target folder. A review of one target is untouched, and pre-1.0 there is no compatibility surface.
+- Labels of a path review of several repositories change from `same.py` to `one/same.py`. Findings and session payloads of such reviews name the file from the target folder. A review of one target, and a review of folders of one repository, are untouched, and pre-1.0 there is no compatibility surface.
 - The routing predicate reads the repository-relative label while a page carries the label-root-relative one. A future edit that passes a page label to `is_secret_scan_only` would let a planning document onto the pages of a multi-target review; case 3 of D4 fails then.
 - A label root that is far above the targets (two targets in different trees, which share `/`) gives long labels. They stay unique and resolvable, and no file outside the targets is read, because a label comes from a file that the page builder collected.
 

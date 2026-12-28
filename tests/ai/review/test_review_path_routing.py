@@ -28,6 +28,10 @@ from devops_cli.ai.review.runner import (
     prepare_branch_content,
 )
 from devops_cli.ai.review_schema import Finding
+from devops_cli.commands.review import (
+    _resolve_multi_target_details,
+    _resolve_single_target_details,
+)
 from devops_cli.commands.review import app as review_app
 from devops_cli.review.diff import diff_blocks, diff_file_names
 from devops_cli.security.base import ScanOutcome
@@ -186,16 +190,28 @@ class _RoutingGit:
         return ProcessAnswer()
 
 
+def _git_directory(call: ProcessCall) -> Path | None:
+    """The directory a git call reads, from its `-C` argument, else from its working directory."""
+    argv = call.argv
+    if "-C" in argv:
+        return Path(argv[argv.index("-C") + 1]).resolve()
+    return call.cwd.resolve() if call.cwd is not None else None
+
+
 @pytest.fixture
 def git(git_fake: GitFake) -> Callable[..., None]:
     state_by_root: dict[Path, _RoutingGit] = {}
+
+    def _answers(call: ProcessCall, root: Path) -> bool:
+        directory = _git_directory(call)
+        return directory is not None and directory.is_relative_to(root)
 
     def _get_state(root: Path) -> _RoutingGit:
         resolved = root.resolve()
         if resolved not in state_by_root:
             state = _RoutingGit(root, git_fake)
             state_by_root[resolved] = state
-            git_fake.answer(lambda _: True, state.handle_call)
+            git_fake.answer(lambda call, _root=resolved: _answers(call, _root), state.handle_call)
         return state_by_root[resolved]
 
     def run(repo: Path, *args: str) -> None:
@@ -504,3 +520,155 @@ def test_a_review_of_routed_files_without_the_static_scan_says_nothing_was_scann
         any("secret scan still reads" in line for line in printed),
         any("The static scan is off, so none of the 1 is read." in line for line in printed),
     ) == ([], False, True)
+
+
+# A path review of more than one target names and resolves the file of each target (#12007).
+
+_ONE_SAME = "def run() -> int:\n    return 1\n"
+_TWO_SAME = "def run() -> str:\n    return 'two'\n"
+_TWO_ONLY = "def only() -> int:\n    return 2\n"
+_PLANNING = "openspec/changes/1-x/tasks.md"
+
+
+def _two_repositories(
+    tmp_path: Path, git: Callable[..., None], *, planning_document: bool = False
+) -> tuple[Path, Path, Path]:
+    """Two git repositories `one` and `two` in a folder that is no repository, each with
+    `same.py`, and `only.py` in `two` alone."""
+    folder = tmp_path / "targets"
+    folder.mkdir()
+    one, two = folder / "one", folder / "two"
+    for root in (one, two):
+        root.mkdir()
+        git(root, "init", "-q")
+    (one / "same.py").write_text(_ONE_SAME, encoding="utf-8")
+    (two / "same.py").write_text(_TWO_SAME, encoding="utf-8")
+    (two / "only.py").write_text(_TWO_ONLY, encoding="utf-8")
+    if planning_document:
+        (two / _PLANNING).parent.mkdir(parents=True)
+        (two / _PLANNING).write_text("# Tasks\n", encoding="utf-8")
+    return folder, one, two
+
+
+def _orchestrator(target_dir: Path, label_root: Path | None) -> ReviewPipelineOrchestrator:
+    """The review pipeline of a path review, with the label root of its plan."""
+    client = MagicMock()
+    client._config = None
+    return ReviewPipelineOrchestrator(
+        session_id="s12007", target_dir=target_dir, llm_client=client, label_root=label_root
+    )
+
+
+def _resolved_pages(pages: list[str], target_dir: Path, label_root: Path | None) -> dict[str, Path]:
+    """The path that the review pipeline resolves each page's label to."""
+    orchestrator = _orchestrator(target_dir, label_root)
+    return {
+        label: orchestrator._resolve_file_path(label)
+        for page in pages
+        for label in diff_file_names(page)
+    }
+
+
+def _page_text(pages: list[str], label: str) -> str:
+    """The body of the page that names `label`."""
+    [page] = [p for p in pages if diff_file_names(p) == [label]]
+    return page
+
+
+def test_a_multi_target_review_labels_each_target_s_file(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify `devops review path one two` names `one/same.py` and `two/same.py` apart, and
+    resolves each page to the file whose text the page holds."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
+
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    assert sorted(resolved) == ["one/same.py", "two/only.py", "two/same.py"]
+    assert resolved == {
+        "one/same.py": one / "same.py",
+        "two/only.py": two / "only.py",
+        "two/same.py": two / "same.py",
+    }
+    assert all(path.exists() for path in resolved.values())
+    for label, path in resolved.items():
+        marker = path.read_text(encoding="utf-8").splitlines()[-1]
+        assert marker in _page_text(plan.pages, label)
+
+
+def test_a_file_that_only_the_second_target_holds_resolves(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the page of `only.py`, which `two` alone holds, resolves to `two/only.py`, not to
+    the missing `one/only.py`."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+
+    assert (resolved["two/only.py"], resolved["two/only.py"].exists()) == (
+        two / "only.py",
+        True,
+    )
+    assert not (one / "only.py").exists()
+
+
+def test_a_planning_document_of_a_later_target_stays_off_the_pages(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a change folder of the second target stays off the pages, keeps its multi-target
+    label in the secret-scan files, and that this label resolves to the file."""
+    monkeypatch.chdir(tmp_path)
+    folder, _, two = _two_repositories(tmp_path, git, planning_document=True)
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*", folder, None)
+
+    assert plan.routed_files == [f"two/{_PLANNING}"]
+    assert not any(_PLANNING in label for label in _page_files(plan.pages))
+    orchestrator = _orchestrator(plan.target_dir, plan.label_root)
+    assert orchestrator._resolve_file_path(plan.routed_files[0]) == two / _PLANNING
+
+
+def test_a_single_target_keeps_its_label_and_resolution(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a path review of one folder keeps the repository-relative label and resolves it
+    inside that folder."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, _ = _two_repositories(tmp_path, git)
+
+    plan = _resolve_single_target_details(Path("one"), "*.py", folder, None)
+
+    assert (plan.label_root, _page_files(plan.pages), plan.target_dir) == (
+        None,
+        ["same.py"],
+        one,
+    )
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    assert resolved == {"same.py": one / "same.py"}
+
+
+def test_two_folders_of_one_repository_keep_their_repository_labels(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify two folders of one repository set no label root: their labels stay relative to
+    the repository, and each label resolves to its own file."""
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "project"
+    root.mkdir()
+    git(root, "init", "-q")
+    for folder in ("pkg/one", "pkg/two"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "same.py").write_text(_ONE_SAME, encoding="utf-8")
+
+    plan = _resolve_multi_target_details([Path("pkg/one"), Path("pkg/two")], "*.py", root, None)
+
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root)
+    assert plan.label_root is None
+    assert resolved == {
+        "pkg/one/same.py": root / "pkg/one/same.py",
+        "pkg/two/same.py": root / "pkg/two/same.py",
+    }

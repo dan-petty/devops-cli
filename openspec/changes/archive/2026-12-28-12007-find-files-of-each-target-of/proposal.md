@@ -8,11 +8,11 @@ The two folders also give their files the same label today: `_review_label` name
 
 ## What Changes
 
-- A path review of more than one target labels each file relative to the deepest directory that holds every target, so `one/same.py` and `two/same.py` are two files of the review, with two labels, two pages and two payloads. A path review of one target keeps its labels, relative to the repository of the target.
+- A path review of more than one target that is not in one repository labels each file relative to the deepest directory that holds every target, so `one/same.py` and `two/same.py` are two files of the review, with two labels, two pages and two payloads. A path review of one target, and a path review of folders of one repository, keep their labels, relative to the repository of the target (correction of dan-petty, 2026-12-28).
 - The label root travels with the review: `_prepare_path_content` and `_file_blocks` take an optional `label_root` (`src/devops_cli/ai/review/runner.py`), `execute_review_workflow` and `ReviewPipelineOrchestrator` take an optional `label_root`, and `_resolve_file_path` resolves a label against that root, without the fallbacks that resolve a name inside the one `target_dir`.
 - The routing predicate stays on the repository-relative label: a planning document, a generated reference or a lockfile of any target still stays off the pages and still reaches the secret scan.
 - `_resolve_single_target_details` and `_resolve_multi_target_details` in `src/devops_cli/commands/review.py` return one frozen dataclass `_PathReviewPlan` with the pages, title, routed files, `target_dir`, `target_ref` and `label_root`.
-- Add offline tests in `tests/ai/review/test_review_path_routing.py`: two folders that both hold `same.py`, a file that only the second folder holds, a planning document in the second folder, and a single-target review.
+- Add offline tests in `tests/ai/review/test_review_path_routing.py`: two folders that both hold `same.py`, a file that only the second folder holds, a planning document in the second folder, a single-target review, and two folders of one repository.
 - The change alters what a consumer observes: the file labels of a multi-target path review appear in the page text, in the finding locations and in the session payload, and the files that the scanners and the checks read change. It therefore carries a spec delta.
 - Fits one pull request.
 

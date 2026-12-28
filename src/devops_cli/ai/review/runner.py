@@ -432,6 +432,16 @@ def _review_label(path: Path, root: Path, repo_root: Path | None) -> Path:
     return path.relative_to(root) if path.is_relative_to(root) else path
 
 
+def _collection_label(
+    path: Path, root: Path, repo_root: Path | None, label_root: Path | None
+) -> Path:
+    """The label of a collected file: from `label_root` when a path review of several targets has
+    one, else from the repository of the file, else from the folder of its target."""
+    if label_root is None:
+        return _review_label(path, root, repo_root)
+    return _review_label(path, label_root, None)
+
+
 def _partition_candidate_files(root: Path, pattern: str) -> tuple[list[Path], list[Path]]:
     """The files under root a path review reads, in review order, and those it routes to the
     secret scan alone (`is_secret_scan_only`, #948, #1151)."""
@@ -468,8 +478,12 @@ def _routed_changes(
     ]
 
 
-def _file_blocks(root: Path, files: Sequence[Path]) -> list[str]:
-    """The review blocks of files collected under root, each under its review label."""
+def _file_blocks(root: Path, files: Sequence[Path], *, label_root: Path | None = None) -> list[str]:
+    """The review blocks of files collected under root, each under its review label.
+
+    `label_root` is the directory that a path review of more than one target labels its files
+    from (#12007). With no label root, a file is named from its repository, else from `root`.
+    """
     blocks: list[str] = []
     repo_root = _git_repo_root(root)
 
@@ -478,7 +492,7 @@ def _file_blocks(root: Path, files: Sequence[Path]) -> list[str]:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        file_label = _review_label(p, root, repo_root)
+        file_label = _collection_label(p, root, repo_root, label_root)
         suffix = file_label.suffix.lstrip(".") or "text"
         numbered = number_source_lines(text)
         blocks.append(f"### File: {file_label}\n```{suffix}\n{numbered.removesuffix(chr(10))}\n```")
@@ -639,10 +653,19 @@ _detect_base_branch = detect_base_branch
 
 
 def _prepare_path_content(
-    target: Path, pattern: str, *, working_directory: Path
+    target: Path,
+    pattern: str,
+    *,
+    working_directory: Path,
+    label_root: Path | None = None,
 ) -> tuple[list[str], str, list[str]]:
     """Prepare paginated pages, title, and the files kept off the pages for the secret scan
-    alone, for a path review target inside the review boundary of `working_directory`."""
+    alone, for a path review target inside the review boundary of `working_directory`.
+
+    `label_root` is the directory that a path review of more than one target labels the files of
+    every target from: only that review passes one (#12007). Which files are routed to the
+    secret scan alone is decided by the label inside the repository, not by this label.
+    """
     import typer
 
     from devops_cli.config.constants import CONST_MAX_FILE_SIZE_BYTES
@@ -662,12 +685,9 @@ def _prepare_path_content(
             )
             print_error(err_size, prefix=False)
             raise typer.Exit(0)
-        repo_root = _git_repo_root(target_resolved)
-        file_label = (
-            str(target_resolved.relative_to(repo_root))
-            if repo_root and target_resolved.is_relative_to(repo_root)
-            else target_resolved.name
-        )
+        file_label = _collection_label(
+            target_resolved, target_resolved.parent, _git_repo_root(target_resolved), label_root
+        ).as_posix()
         suffix = target_resolved.suffix.lstrip(".") or "text"
         content = target_resolved.read_text(encoding="utf-8", errors="replace")
         numbered = number_source_lines(content)
@@ -681,9 +701,12 @@ def _prepare_path_content(
         )
         print_info(collecting_msg, prefix=False)
         reviewed, routed_paths = _partition_candidate_files(target_resolved, pattern)
-        blocks = _file_blocks(target_resolved, reviewed)
+        blocks = _file_blocks(target_resolved, reviewed, label_root=label_root)
         repo_root = _git_repo_root(target_resolved)
-        routed = [_review_label(p, target_resolved, repo_root).as_posix() for p in routed_paths]
+        routed = [
+            _collection_label(p, target_resolved, repo_root, label_root).as_posix()
+            for p in routed_paths
+        ]
         title = str(target_resolved)
 
     if not blocks and not routed:
@@ -1538,6 +1561,7 @@ def execute_review_workflow(
     partial_context: bool = False,
     in_runner: bool = False,
     repo: str | None = None,
+    label_root: Path | None = None,
 ) -> list[ReviewResult | str]:
     """Common review execution workflow for path, branch, and PR reviews.
 
@@ -1553,6 +1577,9 @@ def execute_review_workflow(
     refuses the user namespace that the sandbox needs. There no scanner starts, and the review
     lists each scanner as not run (ADR 0081). Everywhere else the review runs its tools in the
     bubblewrap sandbox (#2096).
+
+    `label_root` is the directory that a path review of more than one target labels its files
+    from, and that the pipeline resolves each page's label against (#12007).
     """
     from devops_cli.lang import MESSAGES
 
@@ -1608,6 +1635,7 @@ def execute_review_workflow(
                 in_runner=in_runner,
                 repo=repo,
                 session=session,
+                label_root=label_root,
             )
             session.results = results
             return results
@@ -1636,6 +1664,7 @@ def _run_review_with_executor(
     in_runner: bool,
     repo: str | None = None,
     session: _SessionRun | None = None,
+    label_root: Path | None = None,
 ) -> list[ReviewResult | str]:
     """Build the orchestrator of the review with `executor` and run the review of `all_files`.
     `session` takes the orchestrator, so the caller reads the files that failed (#5170)."""
@@ -1662,6 +1691,7 @@ def _run_review_with_executor(
         base_revision=base_revision,
         partial_context=partial_context,
         tool_executor=executor,
+        label_root=label_root,
     )
     if session is not None:
         session.orchestrator = orchestrator

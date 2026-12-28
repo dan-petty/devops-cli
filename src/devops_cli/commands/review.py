@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -216,12 +218,40 @@ def _init_logfire_if_enabled(logfire: bool | None, settings: Settings) -> None:
 # =============================================================================
 
 
+@dataclass(frozen=True)
+class _PathReviewPlan:
+    """What a path review reads: its pages, title, the files it routes to the secret scan alone,
+    the directory the review runs in, the reference of its targets, and the directory that the
+    pages of a review of several targets label their files from (#12007)."""
+
+    pages: list[str]
+    title: str
+    routed_files: list[str]
+    target_dir: Path
+    target_ref: str
+    label_root: Path | None
+
+
+def _multi_target_label_root(targets: Sequence[Path]) -> Path | None:
+    """The directory that a path review of several targets labels its files from.
+
+    It is None when every target is in one repository: such a review keeps the labels relative to
+    that repository. Otherwise it is the deepest directory that holds every target, so each label
+    names its file on its own and no label of one target can resolve inside another.
+    """
+    repo_roots = {_git_repo_root(target) for target in targets}
+    if len(repo_roots) == 1 and None not in repo_roots:
+        return None
+    common = Path(os.path.commonpath([str(target) for target in targets]))
+    return common if common.is_dir() else common.parent
+
+
 def _resolve_single_target_details(
     target_path: Path,
     pattern: str,
     working_directory: Path,
     override_pages: list[str] | None,
-) -> tuple[list[str], str, list[str], Path, str]:
+) -> _PathReviewPlan:
     from devops_cli.git.operations import git_show_toplevel
 
     target = working_directory / target_path
@@ -246,7 +276,9 @@ def _resolve_single_target_details(
         if top is not None
         else (target_resolved if target_resolved.is_dir() else target_resolved.parent)
     )
-    return pages, title, routed_files, target_dir, str(target_resolved)
+    return _PathReviewPlan(
+        pages, title, routed_files, target_dir, str(target_resolved), label_root=None
+    )
 
 
 def _resolve_multi_target_details(
@@ -254,16 +286,20 @@ def _resolve_multi_target_details(
     pattern: str,
     working_directory: Path,
     override_pages: list[str] | None,
-) -> tuple[list[str], str, list[str], Path, str]:
+) -> _PathReviewPlan:
+    resolved_targets = [(working_directory / t).resolve() for t in path_targets]
+    label_root = _multi_target_label_root(resolved_targets)
     all_pages: list[str] = []
     target_names: list[str] = []
     routed_files: list[str] = []
     first_target_dir = working_directory
-    for t in path_targets:
-        t_resolved = (working_directory / t).resolve()
+    for t_resolved in resolved_targets:
         if override_pages is None:
             t_pages, _, t_routed = _prepare_path_content(
-                t_resolved, pattern, working_directory=working_directory
+                t_resolved,
+                pattern,
+                working_directory=working_directory,
+                label_root=label_root,
             )
             all_pages.extend(t_pages)
             routed_files.extend(t_routed)
@@ -276,7 +312,9 @@ def _resolve_multi_target_details(
     target_ref = ", ".join(target_names[:3]) + (
         f" (+{len(target_names) - 3} more)" if len(target_names) > 3 else ""
     )
-    return pages, title, routed_files, first_target_dir, target_ref
+    return _PathReviewPlan(
+        pages, title, routed_files, first_target_dir, target_ref, label_root=label_root
+    )
 
 
 def _execute_path_review(
@@ -295,28 +333,29 @@ def _execute_path_review(
 ) -> None:
     print_info("Scanning in place (uncommitted work)...", prefix=False)
     if len(path_targets) == 1:
-        pages, title, routed_files, target_dir, target_ref = _resolve_single_target_details(
+        plan = _resolve_single_target_details(
             path_targets[0], pattern, working_directory, override_pages
         )
     else:
-        pages, title, routed_files, target_dir, target_ref = _resolve_multi_target_details(
+        plan = _resolve_multi_target_details(
             path_targets, pattern, working_directory, override_pages
         )
 
     execute_review_workflow(
-        pages,
-        title,
+        plan.pages,
+        plan.title,
         summary,
         clients,
         target_type="path",
-        target_ref=target_ref,
-        target_dir=target_dir,
+        target_ref=plan.target_ref,
+        target_dir=plan.target_dir,
         stage_flags=stage_flags,
         concurrency=concurrency,
         parallel=parallel,
         full_output=full,
-        routed_files=routed_files,
+        routed_files=plan.routed_files,
         in_runner=in_runner,
+        label_root=plan.label_root,
     )
 
 
