@@ -273,6 +273,46 @@ def test_missing_and_empty_private_rules_file_block_public_promotion(tmp_path: P
     assert (loaded.refused, loaded.public_allowed) == (None, True)
 
 
+def test_private_rule_file_with_extend_path_blocks_public_promotion(tmp_path: Path) -> None:
+    """A private rule file that names a second file with `extend.path` sets `public_allowed=False`
+    and keeps its own rules (#11902)."""
+    far = tmp_path / "far.toml"
+    far.write_text("[[rules]]\nid = 'far'\nregex = 'example[.]org'\n", encoding="utf-8")
+    near = tmp_path / "near.toml"
+    near.write_text(
+        "[extend]\npath = 'far.toml'\n\n[[rules]]\nid = 'near'\nregex = 'ownrule[.]example'\n",
+        encoding="utf-8",
+    )
+
+    rules, allowed = load_private_rules(near)
+    assert [rule.id for rule in rules] == ["near"]
+    assert allowed is False
+
+    own = gate_text("host ownrule.example", settings=_settings(private_rules_path=near))
+    assert own.private_rules == ("private_rule:near",)
+    assert own.public_allowed is False
+
+    other = gate_text("host x.example.org", settings=_settings(private_rules_path=near))
+    assert other.private_rules == ()
+    assert other.public_allowed is False
+
+
+def test_private_rule_file_with_extend_use_default_stays_allowed(tmp_path: Path) -> None:
+    """`extend.useDefault = true` keeps `public_allowed=True` for a file with a valid rule (#11902)."""
+    use_default = tmp_path / "use-default.toml"
+    use_default.write_text(
+        "[extend]\nuseDefault = true\n\n[[rules]]\nid = 'near'\nregex = 'ownrule[.]example'\n",
+        encoding="utf-8",
+    )
+
+    rules, allowed = load_private_rules(use_default)
+    assert [rule.id for rule in rules] == ["near"]
+    assert allowed is True
+
+    res = gate_text("clean lesson", settings=_settings(private_rules_path=use_default))
+    assert (res.private_rules, res.public_allowed) == ((), True)
+
+
 def test_the_gate_reads_the_rule_file_of_the_hook_only_with_no_setting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
