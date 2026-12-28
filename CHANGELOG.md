@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.26](https://github.com/dan-petty/devops-cli/compare/v0.450.25...v0.450.26) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** end a brain run with exit 75 when Valkey is down ([#12049](https://github.com/dan-petty/devops-cli/issues/12049)) ([189ccb8](https://github.com/dan-petty/devops-cli/commit/189ccb8a4d106dec094ef76e6479400876116f47))
+
 ## [0.450.25](https://github.com/dan-petty/devops-cli/compare/v0.450.24...v0.450.25) (2026-12-28)
 
 
