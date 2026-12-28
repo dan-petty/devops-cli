@@ -24,6 +24,7 @@ from devops_cli.exceptions import RoadmapRefineError
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.pull_form import PLACEHOLDER_ERROR_TYPE
 from devops_cli.roadmap.refine.refine import (
+    CannotBuild,
     RefineFailure,
     RefinementProposal,
     RefinePlan,
@@ -215,6 +216,59 @@ def test_a_cut_text_in_a_deferred_part_fails_the_schema() -> None:
     assert _violations(VALID | {"deferred": [DEFERRED_CUT]}) == [
         ("deferred", PLACEHOLDER_ERROR_TYPE)
     ]
+
+
+CANNOT_BUILD_STUB = {
+    "proposal": None,
+    "cannot_build": {
+        "reason": "Placeholder reason.",
+        "evidence": "Placeholder evidence.",
+        "agent_command": ["echo test"],
+    },
+}
+
+
+def test_a_cannot_build_reply_with_a_stub_reason_and_evidence_fails_the_schema() -> None:
+    """A stub of one more word than `placeholder` fails the schema, and a real reason passes
+    (#12038)."""
+    with pytest.raises(ValidationError) as raised:
+        CannotBuild.model_validate(
+            {
+                "reason": "Placeholder reason.",
+                "evidence": "Placeholder evidence.",
+                "agent_command": ["echo test"],
+            }
+        )
+
+    assert [(str(error["loc"][0]), error["type"]) for error in raised.value.errors()] == [
+        ("reason", PLACEHOLDER_ERROR_TYPE),
+        ("evidence", PLACEHOLDER_ERROR_TYPE),
+    ]
+
+    real = {
+        "reason": "The placeholder of the template stays in the body.",
+        "evidence": "The check fails on the base, and the head passes it.",
+        "agent_command": ["echo test"],
+    }
+    assert CannotBuild.model_validate(real).reason == real["reason"]
+
+
+def test_two_stub_cannot_build_replies_write_nothing_and_keep_the_next_step(
+    store: InMemoryRoadmapStore, git_repo: Path, model_fake: ModelFake
+) -> None:
+    """A cannot-build stub goes back to the model once and keeps no next step of the item
+    (#12038)."""
+    model_fake.answer(json.dumps(CANNOT_BUILD_STUB))
+    before = store.item(1)
+
+    plan = _plan(store, git_repo, model_fake)
+    applied = apply_refine(store, plan)
+
+    (failure,) = plan.failed_items
+    assert (failure.item.number, failure.placeholder, failure.item_caused) == (1, True, False)
+    assert (plan.refined_items, plan.has_writes, len(model_fake.sent)) == ([], False, 2)
+    assert (applied.refined_count, store.job_writes(), store.comments_on(1)) == (0, [], [])
+    assert (store.item(1), store.read_issue_body(1)) == (before, "Make a report.")
 
 
 def test_a_real_reply_passes_and_none_is_a_valid_suspected_block() -> None:

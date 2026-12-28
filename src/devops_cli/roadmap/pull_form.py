@@ -103,12 +103,6 @@ _PLACEHOLDERS: Final[frozenset[str]] = frozenset(
         "foo",
         "bar",
         "test",
-        "tbd",
-        "todo",
-        "wip",
-        "fixme",
-        "placeholder",
-        "lorem ipsum",
         "n/a",
         "na",
         "none",
@@ -125,8 +119,14 @@ _PLACEHOLDERS: Final[frozenset[str]] = frozenset(
         "pending",
         "draft",
         "temporary",
-        "placeholder not final",
     }
+)
+# The first words that say that the text is a stub, whatever follows them (#12038). A text that
+# starts with one of these words stands in for the real text, such as `Placeholder reason.` or
+# `TODO: run the script`. A word that can open a real text, such as `Draft`, `Test` or `x`, stays
+# in `_PLACEHOLDERS` alone.
+_PLACEHOLDER_LEAD_WORDS: Final[frozenset[str]] = frozenset(
+    {"placeholder", "lorem", "tbd", "todo", "wip", "fixme"}
 )
 _PLACEHOLDER_EDGES: Final[str] = " \t\r\n.,:;!?-_*<>[]()`'\""
 # The start of the text that a model writes when it declines the task: "Not yet: I need to inspect
@@ -151,11 +151,22 @@ def ends_cut(text: str) -> bool:
     return _CUT_END.search(text) is not None
 
 
+def _first_word(text: str) -> str:
+    """The first word of `text` after the leading whitespace and punctuation, without case."""
+    kept = text.lstrip(_PLACEHOLDER_EDGES)
+    word = kept.split(maxsplit=1)[0] if kept else ""
+    return word.strip(_PLACEHOLDER_EDGES).casefold()
+
+
 def is_placeholder(text: str) -> bool:
-    """Whether `text` is a text that stands in for the real text, such as `x`, `placeholder` or
-    "Not yet: I need to inspect the repository first."."""
+    """Whether `text` is a text that stands in for the real text, such as `x`, `placeholder`,
+    "Not yet: I need to inspect the repository first." or "Placeholder reason." (#12038)."""
     kept = text.strip(_PLACEHOLDER_EDGES).casefold()
-    return kept in _PLACEHOLDERS or text.strip().casefold().startswith(_PLACEHOLDER_LEAD)
+    return (
+        kept in _PLACEHOLDERS
+        or _first_word(text) in _PLACEHOLDER_LEAD_WORDS
+        or text.strip().casefold().startswith(_PLACEHOLDER_LEAD)
+    )
 
 
 def _reply_text(text: str) -> str:
