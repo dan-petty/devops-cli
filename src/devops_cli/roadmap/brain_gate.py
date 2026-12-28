@@ -120,14 +120,20 @@ class CompiledGitleaksRule:
 
 
 _PUBLIC_RULES_CACHE: tuple[CompiledGitleaksRule, ...] | None = None
-_PRIVATE_RULES_CACHE: dict[tuple[Path, int, int], tuple[CompiledGitleaksRule, ...]] = {}
+_PRIVATE_RULES_CACHE: dict[
+    tuple[Path, int, int], tuple[tuple[CompiledGitleaksRule, ...], bool]
+] = {}
 
 
 def _compile_gitleaks_toml(raw_toml: str) -> tuple[CompiledGitleaksRule, ...]:
     """Parse a gitleaks TOML string and compile every `[[rules]]` regex and regex allowlist."""
     if not raw_toml.strip():
         return ()
-    data = tomllib.loads(raw_toml)
+    return _compile_gitleaks_data(tomllib.loads(raw_toml))
+
+
+def _compile_gitleaks_data(data: Mapping[str, Any]) -> tuple[CompiledGitleaksRule, ...]:
+    """Compile every `[[rules]]` regex and regex allowlist of a parsed gitleaks TOML table."""
     compiled: list[CompiledGitleaksRule] = []
     for entry in data.get("rules", ()):
         rule_id = str(entry.get("id", "")).strip()
@@ -147,6 +153,18 @@ def _compile_gitleaks_toml(raw_toml: str) -> tuple[CompiledGitleaksRule, ...]:
             )
         )
     return tuple(compiled)
+
+
+def _has_extend_path(data: Mapping[str, Any]) -> bool:
+    """Return True when a parsed gitleaks TOML table names a second file with `extend.path`.
+
+    The gate reads one file only, so a file that extends another one has rules that the gate does
+    not see (#11902). `extend.useDefault` names no file and stays allowed."""
+    extend = data.get("extend")
+    if not isinstance(extend, Mapping):
+        return False
+    path = extend.get("path")
+    return isinstance(path, str) and bool(path.strip())
 
 
 def _compile_rule_allowlists(
@@ -207,14 +225,17 @@ def load_private_rules(path: Path | None) -> tuple[tuple[CompiledGitleaksRule, .
     cache_key = (resolved, stat.st_mtime_ns, stat.st_size)
     cached = _PRIVATE_RULES_CACHE.get(cache_key)
     if cached is not None:
-        return cached, bool(cached)
+        return cached
     try:
         raw = resolved.read_text(encoding="utf-8")
-        rules = _compile_gitleaks_toml(raw)
+        data = tomllib.loads(raw)
+        rules = _compile_gitleaks_data(data)
     except OSError, tomllib.TOMLDecodeError, re.error:
         return (), False
-    _PRIVATE_RULES_CACHE[cache_key] = rules
-    return rules, bool(rules)
+    public_allowed = bool(rules) and not _has_extend_path(data)
+    result = (rules, public_allowed)
+    _PRIVATE_RULES_CACHE[cache_key] = result
+    return result
 
 
 def _shannon_entropy(token: str) -> float:
