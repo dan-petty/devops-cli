@@ -25,7 +25,7 @@ jobs:
     name: Private-data guard
     # The pin of a long tag can be longer than 120 characters.
     # yamllint disable-line rule:line-length
-    uses: dan-petty/github-workflows/.github/workflows/private-data.yml@bcfccce2b293b76d1345c0ca2e67654f7d5eb1c4 # v0.28.6
+    uses: dan-petty/github-workflows/.github/workflows/private-data.yml@691ae126daecafb7947d94a8e894ccdd02c90b34 # v0.28.7
     permissions:
       contents: read # Check out the repository.
     with:
