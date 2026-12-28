@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.24](https://github.com/dan-petty/devops-cli/compare/v0.450.23...v0.450.24) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** refuse a stub text as the next step of refine ([#12041](https://github.com/dan-petty/devops-cli/issues/12041)) ([df951fd](https://github.com/dan-petty/devops-cli/commit/df951fdfbe47495bb573d6d6b493150978bb81ea))
+
 ## [0.450.23](https://github.com/dan-petty/devops-cli/compare/v0.450.22...v0.450.23) (2026-12-28)
 
 
