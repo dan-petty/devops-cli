@@ -19,13 +19,16 @@ from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.refine.refine import DependencyGraph
 from devops_cli.roadmap.stage.stage import (
     LeftOut,
+    StageFilter,
     StageSelection,
+    named_items,
     parse_filters,
     select_stageable,
 )
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
+    Item,
     ItemField,
     RefineRecordKey,
     StageRecordKey,
@@ -878,3 +881,24 @@ def test_a_named_issue_that_is_closed_or_no_item_carries_its_kind(
     kinds = [left.kind for number in (closed, 99) for left in _select(store, item=number).left_out]
 
     assert kinds == ["closed", "not_item"]
+
+
+def test_named_items_reads_the_open_issues_only(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The selection reads the open listing, so it converts no closed issue (#11959)."""
+    later = _seed(store, "fix(roadmap): the job drops a comment", priority="P2-Medium")
+    urgent = _seed(store, "feat(roadmap): the tracker", priority="P0-Critical")
+    low = _seed(store, "docs(k8s): fix a path", priority="P2-Medium", labels=("type/docs",))
+    closed = _seed(store, state=GitHubState.CLOSED)
+    _seed(store, priority="P0-Critical", state=GitHubState.CLOSED)
+
+    def refuse() -> list[Item]:
+        raise AssertionError("The stage selection reads store.items()")
+
+    monkeypatch.setattr(store, "items", refuse)
+
+    numbers = [item.number for item in named_items(store, StageFilter({}))]
+
+    assert numbers == [urgent, later, low]
+    assert closed not in numbers

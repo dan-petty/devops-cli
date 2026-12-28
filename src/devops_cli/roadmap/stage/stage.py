@@ -365,9 +365,7 @@ def walk_named[T](
 
 def _open_items(store: RoadmapStore) -> list[Item]:
     """The open items, highest priority first."""
-    return sorted(
-        (item for item in store.items() if item.state is GitHubState.OPEN), key=priority_order
-    )
+    return sorted(store.open_items(), key=priority_order)
 
 
 def named_items(store: RoadmapStore, filters: StageFilter) -> list[Item]:
