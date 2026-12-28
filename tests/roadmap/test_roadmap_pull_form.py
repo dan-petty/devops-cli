@@ -112,6 +112,12 @@ FILLER_REFUSAL = "Not yet: I need to inspect the repository first."
         "draft",
         "temporary",
         "Placeholder not final.",
+        # A stub of one more word (#12038).
+        "Placeholder reason.",
+        "Placeholder evidence.",
+        "Placeholder with different words.",
+        "  - PLACEHOLDER value.",
+        "TODO: run the script",
     ],
 )
 def test_a_stand_in_text_is_a_placeholder(text: str) -> None:
@@ -129,6 +135,15 @@ def test_a_stand_in_text_is_a_placeholder(text: str) -> None:
         "Draft the release notes",
         "Ignore the pending items",
         "The placeholder is not final",
+        "The placeholder of the template stays in the body.",
+        "None of the tests pass.",
+        "Test results show a pass.",
+        # A first word of `_PLACEHOLDERS` that opens a real text (#12038).
+        "- [x] The test passes.",
+        "`x` is None when the file is empty",
+        "Y axis has no unit",
+        "N/A: the change adds no tool",
+        "bar chart loses its labels",
     ],
 )
 def test_a_real_text_is_no_placeholder(text: str) -> None:
@@ -139,7 +154,7 @@ class _Reply(BaseModel):
     answer: ReplyText
 
 
-@pytest.mark.parametrize("text", ["x", "probe", "__PROBE__", FILLER_REFUSAL])
+@pytest.mark.parametrize("text", ["x", "probe", "__PROBE__", FILLER_REFUSAL, "Placeholder reason."])
 def test_reply_text_refuses_a_placeholder_with_its_error_type(text: str) -> None:
     with pytest.raises(ModelValidationError) as raised:
         _Reply(answer=text)

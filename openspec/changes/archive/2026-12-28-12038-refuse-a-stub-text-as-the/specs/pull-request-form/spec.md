@@ -10,7 +10,7 @@
 - **THEN** the call returns `True`, and `ReplyText` refuses the text with the type `placeholder_text`
 
 #### Scenario: A stub with leading punctuation and capital letters
-- **WHEN** `is_placeholder` gets `  - PLACEHOLDER value.`
+- **WHEN** `is_placeholder` gets `- PLACEHOLDER value.` with 2 spaces and no other text before the dash
 - **THEN** the call returns `True`
 
 #### Scenario: A sentence that uses the word after its first word
@@ -18,8 +18,8 @@
 - **THEN** the call returns `False`, and a `ReplyText` with that text validates
 
 #### Scenario: A real text that starts with an entry of the fixed list
-- **WHEN** `is_placeholder` gets `Draft the release notes`, `Ignore the pending items` or `None of the tests pass.`
-- **THEN** the call returns `False`, because `draft`, `ignore` and `none` are entries of `_PLACEHOLDERS` that `_PLACEHOLDER_LEAD_WORDS` does not hold
+- **WHEN** `is_placeholder` gets `Draft the release notes`, `Ignore the pending items`, `None of the tests pass.`, `Test results show a pass.`, `- [x] The test passes.`, `x is None when the file is empty`, `Y axis has no unit`, `N/A: the change adds no tool` or `bar chart loses its labels`
+- **THEN** the call returns `False`, because the first word of each of these texts is an entry of `_PLACEHOLDERS` that `_PLACEHOLDER_LEAD_WORDS` does not hold
 
 #### Scenario: A text that is an entry of the fixed list
 - **WHEN** `is_placeholder` gets `placeholder` or `none`
