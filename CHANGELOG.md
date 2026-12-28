@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.22](https://github.com/dan-petty/devops-cli/compare/v0.450.21...v0.450.22) (2026-12-28)
+
+
+### Bug Fixes
+
+* **k8s:** raise the tmp limit of the alternatives prepare step ([#12024](https://github.com/dan-petty/devops-cli/issues/12024)) ([198168a](https://github.com/dan-petty/devops-cli/commit/198168a997e4cce62cbffe59262954f5be9dbd41)), refs [#12021](https://github.com/dan-petty/devops-cli/issues/12021)
+* **review:** find files of each target of a watch review ([#12031](https://github.com/dan-petty/devops-cli/issues/12031)) ([423214e](https://github.com/dan-petty/devops-cli/commit/423214e4c4f33a4b99d899aa7d2d8fb50816c9e7))
+
 ## [0.450.21](https://github.com/dan-petty/devops-cli/compare/v0.450.20...v0.450.21) (2026-12-28)
 
 
