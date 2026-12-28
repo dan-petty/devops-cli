@@ -3082,6 +3082,12 @@ class RoadmapMessages:
         "changed it since and the run stopped before writing it. Nothing was written; the next "
         "run reads the issue again and plans with that change."
     )
+    # A write of a new body that would replace a text that the caller did not read (#11968).
+    item_body_changed: str = (
+        "The body of {item} changed on GitHub since this run read it, so the run stopped before "
+        "writing it. Nothing was written; the next run reads the issue again and plans with that "
+        "change."
+    )
     item_value_unset: str = "unset"
     # The reads of the Service API by `devops roadmap service` (#4595).
     service_read_failed: str = "Could not read the Service state"

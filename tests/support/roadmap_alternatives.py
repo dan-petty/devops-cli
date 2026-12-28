@@ -6,10 +6,14 @@ import json
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+)
 from devops_cli.roadmap.alternatives import AlternativesPlan
 
 if TYPE_CHECKING:
-    from devops_cli.roadmap.stores.store import RoadmapStore
+    from devops_cli.roadmap.stores.store import Item, RoadmapStore
     from tests.support.fakes.http import WebFake
 
 
@@ -28,6 +32,21 @@ def apply_alternatives(store: RoadmapStore, plan: AlternativesPlan) -> int:
     for failure in plan.failures:
         writer.settle(failure)
     return writer.written
+
+
+def with_check_block(store: RoadmapStore, number: int) -> Item:
+    """Item `number` with the block of a check in its body, as each written check leaves it. A test
+    that records a check in the job record alone makes the item of a block that is gone, which is
+    due (#11968)."""
+    block = (
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\n"
+        "Alternatives check of 2026-11-14.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+    )
+    store.write_issue_body(number, f"{store.read_issue_body(number)}\n\n{block}")
+    item = store.item(number)
+    assert item is not None
+    return item
 
 
 def record_deps_dev_package(

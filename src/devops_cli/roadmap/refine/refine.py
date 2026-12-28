@@ -6091,8 +6091,11 @@ def read_round(
     files: BlobReader,
 ) -> RefinedItem | RoundInput:
     """Read GitHub and the clone for one item, and give the input of the proposal model, or the
-    result of a round that needs no model call (`_early_result`)."""
+    result of a round that needs no model call (`_early_result`). The item can come from an older
+    listing, so it takes the body of this read: the store writes a new body only over the body of
+    the item (#11968)."""
     current_body = store.read_issue_body(item.number)
+    item = item.model_copy(update={"body": current_body})
     if (early := _early_result(item, current_body, on=web.on)) is not None:
         return early
     ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens, files=files)
@@ -7640,7 +7643,12 @@ def _record_unwritten(
     only repeat it: an item too big to refine, or an item whose job failed (#3632). A Ready item
     whose job failed before a round decided its new covering tool goes back to New, so that the
     stage job takes no item with an open `covers` question (#8248)."""
-    from devops_cli.roadmap.checkout import CheckoutJob, end_write_check_in, write_check_in_end
+    from devops_cli.roadmap.checkout import (
+        CheckoutJob,
+        changed_checks_in,
+        end_write_check_in,
+        write_check_in_end,
+    )
 
     if r.record_only and _body_unchanged_since_read(store, r.item.number, r.body_hash):
         marks: JobRecord = {
@@ -7668,12 +7676,13 @@ def _record_unwritten(
                 unit=held_unit,
                 result=r.next_step.value,
             )
-            write_status(
-                store,
-                r.item,
-                StatusFacts(needs_refine=True),
-                marks={**marks, **checkin},
-            )
+            with changed_checks_in(store, r.item.number, CheckoutJob.REFINE, unit=held_unit):
+                write_status(
+                    store,
+                    r.item,
+                    StatusFacts(needs_refine=True),
+                    marks={**marks, **checkin},
+                )
         else:
             write_check_in_end(
                 store,
@@ -7872,7 +7881,9 @@ def _apply_refined(
     an item too big to refine or whose job failed. The counts are zero for an item that refine
     leaves as it is. A body that changed since the read counts as a changed item (#5299)."""
     from devops_cli.roadmap.checkout import (
+        CHECKOUT_CHANGED,
         CheckoutJob,
+        changed_checks_in,
         check_in,
         end_write_check_in,
         write_check_in_end,
@@ -7892,7 +7903,7 @@ def _apply_refined(
         closed_fallback=r.item.body if unit is not None else None,
     ):
         if unit is not None:
-            check_in(store, r.item.number, CheckoutJob.REFINE, unit=unit, result="changed")
+            check_in(store, r.item.number, CheckoutJob.REFINE, unit=unit, result=CHECKOUT_CHANGED)
         return RefineApplied(changed_count=1)
 
     held_unit = _ensure_refine_unit(store, r.item, repo=repo, unit=unit, attempt_out=attempt_out)
@@ -7917,30 +7928,18 @@ def _apply_refined(
 
     # Status change & marks: a Ready item refine finds not ready goes back to New (#1515), unless
     # a person set the label (#2951, ADR 0042).
-    readied = 0
-    if r.is_ready:
+    if r.is_ready or (r.item.status == CONST_ROADMAP_STATUS_READY and owns_status(r.item)):
         checkin = end_write_check_in(
             store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=result_name
         )
-        write_status(
-            store,
-            r.item,
-            StatusFacts(),
-            marks={**marks, **checkin},
-            body=body_to_write,
-        )
-        readied = 1
-    elif r.item.status == CONST_ROADMAP_STATUS_READY and owns_status(r.item):
-        checkin = end_write_check_in(
-            store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=result_name
-        )
-        write_status(
-            store,
-            r.item,
-            StatusFacts(needs_refine=True),
-            marks={**marks, **checkin},
-            body=body_to_write,
-        )
+        with changed_checks_in(store, r.item.number, CheckoutJob.REFINE, unit=held_unit):
+            write_status(
+                store,
+                r.item,
+                StatusFacts() if r.is_ready else StatusFacts(needs_refine=True),
+                marks={**marks, **checkin},
+                body=body_to_write,
+            )
     else:
         write_check_in_end(
             store,
@@ -7977,7 +7976,7 @@ def _apply_refined(
         comments = 1
     return RefineApplied(
         refined_count=1,
-        readied_count=readied,
+        readied_count=1 if r.is_ready else 0,
         split_count=1 if r.needs_split else 0,
         comments_posted=comments,
     )

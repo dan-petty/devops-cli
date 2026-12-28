@@ -1523,6 +1523,20 @@ def require_unchanged(
     )
 
 
+def require_same_body(name: str, read: str, now: str, operation: str) -> None:
+    """Refuse a write of a new body to issue `name` when the issue holds the text `now`, but the
+    caller made the new body from `read`: the write would take away what another writer added
+    since (#11968). An earlier write of the caller can add the close of an open block, which is no
+    change (#6729)."""
+    if now == read or now == closed_body(read):
+        return
+    raise RoadmapItemChangedError(
+        MESSAGES.roadmap.item_body_changed.format(item=name),
+        operation=operation,
+        details={"item": name},
+    )
+
+
 def item_of(issue: IssueRecord) -> Item:
     """The issue as an Item, its fields read from its labels and its job record, whether or not
     it holds a Priority: intake writes to a Candidate through it."""
@@ -1786,7 +1800,8 @@ class RoadmapStore(Protocol):
     ) -> None:
         """Set or clear the field's label family on the Item's issue, and record the value, with
         `marks` set or cleared, in its job record, in one write. When `body` is given, it
-        replaces the text before the record block in the same write.
+        replaces the text before the record block in the same write. It was made from `item.body`,
+        so an issue that holds another text raises `RoadmapItemChangedError` (#11968).
 
         A value that is not one of the field's values, an issue that is not this repository's,
         or a field someone changed since the store read the Item, unless the issue already
@@ -2097,6 +2112,7 @@ __all__ = [
     "recorded_plan",
     "relabeled",
     "require_milestone",
+    "require_same_body",
     "require_unchanged",
     "require_value",
     "reset_roadmap_store",

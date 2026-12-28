@@ -220,6 +220,17 @@ class RoadmapItemChangedError(GitHubOperationError):
         )
 
 
+class RoadmapEditLostError(RoadmapItemChangedError):
+    """Raised after a write that replaced an edit that someone made during that write (#9783).
+
+    GitHub has no conditional write of an issue, so the store finds such an edit only after its
+    `PATCH`. Unlike `RoadmapItemChangedError`, the text of the write is on the issue, and the edit
+    is not. So a job reports this error and does not count the item as skipped (#11968).
+    """
+
+    error_code = "ROADMAP_EDIT_LOST"
+
+
 class RoadmapStatusLostError(GitHubOperationError):
     """Raised after a Status write when the issue, read again, holds another Status (#5018).
 

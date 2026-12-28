@@ -60,3 +60,10 @@ The poll SHALL release up to 20 (`CONST_ROADMAP_RECOVER_MAX_CLAIM_RELEASES`) idl
 #### Scenario: Onboard issue with aged agent claim does not fail recover_checkouts
 - **WHEN** `recover_checkouts` runs against a repository containing an open `<!-- devops roadmap onboard -->` issue with an aged `owner/agent` label and `claim.at` timestamp
 - **THEN** `recover_checkouts` skips the non-roadmap issue and returns without raising `RoadmapClaimError`
+
+### Requirement: A refused end write frees the unit
+The store can refuse the end write of a refine or alternatives unit with `RoadmapItemChangedError`. Then the unit SHALL check in with the result `changed` in a write of its own. That write SHALL hold no other mark and no body. The error SHALL go on to the job.
+
+#### Scenario: Another job writes the body before the end write
+- **WHEN** a unit holds the check-out of an item, another job writes the body, and the unit sends its end write
+- **THEN** the record holds `<job>.job_result` with the result `changed` and no `<job>.job`, and the next round can check the item out at once

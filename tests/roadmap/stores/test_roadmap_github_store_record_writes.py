@@ -16,6 +16,7 @@ from devops_cli.exceptions.git import (
     GitHubOperationError,
 )
 from devops_cli.exceptions.roadmap import (
+    RoadmapEditLostError,
     RoadmapItemChangedError,
     RoadmapRecordMarkLostError,
 )
@@ -586,7 +587,7 @@ def test_text_write_loses_person_edit_counts_and_raises(
     monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
 ) -> None:
     """A `write_issue_body` (`text=`) write that overwrites a person edit between `GET` and `PATCH`
-    counts `ROADMAP_RECORD_LOST_EDIT_TOTAL` and raises `RoadmapItemChangedError` (#9783)."""
+    counts `ROADMAP_RECORD_LOST_EDIT_TOTAL` and raises `RoadmapEditLostError` (#9783)."""
     github, store = seeded(i7=("priority/p2-medium",))
 
     original_run = store._run
@@ -601,7 +602,7 @@ def test_text_write_loses_person_edit_counts_and_raises(
 
     monkeypatch.setattr(store, "_run", run_with_person_edit)
 
-    with pytest.raises(RoadmapItemChangedError, match="body changed while writing"):
+    with pytest.raises(RoadmapEditLostError, match="body changed while writing"):
         store.write_issue_body(7, "Stale caller text")
 
     patches = [args for args in github.writes() if "PATCH" in args]
@@ -613,7 +614,7 @@ def test_two_consecutive_lost_edits_raise_and_stop_after_two_patches(
     monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
 ) -> None:
     """When a second person edit lands between the corrective write and its `PATCH`, the store
-    counts both losses, raises `RoadmapItemChangedError`, and sends no third `PATCH` (#9783)."""
+    counts both losses, raises `RoadmapEditLostError`, and sends no third `PATCH` (#9783)."""
     github, store = seeded(i7=("priority/p2-medium",))
     item = read(store, 7)
 
@@ -631,7 +632,7 @@ def test_two_consecutive_lost_edits_raise_and_stop_after_two_patches(
 
     monkeypatch.setattr(store, "_run", run_with_two_person_edits)
 
-    with pytest.raises(RoadmapItemChangedError, match="body changed while writing"):
+    with pytest.raises(RoadmapEditLostError, match="body changed while writing"):
         store.set_marks(item, {RefineRecordKey.BODY_HASH: "b3"})
 
     patches = [args for args in github.writes() if "PATCH" in args]

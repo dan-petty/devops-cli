@@ -77,6 +77,7 @@ from devops_cli.roadmap.stores.store import (
     milestone_order,
     relabeled,
     require_milestone,
+    require_same_body,
     require_unchanged,
     require_value,
     select_candidates,
@@ -1292,6 +1293,7 @@ class InMemoryRoadmapStore(RoadmapStore):
             now = item_of(self._read(issue)).field_value(field)
             read = self._written.get((item.number, field), item.field_value(field))
             require_unchanged(f"#{item.number}", field, read, now, value, operation)
+        self._require_same_body(issue, item, body, operation)
         changes = {field: value, **(marks or {})}
         self._relabel(issue, relabeled(issue.labels, field, value), changes, body)
         self._written[(item.number, field)] = value
@@ -1330,6 +1332,7 @@ class InMemoryRoadmapStore(RoadmapStore):
                     value,
                     operation,
                 )
+        self._require_same_body(issue, item, body, operation)
         labels = issue.labels
         for item_field, value in fields.items():
             labels = relabeled(labels, item_field, value)
@@ -1359,12 +1362,21 @@ class InMemoryRoadmapStore(RoadmapStore):
             now = item_of(self._read(issue)).field_value(unchanged)
             read = self._written.get((item.number, unchanged), item.field_value(unchanged))
             require_unchanged(f"#{item.number}", unchanged, read, now, read, operation)
+        self._require_same_body(issue, item, body, operation)
         self._relabel(issue, issue.labels, marks, body)
         self._log_body(item.number, body)
         for mark, value in marks.items():
             self._log("set_mark", item.number, mark.value, value)
 
     # ── Helpers ──
+
+    def _require_same_body(
+        self, issue: IssueRecord, item: Item, body: str | None, operation: str
+    ) -> None:
+        """Refuse a new `body` for `item` when the issue holds another text, as the GitHub store
+        does (#11968)."""
+        if body is not None:
+            require_same_body(f"#{issue.number}", item.body, self._read(issue).body, operation)
 
     def _read(self, issue: IssueRecord) -> IssueRecord:
         """The issue as a read returns it: its record block taken out of the body and read."""

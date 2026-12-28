@@ -140,6 +140,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ReviewStateError` | `REVIEW_STATE_ERROR` | `1` | Review | Exception raised for invalid review finding state or state transition. |
 | `RoadmapAlternativesError` | `ROADMAP_ALTERNATIVES_FAILED` | `1` | Roadmap | Raised after an alternatives run that tried items, wrote no check, and recorded a failure that is an infrastructure cut or that is not a refused result. |
 | `RoadmapClaimError` | `ROADMAP_ITEM_CLAIMED` | `1` | Roadmap | Raised when a claim of a roadmap Item is refused, because another owner holds it or because the issue is no Item (#2910). |
+| `RoadmapEditLostError` | `ROADMAP_EDIT_LOST` | `1` | Roadmap | Raised after a write that replaced an edit that someone made during that write (#9783). |
 | `RoadmapImplementError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `devops roadmap implement` refuses to start a step, or cannot read its inputs. |
 | `RoadmapIntakeError` | `ROADMAP_INTAKE_FAILED` | `1` | Roadmap | Raised after an intake round in which the writes failed for one or more candidates. |
 | `RoadmapItemChangedError` | `ROADMAP_ITEM_CHANGED` | `1` | Roadmap | Raised before a job's field write that would revert a change made since it read the Item. |

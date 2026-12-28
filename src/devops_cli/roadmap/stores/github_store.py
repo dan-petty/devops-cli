@@ -21,10 +21,13 @@ A field or mark write reads the issue first (`GET`), so the job record it writes
 the issue holds then and a field a person changed since the store read it raises
 `RoadmapItemChangedError` before any write. It then sends one `PATCH` of the issue with its
 labels and its body, which holds the record block: GitHub takes both in one request, so the
-field and its record never disagree. GitHub has no conditional write of an issue, so after each
+field and its record never disagree. A write of a new body for an Item raises the same error when
+the text that the issue holds then is not the text of the Item: the caller made the new body from
+that text, and another writer can add a block to the issue in the time between (#11968). GitHub
+has no conditional write of an issue, so after each
 body `PATCH` the store reads GraphQL `userContentEdits` to detect a body edit by another actor
 between its `GET` and `PATCH`; when one is found, it increments `ROADMAP_RECORD_LOST_EDIT_TOTAL`,
-writes its record change once more on the body of that edit (or raises `RoadmapItemChangedError`
+writes its record change once more on the body of that edit (or raises `RoadmapEditLostError`
 on a `text=` write or a second loss in one write) (#9783). Within one process, `_JOB_RECORD_LOCK`
 holds each write from its read to its `PATCH`, so threads that open a store each
 never write back a record that another thread changed since it was read (#1532). The only GraphQL
@@ -82,7 +85,7 @@ from devops_cli.exceptions.git import (
     GitHubUnreadError,
 )
 from devops_cli.exceptions.roadmap import (
-    RoadmapItemChangedError,
+    RoadmapEditLostError,
     RoadmapRecordMarkLostError,
 )
 from devops_cli.github.check_verdict import read_check_runs
@@ -162,6 +165,7 @@ from devops_cli.roadmap.stores.store import (
     record_block,
     relabeled,
     require_milestone,
+    require_same_body,
     require_unchanged,
     require_value,
     select_candidates,
@@ -1143,6 +1147,17 @@ def _parse_revalidate_response(
         return gh_http_status(proc.stderr or proc.stdout or ""), fallback_etag, ""
     status, headers, body = parse_gh_include_output(proc.stdout or "")
     return status, headers.get("etag") or fallback_etag, body
+
+
+def _compare_with_read(item: Item, body: str, *, replaces_text: bool, operation: str) -> None:
+    """Compare `body`, the text that the issue of `item` holds at the write, with the text that
+    `item` was read with. A write that replaces the text is refused when they differ (#11968). A
+    write of the record alone keeps the new text, and the difference is counted."""
+    if replaces_text:
+        require_same_body(f"#{item.number}", item.body, body, operation)
+    # An earlier write from the same read can add the close of an open block (#6729).
+    elif body != item.body and body != closed_body(item.body):
+        emit(ROADMAP_RECORD_LOST_EDIT_TOTAL, 1)
 
 
 def _find_lost_body_edit(
@@ -2266,7 +2281,7 @@ class GitHubRoadmapStore(RoadmapStore):
         method: str,
     ) -> tuple[str, dict[str, Any]] | None:
         """Detect a body edit overwritten by `PATCH`; return `(body, held)` to retry once, or
-        raise `RoadmapItemChangedError` on a text write or a second loss (#9783)."""
+        raise `RoadmapEditLostError` on a text write or a second loss (#9783)."""
         lost = _find_lost_body_edit(
             self._read_body_edits(number),
             number=number,
@@ -2278,7 +2293,7 @@ class GitHubRoadmapStore(RoadmapStore):
             return None
         emit(ROADMAP_RECORD_LOST_EDIT_TOTAL, 1)
         if is_text_write or lost_edit_count + 1 >= 2:
-            raise RoadmapItemChangedError(
+            raise RoadmapEditLostError(
                 f"Issue #{number} body changed while writing ({method})",
                 operation=f"roadmap.{method}",
                 details={"number": number, "repo": self._repo},
@@ -2298,19 +2313,16 @@ class GitHubRoadmapStore(RoadmapStore):
     ) -> None:
         """One `PATCH` of `issue`: `labels` when given, and its body with the record block it
         holds, `changes` made. After each `PATCH`, reads `userContentEdits` to recover a body
-        edit by another actor between `GET` and `PATCH` once (or raise `RoadmapItemChangedError`
+        edit by another actor between `GET` and `PATCH` once (or raise `RoadmapEditLostError`
         on a `text=` write or a second loss, #9783). A lost mark is verified by read-back and
         repaired up to 2 times. A block that was written for another issue is replaced
-        (`record_block`, #7347)."""
+        (`record_block`, #7347). A `text` for `item` replaces only the body that `item` was read
+        with (`require_same_body`, #11968)."""
         body, held = issue.split()
-        # An earlier write from the same read can add the close of an open block (#6729).
-        if (
-            item is not None
-            and text is None
-            and body != item.body
-            and body != closed_body(item.body)
-        ):
-            emit(ROADMAP_RECORD_LOST_EDIT_TOTAL, 1)
+        if item is not None:
+            _compare_with_read(
+                item, body, replaces_text=text is not None, operation=f"roadmap.{method}"
+            )
 
         normalized_changes = {
             str(key): (
