@@ -4731,6 +4731,12 @@ class RoadmapMessages:
     stage_probe_undefined: str = "`{name}` has no definition at the staging commit. {removal}"
     stage_probe_touched: str = "Commit {commit} last added or removed its text."
     stage_probe_name_never: str = "No commit in the history added or removed its text."
+    stage_probe_name_search_failed: str = (
+        "The history search for its text did not finish, so this says nothing about the history."
+    )
+    stage_probe_path_search_failed: str = (
+        "The history search for it did not finish, so this says nothing about the history."
+    )
     stage_probe_skipped: str = "Not probed, the bound of {bound} commands is reached: {items}"
     stage_kept_reason: str = (
         "The branch holds {count} commit(s) by another author past the default branch, so the "
