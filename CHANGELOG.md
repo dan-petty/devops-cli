@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.8](https://github.com/dan-petty/devops-cli/compare/v0.450.7...v0.450.8) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** give the weekly brain run its repository ([#11977](https://github.com/dan-petty/devops-cli/issues/11977)) ([346237c](https://github.com/dan-petty/devops-cli/commit/346237c7447345762ed44a25b85e39b36617edba))
+
 ## [0.450.7](https://github.com/dan-petty/devops-cli/compare/v0.450.6...v0.450.7) (2026-12-28)
 
 
