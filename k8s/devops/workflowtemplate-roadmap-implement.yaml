@@ -227,16 +227,16 @@ spec:
             mountPath: /config
             readOnly: true
         resources:
-          # The request of the pod `agent`: its container, the sidecar `gateway-proxy` and the 16Mi
-          # overhead of its RuntimeClass. The volume `run` ties each later pod to the node of this
-          # one. So this request makes the scheduler choose a node that has room for `agent` too
-          # (#11509).
+          # The request of the pod `agent`: its container, the sidecar `gateway-proxy`, the container
+          # `supervisor` of Argo and the 16Mi overhead of its RuntimeClass. The volume `run` ties each
+          # later pod to the node of this one. So this request makes the scheduler choose a node that
+          # has room for `agent` too (#11509).
           requests:
-            cpu: 4050m
-            memory: 9296Mi
+            cpu: 4060m
+            memory: 9488Mi
           limits:
-            cpu: 4050m
-            memory: 9296Mi
+            cpu: 4060m
+            memory: 9488Mi
     - name: agent
       metadata:
         labels:
@@ -271,8 +271,15 @@ spec:
           dev.gvisor.spec.mount.home.options: rw
       # A model writes the commands of this pod, so it runs in the gVisor sandbox. Argo has no field
       # for the class, and it joins this patch with that of the spec.
+      # Argo adds the container `supervisor`. Under gVisor only the limit of the pod holds, and the
+      # kubelet sets it when each container has one. So `supervisor` gets limits too (#11984).
       podSpecPatch: |
         runtimeClassName: gvisor
+        containers:
+          - name: supervisor
+            resources:
+              requests: {cpu: 10m, memory: 192Mi}
+              limits: {cpu: 500m, memory: 256Mi}
       retryStrategy:
         limit: "3"
         backoff:

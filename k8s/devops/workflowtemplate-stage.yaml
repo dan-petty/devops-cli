@@ -160,8 +160,15 @@ spec:
       # A model writes the commands of `agent`, so the pod runs in the gVisor sandbox. The class
       # covers each container of a pod. Argo has no field for it, and it joins this patch with that
       # of the spec.
+      # Argo adds the container `supervisor`. Under gVisor only the limit of the pod holds, and the
+      # kubelet sets it when each container has one. So `supervisor` gets limits too (#11984).
       podSpecPatch: |
         runtimeClassName: gvisor
+        containers:
+          - name: supervisor
+            resources:
+              requests: {cpu: 10m, memory: 192Mi}
+              limits: {cpu: 500m, memory: 256Mi}
       # Exit 75 means "try again later" in this project, so only that code retries, twice, at
       # 30 s and 60 s. A pod that a disruption or a failed `prepare` or `agent` ends has no exit
       # code 75 of `main` and is not retried: the stage row of the Service decides its end. The
