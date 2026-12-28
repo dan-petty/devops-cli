@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.7](https://github.com/dan-petty/devops-cli/compare/v0.450.6...v0.450.7) (2026-12-28)
+
+
+### Code Refactoring
+
+* **valkey:** narrow the agent, router and sweep store users ([#11971](https://github.com/dan-petty/devops-cli/issues/11971)) ([54d6fde](https://github.com/dan-petty/devops-cli/commit/54d6fdef2ced20b3a9427b12fbe1186838d4f4dc)), refs [#9700](https://github.com/dan-petty/devops-cli/issues/9700)
+
 ## [0.450.6](https://github.com/dan-petty/devops-cli/compare/v0.450.5...v0.450.6) (2026-12-28)
 
 
