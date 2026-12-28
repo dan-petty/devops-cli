@@ -86,16 +86,17 @@ ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # writes `roadmap:v1:brain-*` and reads the maintenance pause. `brainmcp` (the brain server)
 # reads the entries, the denies, the revision, the run records, the pending hashes and the job
 # digests, which it measures with MEMORY USAGE for the caps and the state gauges (#10904), and
-# writes only the pending hash and the rate windows of a workstation. `agent` reads the nine old
-# kinds with read commands only and the pause. `metrics` holds no key pattern and each command
-# that redis_exporter sends at a scrape (#6600). `router`, the user of the Service pod (#4563),
-# writes the old kinds, the request windows, the GraphQL hold, the halt, the delivery marks, the
-# sentinel, the pause and the run records of the Service Jobs (#4589). `sweep`, the user of a
-# Job that sends GitHub requests and of the sweep and metrics Workflows, writes the request
-# windows, the hold, the halt, the schedule, intake, release, failures, record and sweep locks,
-# item read models (with `+rename`), run records, pending hash and job rate windows, and reads
-# the sentinel, the old kinds, the job digest, the denies and the pause (#4563, #4574, #11133).
-# Neither `router` nor `sweep` holds `roadmap:v1:brain-*`.
+# writes only the pending hash and the rate windows of a workstation. `agent` reads the pause
+# only, with read commands only. `metrics` holds no key pattern and each command that
+# redis_exporter sends at a scrape (#6600). `router`, the user of the Service pod (#4563), writes
+# the request windows, the GraphQL hold, the halt, the delivery marks, the sentinel, the pause and
+# the run records of the Service Jobs (#4589). It holds no brain key, because the Service pod runs
+# no round (#9700). `sweep`, the user of a Job that sends GitHub requests and of the sweep and
+# metrics Workflows, writes the request windows, the hold, the halt, the schedule, intake,
+# release, failures, record and sweep locks, item read models (with `+rename`), run records,
+# pending hash and job rate windows, and reads the sentinel, the job digest, the denies, the
+# pause (#4563, #4574, #11133), and the item and tool entries of the brain index, which the
+# digest of the alternatives check reads (#9700). The sweep Workflow writes the index as `brain`.
 ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "user default off\n"
     "user brain on >{brain} ~roadmap:v1:brain-* %R~roadmap:pause +@all -@dangerous "
@@ -105,16 +106,10 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "%R~roadmap:v1:brain-item:* %R~roadmap:v1:brain-tool:* %R~roadmap:v1:brain-ref:* "
     "%R~roadmap:v1:brain-jobdigest* ~roadmap:v1:brain-pending-ws* ~roadmap:v1:brain-limits:ws:* "
     "+@read +@write +@transaction +@scripting +@connection -@dangerous +info\n"
-    "user agent on >{agent} %R~roadmap:v1:brain-item* %R~roadmap:v1:brain-tool* "
-    "%R~roadmap:v1:brain-ref* %R~roadmap:v1:brain-sync* %R~roadmap:v1:brain-events* "
-    "%R~roadmap:v1:brain-proposal* %R~roadmap:v1:brain-insight* %R~roadmap:v1:brain-judged* "
-    "%R~roadmap:v1:brain-run* %R~roadmap:pause +@read +@connection -@dangerous\n"
+    "user agent on >{agent} %R~roadmap:pause +@read +@connection -@dangerous\n"
     "user metrics on >{metrics} +info +config|get +latency|latest +latency|histogram "
     "+slowlog|len +slowlog|get +commandlog|len +command|info +client|setname\n"
-    "user router on >{router} ~roadmap:v1:brain-item* ~roadmap:v1:brain-tool* "
-    "~roadmap:v1:brain-ref* ~roadmap:v1:brain-sync* ~roadmap:v1:brain-events* "
-    "~roadmap:v1:brain-proposal* ~roadmap:v1:brain-insight* ~roadmap:v1:brain-judged* "
-    "~roadmap:v1:brain-run* ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
+    "user router on >{router} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
     "~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel ~roadmap:pause "
     "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
     "~roadmap:v1:lock:record:* ~roadmap:v1:item:* ~roadmap:v1:items:* "
@@ -124,9 +119,7 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "~roadmap:v1:lock:record:* ~roadmap:v1:lock:sweep:* ~roadmap:v1:absent:* "
     "~roadmap:v1:item:* ~roadmap:v1:items:* ~roadmap:v1:run:* ~roadmap:v1:runs:* "
     "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-item* %R~roadmap:v1:brain-tool* "
-    "%R~roadmap:v1:brain-ref* %R~roadmap:v1:brain-sync* %R~roadmap:v1:brain-events* "
-    "%R~roadmap:v1:brain-proposal* %R~roadmap:v1:brain-insight* %R~roadmap:v1:brain-judged* "
-    "%R~roadmap:v1:brain-run* %R~roadmap:v1:brain-jobdigest* %R~roadmap:v1:brain-deny* "
+    "%R~roadmap:v1:brain-jobdigest* %R~roadmap:v1:brain-deny* "
     "~roadmap:v1:brain-pending-job* ~roadmap:v1:brain-limits:job:* %R~roadmap:pause "
     "+@all -@dangerous +info +rename\n"
 )
@@ -654,7 +647,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The ACL users of `valkey-roadmap` (#7294). The pod mounts key `users.acl` as its aclfile
     # (k8s/devops/valkey-roadmap), and the exporter scrapes as `metrics`. A client pod reads the
     # key of its user as `DEVOPS_CLI_ROADMAP_STATE_PASSWORD`: the roadmap Service pod reads key
-    # `brain` at its start (#4676), so a change restarts it after the store.
+    # `router` at its start, so a change restarts it after the store.
     ClusterSecret(
         namespace="devops",
         name="valkey-roadmap-auth",

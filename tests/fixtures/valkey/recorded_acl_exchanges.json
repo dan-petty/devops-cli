@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.2"
  },
- "acl_template_sha256": "97289af7d8e097cd30e56aedd6ed1238076efbdf50e1bbe4cf65dbf64ac0f23e",
+ "acl_template_sha256": "a7ab0b5fa3f051d53727c0b10f88206154888197530cf6bfc53044890af98ed0",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1798402438\r\n$6\r\n610571\r\n"
+    "reply": "*2\r\n$10\r\n1798406759\r\n$6\r\n712776\r\n"
    },
    {
     "command": [
@@ -371,7 +371,7 @@
     "reply": ":1\r\n"
    }
   ],
-  "agent_writes_no_key": [
+  "agent_reaches_no_key_but_the_pause": [
    {
     "command": [
      "AUTH",
@@ -400,8 +400,80 @@
    },
    {
     "command": [
+     "HGET",
+     "roadmap:v1:brain-item:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-tool:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-ref:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-sync:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-events:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-proposal:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-insight:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-judged:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-run:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
      "HSET",
-     "roadmap:v1:brain-item:probe",
+     "roadmap:v1:brain-item:x",
      "f",
      "v"
     ],
@@ -409,11 +481,718 @@
    },
    {
     "command": [
-     "HGET",
-     "roadmap:v1:brain-item:probe",
-     "f"
+     "GET",
+     "roadmap:pause"
     ],
     "reply": "$-1\r\n"
+   }
+  ],
+  "router_reaches_no_brain_key": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-item:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-tool:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-ref:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-sync:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-events:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-proposal:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-insight:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-judged:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-run:x",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-item:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-tool:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-ref:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-sync:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-events:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-proposal:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-insight:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-judged:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-run:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   }
+  ],
+  "sweep_reads_only_the_brain_kinds_of_a_job": [
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-item:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-tool:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-ref:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-sync:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-events:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-proposal:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-insight:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-judged:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-run:x",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-jobdigest:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-deny:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-item:x",
+     "f"
+    ],
+    "reply": "$1\r\nv\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-tool:x",
+     "f"
+    ],
+    "reply": "$1\r\nv\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-ref:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-sync:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-events:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-proposal:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-insight:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-judged:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-run:x",
+     "f"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-jobdigest:example/app",
+     "f"
+    ],
+    "reply": "$1\r\nv\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-deny:example/app",
+     "f"
+    ],
+    "reply": "$1\r\nv\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-item:x",
+     "f",
+     "x"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-tool:x",
+     "f",
+     "x"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:brain-item:x",
+     "roadmap:v1:brain-tool:x",
+     "roadmap:v1:brain-ref:x",
+     "roadmap:v1:brain-sync:x",
+     "roadmap:v1:brain-events:x",
+     "roadmap:v1:brain-proposal:x",
+     "roadmap:v1:brain-insight:x",
+     "roadmap:v1:brain-judged:x",
+     "roadmap:v1:brain-run:x",
+     "roadmap:v1:brain-jobdigest:example/app",
+     "roadmap:v1:brain-deny:example/app"
+    ],
+    "reply": ":11\r\n"
+   }
+  ],
+  "sweep_reads_the_digest_of_an_item": [
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "WATCH",
+     "roadmap:v1:brain-item:example/app:1"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-item:example/app:1",
+     "checked_at"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "MULTI"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-item:example/app:1",
+     "schema",
+     "1",
+     "verdict",
+     "partly",
+     "tool_id",
+     "github.com/example/widget-kit",
+     "refs",
+     "",
+     "near",
+     "",
+     "checked_at",
+     "2026-12-11T00:00:00+00:00",
+     "body_hash",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "adr_hash",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "state",
+     "open",
+     "uses",
+     ""
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "EXPIRE",
+     "roadmap:v1:brain-item:example/app:1",
+     "3888000"
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-tool:example/app:0b25e5a9bc0c00c2",
+     "schema",
+     "1",
+     "id",
+     "github.com/example/widget-kit",
+     "url",
+     "https://github.com/example/widget-kit",
+     "name",
+     "Widget Kit",
+     "checked_at",
+     "2026-12-11T00:00:00+00:00",
+     "items",
+     ""
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "EXPIRE",
+     "roadmap:v1:brain-tool:example/app:0b25e5a9bc0c00c2",
+     "3888000"
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "EXEC"
+    ],
+    "reply": "*4\r\n:10\r\n:1\r\n:6\r\n:1\r\n"
+   },
+   {
+    "command": [
+     "WATCH",
+     "roadmap:v1:brain-item:example/app:2"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-item:example/app:2",
+     "checked_at"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "MULTI"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-item:example/app:2",
+     "schema",
+     "1",
+     "verdict",
+     "partly",
+     "tool_id",
+     "github.com/example/widget-kit",
+     "refs",
+     "",
+     "near",
+     "1",
+     "checked_at",
+     "2026-12-11T00:00:00+00:00",
+     "body_hash",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "adr_hash",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "state",
+     "open",
+     "uses",
+     ""
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "EXPIRE",
+     "roadmap:v1:brain-item:example/app:2",
+     "3888000"
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-tool:example/app:0b25e5a9bc0c00c2",
+     "schema",
+     "1",
+     "id",
+     "github.com/example/widget-kit",
+     "url",
+     "https://github.com/example/widget-kit",
+     "name",
+     "Widget Kit",
+     "checked_at",
+     "2026-12-11T00:00:00+00:00",
+     "items",
+     ""
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "EXPIRE",
+     "roadmap:v1:brain-tool:example/app:0b25e5a9bc0c00c2",
+     "3888000"
+    ],
+    "reply": "+QUEUED\r\n"
+   },
+   {
+    "command": [
+     "EXEC"
+    ],
+    "reply": "*4\r\n:10\r\n:1\r\n:0\r\n:1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSCAN",
+     "roadmap:v1:brain-item:example/app:2",
+     "0",
+     "COUNT",
+     "500"
+    ],
+    "reply": "*2\r\n$1\r\n0\r\n*20\r\n$6\r\nschema\r\n$1\r\n1\r\n$7\r\nverdict\r\n$6\r\npartly\r\n$7\r\ntool_id\r\n$29\r\ngithub.com/example/widget-kit\r\n$4\r\nrefs\r\n$0\r\n\r\n$4\r\nnear\r\n$1\r\n1\r\n$10\r\nchecked_at\r\n$25\r\n2026-12-11T00:00:00+00:00\r\n$9\r\nbody_hash\r\n$64\r\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n$8\r\nadr_hash\r\n$64\r\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n$5\r\nstate\r\n$4\r\nopen\r\n$4\r\nuses\r\n$0\r\n\r\n"
+   },
+   {
+    "command": [
+     "HSCAN",
+     "roadmap:v1:brain-item:example/app:1",
+     "0",
+     "COUNT",
+     "500"
+    ],
+    "reply": "*2\r\n$1\r\n0\r\n*20\r\n$6\r\nschema\r\n$1\r\n1\r\n$7\r\nverdict\r\n$6\r\npartly\r\n$7\r\ntool_id\r\n$29\r\ngithub.com/example/widget-kit\r\n$4\r\nrefs\r\n$0\r\n\r\n$4\r\nnear\r\n$0\r\n\r\n$10\r\nchecked_at\r\n$25\r\n2026-12-11T00:00:00+00:00\r\n$9\r\nbody_hash\r\n$64\r\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n$8\r\nadr_hash\r\n$64\r\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n$5\r\nstate\r\n$4\r\nopen\r\n$4\r\nuses\r\n$0\r\n\r\n"
+   },
+   {
+    "command": [
+     "HSCAN",
+     "roadmap:v1:brain-tool:example/app:0b25e5a9bc0c00c2",
+     "0",
+     "COUNT",
+     "500"
+    ],
+    "reply": "*2\r\n$1\r\n0\r\n*12\r\n$6\r\nschema\r\n$1\r\n1\r\n$2\r\nid\r\n$29\r\ngithub.com/example/widget-kit\r\n$3\r\nurl\r\n$37\r\nhttps://github.com/example/widget-kit\r\n$4\r\nname\r\n$10\r\nWidget Kit\r\n$10\r\nchecked_at\r\n$25\r\n2026-12-11T00:00:00+00:00\r\n$5\r\nitems\r\n$0\r\n\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:brain-item:example/app:1",
+     "roadmap:v1:brain-item:example/app:2",
+     "roadmap:v1:brain-tool:example/app:0b25e5a9bc0c00c2"
+    ],
+    "reply": ":3\r\n"
    }
   ],
   "agent_reads_the_pause": [
@@ -1558,7 +2337,7 @@
      "INFO",
      "server"
     ],
-    "reply": "$717\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439395246\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n"
+    "reply": "$718\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406760758561\r\nuptime_in_seconds:11\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244648\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n"
    },
    {
     "command": [
@@ -2277,7 +3056,7 @@
     "command": [
      "INFO"
     ],
-    "reply": "$6724\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439588530\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:1997808\r\nused_memory_human:1.91M\r\nused_memory_rss:17063936\r\nused_memory_rss_human:16.27M\r\nused_memory_peak:1997808\r\nused_memory_peak_human:1.91M\r\nused_memory_peak_perc:100.54%\r\nused_memory_overhead:1172472\r\nused_memory_startup:1152288\r\nused_memory_dataset:825336\r\nused_memory_dataset_perc:97.61%\r\nallocator_allocated:2510080\r\nallocator_active:2646016\r\nallocator_resident:7458816\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:46080\r\nused_memory_vm_eval:46080\r\nused_memory_lua_human:45.00K\r\nused_memory_scripts_eval:2072\r\nnumber_of_cached_scripts:4\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:81920\r\nused_memory_vm_total_human:80.00K\r\nused_memory_functions:512\r\nused_memory_scripts:2584\r\nused_memory_scripts_human:2.52K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.05\r\nallocator_frag_bytes:135936\r\nallocator_rss_ratio:2.82\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.29\r\nrss_overhead_bytes:9605120\r\nmem_fragmentation_ratio:8.59\r\nmem_fragmentation_bytes:15077048\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:17024\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:99\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798402426\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:22\r\ntotal_commands_processed:262\r\ninstantaneous_ops_per_sec:161\r\ntotal_net_input_bytes:19230\r\ntotal_net_output_bytes:4657\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:11.67\r\ninstantaneous_output_kbps:2.82\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:40\r\nkeyspace_misses:16\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:25\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:286\r\ntotal_writes_processed:264\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:0\r\nreply_buffer_expands:0\r\neventloop_cycles:443\r\neventloop_duration_sum:34005\r\neventloop_duration_cmd_sum:1878\r\ninstantaneous_eventloop_cycles_per_sec:201\r\ninstantaneous_eventloop_duration_usec:99\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:11\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:a6c26a1dfdbd002a2614d5f672cc54c6cc5cb2bd\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.023585\r\nused_cpu_user:0.028001\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.025466\r\nused_cpu_user_main_thread:0.026037\r\nused_active_time_main_thread:0.014941\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=22\r\nerrorstat_NOSCRIPT:count=3\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=2,expires=0,avg_ttl=0,keys_with_volatile_items=0\r\n\r\n"
+    "reply": "$6727\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406760928497\r\nuptime_in_seconds:11\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244648\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2109352\r\nused_memory_human:2.01M\r\nused_memory_rss:19406848\r\nused_memory_rss_human:18.51M\r\nused_memory_peak:2109352\r\nused_memory_peak_human:2.01M\r\nused_memory_peak_perc:100.51%\r\nused_memory_overhead:1170520\r\nused_memory_startup:1150336\r\nused_memory_dataset:938832\r\nused_memory_dataset_perc:97.90%\r\nallocator_allocated:2601888\r\nallocator_active:2736128\r\nallocator_resident:7548928\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:46080\r\nused_memory_vm_eval:46080\r\nused_memory_lua_human:45.00K\r\nused_memory_scripts_eval:2072\r\nnumber_of_cached_scripts:4\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:81920\r\nused_memory_vm_total_human:80.00K\r\nused_memory_functions:512\r\nused_memory_scripts:2584\r\nused_memory_scripts_human:2.52K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.05\r\nallocator_frag_bytes:134240\r\nallocator_rss_ratio:2.76\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.57\r\nrss_overhead_bytes:11857920\r\nmem_fragmentation_ratio:9.25\r\nmem_fragmentation_bytes:17308416\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:17024\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:160\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798406749\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:25\r\ntotal_commands_processed:311\r\ninstantaneous_ops_per_sec:188\r\ntotal_net_input_bytes:25618\r\ntotal_net_output_bytes:7411\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:15.27\r\ninstantaneous_output_kbps:4.48\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:47\r\nkeyspace_misses:18\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:61\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:374\r\ntotal_writes_processed:349\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:1\r\nreply_buffer_expands:0\r\neventloop_cycles:514\r\neventloop_duration_sum:25348\r\neventloop_duration_cmd_sum:1369\r\ninstantaneous_eventloop_cycles_per_sec:253\r\ninstantaneous_eventloop_duration_usec:75\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:47\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:ea8356a5253d62763f6836098aa19c6f7e0aa0c5\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.020127\r\nused_cpu_user:0.020127\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.019935\r\nused_cpu_user_main_thread:0.019935\r\nused_active_time_main_thread:0.011986\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=58\r\nerrorstat_NOSCRIPT:count=3\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=2,expires=0,avg_ttl=0,keys_with_volatile_items=0\r\n\r\n"
    },
    {
     "command": [
@@ -2449,7 +3228,7 @@
     "command": [
      "INFO"
     ],
-    "reply": "$6731\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439656480\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2040200\r\nused_memory_human:1.95M\r\nused_memory_rss:17063936\r\nused_memory_rss_human:16.27M\r\nused_memory_peak:2059920\r\nused_memory_peak_human:1.96M\r\nused_memory_peak_perc:99.04%\r\nused_memory_overhead:1164048\r\nused_memory_startup:1152288\r\nused_memory_dataset:876152\r\nused_memory_dataset_perc:98.68%\r\nallocator_allocated:2712832\r\nallocator_active:2879488\r\nallocator_resident:7692288\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:45056\r\nused_memory_vm_eval:45056\r\nused_memory_lua_human:44.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:80896\r\nused_memory_vm_total_human:79.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:166656\r\nallocator_rss_ratio:2.67\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.22\r\nrss_overhead_bytes:9371648\r\nmem_fragmentation_ratio:8.41\r\nmem_fragmentation_bytes:15034000\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:104\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798402426\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:22\r\ntotal_commands_processed:293\r\ninstantaneous_ops_per_sec:180\r\ntotal_net_input_bytes:22315\r\ntotal_net_output_bytes:12296\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:13.55\r\ninstantaneous_output_kbps:7.48\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:48\r\nkeyspace_misses:20\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:26\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:303\r\ntotal_writes_processed:281\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:1\r\nreply_buffer_expands:0\r\neventloop_cycles:461\r\neventloop_duration_sum:35346\r\neventloop_duration_cmd_sum:2460\r\ninstantaneous_eventloop_cycles_per_sec:212\r\ninstantaneous_eventloop_duration_usec:92\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:11\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:a6c26a1dfdbd002a2614d5f672cc54c6cc5cb2bd\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.025070\r\nused_cpu_user:0.028001\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.026201\r\nused_cpu_user_main_thread:0.026787\r\nused_active_time_main_thread:0.016146\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=22\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=5,expires=2,avg_ttl=86399945,keys_with_volatile_items=1\r\n\r\n"
+    "reply": "$6733\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406760996537\r\nuptime_in_seconds:11\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244648\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2151744\r\nused_memory_human:2.05M\r\nused_memory_rss:19406848\r\nused_memory_rss_human:18.51M\r\nused_memory_peak:2171464\r\nused_memory_peak_human:2.07M\r\nused_memory_peak_perc:99.09%\r\nused_memory_overhead:1162096\r\nused_memory_startup:1150336\r\nused_memory_dataset:989648\r\nused_memory_dataset_perc:98.83%\r\nallocator_allocated:2804640\r\nallocator_active:2969600\r\nallocator_resident:7782400\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:45056\r\nused_memory_vm_eval:45056\r\nused_memory_lua_human:44.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:80896\r\nused_memory_vm_total_human:79.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:164960\r\nallocator_rss_ratio:2.62\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.49\r\nrss_overhead_bytes:11624448\r\nmem_fragmentation_ratio:9.06\r\nmem_fragmentation_bytes:17265368\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:165\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798406749\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:25\r\ntotal_commands_processed:342\r\ninstantaneous_ops_per_sec:210\r\ntotal_net_input_bytes:28703\r\ntotal_net_output_bytes:15053\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:17.39\r\ninstantaneous_output_kbps:9.11\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:55\r\nkeyspace_misses:22\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:62\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:391\r\ntotal_writes_processed:366\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:2\r\nreply_buffer_expands:0\r\neventloop_cycles:533\r\neventloop_duration_sum:26496\r\neventloop_duration_cmd_sum:1866\r\ninstantaneous_eventloop_cycles_per_sec:267\r\ninstantaneous_eventloop_duration_usec:72\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:47\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:ea8356a5253d62763f6836098aa19c6f7e0aa0c5\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.020914\r\nused_cpu_user:0.020690\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.021285\r\nused_cpu_user_main_thread:0.019935\r\nused_active_time_main_thread:0.012991\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=58\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=5,expires=2,avg_ttl=86399947,keys_with_volatile_items=1\r\n\r\n"
    },
    {
     "command": [
@@ -2600,7 +3379,7 @@
     "command": [
      "INFO"
     ],
-    "reply": "$6731\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439728395\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2041024\r\nused_memory_human:1.95M\r\nused_memory_rss:17063936\r\nused_memory_rss_human:16.27M\r\nused_memory_peak:2059920\r\nused_memory_peak_human:1.96M\r\nused_memory_peak_perc:99.08%\r\nused_memory_overhead:1164064\r\nused_memory_startup:1152288\r\nused_memory_dataset:876960\r\nused_memory_dataset_perc:98.67%\r\nallocator_allocated:2712832\r\nallocator_active:2879488\r\nallocator_resident:7692288\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:46080\r\nused_memory_vm_eval:46080\r\nused_memory_lua_human:45.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:81920\r\nused_memory_vm_total_human:80.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:166656\r\nallocator_rss_ratio:2.67\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.22\r\nrss_overhead_bytes:9371648\r\nmem_fragmentation_ratio:8.41\r\nmem_fragmentation_bytes:15034000\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:109\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798402426\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:22\r\ntotal_commands_processed:324\r\ninstantaneous_ops_per_sec:180\r\ntotal_net_input_bytes:24527\r\ntotal_net_output_bytes:20543\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:13.55\r\ninstantaneous_output_kbps:7.48\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:61\r\nkeyspace_misses:21\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:26\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:318\r\ntotal_writes_processed:296\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:1\r\nreply_buffer_expands:0\r\neventloop_cycles:476\r\neventloop_duration_sum:36299\r\neventloop_duration_cmd_sum:2855\r\ninstantaneous_eventloop_cycles_per_sec:212\r\ninstantaneous_eventloop_duration_usec:92\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:11\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:a6c26a1dfdbd002a2614d5f672cc54c6cc5cb2bd\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.026244\r\nused_cpu_user:0.028001\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.026781\r\nused_cpu_user_main_thread:0.027381\r\nused_active_time_main_thread:0.017099\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=22\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399945,keys_with_volatile_items=1\r\n\r\n"
+    "reply": "$6733\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406761060462\r\nuptime_in_seconds:12\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244649\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2152568\r\nused_memory_human:2.05M\r\nused_memory_rss:19406848\r\nused_memory_rss_human:18.51M\r\nused_memory_peak:2171464\r\nused_memory_peak_human:2.07M\r\nused_memory_peak_perc:99.13%\r\nused_memory_overhead:1162112\r\nused_memory_startup:1150336\r\nused_memory_dataset:990456\r\nused_memory_dataset_perc:98.83%\r\nallocator_allocated:2804640\r\nallocator_active:2969600\r\nallocator_resident:7782400\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:46080\r\nused_memory_vm_eval:46080\r\nused_memory_lua_human:45.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:81920\r\nused_memory_vm_total_human:80.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:164960\r\nallocator_rss_ratio:2.62\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.49\r\nrss_overhead_bytes:11624448\r\nmem_fragmentation_ratio:9.06\r\nmem_fragmentation_bytes:17265368\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:170\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798406749\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:25\r\ntotal_commands_processed:373\r\ninstantaneous_ops_per_sec:210\r\ntotal_net_input_bytes:30915\r\ntotal_net_output_bytes:23302\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:17.39\r\ninstantaneous_output_kbps:9.11\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:68\r\nkeyspace_misses:23\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:62\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:406\r\ntotal_writes_processed:381\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:2\r\nreply_buffer_expands:0\r\neventloop_cycles:548\r\neventloop_duration_sum:27171\r\neventloop_duration_cmd_sum:2164\r\ninstantaneous_eventloop_cycles_per_sec:267\r\ninstantaneous_eventloop_duration_usec:72\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:47\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:ea8356a5253d62763f6836098aa19c6f7e0aa0c5\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.021700\r\nused_cpu_user:0.020690\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.022071\r\nused_cpu_user_main_thread:0.019935\r\nused_active_time_main_thread:0.013666\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=58\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399947,keys_with_volatile_items=1\r\n\r\n"
    },
    {
     "command": [
@@ -2751,7 +3530,7 @@
     "command": [
      "INFO"
     ],
-    "reply": "$6732\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439796453\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2041728\r\nused_memory_human:1.95M\r\nused_memory_rss:17063936\r\nused_memory_rss_human:16.27M\r\nused_memory_peak:2059920\r\nused_memory_peak_human:1.96M\r\nused_memory_peak_perc:99.12%\r\nused_memory_overhead:1164064\r\nused_memory_startup:1152288\r\nused_memory_dataset:877664\r\nused_memory_dataset_perc:98.68%\r\nallocator_allocated:2712832\r\nallocator_active:2879488\r\nallocator_resident:7692288\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:48128\r\nused_memory_vm_eval:48128\r\nused_memory_lua_human:47.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:83968\r\nused_memory_vm_total_human:82.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:166656\r\nallocator_rss_ratio:2.67\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.22\r\nrss_overhead_bytes:9371648\r\nmem_fragmentation_ratio:8.40\r\nmem_fragmentation_bytes:15032472\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:114\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798402426\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:22\r\ntotal_commands_processed:356\r\ninstantaneous_ops_per_sec:216\r\ntotal_net_input_bytes:26739\r\ntotal_net_output_bytes:29449\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:15.98\r\ninstantaneous_output_kbps:17.91\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:76\r\nkeyspace_misses:21\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:26\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:333\r\ntotal_writes_processed:311\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:1\r\nreply_buffer_expands:0\r\neventloop_cycles:491\r\neventloop_duration_sum:37304\r\neventloop_duration_cmd_sum:3227\r\ninstantaneous_eventloop_cycles_per_sec:227\r\ninstantaneous_eventloop_duration_usec:88\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:11\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:a6c26a1dfdbd002a2614d5f672cc54c6cc5cb2bd\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.027390\r\nused_cpu_user:0.028003\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.027348\r\nused_cpu_user_main_thread:0.027961\r\nused_active_time_main_thread:0.018104\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=22\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399944,keys_with_volatile_items=1\r\n\r\n"
+    "reply": "$6734\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406761128381\r\nuptime_in_seconds:12\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244649\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2153272\r\nused_memory_human:2.05M\r\nused_memory_rss:19406848\r\nused_memory_rss_human:18.51M\r\nused_memory_peak:2171464\r\nused_memory_peak_human:2.07M\r\nused_memory_peak_perc:99.16%\r\nused_memory_overhead:1162112\r\nused_memory_startup:1150336\r\nused_memory_dataset:991160\r\nused_memory_dataset_perc:98.83%\r\nallocator_allocated:2802912\r\nallocator_active:2969600\r\nallocator_resident:7782400\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:48128\r\nused_memory_vm_eval:48128\r\nused_memory_lua_human:47.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:83968\r\nused_memory_vm_total_human:82.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:166688\r\nallocator_rss_ratio:2.62\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.49\r\nrss_overhead_bytes:11624448\r\nmem_fragmentation_ratio:9.06\r\nmem_fragmentation_bytes:17263840\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:175\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798406749\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:25\r\ntotal_commands_processed:405\r\ninstantaneous_ops_per_sec:246\r\ntotal_net_input_bytes:33127\r\ntotal_net_output_bytes:32210\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:19.80\r\ninstantaneous_output_kbps:19.44\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:83\r\nkeyspace_misses:23\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:62\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:421\r\ntotal_writes_processed:396\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:2\r\nreply_buffer_expands:0\r\neventloop_cycles:565\r\neventloop_duration_sum:28031\r\neventloop_duration_cmd_sum:2463\r\ninstantaneous_eventloop_cycles_per_sec:283\r\ninstantaneous_eventloop_duration_usec:68\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:47\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:ea8356a5253d62763f6836098aa19c6f7e0aa0c5\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.022743\r\nused_cpu_user:0.020690\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.023114\r\nused_cpu_user_main_thread:0.019935\r\nused_active_time_main_thread:0.014413\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=58\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399946,keys_with_volatile_items=1\r\n\r\n"
    },
    {
     "command": [
@@ -2902,7 +3681,7 @@
     "command": [
      "INFO"
     ],
-    "reply": "$6732\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439864476\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2042424\r\nused_memory_human:1.95M\r\nused_memory_rss:17063936\r\nused_memory_rss_human:16.27M\r\nused_memory_peak:2059920\r\nused_memory_peak_human:1.96M\r\nused_memory_peak_perc:99.15%\r\nused_memory_overhead:1164064\r\nused_memory_startup:1152288\r\nused_memory_dataset:878360\r\nused_memory_dataset_perc:98.68%\r\nallocator_allocated:2712832\r\nallocator_active:2879488\r\nallocator_resident:7692288\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:49152\r\nused_memory_vm_eval:49152\r\nused_memory_lua_human:48.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:84992\r\nused_memory_vm_total_human:83.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:166656\r\nallocator_rss_ratio:2.67\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.22\r\nrss_overhead_bytes:9371648\r\nmem_fragmentation_ratio:8.40\r\nmem_fragmentation_bytes:15031776\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:119\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798402426\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:22\r\ntotal_commands_processed:387\r\ninstantaneous_ops_per_sec:239\r\ntotal_net_input_bytes:28951\r\ntotal_net_output_bytes:39015\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:17.58\r\ninstantaneous_output_kbps:23.72\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:90\r\nkeyspace_misses:21\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:26\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:348\r\ntotal_writes_processed:326\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:1\r\nreply_buffer_expands:0\r\neventloop_cycles:507\r\neventloop_duration_sum:38164\r\neventloop_duration_cmd_sum:3520\r\ninstantaneous_eventloop_cycles_per_sec:239\r\ninstantaneous_eventloop_duration_usec:83\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:11\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:a6c26a1dfdbd002a2614d5f672cc54c6cc5cb2bd\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.027906\r\nused_cpu_user:0.028530\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.027864\r\nused_cpu_user_main_thread:0.028488\r\nused_active_time_main_thread:0.018865\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=22\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399942,keys_with_volatile_items=1\r\n\r\n"
+    "reply": "$6734\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406761196451\r\nuptime_in_seconds:12\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244649\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2153968\r\nused_memory_human:2.05M\r\nused_memory_rss:19406848\r\nused_memory_rss_human:18.51M\r\nused_memory_peak:2171464\r\nused_memory_peak_human:2.07M\r\nused_memory_peak_perc:99.19%\r\nused_memory_overhead:1162112\r\nused_memory_startup:1150336\r\nused_memory_dataset:991856\r\nused_memory_dataset_perc:98.83%\r\nallocator_allocated:2800224\r\nallocator_active:2969600\r\nallocator_resident:7782400\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:49152\r\nused_memory_vm_eval:49152\r\nused_memory_lua_human:48.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:84992\r\nused_memory_vm_total_human:83.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:169376\r\nallocator_rss_ratio:2.62\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.49\r\nrss_overhead_bytes:11624448\r\nmem_fragmentation_ratio:9.05\r\nmem_fragmentation_bytes:17263144\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:180\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798406749\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:25\r\ntotal_commands_processed:436\r\ninstantaneous_ops_per_sec:268\r\ntotal_net_input_bytes:35339\r\ntotal_net_output_bytes:41778\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:21.41\r\ninstantaneous_output_kbps:25.28\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:97\r\nkeyspace_misses:23\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:62\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:436\r\ntotal_writes_processed:411\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:2\r\nreply_buffer_expands:0\r\neventloop_cycles:582\r\neventloop_duration_sum:28772\r\neventloop_duration_cmd_sum:2746\r\ninstantaneous_eventloop_cycles_per_sec:296\r\ninstantaneous_eventloop_duration_usec:63\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:47\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:ea8356a5253d62763f6836098aa19c6f7e0aa0c5\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.023640\r\nused_cpu_user:0.020690\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.024011\r\nused_cpu_user_main_thread:0.019935\r\nused_active_time_main_thread:0.015040\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=58\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399944,keys_with_volatile_items=1\r\n\r\n"
    },
    {
     "command": [
@@ -3053,7 +3832,7 @@
     "command": [
      "INFO"
     ],
-    "reply": "$6733\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:626933\r\nprocess_supervised:no\r\nrun_id:dd7e79d7135beef1509b76800e2d226b45dd26f8\r\ntcp_port:6391\r\nserver_time_usec:1798402439936572\r\nuptime_in_seconds:13\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3240327\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2043120\r\nused_memory_human:1.95M\r\nused_memory_rss:17063936\r\nused_memory_rss_human:16.27M\r\nused_memory_peak:2059920\r\nused_memory_peak_human:1.96M\r\nused_memory_peak_perc:99.18%\r\nused_memory_overhead:1164064\r\nused_memory_startup:1152288\r\nused_memory_dataset:879056\r\nused_memory_dataset_perc:98.68%\r\nallocator_allocated:2712832\r\nallocator_active:2879488\r\nallocator_resident:7692288\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:51200\r\nused_memory_vm_eval:51200\r\nused_memory_lua_human:50.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:87040\r\nused_memory_vm_total_human:85.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:166656\r\nallocator_rss_ratio:2.67\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.22\r\nrss_overhead_bytes:9371648\r\nmem_fragmentation_ratio:8.40\r\nmem_fragmentation_bytes:15031776\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:124\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798402426\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:22\r\ntotal_commands_processed:418\r\ninstantaneous_ops_per_sec:239\r\ntotal_net_input_bytes:31163\r\ntotal_net_output_bytes:49241\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:17.58\r\ninstantaneous_output_kbps:23.72\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:104\r\nkeyspace_misses:21\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:26\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:363\r\ntotal_writes_processed:341\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:1\r\nreply_buffer_expands:0\r\neventloop_cycles:522\r\neventloop_duration_sum:39012\r\neventloop_duration_cmd_sum:3872\r\ninstantaneous_eventloop_cycles_per_sec:239\r\ninstantaneous_eventloop_duration_usec:83\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:11\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:a6c26a1dfdbd002a2614d5f672cc54c6cc5cb2bd\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.028420\r\nused_cpu_user:0.029057\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.028379\r\nused_cpu_user_main_thread:0.029015\r\nused_active_time_main_thread:0.019713\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=22\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399942,keys_with_volatile_items=1\r\n\r\n"
+    "reply": "$6735\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 7.3.11+deb14-amd64 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 2496.24 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:1683462\r\nprocess_supervised:no\r\nrun_id:07b7eae5e2f6a26d1657cbc0f5eb69113d538ffb\r\ntcp_port:6391\r\nserver_time_usec:1798406761264396\r\nuptime_in_seconds:12\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:3244649\r\nexecutable:/usr/local/bin/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=127.0.0.1,port=6391\r\n\r\n# Clients\r\nconnected_clients:1\r\nconnected_priority_clients:0\r\ncluster_connections:0\r\nmaxclients:10000\r\nclient_recent_max_input_buffer:0\r\nclient_recent_max_output_buffer:0\r\nblocked_clients:0\r\ntracking_clients:0\r\npubsub_clients:0\r\nwatching_clients:0\r\nclients_in_timeout_table:0\r\ntotal_watched_keys:0\r\ntotal_blocking_keys:0\r\ntotal_blocking_keys_on_nokey:0\r\npaused_reason:none\r\npaused_actions:none\r\npaused_timeout_milliseconds:0\r\n\r\n# Memory\r\nused_memory:2154664\r\nused_memory_human:2.05M\r\nused_memory_rss:19406848\r\nused_memory_rss_human:18.51M\r\nused_memory_peak:2171464\r\nused_memory_peak_human:2.07M\r\nused_memory_peak_perc:99.23%\r\nused_memory_overhead:1162112\r\nused_memory_startup:1150336\r\nused_memory_dataset:992552\r\nused_memory_dataset_perc:98.83%\r\nallocator_allocated:2800224\r\nallocator_active:2969600\r\nallocator_resident:7782400\r\nallocator_muzzy:0\r\ntotal_system_memory:67139497984\r\ntotal_system_memory_human:62.53G\r\nused_memory_lua:51200\r\nused_memory_vm_eval:51200\r\nused_memory_lua_human:50.00K\r\nused_memory_scripts_eval:2816\r\nnumber_of_cached_scripts:5\r\nnumber_of_functions:0\r\nnumber_of_libraries:0\r\nused_memory_vm_functions:35840\r\nused_memory_vm_total:87040\r\nused_memory_vm_total_human:85.00K\r\nused_memory_functions:512\r\nused_memory_scripts:3328\r\nused_memory_scripts_human:3.25K\r\nmaxmemory:0\r\nmaxmemory_human:0B\r\nmaxmemory_policy:noeviction\r\nallocator_frag_ratio:1.06\r\nallocator_frag_bytes:169376\r\nallocator_rss_ratio:2.62\r\nallocator_rss_bytes:4812800\r\nrss_overhead_ratio:2.49\r\nrss_overhead_bytes:11624448\r\nmem_fragmentation_ratio:9.05\r\nmem_fragmentation_bytes:17263144\r\nmem_not_counted_for_evict:0\r\nmem_replication_backlog:0\r\nmem_total_replication_buffers:0\r\nmem_replicas_repl_buffer:0\r\nmem_clients_slaves:0\r\nmem_clients_normal:7808\r\nmem_cluster_links:0\r\nmem_cluster_slot_import:0\r\nmem_cluster_slot_export:0\r\nmem_aof_buffer:0\r\nmem_allocator:jemalloc-5.3.0\r\nmem_overhead_db_hashtable_rehashing:0\r\nactive_defrag_running:0\r\nlazyfree_pending_objects:0\r\nlazyfreed_objects:0\r\n\r\n# Persistence\r\nloading:0\r\nasync_loading:0\r\ncurrent_cow_peak:0\r\ncurrent_cow_size:0\r\ncurrent_cow_size_age:0\r\ncurrent_fork_perc:0.00\r\ncurrent_save_keys_processed:0\r\ncurrent_save_keys_total:0\r\nrdb_changes_since_last_save:185\r\nrdb_bgsave_in_progress:0\r\nrdb_current_bgsave_type:none\r\nrdb_last_bgsave_type:none\r\nrdb_last_save_time:1798406749\r\nrdb_last_bgsave_status:ok\r\nrdb_last_bgsave_time_sec:-1\r\nrdb_current_bgsave_time_sec:-1\r\nrdb_saves:0\r\nrdb_last_cow_size:0\r\nrdb_last_load_keys_expired:0\r\nrdb_last_load_keys_loaded:0\r\naof_enabled:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:-1\r\naof_current_rewrite_time_sec:-1\r\naof_last_bgrewrite_status:ok\r\naof_rewrites:0\r\naof_rewrites_consecutive_failures:0\r\naof_last_write_status:ok\r\naof_last_cow_size:0\r\nmodule_fork_in_progress:0\r\nmodule_fork_last_cow_size:0\r\nslot_migration_fork_in_progress:0\r\nforkless_estimated_seconds_remaining:-1\r\n\r\n# Stats\r\ntotal_connections_received:25\r\ntotal_commands_processed:467\r\ninstantaneous_ops_per_sec:268\r\ntotal_net_input_bytes:37551\r\ntotal_net_output_bytes:52006\r\ntotal_net_repl_input_bytes:0\r\ntotal_net_repl_output_bytes:0\r\ntotal_net_cluster_slot_import_bytes:0\r\ntotal_net_cluster_slot_export_bytes:0\r\ninstantaneous_input_kbps:21.41\r\ninstantaneous_output_kbps:25.28\r\ninstantaneous_input_repl_kbps:0.00\r\ninstantaneous_output_repl_kbps:0.00\r\nrejected_connections:0\r\nrejected_priority_connections:0\r\nsync_full:0\r\nsync_partial_ok:0\r\nsync_partial_err:0\r\nexpired_keys:0\r\nexpired_fields:0\r\nexpired_stale_perc:0.00\r\nexpired_keys_with_volatile_items_stale_perc:0.00\r\nexpired_time_cap_reached_count:0\r\nexpire_cycle_cpu_milliseconds:0\r\nevicted_keys:0\r\nevicted_clients:0\r\nevicted_scripts:0\r\ntotal_eviction_exceeded_time:0\r\ncurrent_eviction_exceeded_time:0\r\nkeyspace_hits:111\r\nkeyspace_misses:23\r\npubsub_channels:0\r\npubsub_patterns:0\r\npubsubshard_channels:0\r\nlatest_fork_usec:0\r\ntotal_forks:0\r\nmigrate_cached_sockets:0\r\nslave_expires_tracked_keys:0\r\nactive_defrag_hits:0\r\nactive_defrag_misses:0\r\nactive_defrag_key_hits:0\r\nactive_defrag_key_misses:0\r\ntotal_active_defrag_time:0\r\ncurrent_active_defrag_time:0\r\ntracking_total_keys:0\r\ntracking_total_items:0\r\ntracking_total_prefixes:0\r\nunexpected_error_replies:0\r\ntotal_error_replies:62\r\ndump_payload_sanitizations:0\r\ntotal_reads_processed:451\r\ntotal_writes_processed:426\r\nio_threaded_reads_processed:0\r\nio_threaded_writes_processed:0\r\nio_threaded_freed_objects:0\r\nio_threaded_accept_processed:0\r\nio_threaded_poll_processed:0\r\nio_threaded_total_prefetch_batches:0\r\nio_threaded_total_prefetch_entries:0\r\nclient_query_buffer_limit_disconnections:0\r\nclient_output_buffer_limit_disconnections:0\r\nreply_buffer_shrinks:2\r\nreply_buffer_expands:0\r\neventloop_cycles:597\r\neventloop_duration_sum:29585\r\neventloop_duration_cmd_sum:3073\r\ninstantaneous_eventloop_cycles_per_sec:296\r\ninstantaneous_eventloop_duration_usec:63\r\neventloop_priority_cycles:0\r\neventloop_priority_duration_sum:0\r\neventloop_priority_duration_cmd_sum:0\r\nacl_access_denied_auth:0\r\nacl_access_denied_cmd:11\r\nacl_access_denied_key:47\r\nacl_access_denied_channel:0\r\nacl_access_denied_tls_cert:0\r\nacl_access_denied_db:0\r\n\r\n# Replication\r\nrole:master\r\nconnected_slaves:0\r\nreplicas_waiting_psync:0\r\nmaster_failover_state:no-failover\r\nmaster_replid:ea8356a5253d62763f6836098aa19c6f7e0aa0c5\r\nmaster_replid2:0000000000000000000000000000000000000000\r\nmaster_repl_offset:0\r\nsecond_repl_offset:-1\r\nrepl_backlog_active:0\r\nrepl_backlog_size:10485760\r\nrepl_backlog_first_byte_offset:0\r\nrepl_backlog_histlen:0\r\n\r\n# CPU\r\nused_cpu_sys:0.024656\r\nused_cpu_user:0.020690\r\nused_cpu_sys_children:0.000000\r\nused_cpu_user_children:0.000000\r\nused_cpu_sys_main_thread:0.024980\r\nused_cpu_user_main_thread:0.019984\r\nused_active_time_main_thread:0.015853\r\n\r\n# Modules\r\nmodule:name=lua,ver=1,api=1,filters=0,usedby=[],using=[],options=[handle-repl-async-load|handle-atomic-slot-migration]\r\n\r\n# Errorstats\r\nerrorstat_NOPERM:count=58\r\nerrorstat_NOSCRIPT:count=4\r\n\r\n# Cluster\r\ncluster_enabled:0\r\n\r\n# Keyspace\r\ndb0:keys=6,expires=3,avg_ttl=86399944,keys_with_volatile_items=1\r\n\r\n"
    },
    {
     "command": [

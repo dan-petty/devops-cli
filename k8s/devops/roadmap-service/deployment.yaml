@@ -147,7 +147,7 @@ spec:
                   key: VALKEY_SWEEP_PASSWORD
                   optional: true
             # The ACL user router of valkey-roadmap: the Service pod reads and writes the shared
-            # request windows, holds, halts, delivery marks and the brain index (#4676, #4563).
+            # request windows, holds, halts and delivery marks (#4563), and no brain key (#9700).
             - name: DEVOPS_CLI_ROADMAP_STATE_USER
               value: router
             - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD

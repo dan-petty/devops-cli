@@ -215,7 +215,7 @@ The pod template of Deployment `roadmap-service` SHALL have the label `valkey-cl
 - **THEN** both rows pass, and the egress list of `roadmap-service-egress` is the rule of the API server and the rule of the store
 
 ### Requirement: The roadmap Service pod sends the user router
-The container of Deployment `roadmap-service` SHALL read `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from key `router` of Secret `valkey-roadmap-auth` through an optional `secretKeyRef`, and `k8s/devops/configmap.yaml` SHALL name the user `router` in `roadmap.state.username`. No Job template and no container `agent` SHALL get a key of the store. The aclfile of `valkey-roadmap` gives `router` read and write on the old kinds of the brain index and `agent` read only (`roadmap-state/store`).
+The container of Deployment `roadmap-service` SHALL read `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from key `router` of Secret `valkey-roadmap-auth` through an optional `secretKeyRef`, and `k8s/devops/configmap.yaml` SHALL name the user `router` in `roadmap.state.username`. No container `agent` of a Job SHALL get a key of the store. The aclfile SHALL give neither `router` nor `agent` a kind of the brain index (`roadmap-state/store`, #9700).
 
 #### Scenario: The k8s check validates the Deployment
 - **WHEN** a person runs `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`

@@ -37,7 +37,40 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         0,
         1,
     ),
-    "agent_writes_no_key": ("NoPermissionError", None),
+    "agent_reaches_no_key_but_the_pause": (*("NoPermissionError",) * 10, "None"),
+    "router_reaches_no_brain_key": ("NoPermissionError",) * 18,
+    "sweep_reads_only_the_brain_kinds_of_a_job": (
+        11,
+        "brain-item:v",
+        "brain-tool:v",
+        "brain-ref:NoPermissionError",
+        "brain-sync:NoPermissionError",
+        "brain-events:NoPermissionError",
+        "brain-proposal:NoPermissionError",
+        "brain-insight:NoPermissionError",
+        "brain-judged:NoPermissionError",
+        "brain-run:NoPermissionError",
+        "brain-jobdigest:v",
+        "brain-deny:v",
+        "NoPermissionError",
+        "NoPermissionError",
+        11,
+    ),
+    "sweep_reads_the_digest_of_an_item": (
+        "new",
+        "new",
+        [
+            {
+                "item": 1,
+                "checked": "2026-12-11",
+                "verdict": "partly",
+                "tool": "github.com/example/widget-kit",
+                "tool_name": "Widget Kit",
+                "rejected_by": [],
+            }
+        ],
+        3,
+    ),
     "agent_reads_the_pause": (
         True,
         1,
@@ -211,8 +244,31 @@ def test_sweep_is_refused_set_and_persist_of_the_sentinel_and_a_delivery_write()
     )
 
 
-def test_agent_writes_no_key() -> None:
-    assert _replay(_scenario("agent_writes_no_key")) == (EXPECTED["agent_writes_no_key"], [], 0)
+def test_agent_reaches_no_key_but_the_pause() -> None:
+    """agent holds `%R~roadmap:pause` and no brain kind (#9700)."""
+    name = "agent_reaches_no_key_but_the_pause"
+    assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)
+
+
+def test_router_reaches_no_brain_key() -> None:
+    """The Service pod runs no round, so router holds no brain kind (#9700)."""
+    name = "router_reaches_no_brain_key"
+    assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)
+
+
+def test_sweep_reads_only_the_brain_kinds_of_a_job() -> None:
+    """Of the old kinds, sweep reads `brain-item` and `brain-tool` only, and writes neither
+    (#9700)."""
+    name = "sweep_reads_only_the_brain_kinds_of_a_job"
+    assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_sweep_reads_the_digest_of_an_item() -> None:
+    """The two kinds are enough for `read_digest` in `prepare` of `roadmap-alternatives`
+    (#9700)."""
+    name = "sweep_reads_the_digest_of_an_item"
+    assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)
 
 
 def test_agent_reads_the_pause_and_may_not_write_it() -> None:

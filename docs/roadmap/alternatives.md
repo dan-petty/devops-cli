@@ -162,7 +162,7 @@ The same write records the brain entries that the digest of the check used in `a
 
 ## The brain index
 
-After its checks, the alternatives row of the Service runs `brain-sync` (#4676, [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 1). The step copies the result of each check into the brain index of `valkey-roadmap` ([docs/CLUSTER.md](../CLUSTER.md#valkey-roadmap)), so a reader finds the verdicts, the tools and the references of a repository in one place. `devops roadmap alternatives` on a workstation writes no index: the next round of the row copies its checks.
+After its checks, the alternatives row of WorkflowTemplate `roadmap-sweep` runs `brain-sync` (#4676, [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 1). The step copies the result of each check into the brain index of `valkey-roadmap` ([docs/CLUSTER.md](../CLUSTER.md#valkey-roadmap)), so a reader finds the verdicts, the tools and the references of a repository in one place. `devops roadmap alternatives` on a workstation writes no index: the next round of the row copies its checks.
 
 - **The source.** The step reads the issues that the round already holds: the listing snapshot and the writes of the round. It sends no GitHub request and makes no model call. The block and the keys `alternatives.*` of the job record are the durable copy, so a lost index is built again from them.
 - **The keys.** `RepoRef` builds each key, and each name holds the schema version `v1`.
