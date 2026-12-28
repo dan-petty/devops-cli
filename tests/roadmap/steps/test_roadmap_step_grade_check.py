@@ -15,11 +15,21 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+    CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER,
+    CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER,
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+)
 from devops_cli.config.settings import RoadmapConfig, Settings
 from devops_cli.roadmap.intake.intake import Filer, NewCandidate
 from devops_cli.roadmap.job_grade import JobGrade, wilson_interval
 from devops_cli.roadmap.job_grade_report import HistoryBaseline
+from devops_cli.roadmap.stores.store import encode_job_record, with_record
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_result import result_fields
 
@@ -144,6 +154,7 @@ def _seed_issue_search(github_api: GitHubApiFake, items: list[dict[str, Any]]) -
 
 def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
     github_api: GitHubApiFake,
+    roadmap_store: InMemoryRoadmapStore,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Verify create, idempotency, edit on class change, all 3 triggers, and closes (#5173)."""
@@ -152,20 +163,20 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
     summary = _drop_summary()
     filed_candidates: list[NewCandidate] = []
     created_issues: list[dict[str, Any]] = []
+    issue_number = roadmap_store.seed_issue("fix(roadmap): raise the stage success")
 
     def fake_filer(candidate: NewCandidate) -> int:
         filed_candidates.append(candidate)
-        num = 500 + len(filed_candidates)
         created_issues.append(
             {
-                "number": num,
+                "number": issue_number,
                 "title": candidate.title,
                 "body": candidate.body,
                 "state": "open",
                 "labels": [],
             }
         )
-        return num
+        return issue_number
 
     # Run 1 (on mode, confirm=True): files 1 issue with expected title, body facts, no priority/milestone.
     _seed_issue_search(github_api, [])
@@ -228,7 +239,6 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
             ("timeout", 4, (201,)),
         )
     )
-    github_api.route("PATCH", f"/repos/{REPO}/issues/501", github_json({"number": 501}))
     res3 = grade_check_module.run_grade_check(
         REPO,
         loki_url=LOKI_URL,
@@ -238,14 +248,14 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
         filer=fake_filer,
         now=NOW,
     )
-    assert res3.edited == (501,)
-    patch_calls = [
-        r
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    assert res3.edited == (issue_number,)
+    assert [w.number for w in writes] == [issue_number]
+    assert not any(
+        r.method == "PATCH" and f"/repos/{REPO}/issues/{issue_number}" in str(r.url)
         for r in github_api.sent
-        if r.method == "PATCH" and f"/repos/{REPO}/issues/501" in str(r.url)
-    ]
-    assert len(patch_calls) == 1
-    patched_body = json.loads((patch_calls[0].content or b"{}").decode("utf-8"))["body"]
+    )
+    patched_body = roadmap_store.read_issue_body(issue_number)
     assert "lint" in patched_body
     created_issues[0]["body"] = patched_body
 
@@ -262,7 +272,12 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
         seconds_per_success=10.0,
     )
     github_api.route(
-        "POST", f"/repos/{REPO}/issues/501/comments", github_json({"id": 900}, status=201)
+        "POST",
+        f"/repos/{REPO}/issues/{issue_number}/comments",
+        github_json({"id": 900}, status=201),
+    )
+    github_api.route(
+        "PATCH", f"/repos/{REPO}/issues/{issue_number}", github_json({"number": issue_number})
     )
     res4 = grade_check_module.run_grade_check(
         REPO,
@@ -273,13 +288,74 @@ def test_grade_check_lifecycle_create_idempotent_edit_close_and_triggers(
         filer=fake_filer,
         now=NOW,
     )
-    assert res4.closed == (501,)
+    assert res4.closed == (issue_number,)
     assert any(
         r.method == "PATCH"
-        and f"/repos/{REPO}/issues/501" in str(r.url)
+        and f"/repos/{REPO}/issues/{issue_number}" in str(r.url)
         and json.loads((r.content or b"{}").decode("utf-8")).get("state_reason") == "completed"
         and json.loads((r.content or b"{}").decode("utf-8")).get("state") == "closed"
         for r in github_api.sent
+    )
+
+
+def test_a_grade_check_edit_keeps_the_record_refine_and_alternatives(
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """A confirmed grade-check edit writes through the store and keeps the record block, the
+    refine section and the alternatives block after the marked grade text."""
+    assert grade_check_module is not None
+    summary = _drop_summary(classes=(("lint", 9, (401, 402)),))
+    live = (
+        "Old grade text.\n\n"
+        f"{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nPlan.\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}\n\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\nAlternatives check.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+    )
+    number = roadmap_store.seed_issue(
+        "fix(roadmap): raise the stage success",
+        body=with_record(live, encode_job_record({}, {"Status": "Ready"})),
+    )
+    prev_marker = grade_check_module.format_grade_marker(
+        job="stage",
+        repo=REPO,
+        key_hash=grade_check_module.grade_issue_key(REPO, "stage"),
+        grade="70",
+        classes_hash="0" * 64,
+        trigger="drop",
+    )
+    _seed_issue_search(
+        github_api,
+        [{"number": number, "title": "stage", "body": prev_marker, "state": "open"}],
+    )
+
+    result = grade_check_module.run_grade_check(
+        REPO, loki_url=LOKI_URL, mode="on", confirm=True, histories=[summary], now=NOW
+    )
+
+    body = roadmap_store.read_issue_body(number)
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    written = roadmap_store.issue(number)
+    assert result.edited == (number,)
+    assert [w.number for w in writes] == [number]
+    assert not any(
+        r.method == "PATCH" and f"/repos/{REPO}/issues/{number}" in str(r.url)
+        for r in github_api.sent
+    )
+    assert written is not None
+    assert written.job_record.get("Status") == "Ready"
+    assert CONST_ROADMAP_REFINE_START_MARKER in body
+    assert CONST_ROADMAP_REFINE_END_MARKER in body
+    assert CONST_ROADMAP_ALTERNATIVES_START_MARKER in body
+    assert CONST_ROADMAP_ALTERNATIVES_END_MARKER in body
+    start = body.index(CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER)
+    end = body.index(CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER)
+    assert grade_check_module.GRADE_ISSUE_MARKER in body[start:end]
+    assert "lint" in body[start:end]
+    assert (
+        body[end + len(CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER) :]
+        .strip()
+        .startswith(CONST_ROADMAP_REFINE_START_MARKER)
     )
 
 

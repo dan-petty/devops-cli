@@ -19,6 +19,8 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_FINDING_ISSUE_CLOSE_WINDOW_DAYS,
     CONST_ROADMAP_FINDING_ISSUE_MARKER,
     CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS,
+    CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+    CONST_ROADMAP_FINDING_TEXT_START_MARKER,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_SCOPE_LABEL_PREFIX,
 )
@@ -32,6 +34,7 @@ from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.client import GitHubClient, IssueSearchHit
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.body_hash import close_open_block, replace_marked_text
 from devops_cli.roadmap.intake.intake import (
     CandidateOutcome,
     Filer,
@@ -174,6 +177,8 @@ class PlannedBodyEdit:
     misses: int
     job: str = ""
     check: str = ""
+    key_hash: str = ""
+    own_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -315,7 +320,12 @@ def render_finding_body(
     if deferred_count > 0:
         lines.extend(["", f"_{deferred_count} additional finding(s) deferred to a later run._"])
     lines.extend(["", marker])
-    return "\n".join(lines)
+    text = close_open_block("\n".join(lines)).rstrip()
+    return (
+        f"{CONST_ROADMAP_FINDING_TEXT_START_MARKER}\n"
+        f"{text}\n\n"
+        f"{CONST_ROADMAP_FINDING_TEXT_END_MARKER}"
+    )
 
 
 def _rewrite_marker_misses(body: str, marker: FindingIssueMarker, misses: int) -> str:
@@ -470,7 +480,7 @@ def _plan_present_groups(
                     findings_hash=f_hash,
                     misses=want_misses,
                 )
-                body = render_finding_body(
+                own_text = render_finding_body(
                     group,
                     marker=new_marker,
                     active_findings=active,
@@ -480,12 +490,19 @@ def _plan_present_groups(
                     PlannedBodyEdit(
                         number=hit.number,
                         group=group,
-                        body=body,
+                        body=replace_marked_text(
+                            hit.body or "",
+                            own_text,
+                            start_marker=CONST_ROADMAP_FINDING_TEXT_START_MARKER,
+                            end_marker=CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+                        ),
                         reason="findings_changed",
                         findings_hash=f_hash,
                         misses=want_misses,
                         job=group.job,
                         check=group.check,
+                        key_hash=k_hash,
+                        own_text=own_text,
                     )
                 )
             continue
@@ -542,6 +559,7 @@ def _plan_missing_groups(
                     misses=1,
                     job=marker.job,
                     check=marker.check,
+                    key_hash=marker.key_hash,
                 )
             )
         else:
@@ -712,6 +730,27 @@ def _emit_finding_plan_metrics(repo: str, plan: FindingIssuesPlan) -> None:
         _emit_doc_finding_sample(repo, close.job, close.check, "plan")
 
 
+def _live_finding_body(body_store: RoadmapStore, edit: PlannedBodyEdit) -> str:
+    """The body of `edit` made from the live issue body, so the job blocks that the issue holds
+    now stay (#11975)."""
+    live = body_store.read_issue_body(edit.number)
+    if edit.reason == "findings_changed":
+        return replace_marked_text(
+            live,
+            edit.own_text,
+            start_marker=CONST_ROADMAP_FINDING_TEXT_START_MARKER,
+            end_marker=CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+        )
+    fallback = FindingIssueMarker(
+        job=edit.job,
+        check=edit.check,
+        key_hash=edit.key_hash,
+        findings_hash=edit.findings_hash,
+        misses=edit.misses,
+    )
+    return _rewrite_marker_misses(live, parse_finding_marker(live) or fallback, edit.misses)
+
+
 def reconcile_finding_issues(
     groups: Sequence[FindingIssueGroup],
     *,
@@ -748,12 +787,14 @@ def reconcile_finding_issues(
         return plan
 
     gh_client = client or get_github_session().client
+    body_store = (store or get_roadmap_store(repo)) if plan.edits else None
     edited_numbers: list[int] = []
     closed_numbers: list[int] = []
     filed_issues: list[tuple[FindingIssueGroup, int]] = []
 
     for edit in plan.edits:
-        gh_client.update_issue_body(repo, edit.number, edit.body)
+        if body_store is not None:
+            body_store.write_issue_body(edit.number, _live_finding_body(body_store, edit))
         edited_numbers.append(edit.number)
         row_name = edit.job or (edit.group.job if edit.group is not None else "")
         check_name = edit.check or (edit.group.check if edit.group is not None else "")
