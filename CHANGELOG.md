@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.9](https://github.com/dan-petty/devops-cli/compare/v0.450.8...v0.450.9) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** keep the block of the other unit in a body write ([#11981](https://github.com/dan-petty/devops-cli/issues/11981)) ([4a2cd63](https://github.com/dan-petty/devops-cli/commit/4a2cd630b61d8909abea982ec2397d969a5e1f40)), refs [#11968](https://github.com/dan-petty/devops-cli/issues/11968)
+
 ## [0.450.8](https://github.com/dan-petty/devops-cli/compare/v0.450.7...v0.450.8) (2026-12-28)
 
 
