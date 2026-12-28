@@ -92,6 +92,7 @@ def explain_cmd(
             implement_filters=implement_filters,
             stage_limit=limit,
             implement_limit=limit,
+            filters_from_option=bool(filters),
         )
     write_stdout(render_explanation(explained) + "\n")
 

@@ -99,3 +99,23 @@ def test_a_dry_run_makes_no_request_and_lists_the_reads(cli: Cli, job_world: Job
     assert "Dry run: no request was made" in result.output
     assert f"issues/{job_world.number}" in result.output
     assert job_world.api.requested == []
+
+
+def test_the_report_names_the_filter_of_the_option_and_the_type_that_fails(
+    cli: Cli, job_world: JobWorld
+) -> None:
+    number = job_world.store.seed_issue(
+        "chore: point the image at the new registry",
+        labels=("type/chore", "effort/low"),
+        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P2-Medium"},
+        author_association="OWNER",
+    )
+
+    result = _explain(cli, job_world, number, "--filter", "status=ready", "--filter", "type=bug")
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "Filters (--filter): stage status=ready, type=bug; implement status=ready, type=bug."
+        in result.output
+    )
+    assert "Stage job: no. The filter takes type bug. The item has type chore." in result.output

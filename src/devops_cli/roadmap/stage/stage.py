@@ -235,6 +235,15 @@ class StageFilter:
         """Whether `item` holds a label of every family of the filter."""
         return self._missed(item) is None
 
+    def entries(self) -> tuple[str, ...]:
+        """The `family=value` entries of the filter: in the order of its families, with the values
+        of one family sorted."""
+        return tuple(
+            f"{family}={value}"
+            for family, labels in self.families.items()
+            for value in sorted(label.removeprefix(f"{family}/") for label in labels)
+        )
+
     def mismatch(self, item: Item) -> str | None:
         """The reason the filter does not name `item`: the family it misses, the values the filter
         takes and the value the item has. None when the filter names the item (#2911)."""

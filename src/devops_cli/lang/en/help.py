@@ -2472,8 +2472,10 @@ class RoadmapCommandHelp:
         "cause of the hold, which it reads from the store of roadmap.state.url. "
         "The reasons are the texts of the 'Left out' list, which implement --plan and the report "
         "of a stage Job print. The command reads "
-        "GitHub and git, calls no model and writes nothing. It uses the filter and the limit "
-        "that the Service uses for each job. A group over the step budget shows only when an "
+        "GitHub and git, calls no model and writes nothing. It uses the filter of the settings "
+        "of the process that runs it, unless --filter names other entries, and the line Filters "
+        "names the entries of both jobs and their origin. It uses the limit that the Service "
+        "uses for each job. A group over the step budget shows only when an "
         "earlier run recorded it."
     )
     explain_arg: str = "The issue number to explain."
@@ -2482,8 +2484,9 @@ class RoadmapCommandHelp:
     )
     explain_filter: str = (
         "A label filter in the form family=value, for both jobs, over the families status, "
-        "priority, type, value and effort. Repeat the option. Without it, each job uses its own "
-        "default filter."
+        "priority, type, value and effort. Repeat the option. Without it, the stage job uses "
+        "the setting roadmap.stage.filter and the implement job uses the setting "
+        "roadmap.implement.filter."
     )
     explain_limit: str = (
         "Items a run takes, for both jobs. Without it, each job uses its own limit: the setting "
