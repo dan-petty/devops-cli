@@ -121,3 +121,10 @@ The alternatives check SHALL offer no tool that reads a comment of the item. The
 #### Scenario: The other tools of the run
 - **WHEN** the tools of an alternatives run are listed
 - **THEN** the names hold `search_web`, `deps_dev_package` and `read_adr`, and `github_repository` when the run has a store
+
+### Requirement: The temporary folder of prepare holds the clone
+The volume at `/tmp` of phase `prepare` of WorkflowTemplate `roadmap-alternatives` SHALL have a size limit of 1Gi, so that it holds the shallow clone of each repository of the Service.
+
+#### Scenario: The size limit in the rendered manifests
+- **WHEN** `kubectl kustomize k8s/devops | yq 'select(.kind == "WorkflowTemplate" and .metadata.name == "roadmap-alternatives") | .spec.templates[].volumes[] | select(.name == "prepare-tmp") | .emptyDir.sizeLimit'` runs
+- **THEN** it prints `1Gi`
