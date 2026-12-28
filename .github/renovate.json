@@ -151,6 +151,13 @@
       "description": "The Mermaid that the docs site serves stays on the major version that the script of Zensical asks for (mermaid@12 in Zensical 0.1.8). With 13.0.0, each diagram of the site fails the color check of docs_theme_check.py, and Docs Site Build is no required check, so Renovate would merge that update (#11763).",
       "matchPackageNames": ["mermaid"],
       "allowedVersions": "<13.0.0"
+    },
+    {
+      "description": "This repository owns its pages.yml: the template does not render it, so Renovate moves the pin (dan-petty/github-workflows#344).",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/pages.yml"],
+      "matchPackageNames": ["dan-petty/github-workflows"],
+      "enabled": true
     }
   ]
 }
