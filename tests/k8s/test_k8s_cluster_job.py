@@ -544,10 +544,13 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
 
 def _pod_requests(template: dict[str, Any]) -> tuple[Decimal, Decimal]:
     """The CPU and the memory that the containers of one step pod request together, with the
-    native sidecars, which run beside the container of the template."""
+    native sidecars, which run beside the container of the template, and the containers of Argo
+    that the `podSpecPatch` of the template gives a request."""
+    patch = yaml.safe_load(template.get("podSpecPatch", "{}"))
     running = [
         template["container"],
         *(c for c in template.get("initContainers", []) if c.get("restartPolicy") == "Always"),
+        *patch.get("containers", []),
     ]
     requests = [container["resources"]["requests"] for container in running]
     return (
