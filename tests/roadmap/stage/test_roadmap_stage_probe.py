@@ -10,9 +10,11 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_DEFINITION_READ_FILES,
     CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS,
 )
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.refine.refine import git_result
 from devops_cli.roadmap.stage import stage_probe
 from devops_cli.roadmap.stage.stage_probe import (
+    _Run,
     blocked_by,
     probe_premise,
 )
@@ -185,6 +187,74 @@ def test_an_identifier_that_no_commit_held_says_so(repo: StageRepo) -> None:
     probe = _probe(repo, "Call `brand_new_function`.")
 
     assert "No commit in the history added or removed its text." in probe.text
+
+
+def _log_result(monkeypatch: pytest.MonkeyPatch, result: tuple[int, str]) -> None:
+    """Give each `git log` command of the probe `result`, and run the other commands for real."""
+
+    def double(checkout: Path, *args: str, timeout: float = 15) -> tuple[int, str]:
+        if args and args[0] == "log":
+            return result
+        return git_result(checkout, *args, timeout=timeout)
+
+    monkeypatch.setattr(stage_probe, "git_result", double)
+
+
+def test_a_timed_out_text_search_of_a_name_says_the_search_did_not_finish(
+    repo: StageRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _log_result(monkeypatch, (124, "git command timed out after 15 seconds"))
+
+    probe = _probe(repo, "Call `brand_new_function`.")
+
+    assert MESSAGES.roadmap.stage_probe_name_search_failed in probe.text
+    assert MESSAGES.roadmap.stage_probe_name_never not in probe.text
+
+
+def test_a_failed_text_search_of_a_name_says_the_search_did_not_finish(
+    repo: StageRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _log_result(monkeypatch, (1, "fatal: bad revision"))
+
+    probe = _probe(repo, "Call `brand_new_function`.")
+
+    assert MESSAGES.roadmap.stage_probe_name_search_failed in probe.text
+    assert MESSAGES.roadmap.stage_probe_name_never not in probe.text
+
+
+def test_a_timed_out_removal_search_of_a_path_says_the_search_did_not_finish(
+    repo: StageRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _log_result(monkeypatch, (124, "git command timed out after 15 seconds"))
+
+    probe = _probe(repo, "Add `src/devops_cli/never.py`.")
+
+    assert MESSAGES.roadmap.stage_probe_path_search_failed in probe.text
+    assert MESSAGES.roadmap.stage_probe_path_never not in probe.text
+
+
+def test_a_completed_search_with_no_commit_keeps_the_never_text(
+    repo: StageRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _log_result(monkeypatch, (0, ""))
+
+    probe = _probe(repo, "Call `brand_new_function`. Add `src/devops_cli/never.py`.")
+
+    assert MESSAGES.roadmap.stage_probe_name_never in probe.text
+    assert MESSAGES.roadmap.stage_probe_path_never in probe.text
+    assert MESSAGES.roadmap.stage_probe_name_search_failed not in probe.text
+    assert MESSAGES.roadmap.stage_probe_path_search_failed not in probe.text
+
+
+def test_newest_commit_tells_a_failed_search_from_a_search_with_no_commit(
+    repo: StageRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sha = repo.git("rev-parse", "HEAD")
+    run = _Run(repo.clone, sha)
+    monkeypatch.setattr(run, "git", lambda *_args, **_kwargs: (1, "fatal: bad revision"))
+    assert run.newest_commit("-Sx", sha, "--", "src/") is None
+    monkeypatch.setattr(run, "git", lambda *_args, **_kwargs: (0, ""))
+    assert run.newest_commit("-Sx", sha, "--", "src/") == ""
 
 
 def test_a_command_a_name_with_a_slash_and_a_version_are_no_cited_items(repo: StageRepo) -> None:
