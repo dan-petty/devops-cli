@@ -2110,6 +2110,8 @@ class ReviewPipelineOrchestrator:
         added_diff_lines: set[tuple[str, int]] | None = None,
         threat_intel: bool = False,
         tool_executor: ToolExecutor | None = None,
+        label_root: Path | None = None,
+        label_targets: Sequence[Path] = (),
     ) -> None:
         # Imported here: the executor pulls in the sandbox, which a review that does not start a
         # tool does not need.
@@ -2137,6 +2139,13 @@ class ReviewPipelineOrchestrator:
         # take them, except to carry what the scan found.
         self.secret_scan_files = list(secret_scan_files)
         self.target_dir = target_dir
+        # The directory that a path review of more than one target labels its files from, and
+        # that each page's label resolves against alone (#12007). None for every other review.
+        self.label_root = label_root
+        # The targets that a page label of that review must resolve inside. The label root can
+        # be `/` or a shared parent of targets in different trees, so root containment alone
+        # would let a label reach any file that exists below it.
+        self.label_targets = tuple(t.resolve() for t in label_targets)
         # Print every finding, dependency and network reference to the terminal, as review.md
         # holds them, rather than the findings that matter and one line for the rest (#987).
         self.full_output = full_output
@@ -2231,7 +2240,18 @@ class ReviewPipelineOrchestrator:
 
         A path naming a file outside both, absolute or through `..`, falls back to a sanitized
         path inside the target, which scanners then find missing.
+
+        A path review of more than one target sets `label_root`, and then the label resolves
+        against that directory alone: the folders of the targets are not tried, so the label of
+        one target can never reach a file of another. The resolved file must also stay inside one
+        of the targets, because the label root can be a parent of them all (#12007).
         """
+        if self.label_root is not None:
+            return self._resolve_under_label_root(
+                self.label_root.resolve(),
+                fpath,
+                self.label_targets,
+            )
         target_root = self.target_dir.resolve()
         repo = find_repo_root(self.target_dir).resolve()
         p = Path(fpath)
@@ -2246,6 +2266,35 @@ class ReviewPipelineOrchestrator:
             if inside and resolved.exists():
                 return resolved
         return target_root / Path(fpath.lstrip("/\\")).name
+
+    @staticmethod
+    def _resolve_under_label_root(root: Path, fpath: str, targets: Sequence[Path]) -> Path:
+        """Resolve a label of a multi-target path review below `root` and inside one of `targets`.
+
+        A label that resolves inside a target to a missing file returns that resolved path, so
+        no scanner reads a file of another target. A symlink to a file of another target returns
+        that file, because the page of the symlink holds its text. Any other label that resolves to nothing,
+        absolute, through `..`, or through a symlink that leaves the targets, falls back to a
+        path below `root` that no file has, which scanners then find missing.
+        """
+        p = Path(fpath)
+        candidates = [p] if p.is_absolute() else [root / p]
+        for candidate in candidates:
+            try:
+                resolved = candidate.resolve()
+            except (ValueError, OSError) as exc:
+                logger.debug("Failed resolving path %s: %s", fpath, exc)
+                continue
+            inside_target = any(resolved.is_relative_to(t) for t in targets)
+            if resolved.is_relative_to(root) and inside_target:
+                return resolved
+        name = Path(fpath.replace("\\", "/")).name
+        if name in ("", ".", ".."):
+            name = "missing"
+        folder = root / ".unresolved"
+        while (folder / name).exists():
+            folder = folder.with_name(f"{folder.name}_")
+        return folder / name
 
     def get_server_info(self, client: ReviewLLMClient | None = None) -> str:
         """Describe a client's provider, host and model; the analysis client by default."""
@@ -2278,10 +2327,12 @@ class ReviewPipelineOrchestrator:
         return {fmeta.path: fmeta for fmeta in cached_meta.files}
 
     def _pre_analysis_candidates(self, files: Sequence[str], repo: Path) -> list[tuple[Path, str]]:
-        """Each file under review that is on disk, with its path relative to `repo`."""
+        """Each file under review that is on disk, with its path relative to `repo`, or to the
+        label root of a multi-target path review, whose labels are relative to it (#12007)."""
+        base = self.label_root.resolve() if self.label_root is not None else repo
         paths = {self._resolve_file_path(f) for f in files}
         return sorted(
-            (p, str(p.relative_to(repo)) if p.is_relative_to(repo) else str(p))
+            (p, str(p.relative_to(base)) if p.is_relative_to(base) else str(p))
             for p in paths
             if p.is_file()
         )
