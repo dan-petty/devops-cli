@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.10](https://github.com/dan-petty/devops-cli/compare/v0.450.9...v0.450.10) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** keep the job blocks of an edited finding issue ([#11982](https://github.com/dan-petty/devops-cli/issues/11982)) ([48b4f49](https://github.com/dan-petty/devops-cli/commit/48b4f4993afd2f639c03d52508b06f6acac281f2))
+
 ## [0.450.9](https://github.com/dan-petty/devops-cli/compare/v0.450.8...v0.450.9) (2026-12-28)
 
 
