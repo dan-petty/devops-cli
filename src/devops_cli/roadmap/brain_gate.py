@@ -98,7 +98,8 @@ class GateResult(BaseModel):
 class CompiledAllowlist:
     """One compiled `[[rules.allowlists]]` entry of a gitleaks rule, with its condition
     (`and` or `or`), the target of its regexes (`secret`, `match` or `line`), its regexes and its
-    stopwords (#12005)."""
+    stopwords (#12005). An empty stopword stays in the tuple: it matches nothing, and a list that
+    holds only empty words is still a condition."""
 
     condition: str
     regex_target: str
@@ -114,7 +115,7 @@ class CompiledAllowlist:
             checks.append(any(rx.search(target) for rx in self.regexes))
         if self.stopwords:
             lowered = secret.lower()
-            checks.append(any(word in lowered for word in self.stopwords))
+            checks.append(any(word and word in lowered for word in self.stopwords))
         if not checks:
             return False
         return all(checks) if self.condition == "and" else any(checks)
@@ -134,11 +135,7 @@ class CompiledGitleaksRule:
     def matches(self, text: str) -> bool:
         """Return True when `text` has at least one match that no allowlist of the rule excludes."""
         for match in self.pattern.finditer(text):
-            candidate = (
-                match.group(self.secret_group)
-                if self.secret_group is not None and self.secret_group <= len(match.groups())
-                else match.group(0)
-            )
+            candidate = self._secret_of(match)
             if not candidate:
                 continue
             full_match = match.group(0)
@@ -151,6 +148,13 @@ class CompiledGitleaksRule:
                 continue
             return True
         return False
+
+    def _secret_of(self, match: re.Match[str]) -> str | None:
+        """The text that gitleaks takes as the secret of a match: the group of `secretGroup`. With
+        no `secretGroup`, or with 0, it is the first group that is not empty, else the full match."""
+        if self.secret_group and self.secret_group <= len(match.groups()):
+            return match.group(self.secret_group)
+        return next((group for group in match.groups() if group), match.group(0))
 
 
 def _line_of_match(text: str, start: int, end: int) -> str:
@@ -239,12 +243,13 @@ _ALLOWLIST_REGEX_TARGETS: Final[tuple[str, ...]] = ("secret", "match", "line")
 def _allowlist_choice(
     allowlist: Mapping[str, Any], key: str, accepted: tuple[str, ...], default: str
 ) -> str:
-    """The lower-cased value of a choice key of an allowlist entry, or `default` when the key is
-    absent. gitleaks refuses to load a file whose value is not accepted (#12005)."""
+    """The value of a choice key of an allowlist entry, or `default` when the key is absent.
+    gitleaks refuses to load a file whose value is not accepted. It reads `condition` in any letter
+    case, and `regexTarget` in lower case only (#12005)."""
     raw = allowlist.get(key)
     if raw is None:
         return default
-    value = str(raw).lower()
+    value = str(raw).lower() if key == "condition" else str(raw)
     if value not in accepted:
         raise ConfigurationError(f"gitleaks allowlist has an unknown {key}: {raw!r}", key=key)
     return value
@@ -258,11 +263,11 @@ def _has_list(allowlist: Mapping[str, Any], key: str) -> bool:
 
 
 def _text_list(allowlist: Mapping[str, Any], key: str) -> tuple[str, ...]:
-    """The non-empty strings of a list key of an allowlist entry."""
+    """The strings of a list key of an allowlist entry."""
     value = allowlist.get(key)
     if not isinstance(value, list):
         return ()
-    return tuple(item for item in value if isinstance(item, str) and item)
+    return tuple(item for item in value if isinstance(item, str))
 
 
 def _compile_rule_allowlists(

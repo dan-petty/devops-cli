@@ -45,7 +45,7 @@ The gate SHALL leave out a rule allowlist whose `paths` or `commits` list is not
 - **THEN** `private_rules` holds no label of that rule
 
 ### Requirement: The gate tests an allowlist stopword against the secret candidate
-The gate SHALL test a stopword as a literal and case-insensitive substring of the secret candidate of the rule match: the `secretGroup` capture, or the full match when the rule sets no `secretGroup`. The gate SHALL skip an empty stopword. The gate SHALL test a stopword against the secret candidate whatever `regexTarget` the allowlist names.
+The gate SHALL test a stopword as a literal and case-insensitive substring of the secret candidate of the rule match: the `secretGroup` capture, or, with no `secretGroup` or with 0, the first group that is not empty, else the full match. An empty stopword SHALL match nothing, and a list of empty stopwords SHALL count as a condition. The gate SHALL test a stopword against the secret candidate whatever `regexTarget` the allowlist names.
 
 #### Scenario: Stopword in another letter case
 - **WHEN** a test calls `gate_text` with the text `x foo-bar1 y` and a private rule file whose rule has an allowlist with `stopwords = ['BAR1']`
@@ -53,6 +53,14 @@ The gate SHALL test a stopword as a literal and case-insensitive substring of th
 
 #### Scenario: Stopword of the match outside the secret candidate
 - **WHEN** a test calls `gate_text` with the text `x foo-bar1 y` and a private rule file whose rule has `secretGroup = 1` and an allowlist with `regexTarget = 'match'` and `stopwords = ['foo']`
+- **THEN** `private_rules` contains `private_rule:<id>` of that rule
+
+#### Scenario: Stopword outside the group of a rule with no secretGroup
+- **WHEN** a test calls `gate_text` with the text `x foo-bar1 y` and a private rule file whose rule has `regex = 'foo-(bar[0-9])'`, no `secretGroup` and an allowlist with `stopwords = ['foo']`
+- **THEN** `private_rules` contains `private_rule:<id>` of that rule
+
+#### Scenario: AND allowlist with only an empty stopword
+- **WHEN** a test calls `gate_text` with the same text and rule, and an allowlist with `condition = 'AND'`, `regexes = ['bar1']` and `stopwords = ['']`
 - **THEN** `private_rules` contains `private_rule:<id>` of that rule
 
 #### Scenario: Stopword that the candidate holds
@@ -94,7 +102,7 @@ The gate SHALL test a regex of an allowlist with `regexTarget = 'line'` against 
 - **THEN** `private_rules` holds no label of that rule
 
 ### Requirement: An allowlist that gitleaks refuses to load makes the rule file invalid
-When a rule allowlist of the private rule file holds a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret`, or no non-empty list among `regexes`, `stopwords`, `paths` and `commits`, `load_private_rules` SHALL return no rule and `public_allowed=False`.
+When a rule allowlist of the private rule file holds a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, or no non-empty list among `regexes`, `stopwords`, `paths` and `commits`, `load_private_rules` SHALL return no rule and `public_allowed=False`.
 
 #### Scenario: Unknown allowlist condition
 - **WHEN** a test calls `load_private_rules` and `gate_text` with a private rule file whose rule has an allowlist with `condition = 'XOR'` and `regexes = ['bar1']`

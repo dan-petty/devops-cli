@@ -35,7 +35,7 @@ An empty `paths` or `commits` list is no condition at gitleaks (D4), so an entry
 
 ### D3: The allowlist target comes from `regexTarget` and the rule `secretGroup`
 
-The secret candidate is `match.group(secret_group)` when the rule sets `secretGroup` and the group exists, else `match.group(0)`; the rule uses that candidate today (`src/devops_cli/roadmap/brain_gate.py:109-113`).
+The secret candidate is `match.group(secret_group)` when the rule sets `secretGroup` and the group exists. With no `secretGroup`, or with 0, it is the first group that is not empty, and the full match only when there is no such group. gitleaks 8.30.1 does this: the rule `foo-(bar[0-9])` reports the secret `bar1`, and `regexes = ['^foo']` exits 1. Before the change, the gate used the full match in this case and permitted that text.
 
 - `regexTarget` absent or `"secret"`: the target of the entry regexes is the secret candidate.
 - `regexTarget = "match"`: the target is `match.group(0)`, the full rule match. `secretGroup` does not narrow it.
@@ -50,7 +50,7 @@ A stopword always tests the secret candidate, whatever `regexTarget` says: with 
 A condition is present when its list is not empty. The 4 conditions are `regexes`, `stopwords`, `paths` and `commits`; `paths` and `commits` are gone by D2, so the gate combines `regexes` and `stopwords`.
 
 - A regex condition matches when one regex searches the target of D3.
-- A stopword condition matches when one stopword is a literal substring of the lower-cased secret candidate. An empty stopword is skipped: `stopwords = ['']` excluded nothing at gitleaks 8.30.1.
+- A stopword condition matches when one stopword is a literal substring of the lower-cased secret candidate. An empty stopword matches nothing: `stopwords = ['']` excluded nothing at gitleaks 8.30.1. The list is still a condition: `condition = 'AND'` with `regexes = ['bar1']` and `stopwords = ['']` exits 1.
 - `condition` is read without regard to letter case: `and`, `OR` and `And` are values that gitleaks accepts. An absent `condition` means `or`.
 - Under `or`, the entry allows a match when one present condition matches. Under `and`, the entry allows a match only when every present condition matches.
 
@@ -58,7 +58,7 @@ An empty list is no condition at gitleaks 8.30.1: `condition = 'AND'` with `rege
 
 ### D5: An allowlist that gitleaks refuses to load makes the rule file invalid
 
-gitleaks 8.30.1 refuses the whole config when a `[[rules.allowlists]]` entry has a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret`, or no non-empty list among its 4 conditions. `_compile_rule_allowlists` raises `ValueError` for each of these, and `load_private_rules` adds `ValueError` to the exceptions that give `(), False` (`src/devops_cli/roadmap/brain_gate.py:254-255`), as it already does for a malformed regex.
+gitleaks 8.30.1 refuses the whole config when a `[[rules.allowlists]]` entry has a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, or no non-empty list among its 4 conditions. `_compile_rule_allowlists` raises `ValueError` for each of these, and `load_private_rules` adds `ValueError` to the exceptions that give `(), False` (`src/devops_cli/roadmap/brain_gate.py:254-255`), as it already does for a malformed regex.
 
 The alternative, to leave such an entry out and keep `public_allowed = True`, would report a file as usable that the hook cannot load at all. `load_gitleaks_rules` has no such guard; the packaged `.gitleaks.toml` holds only `regexes`, `paths` and `description` in its 6 allowlists, so it cannot raise.
 

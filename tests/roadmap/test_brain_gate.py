@@ -548,6 +548,48 @@ def _issue_rule_file(tmp_path: Path, extra: str = "", allowlists: str = "") -> P
             False,
             id="line-regex-with-the-newline-before",
         ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['^foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="the-group-is-the-secret-with-no-secret-group",
+        ),
+        pytest.param(
+            "secretGroup = 0\n",
+            "[[rules.allowlists]]\nregexes = ['^foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="the-group-is-the-secret-with-secret-group-0",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nstopwords = ['foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="stopword-outside-the-group",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['^bar1$']\n",
+            _ISSUE_TEXT,
+            False,
+            id="regex-on-the-group",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = ['']\n",
+            _ISSUE_TEXT,
+            True,
+            id="and-with-only-an-empty-stopword",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = ['', 'bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="and-with-an-empty-stopword-beside-a-match",
+        ),
     ],
 )
 def test_the_gate_reads_each_condition_of_a_rule_allowlist(
@@ -559,6 +601,20 @@ def test_the_gate_reads_each_condition_of_a_rule_allowlist(
     result = gate_text(text, settings=_settings(private_rules_path=path))
 
     assert ("private_rule:r" in result.private_rules) is labeled
+
+
+def test_the_secret_is_the_first_group_that_is_not_empty(tmp_path: Path) -> None:
+    """With no `secretGroup`, gitleaks takes the first group that holds text as the secret."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(zzz)?foo-(bar[0-9])'\n"
+        "[[rules.allowlists]]\nregexes = ['^bar1$']\n",
+        encoding="utf-8",
+    )
+
+    result = gate_text(_ISSUE_TEXT, settings=_settings(private_rules_path=path))
+
+    assert "private_rule:r" not in result.private_rules
 
 
 def test_a_regex_only_allowlist_still_excludes_and_stays_public(tmp_path: Path) -> None:
@@ -579,6 +635,10 @@ def test_a_regex_only_allowlist_still_excludes_and_stays_public(tmp_path: Path) 
         ),
         pytest.param(
             "[[rules.allowlists]]\nregexTarget = 'bogus'\nregexes = ['bar1']\n", id="regex-target"
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\nregexTarget = 'MATCH'\nregexes = ['bar1']\n",
+            id="regex-target-in-capitals",
         ),
         pytest.param(
             "[[rules.allowlists]]\ndescription = 'empty'\ncondition = 'OR'\n", id="no-condition"

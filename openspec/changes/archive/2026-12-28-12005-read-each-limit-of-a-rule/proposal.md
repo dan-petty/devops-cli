@@ -8,7 +8,7 @@
 
 - `CompiledGitleaksRule` and `_compile_rule_allowlists` in `src/devops_cli/roadmap/brain_gate.py` compile each `[[rules.allowlists]]` entry into an allowlist object that holds its condition (`and` or `or`), its target (`secret`, `match` or `line`), its regexes and its stopwords, in place of the tuple `allowlist_regexes` of plain regexes.
 - The gate applies an `and` allowlist only when every condition that is present and not empty matches. An allowlist with no `condition`, or with `condition = 'or'`, applies when one condition matches.
-- A stopword is a literal and case-insensitive substring of the secret candidate (the `secretGroup` capture, or the full match when the rule has no `secretGroup`).
+- A stopword is a literal and case-insensitive substring of the secret candidate (the `secretGroup` capture; with no `secretGroup`, or with 0, the first group that is not empty, else the full match).
 - `regexTarget = 'match'` tests the full rule match in place of the secret candidate. `regexTarget = 'line'` tests the line or lines that the rule match touches. An absent `regexTarget`, or `regexTarget = 'secret'`, tests the secret candidate as today.
 - An allowlist that holds a non-empty `paths` or `commits` list is left out. The gate has no file path or commit for a plain text, and an allowlist that it cannot evaluate in full must not permit a text.
 - An allowlist that gitleaks refuses to load makes the rule file invalid for the gate: `condition` or `regexTarget` outside the values that gitleaks accepts, or an allowlist with no non-empty `regexes`, `stopwords`, `paths` or `commits`. `load_private_rules` returns `(), False`, as it does today for a malformed regex (`src/devops_cli/roadmap/brain_gate.py:254-255`).
