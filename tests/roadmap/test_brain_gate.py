@@ -384,8 +384,346 @@ def test_a_rule_file_with_keys_in_the_usual_case_keeps_its_result(tmp_path: Path
     (rule,), public_allowed = load_private_rules(path)
 
     assert (rule.id, rule.pattern.pattern, rule.secret_group) == ("own", "(zzz)", 1)
-    assert [allowed.pattern for allowed in rule.allowlist_regexes] == ["Allowed"]
+    assert [rx.pattern for allowlist in rule.allowlists for rx in allowlist.regexes] == ["Allowed"]
     assert public_allowed is True
+
+
+_ISSUE_TEXT = "x foo-bar1 y"
+_ISSUE_MULTILINE_TEXT = "first\nx foo-bar1 y\nlast\n"
+
+
+def _issue_rule_file(tmp_path: Path, extra: str = "", allowlists: str = "") -> Path:
+    """A rule file with the rule of #12005: `id = 'r'`, `regex = 'foo-(bar[0-9])'`."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        f"[[rules]]\nid = 'r'\nregex = 'foo-(bar[0-9])'\n{extra}{allowlists}", encoding="utf-8"
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("extra", "allowlists", "text", "labeled"),
+    [
+        pytest.param("", "", _ISSUE_TEXT, True, id="no-allowlist"),
+        pytest.param(
+            "", "[[rules.allowlists]]\nregexes = ['bar1']\n", _ISSUE_TEXT, False, id="regexes-only"
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\npaths = ['nowhere']\n",
+            _ISSUE_TEXT,
+            True,
+            id="and-paths",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = ['other']\n",
+            _ISSUE_TEXT,
+            True,
+            id="and-unmatched-stopword",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexTarget = 'match'\nregexes = ['^bar1$']\n",
+            _ISSUE_TEXT,
+            True,
+            id="match-target-with-secret-group",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['^bar1$']\n",
+            _ISSUE_TEXT,
+            True,
+            id="line-target-with-secret-group",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['bar1']\ncommits = ['abc']\n",
+            _ISSUE_TEXT,
+            True,
+            id="commits",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexTarget = 'match'\nstopwords = ['foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="stopword-outside-secret-candidate",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = ['bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="and-every-condition-matches",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['zzz']\nstopwords = ['bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="or-by-default",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'OR'\nregexes = ['zzz']\nstopwords = ['bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="or-condition",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = []\nstopwords = ['bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="and-with-empty-regexes",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\npaths = []\n",
+            _ISSUE_TEXT,
+            False,
+            id="and-with-empty-paths",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['bar1']\n[[rules.allowlists]]\npaths = ['nowhere']\n",
+            _ISSUE_TEXT,
+            False,
+            id="paths-allowlist-beside-regex-allowlist",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nstopwords = ['BAR1']\n",
+            _ISSUE_TEXT,
+            False,
+            id="stopword-case",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexTarget = 'match'\nstopwords = ['bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="stopword-in-secret-candidate",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexTarget = 'match'\nregexes = ['^foo-bar1$']\n",
+            _ISSUE_TEXT,
+            False,
+            id="match-target-on-full-match",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexes = ['^bar1$']\n",
+            _ISSUE_TEXT,
+            False,
+            id="secret-target-by-default",
+        ),
+        pytest.param(
+            "secretGroup = 1\n",
+            "[[rules.allowlists]]\nregexTarget = 'secret'\nregexes = ['^bar1$']\n",
+            _ISSUE_TEXT,
+            False,
+            id="secret-target",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['^x foo-bar1 y$']\n",
+            _ISSUE_TEXT,
+            False,
+            id="line-regex-on-a-one-line-text",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['^x foo-bar1 y$']\n",
+            _ISSUE_MULTILINE_TEXT,
+            True,
+            id="line-regex-on-a-later-line",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['^\\nx foo-bar1 y$']\n",
+            _ISSUE_MULTILINE_TEXT,
+            False,
+            id="line-regex-with-the-newline-before",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['^foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="the-group-is-the-secret-with-no-secret-group",
+        ),
+        pytest.param(
+            "secretGroup = 0\n",
+            "[[rules.allowlists]]\nregexes = ['^foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="the-group-is-the-secret-with-secret-group-0",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nstopwords = ['foo']\n",
+            _ISSUE_TEXT,
+            True,
+            id="stopword-outside-the-group",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\nregexes = ['^bar1$']\n",
+            _ISSUE_TEXT,
+            False,
+            id="regex-on-the-group",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = ['']\n",
+            _ISSUE_TEXT,
+            True,
+            id="and-with-only-an-empty-stopword",
+        ),
+        pytest.param(
+            "",
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = ['', 'bar']\n",
+            _ISSUE_TEXT,
+            False,
+            id="and-with-an-empty-stopword-beside-a-match",
+        ),
+    ],
+)
+def test_the_gate_reads_each_condition_of_a_rule_allowlist(
+    tmp_path: Path, extra: str, allowlists: str, text: str, labeled: bool
+) -> None:
+    """The gate permits no text that the hook stops with the allowlist keys that gitleaks reads."""
+    path = _issue_rule_file(tmp_path, extra, allowlists)
+
+    result = gate_text(text, settings=_settings(private_rules_path=path))
+
+    assert ("private_rule:r" in result.private_rules) is labeled
+
+
+def test_the_secret_is_the_first_group_that_is_not_empty(tmp_path: Path) -> None:
+    """With no `secretGroup`, gitleaks takes the first group that holds text as the secret."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(zzz)?foo-(bar[0-9])'\n"
+        "[[rules.allowlists]]\nregexes = ['^bar1$']\n",
+        encoding="utf-8",
+    )
+
+    result = gate_text(_ISSUE_TEXT, settings=_settings(private_rules_path=path))
+
+    assert "private_rule:r" not in result.private_rules
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_the_line_target_of_a_match_that_starts_with_a_newline_is_its_own_line(
+    tmp_path: Path, newline: str
+) -> None:
+    """The domain rule of the hook takes the newline before a domain into the match. An allowlist
+    regex on the line before it does not permit the domain."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(?:^|[^a-z0-9-])example\\.test(?:[^a-z0-9-]|$)'\n"
+        "[[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['allowed']\n",
+        encoding="utf-8",
+    )
+    settings = _settings(private_rules_path=path)
+
+    before = gate_text(f"allowed here{newline}example.test is private\n", settings=settings)
+    same = gate_text(f"first{newline}example.test is allowed\n", settings=settings)
+
+    assert "private_rule:r" in before.private_rules
+    assert "private_rule:r" not in same.private_rules
+
+
+def test_a_regex_only_allowlist_still_excludes_and_stays_public(tmp_path: Path) -> None:
+    """A rule allowlist with `regexes` only excludes its text and keeps `public_allowed`."""
+    path = _issue_rule_file(tmp_path, allowlists="[[rules.allowlists]]\nregexes = ['bar1']\n")
+
+    result = gate_text(_ISSUE_TEXT, settings=_settings(private_rules_path=path))
+
+    assert "private_rule:r" not in result.private_rules
+    assert result.public_allowed is True
+
+
+@pytest.mark.parametrize(
+    "allowlists",
+    [
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'XOR'\nregexes = ['bar1']\n", id="condition"
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\nregexTarget = 'bogus'\nregexes = ['bar1']\n", id="regex-target"
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\nregexTarget = 'MATCH'\nregexes = ['bar1']\n",
+            id="regex-target-in-capitals",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = 'zzz'\nstopwords = ['bar']\n",
+            id="regexes-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = [55]\nstopwords = ['bar']\n",
+            id="regexes-with-a-number",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\npaths = 'nowhere'\n",
+            id="paths-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\ncommits = 'abc'\n",
+            id="commits-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = 'other'\n",
+            id="stopwords-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ndescription = 'empty'\ncondition = 'OR'\n", id="no-condition"
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\npaths = ['nowhere']\nregexes = ['[']\n", id="regex-with-paths"
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncommits = ['abc']\nregexes = ['[']\n", id="regex-with-commits"
+        ),
+    ],
+)
+def test_an_allowlist_that_is_not_valid_makes_the_rule_file_invalid(
+    tmp_path: Path, allowlists: str
+) -> None:
+    """An allowlist that gitleaks refuses, or whose list has another type, gives no rule and
+    `public_allowed=False`."""
+    path = _issue_rule_file(tmp_path, allowlists=allowlists)
+
+    rules, public_allowed = load_private_rules(path)
+    result = gate_text(_ISSUE_TEXT, settings=_settings(private_rules_path=path))
+
+    assert (rules, public_allowed) == ((), False)
+    assert "private_rule:r" not in result.private_rules
+    assert result.public_allowed is False
+
+
+def test_a_secret_group_that_the_regex_lacks_makes_the_rule_file_invalid(tmp_path: Path) -> None:
+    """gitleaks refuses a rule whose `secretGroup` is over the number of groups of its regex."""
+    path = _issue_rule_file(
+        tmp_path, "secretGroup = 2\n", "[[rules.allowlists]]\nregexes = ['bar1']\n"
+    )
+
+    result = gate_text(_ISSUE_TEXT, settings=_settings(private_rules_path=path))
+
+    assert load_private_rules(path) == ((), False)
+    assert result.public_allowed is False
+
+
+def test_the_paths_allowlist_of_the_packaged_rules_excludes_no_plain_text() -> None:
+    """`gitleaks dir` keeps a `.local` host name, and so does the gate."""
+    result = gate_text("reach router.local now", settings=_settings())
+
+    assert "local-network-name" in result.private_rules
 
 
 @pytest.mark.parametrize(
