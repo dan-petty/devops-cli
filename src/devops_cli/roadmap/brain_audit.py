@@ -11,9 +11,8 @@ from datetime import UTC, datetime
 from itertools import chain
 from typing import Any, Final
 
-from valkey.exceptions import ValkeyError
-
 from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
+from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_index import SCHEMA
 from devops_cli.roadmap.brain_proposals import PROPOSAL_OUTCOMES

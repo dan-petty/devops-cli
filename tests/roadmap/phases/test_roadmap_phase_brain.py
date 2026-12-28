@@ -1137,3 +1137,15 @@ def test_a_brain_that_fails_changes_no_result_of_an_implement_run(
     assert end is ImplementResult.DRAFTED
     held = JobBrain.model_validate_json(_record(job_world)["implement.brain"])
     assert (held.arm, held.unsent, held.dropped) == (BrainArm.DIGEST, *counts)
+
+
+def test_the_store_errors_hold_the_project_error() -> None:
+    """`_STORE_ERRORS` holds the project `ValkeyError` and no library `ValkeyError`."""
+    from valkey.exceptions import ValkeyError as LibraryValkeyError
+
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.exceptions.valkey import ValkeyError
+
+    assert ValkeyError in brain_phase._STORE_ERRORS
+    assert LibraryValkeyError not in brain_phase._STORE_ERRORS
+    assert all(error in brain_phase._STORE_ERRORS for error in (DevOpsCLIError, OSError))

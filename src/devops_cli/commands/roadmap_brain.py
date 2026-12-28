@@ -9,7 +9,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
-from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.spend.ledger import observe_llm_calls
 from devops_cli.commands.roadmap_shared import (
@@ -24,6 +23,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.lang import HELP
 from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat

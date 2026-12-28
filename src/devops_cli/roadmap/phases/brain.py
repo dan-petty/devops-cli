@@ -32,7 +32,6 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from valkey.exceptions import ValkeyError
 
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.lexical import bm25_scores
@@ -47,6 +46,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import RoadmapBrainConfig, load_settings
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.roadmap import PhaseOutputError
+from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.brain_durable import kind_rank

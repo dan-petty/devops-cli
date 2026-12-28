@@ -17,8 +17,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from valkey.exceptions import ValkeyError
-
 from devops_cli.config.constants import (
     CONST_EXIT_TEMPFAIL,
     CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
@@ -38,6 +36,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap import brain_proposals, brain_review, brain_store
