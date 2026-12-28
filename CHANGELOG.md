@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.20](https://github.com/dan-petty/devops-cli/compare/v0.450.19...v0.450.20) (2026-12-28)
+
+
+### Bug Fixes
+
+* **review:** find files of each target of a path review ([#12013](https://github.com/dan-petty/devops-cli/issues/12013)) ([7fba2e1](https://github.com/dan-petty/devops-cli/commit/7fba2e1ed576456661aa57c96d54235788b2d419))
+
 ## [0.450.19](https://github.com/dan-petty/devops-cli/compare/v0.450.18...v0.450.19) (2026-12-28)
 
 
