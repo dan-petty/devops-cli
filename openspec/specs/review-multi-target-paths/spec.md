@@ -48,6 +48,16 @@ The review pipeline SHALL resolve the file of each page of a multi-target path r
 - **WHEN** the review of `one` and `two` resolves the label of the page of `two/same.py`
 - **THEN** the resolved path is `two/same.py`, and the text that the page holds is the text of `two/same.py`, not the text of `one/same.py`
 
+#### Scenario: A symlink to a file of another target
+
+- **WHEN** the review of `one` and `two` resolves the label of the page of `two/link.py`, a symlink to `one/real.py`
+- **THEN** the page holds the text of `one/real.py`, and the resolved path is `one/real.py`
+
+#### Scenario: A label outside the targets has no file
+
+- **WHEN** the review of `one` and `two` resolves the label `outside.py`, and the label root also holds a file at the fallback path
+- **THEN** the resolved path does not exist
+
 #### Scenario: One target resolves as before
 
 - **WHEN** a path review of the one folder `one` resolves the label `same.py`

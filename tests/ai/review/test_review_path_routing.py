@@ -750,3 +750,37 @@ def test_a_symlink_that_leaves_the_targets_does_not_resolve_to_a_file(
 
     assert not resolved.exists()
     assert resolved not in {outside.resolve(), (one / "link.py").resolve()}
+
+
+def test_a_symlink_between_two_targets_resolves_to_the_file_whose_text_its_page_holds(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page builder reads through a symlink, so the page of `two/link.py` holds the text of
+    `one/real.py`, and its label resolves to that file."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+    (one / "real.py").write_text("ONE_REAL = 1\n", encoding="utf-8")
+    (two / "link.py").symlink_to(one / "real.py")
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
+
+    (page,) = [page for page in plan.pages if "two/link.py" in page]
+    assert "ONE_REAL = 1" in page
+    assert resolved["two/link.py"] == (one / "real.py").resolve()
+
+
+def test_a_label_outside_the_targets_resolves_to_no_file_when_the_fallback_exists(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file below the label root that has the name of the fallback path is not read either."""
+    monkeypatch.chdir(tmp_path)
+    folder, _one, _two = _two_repositories(tmp_path, git)
+    taken = folder / ".unresolved" / "outside.py"
+    taken.parent.mkdir()
+    taken.write_text(_TWO_SAME, encoding="utf-8")
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
+    orchestrator = _orchestrator(plan.target_dir, plan.label_root, plan.label_targets)
+
+    assert not orchestrator._resolve_file_path("outside.py").exists()

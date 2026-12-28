@@ -2272,7 +2272,8 @@ class ReviewPipelineOrchestrator:
         """Resolve a label of a multi-target path review below `root` and inside one of `targets`.
 
         A label that resolves inside a target to a missing file returns that resolved path, so
-        no scanner reads a file of another target. Any other label that resolves to nothing,
+        no scanner reads a file of another target. A symlink to a file of another target returns
+        that file, because the page of the symlink holds its text. Any other label that resolves to nothing,
         absolute, through `..`, or through a symlink that leaves the targets, falls back to a
         path below `root` that no file has, which scanners then find missing.
         """
@@ -2290,7 +2291,10 @@ class ReviewPipelineOrchestrator:
         name = Path(fpath.replace("\\", "/")).name
         if name in ("", ".", ".."):
             name = "missing"
-        return root / ".unresolved" / name
+        folder = root / ".unresolved"
+        while (folder / name).exists():
+            folder = folder.with_name(f"{folder.name}_")
+        return folder / name
 
     def get_server_info(self, client: ReviewLLMClient | None = None) -> str:
         """Describe a client's provider, host and model; the analysis client by default."""
