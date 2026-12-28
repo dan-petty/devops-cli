@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.19](https://github.com/dan-petty/devops-cli/compare/v0.450.18...v0.450.19) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** read each limit of a rule allowlist ([#12012](https://github.com/dan-petty/devops-cli/issues/12012)) ([397d9ee](https://github.com/dan-petty/devops-cli/commit/397d9eee902b6ccaba023e646cb8bb41fa02b61f))
+* **roadmap:** report a stopped history search in the stage probe ([#12020](https://github.com/dan-petty/devops-cli/issues/12020)) ([0f6b485](https://github.com/dan-petty/devops-cli/commit/0f6b485309cd73b98155e3af450a2c356b028805))
+
 ## [0.450.18](https://github.com/dan-petty/devops-cli/compare/v0.450.17...v0.450.18) (2026-12-28)
 
 
