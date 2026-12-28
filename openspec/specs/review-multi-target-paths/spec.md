@@ -58,6 +58,11 @@ The review pipeline SHALL resolve the file of each page of a multi-target path r
 - **WHEN** the review of `one` and `two` resolves the label `outside.py`, and the label root also holds a file at the fallback path
 - **THEN** the resolved path does not exist
 
+#### Scenario: A watch review resolves as before
+
+- **WHEN** `devops review path --watch` reviews a changed file `same.py` of `one`, with the targets `one` and `two`
+- **THEN** the page keeps the label `same.py`, and the resolved path is `one/same.py`
+
 #### Scenario: One target resolves as before
 
 - **WHEN** a path review of the one folder `one` resolves the label `same.py`

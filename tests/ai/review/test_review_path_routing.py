@@ -24,6 +24,7 @@ from devops_cli.ai.review.runner import (
     ReviewClients,
     _collect_file_blocks,
     _prepare_pr_content,
+    _prepare_watch_content,
     execute_review_workflow,
     prepare_branch_content,
 )
@@ -784,3 +785,19 @@ def test_a_label_outside_the_targets_resolves_to_no_file_when_the_fallback_exist
     orchestrator = _orchestrator(plan.target_dir, plan.label_root, plan.label_targets)
 
     assert not orchestrator._resolve_file_path("outside.py").exists()
+
+
+def test_the_pages_of_a_watch_review_keep_their_labels_and_resolution(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A watch review labels its pages from the repository of each file, so no label root applies
+    to them, and a changed file of the first target resolves as before."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+    pages = _prepare_watch_content([one / "same.py"], [one, two], "*.py", working_directory=folder)
+
+    plan = _resolve_multi_target_details([one, two], "*.py", folder, pages)
+    resolved = _resolved_pages(plan.pages, plan.target_dir, plan.label_root, plan.label_targets)
+
+    assert (plan.label_root, plan.label_targets) == (None, ())
+    assert resolved == {"same.py": (one / "same.py").resolve()}

@@ -290,7 +290,9 @@ def _resolve_multi_target_details(
     override_pages: list[str] | None,
 ) -> _PathReviewPlan:
     resolved_targets = [(working_directory / t).resolve() for t in path_targets]
-    label_root = _multi_target_label_root(resolved_targets)
+    # The pages of a watch review hold labels from the repository of each file, so no label root
+    # applies to them.
+    label_root = _multi_target_label_root(resolved_targets) if override_pages is None else None
     all_pages: list[str] = []
     target_names: list[str] = []
     routed_files: list[str] = []
