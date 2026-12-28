@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.21](https://github.com/dan-petty/devops-cli/compare/v0.450.20...v0.450.21) (2026-12-28)
+
+
+### Bug Fixes
+
+* **telemetry:** close a client while its export thread starts ([#12030](https://github.com/dan-petty/devops-cli/issues/12030)) ([1496c1d](https://github.com/dan-petty/devops-cli/commit/1496c1d438f7b2dbf19c79af736350509802da42))
+
 ## [0.450.20](https://github.com/dan-petty/devops-cli/compare/v0.450.19...v0.450.20) (2026-12-28)
 
 
