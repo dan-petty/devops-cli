@@ -2247,12 +2247,10 @@ class ReviewPipelineOrchestrator:
         of the targets, because the label root can be a parent of them all (#12007).
         """
         if self.label_root is not None:
-            fallback_root = self.target_dir.resolve()
             return self._resolve_under_label_root(
                 self.label_root.resolve(),
                 fpath,
-                self.label_targets or (fallback_root,),
-                fallback_root,
+                self.label_targets,
             )
         target_root = self.target_dir.resolve()
         repo = find_repo_root(self.target_dir).resolve()
@@ -2270,16 +2268,13 @@ class ReviewPipelineOrchestrator:
         return target_root / Path(fpath.lstrip("/\\")).name
 
     @staticmethod
-    def _resolve_under_label_root(
-        root: Path,
-        fpath: str,
-        targets: Sequence[Path],
-        fallback_root: Path,
-    ) -> Path:
+    def _resolve_under_label_root(root: Path, fpath: str, targets: Sequence[Path]) -> Path:
         """Resolve a label of a multi-target path review below `root` and inside one of `targets`.
 
-        A path outside the targets, absolute or through `..`, falls back to a sanitized path
-        inside the target directory, which scanners then find missing.
+        A label that resolves inside a target to a missing file returns that resolved path, so
+        no scanner reads a file of another target. Any other label that resolves to nothing,
+        absolute, through `..`, or through a symlink that leaves the targets, falls back to a
+        path below `root` that no file has, which scanners then find missing.
         """
         p = Path(fpath)
         candidates = [p] if p.is_absolute() else [root / p]
@@ -2290,12 +2285,12 @@ class ReviewPipelineOrchestrator:
                 logger.debug("Failed resolving path %s: %s", fpath, exc)
                 continue
             inside_target = any(resolved.is_relative_to(t) for t in targets)
-            if resolved.is_relative_to(root) and inside_target and resolved.exists():
+            if resolved.is_relative_to(root) and inside_target:
                 return resolved
         name = Path(fpath.replace("\\", "/")).name
         if name in ("", ".", ".."):
             name = "missing"
-        return fallback_root / name
+        return root / ".unresolved" / name
 
     def get_server_info(self, client: ReviewLLMClient | None = None) -> str:
         """Describe a client's provider, host and model; the analysis client by default."""

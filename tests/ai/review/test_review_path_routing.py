@@ -709,4 +709,44 @@ def test_a_label_outside_the_targets_does_not_resolve_to_a_file_there(
     assert plan.label_root == tmp_path.resolve()
     assert resolved != outside.resolve()
     assert not resolved.exists()
-    assert resolved.is_relative_to(first)
+    assert resolved.is_relative_to(plan.label_root)
+
+
+def test_a_missing_file_of_a_later_target_keeps_its_own_target_path(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a label of the second target whose file does not exist resolves inside that
+    target, not to a file of the same name in the first target."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+    (one / "gone.py").write_text(_ONE_SAME, encoding="utf-8")
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
+    orchestrator = _orchestrator(plan.target_dir, plan.label_root, plan.label_targets)
+
+    resolved = orchestrator._resolve_file_path("two/gone.py")
+
+    assert resolved == (two / "gone.py").resolve()
+    assert not resolved.exists()
+    assert resolved != (one / "gone.py").resolve()
+
+
+def test_a_symlink_that_leaves_the_targets_does_not_resolve_to_a_file(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify a label whose symlink leaves the targets resolves to no existing file, even when
+    the first target holds a file of the same name."""
+    monkeypatch.chdir(tmp_path)
+    folder, one, two = _two_repositories(tmp_path, git)
+    outside = tmp_path / "outside.py"
+    outside.write_text(_TWO_SAME, encoding="utf-8")
+    (two / "link.py").symlink_to(outside)
+    (one / "link.py").write_text(_ONE_SAME, encoding="utf-8")
+
+    plan = _resolve_multi_target_details([Path("one"), Path("two")], "*.py", folder, None)
+    orchestrator = _orchestrator(plan.target_dir, plan.label_root, plan.label_targets)
+
+    resolved = orchestrator._resolve_file_path("two/link.py")
+
+    assert not resolved.exists()
+    assert resolved not in {outside.resolve(), (one / "link.py").resolve()}

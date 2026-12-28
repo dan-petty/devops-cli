@@ -43,7 +43,7 @@ Routed files get their label from the same root, so the secret scan resolves the
 `execute_review_workflow` and `_run_review_with_executor` take an optional `label_root: Path | None = None` and pass it to `ReviewPipelineOrchestrator(label_root=...)`, which keeps it in `self.label_root`. In `_resolve_file_path`:
 
 - with no label root, the method does exactly what it does today (`src/devops_cli/ai/review/pipeline.py:2229-2248`);
-- with a label root, the one root is that directory: the candidate is `label_root / fpath` for a relative `fpath`, the containment test is `resolved.is_relative_to(label_root)`, and the fallback of a label that resolves to nothing is `label_root / Path(fpath).name`. The roots of `target_dir` and of its repository are not tried, so no fallback can reach a file of another target, which is the reported fault (`one/only.py`).
+- with a label root, the one root is that directory: the candidate is `label_root / fpath` for a relative `fpath`, and the resolved path must be inside `label_root` and inside one of the targets. A label that resolves inside a target to a missing file returns that resolved path, so scanners find the file missing in its own target. Any other label falls back to `label_root / ".unresolved" / name`, a path below the label root that no file has. The roots of `target_dir` and of its repository are not tried, so no fallback can reach a file of another target, which is the reported fault (`one/only.py`, correction of dan-petty, 2026-12-28).
 
 `_pre_analysis_candidates` records a path relative to the same root (`src/devops_cli/ai/review/pipeline.py:2280-2287`), so the metadata keys of a multi-target review are `one/same.py` and `two/same.py` instead of an absolute path outside the first repository.
 
