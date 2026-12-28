@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.6](https://github.com/dan-petty/devops-cli/compare/v0.450.5...v0.450.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.19.9 ([#11978](https://github.com/dan-petty/devops-cli/issues/11978)) ([61b3df4](https://github.com/dan-petty/devops-cli/commit/61b3df4ed69c5af681eda5abc526f236415914ae))
+* **k8s:** share the agent volumes in the gVisor sandbox ([#11974](https://github.com/dan-petty/devops-cli/issues/11974)) ([ec0c395](https://github.com/dan-petty/devops-cli/commit/ec0c395a354f2bd96edeaf476636a229d4baf87f)), refs [#11973](https://github.com/dan-petty/devops-cli/issues/11973)
+* **roadmap:** count no closed conflict as an open one ([#11972](https://github.com/dan-petty/devops-cli/issues/11972)) ([d043bd1](https://github.com/dan-petty/devops-cli/commit/d043bd1cd3f4570de19a946cf9e2b9f849f11255))
+
 ## [0.450.5](https://github.com/dan-petty/devops-cli/compare/v0.450.4...v0.450.5) (2026-12-28)
 
 
