@@ -313,6 +313,81 @@ def test_private_rule_file_with_extend_use_default_stays_allowed(tmp_path: Path)
     assert (res.private_rules, res.public_allowed) == ((), True)
 
 
+_OWN_RULE = "[[rules]]\nid = 'own'\nregex = 'zzz'\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "ids", "allowed"),
+    [
+        (
+            _OWN_RULE + "[[rules]]\nid = 'second'\nRegex = 'example[.]org'\n",
+            ["own", "second"],
+            True,
+        ),
+        (
+            _OWN_RULE + "[[rules]]\nID = 'second'\nregex = 'example[.]org'\n",
+            ["own", "second"],
+            True,
+        ),
+        ("[[Rules]]\nid = 'second'\nregex = 'example[.]org'\n", ["second"], True),
+        ("[Extend]\npath = 'far.toml'\n" + _OWN_RULE, ["own"], False),
+        ("[extend]\nPath = 'far.toml'\n" + _OWN_RULE, ["own"], False),
+    ],
+    ids=["Regex", "ID", "Rules", "Extend", "Path"],
+)
+def test_the_gate_reads_a_key_of_a_rule_file_in_any_letter_case(
+    tmp_path: Path, text: str, ids: list[str], allowed: bool
+) -> None:
+    """gitleaks ignores the letter case of a key, so the gate has the rules of the hook (#11996)."""
+    path = tmp_path / "rules.toml"
+    path.write_text(text, encoding="utf-8")
+
+    rules, public_allowed = load_private_rules(path)
+    found = gate_text("host x.example.org", settings=_settings(private_rules_path=path))
+
+    assert ([rule.id for rule in rules], public_allowed) == (ids, allowed)
+    assert found.private_rules == (("private_rule:second",) if "second" in ids else ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[[rules]]\nid = 'own'\nRegex = 'example[.]org'\nregex = 'zzz'\n",
+        "[[rules]]\nid = 'own'\nregex = 'zzz'\nRegex = 'example[.]org'\n",
+        "[[Rules]]\nid = 'second'\nregex = 'example[.]org'\n" + _OWN_RULE,
+        _OWN_RULE + "[[rules.allowlists]]\nregexes = ['a']\nRegexes = ['b']\n",
+    ],
+    ids=["capital first", "capital last", "tables", "allowlist"],
+)
+def test_a_rule_file_that_names_a_key_in_two_cases_blocks_public_promotion(
+    tmp_path: Path, text: str
+) -> None:
+    """The gate cannot know which of the two values the hook uses (#11996)."""
+    path = tmp_path / "rules.toml"
+    path.write_text(text, encoding="utf-8")
+
+    first, second = load_private_rules(path), load_private_rules(path)
+
+    assert first == second
+    assert [rule.id for rule in first[0]] == ["own"]
+    assert first[1] is False
+
+
+def test_a_rule_file_with_keys_in_the_usual_case_keeps_its_result(tmp_path: Path) -> None:
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[extend]\nuseDefault = true\n[[rules]]\nid = 'own'\nregex = '(zzz)'\n"
+        "secretGroup = 1\nregexTarget = 'secret'\n[[rules.allowlists]]\nregexes = ['Allowed']\n",
+        encoding="utf-8",
+    )
+
+    (rule,), public_allowed = load_private_rules(path)
+
+    assert (rule.id, rule.pattern.pattern, rule.secret_group) == ("own", "(zzz)", 1)
+    assert [allowed.pattern for allowed in rule.allowlist_regexes] == ["Allowed"]
+    assert public_allowed is True
+
+
 def test_the_gate_reads_the_rule_file_of_the_hook_only_with_no_setting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
