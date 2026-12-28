@@ -3157,6 +3157,9 @@ class RoadmapMessages:
     explain_title_untitled: str = "# {repo} #{number}"
     explain_phase_line: str = "Phase: {phase}. Phase age: {age}."
     explain_due_jobs_line: str = "Due jobs: {jobs}"
+    explain_filters_line: str = "Filters ({origin}): stage {stage}; implement {implement}."
+    explain_filter_origin_process: str = "process settings"
+    explain_filter_origin_option: str = "--filter"
     explain_alternatives_retry: str = (
         "Alternatives check: the last check failed ({cause}). The next try comes after {until} UTC."
     )

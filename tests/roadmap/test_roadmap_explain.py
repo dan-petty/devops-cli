@@ -591,6 +591,7 @@ def test_the_report_gives_yes_or_no_for_each_job_and_the_reason_of_a_no() -> Non
 
     assert render_explanation(explained).splitlines() == [
         f"# {STAGE_REPO} #7: {TITLE}",
+        "Filters (process settings): stage none; implement none.",
         "",
         "Refine job: no. The item waits on a person. Reply.",
         "Stage job: no. It is claimed by human.",
@@ -1043,3 +1044,59 @@ def test_explain_names_text_change_for_marked_implement_item(job_world: JobWorld
     assert explained.implement.takes is True
     assert "text" in explained.implement.reason.lower()
     assert "text" in implement_line.lower()
+
+
+def test_the_report_names_the_entries_and_the_origin_of_both_filters(
+    job_world: JobWorld,
+) -> None:
+    number = _seed(job_world)
+
+    explained = _explain(job_world, number)
+    lines = render_explanation(explained).splitlines()
+
+    assert lines[3] == (
+        "Filters (process settings): stage status=ready; implement status=planned, status=ready."
+    )
+    assert lines[-2] == explained.implement_effort
+
+
+def test_stage_filter_entries_keep_the_order_of_the_families() -> None:
+    assert parse_filters(("status=ready", "type=bug")).entries() == ("status=ready", "type=bug")
+    assert parse_filters(("status=ready", "status=planned")).entries() == (
+        "status=planned",
+        "status=ready",
+    )
+
+
+def test_the_report_of_a_closed_issue_names_no_filter_entry(job_world: JobWorld) -> None:
+    closed = _seed(job_world, state=GitHubState.CLOSED)
+
+    lines = render_explanation(_explain(job_world, closed)).splitlines()
+
+    assert "Filters (process settings): stage none; implement none." in lines
+
+
+def test_the_report_names_the_filter_option_as_the_origin(job_world: JobWorld) -> None:
+    number = _seed(job_world, labels=("type/chore", "effort/low"))
+
+    explained = explain_item(
+        job_world.store,
+        repo=STAGE_REPO,
+        source=job_world.repo.clone,
+        number=number,
+        stage_filters=parse_filters(("status=ready", "type=bug")),
+        implement_filters=parse_implement_filters(("status=ready", "type=bug")),
+        stage_limit=3,
+        implement_limit=1,
+        filters_from_option=True,
+    )
+
+    line = "Filters (--filter): stage status=ready, type=bug; implement status=ready, type=bug."
+    assert (explained.stage_filter, explained.implement_filter) == (
+        ("status=ready", "type=bug"),
+        ("status=ready", "type=bug"),
+    )
+    assert line in render_explanation(explained).splitlines()
+    assert explained.stage == JobVerdict(
+        False, "The filter takes type bug. The item has type chore."
+    )
