@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.15](https://github.com/dan-petty/devops-cli/compare/v0.450.14...v0.450.15) (2026-12-28)
+
+
+### Bug Fixes
+
+* **roadmap:** read rule file keys in any letter case ([#12001](https://github.com/dan-petty/devops-cli/issues/12001)) ([4082481](https://github.com/dan-petty/devops-cli/commit/40824817137c1383ec09c174ce3f3ffe7c4b34bc))
+
 ## [0.450.14](https://github.com/dan-petty/devops-cli/compare/v0.450.13...v0.450.14) (2026-12-28)
 
 
