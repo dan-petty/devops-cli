@@ -160,8 +160,9 @@ class CompiledGitleaksRule:
 def _line_of_match(text: str, start: int, end: int) -> str:
     """The line or lines that a rule match at `[start, end)` of `text` touches, with the newline
     that ends the line before it when the match is not on the first line. `gitleaks dir` and
-    `gitleaks stdin` at 8.30.1 give these targets to `regexTarget = 'line'` (#12005)."""
-    line_start = text.rfind("\n", 0, start) + 1
+    `gitleaks stdin` at 8.30.1 give these targets to `regexTarget = 'line'` (#12005). A match that
+    starts with a newline starts on the line after it."""
+    line_start = text.rfind("\n", 0, start + 1) + 1
     line_end = text.find("\n", end - 1)
     return text[max(0, line_start - 1) : len(text) if line_end == -1 else line_end]
 
@@ -255,19 +256,14 @@ def _allowlist_choice(
     return value
 
 
-def _has_list(allowlist: Mapping[str, Any], key: str) -> bool:
-    """Whether an allowlist entry names `key` with a list that is not empty. An empty list is no
-    condition at gitleaks (#12005)."""
-    value = allowlist.get(key)
-    return isinstance(value, list) and bool(value)
-
-
 def _text_list(allowlist: Mapping[str, Any], key: str) -> tuple[str, ...]:
-    """The strings of a list key of an allowlist entry."""
-    value = allowlist.get(key)
-    if not isinstance(value, list):
-        return ()
-    return tuple(item for item in value if isinstance(item, str))
+    """The strings of a list key of an allowlist entry. An absent key and an empty list give no
+    string, which is no condition at gitleaks. gitleaks changes another type to a list of strings,
+    and the gate refuses it, so no condition of the entry is lost (#12005)."""
+    value = allowlist.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigurationError(f"gitleaks allowlist {key} is no list of strings", key=key)
+    return tuple(value)
 
 
 def _compile_rule_allowlists(
@@ -284,16 +280,17 @@ def _compile_rule_allowlists(
         regex_target = _allowlist_choice(
             allowlist, "regextarget", _ALLOWLIST_REGEX_TARGETS, "secret"
         )
-        if not any(_has_list(allowlist, key) for key in _ALLOWLIST_CHECK_KEYS):
+        checks = {key: _text_list(allowlist, key) for key in _ALLOWLIST_CHECK_KEYS}
+        if not any(checks.values()):
             raise ConfigurationError("gitleaks allowlist holds no check", key="allowlists")
-        if _has_list(allowlist, "paths") or _has_list(allowlist, "commits"):
+        if checks["paths"] or checks["commits"]:
             continue
         compiled.append(
             CompiledAllowlist(
                 condition=condition,
                 regex_target=regex_target,
-                regexes=tuple(re.compile(text) for text in _text_list(allowlist, "regexes")),
-                stopwords=tuple(word.lower() for word in _text_list(allowlist, "stopwords")),
+                regexes=tuple(re.compile(text) for text in checks["regexes"]),
+                stopwords=tuple(word.lower() for word in checks["stopwords"]),
             )
         )
     return tuple(compiled)

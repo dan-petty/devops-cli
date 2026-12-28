@@ -39,7 +39,7 @@ The secret candidate is `match.group(secret_group)` when the rule sets `secretGr
 
 - `regexTarget` absent or `"secret"`: the target of the entry regexes is the secret candidate.
 - `regexTarget = "match"`: the target is `match.group(0)`, the full rule match. `secretGroup` does not narrow it.
-- `regexTarget = "line"`: the target is the text of the line or lines that the match touches, with the newline that ends the line before it when the match does not start on the first line of the text. So for a match at `[start, end)` of `text`: `line_start = text.rfind("\n", 0, start) + 1`, `line_end = text.find("\n", end - 1)` (or `len(text)` when that is `-1`), and the target is `text[max(0, line_start - 1) : line_end]`.
+- `regexTarget = "line"`: the target is the text of the line or lines that the match touches, with the newline that ends the line before it when the match does not start on the first line of the text. So for a match at `[start, end)` of `text`: `line_start = text.rfind("\n", 0, start + 1) + 1`, so a match that starts with a newline starts on the line after it, `line_end = text.find("\n", end - 1)` (or `len(text)` when that is `-1`), and the target is `text[max(0, line_start - 1) : line_end]`.
 
 The newline in the line target is what `gitleaks dir` and `gitleaks stdin` at 8.30.1 do (probe in `## Feasibility` of the proposal): on `first\nx foo-bar1 y\nlast\n`, `regexes = ['^x foo-bar1 y$']` exits 1 and `regexes = ['\nx foo-bar1 y$']` exits 0. The hook runs `gitleaks stdin` over the commit messages and names of a push, and `gitleaks git` over its diffs (`.pre-commit-config.yaml:309-310`). `gitleaks git --pre-commit --staged` uses the bare line instead. The gate takes the target that both `dir` and `stdin` give, so the gate can be stricter than the `git` mode of the hook and never looser than the `stdin` mode.
 
@@ -58,7 +58,7 @@ An empty list is no condition at gitleaks 8.30.1: `condition = 'AND'` with `rege
 
 ### D5: An allowlist that gitleaks refuses to load makes the rule file invalid
 
-gitleaks 8.30.1 refuses the whole config when a `[[rules.allowlists]]` entry has a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, or no non-empty list among its 4 conditions. `_compile_rule_allowlists` raises `ValueError` for each of these, and `load_private_rules` adds `ValueError` to the exceptions that give `(), False` (`src/devops_cli/roadmap/brain_gate.py:254-255`), as it already does for a malformed regex.
+gitleaks 8.30.1 refuses the whole config when a `[[rules.allowlists]]` entry has a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, or no non-empty list among its 4 conditions. gitleaks changes a text or a number in place of one of the 4 lists to a list of strings. The gate refuses such a file too, so it does not lose the condition. `_compile_rule_allowlists` raises `ValueError` for each of these, and `load_private_rules` adds `ValueError` to the exceptions that give `(), False` (`src/devops_cli/roadmap/brain_gate.py:254-255`), as it already does for a malformed regex.
 
 The alternative, to leave such an entry out and keep `public_allowed = True`, would report a file as usable that the hook cannot load at all. `load_gitleaks_rules` has no such guard; the packaged `.gitleaks.toml` holds only `regexes`, `paths` and `description` in its 6 allowlists, so it cannot raise.
 

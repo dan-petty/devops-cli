@@ -617,6 +617,27 @@ def test_the_secret_is_the_first_group_that_is_not_empty(tmp_path: Path) -> None
     assert "private_rule:r" not in result.private_rules
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_the_line_target_of_a_match_that_starts_with_a_newline_is_its_own_line(
+    tmp_path: Path, newline: str
+) -> None:
+    """The domain rule of the hook takes the newline before a domain into the match. An allowlist
+    regex on the line before it does not permit the domain."""
+    path = tmp_path / "rules.toml"
+    path.write_text(
+        "[[rules]]\nid = 'r'\nregex = '(?:^|[^a-z0-9-])example\\.test(?:[^a-z0-9-]|$)'\n"
+        "[[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['allowed']\n",
+        encoding="utf-8",
+    )
+    settings = _settings(private_rules_path=path)
+
+    before = gate_text(f"allowed here{newline}example.test is private\n", settings=settings)
+    same = gate_text(f"first{newline}example.test is allowed\n", settings=settings)
+
+    assert "private_rule:r" in before.private_rules
+    assert "private_rule:r" not in same.private_rules
+
+
 def test_a_regex_only_allowlist_still_excludes_and_stays_public(tmp_path: Path) -> None:
     """A rule allowlist with `regexes` only excludes its text and keeps `public_allowed`."""
     path = _issue_rule_file(tmp_path, allowlists="[[rules.allowlists]]\nregexes = ['bar1']\n")
@@ -641,14 +662,35 @@ def test_a_regex_only_allowlist_still_excludes_and_stays_public(tmp_path: Path) 
             id="regex-target-in-capitals",
         ),
         pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = 'zzz'\nstopwords = ['bar']\n",
+            id="regexes-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = [55]\nstopwords = ['bar']\n",
+            id="regexes-with-a-number",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\npaths = 'nowhere'\n",
+            id="paths-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\ncommits = 'abc'\n",
+            id="commits-as-text",
+        ),
+        pytest.param(
+            "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['bar1']\nstopwords = 'other'\n",
+            id="stopwords-as-text",
+        ),
+        pytest.param(
             "[[rules.allowlists]]\ndescription = 'empty'\ncondition = 'OR'\n", id="no-condition"
         ),
     ],
 )
-def test_an_allowlist_that_gitleaks_refuses_to_load_makes_the_rule_file_invalid(
+def test_an_allowlist_that_is_not_valid_makes_the_rule_file_invalid(
     tmp_path: Path, allowlists: str
 ) -> None:
-    """An allowlist that gitleaks refuses gives no rule and `public_allowed=False`."""
+    """An allowlist that gitleaks refuses, or whose list has another type, gives no rule and
+    `public_allowed=False`."""
     path = _issue_rule_file(tmp_path, allowlists=allowlists)
 
     rules, public_allowed = load_private_rules(path)

@@ -83,7 +83,7 @@ The gate SHALL test the regexes of a rule allowlist against the secret candidate
 - **THEN** `private_rules` holds no label of that rule
 
 ### Requirement: The gate tests a line-target allowlist regex on the line of the rule match
-The gate SHALL test a regex of an allowlist with `regexTarget = 'line'` against the text of the line or lines that the rule match touches. When the match does not start on the first line of the text, the target SHALL start with the newline that ends the line before it, as `gitleaks dir` and `gitleaks stdin` at 8.30.1 do.
+The gate SHALL test a regex of an allowlist with `regexTarget = 'line'` against the text of the line or lines that the rule match touches. When the match does not start on the first line of the text, the target SHALL start with the newline that ends the line before it, as in `gitleaks dir` and `gitleaks stdin` 8.30.1. A match that starts with a newline SHALL start on the line after that newline.
 
 #### Scenario: regexTarget line with secretGroup
 - **WHEN** a test calls `gate_text` with the text `x foo-bar1 y` and a private rule file whose rule has `regex = 'foo-(bar[0-9])'`, `secretGroup = 1` and an allowlist with `regexTarget = 'line'` and `regexes = ['^bar1$']`
@@ -97,12 +97,16 @@ The gate SHALL test a regex of an allowlist with `regexTarget = 'line'` against 
 - **WHEN** a test calls `gate_text` with the text `first\nx foo-bar1 y\nlast\n` and a private rule file whose rule has the same allowlist with `regexes = ['^x foo-bar1 y$']`
 - **THEN** `private_rules` contains `private_rule:<id>` of that rule
 
+#### Scenario: Match that starts with the newline of the line before
+- **WHEN** a test calls `gate_text` with the text `allowed here\nexample.test is private\n`, a rule whose regex takes the character before `example.test` into the match, and an allowlist with `regexTarget = 'line'` and `regexes = ['allowed']`
+- **THEN** `private_rules` contains `private_rule:<id>` of that rule
+
 #### Scenario: Line regex with the newline of the line before
 - **WHEN** a test calls `gate_text` with the same text and rule, with a regex of `^` then the newline then `x foo-bar1 y` then `$`
 - **THEN** `private_rules` holds no label of that rule
 
-### Requirement: An allowlist that gitleaks refuses to load makes the rule file invalid
-When a rule allowlist of the private rule file holds a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, or no non-empty list among `regexes`, `stopwords`, `paths` and `commits`, `load_private_rules` SHALL return no rule and `public_allowed=False`.
+### Requirement: An allowlist that is not valid makes the rule file invalid
+When a rule allowlist of the private rule file holds a `condition` outside `and` and `or`, a `regexTarget` outside `match`, `line` and `secret` in lower case, no non-empty list among `regexes`, `stopwords`, `paths` and `commits`, or a value of one of these four keys that is no list of strings, `load_private_rules` SHALL return no rule and `public_allowed=False`.
 
 #### Scenario: Unknown allowlist condition
 - **WHEN** a test calls `load_private_rules` and `gate_text` with a private rule file whose rule has an allowlist with `condition = 'XOR'` and `regexes = ['bar1']`
@@ -110,6 +114,10 @@ When a rule allowlist of the private rule file holds a `condition` outside `and`
 
 #### Scenario: Unknown regexTarget
 - **WHEN** a test calls `load_private_rules` with a private rule file whose rule has an allowlist with `regexTarget = 'bogus'` and `regexes = ['bar1']`
+- **THEN** the rules are empty and `public_allowed` is false
+
+#### Scenario: Text in place of a list
+- **WHEN** a test calls `load_private_rules` with a private rule file whose rule has an allowlist with `condition = 'AND'`, `regexes = ['bar1']` and `paths = 'nowhere'`
 - **THEN** the rules are empty and `public_allowed` is false
 
 #### Scenario: Allowlist with no condition
