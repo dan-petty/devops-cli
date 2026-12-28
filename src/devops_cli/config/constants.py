@@ -4297,6 +4297,17 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 # The longest body, in tokens, that reaches the model with an item: a quarter of a window of 65,536
 # tokens. A larger window gives no larger cap (#3206).
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
+# The bound of the text that `finding-issues` and `grade-check` own in the body of their issues
+# (#11975). A later edit replaces only the text between these markers, so the job blocks after it
+# stay in the body.
+CONST_ROADMAP_FINDING_TEXT_START_MARKER: Final[str] = "<!-- devops-roadmap-finding-text:start -->"
+CONST_ROADMAP_FINDING_TEXT_END_MARKER: Final[str] = "<!-- devops-roadmap-finding-text:end -->"
+CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER: Final[str] = (
+    "<!-- devops-roadmap-grade-check-text:start -->"
+)
+CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER: Final[str] = (
+    "<!-- devops-roadmap-grade-check-text:end -->"
+)
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
 # The 48 ADRs in force keep newest ADR 0082 at 254 tokens of options; the cap keeps at least a 1000-token margin.

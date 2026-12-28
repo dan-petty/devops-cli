@@ -15,6 +15,8 @@ from markdown_it import MarkdownIt
 from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+    CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+    CONST_ROADMAP_FINDING_TEXT_START_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
     CONST_ROADMAP_TASK_UPDATE_END_MARKER,
@@ -499,4 +501,59 @@ def test_each_job_block_marker_can_end_a_block_that_a_person_leaves_open(
         markers,
         refine,
         alternatives,
+    )
+
+
+_FINDING_TEXT = (
+    f"{CONST_ROADMAP_FINDING_TEXT_START_MARKER}\n## Findings\nOld text.\n\n"
+    f"{CONST_ROADMAP_FINDING_TEXT_END_MARKER}"
+)
+_NEW_FINDING_TEXT = (
+    f"{CONST_ROADMAP_FINDING_TEXT_START_MARKER}\n## Findings\nNew text.\n\n"
+    f"{CONST_ROADMAP_FINDING_TEXT_END_MARKER}"
+)
+_REFINE_BLOCK = (
+    f"{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nPlan.\n"
+    f"{CONST_ROADMAP_REFINE_END_MARKER}"
+)
+_ALTERNATIVES_BLOCK = (
+    f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\nAlternatives check.\n"
+    f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+)
+
+
+def test_replace_marked_text_keeps_the_job_blocks_after_the_marker_pair() -> None:
+    """The text between the marker pair is replaced and the job blocks after it stay."""
+    body = f"{_FINDING_TEXT}\n\n{_REFINE_BLOCK}\n\n{_ALTERNATIVES_BLOCK}"
+
+    assert body_hash.replace_marked_text(
+        body,
+        _NEW_FINDING_TEXT,
+        start_marker=CONST_ROADMAP_FINDING_TEXT_START_MARKER,
+        end_marker=CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+    ) == (f"{_NEW_FINDING_TEXT}\n\n{_REFINE_BLOCK}\n\n{_ALTERNATIVES_BLOCK}")
+
+
+def test_replace_marked_text_cuts_an_unmarked_body_at_the_first_job_block() -> None:
+    """A body with job blocks and no marker pair keeps the blocks from the first job block."""
+    body = f"Old finding text.\n\n{_REFINE_BLOCK}\n\n{_ALTERNATIVES_BLOCK}"
+
+    assert body_hash.replace_marked_text(
+        body,
+        _NEW_FINDING_TEXT,
+        start_marker=CONST_ROADMAP_FINDING_TEXT_START_MARKER,
+        end_marker=CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+    ) == (f"{_NEW_FINDING_TEXT}\n\n{_REFINE_BLOCK}\n\n{_ALTERNATIVES_BLOCK}")
+
+
+def test_replace_marked_text_replaces_a_body_with_no_pair_and_no_job_block() -> None:
+    """A body with no marker pair and no job block is replaced in full."""
+    assert (
+        body_hash.replace_marked_text(
+            "Old finding text.",
+            _NEW_FINDING_TEXT,
+            start_marker=CONST_ROADMAP_FINDING_TEXT_START_MARKER,
+            end_marker=CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+        )
+        == _NEW_FINDING_TEXT
     )

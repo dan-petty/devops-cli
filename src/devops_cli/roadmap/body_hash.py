@@ -363,6 +363,24 @@ def job_block_bounds(
     return _bounds(block_marker_spans(body, markers), start_marker, end_marker)
 
 
+def replace_marked_text(body: str, text: str, *, start_marker: str, end_marker: str) -> str:
+    """`body` with the text that `start_marker` and `end_marker` bound replaced by `text`, which
+    carries its own marker pair, and the job blocks after it kept (#11975).
+
+    The job blocks stay readable after the replacement (`close_blocks_before_markers`). A body
+    with no marker pair keeps its job blocks from the first job block marker
+    (`block_marker_spans`), the fallback of the onboarding issue (#7967)."""
+    body = close_blocks_before_markers(body)
+    bounds = job_block_bounds(body, start_marker, end_marker)
+    if bounds is not None:
+        start, end = bounds
+        return body[:start] + text + body[end:]
+    spans = block_marker_spans(body)
+    cut = spans[0][1] if spans else len(body)
+    tail = body[cut:].lstrip("\r\n")
+    return f"{text}\n\n{tail}" if tail else text
+
+
 def close_open_block(text: str) -> str:
     """`text` with a close on a line of its own for the fenced code block or the HTML block that
     is open at its end, or `text` itself when no such block is open.

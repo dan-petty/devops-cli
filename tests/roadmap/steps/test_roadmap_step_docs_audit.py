@@ -24,6 +24,7 @@ from devops_cli.roadmap.finding_issues import FindingCategory, format_finding_ma
 from devops_cli.roadmap.intake.intake import NewCandidate
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 docs_audit_module: Any = None
 try:
@@ -271,6 +272,7 @@ def test_code_with_no_doc_from_generator_json(
 def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
+    roadmap_store: InMemoryRoadmapStore,
     tmp_path: Path,
 ) -> None:
     """`plan` writes 0 issues and touches no clone files; `on` creates then edits on second run (#5155)."""
@@ -295,11 +297,17 @@ def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_payload))
     _allow_open_search_empty(github_api)
 
+    key_hash = group_key_hash(REPO, "links", "README.md")
+    existing_body = (
+        f"{format_finding_marker(job='docs-audit', check='links', key_hash=key_hash, findings_hash='0' * 64, misses=0)}\n"
+        "Old body"
+    )
+    issue_number = roadmap_store.seed_issue("fix(docs): broken link", body=existing_body)
     filed: list[NewCandidate] = []
 
     def fake_filer(candidate: NewCandidate) -> int:
         filed.append(candidate)
-        return 401
+        return issue_number
 
     plan_res = docs_audit_module.run_docs_audit(
         REPO, clone_dir=clone_dir, mode="plan", confirm=True, filer=fake_filer
@@ -310,13 +318,13 @@ def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
     assert _snapshot_tree(clone_dir) == before_tree
     assert all(req.startswith("GET ") for req in github_api.requested)
 
-    # First active write creates issue #401.
+    # First active write creates the issue.
     on_res = docs_audit_module.run_docs_audit(
         REPO, clone_dir=clone_dir, mode="on", confirm=True, filer=fake_filer
     )
     assert len(filed) == 1
     assert on_res.plan is not None
-    assert on_res.plan.filed[0][1] == 401
+    assert on_res.plan.filed[0][1] == issue_number
 
     # Second run finds changed finding digest on existing open issue -> edits issue body.
     rumdl_updated = json.dumps(
@@ -332,11 +340,6 @@ def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
         ]
     )
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_updated))
-    key_hash = group_key_hash(REPO, "links", "README.md")
-    existing_body = (
-        f"{format_finding_marker(job='docs-audit', check='links', key_hash=key_hash, findings_hash='0' * 64, misses=0)}\n"
-        "Old body"
-    )
     query = f'"{CONST_ROADMAP_FINDING_ISSUE_MARKER}" in:body is:issue repo:{REPO}'
     github_api.route(
         "GET",
@@ -345,14 +348,9 @@ def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
             {
                 "total_count": 1,
                 "incomplete_results": False,
-                "items": [{"number": 401, "state": "open", "body": existing_body}],
+                "items": [{"number": issue_number, "state": "open", "body": existing_body}],
             }
         ),
-    )
-    github_api.route(
-        "PATCH",
-        f"/repos/{REPO}/issues/401",
-        github_json({"number": 401}),
     )
 
     second_res = docs_audit_module.run_docs_audit(
@@ -360,9 +358,13 @@ def test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates(
     )
     assert len(filed) == 1
     assert second_res.plan is not None
-    assert second_res.plan.edited == (401,)
+    assert second_res.plan.edited == (issue_number,)
     assert any(
-        req.startswith("PATCH ") and req.endswith(f"/repos/{REPO}/issues/401")
+        w.operation == "write_issue_body" and w.number == issue_number
+        for w in roadmap_store.job_writes()
+    )
+    assert not any(
+        req.startswith("PATCH ") and req.endswith(f"/repos/{REPO}/issues/{issue_number}")
         for req in github_api.requested
     )
 

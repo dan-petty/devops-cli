@@ -13,7 +13,15 @@ from urllib.parse import urlencode
 import pytest
 from typer.testing import CliRunner
 
-from devops_cli.config.constants import CONST_ROADMAP_FINDING_ISSUE_MARKER
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_START_MARKER,
+    CONST_ROADMAP_FINDING_ISSUE_MARKER,
+    CONST_ROADMAP_FINDING_TEXT_END_MARKER,
+    CONST_ROADMAP_FINDING_TEXT_START_MARKER,
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+)
 from devops_cli.config.defaults import DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.client import IssueSearchHit
@@ -36,7 +44,9 @@ from devops_cli.roadmap.finding_issues import (
 )
 from devops_cli.roadmap.intake.intake import Filer, NewCandidate
 from devops_cli.roadmap.job_result import RoadmapJob
+from devops_cli.roadmap.stores.store import GitHubState, encode_job_record, with_record
 from tests.support.fakes.github import API, GitHubApiFake, github_json, quota_headers
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
 
 _REPO = "octo/repo"
@@ -93,17 +103,9 @@ def _route_search(api: GitHubApiFake, *issues: dict[str, Any]) -> None:
     api.route("GET", _search_path(), github_json(payload, headers=quota))
 
 
-def _issue_hit(
-    number: int,
-    group: FindingIssueGroup,
-    *,
-    findings_hash: str | None = None,
-    misses: int = 0,
-    state: str = "open",
-    state_reason: str | None = None,
-    created_at: datetime | None = None,
-    closed_at: datetime | None = None,
-) -> dict[str, Any]:
+def _marked_body(
+    group: FindingIssueGroup, *, findings_hash: str | None = None, misses: int = 0
+) -> str:
     k_hash = group_key_hash(group.repo, group.check, group.key)
     f_hash = findings_hash or findings_digest(
         group.findings[:DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT]
@@ -115,11 +117,25 @@ def _issue_hit(
         findings_hash=f_hash,
         misses=misses,
     )
+    return f"## Findings\n\n- [ ] sample\n\n{marker}"
+
+
+def _issue_hit(
+    number: int,
+    group: FindingIssueGroup,
+    *,
+    findings_hash: str | None = None,
+    misses: int = 0,
+    state: str = "open",
+    state_reason: str | None = None,
+    created_at: datetime | None = None,
+    closed_at: datetime | None = None,
+) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "number": number,
         "state": state,
         "state_reason": state_reason,
-        "body": f"## Findings\n\n- [ ] sample\n\n{marker}",
+        "body": _marked_body(group, findings_hash=findings_hash, misses=misses),
     }
     if created_at is not None:
         payload["created_at"] = created_at.isoformat().replace("+00:00", "Z")
@@ -233,74 +249,198 @@ def test_a_finding_step_logs_its_outcome_and_counts_on_one_result_line(
     ]
 
 
-def test_changed_findings_edit_open_issue_body_once(github_api: GitHubApiFake) -> None:
-    """A changed findings hash sends one PATCH body edit containing the new findings and hash."""
+def test_changed_findings_edit_open_issue_body_once(
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """A changed findings hash writes one marked body through the store, with no client PATCH."""
     old_group = _group(findings=(_finding(location="docs/a.md:1"),))
     new_group = _group(findings=(_finding(location="docs/a.md:2", text="Updated link defect."),))
-    github_api.route("PATCH", f"/repos/{_REPO}/issues/42", github_json({"number": 42}))
-    _route_search(github_api, _issue_hit(42, old_group))
+    number = roadmap_store.seed_issue("fix(docs): broken link", body="Old finding body.")
+    _route_search(github_api, _issue_hit(number, old_group))
 
     result = reconcile_finding_issues(
         [new_group],
         repo=_REPO,
         job=new_group.job,
         now=_NOW,
+        store=roadmap_store,
         client=get_github_session().client,
         confirm=True,
     )
 
-    patches = _calls_for(github_api, "PATCH", f"/repos/{_REPO}/issues/42")
-    assert result.edited == (42,)
-    assert len(patches) == 1
-    body = json.loads(patches[0].content)["body"]
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    assert result.edited == (number,)
+    assert [w.number for w in writes] == [number]
+    assert _calls_for(github_api, "PATCH") == []
+    body = roadmap_store.read_issue_body(number)
     marker = parse_finding_marker(body)
     assert marker is not None
     assert marker.findings_hash == findings_digest(new_group.findings)
     assert "Updated link defect." in body
+    assert body.startswith(CONST_ROADMAP_FINDING_TEXT_START_MARKER)
+    assert body.rstrip().endswith(CONST_ROADMAP_FINDING_TEXT_END_MARKER)
+
+
+def test_a_changed_finding_keeps_the_record_refine_and_alternatives(
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """A confirmed finding edit keeps the record block, the refine section and the alternatives
+    block, and writes through the store."""
+    old_group = _group(findings=(_finding(location="docs/a.md:1"),))
+    new_group = _group(findings=(_finding(location="docs/a.md:2", text="Updated link defect."),))
+    live = (
+        "Old finding text.\n\n"
+        f"{CONST_ROADMAP_REFINE_START_MARKER}\n## Proposed design\nPlan text.\n"
+        f"{CONST_ROADMAP_REFINE_END_MARKER}\n\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\nAlternatives check.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+    )
+    number = roadmap_store.seed_issue(
+        "fix(docs): broken link",
+        body=with_record(live, encode_job_record({}, {"Status": "Ready"})),
+    )
+    _route_search(github_api, _issue_hit(number, old_group))
+
+    result = reconcile_finding_issues(
+        [new_group],
+        repo=_REPO,
+        job=new_group.job,
+        now=_NOW,
+        store=roadmap_store,
+        client=get_github_session().client,
+        confirm=True,
+    )
+
+    body = roadmap_store.read_issue_body(number)
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    issue = roadmap_store.issue(number)
+    assert result.edited == (number,)
+    assert [w.number for w in writes] == [number]
+    assert _calls_for(github_api, "PATCH") == []
+    assert issue is not None
+    assert issue.job_record.get("Status") == "Ready"
+    assert CONST_ROADMAP_REFINE_START_MARKER in body
+    assert CONST_ROADMAP_REFINE_END_MARKER in body
+    assert CONST_ROADMAP_ALTERNATIVES_START_MARKER in body
+    assert CONST_ROADMAP_ALTERNATIVES_END_MARKER in body
+
+
+def test_a_finding_body_edit_keeps_job_blocks_after_the_finding_text(
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """The new finding text sits between the finding markers, with the job blocks after the end
+    marker kept."""
+    old_group = _group(findings=(_finding(location="docs/a.md:1"),))
+    new_group = _group(findings=(_finding(location="docs/a.md:2", text="Updated link defect."),))
+    alternatives = (
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\nAlternatives check.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+    )
+    live = (
+        f"{CONST_ROADMAP_FINDING_TEXT_START_MARKER}\nOld finding text.\n\n"
+        f"{CONST_ROADMAP_FINDING_TEXT_END_MARKER}\n\n{alternatives}"
+    )
+    number = roadmap_store.seed_issue("fix(docs): broken link", body=live)
+    _route_search(github_api, _issue_hit(number, old_group))
+
+    reconcile_finding_issues(
+        [new_group],
+        repo=_REPO,
+        job=new_group.job,
+        now=_NOW,
+        store=roadmap_store,
+        client=get_github_session().client,
+        confirm=True,
+    )
+
+    body = roadmap_store.read_issue_body(number)
+    start = body.index(CONST_ROADMAP_FINDING_TEXT_START_MARKER)
+    end = body.index(CONST_ROADMAP_FINDING_TEXT_END_MARKER)
+    assert "Updated link defect." in body[start:end]
+    assert body[end + len(CONST_ROADMAP_FINDING_TEXT_END_MARKER) :].strip() == alternatives
+
+
+def test_a_clean_run_keeps_an_alternatives_block_that_the_search_hit_lacks(
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
+) -> None:
+    """A clean run changes only the miss count of the live body and keeps a block that a job
+    wrote after the search hit was read."""
+    group = _group()
+    live = (
+        f"{CONST_ROADMAP_FINDING_TEXT_START_MARKER}\n{_marked_body(group)}\n\n"
+        f"{CONST_ROADMAP_FINDING_TEXT_END_MARKER}\n\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_START_MARKER}\nAlternatives check.\n"
+        f"{CONST_ROADMAP_ALTERNATIVES_END_MARKER}"
+    )
+    number = roadmap_store.seed_issue("fix(docs): broken link", body=live)
+    _route_search(github_api, _issue_hit(number, group, misses=0))
+
+    result = reconcile_finding_issues(
+        [],
+        repo=_REPO,
+        job=group.job,
+        now=_NOW,
+        store=roadmap_store,
+        client=get_github_session().client,
+        confirm=True,
+    )
+
+    body = roadmap_store.read_issue_body(number)
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    assert result.edited == (number,)
+    assert [w.number for w in writes] == [number]
+    assert _calls_for(github_api, "PATCH") == []
+    assert body == live.replace("misses=0", "misses=1")
+    assert CONST_ROADMAP_ALTERNATIVES_START_MARKER in body
 
 
 def test_clean_runs_increment_miss_then_close_with_commit_comment(
-    github_api: GitHubApiFake,
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
 ) -> None:
     """First clean run sets misses=1; second clean run comments with commit and closes."""
     group = _group()
-    github_api.route("PATCH", f"/repos/{_REPO}/issues/55", github_json({"number": 55}))
-    github_api.route("POST", f"/repos/{_REPO}/issues/55/comments", github_json({"id": 9001}))
+    number = roadmap_store.seed_issue("fix(docs): broken link", body=_marked_body(group, misses=0))
+    github_api.route("POST", f"/repos/{_REPO}/issues/{number}/comments", github_json({"id": 9001}))
 
-    _route_search(github_api, _issue_hit(55, group, misses=0))
+    _route_search(github_api, _issue_hit(number, group, misses=0))
     miss_one = reconcile_finding_issues(
         [],
         repo=_REPO,
         job=group.job,
         commit="deadbeef123",
         now=_NOW,
+        store=roadmap_store,
         client=get_github_session().client,
         confirm=True,
     )
 
-    first_patches = _calls_for(github_api, "PATCH", f"/repos/{_REPO}/issues/55")
-    assert len(first_patches) == 1
-    assert "state" not in json.loads(first_patches[0].content)
-    marker = parse_finding_marker(json.loads(first_patches[0].content)["body"])
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    assert [w.number for w in writes] == [number]
+    assert _calls_for(github_api, "PATCH") == []
+    marker = parse_finding_marker(roadmap_store.read_issue_body(number))
     assert marker is not None
     assert marker.misses == 1
-    assert (miss_one.edited, miss_one.closed) == ((55,), ())
+    assert (miss_one.edited, miss_one.closed) == ((number,), ())
 
     mark = len(github_api.sent)
-    _route_search(github_api, _issue_hit(55, group, misses=1))
+    github_api.route("PATCH", f"/repos/{_REPO}/issues/{number}", github_json({"number": number}))
+    _route_search(github_api, _issue_hit(number, group, misses=1))
     miss_two = reconcile_finding_issues(
         [],
         repo=_REPO,
         job=group.job,
         commit="cafebabe456",
         now=_NOW,
+        store=roadmap_store,
         client=get_github_session().client,
         confirm=True,
     )
 
-    comments = _calls_for(github_api, "POST", f"/repos/{_REPO}/issues/55/comments", start=mark)
-    close_patches = _calls_for(github_api, "PATCH", f"/repos/{_REPO}/issues/55", start=mark)
-    assert miss_two.closed == (55,)
+    comments = _calls_for(
+        github_api, "POST", f"/repos/{_REPO}/issues/{number}/comments", start=mark
+    )
+    close_patches = _calls_for(github_api, "PATCH", f"/repos/{_REPO}/issues/{number}", start=mark)
+    assert miss_two.closed == (number,)
     assert len(comments) == 1
     assert "cafebabe456" in json.loads(comments[0].content)["body"]
     assert len(close_patches) == 1
@@ -308,13 +448,20 @@ def test_clean_runs_increment_miss_then_close_with_commit_comment(
 
 
 def test_not_planned_issue_stays_closed_and_updates_only_on_hash_change(
-    github_api: GitHubApiFake,
+    github_api: GitHubApiFake, roadmap_store: InMemoryRoadmapStore
 ) -> None:
     """A not_planned issue sends zero writes when hash matches and edits without reopen on change."""
     group = _group(findings=(_finding(location="docs/x.md:4"),))
+    number = roadmap_store.seed_issue(
+        "fix(docs): broken link",
+        body=_marked_body(group),
+        state=GitHubState.CLOSED,
+        state_reason="not_planned",
+        closed_at=_NOW,
+    )
     _route_search(
         github_api,
-        _issue_hit(77, group, state="closed", state_reason="not_planned", closed_at=_NOW),
+        _issue_hit(number, group, state="closed", state_reason="not_planned", closed_at=_NOW),
     )
 
     same = reconcile_finding_issues(
@@ -322,34 +469,35 @@ def test_not_planned_issue_stays_closed_and_updates_only_on_hash_change(
         repo=_REPO,
         job=group.job,
         now=_NOW,
+        store=roadmap_store,
         client=get_github_session().client,
         confirm=True,
     )
     assert (same.filed, same.edited, same.closed) == ((), (), ())
     assert _calls_for(github_api, "PATCH") == []
+    assert roadmap_store.job_writes() == []
 
     changed = _group(findings=(_finding(location="docs/x.md:9", text="New defect."),))
-    github_api.route("PATCH", f"/repos/{_REPO}/issues/77", github_json({"number": 77}))
     _route_search(
         github_api,
-        _issue_hit(77, group, state="closed", state_reason="not_planned", closed_at=_NOW),
+        _issue_hit(number, group, state="closed", state_reason="not_planned", closed_at=_NOW),
     )
     updated = reconcile_finding_issues(
         [changed],
         repo=_REPO,
         job=changed.job,
         now=_NOW,
+        store=roadmap_store,
         client=get_github_session().client,
         confirm=True,
     )
 
-    patches = _calls_for(github_api, "PATCH", f"/repos/{_REPO}/issues/77")
-    assert updated.edited == (77,)
+    writes = [w for w in roadmap_store.job_writes() if w.operation == "write_issue_body"]
+    assert updated.edited == (number,)
     assert updated.filed == ()
-    assert len(patches) == 1
-    payload = json.loads(patches[0].content)
-    assert "state" not in payload
-    assert "New defect." in payload["body"]
+    assert [w.number for w in writes] == [number]
+    assert _calls_for(github_api, "PATCH") == []
+    assert "New defect." in roadmap_store.read_issue_body(number)
 
 
 def test_caps_sort_worst_first_apply_soft_cap_and_cap_findings_at_twenty(

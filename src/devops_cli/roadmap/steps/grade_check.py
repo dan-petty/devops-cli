@@ -16,7 +16,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 from urllib.parse import urlencode
 
-from devops_cli.config.constants import CONST_ISSUE_STATE_OPEN, CONST_ROADMAP_LABELS_PATH
+from devops_cli.config.constants import (
+    CONST_ISSUE_STATE_OPEN,
+    CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER,
+    CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER,
+    CONST_ROADMAP_LABELS_PATH,
+)
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.repo import find_repo_root
@@ -27,6 +32,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.k8s.logql import query_loki_metrics, resolve_loki_url
 from devops_cli.prometheus.prometheus_plans import plan_prometheus_query_range
+from devops_cli.roadmap.body_hash import close_open_block, replace_marked_text
 from devops_cli.roadmap.finding_issues import _file_via_intake
 from devops_cli.roadmap.intake.intake import CandidateOutcome, Filer, NewCandidate
 from devops_cli.roadmap.job_grade import (
@@ -61,7 +67,7 @@ from devops_cli.roadmap.pull_labels import checkout_labels
 from devops_cli.roadmap.request_plan import planned_session_read
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
-from devops_cli.roadmap.stores.store import CloseReason
+from devops_cli.roadmap.stores.store import CloseReason, RoadmapStore, get_roadmap_store
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +187,7 @@ class PlannedGradeEdit:
     repo: str
     body: str
     marker: GradeCheckMarker
+    own_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -458,7 +465,12 @@ def _render_body(
                 )
             if eff_metrics:
                 lines.append(f"- **Efficiency signal**: `{', '.join(eff_metrics)}`")
-    return "\n".join(lines)
+    text = close_open_block("\n".join(lines)).rstrip()
+    return (
+        f"{CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER}\n"
+        f"{text}\n\n"
+        f"{CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER}"
+    )
 
 
 def _snapshot_from_loki(
@@ -801,13 +813,20 @@ def _plan_existing_issue(
             ),
         )
     if prev_marker.grade != current.value or prev_marker.classes_hash != marker.classes_hash:
+        own_text = _render_body(history, current, marker)
         return (
             PlannedGradeEdit(
                 number=hit.number,
                 job=history.job,
                 repo=history.repo,
-                body=_render_body(history, current, marker),
+                body=replace_marked_text(
+                    hit.body or "",
+                    own_text,
+                    start_marker=CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER,
+                    end_marker=CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER,
+                ),
                 marker=marker,
+                own_text=own_text,
             ),
             None,
         )
@@ -996,12 +1015,24 @@ def _apply_grade_actions(
     edits: Sequence[PlannedGradeEdit],
     closes: Sequence[PlannedGradeClose],
     filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None,
+    store: RoadmapStore | None = None,
 ) -> tuple[tuple[tuple[str, int], ...], tuple[int, ...], tuple[int, ...]]:
     """Execute planned edits, closes, and intake filings against GitHub."""
     edited: list[int] = []
-    for e in edits:
-        gh_client.update_issue_body(repo, e.number, e.body)
-        edited.append(e.number)
+    if edits:
+        body_store = store or get_roadmap_store(repo)
+        for e in edits:
+            live = body_store.read_issue_body(e.number)
+            body_store.write_issue_body(
+                e.number,
+                replace_marked_text(
+                    live,
+                    e.own_text,
+                    start_marker=CONST_ROADMAP_GRADE_CHECK_TEXT_START_MARKER,
+                    end_marker=CONST_ROADMAP_GRADE_CHECK_TEXT_END_MARKER,
+                ),
+            )
+            edited.append(e.number)
     closed: list[int] = []
     for cl in closes:
         post_client_job_comment(
@@ -1019,7 +1050,7 @@ def _apply_grade_actions(
         closed.append(cl.number)
     filed: list[tuple[str, int]] = []
     for c in creates:
-        number = _file_via_intake(c.candidate, repo=repo, store=None, model=None, filer=filer)
+        number = _file_via_intake(c.candidate, repo=repo, store=store, model=None, filer=filer)
         if number is not None:
             filed.append((c.job, number))
     return tuple(filed), tuple(edited), tuple(closed)
@@ -1037,6 +1068,7 @@ def run_grade_check(
     session: GitHubSession | None = None,
     filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
     now: datetime | None = None,
+    store: RoadmapStore | None = None,
 ) -> GradeCheckStepResult:
     """Evaluate held grades for workflows in `repo` and reconcile one issue each (#5173)."""
     active_mode: RowMode = mode or load_settings().roadmap.grade_check.mode
@@ -1068,7 +1100,13 @@ def run_grade_check(
         closed: tuple[int, ...] = ()
         if active_mode == "on" and confirm:
             filed, edited, closed = _apply_grade_actions(
-                repo, gh_client, creates=creates, edits=edits, closes=closes, filer=filer
+                repo,
+                gh_client,
+                creates=creates,
+                edits=edits,
+                closes=closes,
+                filer=filer,
+                store=store,
             )
     except DevOpsCLIError:
         log_job_result(RoadmapJob.GRADE_CHECK, repo, None, GradeCheckResult.FAILED.value)
