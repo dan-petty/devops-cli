@@ -20,7 +20,7 @@ from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import load_settings
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.roadmap import brain_review, brain_upkeep
+from devops_cli.roadmap import brain_review, brain_upkeep, brain_weekly
 from devops_cli.roadmap import consolidate as consolidate_job
 from devops_cli.roadmap.brain_audit import BrainRunResult
 from devops_cli.roadmap.brain_store import OWNER_SCOPE
@@ -177,6 +177,72 @@ def test_brain_without_repo_outside_a_checkout_exits_1(
     result = runner.invoke(roadmap_app, ["brain", task, "--confirm"])
     assert result.exit_code == 1
     assert "Cannot resolve the repository" in result.output
+
+
+def _weekly_report(repo: str) -> brain_weekly.WeeklyReport:
+    """A weekly report with mode `plan` and no signal or proposal."""
+    return brain_weekly.WeeklyReport(
+        mode="plan",
+        aggregate=brain_weekly.AggregateReport(repo=repo, signals=()),
+        improve=brain_weekly.ImproveReport(repo=repo, mode="plan"),
+    )
+
+
+def test_brain_weekly_without_repo_outside_a_checkout_uses_service_repos(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A pod with no checkout and no `--repo` runs `brain weekly` on the first repository of
+    `service.repos` (#11967)."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one", "acme/two"]))
+    seen: list[str] = []
+
+    def _weekly(repo: str, *, confirm: bool = False) -> brain_weekly.WeeklyReport:
+        del confirm
+        seen.append(repo)
+        return _weekly_report(repo)
+
+    monkeypatch.setattr(brain_weekly, "run_weekly", _weekly)
+
+    result = runner.invoke(roadmap_app, ["brain", "weekly", "--confirm"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == ["acme/one"]
+
+
+def test_brain_weekly_without_repo_or_service_repos_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A pod with no checkout, no `--repo` and no `service.repos` names both sources (#11967)."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([]))
+
+    result = runner.invoke(roadmap_app, ["brain", "weekly", "--confirm"])
+
+    assert result.exit_code == 1
+    assert "--repo" in result.output
+    assert "service.repos" in result.output
+
+
+def test_brain_weekly_repo_overrides_service_repos(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`--repo` wins over `service.repos` for `brain weekly` (#11967)."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/setting"]))
+    seen: list[str] = []
+
+    def _weekly(repo: str, *, confirm: bool = False) -> brain_weekly.WeeklyReport:
+        del confirm
+        seen.append(repo)
+        return _weekly_report(repo)
+
+    monkeypatch.setattr(brain_weekly, "run_weekly", _weekly)
+
+    result = runner.invoke(roadmap_app, ["brain", "weekly", "--repo", "acme/explicit", "--confirm"])
+
+    assert result.exit_code == 0, result.output
+    assert seen == ["acme/explicit"]
 
 
 def test_brain_daily_without_all_scopes_exits_1() -> None:

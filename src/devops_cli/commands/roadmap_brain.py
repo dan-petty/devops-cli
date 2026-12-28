@@ -321,7 +321,7 @@ def brain_weekly_cmd(
     skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Run the weekly brain aggregate and improve steps under `roadmap.brain.weekly_mode`."""
-    target = _target(repo)
+    target = _target(repo, setting=True)
     if dry_run or is_dry_run():
         render_dry_run("brain-weekly", target, _planned("weekly", target), [])
         return
