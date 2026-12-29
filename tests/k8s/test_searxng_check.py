@@ -153,7 +153,7 @@ def test_a_reply_whose_hits_are_all_articles_needs_a_web_engine_hit(engine: str)
     # query `python` still got one hit: the article of `wikipedia` (dan-petty/homelab#1414).
     body = _body(_reply(results=[{**_ARTICLE, "engine": engine}]))
 
-    assert (reply_problems(200, body, need_web_hit=True), reply_problems(200, body)) == (
+    assert (reply_problems(200, body), reply_problems(200, body, expect_hits=False)) == (
         [_NO_WEB_HIT],
         [],
     )
@@ -162,7 +162,7 @@ def test_a_reply_whose_hits_are_all_articles_needs_a_web_engine_hit(engine: str)
 def test_a_reply_with_a_hit_of_a_web_engine_and_an_article_passes_the_web_rule() -> None:
     body = _body(_reply(results=[_ARTICLE, _HIT]))
 
-    assert reply_problems(200, body, need_web_hit=True) == []
+    assert reply_problems(200, body) == []
 
 
 @pytest.mark.parametrize(
@@ -172,13 +172,7 @@ def test_a_reply_with_a_hit_of_a_web_engine_and_an_article_passes_the_web_rule()
 def test_a_hit_with_no_engine_name_is_no_web_hit(hit: object) -> None:
     body = _body(_reply(results=[hit]))
 
-    assert reply_problems(200, body, need_web_hit=True) == [_NO_WEB_HIT]
-
-
-def test_a_reply_with_no_hit_that_needs_none_has_no_web_problem() -> None:
-    body = _body(_reply(results=[]))
-
-    assert reply_problems(200, body, expect_hits=False, need_web_hit=True) == []
+    assert reply_problems(200, body) == [_NO_WEB_HIT]
 
 
 def test_the_general_row_fails_on_an_article_alone() -> None:

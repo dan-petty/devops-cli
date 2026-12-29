@@ -248,6 +248,26 @@ def test_a_reply_that_is_not_json_or_has_no_list_passes_the_search_on_and_counts
     )
 
 
+def test_a_refusal_of_the_web_engine_of_searxng_gives_the_hits_of_the_next_provider(
+    web: WebFake, otlp: FakeCollector, config: Callable[..., Any]
+) -> None:
+    config(search={"providers": ["searxng", "duckduckgo"], "searxng_url": "http://127.0.0.1:8080"})
+    refusal = {"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]}
+    web.serve(
+        lambda request: (
+            httpx2.Response(200, json=refusal) if request.url.path == "/search" else None
+        )
+    )
+    _duckduckgo_answers(web)
+
+    hits = web_search(_QUERY)
+
+    assert (hits, _points(otlp)) == (
+        _FROM_DUCKDUCKGO,
+        [_count("searxng", "degraded"), _count("duckduckgo", "ok")],
+    )
+
+
 def test_the_challenge_page_of_duckduckgo_counts_degraded(
     web: WebFake, otlp: FakeCollector, chain_of: Callable[..., None]
 ) -> None:

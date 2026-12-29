@@ -1,7 +1,7 @@
 """The checks of `devops k8s searxng-check`: what a digest bump of SearXNG can change (#3929).
 
 The Service `searxng` is the search provider of the roadmap Service (#3927). A bump of the pinned
-image can change six points, and this module tests each one on a running cluster:
+image can change these points, and this module tests each one on a running cluster:
 
 - The reply: `GET /search?format=json` answers HTTP 200 with a JSON object of seven keys. The
   format `json` must be in `search.formats`, or the service answers HTTP 403.
@@ -170,9 +170,7 @@ def _off_engines(engines: list[object], names: tuple[str, ...]) -> list[str]:
     return [e for e in engines if isinstance(e, str) and e.startswith(names)]
 
 
-def _hit_problems(
-    results: object, *, expect_hits: bool, need_web_hit: bool
-) -> tuple[list[str], list[object]]:
+def _hit_problems(results: object, *, expect_hits: bool) -> tuple[list[str], list[object]]:
     """The problems of `results` of a reply, and the engine of each hit."""
     if not isinstance(results, list):
         return ["results is not a list"], []
@@ -180,7 +178,7 @@ def _hit_problems(
     if expect_hits and not results:
         return ["the reply holds no hit"], engines
     web_hits = [e for e in engines if isinstance(e, str) and e not in ARTICLE_ENGINES]
-    if need_web_hit and results and not web_hits:
+    if expect_hits and not web_hits:
         return [
             "the reply holds no hit of a web engine, only articles of "
             + " or ".join(ARTICLE_ENGINES)
@@ -194,14 +192,12 @@ def reply_problems(
     body: bytes,
     *,
     expect_hits: bool = True,
-    need_web_hit: bool = False,
     also_off: tuple[str, ...] = (),
 ) -> list[str]:
     """One text for each point of a `/search?format=json` reply that fails. An empty list is a pass.
 
-    The points are the status, the seven keys, the type of `unresponsive_engines`, a hit (only when
-    `expect_hits`), a hit of an engine that is not in `ARTICLE_ENGINES` (only when `need_web_hit`),
-    and an engine of `OFF_ENGINES` or `also_off` in `results` or in `unresponsive_engines`. An
+    The points are the status, the seven keys, the type of `unresponsive_engines`, a hit of an
+    engine that is not in `ARTICLE_ENGINES` (only when `expect_hits`), and an engine of `OFF_ENGINES` or `also_off` in `results` or in `unresponsive_engines`. An
     engine that is on and suspended shows only in the second list.
     """
     if status == _FORMAT_REFUSED_STATUS:
@@ -218,9 +214,7 @@ def reply_problems(
     names = (*OFF_ENGINES, *also_off)
     off: list[str] = []
     if "results" in reply:
-        hit_problems, engines = _hit_problems(
-            reply["results"], expect_hits=expect_hits, need_web_hit=need_web_hit
-        )
+        hit_problems, engines = _hit_problems(reply["results"], expect_hits=expect_hits)
         problems += hit_problems
         off += _off_engines(engines, names)
     unresponsive = reply.get("unresponsive_engines")
@@ -256,7 +250,6 @@ def judge_search(spec: SearchSpec, status: int | None, body: bytes) -> SearchRes
             status,
             body,
             expect_hits=spec.judge == "web",
-            need_web_hit=spec.judge == "web",
         )
     return SearchResult(spec.name, status, hits, tuple(problems))
 

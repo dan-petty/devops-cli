@@ -106,7 +106,7 @@ def k8s_searxng_check(
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Check the points of the SearXNG service that a bump of the image digest can change. It sends
-    six search requests with format=json through a local port-forward: one for each category of
+    four search requests with format=json through a local port-forward: one with the category of
     the provider, a query that starts with ! and names an engine that is off, a query that starts
     with !! (the redirect is recorded and never followed), and a category that no kept engine
     serves. It judges the keys of each reply, the hits, and the engines that must stay off. It
