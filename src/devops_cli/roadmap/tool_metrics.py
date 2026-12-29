@@ -28,10 +28,13 @@ collector sets the label `job` from the resource and loses a data point attribut
 
 from __future__ import annotations
 
+import importlib
+import logging
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any, Final
 
 from opentelemetry import trace
@@ -70,6 +73,8 @@ from devops_cli.telemetry.instruments import (
 from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity, run_severity
 from devops_cli.telemetry.usage_errors import usage_error_sequence
 
+logger = logging.getLogger(__name__)
+
 # The last lines of a result of the shell tool of the harness: a command that exited with a
 # status other than 0, and a command that ran past its wait (#4493).
 _EXIT_CODE_LINE: Final[re.Pattern[str]] = re.compile(r"\[exit code: (-?\d+)\]")
@@ -85,27 +90,102 @@ _BACKGROUND_MODE: Final[str] = "background"
 # `stop_command` report a start or a status, so those keep the outcome of their text (#9200).
 _TRAILER_TOOLS: Final[frozenset[str]] = frozenset({"run_command"})
 
-# The command classes of a shell call: the first word of a command when it is in this list, else
-# `other`. The list is fixed, so the label has at most 32 values (#10594).
+# The command classes of a shell call: the first simple command of the list that is not `cd`, or
+# the command after `uv run`, when it is in this list, else `other`. The list is fixed, so the
+# label has at most 32 values (#10594).
 SHELL_COMMAND_CLASSES: Final[frozenset[str]] = frozenset(
     "pytest git make uv python ruff mypy devops pre-commit npm pip cargo go sh bash ls cat grep rg "
     "sed find tofu kubectl docker podman curl test echo cd sleep diff".split()
 )
 _OTHER_CLASS: Final[str] = "other"
+_CD_CLASS: Final[str] = "cd"
+_UV_CLASS: Final[str] = "uv"
 _ENV_ASSIGNMENT: Final[re.Pattern[str]] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\S*")
 
 
-def command_class(command: object) -> str:
-    """The class of a shell command: its first word, after `redact_text`, the base name of a path
-    and any leading `NAME=value`, when the word is in `SHELL_COMMAND_CLASSES`, else `other`. No
-    argument is kept (#10594)."""
+@cache
+def _bash_parser() -> Any | None:
+    """One tree-sitter Bash parser for the process, built as `ai/ast/engine.py` builds it, or None
+    when the grammar does not load."""
+    try:
+        ts_mod = importlib.import_module("tree_sitter")
+        grammar_mod = importlib.import_module("tree_sitter_bash")
+        return ts_mod.Parser(ts_mod.Language(grammar_mod.language()))
+    except Exception as exc:  # noqa: BLE001 - a grammar that does not load falls back to the first word
+        logger.debug("Bash parser load error: %s", exc)
+        return None
+
+
+def _classify_word(word: str) -> str:
+    """The class of one word: its base name after `redact_text`, when the word is in
+    `SHELL_COMMAND_CLASSES`, else `other`. No argument is kept (#10594)."""
+    name = os.path.basename(redact_text(word))
+    return name if name in SHELL_COMMAND_CLASSES else _OTHER_CLASS
+
+
+def _first_word_class(command: object) -> str:
+    """The class of a shell command by its first word, after `redact_text`, the base name of a path
+    and any leading `NAME=value` (#10594). This is the rule when the parser finds no command."""
     words = str(command or "").split()
     while words and _ENV_ASSIGNMENT.fullmatch(words[0]):
         words.pop(0)
     if not words:
         return _OTHER_CLASS
-    word = os.path.basename(redact_text(words[0]))
-    return word if word in SHELL_COMMAND_CLASSES else _OTHER_CLASS
+    return _classify_word(words[0])
+
+
+def _word_text(node: Any) -> str:
+    """The text of a tree-sitter node, with a replacement for a byte that is no UTF-8."""
+    text: bytes = node.text
+    return text.decode("utf-8", errors="replace")
+
+
+def _command_nodes(root: Any) -> Iterable[tuple[str, list[str]]]:
+    """Yield the name and the argument words of each simple command of the tree in source order.
+    The walk does not descend into a `command` node, so a `git` inside `$(git ...)` is no separate
+    command (#12103)."""
+    stack: list[Any] = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "command":
+            name = node.child_by_field_name("name")
+            if name is not None:
+                arguments = [_word_text(arg) for arg in node.children_by_field_name("argument")]
+                yield _word_text(name), arguments
+            continue
+        stack.extend(reversed(node.named_children))
+
+
+def _unwrap_uv_run(word: str, arguments: list[str]) -> str:
+    """The command that `uv run <command>` runs, or `word` when it is no `uv run`, when the word
+    after `run` is an option, or when there is no such word (#12103)."""
+    if _classify_word(word) != _UV_CLASS:
+        return word
+    if len(arguments) < 2 or arguments[0] != "run" or arguments[1].startswith("-"):
+        return word
+    return arguments[1]
+
+
+def command_class(command: object) -> str:
+    """The class of a shell command: the name of the first simple command of the list that is not
+    `cd`, or the command after `uv run`, after `redact_text` and the base name of a path, when the
+    name is in `SHELL_COMMAND_CLASSES`, else `other`. A command that holds only `cd` gives `cd`. A
+    command that the Bash parser cannot parse keeps the first-word rule of `_first_word_class`. No
+    argument is kept (#10594, #12103)."""
+    parser = _bash_parser()
+    if parser is None:
+        return _first_word_class(command)
+    tree = parser.parse(str(command or "").encode("utf-8", errors="replace"))
+    if tree.root_node.has_error:
+        return _first_word_class(command)
+    commands = list(_command_nodes(tree.root_node))
+    if not commands:
+        return _first_word_class(command)
+    for word, arguments in commands:
+        if _classify_word(word) == _CD_CLASS:
+            continue
+        return _classify_word(_unwrap_uv_run(word, arguments))
+    return _CD_CLASS
 
 
 # The `cap` of a cut that `ToolOutputLimits` of the harness made, beside the five caps of the

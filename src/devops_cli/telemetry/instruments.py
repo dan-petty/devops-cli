@@ -585,9 +585,10 @@ ROADMAP_SHELL_CALLS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Finished shell calls of roadmap agents that run tools, by row, toolset, command_class and "
-    "error_class. The command_class is the first word of the command when it is in a fixed list "
-    "(pytest, git, make, uv and others), else other. No argument or output text is a label. The "
-    "error_class is none, exit_nonzero or timeout.",
+    "error_class. The command_class is the first simple command of the list that is not cd, or the "
+    "command after uv run, when it is in a fixed list (pytest, git, make, uv and others), else "
+    "other. A command that holds only cd has the class cd. No argument or output text is a label. "
+    "The error_class is none, exit_nonzero or timeout.",
 )
 ROADMAP_RESOLVE_ANSWERS_TOTAL = Instrument(
     "devops_cli_roadmap_resolve_answers_total",

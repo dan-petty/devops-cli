@@ -862,6 +862,33 @@ def test_shell_command_class_is_other_outside_the_list() -> None:
     assert command_class("") == "other"
 
 
+def test_command_class_names_the_command_after_cd() -> None:
+    """A leading `cd` does not hide the command that runs (#12103)."""
+    assert command_class("cd /work/repo && pytest -q tests/x.py") == "pytest"
+    assert command_class("cd /work/repo; git status") == "git"
+    assert command_class("cd /work/repo") == "cd"
+
+
+def test_command_class_names_the_command_after_uv_run() -> None:
+    """`uv run <command>` takes the class of `<command>`, and an option keeps `uv` (#12103)."""
+    assert command_class("cd /work/repo && uv run pytest -q") == "pytest"
+    assert command_class("uv run pytest -q") == "pytest"
+    assert command_class("uv run --no-sync pytest -q") == "uv"
+    assert command_class("uv sync") == "uv"
+
+
+def test_command_class_of_a_path_command_keeps_no_argument() -> None:
+    """A path command gives `other`, and no argument reaches the class (#12103)."""
+    result = command_class("cd /work/repo && ./tool tests/secret_path")
+    assert result == "other"
+    assert "secret_path" not in result
+
+
+def test_command_class_falls_back_to_the_first_word_on_a_parse_error() -> None:
+    """A command that the Bash parser cannot parse keeps the first-word class (#12103)."""
+    assert command_class('uv run pytest -q "unterminated') == "uv"
+
+
 @pytest.mark.parametrize(
     ("command", "exit_code", "outcome", "error_class"),
     [
