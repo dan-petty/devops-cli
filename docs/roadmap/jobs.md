@@ -50,7 +50,7 @@ The sweep runs the short rows and starts the fix Jobs (#5027, #5028). The functi
 
 A diff shows a part of the code only, and the diff of a plan shows none. So a reviewer that reads the diff alone cannot check what it says about the rest of the code. The phase `agent` of the Job makes model runs (`src/devops_cli/roadmap/steps/review_confirm.py`) that read the clone at the head of the pull request with `search_code`, `list_files` and `read_file`. They can write nothing.
 
-1. **The search**, for a plan, looks for texts that stay in the repository and say the opposite after the change. Its blocking claims join the statements of the review for defects.
+1. **The search**, for a plan, looks for texts that stay in the repository and say the opposite after the change, and for callers that break and that the plan does not name. Its blocking claims join the statements of the review for defects.
 2. **The reviewer of defects of a delivery** reads the code that the diff does not show, and reports each defect of the change and not only the first one. It makes two runs, and neither sees the other. Its reply has the strongest verdict of the two runs and the places of both. The reviewer of the issue reads the diff only.
 3. **The confirm run**, for a plan and for a delivery, gets each statement of the reviews that ask for a fix. It says whether the files confirm the statement, and whether the defect is blocking or small. The phase makes this run only when there is a statement.
 

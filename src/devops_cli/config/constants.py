@@ -4861,6 +4861,9 @@ CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS: Final[int] = 3600
 # Job, so a pod that runs again gets the time that is left.
 CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS: Final[int] = 10800
 CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS: Final[int] = 1800
+# The least time of the budget for the check of a plan and its repair (#12055). The longest check
+# of the trial on 37 plans took 754 seconds.
+CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS: Final[int] = 1800
 # The keys of Secret devops-cli that a stage Job and a runner Job (#6518) read, each in the
 # variable of its name: the private key of the App, the key of the gateway and the password of the
 # cache Valkey (#7293). The admission policy `roadmap-service-jobs` admits these keys in

@@ -6,8 +6,9 @@ says about the rest. The runs of this module read the clone at the head of the p
 `search_code`, `list_files` and `read_file` and can write nothing:
 
 - The search (`roadmap_review_search.md`), for a plan, looks for texts that stay in the repository
-  and say the opposite after the change. Its blocking claims that do not hold go into the review
-  for defects.
+  and say the opposite after the change, and for callers that break and that the plan does not name.
+  Its blocking claims that do not hold go into the review for defects. The agent phase of the stage
+  Job makes this search and the confirm run on a plan before its pull request opens (#12055).
 - The reviewer of defects of a delivery (`roadmap_review_delivery.md`) reads the code that the diff
   does not show, and reports each defect. It makes two runs, and neither sees the other, because
   two runs find more of the defects than one (#12052, #12053).
@@ -287,7 +288,7 @@ def _run[T: StructuredReply](
     )
     if isinstance(outcome, InvestigationStopped):
         message = (
-            f"The run `{name}` of pull request #{pull} stopped with no reply "
+            f"The run `{name}` for #{pull} stopped with no reply "
             f"({outcome.stop_reason}). Its limits are {CONST_ROADMAP_REVIEW_RUN_MAX_REQUESTS} "
             f"requests, {CONST_ROADMAP_REVIEW_RUN_MAX_TOOL_CALLS} tool calls and "
             "`roadmap.review.token_budget`."
