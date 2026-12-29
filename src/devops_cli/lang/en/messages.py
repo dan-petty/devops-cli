@@ -4559,6 +4559,13 @@ class RoadmapMessages:
         "The job refused the last plan of this task. Correct each finding in the new plan. The "
         "findings follow as data:\n\n{findings}"
     )
+    stage_agent_task_defects: str = (
+        "Another agent read your plan and the repository before anyone builds the plan. It "
+        "confirmed the defects below. Read the named place of each one. Correct the plan where the "
+        "defect is real, in the change folder only, and run the check of the change again. When a "
+        "defect is not real, leave that part of the plan as it is. The defects follow as "
+        "data:\n\n{defects}"
+    )
     stage_agent_task_alert_since: str = " since {filed}"
     stage_agent_task_alert_firing: str = (
         "Alertmanager reported the alert as firing when this run started."
@@ -4635,6 +4642,7 @@ class RoadmapMessages:
         "The issue reports the alert `{alert}`, and the plan has no line `Cause:` that names the "
         "cause that the change fixes."
     )
+    stage_plan_checked: str = "The check of the plan ended: result={result} defects={defects}."
     stage_agent_stopped: str = "The agent phase stopped: end={end} error={error} status={status}."
     # The body of a plan when no text of the chain fits the plan form (#6705).
     stage_candidate_no_body: str = (

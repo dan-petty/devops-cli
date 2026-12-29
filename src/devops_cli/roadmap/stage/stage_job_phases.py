@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeInt, ValidationError
-from pydantic_ai import capture_run_messages
+from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.exceptions import (
     AgentRunError,
     ModelAPIError,
@@ -60,6 +60,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     CONST_ROADMAP_STAGE_GITHUB_DIR,
+    CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
     publish_token_permissions,
@@ -168,6 +169,7 @@ from devops_cli.roadmap.stage.stage_plan_checks import (
     sample_findings,
     verdict_findings,
 )
+from devops_cli.roadmap.stage.stage_plan_review import review_plan
 from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
@@ -659,6 +661,10 @@ def prepare_stage_job(
         return None if run is None else ended(run)
 
 
+# The errors that stop a run of the stage agent, and that `_end_of` reads.
+_RUN_ERRORS: Final = (AgentRunError, DevOpsCLIError, WorkspaceError, OSError)
+
+
 class StageOutcome(_Model):
     """`out/outcome.json` of the agent phase (#6705): the end and fixed counts of the run. It
     holds no text of the model."""
@@ -841,13 +847,84 @@ def _usage(context: AttemptContext) -> dict[str, Any]:
     }
 
 
-def _hand_over(folders: RunFolders, clone: Path, inputs: StageAgentInput) -> None:
-    """Write the patch of the change folder from the base to `out/`."""
+def _change_root(inputs: StageAgentInput) -> str:
+    """The change folder of the plan, from the root of the clone."""
+    return f"{CONST_OPENSPEC_CHANGES_DIR}/{inputs.change}"
+
+
+def _seconds_left(inputs: StageAgentInput) -> float:
+    return max(0.0, (inputs.deadline - datetime.now(UTC)).total_seconds())
+
+
+def _log_check(result: str, defects: int = 0) -> None:
+    print_muted(
+        MESSAGES.roadmap.stage_plan_checked.format(result=result, defects=defects), safe=True
+    )
+
+
+def _check_plan(
+    agent: Agent[None, str],
+    clone: Path,
+    inputs: StageAgentInput,
+    log: StageRunLog,
+    history: list[ModelMessage],
+) -> tuple[list[ModelMessage], str | None]:
+    """Check the plan and give its confirmed defects to `agent` one time, after the messages
+    `history` of its run (#12055). Gives the messages of the repair, and the commit of the checked
+    plan when `publish` must get that one: the repair stopped, or it ended with no check of its
+    edits. A check that fails does not hold the plan back, because the review of the pull request
+    comes after it. The log says how the check ended."""
+    if _seconds_left(inputs) < CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS:
+        _log_check("no_time")
+        return [], None
+    try:
+        review = review_plan(
+            clone,
+            inputs.base,
+            _change_root(inputs),
+            item=inputs.item,
+            title=inputs.title,
+            body=inputs.body,
+        )
+    except _RUN_ERRORS as error:
+        _log_check(f"failed ({type(error).__name__})")
+        return [], None
+    if not review.defects:
+        _log_check("clean")
+        return [], None
+    first, log.unverified = log.unverified, None
+    task = MESSAGES.roadmap.stage_agent_task_defects.format(defects="\n".join(review.defects))
+    with capture_run_messages() as messages:
+        try:
+            agent.run_sync(
+                task,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=None),
+                timeout=_seconds_left(inputs),
+            )
+        except _RUN_ERRORS as error:
+            log.unverified = first
+            _log_check(f"repair_failed ({type(error).__name__})", len(review.defects))
+            return messages, review.commit
+    if log.unverified is not None:
+        log.unverified = first
+        _log_check("repair_unverified", len(review.defects))
+        return messages, review.commit
+    _log_check("repaired", len(review.defects))
+    return messages, None
+
+
+def _hand_over(
+    folders: RunFolders, clone: Path, inputs: StageAgentInput, head: str | None = None
+) -> None:
+    """Write the patch of the change folder from the base to `out/`: the folder in the commit
+    `head`, or as it is in the clone."""
     write_patch(
         clone,
         inputs.base,
         folders.out / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
-        only=f"{CONST_OPENSPEC_CHANGES_DIR}/{inputs.change}",
+        head=head,
+        only=_change_root(inputs),
     )
 
 
@@ -856,9 +933,9 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     credential. A run folder whose `prepare` ended the run holds no inputs: the phase writes
     nothing and gives None. Else it makes `out/`, which must not be there yet, makes the checkout
     ready (`_ready_workspace`), runs the stage agent in the clone of `prepare` with no request
-    limit, and writes the patch of the change folder and the outcome. A fault of the checkout or
-    of its tools ends the phase as `setup` before any model request. `model` replaces the model
-    of the task `stage`.
+    limit, checks the plan (`_check_plan`), and writes the patch of the change folder and the
+    outcome. A fault of the checkout or of its tools ends the phase as `setup` before any model
+    request. `model` replaces the model of the task `stage`.
 
     A SIGTERM raises `AttemptKilled` with the class of the kill, and the phase writes no
     outcome and no check-in."""
@@ -881,6 +958,8 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     end = StageEnd.ENDED
     ready = False
     kilo_counts: dict[str, int] | None = None
+    repair: list[ModelMessage] = []
+    checked: str | None = None
     try:
         with (
             sigterm_raises(),
@@ -921,9 +1000,10 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
                     agent.run_sync(
                         task,
                         usage_limits=UsageLimits(request_limit=None),
-                        timeout=max(0.0, (inputs.deadline - datetime.now(UTC)).total_seconds()),
+                        timeout=_seconds_left(inputs),
                     )
-            except (AgentRunError, DevOpsCLIError, WorkspaceError, OSError) as error:
+                    repair, checked = _check_plan(agent, clone, inputs, log, list(messages))
+            except _RUN_ERRORS as error:
                 end = _end_of(error) if ready else StageEnd.SETUP
                 _log_stop(end, error)
     except AttemptKilled as killed:
@@ -933,7 +1013,9 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     if end is StageEnd.ENDED and log.unverified is not None:
         end = StageEnd.UNVERIFIED
     dropped = hand_over_brain(folders, clone, inputs.brain)
-    _hand_over(folders, clone, inputs)
+    _hand_over(folders, clone, inputs, checked)
+    # The messages of the repair begin with the messages of the first run.
+    messages = repair or messages
     counts = kilo_counts if kilo_counts is not None else _counts(messages)
     elapsed_seconds = round(clock.monotonic() - started)
     facts: RunFacts | None = None

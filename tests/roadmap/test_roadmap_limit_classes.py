@@ -383,6 +383,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the time between the end of the time budget of a stage Job and its deadline, for the publish (#5483, #8522)",
     ),
+    "CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS": (
+        "kept",
+        "the least time of the budget for the check of a plan and its repair; the longest check of the trial took 754 s (#12055)",
+    ),
     "CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS": (
         "kept",
         "the time past the recorded deadline before the stage row deletes a stage Job that still runs; the Job controller and the check-in of the pod come first (#4559)",
