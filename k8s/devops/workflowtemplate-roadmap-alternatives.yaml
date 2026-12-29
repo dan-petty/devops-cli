@@ -100,6 +100,9 @@ spec:
       # exits 0, so the pod ends Succeeded (#10714).
       retryStrategy:
         limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
         # Argo records no exit code for the init container `prepare`: its node message reads
         # `prepare: Error (exit code 75)`, so the expression reads the message as well.
         expression: >-

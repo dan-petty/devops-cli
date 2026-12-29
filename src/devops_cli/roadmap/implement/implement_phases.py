@@ -39,8 +39,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 import subprocess
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
@@ -251,12 +253,14 @@ class ImplementOutcome(_Model):
 
 @dataclass(frozen=True)
 class AgentTools:
-    """What the agent phase runs with: the model and its window, and whether to install the git
-    hooks, which only a process with no GitHub credential does."""
+    """What the agent phase runs with: the model and its window, whether to install the git hooks,
+    which only a process with no GitHub credential does, and the folder of the `local` clone, or
+    None to work in the clone of `prepare`."""
 
     model: Any
     window: int
     install_hooks: bool = False
+    local: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -613,15 +617,48 @@ def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
     return ImplementOutcome(kind=OutcomeKind.STOPPED, report=report, stop=stop)
 
 
+@contextmanager
+def _local_clone(inputs: AgentInput, local: Path | None) -> Iterator[AgentInput]:
+    """The inputs with a copy of the clone of `prepare` in the folder `local` as the checkout
+    (#12070). The issue branch goes back to the clone of `prepare` when the run ends or an
+    exception stops it, so `publish` and a retry of the step find the commits. Files that no
+    commit holds stay in the copy. A signal that ends the process gives nothing back: no retry
+    follows it, and the claim goes with the Workflow."""
+    if local is None:
+        yield inputs
+        return
+    clone = Path(inputs.checkout)
+    branch = git_call(clone, "symbolic-ref", "--short", "HEAD").strip()
+    if local.exists():
+        shutil.rmtree(local)
+    shutil.copytree(clone, local, symlinks=True)
+    try:
+        yield inputs.model_copy(update={"checkout": str(local)})
+    finally:
+        # The rebase of the run rewrites the branch, and the clone has it checked out.
+        refspec = f"+refs/heads/{branch}:refs/heads/{branch}"
+        git_call(clone, "fetch", "--quiet", "--no-tags", "--update-head-ok", str(local), refspec)
+        git_call(clone, "reset", "--quiet", "--hard", "HEAD")
+
+
 def agent_implement(folders: RunFolders, tools: AgentTools) -> None:
-    """The agent phase of one item: the run in the clone of `prepare`, then the patch and the
-    outcome. A run folder whose `prepare` ended the run holds no inputs, and the phase writes
+    """The agent phase of one item: the run in the clone of `prepare`, or in its local copy, then
+    the outcome. A run folder whose `prepare` ended the run holds no inputs, and the phase writes
     nothing. It reads no store and makes no GitHub call."""
     inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
     if not inputs_file.is_file():
         return
     inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
-    outcome = _agent_outcome(inputs, tools)
+    outcome: ImplementOutcome | None = None
+    try:
+        with _local_clone(inputs, tools.local) as inputs:
+            outcome = _agent_outcome(inputs, tools)
+    except GitOperationError as exc:
+        # The run ended, but its branch did not go back: the item stops, and it keeps its report.
+        if outcome is None:
+            raise
+        stop = outcome.stop or _error_stop(ImplementStep.AGENT, exc)
+        outcome = ImplementOutcome(kind=OutcomeKind.STOPPED, report=outcome.report, stop=stop)
     out = folders.make_out()
     dropped = hand_over_brain(folders, Path(inputs.checkout), inputs.brain)
     outcome = outcome.model_copy(update={"brain_dropped": dropped})

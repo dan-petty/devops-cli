@@ -7,8 +7,8 @@ says about the rest. The runs of this module read the clone at the head of the p
 
 - The search (`roadmap_review_search.md`), for a plan, looks for texts that stay in the repository
   and say the opposite after the change, and for callers that break and that the plan does not name.
-  The agent phase of the stage Job makes it too, on a plan with no review (#12055). Its blocking claims that do not hold go into the review
-  for defects.
+  Its blocking claims that do not hold go into the review for defects. The agent phase of the stage
+  Job makes this search and the confirm run on a plan before its pull request opens (#12055).
 - The reviewer of defects of a delivery (`roadmap_review_delivery.md`) reads the code that the diff
   does not show, and reports each defect. It makes two runs, and neither sees the other, because
   two runs find more of the defects than one (#12052, #12053).

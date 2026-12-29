@@ -536,7 +536,7 @@ spec:
         has(c.resources.limits.cpu) && has(c.resources.limits.memory) &&
         ((variables.phases && c.name != "agent") ?
         (c.resources.requests.cpu == "250m" && c.resources.requests.memory == "512Mi" &&
-        c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
+        c.resources.limits.cpu == "4" && c.resources.limits.memory == "2Gi") :
         (c.resources.requests.cpu == c.resources.limits.cpu &&
         c.resources.requests.memory == c.resources.limits.memory &&
         [["4", "9Gi"], ["3", "6Gi"], ["1", "1Gi"], ["1", "512Mi"]].exists(r,
@@ -545,7 +545,7 @@ spec:
         has(e.value) && e.value == c.resources.limits.cpu) &&
         c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
         (has(e.value) && e.value == c.resources.limits.cpu)))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 9Gi, 3 CPU with 6Gi, 1 CPU with 1Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi.
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 9Gi, 3 CPU with 6Gi, 1 CPU with 1Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 4 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

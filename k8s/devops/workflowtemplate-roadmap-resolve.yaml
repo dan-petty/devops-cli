@@ -69,6 +69,9 @@ spec:
       # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
       retryStrategy:
         limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
         # Argo records no exit code for the init container `prepare`: its node message reads
         # `prepare: Error (exit code 75)`, so the expression reads the message as well.
         expression: >-
@@ -154,7 +157,7 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
-              cpu: "1"
+              cpu: "4"
               memory: 1Gi
         - name: agent
           image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
@@ -277,7 +280,7 @@ spec:
             cpu: 100m
             memory: 256Mi
           limits:
-            cpu: "1"
+            cpu: "4"
             memory: 1Gi
       volumes:
         - name: run

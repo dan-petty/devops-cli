@@ -215,6 +215,25 @@ The template of `roadmap-stage` SHALL set the annotations `dev.gvisor.spec.mount
 - **WHEN** an agent reads the trace of the first unit of `roadmap-stage` after the release
 - **THEN** the unit ended Succeeded, and its longest `pre-commit` run took less than 93 s
 
+### Requirement: The implement agent works in a clone that the sandbox holds
+The agent phase of a runner SHALL copy the clone of `prepare` to the data folder and SHALL run the agent in that copy. When the run ends or an exception stops it, the phase SHALL put the issue branch of the copy in the clone of `prepare` before it writes the outcome.
+
+#### Scenario: A run that ends well
+- **WHEN** the agent commits in the copy and the phase ends
+- **THEN** the issue branch of the clone of `prepare` is the last commit of the copy, and `publish` opens the draft from it
+
+#### Scenario: An exception ends the run
+- **WHEN** an exception ends the run after a commit, and the step starts again
+- **THEN** the new run starts from that commit
+
+#### Scenario: The issue branch does not go back
+- **WHEN** the run ended and the fetch of the issue branch from the copy fails
+- **THEN** the outcome is a stop with the error and the report of the agent
+
+#### Scenario: Pending an agent after the release
+- **WHEN** an agent reads the `agent` time of 5 devops-cli implement units after the release
+- **THEN** the median is at most 589 s, or the owner decides about the RuntimeClass of the job
+
 ### Requirement: Each container of an Argo pod under gVisor has limits
 Each template of a WorkflowTemplate whose pod runs under RuntimeClass `gvisor` SHALL give a CPU limit and a memory limit above 0 to each of its containers, init containers and sidecars, and to the container `supervisor` of Argo in its `podSpecPatch`. Without one of them, the kubelet sets no limit for the pod, and no limit of a container holds.
 
@@ -240,3 +259,54 @@ Each `podSpecPatch` that applies to a template under RuntimeClass `gvisor`, and 
 #### Scenario: A patch has another form
 - **WHEN** a `podSpecPatch` of the template or of the spec puts `limits` on another level, adds a container or changes the limits of another container
 - **THEN** the check `gvisor-pod-limits` names the WorkflowTemplate
+
+### Requirement: Each retry template waits between its tries
+Each template in `k8s/devops` that sets `retryStrategy` SHALL set `retryStrategy.backoff` with `duration: 30s` and `factor: "2"`, and SHALL keep its `limit` and `expression`. The 16 templates of 15 WorkflowTemplates that lacked `backoff` SHALL each get it.
+
+#### Scenario: The render holds a backoff on every retry template
+- **WHEN** `kubectl kustomize k8s/devops | yq -o=json '.' | jq -s -e '[.[] | select(.kind == "WorkflowTemplate") | .spec.templates[]? | select(.retryStrategy and (.retryStrategy.backoff == null))] | length == 0'` runs
+- **THEN** the command prints `true` and exits 0, and `kubectl kustomize k8s/devops | yq -o=json '.' | jq -r 'select(.kind == "WorkflowTemplate") | .metadata.name as $n | .spec.templates[]? | select(.retryStrategy and (.retryStrategy.backoff == null)) | "\($n)/\(.name)"'` prints no line
+
+#### Scenario: Each backoff uses the stages of the existing templates
+- **WHEN** `kubectl kustomize k8s/devops | yq -o=json '.' | jq -s -e '[.[] | select(.kind == "WorkflowTemplate") | .spec.templates[]? | select(.retryStrategy and ((.retryStrategy.backoff.duration // "") != "30s" or (.retryStrategy.backoff.factor // "") != "2"))] | length == 0'` runs
+- **THEN** the command prints `true` and exits 0
+
+### Requirement: The waits fit the deadline and the start interval
+The total retry wait of each template (210 s for `limit: "3"`, 90 s for `limit: "2"`) MUST stay below its WorkflowTemplate `activeDeadlineSeconds`. The start interval of its CronWorkflow or Service row MUST be at least that wait, or the starter MUST start no run while the earlier run is active: the CronWorkflow sets `concurrencyPolicy: Forbid`, or the submitter refuses a new Workflow while one runs.
+
+#### Scenario: The waits fit each deadline
+- **WHEN** `kubectl kustomize k8s/devops | yq -o=json '.' | jq -s -e '[.[] | select(.kind == "WorkflowTemplate") | .metadata.name as $n | .spec as $s | .spec.templates[]? | select(.retryStrategy) | select((.retryStrategy.limit|tonumber) > 3 or $s.activeDeadlineSeconds <= 210)] | length == 0'` runs
+- **THEN** the command prints `true` and exits 0, and the smallest `activeDeadlineSeconds` of a retry template is 600 s
+
+#### Scenario: The waits fit each start interval or the starter forbids overlap
+- **WHEN** the CronWorkflow schedules and `concurrencyPolicy` of `k8s/devops/cronworkflow-*.yaml`, the Service row intervals of `k8s/devops/configmap.yaml` and `src/devops_cli/roadmap/run.py`, and the `task` row guard of `src/devops_cli/roadmap/task_submit.py` are read beside `uv run devops k8s lint k8s/devops`
+- **THEN** the lint exits 0 with no finding, every CronWorkflow sets `concurrencyPolicy: Forbid`, the smallest start interval of the 16 changed templates is 300 s from `cronworkflow-roadmap-sweep.yaml`, the `task` row starts at that sweep cadence and starts no second Workflow while one runs, and `rag-ingest` (180 s interval) starts no run while its 210 s of waits runs
+
+### Requirement: The changed manifests pass kubeconform and the k8s lint
+Each changed WorkflowTemplate MUST pass the `kubeconform` hook and the lint of `uv run devops k8s lint k8s/devops` with no failed file, and `argo lint --offline` MUST accept each Argo object of `k8s/devops`.
+
+#### Scenario: The kubeconform hook accepts the rendered base
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files` runs
+- **THEN** the hook exits 0 and reports no failed file
+
+#### Scenario: The stack lint accepts k8s/devops
+- **WHEN** `uv run devops k8s lint k8s/devops` runs
+- **THEN** the command exits 0 with no finding
+
+#### Scenario: Argo lint accepts the templates
+- **WHEN** `uv run pre-commit run argo-lint --hook-stage manual --all-files` runs
+- **THEN** the hook exits 0 and reports no lint error
+
+### Requirement: Pending an agent after the rollout of the retry backoff
+After the pull request merges and Argo CD syncs `k8s/devops`, an agent SHALL read the live WorkflowTemplates and SHALL post the output in one comment on #12066.
+
+#### Scenario: The agent reads the live WorkflowTemplates
+- **WHEN** an agent runs `kubectl -n devops get workflowtemplate -o json | jq -r '.items[] | .metadata.name as $n | .spec.templates[] | select(.retryStrategy and (.retryStrategy.backoff | not)) | "\($n)/\(.name)"'` at earliest 1 hour and at latest 7 days after the merge
+- **THEN** the command prints no line, and the agent posts the output in one comment on #12066
+
+### Requirement: Non-Throttling CPU Limits for Roadmap Batch Containers
+The `k8s/devops/` manifests SHALL set `limits.cpu: "4"` on `publish` (`workflowtemplate-roadmap-implement.yaml`, `runner-sizes/base/cronjob-runner.yaml`, `workflowtemplate-roadmap-resolve.yaml`) and `prepare` (`runner-sizes/base/cronjob-runner.yaml`, `workflowtemplate-roadmap-resolve.yaml`), and `limits.cpu: "2"` on `clone` (`cronjob-research-sweep.yaml`) and `roadmap-incident` (`cronjob-roadmap-incident.yaml`), leaving `requests.cpu` unchanged.
+
+#### Scenario: Rendered product base passes lint, schema, and Argo checks
+- **WHEN** `uv run devops k8s lint k8s/devops`, `kubeconform`, and `argo lint --offline` run on `k8s/devops/`
+- **THEN** all checks exit 0 and each updated container renders its raised CPU limit

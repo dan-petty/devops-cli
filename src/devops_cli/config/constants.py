@@ -4523,6 +4523,9 @@ CONST_ROADMAP_PHASE_PATCH_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 CONST_ROADMAP_FIX_CHECKS_RUNS_DIR: Final[str] = "roadmap/fix-checks-runs"
 # The folder of the data folder that holds scratch run folders of `implement` (#3702, #8540).
 CONST_ROADMAP_IMPLEMENT_RUNS_DIR: Final[str] = "roadmap/implement-runs"
+# The clone in which the agent of a runner works, in the data folder: gVisor holds the volume of
+# that folder in the sandbox, and it asks the node at each file access of a volume claim (#12070).
+CONST_ROADMAP_IMPLEMENT_LOCAL_CLONE_DIR: Final[str] = "implement-clone"
 CONST_ROADMAP_STAGE_RUNS_DIR: Final[str] = "roadmap/stage-runs"
 """The folder, in the data folder, of the run folders of the stage write: the clone of `prepare`, the
 change folder of the agent work and the patch that `publish` applies (#6704)."""

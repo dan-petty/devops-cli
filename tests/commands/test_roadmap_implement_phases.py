@@ -86,6 +86,35 @@ def test_each_phase_makes_its_process_unreadable_before_anything_else(
     assert (result.exit_code, seen) == (1, ["unreadable", runner, "step"])
 
 
+def test_the_agent_phase_of_a_runner_works_in_the_data_folder(
+    cli: Cli, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The data folder of the runner is on a volume that gVisor holds in the sandbox, and the run
+    folder is on a volume claim (#12070)."""
+    from devops_cli.ai.client import factory
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core import process_hardening
+    from devops_cli.core.repo import resolve_data_path
+    from devops_cli.roadmap.implement import implement_phases
+    from devops_cli.roadmap.phases import guard
+
+    held: list[Path | None] = []
+    monkeypatch.setattr(guard, "require_agent_runner", lambda: None)
+    monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
+    monkeypatch.setattr(factory, "task_model_for_item", lambda *_, **__: None)
+    monkeypatch.setattr(
+        implement_phases, "agent_implement", lambda _folders, tools: held.append(tools.local)
+    )
+
+    result = cli(
+        *("roadmap", "implement", "--repo", "example/project", "--item", "1", "--confirm"),
+        *("--phase", "agent", "--work", str(tmp_path / "run")),
+    )
+
+    data = resolve_data_path(load_settings().data.dir)
+    assert (result.exit_code, held) == (0, [data / "implement-clone"])
+
+
 class _OnePlan:
     """A plan with one selected item, which the spy of `prepare` takes."""
 

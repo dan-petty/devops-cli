@@ -71,6 +71,9 @@ spec:
           valkey-client: "true"
       retryStrategy:
         limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
         expression: "asInt(lastRetry.exitCode) == 75"
       container:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment

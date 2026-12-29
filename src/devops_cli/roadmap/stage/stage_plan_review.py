@@ -6,7 +6,8 @@ it some rounds later. So the phase runs the search and the confirm run of the st
 (`review_confirm`) on the plan as soon as the stage agent ends. They read a commit of the clone that
 holds the base and the change folder. The stage agent gets the confirmed defects one time.
 
-In the trial on 37 plans of the Service, the check found a defect in 13 plans, each of them real.
+In the trial on 37 plans of the Service, the check held 19 plans, and each of them had a real
+defect.
 """
 
 from __future__ import annotations
