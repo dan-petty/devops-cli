@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.451.5](https://github.com/dan-petty/devops-cli/compare/v0.451.4...v0.451.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **roadmap:** accept a capture command that quotes a test path ([#12107](https://github.com/dan-petty/devops-cli/issues/12107)) ([84bb85b](https://github.com/dan-petty/devops-cli/commit/84bb85b6b40d499ab1094767fd92f52b00aafa3b))
+
 ## [0.451.4](https://github.com/dan-petty/devops-cli/compare/v0.451.3...v0.451.4) (2026-12-29)
 
 
