@@ -1,5 +1,8 @@
 # The path of the agent pods to public hosts (#11328). A NetworkPolicy matches addresses and not
-# host names, so the pods reach the proxy, and only the proxy reaches public addresses.
+# host names, so the pods reach the proxy, and only the proxy reaches public addresses. The proxy
+# also reaches Prometheus in namespace `monitoring` on TCP 9090 for `prepare` of the stage job
+# (#12054): a NetworkPolicy admits a port and not a path, so the proxy route admits only GET of the
+# three Prometheus read paths, and the stage pod has no path to Prometheus itself.
 #
 # The policy `agent-egress-client` selects the pod of `agent` of WorkflowTemplate roadmap-implement
 # and the pod of roadmap-stage by their label `agent-egress-client: "true"`. The default perimeter
@@ -31,7 +34,8 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # 2. The forward proxy
+    # 2. The forward proxy: public hosts on 3128, and the Prometheus read route of the stage job on
+    #    9090 (#12054).
     - to:
         - podSelector:
             matchLabels:
@@ -39,6 +43,8 @@ spec:
       ports:
         - protocol: TCP
           port: 3128
+        - protocol: TCP
+          port: 9090
     # 3. The LLM gateway, for the sidecar `gateway-proxy`
     - to:
         - namespaceSelector:
@@ -79,9 +85,11 @@ spec:
       ports:
         - protocol: TCP
           port: 3128
+        - protocol: TCP
+          port: 9090
 ---
-# The proxy reaches CoreDNS and public HTTPS only. The ranges of `except` are those of the default
-# perimeter.
+# The proxy reaches CoreDNS, the Prometheus read route of the stage job (#12054) and public HTTPS
+# only. The ranges of `except` are those of the default perimeter.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -105,6 +113,19 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # Prometheus in namespace monitoring, on TCP 9090 only, for the three GET reads of `prepare` of
+    # the stage job (#12054). The route of config.yaml admits only GET of /api/v1/rules,
+    # /api/v1/query and /api/v1/query_range. Prometheus also takes a write, a reload and a stop on
+    # its port, with no credential (SECURITY.md), so it is reachable only through that route. The
+    # ingress policy of namespace monitoring in dan-petty/homelab admits the proxy pods on TCP 9090
+    # and removes the rule for the stage pods (dan-petty/homelab#2528).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

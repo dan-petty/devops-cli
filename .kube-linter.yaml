@@ -273,7 +273,9 @@ customChecks:
             && c.env.exists(e, e.name == "NO_PROXY" && e.value.matches("(^|,)[.]svc[.]cluster[.]local(,|$)"))))
         ) ? "a container of an agent pod names no port of Service agent-egress as its proxy" : ""
   # The allow-list of the proxy holds exact names. A pattern admits hosts that nobody read, such as
-  # each bucket of a cloud (#11328).
+  # each bucket of a cloud (#11328). The HTTP route of Prometheus on port 9090 (#12054) names one
+  # cluster host and has no `hostnames` block, so the TLS allow-list stays the one list of names
+  # and the one `dynamic` backend.
   - name: agent-egress-allow-list
     description: >-
       Indicates when the proxy of the agent pods admits a host by a pattern, or a connection that
@@ -290,5 +292,45 @@ customChecks:
         && object.metadata.labels["app.kubernetes.io/name"] == "agent-egress"
         && (!object.data["config.yaml"].matches("(?m)^ +hostnames:\\n( +(#.*|- [a-z0-9][a-z0-9.-]*)\\n)+ +backends:$")
           || object.data["config.yaml"].matches("(?m)^[^#\\n]*\\*")
-          || object.data["config.yaml"].matches("(?s)\\n +backends:.*\\n +backends:"))
+          || object.data["config.yaml"].matches("(?s)\\n +hostnames:.*\\n +hostnames:")
+          || object.data["config.yaml"].matches("(?s)\\n +- dynamic: \\{\\}.*\\n +- dynamic: \\{\\}"))
         ? "the proxy of the agent pods admits a host by a pattern" : ""
+  # A NetworkPolicy admits a port and not a path, and the Prometheus server of the cluster takes a
+  # write, a reload and a stop on TCP 9090 with no credential. The stage pod reads Prometheus only
+  # through the GET-only route `prometheus-read` of the proxy agent-egress (#12054).
+  - name: roadmap-stage-prometheus-egress
+    description: >-
+      Indicates when a NetworkPolicy selects the stage pod and admits egress to namespace
+      monitoring on TCP 9090.
+    remediation: >-
+      Read Prometheus only through the HTTP route `prometheus-read` of the proxy agent-egress. Do
+      not add an egress rule of the stage pod for namespace monitoring on TCP 9090.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "NetworkPolicy" && has(object.spec.egress)
+        && object.spec.egress.exists(rule,
+          has(rule.to) && rule.to.exists(peer,
+            has(peer.namespaceSelector) && has(peer.namespaceSelector.matchLabels)
+            && "kubernetes.io/metadata.name" in peer.namespaceSelector.matchLabels
+            && peer.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "monitoring")
+          && has(rule.ports) && rule.ports.exists(p,
+            p.protocol == "TCP" && string(p.port) == "9090"))
+        && objects.exists(w, w.kind == "WorkflowTemplate" && w.metadata.name == "roadmap-stage"
+          && w.spec.templates.exists(t,
+            [[t.metadata.labels, w.spec.podMetadata.labels,
+              {"workflows.argoproj.io/workflow": w.metadata.name}]].exists(labels,
+              (!has(object.spec.podSelector.matchLabels)
+                || object.spec.podSelector.matchLabels.all(k, labels.exists(m, k in m)
+                  && labels.filter(m, k in m)[0][k] == object.spec.podSelector.matchLabels[k]))
+              && (!has(object.spec.podSelector.matchExpressions)
+                || object.spec.podSelector.matchExpressions.all(e,
+                  labels.exists(m, e.key in m)
+                    ? (e.operator == "Exists"
+                      || (e.operator == "In" && labels.filter(m, e.key in m)[0][e.key] in e.values)
+                      || (e.operator == "NotIn"
+                        && !(labels.filter(m, e.key in m)[0][e.key] in e.values)))
+                    : e.operator in ["DoesNotExist", "NotIn"])))))
+        ? "a NetworkPolicy selects the stage pod and admits egress to namespace monitoring on TCP 9090" : ""

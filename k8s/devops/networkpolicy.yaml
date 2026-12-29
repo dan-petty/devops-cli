@@ -39,10 +39,11 @@ spec:
   # browser-relay pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace
   # research (`browser-check-client`, #5348). A model writes the commands of the agent pods of
   # roadmap-implement and roadmap-stage, so they reach public hosts only through the proxy
-  # agent-egress, and the proxy reaches no cluster service (#11328). NetworkPolicies add their
-  # rules, so this policy must not select a pod with rules of its own (#6065). Each of them has its
-  # own policies (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/,
-  # networkpolicy-research.yaml and agent-egress/networkpolicy.yaml).
+  # agent-egress, and the proxy reaches no cluster service except the Prometheus read route of the
+  # stage job (#11328, #12054). NetworkPolicies add their rules, so this policy must not select a
+  # pod with rules of its own (#6065). Each of them has its own policies
+  # (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/, networkpolicy-research.yaml
+  # and agent-egress/networkpolicy.yaml).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
@@ -189,39 +190,6 @@ spec:
       ports:
         - protocol: TCP
           port: 9093
----
-# Lets the pods of WorkflowTemplate roadmap-stage reach Prometheus in namespace monitoring on TCP
-# 9090 (#12054). `prepare` of the stage job reads the alerting rule of an alert issue, the instant
-# result of its expression and the 7-day range there, and a failed read ends the item as `ci_infra`
-# with no plan. This policy adds to `agent-egress-client` (agent-egress/networkpolicy.yaml), which
-# also selects the pods and gives them no port 9090. The ingress policy of namespace monitoring in
-# dan-petty/homelab must admit roadmap-stage pods to Prometheus, as it admits the roadmap-incident
-# pods today. The policy selects the whole pod: `prepare` sends only the three reads, but the
-# `agent` container reaches Prometheus on TCP 9090 too. The Prometheus server there starts with
-# `--web.enable-remote-write-receiver`, `--web.enable-otlp-receiver` and `--web.enable-lifecycle`,
-# so a pod on that port can write a series, reload the configuration or stop the server, with no
-# credential (SECURITY.md).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: roadmap-stage-prometheus-egress
-  namespace: devops
-  labels:
-    app.kubernetes.io/part-of: devops-cli-stack
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: roadmap-stage
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-      ports:
-        - protocol: TCP
-          port: 9090
 ---
 # Lets the pods of WorkflowTemplate roadmap-stage reach devops-cli's cache Valkey, valkey-devops, in
 # namespace llm on TCP 6379. `prepare` and `main` read the shared tier of the project brain there

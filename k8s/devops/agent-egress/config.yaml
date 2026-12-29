@@ -9,6 +9,11 @@
 # One list serves the agent pods of WorkflowTemplates roadmap-implement and roadmap-stage. Each host
 # has the reason that it is here. Add a host only with a refusal of the log and its reason. Write
 # the exact name: a `*` admits hosts that nobody read, and kube-linter refuses it.
+#
+# Port 9090 serves the three Prometheus reads of `prepare` of the stage job (#12054). Prometheus
+# also takes a write, a reload and a stop on its port, so the route admits those three paths with
+# GET only. A NetworkPolicy admits a port and not a path, so the stage pod has no path to Prometheus
+# itself and reaches it only through this route.
 config:
   # The egress policy admits public IPv4 addresses only.
   dns:
@@ -55,3 +60,23 @@ binds:
             backends:
               # The name of the TLS handshake, on the port of the `CONNECT`.
               - dynamic: {}
+  # The three reads of `prepare` of the stage job (#12054). Prometheus also takes writes, a reload
+  # and a stop on its port, so the proxy admits these paths with GET only.
+  - port: 9090
+    listeners:
+      - name: prometheus-read
+        protocol: HTTP
+        routes:
+          - name: prometheus-read
+            matches:
+              - path:
+                  exact: /api/v1/rules
+                method: GET
+              - path:
+                  exact: /api/v1/query
+                method: GET
+              - path:
+                  exact: /api/v1/query_range
+                method: GET
+            backends:
+              - host: prometheus-server.monitoring.svc.cluster.local:9090

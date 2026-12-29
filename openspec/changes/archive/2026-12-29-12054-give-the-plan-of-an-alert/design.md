@@ -22,7 +22,7 @@ Goals:
 - A failed Prometheus read ends the item as `ci_infra` with no plan and no agent input.
 - The Prometheus text is masked and bounded, and the agent phase holds no Prometheus URL, no credential and no Prometheus call.
 - The task of the agent forbids a plan that returns the item for a live read of a series that the stage input holds.
-- The stage pods reach Prometheus on TCP 9090, and a post-release agent probe proves the path.
+- The stage pods read Prometheus on TCP 9090 only through the GET-only route of the proxy `agent-egress`, and a post-release agent probe proves the path. No NetworkPolicy gives the stage pod egress to namespace `monitoring` on TCP 9090.
 
 Non-Goals:
 
@@ -42,7 +42,7 @@ Non-Goals:
 `alert_prometheus(prometheus_url: str | None, name: str, *, now: datetime) -> PrometheusFacts` in `src/devops_cli/roadmap/stage/stage_plan_checks.py` does the three reads and returns the data:
 
 - `prometheus.url` unset raises `ConfigurationError` naming `prometheus.url`, before any request, as `alert_firing` at line 197 does for `roadmap.incident.alertmanager_url`.
-- One `with PrometheusClient(prometheus_url, EgressLevel.PRIVATE, timeout=CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS)` block holds the three requests, with the timeout `CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS` at `src/devops_cli/config/constants.py:4978` that `_has_series` at `src/devops_cli/roadmap/incident.py:1392` uses.
+- One `with PrometheusClient(prometheus_url, EgressLevel.PRIVATE, timeout=CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS)` block holds the three requests, with the timeout `CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS = 120.0` beside `CONST_ROADMAP_STAGE_ALERT_RANGE_STEP`. On 2026-12-29 the live 7-day range read at 5 minutes took 20 to 28 seconds for the expression of `KubePodNotReady`; 120 seconds is the default of `--query.timeout` in Prometheus, and the pod has a deadline of 3 hours. The constant of the incident step stays as it is.
 - `PrometheusContentTypeError` becomes `ConfigurationError(f"prometheus.url: {exc}")`, as at `src/devops_cli/roadmap/incident.py:783`.
 - A reply whose `status` is not `success` raises `ServiceRequestError` with `service="Prometheus"`, `status_code=None`, `attempts=1` and `seconds=0.0`, in the shape of `_reply_error` at `src/devops_cli/roadmap/incident.py:444`.
 
@@ -86,13 +86,15 @@ The rule stands in the task of one item and not in `src/devops_cli/ai/tasks/road
 
 ### Give the Prometheus URL to the `prepare` container only
 
-`k8s/devops/workflowtemplate-stage.yaml` gains `DEVOPS_CLI_PROMETHEUS_URL`, the env of the `Variable()` marker of `prometheus.url` at `src/devops_cli/config/settings.py:562`, on the `prepare` container only, as the CronJob `roadmap-incident` sets it at `k8s/devops/cronjob-roadmap-incident.yaml:110`. The `agent` and `main` containers stay without it, so the model key holder and the publisher hold no Prometheus address. The task holds no URL because no message of it names one.
+`k8s/devops/workflowtemplate-stage.yaml` gains `DEVOPS_CLI_PROMETHEUS_URL`, the env of the `Variable()` marker of `prometheus.url` at `src/devops_cli/config/settings.py:562`, on the `prepare` container only, with the value `http://agent-egress.devops.svc.cluster.local:9090`: the GET-only read route of the proxy `agent-egress`. The `agent` and `main` containers stay without it, so the model key holder and the publisher hold no Prometheus address. The task holds no URL because no message of it names one.
 
-### Add the egress policy in `k8s/devops/networkpolicy.yaml`
+### Read Prometheus through the route of the proxy `agent-egress`
 
-A NetworkPolicy document `roadmap-stage-prometheus-egress` goes beside `roadmap-stage-alertmanager-egress` at `k8s/devops/networkpolicy.yaml:161`: `podSelector` of `app.kubernetes.io/component: roadmap-stage`, `policyTypes: [Egress]`, and one egress rule to namespace `monitoring` on TCP 9090, in the shape of `roadmap-brain-prometheus-egress` at `k8s/devops/networkpolicy-roadmap-brain-prometheus.yaml:19-26`. NetworkPolicies add their rules, so the pod keeps the Alertmanager and valkey egress. The network comment of `k8s/devops/workflowtemplate-stage.yaml` at lines 38-41 names the new policy, as #10319 made it name the Alertmanager policy.
+The stage pod gets no egress rule for namespace `monitoring` on TCP 9090. A NetworkPolicy admits a port and not a path, and the Prometheus server of the cluster starts with `--web.enable-remote-write-receiver`, `--web.enable-otlp-receiver` and `--web.enable-lifecycle`: a pod that reaches TCP 9090 can write a series, reload the configuration or stop the server, with no credential. A NetworkPolicy selects a pod and not a container, so the `agent` container would have that path too. A longer text in `SECURITY.md` does not repair that.
 
-A NetworkPolicy selects no container, so the `agent` container can also call the Prometheus query API on TCP 9090. The API takes no credential and its reads change nothing; `SECURITY.md` row 175 already records the Alertmanager reach of the same container and gains this one.
+The proxy `agent-egress` (`k8s/devops/agent-egress/`) already stands between the agent pods and their targets, and its configuration admits a request by method and path. `k8s/devops/agent-egress/config.yaml` gains one bind on port 9090 with an HTTP listener `prometheus-read`: the route `prometheus-read` matches only GET of the exact paths `/api/v1/rules`, `/api/v1/query` and `/api/v1/query_range`, with the backend `prometheus-server.monitoring.svc.cluster.local:9090`. On 2026-12-29 the pinned image `agentgateway:v1.8.1` with this route and a test server answered 200 to GET of the three paths and kept the query. These requests answered 404 and reached no server: `POST /api/v1/query`, `POST` and `PUT /-/quit`, `POST /-/reload`, `POST /api/v1/write`, `POST /api/v1/otlp/v1/metrics`, `GET /api/v1/rules/../../../-/quit`, and the same path with `%2f`.
+
+The Deployment and the Service `agent-egress` gain port 9090 with the name `http-prometheus`. The policy `agent-egress-client` and `agent-egress-ingress` admit TCP 9090 beside TCP 3128, and `agent-egress-egress` admits TCP 9090 to namespace `monitoring`. The policy `roadmap-stage-prometheus-egress` is removed from `k8s/devops/networkpolicy.yaml`. The ingress policy of namespace `monitoring` in `dan-petty/homelab` admits the proxy pods on TCP 9090 and removes the rule for the stage pods (dan-petty/homelab#2528); this change must not merge before it. `DEVOPS_CLI_PROMETHEUS_URL` of `prepare` is `http://agent-egress.devops.svc.cluster.local:9090`. `SECURITY.md`, `docs/CLUSTER.md`, `docs/roadmap/stage.md` and the comments of the manifests record the route and the absence of a direct path.
 
 ### The tests
 
@@ -102,7 +104,7 @@ A NetworkPolicy selects no container, so the `agent` container can also call the
 
 - **Add `prometheus-api-client`.** `https://deps.dev/pypi/prometheus-api-client` gives the three reads and no egress check, no retry, no masking and no `ci_infra` class; `src/devops_cli/prometheus/client.py:140` gives the three reads, and `CONTRIBUTING.md` rule "Open Tools and Dependencies" asks for one thin adapter and no second client of one service.
 - **Call the Prometheus HTTP API directly from `stage_plan_checks.py`.** `PrometheusClient._get_json` at `src/devops_cli/prometheus/client.py:204` holds the `with` lifecycle check, the retry of `SERVICE_READ_RETRY`, the `service_error` mapping at line 217 and the `PrometheusContentTypeError` check; a second copy repeats all four.
-- **Read Prometheus in the agent phase.** The issue requires that the agent phase gets no network access and no credential; the `agent` container reaches public hosts only through the proxy `agent-egress` at `k8s/devops/workflowtemplate-stage.yaml:34-37`, and this change gives it no cluster egress and no URL.
+- **Read Prometheus in the agent phase.** The issue requires that the agent phase gets no network access and no credential; the `agent` container reaches public hosts only through the proxy `agent-egress` at `k8s/devops/workflowtemplate-stage.yaml:34-37`, and this change gives it no direct cluster egress, no write path to Prometheus and no URL.
 - **Pass the Prometheus URL to the agent.** Nothing of the task needs it, and the issue forbids it.
 - **End as `ci_infra` when the rules reply holds no rule of the alert.** The plan of an alert that a change replaced, such as #10056, needs to write `Premise verdict: false` and name the replacement; a `ci_infra` end retries the item until the rule returns.
 - **Attempt the range read for every expression.** `selectors("1")` at `src/devops_cli/prometheus/promql.py:389` is `[]`, so a constant expression returns one sample at each of the 7 steps with the same value; the read costs one request and bounds of one number, and the issue asks for the range where the expression permits one.
@@ -111,26 +113,25 @@ A NetworkPolicy selects no container, so the `agent` container can also call the
 - **Hold the series as structured fields instead of one text.** The character limit applies to the text that the model reads; a structured series that exceeds it needs a cut at one record, and a text holds the limit at one place.
 - **Add the no-return rule to `src/devops_cli/ai/tasks/roadmap_stage_coder.md`.** Line 36 of that prompt returns an item whose wanted result first needs a live read of a metric store, and the exception holds only for the series of one stage input; the prompt keeps its general rule and the task of the item holds the exception.
 - **Add a `publish` check that refuses a plan which returns the item for a live read of a held series.** `false_premise` at `src/devops_cli/roadmap/stage/stage_plan_checks.py:299` reads an explicit verdict line, and no text check can tell a live read of a held series from a live read of another series.
-- **Put the policy in `networkpolicy-roadmap-incident.yaml`.** Its object selects `app.kubernetes.io/name: roadmap-incident` at `k8s/devops/networkpolicy-roadmap-incident.yaml:15-17`, so a stage pod rule cannot join it.
-- **Add TCP 9090 to `devops-default-perimeter-egress`.** That policy selects every pod of namespace `devops` but the four labels of its `NotIn` list at `k8s/devops/networkpolicy.yaml:46-55`, and the stage pod carries `agent-egress-client`, which takes it out of that policy; a policy of its own is the least that reaches the stage pods.
+- **Give the stage pod its own egress policy to namespace `monitoring` on TCP 9090.** A NetworkPolicy admits a port and not a path, so the `agent` container could call the write, reload and stop endpoints of Prometheus, with no credential. The route of the proxy admits only GET of the three read paths.
 - **Put `prometheus.url` in ConfigMap `devops-cli-config`.** The ConfigMap is the configuration of each cluster Job, and the `agent` container reads it; the env on the `prepare` container gives the address to the one container that reads Prometheus.
 
 ## Risks / Trade-offs
 
-- The egress policy alone admits nothing: the ingress policy of namespace `monitoring` in `dan-petty/homelab` must also admit the `app.kubernetes.io/component: roadmap-stage` label on TCP 9090. Until it does, each alert issue that reaches the agent phase ends `ci_infra` and takes the retry of its class.
+- The route alone admits nothing: the ingress policy of namespace `monitoring` in `dan-petty/homelab` must admit the proxy pods on TCP 9090 and remove the rule for the stage pods (dan-petty/homelab#2528). This change must not merge before it. Until it lands, each alert issue that reaches the agent phase ends `ci_infra` and takes the retry of its class.
 - A firing alert whose rule Prometheus holds no more reads `expression=None` and plans with the alert facts alone, as it does today.
-- Each alert issue that reaches the agent phase costs at most 3 requests with the 30 s timeout; a Prometheus that does not answer delays the run by one timeout per request, and the retry class already waits after `ci_infra`.
-- The `agent` container can call the read-only Prometheus query API. `SECURITY.md` records it.
+- Each alert issue that reaches the agent phase costs at most 3 requests with the 120 s timeout `CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS`; a Prometheus that does not answer delays the run by one timeout per request, and the retry class already waits after `ci_infra`.
+- The `agent` container can call the GET-only route `prometheus-read` on TCP 9090, which admits only GET of the three read paths. It cannot call the write, reload or stop endpoints of Prometheus, because the route answers 404 to them. `SECURITY.md` records it.
 - A series text at the character limit is cut in the middle of a line; the task states that the text is truncated, so the plan reads the earlier series as complete and the tail as partial.
 
 ## Migration Plan
 
-1. Merge the ingress change in `dan-petty/homelab` that admits the `app.kubernetes.io/component: roadmap-stage` pod label to Prometheus on TCP 9090, or merge this change and accept a `ci_infra` end for each alert issue until it lands.
+1. Merge `dan-petty/homelab#2528`, which admits the proxy pods to Prometheus on TCP 9090 and removes the rule for the stage pods. This change must not merge before it.
 2. Merge and release this change.
-3. An agent runs the post-release probe of `/api/v1/rules` earliest the day after the release and latest 14 days after it, and posts one comment with `status=200`.
+3. An agent runs the post-release probe of `/api/v1/rules` through `http://agent-egress.devops.svc.cluster.local:9090` earliest the day after the release and latest 14 days after it, and posts one comment with `status=200`.
 
-Rollback: revert the commit. The stage stops reading Prometheus, the env and the egress policy go, and alert issues plan as they do today. No state or data change.
+Rollback: revert the commit. The stage stops reading Prometheus, the env and the proxy route go, and alert issues plan as they do today. No state or data change.
 
 ## Open Questions
 
-- Which `dan-petty/homelab` change adds the ingress rule of namespace `monitoring` for the `roadmap-stage` pod label on TCP 9090? Its manifest is not in this repository, and the pull request description names the change.
+- None.

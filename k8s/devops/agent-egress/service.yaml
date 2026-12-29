@@ -1,4 +1,6 @@
-# The address of the forward proxy: `HTTPS_PROXY` of the agent pods (#11328).
+# The address of the forward proxy: `HTTPS_PROXY` of the agent pods (#11328). Port 9090 serves the
+# three GET reads of Prometheus for `prepare` of the stage job (#12054), so the stage pod reaches
+# Prometheus only through the route of config.yaml.
 apiVersion: v1
 kind: Service
 metadata:
@@ -15,4 +17,8 @@ spec:
     - name: tcp-connect
       port: 3128
       targetPort: tcp-connect
+      protocol: TCP
+    - name: http-prometheus
+      port: 9090
+      targetPort: http-prometheus
       protocol: TCP
