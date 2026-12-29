@@ -796,6 +796,8 @@ roadmap configuration settings.
 | `task.time_limit_minutes` | `int` | `60` | `DEVOPS_CLI_ROADMAP_TASK_TIME_LIMIT_MINUTES` | The most minutes that one task run may take (Bounds: >= 1) |
 | `task.read_max_chars` | `int` | `8000` | `DEVOPS_CLI_ROADMAP_TASK_READ_MAX_CHARS` | The most characters of one answer of a GitHub read tool of the task agent (`read_issue`, `read_pull_request`, `search_issues`). A longer answer is cut and says so (Bounds: >= 1) |
 | `task.max_actions` | `int` | `5` | `DEVOPS_CLI_ROADMAP_TASK_MAX_ACTIONS` | The most actions of one reply that the publish step makes. It skips the rest (Bounds: >= 0) |
+| `task.page_fetch_max` | `int` | `30` | `DEVOPS_CLI_ROADMAP_TASK_PAGE_FETCH_MAX` | The most page fetches of the `fetch_page` tool of one task run (Bounds: >= 1) |
+| `task.max_search_queries` | `int` | `40` | `DEVOPS_CLI_ROADMAP_TASK_MAX_SEARCH_QUERIES` | The most web searches of the `search_web` tool of one task run (Bounds: >= 1) |
 | `finding_issues.issue_limit` | `int` | `3` | `DEVOPS_CLI_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT` | The most new finding issues one run files per repository, with no bonus for completed issues. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 12) |
 | `finding_issues.weekly_issue_limit` | `int` | `10` | `DEVOPS_CLI_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT` | The most new finding issues filed in a repository over 7 days across all finding jobs. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 40) |
 | `finding_issues.findings_limit` | `int` | `20` | `DEVOPS_CLI_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT` | The most findings written into one finding issue body. The settings load refuses a value above 4 times the default (Bounds: >= 1, <= 80) |

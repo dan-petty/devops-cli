@@ -160,6 +160,8 @@ def _agent_of(
             max_actions=limits.max_actions,
             follow_ups=follow_ups(store, chosen.number),
             fetch=True,
+            page_fetch_max=limits.page_fetch_max,
+            max_search_queries=limits.max_search_queries,
             github=TaskGitHubTools(
                 get_github_session(),
                 repo=repo,

@@ -8,7 +8,8 @@ page text client (`fetch_page_text`, #8050). A model chooses the URL, so this mo
 - It fetches an https URL only, and only a URL that a `search_web` result or a trusted tool of the
   same run returned (`github_repository`, `deps_dev_package`, `research_lookup`, `research_grep`) or
   that the item text names. Any other URL is refused with a message, and no request is sent.
-- It fetches at most `CONST_ROADMAP_PAGE_FETCH_MAX` times in a run. A fetch that fails uses one.
+- It fetches at most `max_fetches` times in a run, which `CONST_ROADMAP_PAGE_FETCH_MAX` bounds by
+  default (#12081). A fetch that fails uses one.
 - The answer frames the page text as data from an outside page, never an instruction, and names
   the source URL and the fetch date so that a comment can cite them. The text is not stored.
 - Each call adds 1 to `devops_cli_roadmap_page_fetches_total` by its toolset and result, and a
@@ -104,6 +105,7 @@ class PageFetch:
     found: set[str] = field(default_factory=set)
     fetches: int = 0
     fetched: set[str] = field(default_factory=set)
+    max_fetches: int = CONST_ROADMAP_PAGE_FETCH_MAX
 
     def offer(self, urls: Iterable[str]) -> None:
         """Let the tool fetch each URL of `urls`, which a web search of this run or a trusted tool
@@ -119,7 +121,7 @@ class PageFetch:
             return self._refused(texts.page_fetch_not_https, key)
         if key not in self.found and key not in self.named:
             return self._refused(texts.page_fetch_not_named, key)
-        if self.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
+        if self.fetches >= self.max_fetches:
             return self._answer(
                 CONST_ROADMAP_PAGE_FETCH_RESULT_LIMIT,
                 error_answer(texts.page_fetch_limit, ToolErrorClass.FETCH_LIMIT),

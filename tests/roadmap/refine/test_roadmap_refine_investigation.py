@@ -458,6 +458,35 @@ def test_web_search_adds_each_url_and_stops_at_its_cap(
     )
 
 
+def test_web_search_stops_at_a_search_limit_of_40(
+    git_repo: Path, web: WebFake, firecrawl_only: None
+) -> None:
+    result = {"title": "Gitleaks", "url": "https://example.com/gitleaks", "description": "Scans."}
+    reply = {"success": True, "data": {"web": [result]}}
+    web.content(_FIRECRAWL_URL, json.dumps(reply).encode())
+    tools = InvestigationTools(
+        source=git_repo, sha=inspect_checkout(git_repo, REPO), web=True, max_searches=40
+    )
+
+    answers = [tools.search_web("gitleaks dir") for _ in range(41)]
+
+    assert (answers[0], answers[-1], tools.searches, len(web.sent)) == (
+        "Gitleaks\nhttps://example.com/gitleaks\nScans.",
+        "The search limit for this item is reached.",
+        40,
+        40,
+    )
+
+
+def test_a_refine_investigation_keeps_its_search_and_fetch_limits(git_repo: Path) -> None:
+    """Refine builds both tools with no limit argument, so it keeps 10 searches and 3 fetches
+    (#12081)."""
+    tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO), web=True)
+    pages = PageFetch("refine")
+
+    assert (tools.max_searches, pages.max_fetches) == (10, 3)
+
+
 def _investigate(git_repo: Path, script: Script, model: Any = None) -> Any:
     tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
     return investigate(

@@ -613,3 +613,34 @@ def test_the_page_fetch_limit_ends_the_tries_with_the_last_real_attempt(
         "error_class": ToolErrorClass.FETCH_FAILED,
     }
     assert f"fault-{CONST_ROADMAP_PAGE_FETCH_MAX}" in str(answer.return_value)
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_the_first_page_tries_the_next_hit_past_the_third_fetch(qdrant: Any, embedder: Any) -> None:
+    """A `PageFetch` with a limit of its own gives the tries of the lookup its limit (#12081)."""
+    store = _store(qdrant, embedder)
+    qdrant.ensure_collection(store.collection_name, embedder.dimension)
+    pages = PageFetch("refine", max_fetches=30)
+    pages.fetches = CONST_ROADMAP_PAGE_FETCH_MAX
+
+    answer, asked = _lookup_hits(
+        _ask(store, pages), 2, [_failed(1), _page(2, "Text of the second page")]
+    )
+
+    assert answer.metadata == ToolOutcome.OK
+    assert "Text of the second page" in str(answer.return_value)
+    assert asked == [_hit_url(1), _hit_url(2)]
+
+
+def test_the_first_page_stops_at_the_30th_fetch_with_the_failure_of_the_last_load() -> None:
+    pages = PageFetch("refine", max_fetches=30)
+    faults = [_failed(n) for n in range(1, 32)]
+
+    answer, asked = _lookup_hits(_ask(None, pages), 31, faults)
+
+    assert asked == [_hit_url(n) for n in range(1, 31)]
+    assert answer.metadata == {
+        "outcome": ToolOutcome.ERROR,
+        "error_class": ToolErrorClass.FETCH_FAILED,
+    }
+    assert "fault-30" in str(answer.return_value)

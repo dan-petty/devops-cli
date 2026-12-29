@@ -328,7 +328,8 @@ class InvestigationTools(ResearchToolset):
     path outside the repository, a binary file, output that is not UTF-8, or a command that runs
     out of time. A failure is an `error_answer` and a call that finds nothing is an
     `empty_answer`, so the run can count each. `search_web` is a tool only when `web` is
-    set, and it runs at most `CONST_ROADMAP_REFINE_MAX_SEARCH_QUERIES` searches. `fetch_page` is a
+    set, and it runs at most `max_searches` searches, which
+    `CONST_ROADMAP_REFINE_MAX_SEARCH_QUERIES` bounds by default (#12081). `fetch_page` is a
     tool only when `pages` is set (#3890): it reads a page that a search of the run returned or that
     the item text names, which `pages` holds.
     """
@@ -341,6 +342,7 @@ class InvestigationTools(ResearchToolset):
     searched: list[str] = field(default_factory=list)
     pages: PageFetch | None = None
     research: ResearchAsk | None = None
+    max_searches: int = CONST_ROADMAP_REFINE_MAX_SEARCH_QUERIES
 
     def __post_init__(self) -> None:
         if self.research is None and self.pages is not None:
@@ -503,7 +505,7 @@ class InvestigationTools(ResearchToolset):
         self.searched.append(f"search_web {query!r}")
         if not self.web:
             return "Web search is off."
-        if self.searches >= CONST_ROADMAP_REFINE_MAX_SEARCH_QUERIES:
+        if self.searches >= self.max_searches:
             return "The search limit for this item is reached."
         self.searches += 1
         answer = cited_web_search(

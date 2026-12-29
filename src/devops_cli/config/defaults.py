@@ -1290,6 +1290,10 @@ DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES: int = 60
 # The most characters of one answer of a GitHub read tool of the task agent (#10768).
 DEFAULT_ROADMAP_TASK_READ_MAX_CHARS: int = 8000
 DEFAULT_ROADMAP_TASK_MAX_ACTIONS: int = 5
+# The most page fetches and web searches of one task run (#12081). The page fetch and the search
+# tool of refine keep their own limits of 3 and 10.
+DEFAULT_ROADMAP_TASK_PAGE_FETCH_MAX: int = 30
+DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES: int = 40
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3
 DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI

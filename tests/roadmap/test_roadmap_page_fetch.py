@@ -227,6 +227,45 @@ def test_the_fetch_after_the_last_one_of_a_run_is_refused(
     )
 
 
+def test_a_page_fetch_with_no_limit_argument_keeps_the_default_limit(
+    service: BrowserFake,
+) -> None:
+    _serve(service, "text")
+    urls = [f"https://example.com/page/{n}" for n in range(CONST_ROADMAP_PAGE_FETCH_MAX + 1)]
+    pages = _found(*urls)
+
+    answers = [pages.fetch(url) for url in urls]
+
+    assert (answers[-1], pages.fetches, len(service.visits)) == (
+        error_answer("The page fetch limit for this item is reached.", ToolErrorClass.FETCH_LIMIT),
+        CONST_ROADMAP_PAGE_FETCH_MAX,
+        CONST_ROADMAP_PAGE_FETCH_MAX,
+    )
+
+
+def test_a_page_fetch_limit_of_30_gives_30_pages_and_refuses_the_31st(
+    service: BrowserFake,
+) -> None:
+    _serve(service, "text")
+    urls = [f"https://example.com/page/{n}" for n in range(31)]
+    pages = PageFetch("refine", max_fetches=30)
+    pages.offer(urls)
+
+    answers = [pages.fetch(url) for url in urls]
+
+    assert (
+        answers[-1],
+        [answer.metadata for answer in answers[:-1]],
+        pages.fetches,
+        len(service.visits),
+    ) == (
+        error_answer("The page fetch limit for this item is reached.", ToolErrorClass.FETCH_LIMIT),
+        [ok_answer("").metadata] * 30,
+        30,
+        30,
+    )
+
+
 def test_a_fetch_error_is_a_tool_answer_and_uses_one_fetch(
     service: BrowserFake, otlp: FakeCollector
 ) -> None:
