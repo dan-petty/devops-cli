@@ -924,8 +924,10 @@ def _seconds_left(inputs: StageAgentInput) -> float:
     return max(0.0, (inputs.deadline - datetime.now(UTC)).total_seconds())
 
 
-def _log_check(result: str, spend: AttemptContext | None = None, defects: int = 0) -> None:
-    """Write the one log line of the check, with the model calls, the cost and the time of `spend`.
+def _log_check(
+    result: str, spend: AttemptContext | None = None, defects: int = 0, seconds: int = 0
+) -> None:
+    """Write the one log line of the check, with its `seconds` and the model calls and cost of `spend`.
     The outcome of the phase counts the stage agent alone, so this line holds those of the check."""
     print_muted(
         MESSAGES.roadmap.stage_plan_checked.format(
@@ -933,7 +935,7 @@ def _log_check(result: str, spend: AttemptContext | None = None, defects: int = 
             defects=defects,
             model_calls=spend.model_calls if spend else 0,
             cost_usd_micros=spend.cost_usd_micros if spend else 0,
-            seconds=spend.seconds if spend else 0,
+            seconds=seconds,
         ),
         safe=True,
     )
@@ -964,13 +966,14 @@ def _check_plan(
                 body=inputs.body,
             )
         except _RUN_ERRORS as error:
-            _log_check(f"failed ({type(error).__name__})", spend)
+            _log_check(f"failed ({type(error).__name__})", spend, seconds=spend.seconds)
             return [], None
+        seconds = spend.seconds
     if review is None or not review.defects:
-        _log_check("no_check" if review is None else "clean", spend)
+        _log_check("no_check" if review is None else "clean", spend, seconds=seconds)
         return [], None
     messages, result = _repair_plan(agent, clone, inputs, log, history, review)
-    _log_check(result, spend, len(review.defects))
+    _log_check(result, spend, len(review.defects), seconds)
     return messages, review.commit if result.startswith("repair_") else None
 
 

@@ -34,10 +34,13 @@ class PlanReview:
 
 def _commit_plan(clone: Path, base: str, folder: str) -> str:
     """A commit on `base` with the files of `folder` as they are in `clone`. No branch names it. The
-    index starts from `base`, so the commit holds no edit of the agent outside `folder`."""
+    index starts from `base`, so the commit holds no edit of the agent outside `folder`. The clone
+    gets its own index back, so `publish` also gets a plan file that an ignore rule matches."""
+    own = git(clone, "write-tree", operation=_OPERATION)
     git(clone, "read-tree", base, operation=_OPERATION)
     git(clone, "add", "-A", "--", folder, operation=_OPERATION)
     tree = git(clone, "write-tree", operation=_OPERATION)
+    git(clone, "read-tree", own, operation=_OPERATION)
     return git(
         clone,
         *("commit-tree", "--no-gpg-sign", tree, "-p", base, "-m", "The plan"),

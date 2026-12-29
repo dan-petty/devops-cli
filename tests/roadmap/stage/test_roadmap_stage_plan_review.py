@@ -298,3 +298,16 @@ def test_the_outcome_counts_the_agent_alone_and_the_log_counts_the_check(
 
     assert (run.outcome.requests, run.outcome.models) == (2, 1)
     assert " model_calls=3 " in capsys.readouterr().out
+
+
+def test_a_committed_plan_file_that_an_ignore_rule_matches_stays_in_the_patch(
+    phase: Phase, tmp_path: Path
+) -> None:
+    clone = tmp_path / "run" / "work" / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
+    (clone / ".git" / "info" / "exclude").write_text("tasks.md\n", encoding="utf-8")
+    (clone / ROOT / "tasks.md").write_text("# Tasks\n\nAn ignored file.\n", encoding="utf-8")
+    git(clone, "add", "-f", f"{ROOT}/tasks.md", operation="test")
+
+    run = phase(_search())
+
+    assert "An ignored file." in run.patch
