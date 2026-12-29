@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.451.6](https://github.com/dan-petty/devops-cli/compare/v0.451.5...v0.451.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **roadmap:** name the command after cd in the shell class ([#12110](https://github.com/dan-petty/devops-cli/issues/12110)) ([88980ba](https://github.com/dan-petty/devops-cli/commit/88980bad0aea5eba2e32ebc2dfeb774e9b1a9db9))
+
 ## [0.451.5](https://github.com/dan-petty/devops-cli/compare/v0.451.4...v0.451.5) (2026-12-29)
 
 
