@@ -33,7 +33,9 @@ class PlanReview:
 
 
 def _commit_plan(clone: Path, base: str, folder: str) -> str:
-    """A commit on `base` with the files of `folder` as they are in `clone`. No branch names it."""
+    """A commit on `base` with the files of `folder` as they are in `clone`. No branch names it. The
+    index starts from `base`, so the commit holds no edit of the agent outside `folder`."""
+    git(clone, "read-tree", base, operation=_OPERATION)
     git(clone, "add", "-A", "--", folder, operation=_OPERATION)
     tree = git(clone, "write-tree", operation=_OPERATION)
     return git(
@@ -45,9 +47,9 @@ def _commit_plan(clone: Path, base: str, folder: str) -> str:
 
 def review_plan(
     clone: Path, base: str, folder: str, *, item: int, title: str, body: str
-) -> PlanReview:
-    """Check the plan in `folder` of `clone` for the item `item`. A clone with no change in the
-    folder, and a plan that finds the premise of the item false, have no run and no defect."""
+) -> PlanReview | None:
+    """Check the plan in `folder` of `clone` for the item `item`. None when there is nothing to
+    check: no change in the folder, or a plan that finds the premise of the item false."""
     commit = _commit_plan(clone, base, folder)
     changed = git(
         clone,
@@ -60,7 +62,7 @@ def review_plan(
         if path.endswith(".md")
     }
     if not files or false_premise(files):
-        return PlanReview(commit, ())
+        return None
     case = ReviewCase(
         kind=PullKind.PLAN,
         # The plan has no pull request yet, so an error text of a run names the item.
@@ -79,4 +81,13 @@ def review_plan(
     return PlanReview(commit, tuple(each.note for each in reply.evidence))
 
 
-__all__ = ["PlanReview", "review_plan"]
+def plan_changed(clone: Path, commit: str, folder: str) -> bool:
+    """Whether the files of `folder` in `clone` differ from those of `commit`."""
+    git(clone, "add", "-A", "--", folder, operation=_OPERATION)
+    names = git(
+        clone, "diff", "--cached", "--name-only", commit, "--", folder, operation=_OPERATION
+    )
+    return bool(names)
+
+
+__all__ = ["PlanReview", "plan_changed", "review_plan"]

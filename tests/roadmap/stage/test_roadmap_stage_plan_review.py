@@ -25,6 +25,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
+from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.stage.stage_job_phases import (
     StageEnd,
@@ -149,7 +150,7 @@ def _result(capsys: pytest.CaptureFixture[str]) -> str:
     output = capsys.readouterr()
     lines = [x for x in (output.out + output.err).splitlines() if "check of the plan ended" in x]
     assert len(lines) == 1
-    return lines[0].partition("result=")[2]
+    return lines[0].partition("result=")[2].partition(" model_calls=")[0]
 
 
 def test_the_agent_gets_the_confirmed_defects_once_and_publish_gets_the_repaired_plan(
@@ -163,7 +164,7 @@ def test_the_agent_gets_the_confirmed_defects_once_and_publish_gets_the_repaired
     assert EFFECT not in _text(run.author.seen[0])
     assert EFFECT in _text(run.author.seen[1])
     assert len(run.reader.seen) == 2
-    assert _result(capsys) == "repaired defects=1."
+    assert _result(capsys) == "repaired defects=1"
 
 
 def test_the_repair_goes_on_with_the_messages_of_the_first_run_and_the_outcome_counts_both(
@@ -201,7 +202,7 @@ def test_a_plan_with_no_confirmed_defect_gets_no_repair(
 
     assert len(run.author.seen) == 1
     assert "First." in run.patch
-    assert _result(capsys) == "clean defects=0."
+    assert _result(capsys) == "clean defects=0"
 
 
 def test_a_check_that_fails_does_not_hold_the_plan_back(
@@ -224,7 +225,7 @@ def test_a_repair_that_stops_hands_over_the_checked_plan(
     assert run.outcome.end is StageEnd.ENDED
     assert "First." in run.patch
     assert "Second." not in run.patch
-    assert _result(capsys) == "repair_failed (ModelHTTPError) defects=1."
+    assert _result(capsys) == "repair_failed (ModelHTTPError) defects=1"
 
 
 def test_a_repair_that_does_not_check_its_edits_hands_over_the_checked_plan(
@@ -238,7 +239,7 @@ def test_a_repair_that_does_not_check_its_edits_hands_over_the_checked_plan(
 
     assert "First." in run.patch
     assert "Third." not in run.patch
-    assert _result(capsys) == "repair_unverified defects=1."
+    assert _result(capsys) == "repair_unverified defects=1"
 
 
 def test_a_plan_that_finds_the_premise_false_has_no_check(
@@ -247,7 +248,7 @@ def test_a_plan_that_finds_the_premise_false_has_no_check(
     run = phase(_search(), plans=("First.",), premise="false")
 
     assert run.reader.seen == []
-    assert _result(capsys) == "clean defects=0."
+    assert _result(capsys) == "no_check defects=0"
 
 
 def test_a_run_with_too_little_time_left_has_no_check(
@@ -257,4 +258,43 @@ def test_a_run_with_too_little_time_left_has_no_check(
 
     assert (run.reader.seen, len(run.author.seen)) == ([], 1)
     assert "First." in run.patch
-    assert _result(capsys) == "no_time defects=0."
+    assert _result(capsys) == "no_time defects=0"
+
+
+def test_the_check_reads_no_edit_of_the_agent_outside_the_change_folder(
+    phase: Phase, tmp_path: Path
+) -> None:
+    clone = tmp_path / "run" / "work" / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
+    (clone / "AGENTS.md").write_text("An edit of the agent.\n", encoding="utf-8")
+    git(clone, "add", "AGENTS.md", operation="test")
+
+    run = phase(call("read_file", path="AGENTS.md"), _search())
+
+    assert "No file" not in str(run.reader.seen[1][-1])
+    assert "An edit of the agent." not in str(run.reader.seen[1][-1])
+
+
+def test_a_repair_that_changes_nothing_keeps_the_plan_and_the_end_of_the_first_run(
+    phase: Phase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edit = tool_call("write_file", path=DESIGN, content="# Design\n\nThird.\n")
+
+    run = phase(
+        _search(DEFECT),
+        _confirm(),
+        plans=(),
+        author=(edit, say("done")),
+    )
+
+    assert run.outcome.end is StageEnd.UNVERIFIED
+    assert "Third." in run.patch
+    assert _result(capsys) == "kept defects=1"
+
+
+def test_the_outcome_counts_the_agent_alone_and_the_log_counts_the_check(
+    phase: Phase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = phase(call("read_file", path=DESIGN), _search(DEFECT), _confirm())
+
+    assert (run.outcome.requests, run.outcome.models) == (2, 1)
+    assert " model_calls=3 " in capsys.readouterr().out

@@ -620,7 +620,9 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
     )
     cur_item = store.item(cur_num)
     assert cur_item is not None
-    decided = _decide(store, REPO, tmp_path, None, None, StageTarget(cur_item, "fix", "s"))  # type: ignore[arg-type]
+    decided = _decide(  # type: ignore[arg-type]
+        store, REPO, tmp_path, None, None, StageTarget(cur_item, "fix", "s"), now=NOW
+    )
     assert isinstance(decided, FalsePremise)
 
 

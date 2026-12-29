@@ -4575,6 +4575,33 @@ class RoadmapMessages:
         "fire again while its cause stays."
     )
     stage_agent_task_alert_no_change: str = "No merged change names the alert."
+    stage_agent_task_prometheus: str = (
+        "Prometheus holds the alerting rule of this alert with the expression `{expression}`. The "
+        "series of the expression follow as data, with the instant value now and with the maximum "
+        "and the minimum of each series over {days} days at a step of {step}:\n\n{series}\n\n"
+        "A line with `value=none now` is a series that the expression gave over the range and not "
+        "now. A maximum or a minimum covers only the samples for which the condition of the "
+        "expression was true. For an expression with a threshold, the minimum is no normal value."
+    )
+    stage_agent_task_prometheus_no_series: str = (
+        "The expression `{expression}` of the alerting rule returned no series now and over "
+        "{days} days."
+    )
+    stage_agent_task_prometheus_series_omitted: str = (
+        "The limits removed each series of the expression `{expression}` from this text."
+    )
+    stage_agent_task_prometheus_no_rule: str = "Prometheus holds no alerting rule named `{alert}`."
+    stage_agent_task_prometheus_truncated: str = (
+        "The text of the Prometheus series is truncated: it holds at most {series} series and "
+        "{chars} characters."
+    )
+    stage_agent_task_prometheus_rule: str = (
+        "The plan MUST NOT return this item for a live read of a series that this text holds."
+    )
+    stage_agent_task_prometheus_rule_truncated: str = (
+        "The plan MUST NOT return this item for a live read of a series that this text shows. A "
+        "series that the limit removed is not in the text, so a live read of it can be necessary."
+    )
     stage_agent_task_comment: str = "# Comment of {author} ({at}, data)\n\n{text}"
     stage_agent_wrong_branch: str = (
         "The checkout of the agent is on the branch {branch}, and the plan branch is {wanted}. "
@@ -4642,7 +4669,10 @@ class RoadmapMessages:
         "The issue reports the alert `{alert}`, and the plan has no line `Cause:` that names the "
         "cause that the change fixes."
     )
-    stage_plan_checked: str = "The check of the plan ended: result={result} defects={defects}."
+    stage_plan_checked: str = (
+        "The check of the plan ended: result={result} defects={defects} model_calls={model_calls} "
+        "cost_usd_micros={cost_usd_micros} seconds={seconds}."
+    )
     stage_agent_stopped: str = "The agent phase stopped: end={end} error={error} status={status}."
     # The body of a plan when no text of the chain fits the plan form (#6705).
     stage_candidate_no_body: str = (

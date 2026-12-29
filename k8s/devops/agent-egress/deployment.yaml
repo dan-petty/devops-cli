@@ -1,8 +1,10 @@
 # The forward proxy of the agent pods (#11328, ADR 0082): agentgateway in its standalone mode, with
 # the allow-list of config.yaml. The pods of WorkflowTemplates roadmap-implement (`agent`) and
 # roadmap-stage reach a public host only through it, so a unit has no public egress while no
-# replica runs. It holds no credential and keeps no state. Its log on stdout names the host of each
-# connection, and no request: the proxy does not decrypt TLS.
+# replica runs. Port 9090 serves only the three GET reads of Prometheus for `prepare` of the stage
+# job (#12054): a NetworkPolicy admits a port and not a path, so the stage pod has no path to
+# Prometheus itself. It holds no credential and keeps no state. Its log on stdout names the host of
+# each connection, and no request: the proxy does not decrypt TLS.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -71,6 +73,9 @@ spec:
           ports:
             - name: tcp-connect
               containerPort: 3128
+              protocol: TCP
+            - name: http-prometheus
+              containerPort: 9090
               protocol: TCP
             - name: http-ready
               containerPort: 15021
