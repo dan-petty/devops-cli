@@ -26,6 +26,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_REASON_CHARS,
     CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS,
 )
+from devops_cli.exceptions import ServiceStoppingError
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.app_installation import configured_app
 from devops_cli.github.rate_limiter import identity_rate_limiter
@@ -155,6 +156,65 @@ def test_the_agent_phase_writes_into_no_output_folder_that_exists(
         _agent(folders, ModelScript(say("Done.")))
 
     assert list(elsewhere.iterdir()) == []
+
+
+# ── the local clone of the agent ──────────────────────────────────────────────────────────
+
+
+def _local_tools(script: ModelScript, local: Path) -> phases.AgentTools:
+    return phases.AgentTools(script.model(), WINDOW, local=local)
+
+
+def test_the_agent_works_in_a_local_clone_and_publish_finds_its_commits(
+    job_world: JobWorld, tmp_path: Path
+) -> None:
+    """gVisor asks the node at each file access of a volume claim, so the agent works in a copy of
+    the clone on a volume that the sandbox holds (#12070). `publish` reads the clone on the claim."""
+    folders, local = RunFolders(tmp_path / "run"), tmp_path / "local"
+    _prepare(job_world, folders)
+    before = git(_clone(folders), "rev-parse", "HEAD")
+    held: list[str] = []
+    deliver = job_world.delivery(at=local)
+
+    def effect() -> None:
+        deliver()
+        held.append(git(_clone(folders), "rev-parse", "HEAD"))
+
+    phases.agent_implement(
+        folders, _local_tools(ModelScript(say("Done."), effects={1: effect}), local)
+    )
+
+    assert held == [before]
+    assert git(_clone(folders), "rev-parse", BRANCH) == git(local, "rev-parse", "HEAD") != before
+    assert git(_clone(folders), "status", "--porcelain") == ""
+    assert _publish(job_world, folders) is ImplementResult.DRAFTED
+
+
+def test_a_stopped_run_in_a_local_clone_keeps_its_commits_for_the_retry(
+    job_world: JobWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop signal ends the phase with no outcome, and Argo starts the step again in a new pod
+    with an empty local folder. The commits of the first try are in its clone (#12070)."""
+    folders = RunFolders(tmp_path / "run")
+    _prepare(job_world, folders)
+    seen: list[str] = []
+
+    def stopped(_model: Any, request: agent_phase.AgentRequest, **_: Any) -> Any:
+        seen.append(git(request.checkout, "log", "-1", "--format=%s"))
+        (request.checkout / "kept.txt").write_text("kept", encoding="utf-8")
+        git(request.checkout, "add", "-A")
+        git(request.checkout, "commit", "-q", "--allow-empty", "-m", "fix(roadmap): the first try")
+        raise ServiceStoppingError("The Job stops.")
+
+    monkeypatch.setattr(phases, "run_agent", stopped)
+    for name in ("one", "two"):
+        with pytest.raises(ServiceStoppingError, match="The Job stops"):
+            phases.agent_implement(
+                folders, _local_tools(ModelScript(say("Done.")), tmp_path / name)
+            )
+
+    assert seen[1] == "fix(roadmap): the first try"
+    assert (_clone(folders) / "kept.txt").read_text(encoding="utf-8") == "kept"
 
 
 # ── publish reads the run folder as data ──────────────────────────────────────────────────

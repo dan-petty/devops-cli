@@ -28,6 +28,7 @@ from devops_cli.commands.roadmap_shared import (
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT,
+    CONST_ROADMAP_IMPLEMENT_LOCAL_CLONE_DIR,
     CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN,
     CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD,
     CONST_ROADMAP_SWEEP_EVENT_VARIABLE,
@@ -1410,12 +1411,16 @@ def _implement_phase(
             require_agent_runner()
             from devops_cli.ai.client.factory import task_model_for_item
             from devops_cli.config.settings import load_settings
+            from devops_cli.core.repo import resolve_data_path
 
             # Only this container holds no GitHub credential, so only it installs the git hooks.
+            settings = load_settings()
             tools = phases.AgentTools(
                 task_model_for_item("implement", item=item),
-                load_settings().ai.for_task("implement").context_window,
+                settings.ai.for_task("implement").context_window,
                 install_hooks=True,
+                local=resolve_data_path(settings.data.dir)
+                / CONST_ROADMAP_IMPLEMENT_LOCAL_CLONE_DIR,
             )
             phases.agent_implement(folders, tools)
             return
