@@ -197,8 +197,9 @@ def reply_problems(
     """One text for each point of a `/search?format=json` reply that fails. An empty list is a pass.
 
     The points are the status, the seven keys, the type of `unresponsive_engines`, a hit of an
-    engine that is not in `ARTICLE_ENGINES` (only when `expect_hits`), and an engine of `OFF_ENGINES` or `also_off` in `results` or in `unresponsive_engines`. An
-    engine that is on and suspended shows only in the second list.
+    engine that is not in `ARTICLE_ENGINES` (only when `expect_hits`), and an engine of
+    `OFF_ENGINES` or `also_off` in `results` or in `unresponsive_engines`. An engine that is on and
+    suspended shows only in the second list.
     """
     if status == _FORMAT_REFUSED_STATUS:
         return ["HTTP 403: the format json is not in search.formats of the settings"]

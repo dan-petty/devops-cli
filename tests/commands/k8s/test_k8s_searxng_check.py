@@ -1,6 +1,6 @@
 """`devops k8s searxng-check`: the points that a digest bump of SearXNG can change (#3929).
 
-The command forwards a local port to Service `searxng`, sends six search requests with
+The command forwards a local port to Service `searxng`, sends four search requests with
 `format=json`, and tries three connects from throwaway pods, so the NetworkPolicy applies to them.
 The tests fake the process edge and the HTTP edge, and none skips on the state of the host.
 """
