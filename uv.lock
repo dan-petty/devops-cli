@@ -987,7 +987,7 @@ dev = [
     { name = "syrupy", specifier = "==8.0.2" },
     { name = "time-machine", specifier = "==3.6.0" },
     { name = "ty", specifier = "==1.5.0" },
-    { name = "types-docker", specifier = "==7.2.0.20261219" },
+    { name = "types-docker", specifier = "==7.2.0.20261229" },
     { name = "types-grpcio", specifier = "==1.86.1.20261226" },
     { name = "types-grpcio-health-checking", specifier = "==1.86.0.20261217" },
     { name = "types-psutil", specifier = "==7.2.2.20261223" },
@@ -4422,15 +4422,15 @@ wheels = [
 
 [[package]]
 name = "types-docker"
-version = "7.2.0.20261219"
+version = "7.2.0.20261229"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/96/0c/f96d7347db9f17ca06a90f7d681be39c1e157062c32b58ecb786017ad5a9/types_docker-7.2.0.20261219.tar.gz", hash = "sha256:7e90895e9733bccbaff5cc4cc964c3d97ea8e4b8ff79fc6e5baf5633140ec91b", size = 37813, upload-time = "2026-12-19T07:08:37.701Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/62/0f/a8dc20ff3f5afd4610621aa7ae8119f2a7981d47bab5092f51645e3e4aad/types_docker-7.2.0.20261229.tar.gz", hash = "sha256:70766f3496447a6a471bdbd4cb95165578ff31dd5fed30547c2ec79aa37777c4", size = 37896, upload-time = "2026-12-29T08:55:13.443Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2e/7c/a3758ebbeb143bcf4a3458e43cc82d8cb7d564569ffc5813cbdd7b2acabe/types_docker-7.2.0.20261219-py3-none-any.whl", hash = "sha256:82048e9e6271a9808939fe147cba32576796a9f6b5ab77d7f8619ca09a9c0543", size = 51461, upload-time = "2026-12-19T07:08:36.775Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/bb/d9554b83c2f514b784181e0b809a68febaa163c02a5767b745ffc4fe8bb0/types_docker-7.2.0.20261229-py3-none-any.whl", hash = "sha256:73683291d54f820a8855b7fe6c4bb58f37e69390754739c01b6377eebe87f4b5", size = 51452, upload-time = "2026-12-29T08:55:12.368Z" },
 ]
 
 [[package]]
