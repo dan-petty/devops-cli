@@ -67,7 +67,7 @@ dependencies = [
     "valkey==6.2.0",
     "pybreaker==1.4.1",
     "ruamel-yaml==0.19.1",
-    "ddgs==9.16.1",
+    "ddgs==9.16.3",
     "detect-agent==0.6.0",
     "packageurl-python==0.17.6",
     "jq==1.13.0",
