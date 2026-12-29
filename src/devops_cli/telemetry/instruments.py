@@ -571,7 +571,8 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "the tool raised (#10631); a tool call has no warning level. "
     "The outcome ok is a call that gave its result. The outcome empty is a call that ran and "
     "found nothing, such as a search with no match, a missing path at the commit, or a shell "
-    "grep, rg, test or diff that exits 1. The outcome error is a call that could not "
+    "call whose commands other than cd are each grep, rg, test or diff and that exits 1. The "
+    "outcome error is a call that could not "
     "run or got no answer, and refused is a call stopped by shell policy. The error_class is one "
     "of the closed set: none, refused, exit_nonzero, timeout, output_cap, invalid_args, "
     "model_error, cli_usage, index_unavailable, fetch_failed or fetch_limit. The last three are "
@@ -585,9 +586,10 @@ ROADMAP_SHELL_CALLS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Finished shell calls of roadmap agents that run tools, by row, toolset, command_class and "
-    "error_class. The command_class is the first word of the command when it is in a fixed list "
-    "(pytest, git, make, uv and others), else other. No argument or output text is a label. The "
-    "error_class is none, exit_nonzero or timeout.",
+    "error_class. The command_class is the first simple command of the list that is not cd, or the "
+    "command after uv run, when it is in a fixed list (pytest, git, make, uv and others), else "
+    "other. A command that holds only cd has the class cd. No argument or output text is a label. "
+    "The error_class is none, exit_nonzero or timeout.",
 )
 ROADMAP_RESOLVE_ANSWERS_TOTAL = Instrument(
     "devops_cli_roadmap_resolve_answers_total",

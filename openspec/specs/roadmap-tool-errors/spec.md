@@ -7,7 +7,7 @@ Count roadmap agentic tool calls and errors by closed error class across every t
 ## Requirements
 
 ### Requirement: Tool call counter labels
-The `devops_cli_roadmap_tool_calls_total` counter SHALL carry the labels `row`, `tool`, `toolset`, `outcome` and `error_class`. A call of the persistent `shell` tool SHALL also carry the label `command_class`, with the value that `command_class()` gives: the first word of the command, after `redact_text`, when it is in the fixed list of `SHELL_COMMAND_CLASSES`, else `other`. A call of another tool SHALL carry no `command_class` label. No argument and no output text SHALL be a label value.
+The `devops_cli_roadmap_tool_calls_total` counter SHALL carry the labels `row`, `tool`, `toolset`, `outcome` and `error_class`. A call of the persistent `shell` tool SHALL also carry the label `command_class`, with the value that `command_class()` gives, after `redact_text` and the base name of a path, as `Shell command class` states. A call of another tool SHALL carry no `command_class` label. No argument and no output text SHALL be a label value.
 
 #### Scenario: Counter label set
 - **WHEN** A test builds the counter and reads its label names
@@ -154,7 +154,7 @@ The description of `devops_cli_roadmap_tool_cuts_total` SHALL name `output_limit
 - **THEN** it exits 0, and the row of `devops_cli_roadmap_tool_cuts_total` in `docs/TELEMETRY.md` names `output_limits`
 
 ### Requirement: Shell command class
-Each `shell` tool call of a roadmap agent SHALL record a command class: the first word of its command, after `redact_text`, when it is in a fixed list, else `other`. The class SHALL be the span attribute `shell.command_class` and the label `command_class` of `devops_cli_roadmap_shell_calls_total`, with the labels `row`, `toolset` and `error_class`. No argument or output text SHALL be recorded.
+Each `shell` tool call SHALL record a command class: the name of the first simple command that is not `cd`, or the command after `uv run`, when the name is in the fixed list `SHELL_COMMAND_CLASSES`, else `other`. A command that holds only `cd` SHALL give `cd`. The class SHALL be the span attribute `shell.command_class` and the label `command_class` of `devops_cli_roadmap_shell_calls_total`, with the labels `row`, `toolset` and `error_class`. No argument or output text SHALL be recorded.
 
 #### Scenario: A known command
 - **WHEN** a shell call runs `pytest -x tests/secret_path` and exits with 1
@@ -163,6 +163,30 @@ Each `shell` tool call of a roadmap agent SHALL record a command class: the firs
 #### Scenario: An unknown command
 - **WHEN** a shell call runs a command that is not in the list
 - **THEN** the class is `other`
+
+#### Scenario: cd then pytest
+- **WHEN** a test calls `command_class("cd /work/repo && pytest -q tests/x.py")`
+- **THEN** the result is `pytest`
+
+#### Scenario: cd then git status after a semicolon
+- **WHEN** a test calls `command_class("cd /work/repo; git status")`
+- **THEN** the result is `git`
+
+#### Scenario: uv run pytest
+- **WHEN** a test calls `command_class("cd /work/repo && uv run pytest -q")` and `command_class("uv run pytest -q")`
+- **THEN** both results are `pytest`
+
+#### Scenario: uv run with an option after run
+- **WHEN** a test calls `command_class("uv run --no-sync pytest -q")`
+- **THEN** the result is `uv`
+
+#### Scenario: Standalone cd and uv
+- **WHEN** a test calls `command_class("cd /work/repo")` and `command_class("uv sync")`
+- **THEN** the results are `cd` and `uv`
+
+#### Scenario: A path command keeps no argument
+- **WHEN** a test calls `command_class("cd /work/repo && ./tool tests/secret_path")`
+- **THEN** the result is `other` and the result holds no `secret_path`
 
 ### Requirement: Research tools need a store
 A run SHALL offer `research_lookup` and `research_grep` only when the research store exists. An answer of an unavailable research index SHALL have the error class `index_unavailable`.
@@ -186,11 +210,15 @@ The rule `RoadmapToolErrorsRise` SHALL leave out the series with `error_class` `
 - **THEN** the rule does not fire
 
 ### Requirement: Exit 1 of a search or compare command is empty
-By exception to the exit code rule of a `shell` call, an `exit_code` of 1 of a command of the class `grep`, `rg`, `test` or `diff` SHALL give `outcome="empty"` and `error_class="none"`, because no match or a difference is an answer. An `exit_code` of 2 or more SHALL stay `error`.
+By exception to the exit code rule of a `shell` call, an `exit_code` of 1 SHALL give `outcome="empty"` and `error_class="none"` when the call holds at least one simple command other than `cd`, and each of them, after `uv run`, has the class `grep`, `rg`, `test` or `diff`. A command list with another command SHALL keep `error` for exit code 1. An `exit_code` of 2 or more SHALL stay `error`.
 
 #### Scenario: A search or compare command exits with status 1
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k exit_of_1` runs a `shell` call of `grep`, `rg`, `test` or `diff` with exit code 1
 - **THEN** the sample of value 1 holds `outcome="empty"` and `error_class="none"`, and with exit code 2 it holds `outcome="error"` and `error_class="exit_nonzero"`
+
+#### Scenario: A later command fails with status 1 after a search command
+- **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k exit_of_1` runs a `shell` call of `cd /work/repo && test -f x && pytest -q` with exit code 1
+- **THEN** the sample of value 1 holds `outcome="error"` and `error_class="exit_nonzero"`
 
 ### Requirement: A command that does not start in time is a failed call
 The agents of the implement, fix-checks and stage jobs SHALL give a `TimeoutError` of a file or shell tool of `Coder` to the model as a failed call, and the run SHALL continue. The text of the call SHALL say that the call has no result, that a command can have run in part, and that the model must read the state of the checkout. The call SHALL count toward the limits of the run, and with `error_class="timeout"` unless its finished event counted it. Each other tool error SHALL keep its behavior.
@@ -202,3 +230,10 @@ The agents of the implement, fix-checks and stage jobs SHALL give a `TimeoutErro
 #### Scenario: No command starts
 - **WHEN** no command starts, the model calls `shell` each time, and `roadmap.implement.max_requests` is 3
 - **THEN** the run ends with the class `limit_reached` and the limit `max_requests`
+
+### Requirement: Command class on a parse error
+When the Bash parser finds an error in the command of a `shell` tool call, the command class SHALL be the first word of the command, after `redact_text` and the strip of any leading `NAME=value` word, when it is in the fixed list `SHELL_COMMAND_CLASSES`, else `other`.
+
+#### Scenario: Malformed command falls back to the first word
+- **WHEN** a test calls `command_class('uv run pytest -q "unterminated')`
+- **THEN** the result is `uv` and the call raises no exception
