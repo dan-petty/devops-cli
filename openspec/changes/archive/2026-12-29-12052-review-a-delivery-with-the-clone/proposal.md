@@ -1,11 +1,11 @@
-# Proposal: #12052 and #12053
+# Proposal: #12052
 
 ## Why
 
 The review of a delivery misses defects that a person or an agent repairs later, and it names the defects of one head in different rounds. Of the 91 Service pull requests of 2026-12-24 to 2026-12-28 with a clean verdict, 27 got a later repair by a person or an agent. 54 of the 116 reviewed pull requests needed more than one round, and 33 needed three or more.
 
 - #12052: the reviewer of defects reads only the diff. It cannot see a caller, a guard or a test outside the diff.
-- #12053: its prompt asks for a verdict and one place, so a defect of the first head is often named only in a later round.
+- #12053: its prompt asks for a verdict and one place, so a defect of the first head is often named only in a later round. The change `12053-name-each-defect-in-the-first-review` holds that part.
 
 The two issues change the same prompt and the same module, so one pull request closes both.
 
@@ -24,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `roadmap-pr-review`: two added requirements for the two runs and their one reply. Seven modified requirements, three of them with a new name, because the confirm run, the budget and the failure rules now apply to a delivery too.
+- `roadmap-pr-review`: one added requirement for the two runs. Seven modified requirements, three of them with a new name, because the confirm run, the budget and the failure rules now apply to a delivery too.
 
 ## Impact
 

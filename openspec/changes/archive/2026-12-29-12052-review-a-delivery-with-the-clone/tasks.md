@@ -4,7 +4,7 @@
 
 Kind: behavior.
 
-- [x] 1.1 Write the failing tests in `tests/roadmap/steps/test_roadmap_step_review_confirm.py`: the read tools and the judged head, two runs with one request, the joined reply, a discard with no place, a failed run, and a clone without the head.
+- [x] 1.1 Write the failing tests in `tests/roadmap/steps/test_roadmap_step_review_confirm.py`: the read tools and the judged head, two runs with one request, a failed run, and a clone without the head.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_review_confirm.py`
 - [x] 1.2 Add `delivery_replies` and the prompt `roadmap_review_delivery.md`, and call it in the phase `agent`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps tests/ai/client/test_agent_names.py`
@@ -29,4 +29,3 @@ Kind: documents.
 ## Workflow follow-up
 
 - Pending an agent: after the release, read the first 10 reviews of deliveries. Post one comment on #12052 with the count of the places, the time and the cost of each review.
-- Pending an agent: 7 days after the release, compare the rounds and the later repairs of the Service pull requests with the numbers of the proposal. Post one comment on #12053.

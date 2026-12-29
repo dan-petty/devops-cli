@@ -833,7 +833,7 @@ def test_a_mergeable_run_adds_nothing_to_the_joined_reply(plan: _Round) -> None:
     report = plan.publish()
     assert report.verdict is Verdict.NEEDS_FIX
     assert ["src/caller.py:4" in line for line in report.evidence] == [True]
-    assert CLEAN.reason not in report.reason.partition("|")[2]
+    assert CLEAN.reason not in report.reason
 
 
 @pytest.mark.parametrize(
