@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.30](https://github.com/dan-petty/devops-cli/compare/v0.450.29...v0.450.30) (2026-12-29)
+
+
+### Bug Fixes
+
+* **roadmap:** give the plan of an alert the live values of its ([#12061](https://github.com/dan-petty/devops-cli/issues/12061)) ([4500e16](https://github.com/dan-petty/devops-cli/commit/4500e160610761a5df6ec12d2c08f1d54b70ffb9))
+
 ## [0.450.29](https://github.com/dan-petty/devops-cli/compare/v0.450.28...v0.450.29) (2026-12-29)
 
 
