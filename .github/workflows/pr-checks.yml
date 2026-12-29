@@ -36,7 +36,7 @@ jobs:
     name: Semantic PR title
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.20.5@sha256:b2f631176e7dd1084253690b501a7aa7e1658bcc21ab01933a65d604e2fb8732
+      image: ghcr.io/dan-petty/devtools:1.20.6@sha256:2affdd844f7bcbaf618d5cd64e289da6a4f1080001db08183f61386995346fa4
     timeout-minutes: 10
     permissions:
       contents: read
