@@ -46,39 +46,41 @@ Non-Goals:
 - `PrometheusContentTypeError` becomes `ConfigurationError(f"prometheus.url: {exc}")`, as at `src/devops_cli/roadmap/incident.py:783`.
 - A reply whose `status` is not `success` raises `ServiceRequestError` with `service="Prometheus"`, `status_code=None`, `attempts=1` and `seconds=0.0`, in the shape of `_reply_error` at `src/devops_cli/roadmap/incident.py:444`.
 
-`PrometheusFacts` is a frozen model with `extra="forbid"`, as `AlertFacts` at line 170 is:
+`PrometheusFacts` is a frozen model with `extra="forbid"`, as `AlertFacts` at line 170 is. It holds `rules: tuple[PrometheusRuleFacts, ...]` and `truncated: bool`, and `PrometheusRuleFacts` holds `expression: str` and `text: str`, the masked, bounded text of the series of that expression, one line for each series. An empty `rules` means that the rules reply held no alerting rule named `name`.
 
-- `expression: str | None` — the `query` of the alerting rule named `name`, or None when the rules reply holds no such rule.
-- `text: str` — the masked, bounded text of the series, one line for each series.
-- `truncated: bool` — whether the reply held more series or more characters than the limits.
-
-`AlertFacts` gains `prometheus: PrometheusFacts | None = None`, and `AlertFacts` is a model with `extra="forbid"`, so the stage input holds the three fields of `PrometheusFacts` next to the alert facts.
+`AlertFacts` gains `prometheus: PrometheusFacts | None = None`, and `AlertFacts` is a model with `extra="forbid"`, so the stage input holds the Prometheus facts next to the alert facts.
 
 `_alert_of` at `src/devops_cli/roadmap/stage/stage_job_phases.py:359` calls `alert_prometheus` after the quiet-close decision and before it returns the facts: a quiet alert that a merged `fix` commit closes plans nothing, so it reads no rule, and a failed Prometheus read never stops a close. The error leaves `_alert_of` and the run ends as `ci_infra` through `except DevOpsCLIError` at line 655.
 
-### Find the alerting rule by name and read its expression
+### Find each alerting rule of the name and read its expression
 
-The lookup walks `data.groups[].rules[]` of `client.rules()` and takes the rule whose `name` equals the alert name and whose `type` is `alerting`; a rule of the type `recording` of that name is no alert rule. A rules reply with no such rule gives `expression=None`, sends no instant query and no range query, and the task states that Prometheus held no alerting rule of that name.
+The lookup walks `data.groups[].rules[]` of `client.rules()` and takes each rule whose `name` equals the alert name and whose `type` is `alerting`; a rule of the type `recording` of that name is no alert rule. Two alerting rules can hold one name with two expressions, so the read holds each of them with the series of its own expression, and the two limits apply to the total of each of them. A rules reply with no such rule gives no rule entry, sends no instant query and no range query, and the task states that Prometheus held no alerting rule of that name.
 
 That is not a `ci_infra` failure on purpose: an alert that a change renamed or deleted, as #10066 replaced the alert of #10056, leaves no rule, and a plan of that issue must still be able to say `Premise verdict: false` and name the replacement. A `ci_infra` end would retry the item forever.
 
 ### The 7-day range and its bounds
 
-The instant read is `client.query(expression)`, parsed with `PrometheusQueryResult.from_instant_response`. The range read runs only when `selectors(expression)` at `src/devops_cli/prometheus/promql.py:389` is not empty: that function returns `[]` for `1` and for `vector(1)` and one selector for `up == 0`, so an expression with no series gets no range and no maximum or minimum. The range is `client.query_range(expression, **daily_range(now, days=CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS))`, with `daily_range` at `src/devops_cli/roadmap/job_grade_report.py:1277` (step `1d`) and the new constant `CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS = 7` in `src/devops_cli/config/constants.py`.
+The instant read is `client.query(expression)`, parsed with `PrometheusQueryResult.from_instant_response`. The range read runs only when `selectors(expression)` at `src/devops_cli/prometheus/promql.py:389` is not empty: that function returns `[]` for `1` and for `vector(1)` and one selector for `up == 0`, so an expression with no series gets no range and no maximum or minimum. The range read runs also when the instant reply holds no series: an expression such as `up == 0` returns a series only while its condition is true, and a stopped alert keeps its range values.
+
+The range is `client.query_range(expression, start=..., end=..., step=CONST_ROADMAP_STAGE_ALERT_RANGE_STEP)` over `CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS = 7` days. The step is 5 minutes and not the one day of `daily_range` at `src/devops_cli/roadmap/job_grade_report.py:1277`: on 2026-12-29 the live Prometheus showed 259 of 275 warning alert series with a 5-minute step and 84 with a daily step. Seven days at 5 minutes gives about 2,017 samples for each series, below the limit of 11,000 of Prometheus. Both constants go in `src/devops_cli/config/constants.py` beside `CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES`.
 
 The maximum and the minimum of a series come from the `float` of each of its finite samples in the range reply, and the text holds the sample text of the largest and of the smallest sample as Prometheus gave it, so no number is reformatted. The range series is matched to the instant series by its whole label set, so a series that the range reply does not hold keeps its value and shows no maximum or minimum.
 
 ### Render, mask and bound the text
 
-The text holds one line for each series, in the order of the instant reply: the label set as `name="value"` pairs joined with `, `, then `value=<instant>`, and then `max=<max> min=<min>` where the range reply holds the series. A series count above `CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES` (20) drops the series past the limit and sets `truncated`. The text then goes through `mask_secrets` at `src/devops_cli/security/sanitizer.py:1271`, and only then is it cut to `CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS` (20000) characters with `truncated` set, because a cut before the masking could leave part of a secret in the text. Both constants go in `src/devops_cli/config/constants.py` beside `CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES` at line 4539 and each gets an entry of the class `kept` in the table of `tests/roadmap/test_roadmap_limit_classes.py`, as that constant does at line 966. The two limits bound what a plan request holds, so a reply of each series of a whole fleet cannot exhaust the model context.
+The text holds one line for each series of the instant reply first, and then one line for each series that only the range reply holds: the label set as `name="value"` pairs joined with `, `, then `value=<instant>` and `max=<max> min=<min>` where the range reply holds the series, or `value=none now` with its `max` and `min` for the other series of the range reply. The maximum and the minimum are the sample text of the largest and of the smallest finite sample, so no number is reformatted.
+
+A series count above `CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES` (20) drops the series past the limit and sets `truncated`, across all the rules together. The text then goes through `mask_secrets` at `src/devops_cli/security/sanitizer.py:1271`, and only then is it cut to `CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS` (20000) characters with `truncated` set, because a cut before the masking could leave part of a secret in the text. Both constants go in `src/devops_cli/config/constants.py` beside `CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES` at line 4539 and each gets an entry in the table of `tests/roadmap/test_roadmap_limit_classes.py`, as that constant does at line 966. The two limits bound what a plan request holds, so a reply of each series of a whole fleet cannot exhaust the model context.
 
 ### The task of the agent
 
-`stage_task` at `src/devops_cli/roadmap/stage/stage_job_phases.py:698` appends one part after the alert part when `inputs.alert.prometheus` is not None, from three new messages of `src/devops_cli/lang/en/messages.py`:
+`stage_task` at `src/devops_cli/roadmap/stage/stage_job_phases.py:698` appends one part after the alert part when `inputs.alert.prometheus` is not None, from new messages of `src/devops_cli/lang/en/messages.py`:
 
-- `stage_agent_task_prometheus`: the expression, the text as data, and the rule "The plan MUST NOT return this item for a live read of a series that this text holds." The message names the instant value and the 7-day maximum and minimum so the plan reads the columns.
-- `stage_agent_task_prometheus_no_series`: the expression returned no series.
+- `stage_agent_task_prometheus`: for each rule, the expression and the text as data. The message names the instant value, the `value=none now` line and the 7-day maximum and minimum, and states that a maximum and a minimum cover only the samples for which the condition of the expression was true.
+- `stage_agent_task_prometheus_no_series`: the expression returned no series, only when both replies are empty.
 - `stage_agent_task_prometheus_no_rule`: Prometheus held no alerting rule named `{alert}`.
+- `stage_agent_task_prometheus_truncated`: the text is truncated at the two limits.
+- `stage_agent_task_prometheus_rule` and `stage_agent_task_prometheus_rule_truncated`: the rule "The plan MUST NOT return this item for a live read of a series that this text holds", and, when the text is truncated, the same rule for the series that the text shows with the statement that a series that the limit removed can need a live read.
 
 The rule stands in the task of one item and not in `src/devops_cli/ai/tasks/roadmap_stage_coder.md`, because the rule of line 36 of that prompt returns an item whose wanted result first needs a live read, and the exception holds only for the series that this one stage input carries. A plan reads the exception where it reads the data, and the prompt keeps its general rule. Its regression test `tests/roadmap/stage/test_roadmap_stage_agent_workspace.py` holds the prompt rules and stays as it is.
 
@@ -94,7 +96,7 @@ A NetworkPolicy selects no container, so the `agent` container can also call the
 
 ### The tests
 
-`tests/roadmap/stage/test_roadmap_stage_plan_checks.py` gains a `_prometheus` helper that sets `prometheus.url` and serves `/api/v1/rules`, `/api/v1/query` and `/api/v1/query_range` through `github_api.serve`, as `_alertmanager` at line 181 serves Alertmanager. `_alertmanager` calls it, so each existing alert test keeps its Prometheus read and passes; `_prometheus` returns the answer that a test overrides for the over-the-limit, the failed-read and the secret cases. The new tests cover the firing series, the instant reply with no series, the rules reply with no rule, the 7-day range, the expression `1`, an HTTP error, a reply that is not JSON, a reply with the status `error`, the unset URL, a series limit over the bound, a character limit over the bound, a secret-looking label value, the agent phase with the prepare result and the task with the held series.
+`tests/roadmap/stage/test_roadmap_stage_plan_checks.py` gains a `_prometheus` helper that sets `prometheus.url` and serves `/api/v1/rules`, `/api/v1/query` and `/api/v1/query_range` through `github_api.serve`, as `_alertmanager` at line 181 serves Alertmanager. `_alertmanager` calls it and passes the answers of a test through to it, so each existing alert test keeps its Prometheus read and passes. The new tests cover the firing series, both replies with no series, a series that only the range reply holds, the order of the instant and the range series, a series that the range reply does not hold, two rules with one name, the step and the window of the range request, the expression `1`, the rules reply with no rule, an HTTP error, a reply that is not JSON, a reply with the status `error`, the unset URL, a series limit over the bound, a character limit over the bound, a secret-looking label value, the agent phase with the prepare result, the truncated rule and the source of the module.
 
 ## Rejected alternatives
 

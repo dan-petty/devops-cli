@@ -22,7 +22,12 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 import pytest
 
-from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
+from devops_cli.config.constants import (
+    CONST_ROADMAP_PHASE_INPUT_FILE,
+    CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
+    CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES,
+)
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.files import RunFolders
@@ -33,6 +38,7 @@ from devops_cli.roadmap.stage.stage_job_phases import (
     publish_stage_job,
     stage_task,
 )
+from devops_cli.roadmap.stage.stage_plan_checks import alert_prometheus
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
@@ -42,6 +48,7 @@ from devops_cli.roadmap.stores.store import (
 )
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
@@ -92,6 +99,16 @@ ALERT_BODY_10056 = (
     "<!-- devops-incident-class: warning:RoadmapServiceRoundsTicket3d:ns=devops -->"
 )
 _AM_URL = "http://alertmanager.example.com:9093"
+_PROM_URL = "http://prometheus.example.com:9090"
+_PROM_RULES = "/api/v1/rules"
+_PROM_QUERY = "/api/v1/query"
+_PROM_RANGE = "/api/v1/query_range"
+_FIRING_LABELS: dict[str, str] = {
+    "__name__": "up",
+    "alertname": ALERT_NAME,
+    "instance": "api-1",
+}
+_FIRING_LABELS_TEXT = f'alertname="{ALERT_NAME}", instance="api-1"'
 DRIFT_FIX = "fix(monitoring): exit 0 on drift (#10240)"
 # The Feasibility section of the plan of #10056 (pull request #10228).
 FEASIBILITY_10056 = (
@@ -178,18 +195,111 @@ def _reads(api: GitHubApiFake, number: int) -> int:
     return sum(1 for r in api.sent if r.method == "GET" and r.url.path == path)
 
 
+def _rule(
+    name: str = ALERT_NAME, expression: str = "up == 0", *, kind: str = "alerting"
+) -> dict[str, Any]:
+    """One rule of a Prometheus rules reply."""
+    return {"name": name, "type": kind, "query": expression}
+
+
+def _rules_reply(*rules: dict[str, Any]) -> dict[str, Any]:
+    """A Prometheus rules reply of the one group that holds `rules`."""
+    return {"status": "success", "data": {"groups": [{"name": "g", "rules": list(rules)}]}}
+
+
+def _instant_reply(*series: tuple[dict[str, str], str]) -> dict[str, Any]:
+    """A Prometheus instant reply of each `(labels, value)` of `series`."""
+    return {
+        "status": "success",
+        "data": {
+            "result": [{"metric": labels, "value": [1735689600, value]} for labels, value in series]
+        },
+    }
+
+
+def _range_reply(*series: tuple[dict[str, str], list[str]]) -> dict[str, Any]:
+    """A Prometheus range reply of each `(labels, values)` of `series`."""
+    return {
+        "status": "success",
+        "data": {
+            "result": [
+                {
+                    "metric": labels,
+                    "values": [
+                        [1735689600 + index * 300, value] for index, value in enumerate(values)
+                    ],
+                }
+                for labels, values in series
+            ]
+        },
+    }
+
+
+_PromAnswer = dict[str, Any] | httpx2.Response
+_PromReply = _PromAnswer | Callable[[httpx2.Request], _PromAnswer]
+
+
+def _prometheus(
+    config: Callable[..., Path],
+    github_api: GitHubApiFake,
+    *,
+    rules: _PromReply | None = None,
+    instant: _PromReply | None = None,
+    ranged: _PromReply | None = None,
+) -> None:
+    """Set `prometheus.url` and serve `/api/v1/rules`, `/api/v1/query` and
+    `/api/v1/query_range` through `github_api`. Without an argument a read answers with the alerting
+    rule `up == 0` of `ALERT_NAME`, one firing series of value `0`, and the range of that series
+    with the values `0` and `3`. Each argument replaces the answer of its read: a `dict` answers as
+    JSON, an `httpx2.Response` as it is, and a callable decides from the request."""
+    config(prometheus={"url": _PROM_URL})
+    answers: dict[str, _PromReply] = {
+        _PROM_RULES: _rules_reply(_rule()) if rules is None else rules,
+        _PROM_QUERY: _instant_reply((_FIRING_LABELS, "0")) if instant is None else instant,
+        _PROM_RANGE: (_range_reply((_FIRING_LABELS, ["0", "3"])) if ranged is None else ranged),
+    }
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(_PROM_URL):
+            return None
+        answer = answers.get(request.url.path)
+        if answer is None:
+            return httpx2.Response(404)
+        if callable(answer):
+            answer = answer(request)
+        if isinstance(answer, httpx2.Response):
+            return answer
+        return httpx2.Response(200, json=answer)
+
+    github_api.serve(serve)
+
+
+def _prometheus_reads(github_api: GitHubApiFake, path: str | None = None) -> list[httpx2.Request]:
+    """The requests that the fake received for Prometheus, or for one `path` of it."""
+    return [
+        request
+        for request in github_api.sent
+        if str(request.url).startswith(_PROM_URL) and (path is None or request.url.path == path)
+    ]
+
+
 def _alertmanager(
     config: Callable[..., Path],
     github_api: GitHubApiFake,
     *,
     firing: bool,
     suppressed: str | None = None,
+    rules: _PromReply | None = None,
+    instant: _PromReply | None = None,
+    ranged: _PromReply | None = None,
 ) -> None:
     """Set `roadmap.incident.alertmanager_url` and serve an Alertmanager whose alert of
     `ALERT_NAME` fires, or that holds no alert. With `suppressed` (`silenced` or `inhibited`), the
     alert is in that state, so a query that sets that filter to false does not list it. The
-    always-firing `Watchdog` alert is in each answer."""
+    always-firing `Watchdog` alert is in each answer. The Prometheus read of `prepare` answers from
+    `_prometheus`, with `rules`, `instant` and `ranged` as the answers of its reads."""
     config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
+    _prometheus(config, github_api, rules=rules, instant=instant, ranged=ranged)
 
     def serve(request: httpx2.Request) -> httpx2.Response | None:
         if not str(request.url).startswith(f"{_AM_URL}/api/v2/"):
@@ -1016,3 +1126,518 @@ def test_a_failed_read_of_the_filing_time_of_an_alert_issue_fails_the_item_as_ci
 
     assert _record(store, number)[StageRecordKey.FAILED_CLASS] == FailureClass.CI_INFRA.value
     assert json.loads((folders.state / "state.json").read_text(encoding="utf-8"))["ended"]
+
+
+def _alert_task(folders: RunFolders) -> str:
+    return stage_task(_inputs(folders), Path("/run/roadmap/work/github"), ())
+
+
+def _failed_alert_prepare(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+) -> tuple[StageJobRun | None, RunFolders, int]:
+    folders = RunFolders(tmp_path / "run").make()
+    number = seed_stageable(store, body=ALERT_BODY)
+    run = prepare_stage_job(
+        store, folders, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=datetime.now(UTC)
+    )
+    return run, folders, number
+
+
+def test_the_task_of_a_firing_alert_holds_the_expression_the_labels_and_the_value(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    alert = _inputs(folders).alert
+    assert alert is not None
+    assert alert.prometheus is not None
+    assert [found.expression for found in alert.prometheus.rules] == ["up == 0"]
+    assert alert.prometheus.truncated is False
+    assert "up == 0" in task
+    assert f"{_FIRING_LABELS_TEXT} value=0 max=3 min=0" in task
+    assert "MUST NOT return this item for a live read of a series that this text holds" in task
+    assert "truncated" not in task
+
+
+def test_the_task_states_that_the_expression_returned_no_series(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply(),
+        ranged=_range_reply(),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    assert "up == 0" in task
+    assert "returned no series" in task
+    assert "MUST NOT return this item for a live read" not in task
+
+
+def test_the_task_holds_a_series_that_only_the_range_reply_holds(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply(),
+        ranged=_range_reply((_FIRING_LABELS, ["0", "3"])),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    assert f"{_FIRING_LABELS_TEXT} value=none now max=3 min=0" in task
+    assert "returned no series" not in task
+
+
+def test_the_task_holds_the_series_of_the_instant_reply_first(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    gone = {"__name__": "up", "alertname": ALERT_NAME, "instance": "api-0"}
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply((_FIRING_LABELS, "0")),
+        ranged=_range_reply((gone, ["1", "2"]), (_FIRING_LABELS, ["0", "3"])),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    text = _inputs(folders).alert.prometheus.rules[0].text
+    lines = text.splitlines()
+    assert lines[0] == f"{_FIRING_LABELS_TEXT} value=0 max=3 min=0"
+    assert (
+        lines[1]
+        == 'alertname="GitHubSettingsDriftFailed", instance="api-0" value=none now max=2 min=1'
+    )
+
+
+def test_a_series_that_the_range_reply_does_not_hold_keeps_its_value_alone(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    other = {"__name__": "up", "alertname": ALERT_NAME, "instance": "api-2"}
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply((_FIRING_LABELS, "0"), (other, "1")),
+        ranged=_range_reply((_FIRING_LABELS, ["0", "3"])),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    text = _inputs(folders).alert.prometheus.rules[0].text
+    assert text.splitlines()[1] == 'alertname="GitHubSettingsDriftFailed", instance="api-2" value=1'
+
+
+def test_the_task_holds_each_alerting_rule_of_the_name_with_its_own_series(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    first = {"__name__": "up", "alertname": ALERT_NAME, "instance": "api-0"}
+    second = {"__name__": "up", "alertname": ALERT_NAME, "instance": "api-1"}
+
+    def instant(request: httpx2.Request) -> dict[str, Any]:
+        expr = request.url.params["query"]
+        return _instant_reply((first, "0") if expr == "up == 0" else (second, "1"))
+
+    def ranged(request: httpx2.Request) -> dict[str, Any]:
+        expr = request.url.params["query"]
+        return _range_reply((first, ["0", "3"]) if expr == "up == 0" else (second, ["1", "2"]))
+
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        rules=_rules_reply(_rule(expression="up == 0"), _rule(expression="up == 1")),
+        instant=instant,
+        ranged=ranged,
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    rules = _inputs(folders).alert.prometheus.rules
+    assert [found.expression for found in rules] == ["up == 0", "up == 1"]
+    assert 'instance="api-0" value=0 max=3 min=0' in task
+    assert 'instance="api-1" value=1 max=2 min=1' in task
+
+
+def test_two_rules_of_one_alerting_name_share_the_one_series_limit(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+
+    def many(prefix: str) -> dict[str, Any]:
+        return _instant_reply(
+            *(
+                ({"__name__": "up", "alertname": ALERT_NAME, "instance": f"{prefix}-{i}"}, "0")
+                for i in range(15)
+            )
+        )
+
+    def instant(request: httpx2.Request) -> dict[str, Any]:
+        return many("a" if request.url.params["query"] == "up == 0" else "b")
+
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        rules=_rules_reply(_rule(expression="up == 0"), _rule(expression="up == 1")),
+        instant=instant,
+        ranged=_range_reply(),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    prometheus = _inputs(folders).alert.prometheus
+    assert sum(len(found.text.splitlines()) for found in prometheus.rules) == 20
+    assert prometheus.truncated is True
+
+
+def test_the_range_read_uses_the_step_of_five_minutes_over_seven_days(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
+
+    prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    [request] = _prometheus_reads(github_api, _PROM_RANGE)
+    params = request.url.params
+    start = datetime.fromisoformat(params["start"])
+    end = datetime.fromisoformat(params["end"])
+    assert params["step"] == "5m"
+    assert end - start == timedelta(days=7)
+
+
+def test_an_expression_with_no_series_selector_sends_no_range_read(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        rules=_rules_reply(_rule(expression="1")),
+        instant=_instant_reply(({}, "1")),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    assert _prometheus_reads(github_api, _PROM_RANGE) == []
+    assert "value=1" in task
+    assert "max=" not in task
+
+
+def test_a_rules_reply_with_no_rule_of_the_alert_holds_no_expression(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        rules=_rules_reply(_rule(name=f"{ALERT_NAME}V2"), _rule(kind="recording")),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    prometheus = _inputs(folders).alert.prometheus
+    assert prometheus is not None
+    assert prometheus.rules == ()
+    assert _prometheus_reads(github_api, _PROM_QUERY) == []
+    assert f"no alerting rule named `{ALERT_NAME}`" in task
+    assert "MUST NOT return this item for a live read" not in task
+
+
+@pytest.mark.parametrize(
+    ("read", "answer"),
+    [
+        ("rules", httpx2.Response(500)),
+        ("instant", httpx2.Response(403)),
+        ("ranged", httpx2.Response(500)),
+        ("rules", httpx2.Response(200, text="<html>sign in</html>")),
+        (
+            "instant",
+            {"status": "error", "error": "parse error", "data": {"result": []}},
+        ),
+        ("ranged", {"status": "error", "error": "timeout", "data": {"result": []}}),
+    ],
+    ids=["rules-500", "instant-403", "range-500", "rules-not-json", "instant-error", "range-error"],
+)
+def test_a_prometheus_read_that_fails_ends_the_item_as_ci_infra_with_no_agent(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+    read: str,
+    answer: dict[str, Any] | httpx2.Response,
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True, **{read: answer})
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run, folders, _ = _failed_alert_prepare(store, gate_repo, tmp_path)
+
+    assert run is not None
+    assert run.exit_code is StageJobExit.EVICTED
+    assert f"class={FailureClass.CI_INFRA.value} " in caplog.text
+    assert json.loads((folders.state / "state.json").read_text(encoding="utf-8"))["ended"] is True
+    assert (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists() is False
+    assert (_branches(gate_repo), _opened_pulls(github_api)) == (["main"], 0)
+
+
+def test_an_unset_prometheus_url_ends_the_item_as_ci_infra_with_a_message_that_names_it(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
+    config(prometheus={"url": None})
+    with pytest.raises(ConfigurationError) as raised:
+        alert_prometheus(None, ALERT_NAME, now=datetime.now(UTC))
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run, folders, _ = _failed_alert_prepare(store, gate_repo, tmp_path)
+
+    assert "prometheus.url" in str(raised.value)
+    assert run is not None
+    assert run.exit_code is StageJobExit.EVICTED
+    assert f"class={FailureClass.CI_INFRA.value} " in caplog.text
+    assert json.loads((folders.state / "state.json").read_text(encoding="utf-8"))["ended"] is True
+    assert (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists() is False
+    assert (_branches(gate_repo), _opened_pulls(github_api)) == (["main"], 0)
+
+
+def test_the_prometheus_text_is_bounded_by_the_series_limit_and_states_the_limit(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply(
+            *(
+                ({"__name__": "up", "alertname": ALERT_NAME, "instance": f"i-{i}"}, "0")
+                for i in range(CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES + 5)
+            )
+        ),
+        ranged=_range_reply(),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    prometheus = _inputs(folders).alert.prometheus
+    assert prometheus.truncated is True
+    assert len(prometheus.rules[0].text.splitlines()) == CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES
+    assert 'instance="i-19"' in task
+    assert 'instance="i-20"' not in task
+    assert "truncated" in task
+    assert "MUST NOT return this item for a live read of a series that this text shows" in task
+
+
+def test_the_prometheus_text_is_cut_to_the_character_limit_after_the_masking(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    secret = "ghp_" + "a" * 36
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply(
+            ({"__name__": "up", "alertname": ALERT_NAME, "instance": "i-0"}, "0"),
+            ({"__name__": "up", "alertname": ALERT_NAME, "token": secret}, "1"),
+            (
+                {
+                    "__name__": "up",
+                    "alertname": ALERT_NAME,
+                    "instance": "x" * CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
+                },
+                "2",
+            ),
+        ),
+        ranged=_range_reply(),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    prometheus = _inputs(folders).alert.prometheus
+    assert prometheus.truncated is True
+    assert len(prometheus.rules[0].text) == CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS
+    assert secret not in task
+    assert secret not in prometheus.rules[0].text
+    assert "truncated" in task
+
+
+def test_a_prometheus_reply_that_fits_the_limits_is_not_truncated(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    prometheus = _inputs(folders).alert.prometheus
+    assert prometheus.truncated is False
+    assert len(prometheus.rules[0].text) < CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS
+
+
+def test_a_secret_looking_label_value_of_a_series_is_masked_in_the_stage_input_and_the_task(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    secret = "ghp_" + "b" * 36
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        instant=_instant_reply(({"__name__": "up", "alertname": ALERT_NAME, "token": secret}, "0")),
+        ranged=_range_reply(),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    prometheus = _inputs(folders).alert.prometheus
+    assert secret not in task
+    assert secret not in prometheus.rules[0].text
+    assert "<masked-github-token>" in prometheus.rules[0].text
+
+
+def test_the_agent_phase_holds_no_prometheus_url_and_calls_prometheus_no_more(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+    after_prepare = len(_prometheus_reads(github_api))
+    task = _alert_task(folders)
+    text = (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).read_text(encoding="utf-8")
+
+    assert after_prepare == 3
+    assert len(_prometheus_reads(github_api)) == after_prepare
+    assert _PROM_URL not in task
+    assert "DEVOPS_CLI_PROMETHEUS_URL" not in task
+    assert _PROM_URL not in text
+
+
+def test_a_quiet_alert_with_a_merged_fix_reads_no_prometheus_rule(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+    folders = RunFolders(tmp_path / "run").make()
+    number = seed_stageable(store, body=ALERT_BODY)
+
+    run = prepare_stage_job(
+        store, folders, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=datetime.now(UTC)
+    )
+
+    assert run is not None
+    assert run.exit_code is StageJobExit.RESULT
+    assert _prometheus_reads(github_api) == []
+
+
+def test_the_stage_prepare_reads_prometheus_with_the_project_client_only() -> None:
+    source = (REPO_ROOT / "src/devops_cli/roadmap/stage/stage_plan_checks.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "PrometheusClient" in source
+    assert "prometheus_api_client" not in source

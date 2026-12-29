@@ -190,6 +190,36 @@ spec:
         - protocol: TCP
           port: 9093
 ---
+# Lets the pods of WorkflowTemplate roadmap-stage reach Prometheus in namespace monitoring on TCP
+# 9090 (#12054). `prepare` of the stage job reads the alerting rule of an alert issue, the instant
+# result of its expression and the 7-day range there, and a failed read ends the item as `ci_infra`
+# with no plan. This policy adds to `agent-egress-client` (agent-egress/networkpolicy.yaml), which
+# also selects the pods and gives them no port 9090. The ingress policy of namespace monitoring in
+# dan-petty/homelab must admit roadmap-stage pods to Prometheus, as it admits the roadmap-incident
+# pods today. The policy selects the whole pod, so the `agent` container reaches the read-only
+# Prometheus query API too, which needs no credential (SECURITY.md).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-stage-prometheus-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: roadmap-stage
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
+---
 # Lets the pods of WorkflowTemplate roadmap-stage reach devops-cli's cache Valkey, valkey-devops, in
 # namespace llm on TCP 6379. `prepare` and `main` read the shared tier of the project brain there
 # (#7293), and the default perimeter, which admits other pods to it, does not select the agent pods

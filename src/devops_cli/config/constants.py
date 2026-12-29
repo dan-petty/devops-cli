@@ -4541,6 +4541,13 @@ CONST_ROADMAP_STAGE_PULL_FILE_PATCH_CHARS: Final[int] = 20000
 # The most merged changes that name the alert of an incident issue in the task of the stage agent
 # (#10319).
 CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES: Final[int] = 20
+# The most Prometheus series and characters that the stage agent reads for the alert of an incident
+# issue, and the window and the step of the 7-day range read of its expression (#12054). The step is
+# 5 minutes because a daily sample misses an alert that fires between two samples.
+CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES: Final[int] = 20
+CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS: Final[int] = 20000
+CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS: Final[int] = 7
+CONST_ROADMAP_STAGE_ALERT_RANGE_STEP: Final[str] = "5m"
 # The most characters that GitHub takes in the body of a comment: `publish` of the stage Job fits
 # the plan-state comment to it (#6705).
 CONST_GITHUB_COMMENT_MAX_CHARS: Final[int] = 65536
