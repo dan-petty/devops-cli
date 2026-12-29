@@ -50,3 +50,4 @@ The personal account owns GitHub App `devops-cli-service`, which roadmap jobs an
 - 2026-12-14: Fact out of date: the Service metrics set has no `repository_hooks: read` (#7038).
 - 2026-12-14: Fact out of date: the incident step mints only `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`, with `contents: write` so GitHub keeps the labels and the assignee of the issue POST (#9554).
 - 2026-12-25: Fact out of date: a refine Job also mints a token that names another `service.repos` repository, with the refine row permissions, to file a deferred part there (#11230).
+- 2026-12-29: Fact out of date: `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` also holds `actions: read` for the failed job read and the job log read of the incident step, which GitHub answers with HTTP 403 in a private repository without it (#12082).

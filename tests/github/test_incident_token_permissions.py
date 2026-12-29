@@ -23,14 +23,15 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
 _EXPECTED_INCIDENT_PERMISSIONS = {
+    "actions": "read",
     "contents": "write",
     "issues": "write",
     "metadata": "read",
 }
 
 
-def test_incident_token_permissions_constant_holds_only_the_three_permissions() -> None:
-    """`CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` asks only for contents/issues write and metadata read."""
+def test_incident_token_permissions_constant_holds_only_the_four_permissions() -> None:
+    """`CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` asks for actions read, contents and issues write and metadata read."""
     from devops_cli.config.constants import CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS
 
     assert CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS == _EXPECTED_INCIDENT_PERMISSIONS
@@ -41,7 +42,7 @@ def test_run_incident_step_mints_only_incident_token_permissions(
     app_identity: GitHubApiFake,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`run_incident_step` scopes its installation token mint to the three incident permissions."""
+    """`run_incident_step` scopes its installation token mint to the four incident permissions."""
     config(roadmap={"incident": {"mode": "on"}})
     app_identity.route("POST", MINT, _installation_token("ghs_inc", timedelta(hours=1)))
 
