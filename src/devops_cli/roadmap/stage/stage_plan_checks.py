@@ -155,8 +155,8 @@ _NOT_BUILT: Final[frozenset[str]] = frozenset(
         "alternatives rejected",
     }
 )
-# The file that a capture command writes: a redirect or `tee`. It is no input of the command.
-_WRITTEN: Final[re.Pattern[str]] = re.compile(r"(?:>>?|\|\s*tee(?:\s+-a)?\s)\s*[^\s|]+")
+# The characters of the operators of a shell: a word with no other character is an operator.
+_OPERATOR: Final[frozenset[str]] = frozenset("();<>|&")
 _PARSES: Final[re.Pattern[str]] = re.compile(r"\b(?:pars|decod)\w*", re.IGNORECASE)
 # The lines of a plan that run a command and do not say what the code reads.
 _COMMAND_LINE: Final[re.Pattern[str]] = re.compile(
@@ -684,12 +684,33 @@ def _words(command: str) -> list[str]:
     return [word if word.startswith("-") else word.rsplit("/", 1)[-1] for word in _split(command)]
 
 
+def _shell_words(command: str) -> list[str]:
+    """The words of `command` with each operator of the shell as a word, or its words by the
+    spaces when a quote is open. An operator inside a quoted text is a part of that text."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return command.split()
+
+
 def _reads_test(command: str) -> bool:
-    """Whether a word of `command` is a path under `tests/` that the command does not write. A
-    quoted text with a space is no path, so a test path inside it is not read."""
-    return any(
-        "tests/" in word and len(word.split()) == 1 for word in _split(_WRITTEN.sub("", command))
-    )
+    """Whether a word of `command` is a path under `tests/` that no redirect and no `tee` writes.
+    A quoted text with a space is no path, so a test path inside it is not read."""
+    writer = ""
+    for word in _shell_words(command):
+        if _OPERATOR.issuperset(word):
+            writer = word if ">" in word else ""
+        elif word == "tee":
+            writer = word
+        elif writer:
+            # A redirect writes one file, and `tee` writes each file up to the next operator.
+            writer = writer if writer == "tee" else ""
+        elif "tests/" in word and len(word.split()) == 1:
+            return True
+    return False
 
 
 def _is_capture(command: str, parsed: str | None) -> bool:

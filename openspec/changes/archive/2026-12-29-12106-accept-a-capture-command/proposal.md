@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- The rule reads the words of the capture command. It refuses the command only when a word is a path under `tests/`. A quoted text with a space is no path.
+- The rule reads the words of the capture command. It refuses the command only when a word is a path under `tests/`. A quoted text with a space is no path. `shlex` finds the operators of the shell, so a redirect inside a quoted text writes no file.
 
 The change fits one pull request.
 

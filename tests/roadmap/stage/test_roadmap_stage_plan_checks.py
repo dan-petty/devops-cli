@@ -752,6 +752,8 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
         "Sample source: `kilo run < tests/fixtures/kilo.jsonl`.\n",
         "Sample source: `kilo run --file ./tests/fixtures/kilo.jsonl`.\n",
         "Sample source: `kilo run 'tests/fixtures/kilo.jsonl'`.\n",
+        "Sample source: `kilo run --note 'a -> b' --file tests/kilo.json --title 'c >d'`.\n",
+        "Sample source: `kilo run --json > kilo.json tests/fixtures/kilo.jsonl`.\n",
         f"Sample source: https://github.com/{STAGE_REPO}/blob/main/tests/test_kilo.py\n",
         "Sample source: https://github.com/Kilo-Org/kilocode/issues/5\n",
     ],
@@ -764,6 +766,8 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
         "command-that-reads-a-test",
         "option-that-reads-a-test",
         "quoted-path-of-a-test",
+        "read-between-two-quoted-redirect-signs",
+        "read-after-a-redirect",
         "link-into-the-repository",
         "link-of-an-issue",
     ],
@@ -790,6 +794,7 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         f"{DESIGN_10289}Sample source: `kilo run --format json > tests/fixtures/kilo.jsonl`.\n",
         f"{DESIGN_10289}Sample source: `kilo run --format json | tee tests/fixtures/kilo.jsonl`.\n",
         f"{DESIGN_10289}Sample source: `kilo run 'cd /work && pytest -q tests/x.py' --format json`.\n",
+        f"{DESIGN_10289}Sample source: `kilo run 'pytest tests/x.py 2>&1 | tee a.txt' --json`.\n",
     ],
     ids=[
         "capture-command",
@@ -803,6 +808,7 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         "redirect-into-the-tests",
         "tee-into-the-tests",
         "test-path-inside-a-quoted-text",
+        "redirect-inside-a-quoted-text",
     ],
 )
 def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(
