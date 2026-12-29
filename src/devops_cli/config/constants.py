@@ -1857,10 +1857,14 @@ CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "pages": "read",
     "pull_requests": "read",
 }
-# What the token of the incident step asks for (#9554): releases and k8s/ commits plus issue POST
+# What the token of the incident step asks for (#9554): the failed job read `GET /repos/{repo}/`
+# `actions/jobs/{id}` in `_failed_step_text` and the job log read
+# `GET /repos/{repo}/actions/jobs/{id}/logs` in `fetch_job_log` (Actions read, without which GitHub
+# answers HTTP 403 for a private repository, #12082), releases and k8s/ commits plus issue POST
 # label/assignee preservation (Contents write), incident issue search, open, comment and assignee
 # calls (Issues write), and repository metadata (Metadata read).
 CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
+    "actions": "read",
     "contents": "write",
     "issues": "write",
     "metadata": "read",
