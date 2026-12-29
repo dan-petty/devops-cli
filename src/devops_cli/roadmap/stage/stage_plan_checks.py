@@ -155,8 +155,8 @@ _NOT_BUILT: Final[frozenset[str]] = frozenset(
         "alternatives rejected",
     }
 )
-# The file that a capture command writes: a redirect or `tee`. It is no input of the command.
-_WRITTEN: Final[re.Pattern[str]] = re.compile(r"(?:>>?|\|\s*tee(?:\s+-a)?\s)\s*[^\s|]+")
+# The characters of the operators of a shell: a word with no other character is an operator.
+_OPERATOR: Final[frozenset[str]] = frozenset("();<>|&")
 _PARSES: Final[re.Pattern[str]] = re.compile(r"\b(?:pars|decod)\w*", re.IGNORECASE)
 # The lines of a plan that run a command and do not say what the code reads.
 _COMMAND_LINE: Final[re.Pattern[str]] = re.compile(
@@ -639,11 +639,7 @@ def citation_findings(
 
 def _program(command: str) -> str:
     """The program that `command` runs, past `$`, `uv run` and the variables before it."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    for word in words:
+    for word in _split(command):
         if word not in _RUNNERS and "=" not in word:
             return word
     return ""
@@ -675,13 +671,46 @@ def _built(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if line not in rejected)
 
 
+def _split(command: str) -> list[str]:
+    """The words of `command` as the shell reads them, or by its spaces when a quote is open."""
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
 def _words(command: str) -> list[str]:
     """The words of `command`, each program path as its name."""
+    return [word if word.startswith("-") else word.rsplit("/", 1)[-1] for word in _split(command)]
+
+
+def _shell_words(command: str) -> list[str]:
+    """The words of `command` with each operator of the shell as a word, or its words by the
+    spaces when a quote is open. An operator inside a quoted text is a part of that text."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
-        words = shlex.split(command)
+        return list(lexer)
     except ValueError:
-        words = command.split()
-    return [word if word.startswith("-") else word.rsplit("/", 1)[-1] for word in words]
+        return command.split()
+
+
+def _reads_test(command: str) -> bool:
+    """Whether a word of `command` is a path under `tests/` that no redirect and no `tee` writes.
+    A quoted text with a space is no path, so a test path inside it is not read."""
+    writer = ""
+    for word in _shell_words(command):
+        if _OPERATOR.issuperset(word):
+            writer = word if ">" in word else ""
+        elif word == "tee":
+            writer = word
+        elif writer:
+            # A redirect writes one file, and `tee` writes each file up to the next operator.
+            writer = writer if writer == "tee" else ""
+        elif "tests/" in word and len(word.split()) == 1:
+            return True
+    return False
 
 
 def _is_capture(command: str, parsed: str | None) -> bool:
@@ -689,8 +718,7 @@ def _is_capture(command: str, parsed: str | None) -> bool:
     with no such command one with an option or a pipe. A command that reads a test of the
     repository and one of a program that the project owns capture nothing."""
     words = _words(command)
-    read = _WRITTEN.sub("", command)
-    if len(words) < 2 or "tests/" in read or _program(command) in _OWN_PROGRAMS:
+    if len(words) < 2 or _reads_test(command) or _program(command) in _OWN_PROGRAMS:
         return False
     if parsed is not None:
         return _program(parsed).rsplit("/", 1)[-1] in words
