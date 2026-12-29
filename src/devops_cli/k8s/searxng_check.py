@@ -5,8 +5,8 @@ image can change six points, and this module tests each one on a running cluster
 
 - The reply: `GET /search?format=json` answers HTTP 200 with a JSON object of seven keys. The
   format `json` must be in `search.formats`, or the service answers HTTP 403.
-- The categories: each category of the provider (`DEFAULT_SEARXNG_CATEGORIES`) returns a hit, and
-  `general` returns a hit of a web engine, not only an article of `ARTICLE_ENGINES`.
+- The category: the category of the provider (`DEFAULT_SEARXNG_CATEGORY`) returns a hit of a web
+  engine, not only an article of `ARTICLE_ENGINES`.
 - The engines: the scraping and keyed engines of `OFF_ENGINES` stay off. A hit of one of them, or
   one of them in `unresponsive_engines`, means that the settings keep an engine that must stay off.
 - The bang `!name`: a name of an engine that is off stays text and selects no engine.
@@ -31,7 +31,7 @@ from typing import Final, Literal
 import httpx2
 
 from devops_cli.config.constants import CONST_CLOUD_METADATA_PRIMARY_IPV4
-from devops_cli.config.defaults import DEFAULT_SEARXNG_CATEGORIES, DEFAULT_SEARXNG_MAX_REPLY_BYTES
+from devops_cli.config.defaults import DEFAULT_SEARXNG_CATEGORY, DEFAULT_SEARXNG_MAX_REPLY_BYTES
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.http.entry import request_headers
 from devops_cli.k8s.service_probe import (
@@ -76,8 +76,8 @@ REPLY_KEYS: Final = (
 # captcha page from Mojeek, and 200 from startpage.com). On 2026-12-13 a pod of the same egress
 # address got URLs with no host from Google and Brave, and from Bing results that do not match the
 # query (dan-petty/homelab#1414). A name here is a name of the default settings.yml, and a prefix:
-# `brave` also covers `brave.news`. `duckduckgo` and `yahoo` are not here, because the settings keep
-# them for `general`, and `keep_only` keeps each engine that it does not name off.
+# `brave` also covers `brave.news`. `duckduckgo` is not here, because the settings keep it for
+# `general`, and `keep_only` keeps each engine that it does not name off.
 OFF_ENGINES: Final = (
     "brave",
     "braveapi",
@@ -111,20 +111,19 @@ _QUERY_OFF_ENGINE = "!google python"
 _QUERY_EXTERNAL = "!!g python"
 # A category that the provider does not send and no kept engine serves.
 _UNUSED_CATEGORY = "images"
-_GENERAL_CATEGORY = "general"
 _FAULT_STATUS = 500
 _FORMAT_REFUSED_STATUS = 403
 
-Judge = Literal["web", "reply", "text", "recorded"]
+Judge = Literal["web", "text", "recorded"]
 
 
 @dataclass(frozen=True)
 class SearchSpec:
     """One search row: the query and the categories of the request, and how to judge the reply.
 
-    `web`: a full reply with a hit of a web engine. `reply`: a full reply with a hit. `text`: a full
-    reply, with no hit needed, for a query that must stay text. `recorded`: the status is recorded
-    and only a fault or no answer fails.
+    `web`: a full reply with a hit of a web engine. `text`: a full reply, with no hit needed, for a
+    query that must stay text. `recorded`: the status is recorded and only a fault or no answer
+    fails.
     """
 
     name: str
@@ -155,20 +154,13 @@ class PodRow:
 
 
 def search_specs() -> tuple[SearchSpec, ...]:
-    """The six rows, in order. The categories of the first three are those of the provider, and
-    the row of `general` needs a hit of a web engine."""
+    """The four rows, in order. The first one sends the category of the provider and needs a hit
+    of a web engine."""
+    category = DEFAULT_SEARXNG_CATEGORY
     return (
-        *(
-            SearchSpec(
-                f"json-{category}",
-                _QUERY,
-                category,
-                "web" if category == _GENERAL_CATEGORY else "reply",
-            )
-            for category in DEFAULT_SEARXNG_CATEGORIES.split(",")
-        ),
-        SearchSpec("bang-off-engine", _QUERY_OFF_ENGINE, _GENERAL_CATEGORY, "text"),
-        SearchSpec("bang-external", _QUERY_EXTERNAL, _GENERAL_CATEGORY, "recorded"),
+        SearchSpec(f"json-{category}", _QUERY, category, "web"),
+        SearchSpec("bang-off-engine", _QUERY_OFF_ENGINE, category, "text"),
+        SearchSpec("bang-external", _QUERY_EXTERNAL, category, "recorded"),
         SearchSpec("unused-category", _QUERY, _UNUSED_CATEGORY, "recorded"),
     )
 
@@ -263,7 +255,7 @@ def judge_search(spec: SearchSpec, status: int | None, body: bytes) -> SearchRes
         problems = reply_problems(
             status,
             body,
-            expect_hits=spec.judge in {"web", "reply"},
+            expect_hits=spec.judge == "web",
             need_web_hit=spec.judge == "web",
         )
     return SearchResult(spec.name, status, hits, tuple(problems))
@@ -291,7 +283,7 @@ def _search(client: httpx2.Client, base_url: str, spec: SearchSpec) -> SearchRes
 
 
 def send_searches(client: httpx2.Client, base_url: str) -> Iterator[SearchResult]:
-    """Send the six rows through the forward, with no credential. The client must not follow a
+    """Send the four rows through the forward, with no credential. The client must not follow a
     redirect: the answer of `!!g` points to an external site."""
     for spec in search_specs():
         yield _search(client, base_url, spec)

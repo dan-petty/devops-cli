@@ -78,7 +78,7 @@ def _print_pods(rows: list[PodRow]) -> None:
 
 
 def _send_requests(local_port: int, context: str | None) -> list[SearchResult]:
-    """Forward the port, send the six rows and stop the forward."""
+    """Forward the port, send the four rows and stop the forward."""
     with (
         forward_service(
             service=SERVICE,

@@ -126,7 +126,7 @@ def test_an_engine_that_stays_off_and_is_listed_as_unresponsive_is_a_problem(eng
 
 
 def test_a_kept_engine_that_is_unresponsive_is_no_problem() -> None:
-    body = _body(_reply(unresponsive_engines=[["yahoo", "timeout"]]))
+    body = _body(_reply(unresponsive_engines=[["duckduckgo", "timeout"]]))
 
     assert reply_problems(200, body) == []
 
@@ -181,11 +181,8 @@ def test_a_reply_with_no_hit_that_needs_none_has_no_web_problem() -> None:
     assert reply_problems(200, body, expect_hits=False, need_web_hit=True) == []
 
 
-def test_the_general_row_fails_on_an_article_alone_and_the_it_row_does_not() -> None:
+def test_the_general_row_fails_on_an_article_alone() -> None:
     specs = {spec.name: spec for spec in search_specs()}
     body = _body(_reply(results=[_ARTICLE]))
 
-    assert (
-        judge_search(specs["json-general"], 200, body).problems,
-        judge_search(specs["json-it"], 200, body).problems,
-    ) == ((_NO_WEB_HIT,), ())
+    assert judge_search(specs["json-general"], 200, body).problems == (_NO_WEB_HIT,)
