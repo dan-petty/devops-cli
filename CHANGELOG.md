@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.451.3](https://github.com/dan-petty/devops-cli/compare/v0.451.2...v0.451.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ai:** ask SearXNG for the web category only ([#12096](https://github.com/dan-petty/devops-cli/issues/12096)) ([f2c9ef5](https://github.com/dan-petty/devops-cli/commit/f2c9ef52a8a771ac88ce098b5a69a92a5df163ea))
+
 ## [0.451.2](https://github.com/dan-petty/devops-cli/compare/v0.451.1...v0.451.2) (2026-12-29)
 
 
