@@ -922,6 +922,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "new (#10747); the cap of the actions of one task reply, set in `roadmap.task`",
     ),
+    "DEFAULT_ROADMAP_TASK_PAGE_FETCH_MAX": (
+        "setting",
+        "new (#12081); the cap of the page fetches of one task run, set in `roadmap.task`",
+    ),
+    "DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES": (
+        "setting",
+        "new (#12081); the cap of the web searches of one task run, set in `roadmap.task`",
+    ),
     "DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS": (
         "setting",

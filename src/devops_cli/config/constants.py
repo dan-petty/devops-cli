@@ -4057,6 +4057,8 @@ CONST_ROADMAP_RECORD_MARKER: Final[str] = "devops-roadmap-record"
 CONST_ROADMAP_REFINE_START_MARKER: Final[str] = "<!-- devops-roadmap-refine:start -->"
 CONST_ROADMAP_REFINE_END_MARKER: Final[str] = "<!-- devops-roadmap-refine:end -->"
 CONST_ROADMAP_REFINE_MAX_BODY_CHARS: Final[int] = 65536
+# The default most web searches of one investigation, which a caller sets with
+# `InvestigationTools(max_searches=...)` (#12081).
 CONST_ROADMAP_REFINE_MAX_SEARCH_QUERIES: Final[int] = 10
 CONST_ROADMAP_REFINE_SEARCH_RESULTS_PER_QUERY: Final[int] = 5
 # The most tokens that refine's repository context holds (#5464).
@@ -4170,9 +4172,10 @@ CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2
 CONST_ROADMAP_REFINE_TOOL_MAX_LINES: Final[int] = 240
 CONST_ROADMAP_REFINE_TOOL_MAX_CHARS: Final[int] = 8000
-# The tool `fetch_page` of refine's investigation and of the alternatives check (#3890): the most
-# fetches in the run for one item, and the characters of page text that one answer holds. The
-# results of the counter `devops_cli_roadmap_page_fetches_total`.
+# The tool `fetch_page` of refine's investigation and of the alternatives check (#3890): the default
+# most fetches in the run for one item, which a caller sets with `PageFetch(max_fetches=...)`
+# (#12081), and the characters of page text that one answer holds. The results of the counter
+# `devops_cli_roadmap_page_fetches_total`.
 CONST_ROADMAP_PAGE_FETCH_MAX: Final[int] = 3
 CONST_ROADMAP_PAGE_FETCH_MAX_CHARS: Final[int] = 8000
 CONST_ROADMAP_PAGE_FETCH_RESULT_OK: Final[str] = "ok"

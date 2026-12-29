@@ -34,6 +34,10 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_TASK_SCOPES,
     CONST_ROADMAP_TASK_TYPE,
 )
+from devops_cli.config.defaults import (
+    DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES,
+    DEFAULT_ROADMAP_TASK_PAGE_FETCH_MAX,
+)
 from devops_cli.roadmap.agent_run import RunTrace
 from devops_cli.roadmap.commit_title import commit_scope, commit_summary, commit_type
 from devops_cli.roadmap.page_fetch import TOOLSET_REFINE, PageFetch, named_urls
@@ -192,11 +196,20 @@ def task_tools(
     sha: str,
     pages: PageFetch | None = None,
     github: TaskGitHubTools | None = None,
+    max_search_queries: int = DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES,
 ) -> TaskTools:
     """The read tools of the run on commit `sha` of the checkout at `source`: the existing tools of
     the investigation, with the web search and the checked fetch when `pages` is set, and the
-    GitHub read tools when `github` is set. No tool writes."""
-    return TaskTools(source=source, sha=sha, web=pages is not None, pages=pages, github=github)
+    GitHub read tools when `github` is set. No tool writes. The web search runs at most
+    `max_search_queries` searches (#12081)."""
+    return TaskTools(
+        source=source,
+        sha=sha,
+        web=pages is not None,
+        pages=pages,
+        github=github,
+        max_searches=max_search_queries,
+    )
 
 
 def new_tokens(usage: RunUsage) -> int:
@@ -241,16 +254,23 @@ def run_task_agent(
     follow_ups: Iterable[tuple[int, str]] = (),
     fetch: bool = False,
     github: TaskGitHubTools | None = None,
+    page_fetch_max: int = DEFAULT_ROADMAP_TASK_PAGE_FETCH_MAX,
+    max_search_queries: int = DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES,
     clock: Callable[[], float] = time.monotonic,
 ) -> TaskRun:
     """Run the agent once and return its reply, or `stopped` with no reply when the token budget,
-    the time limit or the retries of the reply end the run."""
-    pages = PageFetch(TOOLSET_REFINE, named=named_urls(title, body)) if fetch else None
+    the time limit or the retries of the reply end the run. The web tools take the limits
+    `page_fetch_max` and `max_search_queries` of the run (#12081)."""
+    pages = (
+        PageFetch(TOOLSET_REFINE, named=named_urls(title, body), max_fetches=page_fetch_max)
+        if fetch
+        else None
+    )
     outcome = investigate(
         model,
         load_task_prompt(_PROMPT),
         task_request(number, title, body, max_actions=max_actions, follow_ups=follow_ups),
-        task_tools(source, sha, pages, github),
+        task_tools(source, sha, pages, github, max_search_queries=max_search_queries),
         TaskReply,
         limits=UsageLimits(
             request_limit=CONST_ROADMAP_TASK_MAX_REQUESTS,
