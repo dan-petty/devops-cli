@@ -869,6 +869,15 @@ def test_command_class_names_the_command_after_cd() -> None:
     assert command_class("cd /work/repo") == "cd"
 
 
+def test_command_class_names_no_command_inside_a_substitution() -> None:
+    """A substitution that is no `command` node, such as the value of an assignment or a `for`
+    list or a process substitution, gives no command class (#12103)."""
+    assert command_class("ROOT=$(git rev-parse HEAD); cd repo && pytest -q") == "pytest"
+    assert command_class("ROOT=`git rev-parse HEAD`; cd repo && pytest -q") == "pytest"
+    assert command_class("for f in $(ls); do pytest -q; done") == "pytest"
+    assert command_class("diff <(git show HEAD:a) b") == "diff"
+
+
 def test_command_class_names_the_command_after_uv_run() -> None:
     """`uv run <command>` takes the class of `<command>`, and an option keeps `uv` (#12103)."""
     assert command_class("cd /work/repo && uv run pytest -q") == "pytest"

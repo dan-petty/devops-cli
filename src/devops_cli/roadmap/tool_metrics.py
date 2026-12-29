@@ -140,10 +140,17 @@ def _word_text(node: Any) -> str:
     return text.decode("utf-8", errors="replace")
 
 
+# The node types of a command substitution: the commands that they hold are no separate command
+# of the list, also when the substitution is in a node that is no `command` (#12103).
+_SUBSTITUTION_NODES: Final[frozenset[str]] = frozenset(
+    {"command_substitution", "process_substitution"}
+)
+
+
 def _command_nodes(root: Any) -> Iterable[tuple[str, list[str]]]:
     """Yield the name and the argument words of each simple command of the tree in source order.
-    The walk does not descend into a `command` node, so a `git` inside `$(git ...)` is no separate
-    command (#12103)."""
+    The walk does not descend into a `command` node or a substitution node, so a `git` inside
+    `$(git ...)` is no separate command (#12103)."""
     stack: list[Any] = [root]
     while stack:
         node = stack.pop()
@@ -152,6 +159,8 @@ def _command_nodes(root: Any) -> Iterable[tuple[str, list[str]]]:
             if name is not None:
                 arguments = [_word_text(arg) for arg in node.children_by_field_name("argument")]
                 yield _word_text(name), arguments
+            continue
+        if node.type in _SUBSTITUTION_NODES:
             continue
         stack.extend(reversed(node.named_children))
 
