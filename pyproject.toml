@@ -58,7 +58,7 @@ dependencies = [
     "tree-sitter-markdown==0.5.4",
     "tree-sitter-dockerfile==0.2.0",
     "tree-sitter-yaml==0.7.2",
-    "graphql-core==3.3.2",
+    "graphql-core==3.3.3",
     "statsmodels==0.15.0",
     "scipy==1.18.1",
     "prometheus-client==0.27.0",
