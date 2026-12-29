@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.450.29](https://github.com/dan-petty/devops-cli/compare/v0.450.28...v0.450.29) (2026-12-29)
+
+
+### Bug Fixes
+
+* **roadmap:** keep the implement clone in the gVisor sandbox ([#12071](https://github.com/dan-petty/devops-cli/issues/12071)) ([341352f](https://github.com/dan-petty/devops-cli/commit/341352feee48bb82a95e5ba26854437948b553d0)), refs [#12070](https://github.com/dan-petty/devops-cli/issues/12070)
+* **roadmap:** read the clone in the review of a delivery ([#12065](https://github.com/dan-petty/devops-cli/issues/12065)) ([2bc7496](https://github.com/dan-petty/devops-cli/commit/2bc7496f02fafa163bff8791cd95f5b2080406b1)), refs [#12052](https://github.com/dan-petty/devops-cli/issues/12052) [#12053](https://github.com/dan-petty/devops-cli/issues/12053)
+
+
+### Performance Improvements
+
+* **k8s:** raise CPU limits on throttled roadmap workflow containers ([#12069](https://github.com/dan-petty/devops-cli/issues/12069)) ([7d0d232](https://github.com/dan-petty/devops-cli/commit/7d0d232bd359873546099d710666b5aa4c8dc2a8)), refs [#12067](https://github.com/dan-petty/devops-cli/issues/12067)
+
 ## [0.450.28](https://github.com/dan-petty/devops-cli/compare/v0.450.27...v0.450.28) (2026-12-29)
 
 
