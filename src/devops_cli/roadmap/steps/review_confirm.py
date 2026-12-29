@@ -56,6 +56,7 @@ from devops_cli.roadmap.refine.refine_judge import TOOLSET_JUDGE, stopped_error
 from devops_cli.roadmap.steps.review_facts import (
     EVIDENCE_LINES,
     TEXT_CHARS,
+    ReplyEvidence,
     ReplyVerdict,
     ReviewCase,
     Reviewer,
@@ -357,10 +358,16 @@ def settled_replies(
     return _confirmed(case, replies, claims, tools, "roadmap_review_confirm.md")
 
 
+def _no_place(reason: str) -> ReplyEvidence:
+    """The reason of a run that names no place, as a line of evidence that says so."""
+    return ReplyEvidence(path="no place", note=shorten(reason, 300, placeholder=" ..."))
+
+
 def _joined(replies: Sequence[ReviewReply], files: Sequence[str]) -> ReviewReply:
     """One reply of the runs of one reviewer: the strongest verdict, and the reasons and the evidence
     of the runs that do not answer mergeable. The evidence takes turns between the runs, so the
-    limit of the lines cuts the last ones of each. A discard that `publish` reads as needs fix is
+    limit of the lines cuts the last ones of each. A run with no evidence gives its reason as one
+    line, so the confirm run also answers for it beside the places of another run. A discard that `publish` reads as needs fix is
     one here, so it does not discard on the evidence of another run."""
     asking = [each for each in replies if each.verdict is not ReplyVerdict.MERGEABLE]
     if not asking:
@@ -369,7 +376,7 @@ def _joined(replies: Sequence[ReviewReply], files: Sequence[str]) -> ReviewReply
         ReplyVerdict.NEEDS_FIX if _asks_fix(each, files) else each.verdict for each in asking
     ]
     room = TEXT_CHARS // len(asking) - 1
-    turns = zip_longest(*(each.evidence for each in asking))
+    turns = zip_longest(*(each.evidence or [_no_place(each.reason)] for each in asking))
     return ReviewReply(
         verdict=max(verdicts, key=list(ReplyVerdict).index),
         reason=" ".join(shorten(each.reason, room, placeholder=" ...") for each in asking),

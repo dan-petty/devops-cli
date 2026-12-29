@@ -798,6 +798,44 @@ def test_a_discard_of_one_run_needs_its_own_place_in_the_diff(
     assert plan.publish().verdict is verdict
 
 
+@pytest.mark.parametrize("answer", [ReplyVerdict.NEEDS_FIX, ReplyVerdict.DISCARD])
+def test_a_finding_with_no_place_stays_beside_the_places_of_the_other_run(
+    plan: _Round, answer: ReplyVerdict
+) -> None:
+    """The confirm run gets the reason as a statement of its own, so false places of the other run do
+    not take it away."""
+    bare = ReviewReply(verdict=answer, reason="The retry writes the label twice.", evidence=[])
+    checks = _checks(s1="blocking", s2="false", s3="false")
+
+    script = _delivery(plan, _Judge(), bare.model_dump_json(), DEFECT.model_dump_json(), checks)
+
+    asked = json.loads(script.prompt(2).partition("\n\nStatements:\n")[2])
+    assert [each["effect"] for each in asked] == [bare.reason, *(e.note for e in DEFECT.evidence)]
+    report = plan.publish()
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert [bare.reason in line for line in report.evidence] == [True]
+
+
+def test_a_mergeable_run_adds_nothing_to_the_joined_reply(plan: _Round) -> None:
+    """The caller that breaks is a file outside the diff, which the review names in its text."""
+    caller = ReviewReply(
+        verdict=ReplyVerdict.NEEDS_FIX,
+        reason="A caller passes no value.",
+        evidence=[ReplyEvidence(path="src/caller.py", line=4, note="It fails for the caller.")],
+    )
+    praise = ReplyEvidence(path=SOURCE, line=1, note="This line is right.")
+    clean = CLEAN.model_copy(update={"evidence": [praise]})
+
+    _delivery(
+        plan, _Judge(), clean.model_dump_json(), caller.model_dump_json(), _checks(s1="blocking")
+    )
+
+    report = plan.publish()
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert ["src/caller.py:4" in line for line in report.evidence] == [True]
+    assert CLEAN.reason not in report.reason.partition("|")[2]
+
+
 @pytest.mark.parametrize(
     ("replies", "status"),
     [

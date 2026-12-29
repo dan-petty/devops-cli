@@ -2505,7 +2505,7 @@ class RoadmapReviewConfig(_EvaluateSettingsMixin):
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_REVIEW_ROUNDS,
     )
     token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens that each reviewer of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting. Each run with read tools of a review stops at this count too: it holds all the tokens of their requests and replies",
+        description="The most new tokens that each reviewer of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting. Each run with read tools of a review stops at this count too: it holds all the tokens of the requests and replies of the run",
         default=DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET,
         ge=1,
     )
