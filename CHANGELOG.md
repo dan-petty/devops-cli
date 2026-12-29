@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.451.4](https://github.com/dan-petty/devops-cli/compare/v0.451.3...v0.451.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **github:** let the incident step read failed Actions jobs ([#12100](https://github.com/dan-petty/devops-cli/issues/12100)) ([c455006](https://github.com/dan-petty/devops-cli/commit/c4550061a71f1176d879bf6f3c1a047906dad73e))
+
 ## [0.451.3](https://github.com/dan-petty/devops-cli/compare/v0.451.2...v0.451.3) (2026-12-29)
 
 
