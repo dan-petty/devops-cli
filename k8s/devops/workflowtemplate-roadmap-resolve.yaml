@@ -157,7 +157,7 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
-              cpu: "1"
+              cpu: "4"
               memory: 1Gi
         - name: agent
           image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
@@ -280,7 +280,7 @@ spec:
             cpu: 100m
             memory: 256Mi
           limits:
-            cpu: "1"
+            cpu: "4"
             memory: 1Gi
       volumes:
         - name: run
