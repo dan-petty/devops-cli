@@ -113,7 +113,7 @@ The provider `searxng` SHALL be configured when `search.searxng_url` is set, and
 - **THEN** no request reaches SearXNG and the counter has no point with the backend `searxng`
 
 ### Requirement: The SearXNG provider searches with a JSON request
-The provider SHALL send `GET <address>/search` with `q`, `format=json`, `language` (the value of `search.language`), `categories` and `pageno=1`. It SHALL map each item of `results` that has a `url` to a hit with `url`, `title`, `content` as the snippet, and the provider `searxng`.
+The provider SHALL send `GET <address>/search` with `q`, `format=json`, `language` (the value of `search.language`), `categories=general` and `pageno=1`. It SHALL map each item of `results` that has a `url` to a hit with `url`, `title`, `content` as the snippet, and the provider `searxng`.
 
 #### Scenario: A good reply
 - **WHEN** the providers are `searxng` and the service answers with three results
@@ -121,7 +121,7 @@ The provider SHALL send `GET <address>/search` with `q`, `format=json`, `languag
 
 #### Scenario: The request
 - **WHEN** a search runs for a query with `search.language` set to `de`
-- **THEN** one `GET` reaches `/search` with the parameters `q`, `format=json`, `language=de`, `categories` and `pageno=1`
+- **THEN** one `GET` reaches `/search` with the parameters `q`, `format=json`, `language=de`, `categories=general` and `pageno=1`
 
 ### Requirement: The SearXNG client dials by the configured egress level
 The provider SHALL send its request through the HTTP entry point at the configured level: loopback, or private when `ai.allow_private_network` is set.

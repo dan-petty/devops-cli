@@ -631,11 +631,11 @@ DEFAULT_DUCKDUCKGO_SEARCH_URL: str = "https://html.duckduckgo.com/html/"
 DEFAULT_DUCKDUCKGO_TIMEOUT_SECONDS: float = 15.0
 DEFAULT_DUCKDUCKGO_REGION: str = "us-en"
 DEFAULT_DUCKDUCKGO_SAFESEARCH: str = "moderate"
-# The SearXNG provider (#3927). The categories are those of the engines that the manifest keeps: the
-# general engines, the technical ones (`it`) and the scientific ones (`science`). The live check of
-# #3929 holds them to the pinned image. The reply holds the text of up to 20 results, so the cap
-# leaves room.
-DEFAULT_SEARXNG_CATEGORIES: str = "general,it,science"
+# The SearXNG provider (#3927). It asks only the web engines. SearXNG shows the hits of `it` and
+# `science` before the web hits, so with these categories the first hits had nothing to do with the
+# query, and they hid a refusal of the web engine (#12095). The live check of #3929 holds the
+# category to the pinned image. The reply holds the text of up to 20 results, so the cap leaves room.
+DEFAULT_SEARXNG_CATEGORY: str = "general"
 DEFAULT_SEARXNG_TIMEOUT_SECONDS: float = 30.0
 DEFAULT_SEARXNG_MAX_REPLY_BYTES: int = 1024 * 1024  # 1 MiB
 

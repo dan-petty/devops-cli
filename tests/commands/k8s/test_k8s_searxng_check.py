@@ -1,6 +1,6 @@
 """`devops k8s searxng-check`: the points that a digest bump of SearXNG can change (#3929).
 
-The command forwards a local port to Service `searxng`, sends six search requests with
+The command forwards a local port to Service `searxng`, sends four search requests with
 `format=json`, and tries three connects from throwaway pods, so the NetworkPolicy applies to them.
 The tests fake the process edge and the HTTP edge, and none skips on the state of the host.
 """
@@ -18,7 +18,7 @@ import pytest
 
 from devops_cli.commands.k8s import searxng_check as command
 from devops_cli.config.defaults import (
-    DEFAULT_SEARXNG_CATEGORIES,
+    DEFAULT_SEARXNG_CATEGORY,
     DEFAULT_SHELL_STOP_GRACE_SECONDS,
 )
 from devops_cli.k8s import service_probe
@@ -66,15 +66,10 @@ _PROBE_TEMPLATE_JSON = json.dumps(
 )
 _ROWS = (
     "json-general",
-    "json-it",
-    "json-science",
     "bang-off-engine",
     "bang-external",
     "unused-category",
 )
-_CATEGORIES = DEFAULT_SEARXNG_CATEGORIES.split(",")
-# The engine that answers in each category, as the pinned image does.
-_ENGINE = {"general": "duckduckgo", "it": "github", "science": "arxiv"}
 _KEYS = ("answers", "corrections", "infoboxes", "query", "results", "suggestions")
 
 
@@ -99,12 +94,11 @@ def _search(request: httpx2.Request | RecordedRequest) -> _Search:
 
 
 def _reply(search: _Search, **changes: Any) -> bytes:
-    engine = _ENGINE.get(search.categories, _ENGINE["general"])
     reply: dict[str, Any] = {
         "query": search.q,
         "number_of_results": 0,
         "results": [
-            {"url": "https://example.com/a", "title": "A", "content": "B", "engine": engine}
+            {"url": "https://example.com/a", "title": "A", "content": "B", "engine": "duckduckgo"}
         ],
         "answers": [],
         "corrections": [],
@@ -118,8 +112,8 @@ def _reply(search: _Search, **changes: Any) -> bytes:
 
 class _Service:
     """SearXNG behind the forward, as the pinned image answers. `/healthz` is open, a query that
-    starts with `!!` gets a redirect, and every other query gets a reply with one hit of the
-    engine of its category. A test sets `answer` to give another reply for one search."""
+    starts with `!!` gets a redirect, and every other query gets a reply with one hit of a web
+    engine. A test sets `answer` to give another reply for one search."""
 
     def __init__(self) -> None:
         self.answer: Callable[[_Search], tuple[int, dict[str, str], bytes] | None] | None = None
@@ -196,14 +190,14 @@ def _lines(result: Any, *words: str) -> list[str]:
     return [line for line in result.output.splitlines() if all(w in line for w in words)]
 
 
-def test_six_requests_go_through_the_forward_with_format_json_and_no_credential(
+def test_four_requests_go_through_the_forward_with_format_json_and_no_credential(
     cli: Callable[..., Any], cluster: ProcessFake, web: WebFake
 ) -> None:
     result = _check(cli)
 
     searches = _searches(web)
     plain = [s for s in searches if s.kind == "plain"]
-    unused = {s.categories for s in plain} - set(_CATEGORIES)
+    unused = {s.categories for s in plain} - {DEFAULT_SEARXNG_CATEGORY}
     assert (
         result.exit_code,
         len(searches),
@@ -215,9 +209,9 @@ def test_six_requests_go_through_the_forward_with_format_json_and_no_credential(
         [r for r in web.recorded if "authorization" in r.headers],
     ) == (
         0,
-        6,
-        ["bang-external", "bang-off-engine", "plain", "plain", "plain", "plain"],
-        set(_CATEGORIES),
+        4,
+        ["bang-external", "bang-off-engine", "plain", "plain"],
+        {"general"},
         1,
         {"json"},
         {f"127.0.0.1:{_PORT}"},
@@ -290,7 +284,7 @@ def test_unresponsive_engines_that_is_a_string_fails_the_check(
 ) -> None:
     service.answer = lambda search: (
         (200, {}, _reply(search, unresponsive_engines="duckduckgo: timeout"))
-        if search.kind == "plain" and search.categories == "it"
+        if search.kind == "plain" and search.categories == "general"
         else None
     )
 
@@ -299,19 +293,18 @@ def test_unresponsive_engines_that_is_a_string_fails_the_check(
     assert (result.exit_code, "unresponsive_engines" in result.output) == (1, True)
 
 
-def test_a_category_of_the_provider_with_no_hit_fails_the_check_and_names_it(
+def test_the_general_category_with_no_hit_fails_the_check_and_names_it(
     cli: Callable[..., Any], cluster: ProcessFake, service: _Service
 ) -> None:
     service.answer = lambda search: (
         (200, {}, _reply(search, results=[]))
-        if search.kind == "plain" and search.categories == "science"
+        if search.kind == "plain" and search.categories == "general"
         else None
     )
 
     result = _check(cli)
 
-    assert (result.exit_code, _lines(result, "json-science", "FAILED") != []) == (1, True)
-    assert "science" in result.output
+    assert (result.exit_code, _lines(result, "json-general", "FAILED") != []) == (1, True)
 
 
 def test_a_general_reply_with_only_an_article_fails_the_check_and_names_the_article_engines(
@@ -447,7 +440,7 @@ def test_an_unused_category_that_gets_a_fault_fails_the_check(
 ) -> None:
     service.answer = lambda search: (
         (500, {}, b"error")
-        if search.kind == "plain" and search.categories not in _CATEGORIES
+        if search.kind == "plain" and search.categories != DEFAULT_SEARXNG_CATEGORY
         else None
     )
 

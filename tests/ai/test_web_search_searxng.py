@@ -146,7 +146,7 @@ def test_the_request_is_a_get_of_the_search_path_with_the_json_format(
             "q": _QUERY,
             "format": "json",
             "language": "de",
-            "categories": "general,it,science",
+            "categories": "general",
             "pageno": "1",
         },
         b"",

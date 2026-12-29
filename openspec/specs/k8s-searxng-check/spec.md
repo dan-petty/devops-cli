@@ -1,7 +1,7 @@
 # k8s-searxng-check Specification
 
 ## Purpose
-`devops k8s searxng-check` tests a running SearXNG service for the points that a digest bump can change: the keys of the JSON reply, the categories of the kept engines, the handling of a query that starts with `!`, the engines that must stay off, and the NetworkPolicy peers of the pod. A person runs it again at each bump of the pinned image.
+`devops k8s searxng-check` tests a running SearXNG service for the points that a digest bump can change: the keys of the JSON reply, the category of the provider, the handling of a query that starts with `!`, the engines that must stay off, and the NetworkPolicy peers of the pod. A person runs it again at each bump of the pinned image.
 
 ## Requirements
 
@@ -10,14 +10,7 @@ The command SHALL print each call that it would make and MUST make no request an
 
 #### Scenario: Dry run lists the calls
 - **WHEN** a person runs `devops k8s searxng-check --dry-run` with the process and HTTP fakes installed
-- **THEN** the output lists the port-forward, a line for each of the six search rows, the `kubectl run` of the throwaway pods and the connects, and the process fake and the HTTP fake record no call.
-
-### Requirement: Search rows
-The command SHALL send one `GET /search` request with `format=json` for each of the rows `json-general`, `json-it`, `json-science`, `bang-off-engine`, `bang-external` and `unused-category`, and SHALL send every request through the local forward and with no credential. The categories of the three `json-` rows MUST be those of `DEFAULT_SEARXNG_CATEGORIES`.
-
-#### Scenario: Six requests
-- **WHEN** the command runs against a service that answers each row as the pinned image does
-- **THEN** the HTTP fake records six requests to `/search`, all to the local forward, all with `format=json`, none with an `Authorization` header, and the command exits 0.
+- **THEN** the output lists the port-forward, a line for each of the four search rows, the `kubectl run` of the throwaway pods and the connects, and the process fake and the HTTP fake record no call.
 
 ### Requirement: Reply keys
 The command MUST fail a `json-` row whose reply lacks one of the keys `answers`, `corrections`, `infoboxes`, `query`, `results`, `suggestions` and `unresponsive_engines`, or whose `unresponsive_engines` is not a list, and the output MUST name the key.
@@ -29,21 +22,6 @@ The command MUST fail a `json-` row whose reply lacks one of the keys `answers`,
 #### Scenario: Unresponsive engines is a string
 - **WHEN** the service gives a string for `unresponsive_engines`
 - **THEN** the command exits 1 and the output names `unresponsive_engines`.
-
-### Requirement: Kept categories
-The command MUST fail the `json-` row of a category in `DEFAULT_SEARXNG_CATEGORIES` that returns no hit, and the output MUST name the category. The command MUST also fail the row `json-general` when no hit of its reply comes from an engine outside `wikipedia` and `wikidata`, and the output MUST name both engines.
-
-#### Scenario: A category has no hit
-- **WHEN** the service returns no hit for the category `science`
-- **THEN** the command exits 1 and the output names `science`.
-
-#### Scenario: The general category has only an article
-- **WHEN** the reply of the row `json-general` holds one hit, whose engine is `wikipedia`
-- **THEN** the command exits 1 and the output names `wikipedia` and `wikidata`.
-
-#### Scenario: The general category has a web hit
-- **WHEN** the reply of the row `json-general` holds a hit whose engine is `wikipedia` and a hit whose engine is `duckduckgo`
-- **THEN** the row passes.
 
 ### Requirement: Format json
 The command MUST fail a `json-` row that gets HTTP 403, and the output MUST name `search.formats`.
@@ -142,3 +120,25 @@ The tests of the command MUST run with the process and HTTP fakes and MUST NOT s
 #### Scenario: No cluster
 - **WHEN** the suite runs on a host with no cluster
 - **THEN** each test of the command runs to a pass or a fail, none skips, and no test opens a socket.
+
+### Requirement: Four search rows
+The command SHALL send one `GET /search` request with `format=json` for each of the rows `json-general`, `bang-off-engine`, `bang-external` and `unused-category`, and SHALL send every request through the local forward and with no credential. The category of the row `json-general` MUST be `DEFAULT_SEARXNG_CATEGORY`.
+
+#### Scenario: Four requests
+- **WHEN** the command runs against a service that answers each row as the pinned image does
+- **THEN** the HTTP fake records four requests to `/search`, all to the local forward, all with `format=json`, none with an `Authorization` header, and the command exits 0.
+
+### Requirement: Category of the provider
+The command MUST fail the row `json-general` when its reply has no hit, and the output MUST name the category. The command MUST also fail that row when no hit of its reply comes from an engine outside `wikipedia` and `wikidata`, and the output MUST name both engines.
+
+#### Scenario: The general category has no hit
+- **WHEN** the service returns no hit for the category `general`
+- **THEN** the command exits 1 and the output names `general`.
+
+#### Scenario: The general category has only an article
+- **WHEN** the reply of the row `json-general` holds one hit, whose engine is `wikipedia`
+- **THEN** the command exits 1 and the output names `wikipedia` and `wikidata`.
+
+#### Scenario: The general category has a web hit
+- **WHEN** the reply of the row `json-general` holds a hit whose engine is `wikipedia` and a hit whose engine is `duckduckgo`
+- **THEN** the row passes.
