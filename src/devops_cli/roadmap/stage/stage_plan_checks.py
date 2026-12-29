@@ -31,12 +31,12 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from devops_cli.config.constants import (
     CONST_DEFECT_TITLE_PATTERN,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
-    CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
     CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES,
     CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS,
     CONST_ROADMAP_STAGE_ALERT_RANGE_STEP,
     CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
     CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES,
+    CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
 )
 from devops_cli.exceptions.config import ConfigurationError
@@ -183,13 +183,15 @@ _CAUSE: Final[re.Pattern[str]] = re.compile(
 
 
 class PrometheusRuleFacts(BaseModel):
-    """The expression of one alerting rule named like the alert, and the text of the series that
-    `prepare` read for it (#12054)."""
+    """The expression of one alerting rule named like the alert, the text of the series that
+    `prepare` read for it, and whether the replies held a series (#12054). `text` can be empty
+    when the replies held series that the limits removed."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     expression: str
     text: str
+    had_series: bool = False
 
 
 class PrometheusFacts(BaseModel):
@@ -299,7 +301,7 @@ def alert_prometheus(prometheus_url: str | None, name: str, *, now: datetime) ->
         with PrometheusClient(
             prometheus_url,
             EgressLevel.PRIVATE,
-            timeout=CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
+            timeout=CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS,
         ) as client:
             reply = client.rules()
             _require_success(reply, "the rules read")
@@ -335,7 +337,13 @@ def _prometheus_facts(
             text = text[:chars_left]
             truncated = True
         chars_left -= len(text)
-        rules.append(PrometheusRuleFacts(expression=expression, text=text))
+        rules.append(
+            PrometheusRuleFacts(
+                expression=expression,
+                text=text,
+                had_series=bool(instant.series or ranged.series),
+            )
+        )
     return PrometheusFacts(rules=tuple(rules), truncated=truncated)
 
 

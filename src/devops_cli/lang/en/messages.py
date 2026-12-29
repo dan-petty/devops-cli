@@ -4580,6 +4580,9 @@ class RoadmapMessages:
         "The expression `{expression}` of the alerting rule returned no series now and over "
         "{days} days."
     )
+    stage_agent_task_prometheus_series_omitted: str = (
+        "The limits removed each series of the expression `{expression}` from this text."
+    )
     stage_agent_task_prometheus_no_rule: str = "Prometheus holds no alerting rule named `{alert}`."
     stage_agent_task_prometheus_truncated: str = (
         "The text of the Prometheus series is truncated: it holds at most {series} series and "

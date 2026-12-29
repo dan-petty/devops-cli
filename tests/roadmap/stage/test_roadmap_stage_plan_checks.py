@@ -26,11 +26,13 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
     CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES,
+    CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS,
 )
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.stage import stage_plan_checks
 from devops_cli.roadmap.stage.stage_job import StageJobExit, StageJobRun
 from devops_cli.roadmap.stage.stage_job_phases import (
     StageAgentInput,
@@ -1338,6 +1340,77 @@ def test_two_rules_of_one_alerting_name_share_the_one_series_limit(
     prometheus = _inputs(folders).alert.prometheus
     assert sum(len(found.text.splitlines()) for found in prometheus.rules) == 20
     assert prometheus.truncated is True
+
+
+def test_a_second_rule_whose_series_the_limit_removes_is_not_called_empty(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+
+    def instant(request: httpx2.Request) -> dict[str, Any]:
+        if request.url.params["query"] == "up == 0":
+            return _instant_reply(
+                *(
+                    (
+                        {"__name__": "up", "alertname": ALERT_NAME, "instance": f"a-{i}"},
+                        "0",
+                    )
+                    for i in range(CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES)
+                )
+            )
+        return _instant_reply(({"__name__": "up", "alertname": ALERT_NAME, "instance": "b-0"}, "1"))
+
+    _alertmanager(
+        config,
+        github_api,
+        firing=True,
+        rules=_rules_reply(_rule(expression="up == 0"), _rule(expression="up == 1")),
+        instant=instant,
+        ranged=_range_reply(),
+    )
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    task = _alert_task(folders)
+    assert "returned no series" not in task
+    assert "The limits removed each series of the expression `up == 1` from this text." in task
+    assert _inputs(folders).alert.prometheus.rules[1].text == ""
+
+
+def test_the_prepare_prometheus_client_uses_the_stage_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[float] = []
+
+    class Client:
+        def __init__(self, base_url: str, level: Any, *, timeout: float) -> None:
+            seen.append(timeout)
+
+        def __enter__(self) -> Client:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def rules(self) -> dict[str, Any]:
+            return _rules_reply(_rule())
+
+        def query(self, expression: str) -> dict[str, Any]:
+            return _instant_reply((_FIRING_LABELS, "0"))
+
+        def query_range(self, expression: str, **kwargs: str) -> dict[str, Any]:
+            return _range_reply((_FIRING_LABELS, ["0", "3"]))
+
+    monkeypatch.setattr(stage_plan_checks, "PrometheusClient", Client)
+
+    alert_prometheus(_PROM_URL, ALERT_NAME, now=datetime.now(UTC))
+
+    assert CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS == 120.0
+    assert seen == [120.0]
 
 
 def test_the_range_read_uses_the_step_of_five_minutes_over_seven_days(

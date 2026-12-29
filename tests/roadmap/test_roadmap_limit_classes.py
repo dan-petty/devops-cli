@@ -980,6 +980,11 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the window of the range read of the alert expression in the task of the stage agent "
         "(#12054)",
     ),
+    "CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS": (
+        "kept",
+        "the default query timeout of Prometheus, below the 3-hour deadline of the stage Job "
+        "(#12054)",
+    ),
     "DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER": (
         "setting",
         "new (#4714); 1 h SLO burn-rate incident trigger threshold (owner value 2026-11-11: 14.4)",

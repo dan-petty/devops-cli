@@ -783,11 +783,12 @@ def _prometheus_task(alert: str, facts: PrometheusFacts) -> str:
             )
         )
     for found in facts.rules:
-        template = (
-            texts.stage_agent_task_prometheus
-            if found.text
-            else texts.stage_agent_task_prometheus_no_series
-        )
+        if found.text:
+            template = texts.stage_agent_task_prometheus
+        elif found.had_series:
+            template = texts.stage_agent_task_prometheus_series_omitted
+        else:
+            template = texts.stage_agent_task_prometheus_no_series
         parts.append(
             template.format(
                 expression=found.expression,

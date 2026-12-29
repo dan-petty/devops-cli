@@ -4548,6 +4548,11 @@ CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES: Final[int] = 20
 CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS: Final[int] = 20000
 CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS: Final[int] = 7
 CONST_ROADMAP_STAGE_ALERT_RANGE_STEP: Final[str] = "5m"
+# The bound of each Prometheus read of the stage prepare step (#12054). It is the default of
+# `--query.timeout` in Prometheus: the 7-day range at 5 minutes took 20 to 28 seconds against the
+# live Prometheus on 2026-12-29, and a read that reaches 30 seconds ends the item as `ci_infra`.
+# The pod has a deadline of 3 hours.
+CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS: Final[float] = 120.0
 # The most characters that GitHub takes in the body of a comment: `publish` of the stage Job fits
 # the plan-state comment to it (#6705).
 CONST_GITHUB_COMMENT_MAX_CHARS: Final[int] = 65536

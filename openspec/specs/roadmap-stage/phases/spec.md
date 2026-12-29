@@ -601,8 +601,8 @@ For an incident issue of an alert, `prepare` SHALL read each alerting rule named
 - **WHEN** a recorded Prometheus rules reply holds an alerting rule named `GitHubSettingsDriftFailed` with the expression `up == 0`, and a recorded instant reply holds one series with the labels `alertname="GitHubSettingsDriftFailed", instance="api-1"` and the value `0`
 - **THEN** the stage input holds the expression `up == 0`, and the task of the agent holds the label set `alertname="GitHubSettingsDriftFailed", instance="api-1"` with the value `0`
 
-#### Scenario: An instant reply with no series
-- **WHEN** a recorded instant reply holds no series
+#### Scenario: An instant reply and a range reply with no series
+- **WHEN** a recorded instant reply holds no series and the range reply holds no series
 - **THEN** the stage input holds the expression, and the task of the agent states that the expression returned no series
 
 #### Scenario: A rules reply with no rule of the alert
@@ -695,6 +695,10 @@ A failed read of the alerting rules, of the instant result or of the 7-day range
 #### Scenario: Two rules share the series limit
 - **WHEN** a recorded rules reply holds two alerting rules with one name, and the instant reply of each holds series
 - **THEN** the text of both rules together holds at most `CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES` series and states that the text is truncated
+
+#### Scenario: The limit removes every series of a second rule
+- **WHEN** a recorded rules reply holds two alerting rules with one name, the first rule fills the series limit and the second rule holds a series
+- **THEN** the task of the agent does not state that the expression of the second rule returned no series, and states that the limits removed each series of that expression
 
 #### Scenario: A reply with more characters than the limit
 - **WHEN** a recorded reply holds series whose text is longer than `CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS` characters
