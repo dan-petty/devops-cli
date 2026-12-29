@@ -62,6 +62,9 @@ spec:
       # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
       retryStrategy:
         limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
         expression: "asInt(lastRetry.exitCode) == 75"
       container:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
