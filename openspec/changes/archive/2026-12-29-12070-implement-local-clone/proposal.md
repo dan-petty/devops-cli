@@ -7,7 +7,7 @@ The agent step of `roadmap-implement` runs under gVisor, and its clone is on a v
 ## What Changes
 
 - The agent step of `roadmap-implement` copies the clone to the data folder of the runner and works there. That folder is on the volume `home`, which gVisor holds in the sandbox.
-- At each end of the run, also after a stop signal, the issue branch goes back to the clone on the claim. `publish` and a retry of the step read it there.
+- When the run ends or an exception stops it, the issue branch goes back to the clone on the claim. `publish` and a retry of the step read it there.
 - `docs/CLUSTER.md` tells where the agent works and why.
 
 ## Capabilities
@@ -23,8 +23,7 @@ None.
 ## Impact
 
 - A file that no commit holds stays in the copy. `publish` reads commits only. A retry of the step starts from the last commit.
-- A stop signal ends the agent step with exit code 75, so Argo starts it again. Before, the step ended with exit code 143, and no retry followed.
-- A kill that the process cannot catch, such as an out-of-memory kill, loses the commits of the run. No retry follows such a kill.
+- A signal that ends the process, such as SIGTERM, gives no commits back. This loses nothing that a run reads today: no retry follows exit code 143, and the claim goes with the Workflow.
 - The volume `home` holds the clone too. A full checkout of devops-cli with its virtual environment takes 1.5 GB, and the limit of the volume is 8 GiB.
 
 ## Feasibility

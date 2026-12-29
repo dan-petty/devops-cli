@@ -4774,9 +4774,6 @@ class RoadmapMessages:
     time_budget_spent: str = (
         "The time budget of {seconds} seconds ({setting}) is spent, so {work} does not start."
     )
-    implement_sigterm: str = (
-        "SIGTERM ended the agent phase, and the commits of the run are in the clone of prepare"
-    )
     fix_checks_sigterm: str = (
         "SIGTERM ended fix-checks before its result line: exit 75, so the Service can start the "
         "next attempt."

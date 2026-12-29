@@ -8,7 +8,6 @@ clone with an `origin`; GitHub, `openspec` and `pre-commit` are faked at their e
 from __future__ import annotations
 
 import json
-import signal
 import time
 import traceback
 from base64 import b64encode
@@ -27,11 +26,11 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_REASON_CHARS,
     CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS,
 )
+from devops_cli.exceptions import ServiceStoppingError
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.github.app_installation import configured_app
 from devops_cli.github.rate_limiter import identity_rate_limiter
 from devops_cli.github.session import reset_github_session
-from devops_cli.roadmap.attempt_kill import AttemptKilled, sigterm_raises
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement import implement_phases as phases
 from devops_cli.roadmap.implement.implement import ImplementTarget
@@ -191,11 +190,11 @@ def test_the_agent_works_in_a_local_clone_and_publish_finds_its_commits(
     assert _publish(job_world, folders) is ImplementResult.DRAFTED
 
 
-def test_a_stopped_run_in_a_local_clone_keeps_its_commits_for_the_retry(
+def test_a_run_that_an_exception_ends_in_a_local_clone_keeps_its_commits_for_the_retry(
     job_world: JobWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stop signal ends the phase with no outcome, and Argo starts the step again in a new pod
-    with an empty local folder. The commits of the first try are in its clone (#12070)."""
+    """An exception ends the phase with no outcome, and a retry starts in a new pod with an empty
+    local folder. The commits of the first try are in its clone (#12070)."""
     folders = RunFolders(tmp_path / "run")
     _prepare(job_world, folders)
     seen: list[str] = []
@@ -205,11 +204,11 @@ def test_a_stopped_run_in_a_local_clone_keeps_its_commits_for_the_retry(
         (request.checkout / "kept.txt").write_text("kept", encoding="utf-8")
         git(request.checkout, "add", "-A")
         git(request.checkout, "commit", "-q", "--allow-empty", "-m", "fix(roadmap): the first try")
-        signal.raise_signal(signal.SIGTERM)
+        raise ServiceStoppingError("The Job stops.")
 
     monkeypatch.setattr(phases, "run_agent", stopped)
     for name in ("one", "two"):
-        with pytest.raises(AttemptKilled, match="SIGTERM"), sigterm_raises():
+        with pytest.raises(ServiceStoppingError, match="The Job stops"):
             phases.agent_implement(
                 folders, _local_tools(ModelScript(say("Done.")), tmp_path / name)
             )

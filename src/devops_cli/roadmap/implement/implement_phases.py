@@ -620,10 +620,10 @@ def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
 @contextmanager
 def _local_clone(inputs: AgentInput, local: Path | None) -> Iterator[AgentInput]:
     """The inputs with a copy of the clone of `prepare` in the folder `local` as the checkout
-    (#12070). The issue branch goes back to the clone of `prepare` when the run ends or an exception
-    stops it, so `publish` and a retry of the step find the commits. The caller makes SIGTERM an
-    exception (`sigterm_raises`). Files that no commit holds stay in the
-    copy."""
+    (#12070). The issue branch goes back to the clone of `prepare` when the run ends or an
+    exception stops it, so `publish` and a retry of the step find the commits. Files that no
+    commit holds stay in the copy. A signal that ends the process gives nothing back: no retry
+    follows it, and the claim goes with the Workflow."""
     if local is None:
         yield inputs
         return

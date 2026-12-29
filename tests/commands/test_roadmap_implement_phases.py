@@ -115,32 +115,6 @@ def test_the_agent_phase_of_a_runner_works_in_the_data_folder(
     assert (result.exit_code, held) == (0, [data / "implement-clone"])
 
 
-def test_a_stop_signal_in_the_agent_phase_ends_with_the_status_of_a_retry(
-    cli: Cli, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The template starts the step again on exit code 75 only (#12070)."""
-    import signal
-
-    from devops_cli.ai.client import factory
-    from devops_cli.core import process_hardening
-    from devops_cli.roadmap.implement import implement_phases
-    from devops_cli.roadmap.phases import guard
-
-    monkeypatch.setattr(guard, "require_agent_runner", lambda: None)
-    monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
-    monkeypatch.setattr(factory, "task_model_for_item", lambda *_, **__: None)
-    monkeypatch.setattr(
-        implement_phases, "agent_implement", lambda *_: signal.raise_signal(signal.SIGTERM)
-    )
-
-    result = cli(
-        *("roadmap", "implement", "--repo", "example/project", "--item", "1", "--confirm"),
-        *("--phase", "agent", "--work", str(tmp_path / "run")),
-    )
-
-    assert (result.exit_code, "SIGTERM" in result.stderr) == (75, True)
-
-
 class _OnePlan:
     """A plan with one selected item, which the spy of `prepare` takes."""
 
