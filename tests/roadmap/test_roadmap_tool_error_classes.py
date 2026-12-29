@@ -909,13 +909,19 @@ def test_command_class_falls_back_to_the_first_word_on_a_parse_error() -> None:
         ("diff a b", 2, "error", "exit_nonzero"),
         ("pytest -x", 1, "error", "exit_nonzero"),
         ("cat missing.txt", 1, "error", "exit_nonzero"),
+        ("cd /work/repo && grep -rn needle src", 1, "empty", "none"),
+        ("cd /work/repo && uv run test -f missing.txt", 1, "empty", "none"),
+        ("cd /work/repo && test -f x && grep -rn needle src", 1, "empty", "none"),
+        ("cd /work/repo && test -f x && pytest -q", 1, "error", "exit_nonzero"),
+        ("cd /work/repo && pytest -q && test -f x", 1, "error", "exit_nonzero"),
+        ("test -f x && pytest -q", 1, "error", "exit_nonzero"),
     ],
 )
 def test_a_shell_exit_of_1_of_a_search_or_compare_command_is_empty(
     otlp: FakeCollector, command: str, exit_code: int, outcome: str, error_class: str
 ) -> None:
     """`grep`, `rg`, `test` and `diff` exit 1 for no match or a difference, which is an answer.
-    Exit 2 and any other command keep `error` (#10636)."""
+    Exit 2, any other command and a list with another command keep `error` (#10636, #12103)."""
     _shell_command_run(command, exit_code)
 
     counts = [

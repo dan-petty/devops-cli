@@ -175,26 +175,48 @@ def _unwrap_uv_run(word: str, arguments: list[str]) -> str:
     return arguments[1]
 
 
+def _parse_commands(command: object) -> list[tuple[str, list[str]]] | None:
+    """The simple commands of `command` in source order, or None when the Bash parser does not load,
+    finds an error in the command, or finds no command."""
+    parser = _bash_parser()
+    if parser is None:
+        return None
+    tree = parser.parse(str(command or "").encode("utf-8", errors="replace"))
+    if tree.root_node.has_error:
+        return None
+    return list(_command_nodes(tree.root_node)) or None
+
+
 def command_class(command: object) -> str:
     """The class of a shell command: the name of the first simple command of the list that is not
     `cd`, or the command after `uv run`, after `redact_text` and the base name of a path, when the
     name is in `SHELL_COMMAND_CLASSES`, else `other`. A command that holds only `cd` gives `cd`. A
     command that the Bash parser cannot parse keeps the first-word rule of `_first_word_class`. No
     argument is kept (#10594, #12103)."""
-    parser = _bash_parser()
-    if parser is None:
-        return _first_word_class(command)
-    tree = parser.parse(str(command or "").encode("utf-8", errors="replace"))
-    if tree.root_node.has_error:
-        return _first_word_class(command)
-    commands = list(_command_nodes(tree.root_node))
-    if not commands:
+    commands = _parse_commands(command)
+    if commands is None:
         return _first_word_class(command)
     for word, arguments in commands:
         if _classify_word(word) == _CD_CLASS:
             continue
         return _classify_word(_unwrap_uv_run(word, arguments))
     return _CD_CLASS
+
+
+def _exit_one_is_an_answer(command: object) -> bool:
+    """Whether an exit code of 1 of `command` is an answer: the call holds at least one simple
+    command other than `cd`, and each of them, after `uv run`, has a class in
+    `_EXIT_ONE_IS_AN_ANSWER`. In a list of two or more commands, the exit code can come from a
+    command that is no search or compare command, so exit 1 stays an error (#10636, #12103)."""
+    commands = _parse_commands(command)
+    if commands is None:
+        return _first_word_class(command) in _EXIT_ONE_IS_AN_ANSWER
+    classes = [
+        _classify_word(_unwrap_uv_run(word, arguments))
+        for word, arguments in commands
+        if _classify_word(word) != _CD_CLASS
+    ]
+    return bool(classes) and all(klass in _EXIT_ONE_IS_AN_ANSWER for klass in classes)
 
 
 # The `cap` of a cut that `ToolOutputLimits` of the harness made, beside the five caps of the
@@ -265,18 +287,18 @@ _EXIT_ONE_IS_AN_ANSWER: Final[frozenset[str]] = frozenset({"grep", "rg", "test",
 
 
 def _shell_outcome(
-    exit_code: int | None, mode: str | None, klass: str = _OTHER_CLASS
+    exit_code: int | None, mode: str | None, exit_one_is_an_answer: bool = False
 ) -> tuple[ToolOutcome, ToolErrorClass]:
     """The outcome of a call of the persistent `shell` tool, from the `exit_code` of its
     `CommandFinishedEvent` and the `mode` of its arguments (#9200). The harness emits no event for
     a call that raises, so a refusal keeps the outcome of its exception. A background call returns
-    before its command ends, so a `None` exit code is no failure of it. For a `klass` in
-    `_EXIT_ONE_IS_AN_ANSWER`, the exit code 1 is `empty`; the exit code 2 or more stays an error."""
+    before its command ends, so a `None` exit code is no failure of it. When `exit_one_is_an_answer`
+    holds, the exit code 1 is `empty`; the exit code 2 or more stays an error."""
     if exit_code is None:
         if mode == _BACKGROUND_MODE:
             return ToolOutcome.OK, ToolErrorClass.NONE
         return ToolOutcome.ERROR, ToolErrorClass.TIMEOUT
-    if exit_code == 1 and klass in _EXIT_ONE_IS_AN_ANSWER:
+    if exit_code == 1 and exit_one_is_an_answer:
         return ToolOutcome.EMPTY, ToolErrorClass.NONE
     if exit_code != 0:
         return ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO
@@ -306,6 +328,7 @@ class _ToolMetrics:
     raw_chars: dict[str, int] = field(default_factory=dict)
     counted: set[str] = field(default_factory=set)
     classes: dict[str, str] = field(default_factory=dict)
+    exit_one_answers: dict[str, bool] = field(default_factory=dict)
     started: bool = False
     calls: int = 0
 
@@ -315,6 +338,7 @@ class _ToolMetrics:
         self.raw_chars.clear()
         self.counted.clear()
         self.classes.clear()
+        self.exit_one_answers.clear()
         self.started = False
         self.calls = 0
 
@@ -394,7 +418,7 @@ class _ToolMetrics:
         outcome, error_class = _shell_outcome(
             event.exit_code,
             self.modes.get(tool_call_id),
-            self.classes.get(tool_call_id, _OTHER_CLASS),
+            self.exit_one_answers.get(tool_call_id, False),
         )
         klass = self.classes.get(tool_call_id, _OTHER_CLASS)
         self.count(_SHELL_TOOL, outcome, error_class, klass)
@@ -451,6 +475,7 @@ class _ToolMetrics:
             self.modes[call.tool_call_id] = args.get("mode")
             klass = command_class(args.get("command"))
             self.classes[call.tool_call_id] = klass
+            self.exit_one_answers[call.tool_call_id] = _exit_one_is_an_answer(args.get("command"))
             trace.get_current_span().set_attribute("shell.command_class", klass)
         try:
             result = await handler(args)

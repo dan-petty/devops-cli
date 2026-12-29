@@ -210,11 +210,15 @@ The rule `RoadmapToolErrorsRise` SHALL leave out the series with `error_class` `
 - **THEN** the rule does not fire
 
 ### Requirement: Exit 1 of a search or compare command is empty
-By exception to the exit code rule of a `shell` call, an `exit_code` of 1 of a command of the class `grep`, `rg`, `test` or `diff` SHALL give `outcome="empty"` and `error_class="none"`, because no match or a difference is an answer. An `exit_code` of 2 or more SHALL stay `error`.
+By exception to the exit code rule of a `shell` call, an `exit_code` of 1 SHALL give `outcome="empty"` and `error_class="none"` when the call holds at least one simple command other than `cd`, and each of them, after `uv run`, has the class `grep`, `rg`, `test` or `diff`. A command list with another command SHALL keep `error` for exit code 1. An `exit_code` of 2 or more SHALL stay `error`.
 
 #### Scenario: A search or compare command exits with status 1
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k exit_of_1` runs a `shell` call of `grep`, `rg`, `test` or `diff` with exit code 1
 - **THEN** the sample of value 1 holds `outcome="empty"` and `error_class="none"`, and with exit code 2 it holds `outcome="error"` and `error_class="exit_nonzero"`
+
+#### Scenario: A later command fails with status 1 after a search command
+- **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k exit_of_1` runs a `shell` call of `cd /work/repo && test -f x && pytest -q` with exit code 1
+- **THEN** the sample of value 1 holds `outcome="error"` and `error_class="exit_nonzero"`
 
 ### Requirement: A command that does not start in time is a failed call
 The agents of the implement, fix-checks and stage jobs SHALL give a `TimeoutError` of a file or shell tool of `Coder` to the model as a failed call, and the run SHALL continue. The text of the call SHALL say that the call has no result, that a command can have run in part, and that the model must read the state of the checkout. The call SHALL count toward the limits of the run, and with `error_class="timeout"` unless its finished event counted it. Each other tool error SHALL keep its behavior.
