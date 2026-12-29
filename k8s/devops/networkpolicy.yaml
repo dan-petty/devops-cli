@@ -39,10 +39,11 @@ spec:
   # browser-relay pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace
   # research (`browser-check-client`, #5348). A model writes the commands of the agent pods of
   # roadmap-implement and roadmap-stage, so they reach public hosts only through the proxy
-  # agent-egress, and the proxy reaches no cluster service (#11328). NetworkPolicies add their
-  # rules, so this policy must not select a pod with rules of its own (#6065). Each of them has its
-  # own policies (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/,
-  # networkpolicy-research.yaml and agent-egress/networkpolicy.yaml).
+  # agent-egress, and the proxy reaches no cluster service except the Prometheus read route of the
+  # stage job (#11328, #12054). NetworkPolicies add their rules, so this policy must not select a
+  # pod with rules of its own (#6065). Each of them has its own policies
+  # (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/, networkpolicy-research.yaml
+  # and agent-egress/networkpolicy.yaml).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name

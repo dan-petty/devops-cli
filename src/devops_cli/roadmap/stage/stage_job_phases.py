@@ -59,8 +59,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
+    CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS,
+    CONST_ROADMAP_STAGE_ALERT_RANGE_STEP,
     CONST_ROADMAP_STAGE_GITHUB_DIR,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
+    CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
+    CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
     publish_token_permissions,
 )
@@ -157,9 +161,11 @@ from devops_cli.roadmap.stage.stage_job import (
 from devops_cli.roadmap.stage.stage_phases import clone_at_base, clone_for_agent, target_of
 from devops_cli.roadmap.stage.stage_plan_checks import (
     AlertFacts,
+    PrometheusFacts,
     alert_facts,
     alert_firing,
     alert_name,
+    alert_prometheus,
     cause_findings,
     citation_findings,
     false_premise,
@@ -321,6 +327,8 @@ def _decide(
     plan: StagePlan,
     planned: PlannedChanges,
     target: StageTarget,
+    *,
+    now: datetime,
 ) -> PlanResult | _Reads | None:
     """The decision of `prepare` on `target`, or the reads of the agent when none ends the run:
     the CI job-time premise, then the comments of the item, the probe of its body for a false
@@ -348,7 +356,7 @@ def _decide(
     if blockers := blocked_by(paths, creates):
         return Blocked(target, blockers, paths)
     try:
-        alert = _alert_of(repo, clone, plan.sha, target)
+        alert = _alert_of(repo, clone, plan.sha, target, now=now)
     except ITEM_ERRORS as exc:
         return None if item_left(exc, target.item) else item_failure(target, exc)
     if isinstance(alert, QuietAlert):
@@ -357,7 +365,7 @@ def _decide(
 
 
 def _alert_of(
-    repo: str, clone: Path, sha: str, target: StageTarget
+    repo: str, clone: Path, sha: str, target: StageTarget, *, now: datetime
 ) -> AlertFacts | QuietAlert | None:
     """The facts of the alert of `target`, or None for an item that reports no alert. A quiet alert
     that a merged fix names is a `QuietAlert`, which closes the item. The job closes no issue that
@@ -365,7 +373,9 @@ def _alert_of(
 
     The read of Alertmanager raises `ServiceRequestError` when Alertmanager does not answer and
     `ConfigurationError` when `roadmap.incident.alertmanager_url` is unset, so a run that cannot
-    read the firing state plans no item."""
+    read the firing state plans no item. After the close decision the read of Prometheus adds the
+    alerting rule of the alert and the series of its expression (#12054), and a failed read raises
+    as the read of Alertmanager does."""
     if (name := alert_name(target.item.body)) is None:
         return None
     firing = alert_firing(load_settings().roadmap.incident.alertmanager_url, name)
@@ -380,7 +390,14 @@ def _alert_of(
     )
     if closable and (fixes := merged_fixes(facts.changes)):
         return QuietAlert(target, alert=name, changes=fixes)
-    return facts
+    prometheus = alert_prometheus(load_settings().prometheus.url, name, now=now)
+    return AlertFacts(
+        name=facts.name,
+        filed=facts.filed,
+        changes=facts.changes,
+        firing=facts.firing,
+        prometheus=prometheus,
+    )
 
 
 def _refused_plan(item: Item) -> str | None:
@@ -471,7 +488,15 @@ class _Prepare:
             return self.finish(plan, writer.applied())
         target = read.selected[0]
         started = clock.monotonic()
-        decided = _decide(self.store, self.repo, clone, plan, read.planned, target)
+        decided = _decide(
+            self.store,
+            self.repo,
+            clone,
+            plan,
+            read.planned,
+            target,
+            now=self.now or datetime.now(UTC),
+        )
         if decided is None:
             return self.finish(plan, writer.applied())
         if not isinstance(decided, _Reads):
@@ -733,9 +758,52 @@ def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...])
                 else texts.stage_agent_task_alert_quiet,
             )
         )
+    if inputs.alert is not None and inputs.alert.prometheus is not None:
+        parts.append(_prometheus_task(inputs.alert.name, inputs.alert.prometheus))
     if inputs.refused is not None:
         parts.append(texts.stage_agent_task_refused.format(findings=inputs.refused))
     parts.extend(warnings)
+    return "\n\n".join(parts)
+
+
+def _prometheus_task(alert: str, facts: PrometheusFacts) -> str:
+    """The part of the task of the agent that holds the alerting rules named `alert` and the
+    series of their expressions from Prometheus (#12054), with the rule against a live read of a
+    series that the text holds. A truncated text holds only the series that the limit kept, so the
+    rule then covers the series that the text shows."""
+    texts = MESSAGES.roadmap
+    if not facts.rules:
+        return texts.stage_agent_task_prometheus_no_rule.format(alert=alert)
+    parts: list[str] = []
+    if facts.truncated:
+        parts.append(
+            texts.stage_agent_task_prometheus_truncated.format(
+                series=CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES,
+                chars=CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
+            )
+        )
+    for found in facts.rules:
+        if found.text:
+            template = texts.stage_agent_task_prometheus
+        elif found.had_series:
+            template = texts.stage_agent_task_prometheus_series_omitted
+        else:
+            template = texts.stage_agent_task_prometheus_no_series
+        parts.append(
+            template.format(
+                expression=found.expression,
+                series=found.text,
+                days=CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS,
+                step=CONST_ROADMAP_STAGE_ALERT_RANGE_STEP,
+            )
+        )
+    if any(found.text for found in facts.rules):
+        rule = (
+            texts.stage_agent_task_prometheus_rule_truncated
+            if facts.truncated
+            else texts.stage_agent_task_prometheus_rule
+        )
+        parts.append(rule)
     return "\n\n".join(parts)
 
 

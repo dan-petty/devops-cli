@@ -11,15 +11,18 @@ plan files with these checks. Each reads an explicit statement and guesses nothi
 - A plan that parses the output of an outside tool names its sample in a `Sample source:` line.
 - A plan of an alert issue names the cause that it fixes in a `Cause:` line.
 
-`prepare` reads the merged changes that name the alert of the issue (`alert_facts`) and the firing
-state of the alert at Alertmanager (`alert_firing`).
+`prepare` reads the merged changes that name the alert of the issue (`alert_facts`), the firing
+state of the alert at Alertmanager (`alert_firing`) and the alerting rules named like the alert with
+the series of their expressions at Prometheus (`alert_prometheus`, #12054).
 """
 
 from __future__ import annotations
 
+import math
 import re
 import shlex
 from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
@@ -29,11 +32,21 @@ from devops_cli.config.constants import (
     CONST_DEFECT_TITLE_PATTERN,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
     CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES,
+    CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS,
+    CONST_ROADMAP_STAGE_ALERT_RANGE_STEP,
+    CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
+    CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES,
+    CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
 )
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubNotFoundError
+from devops_cli.exceptions.http import ServiceRequestError
+from devops_cli.http.egress import EgressLevel
 from devops_cli.lang import MESSAGES
+from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
+from devops_cli.prometheus.client import PrometheusClient, PrometheusContentTypeError
+from devops_cli.prometheus.promql import selectors
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.incident import (
     INCIDENT_BODY_HEADING,
@@ -52,6 +65,8 @@ if TYPE_CHECKING:
 _PLAN_TEXT_FILES: Final[tuple[str, ...]] = ("proposal.md", "design.md", "tasks.md")
 _GIT_OPERATION: Final[str] = "roadmap.stage.alert"
 _ALERTMANAGER_URL_SETTING: Final[str] = "roadmap.incident.alertmanager_url"
+_PROMETHEUS_URL_SETTING: Final[str] = "prometheus.url"
+_PROMETHEUS_SERVICE: Final[str] = "Prometheus"
 
 # The start of a line: a list marker, a quote or an emphasis before its first word.
 _LEAD: Final[str] = r"^[\s>*_-]*"
@@ -167,10 +182,32 @@ _CAUSE: Final[re.Pattern[str]] = re.compile(
 )
 
 
+class PrometheusRuleFacts(BaseModel):
+    """The expression of one alerting rule named like the alert, the text of the series that
+    `prepare` read for it, and whether the replies held a series (#12054). `text` can be empty
+    when the replies held series that the limits removed."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    expression: str
+    text: str
+    had_series: bool = False
+
+
+class PrometheusFacts(BaseModel):
+    """What `prepare` read of the alert at Prometheus (#12054): one entry for each alerting rule
+    named like the alert, and whether the text of the series reached a limit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rules: tuple[PrometheusRuleFacts, ...] = ()
+    truncated: bool = False
+
+
 class AlertFacts(BaseModel):
     """What `prepare` knows of the alert of an incident issue: its name, the time the issue was
-    filed, the merged changes of the default branch that name it since then, and whether
-    Alertmanager reports the alert as firing."""
+    filed, the merged changes of the default branch that name it since then, whether Alertmanager
+    reports the alert as firing, and what Prometheus holds of its rule (#10319, #12054)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -178,6 +215,7 @@ class AlertFacts(BaseModel):
     filed: AwareDatetime | None = None
     changes: tuple[str, ...] = ()
     firing: bool
+    prometheus: PrometheusFacts | None = None
 
 
 def alert_name(body: str) -> str | None:
@@ -246,6 +284,194 @@ def alert_facts(
         operation=_GIT_OPERATION,
     )
     return AlertFacts(name=name, filed=filed, changes=tuple(listed.splitlines()), firing=firing)
+
+
+def alert_prometheus(prometheus_url: str | None, name: str, *, now: datetime) -> PrometheusFacts:
+    """The alerting rules named `name` at Prometheus, with the instant result of each of their
+    expressions and the 7-day range of the expression where it selects a series (#12054). An unset
+    `prometheus_url` raises `ConfigurationError` naming the setting. A failed request, a reply that
+    is not JSON and a reply whose status is not `success` raise `DevOpsCLIError`."""
+    if not prometheus_url:
+        raise ConfigurationError(
+            f"Set {_PROMETHEUS_URL_SETTING}: the stage job reads the alerting rule and the series "
+            "of an alert issue from Prometheus.",
+            key=_PROMETHEUS_URL_SETTING,
+        )
+    try:
+        with PrometheusClient(
+            prometheus_url,
+            EgressLevel.PRIVATE,
+            timeout=CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS,
+        ) as client:
+            reply = client.rules()
+            _require_success(reply, "the rules read")
+            return _prometheus_facts(client, _alerting_expressions(reply, name), now=now)
+    except PrometheusContentTypeError as exc:
+        raise ConfigurationError(f"{_PROMETHEUS_URL_SETTING}: {exc}") from exc
+
+
+def _prometheus_facts(
+    client: PrometheusClient, expressions: tuple[str, ...], *, now: datetime
+) -> PrometheusFacts:
+    """The series of each of `expressions`: the instant result and, where the expression selects a
+    series, the 7-day range. The series limit and the character limit apply to the total of each of
+    them, and the text passes through `mask_secrets` before the cut."""
+    rules: list[PrometheusRuleFacts] = []
+    series_left = CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES
+    chars_left = CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS
+    truncated = False
+    for expression in expressions:
+        instant = _result(client.query(expression), "the instant read", ranged=False)
+        ranged = (
+            _result(
+                client.query_range(expression, **_range_window(now)), "the range read", ranged=True
+            )
+            if selectors(expression)
+            else PrometheusQueryResult(status="success")
+        )
+        lines, more = _series_lines(instant, ranged, limit=series_left)
+        text = mask_secrets("\n".join(lines))
+        series_left -= len(lines)
+        truncated = truncated or more
+        if len(text) > chars_left:
+            text = text[:chars_left]
+            truncated = True
+        chars_left -= len(text)
+        rules.append(
+            PrometheusRuleFacts(
+                expression=expression,
+                text=text,
+                had_series=bool(instant.series or ranged.series),
+            )
+        )
+    return PrometheusFacts(rules=tuple(rules), truncated=truncated)
+
+
+def _range_window(now: datetime) -> dict[str, str]:
+    """The start, the end and the step of the 7-day range read of an alert expression (#12054)."""
+    end = now.astimezone(UTC)
+    start = end - timedelta(days=CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS)
+    return {
+        "start": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "step": CONST_ROADMAP_STAGE_ALERT_RANGE_STEP,
+    }
+
+
+def _require_success(reply: Mapping[str, Any], read: str) -> None:
+    """Raise `ServiceRequestError` unless `reply` of the Prometheus `read` has the status
+    `success`."""
+    if reply.get("status") == "success":
+        return
+    error = str(reply.get("error") or "no error text")
+    raise ServiceRequestError(
+        f"{_PROMETHEUS_SERVICE}: {read} gave the status {reply.get('status')!r}: {error}. Check "
+        f"{_PROMETHEUS_URL_SETTING} and the {_PROMETHEUS_SERVICE} server.",
+        service=_PROMETHEUS_SERVICE,
+        status_code=None,
+        attempts=1,
+        seconds=0.0,
+    )
+
+
+def _result(reply: dict[str, Any], read: str, *, ranged: bool) -> PrometheusQueryResult:
+    """`reply` of the Prometheus `read` as a query result."""
+    _require_success(reply, read)
+    parse = (
+        PrometheusQueryResult.from_range_response
+        if ranged
+        else PrometheusQueryResult.from_instant_response
+    )
+    return parse(reply)
+
+
+def _alerting_expressions(reply: Mapping[str, Any], name: str) -> tuple[str, ...]:
+    """Each `query` of the alerting rules named `name` in a Prometheus rules reply. A recording
+    rule of that name is no alert rule, and two alerting rules can hold one name."""
+    data = reply.get("data")
+    groups = data.get("groups") if isinstance(data, Mapping) else None
+    found: list[str] = []
+    for group in groups if isinstance(groups, list) else []:
+        rules = group.get("rules") if isinstance(group, Mapping) else None
+        for rule in rules if isinstance(rules, list) else []:
+            if not isinstance(rule, Mapping):
+                continue
+            if rule.get("type") != "alerting" or rule.get("name") != name:
+                continue
+            query = rule.get("query")
+            if isinstance(query, str) and query:
+                found.append(query)
+    return tuple(found)
+
+
+def _series_lines(
+    instant: PrometheusQueryResult, ranged: PrometheusQueryResult, *, limit: int
+) -> tuple[list[str], bool]:
+    """One line for each series of `instant`, and then one line for each series that only `ranged`
+    holds, at most `limit` lines (#12054). Gives the lines and whether a series stayed out. A series
+    of the range reply that the instant reply holds shows its value now. Another series of the range
+    reply shows `value=none now`: the expression gave it only while its condition was true."""
+    bounds = {_series_key(series.labels): _extremes(series) for series in ranged.series}
+    lines: list[str] = []
+    held: set[tuple[tuple[str, str], ...]] = set()
+    more = False
+    for series in instant.series:
+        key = _series_key(series.labels)
+        held.add(key)
+        if len(lines) >= limit:
+            more = True
+            continue
+        line = f"{_label_set(series.labels)} value={series.value}"
+        if (found := bounds.get(key)) is not None:
+            line = f"{line} {found}"
+        lines.append(line)
+    for series in ranged.series:
+        key = _series_key(series.labels)
+        if key in held:
+            continue
+        held.add(key)
+        if len(lines) >= limit:
+            more = True
+            continue
+        line = f"{_label_set(series.labels)} value=none now"
+        if (found := _extremes(series)) is not None:
+            line = f"{line} {found}"
+        lines.append(line)
+    return lines, more
+
+
+def _label_set(labels: Mapping[str, str]) -> str:
+    """The label set of a series as `name="value"` pairs in the order of their names, without
+    `__name__`. An empty label set is `{}`."""
+    pairs = ", ".join(
+        f'{key}="{value}"' for key, value in sorted(labels.items()) if key != "__name__"
+    )
+    return pairs or "{}"
+
+
+def _series_key(labels: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """The whole label set of a series, as the key that matches an instant series to a range
+    series."""
+    return tuple(sorted(labels.items()))
+
+
+def _extremes(series: PrometheusSeries) -> str | None:
+    """The `max=` and `min=` columns of a range series, with the sample text of the largest and of
+    the smallest finite sample as Prometheus gave it. None when the series holds no finite
+    sample."""
+    samples: list[tuple[float, str]] = []
+    for _, text in series.values:
+        try:
+            number = float(text)
+        except ValueError:
+            continue
+        if math.isfinite(number):
+            samples.append((number, text))
+    if not samples:
+        return None
+    largest = max(samples, key=lambda sample: sample[0])
+    smallest = min(samples, key=lambda sample: sample[0])
+    return f"max={largest[1]} min={smallest[1]}"
 
 
 def is_incident_body(body: str) -> bool:
@@ -511,9 +737,12 @@ def cause_findings(files: Mapping[str, str], body: str) -> list[str]:
 
 __all__ = [
     "AlertFacts",
+    "PrometheusFacts",
+    "PrometheusRuleFacts",
     "alert_facts",
     "alert_firing",
     "alert_name",
+    "alert_prometheus",
     "cause_findings",
     "citation_findings",
     "false_premise",

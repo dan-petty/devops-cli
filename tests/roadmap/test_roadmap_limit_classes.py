@@ -967,6 +967,24 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "merged changes that name the alert of an issue in the task of the stage agent (#10319)",
     ),
+    "CONST_ROADMAP_STAGE_PROMETHEUS_MAX_SERIES": (
+        "kept",
+        "Prometheus series of the alert rule in the task of the stage agent (#12054)",
+    ),
+    "CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS": (
+        "kept",
+        "characters of the Prometheus series text in the task of the stage agent (#12054)",
+    ),
+    "CONST_ROADMAP_STAGE_ALERT_RANGE_DAYS": (
+        "other",
+        "the window of the range read of the alert expression in the task of the stage agent "
+        "(#12054)",
+    ),
+    "CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS": (
+        "kept",
+        "the default query timeout of Prometheus, below the 3-hour deadline of the stage Job "
+        "(#12054)",
+    ),
     "DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER": (
         "setting",
         "new (#4714); 1 h SLO burn-rate incident trigger threshold (owner value 2026-11-11: 14.4)",
