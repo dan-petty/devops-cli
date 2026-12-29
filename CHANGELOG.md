@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.451.0](https://github.com/dan-petty/devops-cli/compare/v0.450.30...v0.451.0) (2026-12-29)
+
+
+### Features
+
+* **roadmap:** check a plan before the implement Job ([#12083](https://github.com/dan-petty/devops-cli/issues/12083)) ([5b2e4aa](https://github.com/dan-petty/devops-cli/commit/5b2e4aabacf847bc6b2f44097f4c9f3e2dd1bb51)), refs [#12055](https://github.com/dan-petty/devops-cli/issues/12055)
+
+
+### Bug Fixes
+
+* **roadmap:** let a task run read more than 3 web pages ([#12090](https://github.com/dan-petty/devops-cli/issues/12090)) ([d2e4f53](https://github.com/dan-petty/devops-cli/commit/d2e4f5321b1f187d5e437cce7285350811c4e5c9))
+
 ## [0.450.30](https://github.com/dan-petty/devops-cli/compare/v0.450.29...v0.450.30) (2026-12-29)
 
 
