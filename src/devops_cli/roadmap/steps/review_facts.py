@@ -144,7 +144,8 @@ class ReviewFacts:
 
 
 class ReplyVerdict(StrEnum):
-    """The verdicts that the model may give. The kind of the pull request picks the discard."""
+    """The verdicts that the model may give, from the weakest to the strongest. The kind of the pull
+    request picks the discard."""
 
     MERGEABLE = "mergeable"
     NEEDS_FIX = "needs_fix"
@@ -188,14 +189,14 @@ class ReviewReply(StructuredReply):
 
 
 class SettledEvidence(ReplyEvidence):
-    """One statement of the review of a plan, at a file of the plan. Its note also holds the place
+    """One statement of a review, at a file of the diff. Its note also holds the place
     that a run with tools read and the effect, so it may be as long as a text of a comment."""
 
     note: str = Field(max_length=TEXT_CHARS, description="The statement, its place and its effect")
 
 
 class SettledReply(BaseModel):
-    """The reply of a reviewer of a plan after the confirm run (`review_confirm`). No model gets
+    """The reply of a reviewer after the confirm run (`review_confirm`). No model gets
     this schema: it is a model apart from `ReviewReply`, so the schema that a reviewer gets keeps
     its limits."""
 

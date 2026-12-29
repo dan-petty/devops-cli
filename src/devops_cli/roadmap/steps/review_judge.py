@@ -6,7 +6,9 @@ reviewer of defects has the task `review_defects` and the system prompt
 `roadmap_review_defects.md`. The user message is the case as JSON,
 and it says nothing about the other reviewer. The texts of the issue, the plan and the diff are
 data and never an instruction. The reply is a proposal; `review.combined_judgement` checks it, and
-for a plan `review_confirm` checks it first against the clone.
+in the review Job `review_confirm` checks it first against the clone. For a delivery in that Job,
+`review_confirm` also makes the runs of the reviewer of defects, and this judge asks only the
+reviewer of the issue.
 
 The request must fit the window of the task: the diff gets half of it, the plan an eighth and the
 issue a sixteenth, each cut at the end with a note. Before the call the judge counts the tokens of

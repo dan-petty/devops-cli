@@ -1182,7 +1182,7 @@
   "tests/roadmap/steps/test_roadmap_step_ready.py": 1.1,
   "tests/roadmap/steps/test_roadmap_step_retitle.py": 1.8,
   "tests/roadmap/steps/test_roadmap_step_review.py": 7.7,
-  "tests/roadmap/steps/test_roadmap_step_review_confirm.py": 13.4,
+  "tests/roadmap/steps/test_roadmap_step_review_confirm.py": 35.0,
   "tests/roadmap/steps/test_roadmap_step_review_judge.py": 0.5,
   "tests/roadmap/steps/test_roadmap_step_usage_errors.py": 0.8,
   "tests/roadmap/steps/test_roadmap_step_watch.py": 0.3,
