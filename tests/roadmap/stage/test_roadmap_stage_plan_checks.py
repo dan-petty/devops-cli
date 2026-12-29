@@ -750,6 +750,8 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
         "Sample source: `the shape of the event`.\n",
         "Sample source: `git log --oneline`.\n",
         "Sample source: `kilo run < tests/fixtures/kilo.jsonl`.\n",
+        "Sample source: `kilo run --file ./tests/fixtures/kilo.jsonl`.\n",
+        "Sample source: `kilo run 'tests/fixtures/kilo.jsonl'`.\n",
         f"Sample source: https://github.com/{STAGE_REPO}/blob/main/tests/test_kilo.py\n",
         "Sample source: https://github.com/Kilo-Org/kilocode/issues/5\n",
     ],
@@ -760,6 +762,8 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
         "text-in-backticks",
         "command-of-another-program",
         "command-that-reads-a-test",
+        "option-that-reads-a-test",
+        "quoted-path-of-a-test",
         "link-into-the-repository",
         "link-of-an-issue",
     ],
@@ -785,6 +789,7 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         "## Existing Tool Considered\n\n`kubectl version -o json` gives a version to parse. No.\n",
         f"{DESIGN_10289}Sample source: `kilo run --format json > tests/fixtures/kilo.jsonl`.\n",
         f"{DESIGN_10289}Sample source: `kilo run --format json | tee tests/fixtures/kilo.jsonl`.\n",
+        f"{DESIGN_10289}Sample source: `kilo run 'cd /work && pytest -q tests/x.py' --format json`.\n",
     ],
     ids=[
         "capture-command",
@@ -797,6 +802,7 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         "tool-that-was-not-chosen",
         "redirect-into-the-tests",
         "tee-into-the-tests",
+        "test-path-inside-a-quoted-text",
     ],
 )
 def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(

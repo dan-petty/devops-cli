@@ -639,11 +639,7 @@ def citation_findings(
 
 def _program(command: str) -> str:
     """The program that `command` runs, past `$`, `uv run` and the variables before it."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    for word in words:
+    for word in _split(command):
         if word not in _RUNNERS and "=" not in word:
             return word
     return ""
@@ -675,13 +671,25 @@ def _built(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if line not in rejected)
 
 
+def _split(command: str) -> list[str]:
+    """The words of `command` as the shell reads them, or by its spaces when a quote is open."""
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
 def _words(command: str) -> list[str]:
     """The words of `command`, each program path as its name."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    return [word if word.startswith("-") else word.rsplit("/", 1)[-1] for word in words]
+    return [word if word.startswith("-") else word.rsplit("/", 1)[-1] for word in _split(command)]
+
+
+def _reads_test(command: str) -> bool:
+    """Whether a word of `command` is a path under `tests/` that the command does not write. A
+    quoted text with a space is no path, so a test path inside it is not read."""
+    return any(
+        "tests/" in word and len(word.split()) == 1 for word in _split(_WRITTEN.sub("", command))
+    )
 
 
 def _is_capture(command: str, parsed: str | None) -> bool:
@@ -689,8 +697,7 @@ def _is_capture(command: str, parsed: str | None) -> bool:
     with no such command one with an option or a pipe. A command that reads a test of the
     repository and one of a program that the project owns capture nothing."""
     words = _words(command)
-    read = _WRITTEN.sub("", command)
-    if len(words) < 2 or "tests/" in read or _program(command) in _OWN_PROGRAMS:
+    if len(words) < 2 or _reads_test(command) or _program(command) in _OWN_PROGRAMS:
         return False
     if parsed is not None:
         return _program(parsed).rsplit("/", 1)[-1] in words
