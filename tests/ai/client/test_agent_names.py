@@ -98,8 +98,8 @@ def test_each_build_agent_call_names_its_agent() -> None:
 
 
 def test_each_investigate_call_names_its_agent() -> None:
-    """Each `investigate` call passes a string literal name, except the one call of the search and
-    of the confirm run of a plan review, which passes the literal `name` of its two callers."""
+    """Each `investigate` call passes a string literal name, except the one call of the runs of
+    a review with read tools, which passes the literal `name` of its callers."""
     named: dict[str, list[str | None]] = {}
     for module in _modules():
         calls = _calls(module, "investigate")
@@ -118,7 +118,7 @@ def test_each_investigate_call_names_its_agent() -> None:
         "roadmap/refine/refine.py": ["refine_investigation"],
         "roadmap/refine/refine_judge.py": ["refine_judge"],
         "roadmap/resolve_answer.py": ["resolve_answer"],
-        "roadmap/steps/review_confirm.py": ["review_search", "review_confirm"],
+        "roadmap/steps/review_confirm.py": ["review_confirm", "review_search", "review_defects"],
         "roadmap/task_agent.py": ["task_agent"],
     }
 

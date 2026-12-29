@@ -1,4 +1,5 @@
-"""Tests of the review of a plan: the search for opposite texts and the confirm run.
+"""Tests of the runs with read tools of a review: the search of a plan, the reviewer of defects of a
+delivery, and the confirm run of both.
 
 Each test runs the `agent` phase on a clone with a scripted model, and reads what `publish` makes of
 its verdict file.
@@ -57,6 +58,7 @@ REPO = "example/project"
 TASKS = "openspec/changes/7-sample/tasks.md"
 DELTA = "openspec/changes/7-sample/specs/sample/spec.md"
 SPEC = "openspec/specs/sample/spec.md"
+SOURCE = "src/sample.py"
 CLEAN = ReviewReply(verdict=ReplyVerdict.MERGEABLE, reason="The plan does what the issue asks.")
 FIX = ReviewReply(
     verdict=ReplyVerdict.NEEDS_FIX,
@@ -143,7 +145,7 @@ class _Round:
         """The `agent` phase, where the scripted model answers the runs with tools."""
         script = Script(*replies)
         self.monkeypatch.setattr(factory, "_client_override", script.model())
-        files = (TASKS, DELTA) if kind is PullKind.PLAN else ("src/sample.py",)
+        files = (TASKS, DELTA) if kind is PullKind.PLAN else (SOURCE,)
         status = PullStatus(
             state="open",
             draft=draft,
@@ -690,11 +692,173 @@ def test_the_runs_count_their_tool_calls_and_their_spend(
     ]
 
 
-def test_a_delivery_gets_the_two_reviewers_and_no_other_call(plan: _Round) -> None:
-    judge = _Judge(defects=FIX)
+DEFECT = ReviewReply(
+    verdict=ReplyVerdict.NEEDS_FIX,
+    reason="An empty value stops the step.",
+    evidence=[
+        ReplyEvidence(path=SOURCE, line=3, note="`read` fails for an empty value."),
+        ReplyEvidence(path=SOURCE, line=9, note="`write` runs two times."),
+    ],
+)
 
-    script = plan.agent(judge, _search(_claim(1)), kind=PullKind.DELIVERY)
 
-    assert (judge.asked, script.seen) == ([Reviewer.ISSUE, Reviewer.DEFECTS], [])
-    saved = json.loads((plan.folders.out / "verdict.json").read_text(encoding="utf-8"))
-    assert saved["replies"]["defects"] == FIX.model_dump(mode="json")
+NO_DEFECT = CLEAN.model_dump_json()
+
+
+def _delivery(plan: _Round, judge: _Judge, *replies: Any) -> Script:
+    return plan.agent(judge, *replies, kind=PullKind.DELIVERY)
+
+
+def test_the_reviewer_of_defects_reads_the_head_of_a_delivery(plan: _Round) -> None:
+    """The judge asks only the reviewer of the issue. The other one makes two runs that read the
+    clone, and none of them gets the reply of another."""
+    (plan.clone / SPEC).write_text("The step SHALL wait 9 minutes.\n", encoding="utf-8")
+    judge = _Judge()
+
+    script = _delivery(plan, judge, call("read_file", path=SPEC), NO_DEFECT, NO_DEFECT)
+
+    assert judge.asked == [Reviewer.ISSUE]
+    assert set(script.tools_offered[0]) == {"search_code", "list_files", "read_file"}
+    assert "wait 5 minutes" in str(script.seen[1])
+    assert "Report each defect" in (script.instructions[0] or "")
+    assert script.prompt(2) == script.prompt(0)
+    assert CLEAN.reason not in script.prompt(2)
+    assert (plan.status, plan.publish().verdict) == ("ok", Verdict.MERGEABLE)
+
+
+def test_a_delivery_with_no_statement_gets_no_confirm_run(plan: _Round) -> None:
+    script = _delivery(plan, _Judge(), NO_DEFECT, NO_DEFECT)
+
+    assert (len(script.seen), plan.publish().verdict) == (2, Verdict.MERGEABLE)
+
+
+def test_the_confirm_run_of_a_delivery_gets_the_statements_of_both_reviewers(plan: _Round) -> None:
+    issue = FIX.model_copy(update={"evidence": [ReplyEvidence(path=SOURCE, note="No step 2.")]})
+
+    script = _delivery(
+        plan,
+        _Judge(issue=issue),
+        NO_DEFECT,
+        DEFECT.model_dump_json(),
+        _checks(s1="false", s2="blocking", s3="minor"),
+    )
+
+    asked = json.loads(script.prompt(2).partition("\n\nStatements:\n")[2])
+    assert [each["place"] for each in asked] == [SOURCE, f"{SOURCE}:3", f"{SOURCE}:9"]
+    assert "Then read each caller" in (script.instructions[2] or "")
+    report = plan.publish()
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert report.evidence == (f"`{SOURCE}:3`: {DEFECT.evidence[0].note}",)
+
+
+def test_a_delivery_whose_statements_are_false_or_small_is_mergeable(plan: _Round) -> None:
+    _delivery(plan, _Judge(), DEFECT.model_dump_json(), NO_DEFECT, _checks(s1="false", s2="minor"))
+
+    report = plan.publish()
+    assert report.verdict is Verdict.MERGEABLE
+    assert plan.publish(confirm=True).label == "verdict/mergeable"
+    second = plan.posted()[1]
+    assert f"Not confirmed (false): {DEFECT.evidence[0].note}" in second
+    assert f"Not confirmed (small): {DEFECT.evidence[1].note}" in second
+
+
+def test_the_review_for_defects_holds_the_defects_of_both_runs(plan: _Round) -> None:
+    """Each run gives ten places. The review holds the first five of each run, and its reason both."""
+
+    def full(name: str) -> str:
+        places = [ReplyEvidence(path=SOURCE, line=n, note=f"{name} {n}.") for n in range(1, 11)]
+        reason = f"{name} speaks. {'word ' * 100}"
+        return DEFECT.model_copy(update={"reason": reason, "evidence": places}).model_dump_json()
+
+    checks = _checks(**{f"s{n}": "blocking" for n in range(1, 11)})
+    _delivery(plan, _Judge(), full("One"), full("Two"), checks)
+
+    report = plan.publish()
+    assert [line.split("`: ")[1] for line in report.evidence] == [
+        f"{name} {n}." for n in range(1, 6) for name in ("One", "Two")
+    ]
+    assert ("One speaks." in report.reason, "Two speaks." in report.reason) == (True, True)
+
+
+@pytest.mark.parametrize(
+    ("places", "verdict"),
+    [([], Verdict.NEEDS_FIX), (DEFECT.evidence[:1], Verdict.DISCARD_IMPLEMENTATION)],
+    ids=["no-place", "place"],
+)
+def test_a_discard_of_one_run_needs_its_own_place_in_the_diff(
+    plan: _Round, places: list[ReplyEvidence], verdict: Verdict
+) -> None:
+    discard = ReviewReply(
+        verdict=ReplyVerdict.DISCARD, reason="A new start is less work.", evidence=places
+    )
+    checks = _checks(s1="blocking", s2="blocking")
+
+    _delivery(plan, _Judge(), discard.model_dump_json(), DEFECT.model_dump_json(), checks)
+
+    assert plan.publish().verdict is verdict
+
+
+@pytest.mark.parametrize("answer", [ReplyVerdict.NEEDS_FIX, ReplyVerdict.DISCARD])
+def test_a_finding_with_no_place_stays_beside_the_places_of_the_other_run(
+    plan: _Round, answer: ReplyVerdict
+) -> None:
+    """The confirm run gets the reason as a statement of its own, so false places of the other run do
+    not take it away."""
+    bare = ReviewReply(verdict=answer, reason="The retry writes the label twice.", evidence=[])
+    checks = _checks(s1="blocking", s2="false", s3="false")
+
+    script = _delivery(plan, _Judge(), bare.model_dump_json(), DEFECT.model_dump_json(), checks)
+
+    asked = json.loads(script.prompt(2).partition("\n\nStatements:\n")[2])
+    assert [each["effect"] for each in asked] == [bare.reason, *(e.note for e in DEFECT.evidence)]
+    report = plan.publish()
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert [bare.reason in line for line in report.evidence] == [True]
+
+
+def test_a_mergeable_run_adds_nothing_to_the_joined_reply(plan: _Round) -> None:
+    """The caller that breaks is a file outside the diff, which the review names in its text."""
+    caller = ReviewReply(
+        verdict=ReplyVerdict.NEEDS_FIX,
+        reason="A caller passes no value.",
+        evidence=[ReplyEvidence(path="src/caller.py", line=4, note="It fails for the caller.")],
+    )
+    praise = ReplyEvidence(path=SOURCE, line=1, note="This line is right.")
+    clean = CLEAN.model_copy(update={"evidence": [praise]})
+
+    _delivery(
+        plan, _Judge(), clean.model_dump_json(), caller.model_dump_json(), _checks(s1="blocking")
+    )
+
+    report = plan.publish()
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert ["src/caller.py:4" in line for line in report.evidence] == [True]
+    assert CLEAN.reason not in report.reason
+
+
+@pytest.mark.parametrize(
+    ("replies", "status"),
+    [
+        ((AIClientError("the gateway gave 502"),), "failed"),
+        ((NO_DEFECT, AIClientError("the gateway gave 502")), "failed"),
+        ((NO_DEFECT, DEFECT.model_dump_json(), AIClientError("the gateway gave 502")), "failed"),
+        ((call("read_file", path=SPEC),), "limit_reached"),
+    ],
+    ids=["first-run-error", "second-run-error", "confirm-error", "run-budget"],
+)
+def test_a_delivery_with_a_run_that_gives_no_reply_has_no_verdict(
+    plan: _Round, replies: tuple[Any, ...], status: str
+) -> None:
+    _delivery(plan, _Judge(), *replies)
+
+    report = plan.publish(confirm=True)
+    assert (plan.status, report.result, report.verdict) == (status, ReviewResult.FAILED, None)
+    assert plan.posted() == []
+
+
+def test_a_clone_without_the_head_of_a_delivery_is_a_failed_review(plan: _Round) -> None:
+    plan.head = "b" * 40
+
+    script = _delivery(plan, _Judge(), NO_DEFECT, NO_DEFECT)
+
+    assert (plan.status, script.seen) == ("failed", [])

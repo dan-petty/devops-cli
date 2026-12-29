@@ -27,7 +27,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.phases.files import PhaseOutputError, RunFolders, write_json
 from devops_cli.roadmap.phases.names import RunPhase
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, PullKind, Verdict
-from devops_cli.roadmap.steps import review
+from devops_cli.roadmap.steps import review, review_confirm
 from devops_cli.roadmap.steps.review import (
     Judgement,
     ReviewRecordKey,
@@ -84,6 +84,20 @@ class _SpyJudge:
         self.cases.append(case)
         self.saw_app_key.append("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY" in os.environ)
         return self._reply
+
+
+@pytest.fixture
+def defects_like_issue(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """The runs of the reviewer of defects answer as the reviewer of the issue does. They read a real
+    clone, which `test_roadmap_step_review_confirm.py` tests. Holds whether each saw the App key."""
+    saw_app_key: list[bool] = []
+
+    def replies(_case: ReviewCase, issue: ReviewReply, **_: object) -> dict[Reviewer, ReviewReply]:
+        saw_app_key.append("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY" in os.environ)
+        return dict.fromkeys(Reviewer, issue)
+
+    monkeypatch.setattr(review_confirm, "delivery_replies", replies)
+    return saw_app_key
 
 
 def _route_pull(
@@ -262,6 +276,7 @@ def test_prepare_clones_and_writes_review_input_and_json_line(
 
 
 def test_agent_phase_runs_judge_with_no_app_key_and_writes_verdict(
+    defects_like_issue: list[bool],
     github_api: GitHubApiFake,
     roadmap_store: InMemoryRoadmapStore,
     monkeypatch: pytest.MonkeyPatch,
@@ -299,8 +314,9 @@ def test_agent_phase_runs_judge_with_no_app_key_and_writes_verdict(
     verdict_file = folders.out / REVIEW_VERDICT_FILE
     assert report is not None
     assert verdict_file.is_file()
-    assert judge.reviewers == list(Reviewer)
-    assert judge.saw_app_key == [False, False]
+    assert judge.reviewers == [Reviewer.ISSUE]
+    assert judge.saw_app_key == [False]
+    assert defects_like_issue == [False]
     saved = json.loads(verdict_file.read_text(encoding="utf-8"))
     assert saved["status"] == "ok"
     assert {name: reply["verdict"] for name, reply in saved["replies"].items()} == {
@@ -473,6 +489,7 @@ def test_publish_discards_nothing_when_another_verdict_label_was_set_after_prepa
     assert roadmap_store.comments_on(item_num) == []
 
 
+@pytest.mark.usefixtures("defects_like_issue")
 def test_publish_phase_writes_model_verdict_from_agent_output(
     github_api: GitHubApiFake,
     roadmap_store: InMemoryRoadmapStore,
@@ -535,6 +552,7 @@ def test_publish_phase_writes_model_verdict_from_agent_output(
     )
 
 
+@pytest.mark.usefixtures("defects_like_issue")
 @pytest.mark.parametrize(
     ("before", "after", "held", "ready"),
     [

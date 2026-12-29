@@ -31,10 +31,11 @@ of the pull request. A reply is a proposal: the step keeps only evidence that na
 diff, and a discard with no such evidence becomes needs fix. `review_judge.py` holds the cap of new
 tokens, `roadmap.review.token_budget`.
 
-**A plan.** The diff of a plan holds no code. So the phase `agent` of the review Job makes two more
-runs for a plan, which read the clone of the head (`review_confirm.py`): a search for texts that say
-the opposite after the change, and a confirm run that decides which statements of the reviews keep
-needs fix. A call without `--phase` has no clone, so it asks only the two reviewers.
+**The clone.** A diff shows a part of the code only. So the phase `agent` of the review Job makes runs
+that read the clone of the head (`review_confirm.py`). For a plan, a search looks for texts that say
+the opposite after the change. For a delivery, the reviewer of defects makes two runs of this kind.
+For both, a confirm run decides which statements of the reviews keep needs fix. A call without
+`--phase` has no clone, so each reviewer reads the diff only.
 
 **Guards.** `roadmap.review.mode` `off` sends no request. The step skips a pull request whose head
 moved from `--head`, or whose item a live Job holds (`job_holds` or `stage.job`). It stops on a pull
