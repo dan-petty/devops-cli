@@ -9,7 +9,10 @@ The volume `home` has the gVisor annotations already, and it also holds the cach
 `publish` fetches the issue branch from the clone as git objects and reads `out/`. A forced fetch puts the branch in the clone on the claim, because a rebase of the run rewrites it. The virtual environment and the caches do not go back.
 
 ### 3. The branch goes back before the outcome is written
-When the fetch fails, the step fails. So no outcome says that a change is complete while its commits are missing.
+When the fetch fails after the run, the outcome is a stop with the error and the report of the agent. So no outcome says that a change is complete while its commits are missing.
+
+### 4. A stop signal is an exception in the agent step
+The default action of SIGTERM ends the process before the branch goes back. So the step uses `sigterm_raises` and exit code 75, as the fix-checks job does. The grace period of the pod is 120 s.
 
 ## Rejected alternatives
 

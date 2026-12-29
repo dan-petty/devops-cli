@@ -620,8 +620,9 @@ def _agent_outcome(inputs: AgentInput, tools: AgentTools) -> ImplementOutcome:
 @contextmanager
 def _local_clone(inputs: AgentInput, local: Path | None) -> Iterator[AgentInput]:
     """The inputs with a copy of the clone of `prepare` in the folder `local` as the checkout
-    (#12070). The issue branch goes back to the clone of `prepare` at each end of the run, so
-    `publish` and a retry of the step find the commits. Files that no commit holds stay in the
+    (#12070). The issue branch goes back to the clone of `prepare` when the run ends or an exception
+    stops it, so `publish` and a retry of the step find the commits. The caller makes SIGTERM an
+    exception (`sigterm_raises`). Files that no commit holds stay in the
     copy."""
     if local is None:
         yield inputs
@@ -648,8 +649,16 @@ def agent_implement(folders: RunFolders, tools: AgentTools) -> None:
     if not inputs_file.is_file():
         return
     inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
-    with _local_clone(inputs, tools.local) as inputs:
-        outcome = _agent_outcome(inputs, tools)
+    outcome: ImplementOutcome | None = None
+    try:
+        with _local_clone(inputs, tools.local) as inputs:
+            outcome = _agent_outcome(inputs, tools)
+    except GitOperationError as exc:
+        # The run ended, but its branch did not go back: the item stops, and it keeps its report.
+        if outcome is None:
+            raise
+        stop = outcome.stop or _error_stop(ImplementStep.AGENT, exc)
+        outcome = ImplementOutcome(kind=OutcomeKind.STOPPED, report=outcome.report, stop=stop)
     out = folders.make_out()
     dropped = hand_over_brain(folders, Path(inputs.checkout), inputs.brain)
     outcome = outcome.model_copy(update={"brain_dropped": dropped})

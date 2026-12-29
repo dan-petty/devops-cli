@@ -3,6 +3,7 @@ stage, run, implement and repair."""
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
@@ -1393,8 +1394,9 @@ def _implement_phase(
     process_hardening.deny_environment_reads()
     _set_runner_row("implement")
     from devops_cli.github.request_scope import request_scope
+    from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, sigterm_raises
     from devops_cli.roadmap.implement import implement_phases as phases
-    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from devops_cli.roadmap.job_result import job_lines_to_stderr, log_job_line
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
     from devops_cli.telemetry.repo_context import repo_scope
@@ -1422,7 +1424,12 @@ def _implement_phase(
                 local=resolve_data_path(settings.data.dir)
                 / CONST_ROADMAP_IMPLEMENT_LOCAL_CLONE_DIR,
             )
-            phases.agent_implement(folders, tools)
+            try:
+                with sigterm_raises():
+                    phases.agent_implement(folders, tools)
+            except AttemptKilled:
+                log_job_line(MESSAGES.roadmap.implement_sigterm, level=logging.ERROR)
+                raise typer.Exit(AttemptKilled(AttemptKill.EVICTED).exit_status) from None
             return
         require_runner(target)
         _, store = _open_store(target)

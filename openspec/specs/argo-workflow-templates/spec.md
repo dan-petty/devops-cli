@@ -223,8 +223,12 @@ The agent phase of a runner SHALL copy the clone of `prepare` to the data folder
 - **THEN** the issue branch of the clone of `prepare` is the last commit of the copy, and `publish` opens the draft from it
 
 #### Scenario: A stop signal ends the run
-- **WHEN** a stop signal ends the run after a commit, and the step starts again
-- **THEN** the new run starts from that commit
+- **WHEN** SIGTERM ends the run after a commit
+- **THEN** the step ends with exit code 75, and the run of the retry starts from that commit
+
+#### Scenario: The issue branch does not go back
+- **WHEN** the run ended and the fetch of the issue branch from the copy fails
+- **THEN** the outcome is a stop with the error and the report of the agent
 
 #### Scenario: Pending an agent after the release
 - **WHEN** an agent reads the `agent` time of 5 devops-cli implement units after the release

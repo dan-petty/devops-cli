@@ -23,7 +23,8 @@ None.
 ## Impact
 
 - A file that no commit holds stays in the copy. `publish` reads commits only. A retry of the step starts from the last commit.
-- A kill with no signal, such as an out-of-memory kill, loses the commits of the run. No retry follows such a kill: only exit code 75 starts the step again.
+- A stop signal ends the agent step with exit code 75, so Argo starts it again. Before, the step ended with exit code 143, and no retry followed.
+- A kill that the process cannot catch, such as an out-of-memory kill, loses the commits of the run. No retry follows such a kill.
 - The volume `home` holds the clone too. A full checkout of devops-cli with its virtual environment takes 1.5 GB, and the limit of the volume is 8 GiB.
 
 ## Feasibility
