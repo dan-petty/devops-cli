@@ -1,0 +1,81 @@
+name: Recurring tasks
+
+# Creates the task items that come back on a schedule. The task job of the roadmap Service works
+# each open item with the label type/task (docs/roadmap/task.md). The text of each item is a file of
+# .github/recurring-tasks/. The agent of the job knows no date, so the title gives the last day of
+# the period, and each text counts its period back from that day. A manual run creates one chosen
+# item.
+on:
+  schedule:
+    - cron: "20 5 * * 1"
+    - cron: "40 5 1 * *"
+  workflow_dispatch:
+    inputs:
+      task:
+        description: The task item to create.
+        type: choice
+        required: true
+        options:
+          - review-rounds
+          - repairs-after-review
+          - models-and-tools
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  period:
+    name: Period
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      last-day: ${{ steps.day.outputs.last-day }}
+    steps:
+      - name: Read the last full day in UTC
+        id: day
+        run: echo "last-day=$(date -u -d yesterday +%F)" >> "$GITHUB_OUTPUT"
+
+  review-rounds:
+    name: Review rounds
+    needs: period
+    if: github.event.schedule == '20 5 * * 1' || inputs.task == 'review-rounds'
+    # yamllint disable-line rule:line-length
+    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@3fa57aaf395fa51841d4d974c0136a0037c974ba # v0.29.0
+    permissions:
+      contents: read # Check out the text.
+      issues: write # Create the item.
+    with:
+      title: "task(eval): review rounds, 7 days to ${{ needs.period.outputs.last-day }}"
+      content-filepath: .github/recurring-tasks/review-rounds.md
+      labels: type/task
+
+  repairs-after-review:
+    name: Repairs after review
+    needs: period
+    if: github.event.schedule == '20 5 * * 1' || inputs.task == 'repairs-after-review'
+    # yamllint disable-line rule:line-length
+    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@3fa57aaf395fa51841d4d974c0136a0037c974ba # v0.29.0
+    permissions:
+      contents: read # Check out the text.
+      issues: write # Create the item.
+    with:
+      title: "task(eval): repairs after review, 7 days to ${{ needs.period.outputs.last-day }}"
+      content-filepath: .github/recurring-tasks/repairs-after-review.md
+      labels: type/task
+
+  models-and-tools:
+    name: Models and tools
+    needs: period
+    if: github.event.schedule == '40 5 1 * *' || inputs.task == 'models-and-tools'
+    # yamllint disable-line rule:line-length
+    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@3fa57aaf395fa51841d4d974c0136a0037c974ba # v0.29.0
+    permissions:
+      contents: read # Check out the text.
+      issues: write # Create the item.
+    with:
+      title: "task(research): models and tools, month to ${{ needs.period.outputs.last-day }}"
+      content-filepath: .github/recurring-tasks/models-and-tools.md
+      labels: type/task
