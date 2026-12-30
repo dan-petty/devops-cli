@@ -3,8 +3,10 @@
 ## Decisions
 
 - The rule is a question, not a list of patterns: which fault of the product makes this test fail? `docs/TESTING.md` holds the list only as examples.
-- The rule goes to each place where a plan starts or is judged: `openspec/config.yaml`, two prompts of writers and five prompts of reviewers. A rule in one place loses against a reviewer that asks for the test.
+- The rule goes to each place where a plan starts or is judged: `openspec/config.yaml`, two prompts of writers, five prompts of reviewers and the prompt that implements a plan. A rule in one place loses against a reviewer that asks for the test.
 - An empty test in a plan is `blocking` in the confirm run. That run drops each `minor` statement, so a lower severity lets the plan pass.
+- In refine, the finding is advice. `roadmap_stage_verify.md` reports a criterion that asks for an empty test as `contrived_test`, and only the three types of `JUDGE_OPEN_TYPES` refuse a proposal there. The writer of refine asks for no such test, the agent that writes the plan leaves such a test out, and the review of the plan refuses it. A trial that asked for the type `spec_delta_wrong` changed nothing: the reviewer kept `contrived_test`.
+- The lists of the reviewers also name the tests that stay, because a fake and a guard of the test floor are helpers that only tests use. A reviewer that reads no file cannot see the list of `docs/TESTING.md`.
 
 ## Rejected alternatives
 
