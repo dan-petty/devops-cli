@@ -26,7 +26,7 @@ Kind: other. Reads: the test files of the command below. Changes: `tests/`.
 
 ## 3. Remove the unused helpers
 
-Kind: other. Reads: the changed test files. Changes: `tests/`.
+Kind: other. Reads: the changed test files. Changes: `tests/`, `docs/TESTING.md`.
 
 - [x] 3.1 Remove each helper, constant, fixture and import that only a deleted test used
   - Verification: `$ uv run ruff check tests`

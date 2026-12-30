@@ -104,6 +104,8 @@ def test_two_connections_with_different_roles_see_different_tool_lists() -> None
         {"pr_describe"},
     )
     assert (planning & {"k8s_pods"}, implementation & {"k8s_pods"}) == ({"k8s_pods"}, set())
+    # The role that writes code reads no cluster and no metric: one tool more than the review role.
+    assert implementation - review == {"pr_describe"}
 
 
 def test_the_implementation_role_holds_no_security_lookup() -> None:

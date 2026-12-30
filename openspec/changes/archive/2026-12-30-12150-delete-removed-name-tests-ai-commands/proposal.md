@@ -6,11 +6,12 @@ The owner asked on 2026-12-30 to delete the tests that find no fault of the prod
 
 ## What Changes
 
-- The change deletes 86 tests and trims 33 tests. A trim keeps the test and removes the asserts that find no fault. Six of the 33 are not on the list of #12150. Five held a copy of the number of tools of an MCP role, and one looked for three removed fields. Two new tests show the effect of a default: the branches that a sync covers when the config names none, and the search provider that a search asks first.
+- The change deletes 86 tests and trims 33 tests. A trim keeps the test and removes the asserts that find no fault. Nine of the 33 trimmed tests and three of the 86 deleted tests are not on the list of #12150. Of the nine, five held a copy of the number of tools of an MCP role, one looked for three removed fields, two looked for a removed option or tool, and one held a copy of a time limit. Two new tests show the effect of a default: the branches that a sync covers when the config names none, and the search provider that a search asks first.
 - Four test files have no test left and go: `test_support_builders.py`, `test_pr_wait_removed.py`, `test_review_removed_options.py` and `test_roadmap_step.py`.
 - The helpers, the constants and the imports that only those tests used go with them.
 - Each requirement that demands such a check is removed, or it keeps only its behavior. `openspec validate` refuses a MODIFIED requirement that drops or renames a scenario. Such a requirement is REMOVED, and its behavior comes back as an ADDED requirement with a new name.
-- Three specs held a false statement, and the change corrects them: `mcp-role-server` had an old number of tools, `ai-spend-pricing` had the name of a deleted function, and `ai-jev-decide` had the same name in its Purpose.
+- Six specs held a false statement, and the change corrects them. `mcp-role-server` had an old number of tools. `ai-spend-pricing` and `ai-jev-decide` had the name of a deleted function. `rag-drift` left out the count of the points of the project. `argo-cd-route-names` named a tool that the registry of the roadmap jobs does not hold. `review-extra-guard` had an old version of `lizard`.
+- The number of tools of the implementation role was also the only check that this role gets no read of the cluster by mistake. A test now states that limit by name: the role holds one tool more than the review role, `pr_describe`.
 - The change has a spec delta because the specs state the deleted checks. The product keeps its behavior: under `src/`, only the constants `ARMS` and `ARM_RUNS` go, which no code reads.
 - The change fits one pull request.
 
@@ -22,7 +23,7 @@ None.
 
 ### Modified Capabilities
 
-- AI: `ai-gateway-rag-routes`, `ai-gateway-routing`, `ai-jev-decide`, `ai-review-profile`, `ai-spend-pricing`, `ai-toolset-execution`, `mcp-role-server`, `rag-drift`, `rag-fusion-order`, `rag-index`, `review-conventions`, `review-prompt-benchmark`, `web-search`.
+- AI: `ai-gateway-rag-routes`, `ai-gateway-routing`, `ai-jev-decide`, `ai-review-profile`, `ai-spend-pricing`, `ai-toolset-execution`, `mcp-role-server`, `rag-drift`, `rag-fusion-order`, `rag-index`, `review-conventions`, `review-extra-guard`, `review-prompt-benchmark`, `web-search`.
 - Commands: `argo-cd-route-names`, `cloudflare-route-names`, `command-dry-run-class`, `devcontainer-init-options`, `gh-api-native-cli`, `gh-issues-close`, `gitea-remotes`, `github-project-sync`, `monitoring-api-commands`, `pr-update`, `release-publication`, `scanner-adapters`, `trivy-config-alerts`, `vault-lease-lifecycle`.
 - Kubernetes: `k8s-browser-check`, `k8s-environment-root`, `k8s-gpu-placement-warnings`.
 - Roadmap jobs: `roadmap-intake-duplicates`, `roadmap-maintenance-pause`, `roadmap-stage/phases`.
@@ -33,7 +34,7 @@ None.
 
 ## Impact
 
-- Changed: `tests/`, `openspec/specs/` and two unused constants under `src/`.
+- Changed: `tests/`, `openspec/specs/`, one example in `docs/TESTING.md` and two unused constants under `src/`.
 - A correct new tool, command, option, constant or field needs no edit of the copies that this change deletes.
 - No command, setting, metric, manifest or dependency changes.
 
@@ -41,7 +42,7 @@ None.
 
 **Premise verdict:** holds
 
-- Two agents read each listed test, and one of them argued against each deletion. A test for which it named a fault of the product stays.
+- Two agents read each listed test, and one of them argued against each listed deletion. A test for which it named a fault of the product stays.
 - Click and Typer refuse a deleted name with no code of the project. `devops gh api --cache-ttl` is the one exception: `gh` refuses that option. `devops roadmap intake-eval` gives "No such command 'intake-eval'". `devops ai rag index --include-kb` gives "No such option: --include-kb". `devops roadmap stage --job-item 1 --confirm --phase all` gives "'all' is not one of 'prepare', 'agent', 'publish'". Each one exits 2.
 - `git grep -nwE 'ARMS|ARM_RUNS' -- src` prints only lines of `src/devops_cli/ai/review/prompt_benchmark.py`, where the two constants are declared. The deleted test compared them with their own literals.
 
