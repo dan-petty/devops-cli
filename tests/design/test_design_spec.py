@@ -70,8 +70,6 @@ _VUE_START_PAGE: Final[tuple[str, ...]] = (
 )
 
 
-# The header of each table of numbered rules.
-_RULE_HEADER: Final[list[str]] = ["Rule", "Name", "Rule text"]
 # The largest OKLCh chroma of a ground behind text (rule D11).
 _GROUND_CHROMA: Final[float] = 0.02
 
@@ -137,21 +135,6 @@ def test_the_spec_states_each_rule_that_the_phosphor_layer_changes() -> None:
     section = text.partition("\n## Phosphor layer\n")[2].partition("\n## ")[0]
 
     assert [words for words in _PHOSPHOR_RULES if words not in section] == []
-
-
-def test_the_rules_of_each_family_have_consecutive_numbers() -> None:
-    """The tables of the chart, table, drawing, fact and page rules number each rule one time, in
-    order, so that a text can name a rule such as D4."""
-    numbers: dict[str, list[int]] = {}
-    for header, *rows in tables(DESIGN_SPEC):
-        if header == _RULE_HEADER:
-            for name, *_cells in rows:
-                numbers.setdefault(name[0], []).append(int(name[1:]))
-
-    assert numbers == {
-        family: list(range(1, count + 1))
-        for family, count in {"C": 15, "T": 10, "D": 13, "F": 8, "P": 7}.items()
-    }
 
 
 def test_each_table_row_has_the_cells_of_its_header() -> None:

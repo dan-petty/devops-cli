@@ -4,7 +4,7 @@ date: 2026-12-30
 decision-makers: [owner]
 issue: 12137
 kind: tool
-body-hash: efc0cbd1c0cbda675e12f7d3fe05e440878c02cc5d7d3554d765b44726964d0b
+body-hash: e05b49432a114dfc87db3cf56ad5ce4d32fbae1ded9d6a862588ae23488655a5
 ---
 
 # Technoscaper draws the pictures of the projects
@@ -48,7 +48,7 @@ Chosen option: "Technoscaper draws Mermaid text, and the phosphor layer stays th
 
 ### Confirmation
 
-- `tests/design/test_design_spec.py` checks the numbers of the rules and the chroma of each ground.
+- `tests/design/test_design_spec.py` checks the chroma of each ground.
 - `sha256sum --check` finds a picture that is older than its text.
 - `tests/invariants/test_adr_records.py` checks this record.
 

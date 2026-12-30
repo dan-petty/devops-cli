@@ -1,6 +1,6 @@
 # Design spec
 
-This spec sets the look of every devops-cli artifact: the docs site, the README and the generated docs, the Grafana dashboards, the start page, the reports, the HTML artifacts of agents, the charts, the Mermaid diagrams, the terminal output and the Markdown of issues and pull requests. One set of design tokens holds the values. [ADR 0024](adr/0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) records the base and the pipeline. Tracker #4735 holds the items that apply the spec to each target, and the section [Rules for each target](#rules-for-each-target) names the issue of each target.
+This spec sets the look of every devops-cli artifact: the docs site, the README and the generated docs, the Grafana dashboards, the start page, the reports, the HTML artifacts of agents, the charts, the Mermaid diagrams, the terminal output and the Markdown of issues and pull requests. One set of design tokens holds the values. [ADR 0024](adr/0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) records the base and the pipeline. The section [Rules for each target](#rules-for-each-target) names the issue of each target.
 
 ## Base and influence
 
@@ -74,7 +74,7 @@ Renovate moves the image pin of `design-tokens.yml`, and the CI job "Design Toke
   8. The token counts of this spec are the counts of the sources, and the table of [Tokens of the layer](#tokens-of-the-layer) holds the built values.
   9. `css/phosphor.css` holds the class of each component of [Components](#components) and the hero frame, and [Components](#components) names each part and each variant of the file. It reads only token variables and the system colors of forced colors, holds no length and no time as a literal, and holds each animation inside `prefers-reduced-motion: no-preference`. The status mark has the form and the shapes of the status mark of a report. In Google Chrome, the parts of a service page keep their contrast in both themes, and they stay readable with forced colors.
   10. Each hosted bundle holds the nine color variables of the phosphor layer. Each hosted map reads the colors of its column of [Phosphor colors of the hosted maps](#phosphor-colors-of-the-hosted-maps) and no other color of the layer. Each pair of text and background of these entries has 4.5:1 or more in both themes.
-  11. The rules of each family (C, T, D, F and P) have consecutive numbers from 1, and no `|` cuts a table row of this spec.
+  11. No `|` cuts a table row of this spec. GitHub starts a new cell at a `|` in a code span, and rumdl does not report it.
   12. Each ground of rule D11 has an OKLCh chroma of 0.02 or less in both themes.
 - **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/`, of `docs/assets/css/site/` and of `web/src/`. The rule `css-font-literal` rejects a font name in the same trees: a font is a token variable, such as `var(--font-family-sans)`. The hook `ast-grep-scan` scans the three trees, including the stylesheet of the web UI bundle `web/src/styles.css` (#10919).
 
@@ -399,7 +399,7 @@ A drawing shows the parts of a thing, a flow or a place. The rules come from dan
 | Rule | Name | Rule text |
 | :--- | :--- | :--- |
 | D1 | Use | Use a drawing where a reader needs an overview, as the table [Where a drawing is used](#where-a-drawing-is-used) tells. When a sentence, a list or a table alone gives the overview as fast, use that and no drawing. A drawing does not take the place of a chart: C1 forbids 3D for measured values. The one exception is a drawing of sizes to scale (D13). |
-| D2 | Source | The source is Mermaid `flowchart` text in git, with no `init`, `classDef`, color or HTML. The one permitted `style` line is the dashed outline of D8. Nobody edits a picture by hand. A file `<name>.sha256` beside the text holds its hash. |
+| D2 | Source | The source of a picture is Mermaid `flowchart` text in git, with no `init`, `classDef`, color or HTML. The one permitted `style` line is the dashed outline of D8. Nobody edits a picture by hand. A file `<name>.sha256` beside the text of a picture pair holds its hash. |
 | D3 | Picture pair | Technoscaper draws the text two times: in the style Axonometric for the light theme and in the style Phosphor for the dark theme. A picture is 1200 x 630 px, and the names of its boxes have 12 px or more down to a width of 800 px. The names of the groups and the texts on the lines are smaller at each width. The text of D12 gives all of them. Inside a picture, the font, the paper color and the shadows of its style stay. |
 | D4 | Size | A flowchart has 15 boxes or fewer, in 6 groups or fewer. The name of a box has 28 characters or fewer, the name of a group has 34 or fewer, and the text on a line has 24 or fewer. Split a larger flowchart, or write a table. A picture has 6 boxes or more: a project with fewer parts has no picture and uses Mermaid text or a list. |
 | D5 | Shape | The ratio of width to height of the whole drawing is between 1:2.5 and 2.5:1. A long chain turns a corner. The main flow has one direction. The parts beside it stand in groups, and a separate flow enters from its own side. A chain with no branch is a numbered list and not a diagram. |
@@ -443,7 +443,7 @@ The last known word of a name selects the icon: "Ansible for nodes" gets a serve
   <img src="docs/assets/parts-light.png" width="1200" height="630" alt="A request goes through the gateway to the service and its database">
 </picture>
 
-_Figure 1. The parts of the service. A line goes from the caller to the part that it calls._
+_Figure 1-1. The parts of the service. A line goes from the caller to the part that it calls._
 ```
 
 This markup is for a page that only GitHub shows. The Vue renderer of the docs sites refuses raw HTML, and README.md is the home page of each docs site. A page of a docs site keeps its Mermaid text until the renderer can show a pair that follows the theme switch (P6, #12139).
@@ -456,6 +456,7 @@ This markup is for a page that only GitHub shows. The Vue renderer of the docs s
 | Head of a docs site, and of the README that is its home page | Mermaid text | The renderer refuses raw HTML. #12139 permits the picture pair |
 | Preview card of a repository or a site | The light picture of the pair, if there is one. The title and the description of the card hold the text | A card has one job, and equal cards tell nothing apart |
 | Architecture page, other diagram of a document | Mermaid text. An overview can have a picture pair also, and then the block and `<name>.mmd` hold the same text | The text stays readable, and the picture gives the orientation |
+| Hero of a home page | Line art of the site in the [hero frame](#components) | One small drawing gives the page its subject |
 | 404 page | Line art of an empty base with a dashed outline (D8) in the screen panel | The page is not there |
 | Report or postmortem in Markdown | Mermaid text only | The finding is the message |
 | Report in HTML | None | No code of the reports draws Mermaid text |

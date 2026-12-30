@@ -82,7 +82,7 @@ The notes and the Status sections that the records held before 2026-11-12 are in
 
 A record after ADR 0025 has a body of 1,000 words or fewer, a title of 10 words or fewer and a slug of 60 characters or fewer. The test fails when a record breaks a limit. Put designs, catalogues, row tables, cutover plans, caps and measurements in the OpenSpec change and its spec, in a setting or in a document, and link them under More Information.
 
-The alternatives check sends at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` tokens of decisions (`src/devops_cli/config/constants.py`), and it leaves out the oldest records that do not fit. The records in force keep at least 1,000 tokens under this cap. A pull request that changes them also writes their count and their total in the comment of the constant. `test_adrs_in_force_keep_headroom_and_matching_constant_comment` checks the margin and the comment. When a record does not fit, supersede records or shorten options first. Then raise the cap, at most to an eighth of the planner window, and write the raise in the body of the pull request. Short option bullets keep the budget.
+The alternatives check sends at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` tokens of decisions (`src/devops_cli/config/constants.py`). When the records in force do not fit, it sends the newest records with their options and only the number and the title of each older record. Short option bullets keep more records whole.
 
 ## Leaving the tool
 

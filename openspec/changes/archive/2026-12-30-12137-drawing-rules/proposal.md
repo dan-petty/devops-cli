@@ -20,7 +20,9 @@ None.
 
 ### Modified Capabilities
 
-- `design-tokens`: the design spec numbers its rules, each ground behind text is quiet, and the status mark has five states.
+- `design-tokens`: each ground behind text is quiet, and the status mark has five states.
+- `shared-report-layout`: the status mark of the report has a dashed circle for "Not known".
+- `roadmap-adr-budget`: removed. Its two checks failed for each correct new ADR, or could not fail.
 
 ## Impact
 

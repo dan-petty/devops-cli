@@ -11,7 +11,7 @@
 
 ## 2. The rules
 
-- [x] 2.1 Add the tests for the numbers of the rules, for a cut table row and for the chroma of each ground
+- [x] 2.1 Add the tests for a cut table row and for the chroma of each ground
   - Verification: `$ uv run pytest tests/design/test_design_spec.py`
 - [x] 2.2 Write the rule families D, F and P, and make C10, T6 and the rows Mermaid and Status mark agree with them
   - Verification: `$ uv run pytest tests/design`

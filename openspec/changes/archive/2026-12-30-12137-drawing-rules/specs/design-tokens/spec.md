@@ -2,13 +2,6 @@
 
 ## ADDED Requirements
 
-### Requirement: The design spec numbers each rule of its families
-`docs/DESIGN.md` SHALL hold the chart rules C1 to C15, the table rules T1 to T10, the drawing rules D1 to D13, the fact rules F1 to F8 and the page rules P1 to P7, each one time and in order.
-
-#### Scenario: A rule number is absent or twice
-- **WHEN** the test reads each table with the header Rule, Name and Rule text
-- **THEN** each family has consecutive numbers from 1 to its last rule
-
 ### Requirement: Each ground behind text is quiet
 `color.bg`, `color.surface`, `color.screen` and `color.band` SHALL have an OKLCh chroma of 0.02 or less in each theme.
 

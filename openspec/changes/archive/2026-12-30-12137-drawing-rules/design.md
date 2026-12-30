@@ -39,5 +39,5 @@ A study read technoscaper at 5604def and found 78 patterns. A second reader chec
 
 ## Risks / Trade-offs
 
-- A rule with no check can be forgotten. The numbers of the rules and the chroma of the grounds have a test. The limits D4 and D5 get their check with the item of the Mermaid diagrams.
+- A rule with no check can be forgotten. The chroma of the grounds has a test. The limits D4 and D5 get their check with the item of the Mermaid diagrams.
 - A picture in a README stops the build of a docs site until the Vue renderer accepts it. The section "Make a picture" says so, and the follow-up item removes the limit.
