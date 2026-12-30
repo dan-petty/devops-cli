@@ -61,6 +61,7 @@ resources:
 - networkpolicy-infra.yaml
 - networkpolicy-openrouter-reconcile.yaml
 - networkpolicy-research.yaml
+- networkpolicy-roadmap-task.yaml
 - networkpolicy-grade-check.yaml
 - networkpolicy-outcome-fit.yaml
 - networkpolicy-roadmap-funnel.yaml
@@ -69,7 +70,6 @@ resources:
 - networkpolicy-roadmap-brain.yaml
 - networkpolicy-roadmap-brain-prometheus.yaml
 - networkpolicy-roadmap-incident.yaml
-- networkpolicy-roadmap-task.yaml
 - networkpolicy-branch-gate.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
