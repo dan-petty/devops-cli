@@ -50,6 +50,7 @@ from devops_cli.output import (
     print_table,
     write_stdout,
 )
+from devops_cli.security.sanitizer import redact_text
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ def _server_name(server_url: str) -> str:
 def _failure_reason(exc: Exception) -> str:
     """Why a run failed, as its error says it, cut to CONST_MAX_ERROR_DETAIL_LENGTH characters."""
     reason = str(exc) if isinstance(exc, DevOpsCLIError) else f"{type(exc).__name__}: {exc}"
-    return reason[:CONST_MAX_ERROR_DETAIL_LENGTH]
+    return redact_text(reason)[:CONST_MAX_ERROR_DETAIL_LENGTH]
 
 
 def _server_summary(server: str, results: list[EmbeddingBenchmarkResult]) -> EmbeddingServerSummary:

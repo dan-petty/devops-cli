@@ -671,8 +671,8 @@ class BenchmarkRunner:
                     feedback=str(data.get("feedback", "")),
                 )
         except Exception as exc:  # noqa: BLE001
-            err_msg = str(exc)
-            logger.warning("Peer evaluation failed: %s", exc)
+            err_msg = redact_text(str(exc))
+            logger.warning("Peer evaluation failed: %s", err_msg)
 
         # Fallback default score on parse error (0.0 default; discarded as invalid during scoring)
         return PeerGrade(
