@@ -71,7 +71,7 @@ dependencies = [
     "detect-agent==0.6.0",
     "packageurl-python==0.17.6",
     "jq==1.13.0",
-    "numpy==2.5.5",
+    "numpy==2.6.0",
     "pytrec-eval-terrier==0.5.11",
     "boto3==1.45.10",
     "python-ulid==4.2.0",
