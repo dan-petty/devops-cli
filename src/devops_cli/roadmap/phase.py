@@ -3,7 +3,8 @@
 An item progresses through pipeline phases. The pure function `phase(item)` derives the current
 phase from labels, the job record, and pull request facts. An item is stalled when its phase age
 exceeds `roadmap.stall.hours`, no cluster unit runs for it, and it has no claim and no recorded
-person cause. The time of a wait for a recorded date does not count (#11685).
+person cause. The time of a wait for a recorded date does not count (#11685). The issue of the
+stall alert itself is no stalled item (#12214).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import ITEM_LABEL, REPO_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
 from devops_cli.roadmap.body_hash import hash_text, text_of_a_person
+from devops_cli.roadmap.incident import incident_class
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
     GitHubState,
@@ -41,6 +43,9 @@ from devops_cli.roadmap.stores.store import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The class of the issue that the incident step opens for the alert on `is_stalled`.
+_STALL_ALERT_CLASS: Final[str] = "warning:RoadmapServiceItemStuck"
 
 
 class Phase(StrEnum):
@@ -341,8 +346,14 @@ def is_stalled(
     An item whose next step is a command of an agent (`refine.next_step` = `agent`) is stalled as
     each other item is (#11685): no job runs the command and no date ends the wait, so the alert is
     what sends an agent to it.
+
+    The issue of the alert `RoadmapServiceItemStuck` is never stalled (#12214): it would keep its
+    own alert on, and the incident step closes it only after 24 hours with no alert. The issue of
+    each other alert keeps its stall check.
     """
     if item.state is GitHubState.CLOSED or item.is_tracker or item.is_task:
+        return False
+    if incident_class(item.body) == _STALL_ALERT_CLASS:
         return False
     if waits_for_throttle or has_open_dependency:
         return False
