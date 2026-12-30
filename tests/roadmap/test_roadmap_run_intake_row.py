@@ -301,11 +301,11 @@ def test_intake_placing_p2_medium_issue_labelled_type_bug_does_not_make_refine_d
     ) == (("intake",), ["intake"], ("P2-Medium", PLANNED))
 
 
-def test_cross_lane_intake_p0_writes_no_refine_due_stamp(
+def test_an_intake_round_of_a_p0_item_records_only_its_own_success(
     tmp_path: Path,
 ) -> None:
-    """Intake placing a P0 item writes no `refine_due` due mark into `schedule.json` (#4565,
-    ADR 0049)."""
+    """An intake round that places a P0 item writes the time of the row `intake` into `schedule.json`
+    and adds no entry that makes another row due (#4565, ADR 0049)."""
     clock = Clock()
     store = InMemoryRoadmapStore(clock=clock)
     store.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
@@ -338,6 +338,9 @@ def test_cross_lane_intake_p0_writes_no_refine_due_stamp(
         alternatives=NOW - timedelta(minutes=5),
     )
 
+    schedule_file = tmp_path / REPO_DIR / "schedule.json"
+    before = json.loads(schedule_file.read_text(encoding="utf-8"))
+
     triage_table = build_stub_table({"intake": intake})
     triage_ran = run_due_jobs(
         REPO,
@@ -348,8 +351,8 @@ def test_cross_lane_intake_p0_writes_no_refine_due_stamp(
         now=NOW,
     )
     assert triage_ran == ("intake",)
-    schedule = json.loads((tmp_path / REPO_DIR / "schedule.json").read_text(encoding="utf-8"))
-    assert schedule["intake"] == NOW.isoformat()
+    after = json.loads(schedule_file.read_text(encoding="utf-8"))
+    assert dict(after.items() - before.items()) == {"intake": NOW.isoformat()}
 
 
 def test_intake_row_restores_status_new_on_reopened_item_with_no_model_call(

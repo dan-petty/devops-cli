@@ -10,6 +10,8 @@ A test of a deleted name was the proof that one change removed the name. After t
 - **The spec follows the test.** A requirement that holds only the absence of a name, a source text or a copy of a list goes, with its reason and with the check that covers the need.
 - **Behavior stays.** A requirement that also holds behavior keeps it. Its scenario states what a command, a job or a function does.
 - **A requirement that loses a scenario gets a new name.** `openspec validate --strict` 2.4.2 refuses a MODIFIED block with one scenario less: "archive refuses to drop them". So the delta removes the old requirement and adds the new one.
+- **Two listed tests came back after the review of this change.** `test_no_manual_detail_slices_in_src` finds a caller that cuts an error detail before `DevOpsCLIError` masks it. Such a cut can leave a part of a password that no pattern matches. `test_the_action_table_has_retry_classes_and_others` names the failure classes that start a new job of an agent. Each other test takes them from the same table, so a wrong entry passes them.
+- **The grace of the pod covers the whole stop.** The old test compared the constant with 85. The new one adds the preStop sleep, the exit and the wait for the last scrape.
 - **Limits of security stay.** The set of the token permissions, the denied patterns of the child environment and the routes of `devops repos onboard` keep their tests.
 
 ## Rejected alternatives

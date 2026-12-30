@@ -7,10 +7,12 @@ import hmac
 import json
 import socket
 import threading
+from pathlib import Path
 
 import httpx2
 import pytest
 import uvicorn
+import yaml
 from fakeredis import FakeServer
 from fastapi.testclient import TestClient
 
@@ -18,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_DELIVERY_HEADER,
     CONST_GH_WEBHOOK_EVENT_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
+    CONST_SERVICE_STOP_GRACE_SECONDS,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
 from devops_cli.roadmap.shared_state import (
@@ -206,3 +209,12 @@ def test_the_probes_answer_503_after_the_stop() -> None:
         (503, {"status": "not_ready"}),
         (503, {"status": "unhealthy"}),
     ]
+
+
+def test_the_grace_of_the_router_pod_is_the_grace_that_the_stop_needs() -> None:
+    """Kubernetes reads the grace from the manifest, and the constant holds the time that the stop
+    of the router takes (#4575). When they differ, Kubernetes kills the pod before its last scrape."""
+    deploy = yaml.safe_load(Path("k8s/devops/roadmap-service/deployment.yaml").read_text())
+
+    grace = deploy["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
+    assert grace == CONST_SERVICE_STOP_GRACE_SECONDS

@@ -4,9 +4,9 @@
 
 Kind: other.
 
-- [x] 1.1 Delete the 76 tests, and the two test files that then hold no test
+- [x] 1.1 Delete the 73 tests, and the two test files that then hold no test
   - Verification: `$ ! git grep -n -e test_image_pins_tests_hold_no_digest_literal -e test_removed_retitle_messages_are_absent_from_catalog -e test_a_removed_limit_does_not_come_back -- tests/`
-- [x] 1.2 Trim the 49 tests to the check of the behavior
+- [x] 1.2 Trim the 50 tests to the check of the behavior
   - Verification: `$ uv run pytest -n 2 tests/github/test_service_app_grant.py tests/k8s/test_loki_url_setting.py tests/roadmap/test_roadmap_brain_daily.py tests/roadmap/test_roadmap_outcome_fit.py`
 - [x] 1.3 Remove the constants, the functions and the imports that only these tests used
   - Verification: `$ uv run ruff check tests`

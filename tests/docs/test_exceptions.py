@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import inspect
 import re
 import sys
+from pathlib import Path
 
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.exceptions import (
@@ -309,3 +311,36 @@ def test_unexpected_error_class_declares_expected_codes() -> None:
     assert isinstance(err, DevOpsCLIError)
     assert err.error_code == "UNEXPECTED_ERROR"
     assert err.exit_code == CONST_EXIT_FAILURE
+
+
+def _is_manual_detail_slice(node: ast.AST) -> bool:
+    """Whether `node` truncates with `[:256]` or `[:CONST_MAX_ERROR_DETAIL_LENGTH]`."""
+    if not isinstance(node, ast.Subscript) or not isinstance(node.slice, ast.Slice):
+        return False
+    upper = node.slice.upper
+    return (isinstance(upper, ast.Constant) and upper.value == 256) or (
+        isinstance(upper, ast.Name) and upper.id == "CONST_MAX_ERROR_DETAIL_LENGTH"
+    )
+
+
+def _detail_slice_lines(path: Path) -> list[str]:
+    """Return `rel_path:line` entries for manual detail slices inside `details=` keywords."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    rel = path.relative_to(REPO_ROOT)
+    return [
+        f"{rel}:{sub.lineno}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.keyword) and node.arg == "details"
+        for sub in ast.walk(node.value)
+        if _is_manual_detail_slice(sub)
+    ]
+
+
+def test_no_manual_detail_slices_in_src() -> None:
+    """Call sites in `src/` do not manually slice `details` values to 256 or `CONST_MAX_ERROR_DETAIL_LENGTH` (#1877)."""
+    offenders = [
+        line
+        for path in sorted((REPO_ROOT / "src" / "devops_cli").rglob("*.py"))
+        for line in _detail_slice_lines(path)
+    ]
+    assert offenders == []

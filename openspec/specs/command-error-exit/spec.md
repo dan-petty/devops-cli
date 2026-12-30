@@ -64,6 +64,13 @@ When a review command reads a review session file that fails validation, the com
 - **WHEN** a test constructs `DevOpsCLIError` with a top-level `details` value and a nested `details` value of 257 characters
 - **THEN** each stored string value in `details` has length `CONST_MAX_ERROR_DETAIL_LENGTH` (256)
 
+### Requirement: Manual detail slices are removed
+A call site in `src/` SHALL NOT truncate a value that it passes into `details` with a `[:256]` or `[:CONST_MAX_ERROR_DETAIL_LENGTH]` slice.
+
+#### Scenario: No manual detail slices remain in src
+- **WHEN** a test scans every `details` keyword argument in `src/` with `ast`
+- **THEN** it reports zero `[:256]` or `[:CONST_MAX_ERROR_DETAIL_LENGTH]` slices
+
 ### Requirement: CLI boundary reports an unexpected exception
 The CLI entry point SHALL map an exception that is not a `DevOpsCLIError`, `typer.Exit`, or `typer.TyperException` to exit code `CONST_EXIT_FAILURE` and error code `UNEXPECTED_ERROR` (`UnexpectedError`).
 

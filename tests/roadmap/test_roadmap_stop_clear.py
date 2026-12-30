@@ -521,6 +521,14 @@ def test_a_later_pass_lists_no_comments_of_a_stop_whose_issue_did_not_change(
     )
 
 
+def test_the_action_table_has_retry_classes_and_others() -> None:
+    """The rule reads the table, so a test holds the classes that the cases below name."""
+    assert {"provider", "timeout", "ci_infra"} <= {c.value for c in RETRY_CLASSES}
+    assert {"plan_defect", "refused_tool", "premise_false", "test"} <= {
+        c.value for c in OTHER_CLASSES
+    }
+
+
 @pytest.mark.parametrize("text", ["implement_comment_stopped", "implement_job_report_stopped"])
 def test_a_stop_comment_names_no_digest_clear_rule(text: str) -> None:
     body = " ".join(getattr(MESSAGES.roadmap, text).split())

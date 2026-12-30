@@ -140,7 +140,7 @@ def test_session_publisher_refuses_non_cache_bucket_and_writes_to_cache(
     store_client: InMemoryStoreClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The publisher takes the bucket from `cache` and refuses `reports`."""
+    """The publisher takes the bucket from `cache`, refuses `reports`, and changes no setting of the bucket."""
     from devops_cli.store import sessions as session_store
 
     _configure(config, keyring_store, monkeypatch, tmp_path)
@@ -175,9 +175,9 @@ def test_session_publisher_refuses_non_cache_bucket_and_writes_to_cache(
         session_id="01TESTSESSION0000000000000",
         settings=load_settings(),
     )
-    assert (len(uploaded), [c.bucket for c in store_client.calls_for("PutObject")]) == (
+    assert (len(uploaded), [(c.operation, c.bucket) for c in store_client.calls]) == (
         2,
-        ["cache", "cache"],
+        [("PutObject", "cache")] * 2,
     )
 
 

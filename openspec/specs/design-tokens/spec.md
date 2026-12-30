@@ -291,8 +291,8 @@ The section "Hosted service UIs" of `docs/DESIGN.md` SHALL name the upstream opt
 The design package SHALL list only `argocd` and `gitea` as hosted UIs. `hosted_css` SHALL raise `ValidationError` for every other service name, including `homepage`.
 
 #### Scenario: The hosted UI inventory lists two services
-- **WHEN** a caller reads `devops_cli.design.HOSTED_UIS` and calls `hosted_css("homepage")`
-- **THEN** `HOSTED_UIS` is `("argocd", "gitea")`, `_HOSTED_SERVICE_MODES` has no `"homepage"` key, and `hosted_css("homepage")` raises `ValidationError`
+- **WHEN** a caller calls `hosted_css("homepage")`
+- **THEN** `hosted_css` raises `ValidationError`, because the inventory holds only `argocd` and `gitea`
 
 ### Requirement: The design spec names the Vue start page and no orphan stylesheet
 `docs/DESIGN.md` SHALL name the Vue start page of `dan-petty/homelab#1491`, SHALL state that dan-petty/homelab does not use Homepage, and SHALL name no `homepage.css`.
