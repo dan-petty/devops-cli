@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.454.0](https://github.com/dan-petty/devops-cli/compare/v0.453.2...v0.454.0) (2026-12-30)
+
+
+### Features
+
+* **design:** add drawing, fact and page rules from technoscaper ([#12144](https://github.com/dan-petty/devops-cli/issues/12144)) ([d8cf506](https://github.com/dan-petty/devops-cli/commit/d8cf50640887652d5a04f3e460222b8bedf734d4)), refs [#12137](https://github.com/dan-petty/devops-cli/issues/12137)
+
 ## [0.453.2](https://github.com/dan-petty/devops-cli/compare/v0.453.1...v0.453.2) (2026-12-30)
 
 
