@@ -6,10 +6,10 @@ import base64
 import binascii
 import json
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from urllib.parse import quote, urlencode
 
 from pydantic import (
@@ -439,8 +439,12 @@ class _IssueEvent(BaseModel):
     created_at: datetime | None = None
 
 
+type ItemState = Literal["open", "closed", "merged"]
+"""The state of the items that a search finds. `closed` holds the merged pull requests too."""
+
+
 class OpenItem(BaseModel):
-    """One open issue or pull request that a search found (#3238), with the relation of its author
+    """One issue or pull request that a search found (#3238), with the relation of its author
     to the repository and the login of its author, as on `IssueView`."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
@@ -1234,11 +1238,32 @@ class GitHubClient:
         return max(times) if times else None
 
     def search_open_items(self, repo: str, terms: str, *, limit: int) -> list[OpenItem]:
-        """At most `limit` open issues and pull requests of `repo` whose text holds `terms`, from
-        GitHub's issue search. A colon and a quote leave the terms first, so they name no search
-        qualifier such as `repo:` of another repository."""
+        """At most `limit` open issues and pull requests of `repo` whose text holds `terms`."""
+        return self.search_items(repo, terms, limit=limit)
+
+    def search_items(
+        self,
+        repo: str,
+        terms: str,
+        *,
+        limit: int,
+        state: ItemState = "open",
+        since: date | None = None,
+        until: date | None = None,
+        label: str = "",
+    ) -> list[OpenItem]:
+        """At most `limit` issues and pull requests of `repo` in `state` whose text holds `terms`,
+        from GitHub's issue search. `since` and `until` are the first and the last day of the close or of the merge, and
+        `label` is one label of the items (#12130). A colon and a quote leave the terms first, and
+        a quote leaves the label, so they name no search qualifier such as `repo:` of another
+        repository."""
         words = " ".join(terms.replace(":", " ").replace('"', " ").split())
-        query = f"{words} repo:{repo} is:open"
+        parts = [words, f"repo:{repo}", f"is:{state}"]
+        if since is not None or until is not None:
+            parts.append(f"{state}:{since or '*'}..{until or '*'}")
+        if name := " ".join(label.replace('"', " ").split()):
+            parts.append(f'label:"{name}"')
+        query = " ".join(part for part in parts if part)
         path = f"/search/issues?{urlencode({'q': query, 'per_page': limit})}"
         return _read_as(_OpenItemPage, self._session.rest("GET", path), path=path).items
 

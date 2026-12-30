@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,13 @@ import pytest
 from pydantic_ai.messages import ToolReturn
 
 from devops_cli.exceptions.git import GitHubNotFoundError
-from devops_cli.github.client import CommentView, IssueView, PullRequestFilePatch, PullStatus
+from devops_cli.github.client import (
+    CommentView,
+    IssueView,
+    ItemState,
+    PullRequestFilePatch,
+    PullStatus,
+)
 from devops_cli.roadmap.agent_run import CUT_NOTICE
 from devops_cli.roadmap.task_agent import task_tools
 from devops_cli.roadmap.task_github import TaskGitHubTools
@@ -34,6 +41,7 @@ class StubClient:
         self.files = ["src/a.py"]
         self.checks = ["lint"]
         self.review = ["Rename this."]
+        self.reviews = ["Verdict: needs a fix."]
 
     def get_issue(self, repo: str, number: int) -> IssueView:
         self.calls.append(("get_issue", repo, number))
@@ -87,8 +95,18 @@ class StubClient:
             for name in self.files
         ]
 
-    def search_open_items(self, repo: str, terms: str, *, limit: int) -> list[Any]:
-        self.calls.append(("search_open_items", repo, terms, limit))
+    def search_items(
+        self,
+        repo: str,
+        terms: str,
+        *,
+        limit: int,
+        state: ItemState,
+        since: date | None,
+        until: date | None,
+        label: str,
+    ) -> list[Any]:
+        self.calls.append(("search_items", repo, terms, limit, state, since, until, label))
         from devops_cli.github.client import OpenItem
 
         return [
@@ -121,6 +139,15 @@ class StubSession:
                 yield {
                     "user": {"login": "bob"},
                     "path": "src/a.py",
+                    "body": body,
+                    "author_association": self.client.association,
+                }
+        elif "/pulls/" in path and path.split("?")[0].endswith("/reviews"):
+            for body in self.client.reviews:
+                yield {
+                    "user": {"login": "cat"},
+                    "state": "COMMENTED",
+                    "commit_id": "0123456789abcdef",
                     "body": body,
                     "author_association": self.client.association,
                 }
@@ -169,6 +196,7 @@ def test_the_text_of_an_account_with_no_write_access_is_left_out() -> None:
             "The body.",
             "A comment.",
             "Rename this.",
+            "Verdict: needs a fix.",
             "Item ",
             "src/a.py",
             "lint",
@@ -249,6 +277,32 @@ def test_read_pull_request_returns_state_checks_review_comments_and_file_names()
         assert part in text
     assert "SECRET PATCH" not in text
     assert ("get_pull_status", REPO, 7) in stub.calls
+
+
+def test_read_pull_request_returns_each_submitted_review_with_its_state_and_head() -> None:
+    """The Service posts its verdicts as reviews, not as comments (#12130)."""
+    tools, _ = _tools()
+
+    text = _text(tools.read_pull_request(7))
+
+    assert "Reviews (1):\n--- cat COMMENTED at 01234567:\nVerdict: needs a fix." in text
+
+
+def test_a_review_with_no_text_is_left_out() -> None:
+    """GitHub makes a review with no text for each comment on a line."""
+    client = StubClient()
+    client.reviews = ["", "Verdict: mergeable."]
+    tools, _ = _tools(client)
+
+    assert "Reviews (1):" in _text(tools.read_pull_request(7))
+
+
+def test_a_cut_pull_request_names_the_call_that_reads_the_reviews() -> None:
+    tools, _ = _tools(StubClient(body="word " * 2000), max_chars=300)
+
+    assert "Reviews (1): call read_pull_request(number=7, start_line=" in _text(
+        tools.read_pull_request(7)
+    )
 
 
 def test_a_body_over_the_limit_is_cut_and_says_so() -> None:
@@ -349,12 +403,18 @@ def test_the_first_answer_names_the_call_of_each_part_of_a_pull_request(body: st
     calls = _calls(tools.read_pull_request(7))
     shown = {part: _shown(_run(tools, call)) for part, call in calls.items()}
 
-    parts = ["Changed files (2)", "Checks (2)", "Comments (2)", "Review comments (2)"]
+    parts = [
+        "Changed files (2)",
+        "Checks (2)",
+        "Comments (2)",
+        "Review comments (2)",
+        "Reviews (1)",
+    ]
     assert list(calls)[1:] == parts
     assert [shown[part][0] for part in parts] == [f"{part}:" for part in parts]
     assert shown["Changed files (2)"][1:3] == ["  src/a.py: modified", "  src/b.py: modified"]
     assert [line.split(":")[0] for line in shown["Checks (2)"][1:3]] == ["  lint", "  tests"]
-    assert shown["Review comments (2)"][1:] == [
+    assert shown["Review comments (2)"][1:5] == [
         "--- bob on src/a.py:",
         "Rename this.",
         "--- bob on src/a.py:",
@@ -398,7 +458,7 @@ def test_an_answer_names_only_the_parts_that_it_did_not_reach() -> None:
     first = tools.read_pull_request(7)
 
     assert "Review comments (1):" in _shown(first)
-    assert len(_calls(first)) == 1
+    assert list(_calls(first))[1:] == ["Reviews (1)"]
 
 
 def test_an_item_that_fits_gives_its_text_with_no_notice() -> None:
@@ -490,7 +550,52 @@ def test_search_issues_returns_at_most_the_limit_and_searches_the_repository() -
     text = _text(tools.search_issues("toml parser", limit=3))
 
     assert text.count("Item ") == 3
-    assert ("search_open_items", REPO, "toml parser", 3) in stub.calls
+    assert ("search_items", REPO, "toml parser", 3, "open", None, None, "") in stub.calls
+
+
+def test_search_issues_finds_the_items_merged_since_a_date_with_a_label() -> None:
+    tools, stub = _tools()
+
+    text = _text(
+        tools.search_issues(
+            "", state="merged", since="2026-12-23", until="2026-12-24", label="verdict/mergeable"
+        )
+    )
+
+    assert "Merged items of acme/app" in text
+    assert stub.calls == [
+        (
+            "search_items",
+            REPO,
+            "",
+            10,
+            "merged",
+            date(2026, 12, 23),
+            date(2026, 12, 24),
+            "verdict/mergeable",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state", "since", "until"),
+    [
+        ("merged", "last week", ""),
+        ("merged", "", "2026-12-23 repo:evil/secret"),
+        ("open", "2026-12-23", ""),
+        ("open", "", "2026-12-23"),
+    ],
+)
+def test_search_issues_refuses_a_date_that_it_cannot_use(
+    state: ItemState, since: str, until: str
+) -> None:
+    tools, stub = _tools()
+
+    answer = tools.search_issues("x", state=state, since=since, until=until)
+
+    assert _error(answer)
+    assert "since" in _text(answer)
+    assert stub.calls == []
 
 
 def test_search_issues_caps_a_large_limit() -> None:
@@ -520,7 +625,7 @@ def test_the_tools_call_read_methods_only() -> None:
         "get_issue_comments",
         "get_pull_status",
         "get_pull_files",
-        "search_open_items",
+        "search_items",
     }
 
 
