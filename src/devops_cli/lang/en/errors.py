@@ -698,7 +698,7 @@ class TfErrorMessages:
     )
     converge_checkout_refused: str = (
         "devops tf converge runs only from branch {branch} at {remote}/{branch} with a clean "
-        "tree: {reason}."
+        "tree: {reason}.{remedy}"
     )
     converge_token_refused: str = (
         "devops tf converge needs a valid GitHub token. Run gh auth login, or set GITHUB_TOKEN. "

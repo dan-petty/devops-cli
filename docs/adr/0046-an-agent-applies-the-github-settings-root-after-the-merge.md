@@ -73,3 +73,4 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 2026-12-16: Fact out of date: `devops tf converge` also saves each updated ruleset before the apply and checks it after the apply, before the drift check (#9822).
 2026-12-16: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_actions_variable` (#10350).
 2026-12-18: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_repository_environment_deployment_policy` and `github_actions_environment_variable` (#10512).
+2026-12-30: Fact out of date: an ignored file stops the tree check only inside the folder of the root (#12195).
