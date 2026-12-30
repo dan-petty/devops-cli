@@ -689,18 +689,29 @@ def _check_sandbox_preconditions(path: tuple[str, ...], kwargs: dict[str, Any]) 
 
 
 def _check_model_endpoints(path: tuple[str, ...], kwargs: dict[str, Any]) -> None:
-    """Refuse a `model@url` entry of the benchmark tool before any command runs.
+    """Refuse a `model@url` entry, or an unsafe default model, of the benchmark tool before any
+    command runs.
 
     The command reads `model@url` as the server that gets that model's requests. A person types it.
-    A model that calls the tool must not choose a server, so the tool takes model names only (#2638).
+    A model that calls the tool must not choose a server, so the tool takes model names only
+    (#2638). A call with no `models` value reads `ai.model`, so the tool checks that default too
+    (#12193).
     """
-    if path != ("ai", "benchmark") or not (models := kwargs.get("models")):
+    if path != ("ai", "benchmark"):
         return
-    from devops_cli.ai.benchmark.model_spec import parse_model_spec
+    from devops_cli.ai.benchmark.model_spec import parse_model_list, parse_model_spec
     from devops_cli.exceptions import ValidationError
     from devops_cli.lang import ERRORS
 
-    entries = [entry.strip() for entry in str(models).split(",") if entry.strip()]
+    models = kwargs.get("models")
+    entries = [entry.strip() for entry in str(models).split(",") if entry.strip()] if models else []
+    if not entries:
+        if kwargs.get("explain"):
+            return
+        from devops_cli.config.settings import load_settings
+
+        parse_model_list(None, load_settings().ai.model)
+        return
     if any(parse_model_spec(entry)[1] is not None for entry in entries):
         raise ValidationError(ERRORS.mcp.model_names_endpoint, field="models")
 

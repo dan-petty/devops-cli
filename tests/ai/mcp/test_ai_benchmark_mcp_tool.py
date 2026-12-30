@@ -31,6 +31,14 @@ BENCHMARK_TOOL_PARAMETERS = [
 no `document` and no `code`."""
 
 _LOOPBACK_URL = "http://127.0.0.1:8200/v1/sys/seal-status?x="
+_DEFAULT_MODEL_WORD = "SYNTHETIC12193WORD"
+
+
+def _default_model_url() -> str:
+    """A default model that is an HTTP URL with userinfo, from parts (#12193)."""
+    return f"https://bob:{_DEFAULT_MODEL_WORD}@example.com:11434"
+
+
 _GRADE = {
     "accuracy_score": 9.0,
     "security_score": 9.5,
@@ -222,6 +230,58 @@ class TestBenchmarkToolTakesNoServerUrlFromTheModel:
             result.exit_code,
             {f"{request.url.host}:{request.url.port}" for request in web.sent},
         ) == (0, {"example.com:11435"})
+
+
+@pytest.mark.usefixtures("keyring_store")
+class TestBenchmarkToolRefusesAnUnsafeDefaultModel:
+    """The tool `ai_benchmark` refuses an unsafe default model of `ai.model` when a call gives
+    no `models` value (#12193)."""
+
+    async def test_an_unsafe_default_model_is_refused_and_reaches_no_socket(
+        self, config: Callable[..., Any], web: WebFake
+    ) -> None:
+        """A call with no `models` value fails and sends no request when `ai.model` is a URL."""
+        config(ai={"provider": "ollama", "model": _default_model_url()})
+        web.serve(_graded_chat)
+
+        failed, reply = await _call_benchmark_tool({})
+
+        assert (
+            failed,
+            "ai.model" in reply,
+            _DEFAULT_MODEL_WORD in reply,
+            "bob" in reply,
+            web.sent,
+        ) == (True, True, False, False, [])
+
+    @pytest.mark.parametrize("models", [" ", ","])
+    async def test_a_blank_models_value_refuses_an_unsafe_default_model(
+        self, config: Callable[..., Any], models: str, web: WebFake
+    ) -> None:
+        """A blank `models` value fails and sends no request when `ai.model` is a URL."""
+        config(ai={"provider": "ollama", "model": _default_model_url()})
+        web.serve(_graded_chat)
+
+        failed, reply = await _call_benchmark_tool({"models": models})
+
+        assert (
+            failed,
+            "ai.model" in reply,
+            _DEFAULT_MODEL_WORD in reply,
+            "bob" in reply,
+            web.sent,
+        ) == (True, True, False, False, [])
+
+    async def test_explain_with_an_unsafe_default_model_is_not_refused(
+        self, config: Callable[..., Any], mcp_dispatcher: DispatcherFake
+    ) -> None:
+        """The tool sends an explain call to the command, which returns before reading ai.model."""
+        config(ai={"provider": "ollama", "model": _default_model_url()})
+        mcp_dispatcher.answer("explanation")
+
+        failed, reply = await _call_benchmark_tool({"explain": True})
+
+        assert (failed, "explanation" in reply) == (False, True)
 
 
 @pytest.mark.usefixtures("keyring_store")

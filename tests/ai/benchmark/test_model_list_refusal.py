@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -29,6 +30,13 @@ def _refused_message(value: str) -> str:
     """The message of the ValueError that `parse_model_list` raises for `value`."""
     with pytest.raises(ValueError, match="--models entry") as exc_info:
         parse_model_list(value)
+    return str(exc_info.value)
+
+
+def _refused_default_message(value: str) -> str:
+    """The message of the ValueError that `parse_model_list` raises for a default model."""
+    with pytest.raises(ValueError, match=r"ai\.model") as exc_info:
+        parse_model_list(None, value)
     return str(exc_info.value)
 
 
@@ -131,6 +139,74 @@ def test_a_model_name_that_ends_in_at_is_accepted() -> None:
     assert (parse_model_list("m@"), model_label("m@")) == (["m@"], "m")
 
 
+def test_a_default_model_that_holds_a_url_scheme_is_refused() -> None:
+    """A default model that is a URL with userinfo is refused and names no part of its value."""
+    message = _refused_default_message(_http_url(userinfo=f"bob:{_WORD}"))
+    assert ("ai.model" in message, "bob" in message, _WORD in message, _HOST in message) == (
+        True,
+        False,
+        False,
+        False,
+    )
+
+
+def test_a_default_model_endpoint_with_no_scheme_is_refused() -> None:
+    """A default model whose endpoint has no scheme is refused and names no part of its value."""
+    message = _refused_default_message(f"m@{_WORD}.example.com:{_PORT}")
+    assert ("ai.model" in message, _WORD in message, _HOST in message) == (True, False, False)
+
+
+def test_a_default_model_endpoint_with_a_query_is_refused() -> None:
+    """A default model whose endpoint holds a query is refused and names no part of its value."""
+    message = _refused_default_message(f"m@{_http_url(path=f'?q={_WORD}')}")
+    assert ("ai.model" in message, _WORD in message, "query" in message) == (True, False, True)
+
+
+def test_a_plain_tagged_default_model_is_accepted() -> None:
+    """A default model that is a plain name with a tag is returned as a one-entry list."""
+    assert parse_model_list(None, "qwen3:8b") == ["qwen3:8b"]
+
+
+@pytest.mark.parametrize("models", [" ", ","])
+def test_a_blank_model_list_checks_the_default_model(models: str) -> None:
+    """A blank `--models` value still refuses an unsafe default model."""
+    value = _http_url(userinfo=f"bob:{_WORD}")
+    with pytest.raises(ValueError, match=r"ai\.model") as exc_info:
+        parse_model_list(models, value)
+    message = str(exc_info.value)
+    assert ("ai.model" in message, "bob" in message, _WORD in message) == (True, False, False)
+
+
+def test_a_model_endpoint_with_an_at_sign_after_its_authority_is_refused() -> None:
+    """An at-sign in the text after the authority is refused for both input paths."""
+    entry = f"m@{_http_url(path=f'/x@{_WORD}')}"
+    entry_message = _refused_message(entry)
+    default_message = _refused_default_message(entry)
+    assert (
+        "entry 1" in entry_message,
+        "ai.model" in default_message,
+        _WORD in entry_message + default_message,
+        _HOST in entry_message + default_message,
+    ) == (True, True, False, False)
+
+
+def test_the_benchmark_command_refuses_an_unsafe_default_model_before_a_request(
+    cli: Any, config: Callable[..., Any], web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An unsafe default model stops the command with exit code 1 and sends no request."""
+    config(ai={"provider": "openai", "model": _http_url(userinfo=f"bob:{_WORD}")})
+    with caplog.at_level("DEBUG"):
+        result = cli("ai", "benchmark", "--type", "chat", "--tasks", "ci-concurrency-triage")
+
+    assert (
+        result.exit_code,
+        "ai.model" in result.output,
+        web.sent,
+        _WORD in result.output + caplog.text,
+        "bob" in result.output + caplog.text,
+    ) == (1, True, [], False, False)
+
+
 def test_the_benchmark_command_refuses_a_model_entry_before_a_request(
     cli: Any, web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -146,6 +222,25 @@ def test_the_benchmark_command_refuses_a_model_entry_before_a_request(
         web.sent,
         _WORD in result.output + caplog.text,
     ) == (1, True, True, [], False)
+
+
+def test_the_benchmark_command_refuses_a_blank_model_list_with_an_unsafe_default(
+    cli: Any, config: Callable[..., Any], web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A blank `--models` value with an unsafe `ai.model` exits 1 and sends no request."""
+    config(ai={"provider": "openai", "model": _http_url(userinfo=f"bob:{_WORD}")})
+    with caplog.at_level("DEBUG"):
+        result = cli(
+            "ai", "benchmark", "--models", " ", "--type", "chat", "--tasks", "ci-concurrency-triage"
+        )
+
+    assert (
+        result.exit_code,
+        "ai.model" in result.output,
+        web.sent,
+        _WORD in result.output + caplog.text,
+        "bob" in result.output + caplog.text,
+    ) == (1, True, [], False, False)
 
 
 def test_one_url_helper_checks_a_model_endpoint_and_a_server_url(
