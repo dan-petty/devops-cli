@@ -20,4 +20,4 @@ No other remote font host is permitted by the artifact Content Security Policy.
 
 - Render tabular values with `tabular-nums lining-nums`, right-align numeric columns, and place `Table N-M.` captions above the table outside its scroll box.
 - Wrap tables, code blocks, and static SVG charts in scroll boxes (`tabindex="0"`, `role="region"`, and an accessible label) so narrow screens never scroll sideways.
-- Show status states with an inline SVG shape alongside a text label (`OK`, `Warn`, `Fail`, `Info`), never color alone.
+- Show status states with an inline SVG shape alongside a text label (`OK`, `Warn`, `Fail`, `Info`, `Not known`), never color alone.

@@ -19,7 +19,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The status mark has one form in the phosphor layer and in the reports
-`phosphor-status` SHALL have the box, the text and the status colors of the `.status-mark` of `report.css`. `docs/DESIGN.md` SHALL give the five shapes of the report template. The state "Not known" SHALL have a dashed circle in the neutral color of the state Info.
+`phosphor-status` SHALL have the box, the text and the status colors of the `.status-mark` of `report.css`. `docs/DESIGN.md` SHALL give the five shapes of the report template. The state "Not known" SHALL have a dashed circle in the neutral color of the state Info. The `.status-mark` of the web bundle SHALL have the same color for each of the five states.
 
 #### Scenario: The two status marks are compared
 - **WHEN** the test compares the declarations of `phosphor-status` and of `.status-mark`, and the shapes of `docs/DESIGN.md` and of `report.html.j2`

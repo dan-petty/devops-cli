@@ -74,6 +74,8 @@ Renovate moves the image pin of `design-tokens.yml`, and the CI job "Design Toke
   8. The token counts of this spec are the counts of the sources, and the table of [Tokens of the layer](#tokens-of-the-layer) holds the built values.
   9. `css/phosphor.css` holds the class of each component of [Components](#components) and the hero frame, and [Components](#components) names each part and each variant of the file. It reads only token variables and the system colors of forced colors, holds no length and no time as a literal, and holds each animation inside `prefers-reduced-motion: no-preference`. The status mark has the form and the shapes of the status mark of a report. In Google Chrome, the parts of a service page keep their contrast in both themes, and they stay readable with forced colors.
   10. Each hosted bundle holds the nine color variables of the phosphor layer. Each hosted map reads the colors of its column of [Phosphor colors of the hosted maps](#phosphor-colors-of-the-hosted-maps) and no other color of the layer. Each pair of text and background of these entries has 4.5:1 or more in both themes.
+  11. The rules of each family (C, T, D, F and P) have consecutive numbers from 1.
+  12. Each ground of rule D11 has an OKLCh chroma of 0.02 or less in both themes.
 - **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/`, of `docs/assets/css/site/` and of `web/src/`. The rule `css-font-literal` rejects a font name in the same trees: a font is a token variable, such as `var(--font-family-sans)`. The hook `ast-grep-scan` scans the three trees, including the stylesheet of the web UI bundle `web/src/styles.css` (#10919).
 
 ## Palette
@@ -183,7 +185,7 @@ Grafana keeps its own fonts, because it has no font setting. The terminal uses t
 | `font.size.lg` | 18 px | 1.6 | 400 | Reading text at 40rem and wider (serif on docs pages, sans on HTML reports) |
 | `font.size.md` | 16 px | 1.6 | 400 | Reading text under 40rem (serif on docs pages, sans on HTML reports); figure titles in sans at 600 |
 | `font.size.sm` | 14 px | 1.4 | 400 | Tables, captions, notes, legends and footnotes (sans) |
-| `font.size.xs` | 12 px | 1.4 | 400 | Chart ticks and axis titles only; no text is smaller |
+| `font.size.xs` | 12 px | 1.4 | 400 | Chart ticks and axis titles only; no text is smaller, but for the labels of a picture on a narrow column (D3) |
 
 Code blocks are 14 px on a 1.5 line, and inline code is 0.875 em. The `h1` of a hero has a display size ([Rules of the layer](#rules-of-the-layer)).
 
@@ -337,7 +339,7 @@ In Python, `devops_cli.design.phosphor_css()` gives the five files as one text.
 | Rule | Name | Rule text |
 | :--- | :--- | :--- |
 | C1 | Form | One message in each chart. A line for change over time, a bar or a dot for a comparison, a stat for one number and a table for exact values. No pie with more than 3 parts, no 3D and no two y-axes. |
-| C2 | Title and subtitle | The figure title states the finding in sentence case ("The 6 h burn rate crossed its 6x page line once in 48 hours"). The subtitle gives the SLO or the measure, the window and the step, n, the source, and "illustrative data" when the data is not measured. A dashboard panel title names the signal and the measure ("Latency: p95 of successful requests"). |
+| C2 | Title and subtitle | The figure title states the finding in sentence case ("The 6 h burn rate crossed its 6x page line once in 48 hours"). The subtitle gives the SLO or the measure, the window and the step, n, the source, and "illustrative data" when the data is an example. An own estimate follows F4. A dashboard panel title names the signal and the measure ("Latency: p95 of successful requests"). |
 | C3 | Captions | "Figure \<section\>-\<n\>." is below the figure. "Table \<section\>-\<n\>." is above the table, outside its scroll box. A caption tells how to read the chart and where the data comes from. GitHub removes `figure` and `figcaption`, so in GitHub Markdown the figure caption is an italic line below the image, and the table caption is a bold line above the table. |
 | C4 | Axes and units | Each value axis has a title with its unit in parentheses ("Burn rate (x)", "Latency, p95 (s)"). Every panel uses one unit id for each quantity from the C4 unit table below (`CONST_GRAFANA_UNIT_IDS`). 3 to 5 ticks on round numbers. Ticks are 12 px in `color.fg-muted`. The axis line is `color.border-strong`. |
 | C5 | Zero baseline | Bars, columns, areas, rates, ratios and burn rates start at 0. Only a line that shows a level can start at another value, with a labeled axis and a note in the subtitle. A log axis says "log scale". |
@@ -383,8 +385,8 @@ One Grafana unit id for each quantity (`CONST_GRAFANA_UNIT_IDS` in `src/devops_c
 | T2 | Rules | A 2 px rule in `color.fg` under the header row, and a 1 px rule in `color.border` under each body row. No vertical rules, zebra fill, cell backgrounds or shadows. The radius is 0. |
 | T3 | Text | 14 px Source Sans 3 on a 1.4 line. The header is 600 in sentence case. Text aligns left. A cell does not wrap a number. |
 | T4 | Numbers | Numbers align right with `tabular-nums lining-nums` and fixed decimals in each column. Write `,` as the thousands separator, the minus sign U+2212. The unit is in the column header, not in the cells ("Latency, p95 (ms)"). A column of changes has a sign ("+2.4", "−8.1"). |
-| T5 | Empty and special values | A hyphen-minus `-` for no value in HTML and Markdown. "low sample" with the n when C9 applies. No emoji as data: write "Yes" or "Pass". |
-| T6 | State column | In HTML, an inline SVG shape with a word: a circle with a check for "OK", a triangle with "!" for "Warn", a hexagon with "x" for "Fail", a square with "i" for "Info" and a dashed circle for "Not known" (F2). In Markdown and the terminal, a text mark with the word. |
+| T5 | Empty and special values | A hyphen-minus `-` for a number or a text with no value in HTML and Markdown. A state with no reading is "Not known" (T6, F2). "low sample" with the n when C9 applies. No emoji as data: write "Yes" or "Pass". |
+| T6 | State column | In HTML, a state is an inline SVG shape with a word. "OK" is a circle with a check, "Warn" is a triangle with "!", and "Fail" is a hexagon with "x". "Info" is a square with "i", and "Not known" is a dashed circle (F2). In Markdown and the terminal, a state is a text mark with the word. |
 | T7 | Width | A table is in a box with `overflow-x: auto` (`tabindex="0"`, `role="region"`, `aria-labelledby` the caption), up to 60rem wide. The page never scrolls to the side. |
 | T8 | Markdown alignment | `\| :--- \|` for a text column and `\| ---: \|` for a number column, with spaces, in hand-written and generated files. |
 | T9 | Check results | One table format for check results, with the columns Check, Result and Link. |
@@ -392,63 +394,73 @@ One Grafana unit id for each quantity (`CONST_GRAFANA_UNIT_IDS` in `src/devops_c
 
 ## Drawing rules
 
-A drawing shows the parts of a thing, a way or a place. The rules come from dan-petty/technoscaper, a 3D world of technology, and they hold for a Mermaid diagram, a picture and hand-made line art. A chart follows the [chart rules](#chart-rules).
+A drawing shows the parts of a thing, a flow or a place. The rules come from dan-petty/technoscaper, a 3D world of technology, and they hold for a Mermaid diagram, a picture and hand-made line art. A chart follows the [chart rules](#chart-rules).
 
 | Rule | Name | Rule text |
 | :--- | :--- | :--- |
-| D1 | Use | Use a drawing where a reader needs an overview, as the table [Where a drawing is used](#where-a-drawing-is-used) tells. A drawing never shows a measured value: C1 forbids 3D there. When a sentence, a list or a table says the same, use that. |
-| D2 | Source | The source is plain Mermaid `flowchart` text in git, with no `init`, `style`, `classDef` or HTML. Nobody edits a picture by hand. A file `<name>.sha256` beside the picture holds the hash of the text, so `sha256sum --check` finds a picture that is older than its text. |
-| D3 | Picture pair | Technoscaper draws the text two times: in the style Axonometric for the light theme and in the style Phosphor for the dark theme. A `<picture>` element holds the two. A picture is 1200 x 630 px. |
-| D4 | Size | A flowchart has 15 boxes or fewer, in 6 groups or fewer. The name of a box has at most 28 characters, the name of a group 34 and the name of a line 24. A picture has 6 boxes or more. Split a larger flowchart, or write a table. |
-| D5 | Shape | The width and the height are between 1:2.5 and 2.5:1. A long chain turns a corner: the main way has one direction, and the parts beside it stand in groups. A chain that has no branch is a numbered list and not a diagram. |
-| D6 | Labels | No two texts overlap. A label stands on clear ground, near its part. The target for lines that cross, or that go through a text, is zero. Leave out a label that has no place, or show a number and a numbered list. |
-| D7 | One lit part | Only the lit part of an icon and the lines that carry something have the strong color. In hand-made line art, one part has `color.accent`. When the reader selects a part, that part is lit and the others step back. |
-| D8 | Dashes | A dashed outline marks a thing that is not certain: unknown, estimated, planned or ended. The caption tells which one. Mermaid on github.com has no dashed box, so there the name ends with "(planned)". A dash in a chart names its series (C7), so this rule does not apply to charts. |
-| D9 | Lines | A line starts on one thing and ends on another, with no gap. `-->` carries a call or data. `-.->` reads or watches. `==>` is the main way. The caption explains the forms when a drawing has more than one. |
-| D10 | Icons | An icon is a small model of the real device, or a sign that the industry knows. It has few large parts and one lit part, and no logo of a vendor. An icon of 28 px has at most 3 parts. A reader who does not see the names can tell what it is: if not, draw it again. |
-| D11 | Ground | The area behind text is quiet. `color.bg`, `color.surface`, `color.screen` and `color.band` have an OKLCh chroma of 0.02 or less. The strong color belongs to the drawing. |
-| D12 | Text beside it | The alt text states the message. The same facts are in text on the page: the Mermaid source, a list of the parts or 3 to 7 numbered steps. No fact is only in a picture. |
+| D1 | Use | Use a drawing where a reader needs an overview, as the table [Where a drawing is used](#where-a-drawing-is-used) tells. When a sentence, a list or a table says the same, use that. A drawing does not take the place of a chart: C1 forbids 3D for measured values. The one exception is a drawing of sizes to scale (D13). |
+| D2 | Source | The source is Mermaid `flowchart` text in git, with no `init`, `classDef`, color or HTML. The one permitted `style` line is the dashed outline of D8. Nobody edits a picture by hand. A file `<name>.sha256` beside the text holds its hash. |
+| D3 | Picture pair | Technoscaper draws the text two times: in the style Axonometric for the light theme and in the style Phosphor for the dark theme. A picture is 1200 x 630 px, and its labels have 12 px or more down to a width of 740 px. On a narrower column, the text of D12 gives the names. Inside a picture, the font, the paper color and the shadows of its style stay. |
+| D4 | Size | A flowchart has 15 boxes or fewer, in 6 groups or fewer. The name of a box has 28 characters or fewer, the name of a group has 34 or fewer, and the text on a line has 24 or fewer. A picture has 6 boxes or more. Split a larger flowchart, or write a table. |
+| D5 | Shape | The ratio of width to height of the whole drawing is between 1:2.5 and 2.5:1. A long chain turns a corner. The main flow has one direction. The parts beside it stand in groups, and a separate flow enters from its own side. A chain with no branch is a numbered list and not a diagram. |
+| D6 | Labels | No two texts overlap. The name of a part stands on clear ground, at the foot of the part when there is a place. A line to a label is the second choice. The target for lines that cross, or that go through a text, is zero. Leave out a label that has no place, or show a number and a numbered list. |
+| D7 | One lit part | Only the lit part of an icon and the lines that carry something have the strong color. In hand-made line art, one part has `color.accent`. When a page lets the reader select a part, only that part has the strong color. |
+| D8 | Dashes | A dashed outline marks a thing that is not certain: unknown, estimated, planned or ended. The name or the caption tells which one, such as "Cache (planned)". In Mermaid text, the line `style <id> stroke-dasharray: 4 4` makes the outline. A dash in a chart marks a series or a reference (C7, C8), so this rule does not apply to charts. |
+| D9 | Lines | A line starts on one thing and ends on another, with no gap. Read it as a sentence: the start, the text and the end. `-->` is the main flow: a call, an order or data. `-.->` is what happens beside it: a copy, a backup, a log, a watch or a step after a failure (`metrics -.->|scrapes| api`). Do not use `==>`: the pictures draw it thinner than `-->`. When a drawing has the two forms, the caption explains them. |
+| D10 | Icons | An icon is a small model of the real device, or a sign that the industry knows. It has few large parts, one lit part and no logo of a vendor. Each icon has the same isometric pose: parallel lines stay parallel, the parts stand along three axes, and no part faces the reader. A crate is not the icon of a technology. A reader who does not see the names can tell what an icon is: if not, change the icon. |
+| D11 | Ground | The ground of a page and of a drawing is quiet: `color.bg`, `color.surface`, `color.screen` and `color.band` have an OKLCh chroma of 0.02 or less. The strong color belongs to the drawing. A status tint and inverse video mark a state and are not a ground. |
+| D12 | Text beside it | The alt text states the message. The same facts are in text on the page: the Mermaid text, a list of the parts or 3 to 7 numbered steps. No fact is only in a picture. |
 | D13 | Scale | A drawing that compares sizes says "to scale" and has a ruler. A drawing whose sizes can mislead says "not to scale". |
 
 ### Make a picture
 
-Technoscaper (MIT) is the drawing tool, and devops-cli has no renderer of its own ([ADR 0083](adr/0083-technoscaper-draws-the-pictures-of-the-projects.md)). The words of a name select the icon: "Ansible for nodes" gets a server, and "Helm packages" gets a parcel. A name with no known word gets a plain box, so select a name that tells what the thing is.
+Technoscaper (MIT) is the drawing tool, and devops-cli has no renderer of its own ([ADR 0083](adr/0083-technoscaper-draws-the-pictures-of-the-projects.md)). The steps need Linux, Node.js with npm, and Podman. The first run downloads a browser image that uses 3 GB of the disk.
 
-1. Write the text to `<name>.mmd`, and keep the limits of D4.
-2. Open the scene "Diagram" of <https://technoscaper.danielpetty.com/> and paste the text. The page puts the drawing in its address after `#`, and a browser does not send that part to a server.
-3. In a clone of dan-petty/technoscaper, take the two pictures. `plate` is the style Axonometric, and `<code>` is the part of the address from `pako:`:
+1. Write the text to `<name>.mmd`, and keep the limits of D4. Put a name with parentheses in quotes: `cache["Cache (planned)"]`.
+2. In a clone of dan-petty/technoscaper, draw the two pictures. `plate` is the style Axonometric:
 
    ```bash
-   export SIZE=1200x630 SHOT_BROWSER=local EVAL='document.getElementById("foot").hidden = true'
-   tools/shot.sh out parts-light 'ui=0#diagram-plate-<code>'
-   tools/shot.sh out parts-dark 'ui=0#diagram-phosphor-<code>'
+   name=parts dir=~/devops-cli/docs/assets  # the text is $dir/$name.mmd
+   code=$(node -e 'import("./src/core/pako.js").then(async (m) => console.log(await m.pack(require("fs").readFileSync(process.argv[1], "utf8").trim())))' "$dir/$name.mmd")
+   export SIZE=800x420 DPR=1.5 SHOT_BROWSER=local EVAL='document.getElementById("foot").style.display = "none"'
+   tools/shot.sh "$dir" "$name-light" "ui=0#diagram-plate-$code" "$name-dark" "ui=0#diagram-phosphor-$code"
    ```
 
-4. Look at the two pictures. Correct the text until D5, D6 and D10 hold.
-5. Run `sha256sum <name>.mmd > <name>.sha256`, and commit the text, the hash and the two pictures.
+3. Look at the two pictures. Technoscaper draws its own example, a shop, when it cannot read the text. Correct the text until D5, D6 and D10 hold.
+4. In a checkout of devops-cli, reduce each picture to 256 colors, because the commit hooks refuse a file of more than 500 KB:
+
+   ```bash
+   uv run python -c 'import sys; from PIL import Image; [Image.open(p).convert("RGB").quantize(256).save(p, optimize=True) for p in sys.argv[1:]]' "$dir/$name-light.png" "$dir/$name-dark.png"
+   ```
+
+5. In the folder of the text, run `sha256sum <name>.mmd > <name>.sha256`. Commit the text, the hash and the two pictures. There, `sha256sum --check <name>.sha256` fails when the text changed after the pictures.
+
+The last known word of a name selects the icon: "Ansible for nodes" gets a server, and "Helm packages" gets a parcel. [`choose.js`](https://github.com/dan-petty/technoscaper/blob/main/src/graph/choose.js) holds the words. When a name has no known word, the shape of the box and then its id select the icon: `ingress[Traefik]` gets a gateway. Keep the name that the repository uses, and change the id.
 
 ```html
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/parts-dark.png">
-  <img src="docs/assets/parts-light.png" width="1200" height="630" alt="A person or an AI agent asks, devops-cli runs the tools">
+  <img src="docs/assets/parts-light.png" width="1200" height="630" alt="A person or an AI agent asks, and devops-cli runs the tools">
 </picture>
+
+_Figure 1. The parts of devops-cli. A line goes from the caller to the part that it calls._
 ```
+
+This markup is for a page that only GitHub shows. The Vue renderer of the docs sites refuses raw HTML, and README.md is the home page of a site. A page of a docs site keeps its Mermaid text until the renderer can show a pair that follows the theme switch (P6).
 
 ### Where a drawing is used
 
 | Surface | Drawing | Reason |
 | :--- | :--- | :--- |
 | Head of a README, head of a docs site | One picture pair of the parts of the project | The reader decides in seconds if the project is useful |
-| Preview card of a repository or a site | The same picture, with the name and one line of text | A card has one job, and equal cards tell nothing apart |
-| Architecture page | Mermaid text, and a picture pair for the overview | The text stays readable, and the picture gives the orientation |
-| Front page of danielpetty.com | Hero art, and one icon for each project | The page is the public entry to the projects |
-| 404 page | An empty plate with a dashed outline (D8) | The page is not there |
-| Start page, index of a content store | An icon of 28 px in `phosphor-card__icon` | A menu is scanned by shape |
-| Grafana dashboard, chart, table, log | None | Depth makes a value harder to read |
+| Preview card of a repository or a site | The light picture of the pair. The title and the description of the card hold the text | A card has one job, and equal cards tell nothing apart |
+| Architecture page, other diagram of a document | Mermaid text. An overview can have a picture pair also, and then the block and `<name>.mmd` hold the same text | The text stays readable, and the picture gives the orientation |
+| 404 page | Line art of an empty base with a dashed outline (D8) in the screen panel | The page is not there |
 | Report, postmortem | Mermaid text only | The finding is the message |
+| Grafana dashboard, chart, table, log | None | Depth makes a value harder to read |
 | Terminal output, resume, changelog, hosted service UI | None | The surface has no place for a picture, or its reader does not want one |
 
-Technoscaper is the source of these rules and no target of the page frame. It takes the floors of this spec: text of 12 px or more, the contrast ratios, the focus outline and a word for each state.
+Technoscaper is the source of these rules and no target of the page frame. The floors of this spec apply to it: text of 12 px or more, the contrast ratios, the focus outline and a word for each state.
 
 ## Fact rules
 
@@ -456,8 +468,8 @@ The rules hold for each text, table, chart, report and page that states a fact.
 
 | Rule | Name | Rule text |
 | :--- | :--- | :--- |
-| F1 | Source | A fact that a reader can doubt has its source directly after it: a link with the name of the publisher. A list of sources gives the date of reading (`YYYY-MM-DD`). If no source gives a number, leave the number out. |
-| F2 | Not known | A value with no reading has the state "Not known" (T6). It is never OK, never zero and never empty. A summary counts it apart: "7 of 9 are OK, 2 are not known". A check that did not run is "Not run" and not "Pass". |
+| F1 | Source | A fact that a reader can doubt has its source directly after it: a link with the name of the publisher. For a chart or a table, the subtitle or the caption gives the source (C2, C3, T1). A list of sources gives the date of reading (`YYYY-MM-DD`). If no source gives a number, leave the number out. |
+| F2 | Not known | A state with no reading is "Not known" (T6). It is never "OK", and a summary counts it apart: "7 of 9 are OK, 2 are not known". A number with no reading is `-` (T5), and it is never zero. A check that did not run is "Not run" and not "Pass". A code of a scale has its meaning in words: "R0 (none)". |
 | F3 | Time of a reading | A live value and a stored value show the time of the reading in UTC. A page tells if the value is live or stored. A page that cannot read again shows the last value with its time. |
 | F4 | Own estimate | An own estimate starts with "About" and says "our estimate". It gives the range, the calculation and the sources. It uses only facts of the thing itself, never the values of similar things. In a drawing it has a dashed outline (D8), and in a chart its name holds the word "estimate". |
 | F5 | Claim | A statement of a party about itself is a claim until another source confirms it. A comparison marks each one as "Confirmed", "Differs" or "Claim". An own measurement is "Measured". |
@@ -471,8 +483,8 @@ The rules hold for each web page of the project.
 
 | Rule | Name | Rule text |
 | :--- | :--- | :--- |
-| P1 | Addresses | A thing that a reader can select has an address that opens it again. A new name does not change the address. When a page moves, the old address leads to the new one. |
-| P2 | Keys | Show a hot key only when the page handles it. The brackets of a hot key that only decorate have `aria-hidden="true"`. |
+| P1 | Addresses | A thing that a reader can select has an address that opens it again. A new name does not change the address. When a page moves, the old address leads to the new one. A name of a thing that has its own page is a link to that page. |
+| P2 | Keys | Tell a reader to press a key only when the page handles that key. Brackets around a letter, such as `[G]itHub`, are decoration and have `aria-hidden="true"`. |
 | P3 | Motion and data | `prefers-reduced-motion` stops the motion and never the data. |
 | P4 | Input of the reader | Text that a reader enters stays in the browser. In an address it stands only after `#`. A request that sends it needs a button that says so. |
 | P5 | Failure | A failed load leaves the last complete content on the page. One sentence tells what did not work, and one sentence tells the next step. |
@@ -487,7 +499,7 @@ Each item applies the spec to its target. The rules of a target are in force whe
 | :--- | :--- | :--- |
 | Docs site | The site that `uv run devops docs site build` builds with the Zensical renderer: a local build and the job Docs Site Build. The published site of devops-cli is a site of the Vue renderer (row "Sites of the Vue renderer"). The frame of each page is the [phosphor layer](#phosphor-layer). `zensical.toml` loads the three token files, `phosphor.css` and then `docs/assets/css/site/theme.css` (`extra_css`). The repository holds no copy of `phosphor.css` under `docs/`: the stage of `devops docs site build` writes the stylesheet of the design package beside the token files of the staged pages. `theme.css` maps the theme variables of Zensical to the token variables, under the selectors `[data-md-color-scheme="default"]` and `[data-md-color-scheme="slate"]`. The dark values come from `tokens-dark-docs.css`. The system theme sets the first scheme, and the palette toggle lets the reader select another. The templates of `overrides/` hold the parts with a class of `phosphor.css`. The menu bar is the header and the tabs of the theme in the mono face on `color.bg` with a hairline rule: the brand (`phosphor-menu__brand`) is the name of the site with the block cursor, a tab shows in inverse video on hover, and the open tab and the open page of the navigation have `color.phosphor`. Each page starts with the section rule with a kicker (`phosphor-rule`): `$ cat` and the path of the source file. Each `h2` has a 1 px rule above it. Each code block is a screen panel (`phosphor-screen`, the setting `pymdownx.highlight.css_class`), with the copy button in the top right corner of its text area. A page has no index cards: the Vue renderer shows the HTML of a card as text, and the two renderers read the same Markdown. The 404 page frame is `phosphor-not-found` with a screen panel and a button to the home page. The footer shows the build data in the mono face and the 88x31 button to the repository. One css2 request of the theme CSS loads the three Source faces with `display=swap`, and `theme.font` is `false`, so no face loads twice. The reading text is Source Serif 4 at 16 px, and 18 px from 40rem. The theme sets the root font size to 125 %, and `theme.css` keeps it at 125 % in a window from 1600 px, where the theme makes it larger. `theme.css` divides each token with a length in rem by 1.25 for the elements of the page, and a test fails when a token has no such line. The `:focus-visible` outline is 2 px in `color.focus` with a 2 px offset. The code roles are the syntax tokens: comments in italics, strings, keywords at weight 600 and all other code in `color.fg`. The breakpoints are 40rem and 75rem. The caption classes are `doc-caption` and `doc-caption--table`. One SVG favicon. The header, the tabs and the navigation keep the markup of the theme, so they do not have the class `phosphor-menu`, and a tab has no hot key. The job Docs Site Build runs a layout check in Google Chrome: 4 pages at 400 px and 1280 px in both schemes, with no sideways scroll, every text pair at 4.5:1 or more and each part of the frame. | #4745 (done), #10918 (done) |
 | Sites of the Vue renderer | `devops docs site build --renderer vue` builds the site of each repository that uses the shared Pages workflow. Each page has the frame of the [phosphor layer](#phosphor-layer): the menu bar with the name of the repository, the search field, the theme switch and the link `[G]itHub`; the section rule with the kicker `$ cat <file>`; a screen panel for each code block; and the 88x31 button in the footer, after the build data. The navigation is a column at the left from `breakpoint.md`, and it comes after the text under that width. From that width the menu bar stays at the top, and a jump to a heading stops under it. A site with one page has no search field. It has no navigation too, unless the navigation holds an external link such as the Project review. An `h2` is a section with the rule above it, and it has the spacing of [Spacing and layout](#spacing-and-layout), as each table has. Each table is in a scroll box (T7) and follows T2 to T4. A Markdown table has no caption, so the name of its box is `Table` and its number on the page. The `<code>` of a code block scrolls in its screen panel and has the name `Code block` and its number. The images of one paragraph, such as badges, stand in a row. A GitHub alert is a callout on `color.surface` with the border of a quotation, and its name is its title in `color.phosphor`. The hand-written `src/devops_cli/design/css/docs-site.css` holds the frame. It reads only token variables, and its only literal sizes are 0.875 em for inline code and the size of the window. `devops_cli.design.docs_site_css()` gives the token layers, `phosphor.css` and the frame as one text, and the build writes that text to `assets/design/site.css`. A page loads the font link of [Type](#type), then the stylesheet of the UI bundle, then `assets/design/site.css`. The rules of the bundle that apply to such a page are in cascade layers, so the rules of the frame win. The bundle draws only the search field, the theme switch and the Mermaid diagrams. | #10937 |
-| Mermaid | On github.com: no `init` directive, `classDef`, `style` or hex value, because GitHub draws its own light and dark themes. Use `flowchart`, labels in sentence case, and the [drawing rules](#drawing-rules) D4 to D6, D8 and D9. On the docs site: the theme `base`, with the theme variables read from the token CSS variables, drawn again when the theme changes. The site serves the library itself, at the version that `web/docs-site/package-lock.json` pins. On a site of the Vue renderer the bundle draws each diagram with `look` `classic`, which has no shadow, and gives it a number. A diagram keeps its size, so its text does not shrink, and it scrolls to the side in its own box with the name `Diagram` and its number. The source of the diagram is in a closed box after it, which a screen reader reaches. A diagram that is not drawn stays a code block. | #4755 (done), #11763 (done), #11807 (done) |
+| Mermaid | On github.com: no `init` directive, `classDef` or hex value, because GitHub draws its own light and dark themes. The one permitted `style` line is the dashed outline of D8. Use `flowchart`, labels in sentence case, and the [drawing rules](#drawing-rules) D4 to D6, D8 and D9. On the docs site: the theme `base`, with the theme variables read from the token CSS variables, drawn again when the theme changes. The site serves the library itself, at the version that `web/docs-site/package-lock.json` pins. On a site of the Vue renderer the bundle draws each diagram with `look` `classic`, which has no shadow, and gives it a number. A diagram keeps its size, so its text does not shrink, and it scrolls to the side in its own box with the name `Diagram` and its number. The source of the diagram is in a closed box after it, which a screen reader reaches. A diagram that is not drawn stays a code block. | #4755 (done), #11763 (done), #11807 (done) |
 | README, docs, issues and pull requests | Headings in sentence case. Table rules T5, T8 and T9. Captions as C3 says. Charts as `<picture>` with a light and a dark SVG source and alt text. GitHub alerts `NOTE`, `WARNING` and `CAUTION` for callouts. Static badges in `5f5f59`. `CHANGELOG.md` stays with release-please. | #4605, #8880 |
 | Labels | One color for each label family, from the light token hex: priority p0 `color.status.error`, p1 `color.status.warn`, p2 `color.accent`, p3 `color.fg-muted`; the types `cat.1`, `cat.2`, `cat.3` and grays; other families gray. No brand colors. A test checks each label color against the light tokens. | #4652 (done) |
 | Grafana | The default theme is `system`. Colors as [Grafana](#grafana) and C14 say. Each panel has a unit (C4, one unit id for each quantity), a title in sentence case and a description. Each panel with a query target sets `fieldConfig.defaults.noValue` so that a reader sees what it shows when its query returns no series (#9527, #9727). The linter checks the colors, the units and the empty case of the own dashboards. The dashboards copied from upstream stay as they are published: the linter takes a dashboard with a `gnetId` or the tag `upstream` as a copy (#7942). The dashboard of a Kubernetes service comes from one template, `devops_cli.grafana.service_dashboard`: `devops grafana dashboards generate <spec_file>` builds each spec into `<uid>.json` and `<uid>-rules.yaml` (with optional `burn_rate_alerts = true` for `google-28d` multiwindow burn-rate alerts) in the [Grafana layout](#spacing-and-layout) and C12, with the Grafana Foundation SDK and the token colors, and `--check` detects drift (#9141). The check also fails and names a generated file in the spec folder that no `[[service]]` table produces: a dashboard JSON file with `generated` in its `tags`, or a rule file whose name ends with `-rules.yaml` (#10530). The SLO window rolls (default 28 days), so the budget chart shows the budget left of the window before each point, with the warn line at 25 % and the line at 0 %, which a steady 1x burn holds. The template and `k8s/devops/dashboards/devops-cli.json` draw the syncs of Argo CD and the critical alerts that fire as annotation lines, from two Prometheus queries (#5261). Known gap: Grafana shows the annotation text only on hover, so these lines do not meet the label above the plot of C8, and they do not meet C11 ("No information is only in a hover"). | #8879, #4762, #5184, #9141, #10530 |

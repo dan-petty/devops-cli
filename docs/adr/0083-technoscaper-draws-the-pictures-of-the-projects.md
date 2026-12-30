@@ -42,6 +42,7 @@ Chosen option: "Technoscaper draws Mermaid text, and the phosphor layer stays th
 - Good, because the projects get one recognizable look with no new renderer.
 - Good, because the text stays readable on GitHub, for a screen reader and for an agent.
 - Bad, because a picture is a PNG file: it does not follow a change of the tokens.
+- Bad, because the Vue renderer of the docs sites cannot show a pair yet.
 - Bad, because a person or an agent must look at each picture. A word that technoscaper does not know gives a plain box.
 
 ### Confirmation

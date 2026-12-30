@@ -6,6 +6,8 @@
   - Verification: `$ uv run pytest tests/design/test_phosphor.py`
 - [x] 1.2 Add the variant to `phosphor.css` and `report.css`, and the shape to `report.html.j2` and `docs/DESIGN.md`
   - Verification: `$ uv run pytest tests/design/test_phosphor.py`
+- [x] 1.3 Add the variant to `web/src/styles.css`, build the bundle, and compare each variant of the two stylesheets
+  - Verification: `$ uv run pytest tests/design/test_web_theme.py`
 
 ## 2. The rules
 
@@ -18,3 +20,9 @@
 
 - [x] 3.1 Write ADR 0083
   - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_records.py`
+- [x] 3.2 Run the steps "Make a picture" as written, and look at the two pictures
+  - Verification: `$ sha256sum --check parts.sha256`
+
+## Workflow follow-up
+
+- Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
