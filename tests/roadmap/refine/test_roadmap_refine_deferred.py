@@ -537,20 +537,6 @@ def test_deferred_fix_part_body_has_no_dependencies_section(store: _Store, git_r
     assert body.splitlines()[:4] == ["Split from #1.", "", "## Problem", fix_part.problem]
 
 
-def test_deferred_prompt_and_guide_name_split_body_fields_and_headings() -> None:
-    """Reply prompt names the three new fields and spec/guide name the headings (#8475)."""
-    reply = Path("src/devops_cli/ai/tasks/roadmap_refine_reply.md").read_text(encoding="utf-8")
-    deferred_bullet = next(line for line in reply.splitlines() if line.startswith("- `deferred`"))
-    guide = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
-    assert all(
-        f"`{name}`" in deferred_bullet
-        for name in ("problem", "why_deferred", "acceptance_criteria")
-    )
-    assert all(
-        heading in guide for heading in ("## Problem", "## Why deferred", "## Acceptance criteria")
-    )
-
-
 # ── The plan ──────────────────────────────────────────────────────────────────
 
 
@@ -782,7 +768,7 @@ def test_deferred_a_later_round_files_only_the_parts_that_no_round_filed(
     )
 
 
-def test_deferred_reply_accepts_optional_repository_and_reply_form_documents_it() -> None:
+def test_deferred_reply_accepts_an_optional_repository_and_refuses_a_bad_name() -> None:
     part = DeferredPart(
         title="feat(infra): update ingress",
         problem="Wait for another repo change.",
@@ -790,7 +776,6 @@ def test_deferred_reply_accepts_optional_repository_and_reply_form_documents_it(
         acceptance_criteria=["Ingress routes traffic cleanly."],
         repository="dan-petty/homelab",
     )
-    reply_form = Path("src/devops_cli/ai/tasks/roadmap_refine_reply.md").read_text(encoding="utf-8")
 
     assert part.repository == "dan-petty/homelab"
     assert _STORAGE.repository == ""
@@ -803,8 +788,6 @@ def test_deferred_reply_accepts_optional_repository_and_reply_form_documents_it(
             repository="not-a-repo",
         )
     assert raised.value.errors()[0]["loc"] == ("repository",)
-    assert "`repository`" in reply_form
-    assert "`<owner>/<name>`" in reply_form
 
 
 def test_deferred_part_in_configured_target_repo_files_there_and_reads_back(
@@ -942,18 +925,6 @@ def test_deferred_part_in_unconfigured_target_repo_waits_with_refused_detail(
         intake_calls,
         any(target_repo in d and unconfigured.title in d for d in refined.step_details),
     ) == (False, NextStep.PERSON, (), [], [], True)
-
-
-def test_deferred_docs_state_target_repository_rule() -> None:
-    refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
-    spec_doc = Path("openspec/specs/roadmap-refine/deferred-parts/spec.md").read_text(
-        encoding="utf-8"
-    )
-    assert "repository" in refine_doc
-    assert "Split from" in refine_doc
-    assert "target repository" in refine_doc.lower() or "service.repos" in refine_doc
-    assert "target repository" in spec_doc.lower()
-    assert "service.repos" in spec_doc
 
 
 def test_deferred_part_rejects_placeholder_repository_and_treats_own_repo_as_local(

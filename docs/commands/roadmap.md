@@ -1376,6 +1376,23 @@ devops roadmap step recover [OPTIONS]
 | `--confirm` | `boolean` | - | Clear stale check-outs and release owner/service claims. Without it, prints nothing and writes nothing. |
 | `--dry-run` | `boolean` | - | Send 0 HTTP requests and write no record. |
 
+### `devops roadmap step release-check`
+
+**Check the logs and metrics of a release 30 minutes after it goes live (#12179).**
+
+```bash
+devops roadmap step release-check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--loki-url` | `string` | - | Override the Loki base URL used to read the log counts. |
+| `--prometheus-url` | `string` | - | Override the Prometheus base URL used to read the metrics. |
+| `--confirm` | `boolean` | - | Mark a release that passes and open an issue for one that does not when roadmap.release_check.mode is on. Without it, the step prints its result and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+
 ### `devops roadmap step retitle`
 
 **Check open items for title and issue-form faults in the sweep without a model (#5507).**

@@ -3464,6 +3464,15 @@ class RoadmapMessages:
         "The item is a task: it has the label type/task. No code and no test are written for it, "
         "so refine leaves it alone."
     )
+    refine_left_alert: str = (
+        "The item is an alert issue: the task job looks for its cause first. Refine takes the item "
+        "after the result, or {hours} hours after the issue opened."
+    )
+    # The comment of an alert run that ended with no reply (#12183).
+    alert_stopped: str = (
+        "The investigation of this alert stopped: {reason}\n\nRefine now takes the issue without a "
+        "cause. The next episode of the alert starts a new run."
+    )
     # The comment of a task run that ended with no reply, or whose reply GitHub refused (#11368).
     task_stopped: str = (
         "The task run stopped: {reason}\n\nThe same text starts no second run. Edit "
@@ -4472,6 +4481,57 @@ class RoadmapMessages:
         "roadmap.incident.issue_repo names {repo}, which service.repos does not hold. The Service "
         "has write access to its managed repositories only. Add {repo} to service.repos, or change "
         "roadmap.incident.issue_repo."
+    )
+    # The live check of a release (#12179). An issue shows the names and the details, so they hold
+    # no host, repository or log line.
+    release_check_images: str = "Images of the release"
+    release_check_images_detail: str = "{value} % of the Service and MCP server containers run it"
+    release_check_restarts: str = "Restarts"
+    release_check_restarts_detail: str = "{value} container restarts"
+    release_check_scrape: str = "Service metrics endpoint"
+    release_check_scrape_detail: str = "up is {value}"
+    release_check_metrics: str = "Metrics of the new version"
+    release_check_metrics_detail: str = "{value} metric streams"
+    release_check_sweeps: str = "Scheduled sweeps"
+    release_check_sweeps_detail: str = "{done} of {total} repositories got a complete sweep"
+    release_check_alerts: str = "New alerts"
+    release_check_alerts_detail: str = "started to fire: {names}"
+    release_check_alerts_none: str = "none"
+    release_check_no_watchdog: str = "Prometheus shows no Watchdog alert, so its rules do not run"
+    release_check_logs: str = "Logs of the Service"
+    release_check_logs_detail: str = "{value} lines"
+    release_check_errors: str = "Error lines"
+    release_check_errors_detail: str = "{count} lines, limit {limit}"
+    release_check_errors_no_limit: str = (
+        "{count} lines. roadmap.release_check.max_error_lines is not set"
+    )
+    release_check_no_series: str = "no series"
+    release_check_passed_line: str = (
+        "**Live check passed:** this version ran in a Kubernetes cluster for {minutes} "
+        "minutes. Its logs and metrics arrived, its scheduled work finished, and errors stayed "
+        "within the normal range. ({time}) {marker}"
+    )
+    release_check_issue_title_failed: str = "fix(release): {tag} failed its live check"
+    release_check_issue_title_no_data: str = "fix(release): the live check of {tag} got no data"
+    release_check_issue_body: str = (
+        "The live check of {tag} did not pass. The release went live at {live_at}, and the check "
+        "read its first {minutes} minutes.\n\n"
+        "| Check | Result | Measured |\n"
+        "| :--- | :--- | :--- |\n"
+        "{rows}\n\n"
+        "The release still runs, because the check changes nothing in the cluster. To go back to "
+        "the last good version, follow **Go back to the last good devops-cli release** in "
+        "`k8s/README.md` of the environment tree. The log of CronJob `roadmap-release-check` holds "
+        "the result of each check.\n\n"
+        "{marker}\n"
+    )
+    release_check_no_repository: str = (
+        "service.repos names no repository that publishes the images of the Service."
+    )
+    release_check_no_prometheus: str = "Set prometheus.url, or pass --prometheus-url."
+    release_check_no_limit: str = (
+        "roadmap.release_check.mode is on and roadmap.release_check.max_error_lines is not set. "
+        "Set the limit, or set the mode to plan."
     )
     incident_closed_quiet_alert_log: str = "incident closed a quiet alert issue: item=#%d alert=%s"
     stage_closed_quiet_alert_log: str = (

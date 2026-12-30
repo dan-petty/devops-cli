@@ -16,17 +16,6 @@ The CLI reference, `docs/CLI_REFERENCE.md`, is a short generated index of the `d
 - **WHEN** the generator renders the page of the group `dummy`, whose description is `Dummy long description`
 - **THEN** the page holds `Dummy long description` after the summary and before the commands
 
-### Requirement: README.md holds no generated block
-`README.md` SHALL link `docs/CLI_REFERENCE.md` and SHALL hold no command matrix. `devops docs` SHALL have no command and no option that writes or checks a block of `README.md`.
-
-#### Scenario: devops docs has no README sync
-- **WHEN** a test reads the command tree of `devops docs`
-- **THEN** no command name and no option name holds `readme`
-
-#### Scenario: The README links the CLI reference
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** it holds a link to `docs/CLI_REFERENCE.md`, no command matrix marker and no command matrix table
-
 ### Requirement: The CLI reference tab of the docs site opens on the index
 The `CLI reference` tab of `.nav.yml` SHALL list `docs/CLI_REFERENCE.md` as its first page, with the title `Index`, and then the pages of `docs/commands/`.
 

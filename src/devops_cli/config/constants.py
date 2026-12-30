@@ -4171,6 +4171,18 @@ CONST_ROADMAP_REVIEW_RUN_MAX_TOOL_CALLS: Final[int] = 120
 # The token budget and the time limit of `roadmap.task` are the limits of the run.
 CONST_ROADMAP_TASK_MAX_REQUESTS: Final[int] = 200
 CONST_ROADMAP_TASK_MAX_TOOL_CALLS: Final[int] = 300
+# The limits of one read of the live data of an alert (#12183): the hours of its range, the series and
+# the log lines of one answer, the points of one series, and the characters of one log line.
+CONST_ROADMAP_ALERT_MAX_RANGE_HOURS: Final[float] = 48.0
+CONST_ROADMAP_ALERT_MAX_SERIES: Final[int] = 20
+CONST_ROADMAP_ALERT_MAX_LOG_LINES: Final[int] = 200
+CONST_ROADMAP_ALERT_RANGE_POINTS: Final[int] = 120
+CONST_ROADMAP_ALERT_LOG_LINE_CHARS: Final[int] = 400
+# The most queries that one investigation cites. Code runs each of them again.
+CONST_ROADMAP_ALERT_MAX_EVIDENCE: Final[int] = 8
+# How long refine waits for the first investigation of an alert issue. A run that fails, or a day
+# whose runs are used up, holds no issue for longer.
+CONST_ROADMAP_ALERT_WAIT_HOURS: Final[int] = 6
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2
@@ -5009,6 +5021,23 @@ CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES: Final[int] = 10
 CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS: Final[int] = 500
 CONST_ROADMAP_INCIDENT_FAILED_LOGS: Final[int] = 5
 CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS: Final[float] = 30.0
+# The live check of a release (#12179). The window is the time that a release runs before the check
+# reads its logs and metrics: longer than the 25 minutes that the first sweep after a deployment can
+# need (alert `RoadmapSweepStalled`), and shorter than the 2 hours between two deployments. A window
+# stays due for this many minutes, so each release gets 2 runs of CronJob `roadmap-release-check`.
+CONST_ROADMAP_RELEASE_CHECK_WINDOW_MINUTES: Final[int] = 30
+CONST_ROADMAP_RELEASE_CHECK_DUE_MINUTES: Final[int] = 60
+# The deployments and the tags that one run reads. A day has at most 29 releases.
+CONST_ROADMAP_RELEASE_CHECK_DEPLOYMENTS: Final[int] = 10
+CONST_ROADMAP_RELEASE_CHECK_TAGS: Final[int] = 50
+# The GitHub environment of the deployments of Argo CD: the name of its Application.
+CONST_ROADMAP_RELEASE_CHECK_ENVIRONMENT: Final[str] = "devops"
+# The bound of each Prometheus read: 6 reads, under the deadline of the CronJob.
+CONST_ROADMAP_RELEASE_CHECK_PROMETHEUS_TIMEOUT_SECONDS: Final[float] = 30.0
+# The end of the line of a passed check in the body of a GitHub release, and the text that finds the
+# issue of a release. It is not at the start: a Markdown line that starts with an HTML comment is
+# raw HTML, and its bold text does not render.
+CONST_ROADMAP_RELEASE_CHECK_MARKER: Final[str] = "<!-- devops-release-check -->"
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

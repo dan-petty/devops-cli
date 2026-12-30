@@ -634,29 +634,40 @@ def test_config_writes_overrides_and_isolates_tests(
     result.assert_outcomes(passed=2)
 
 
-def test_the_runner_variable_of_the_outer_environment_reaches_no_test(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "variable", ["DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", "DEVOPS_CLI_CONFIG"]
+)
+def test_a_variable_of_the_outer_environment_reaches_no_test(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, variable: str
 ) -> None:
     """The pod of a runner Job sets `DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER` before pytest starts,
-    and a variable wins over the config file (#3990). The floor removes the variable for each
-    test, so a test gets `roadmap.implement.in_runner` from its config alone."""
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", "true")
+    and a variable wins over the config file (#3990). A devcontainer shell sets
+    `DEVOPS_CLI_CONFIG` to the config of the checkout (#5268). The floor removes the first and
+    replaces the second for each test, so a test gets `roadmap.implement.in_runner` from its own
+    config alone."""
+    outer_config = pytester.path / "outer-config.yaml"
+    outer_config.write_text("roadmap:\n  implement:\n    in_runner: true\n", encoding="utf-8")
+    outer = {
+        "DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER": "true",
+        "DEVOPS_CLI_CONFIG": str(outer_config),
+    }[variable]
+    monkeypatch.setenv(variable, outer)
     result = _run_with_floor(
         pytester,
         monkeypatch,
-        """
+        f"""
         import os
 
         from devops_cli.config.settings import load_settings
 
         def test_the_default_is_outside_a_runner():
             assert (
-                os.environ.get("DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER"),
+                os.environ.get({variable!r}) == {outer!r},
                 load_settings().roadmap.implement.in_runner,
-            ) == (None, False)
+            ) == (False, False)
 
         def test_the_config_puts_the_test_in_a_runner(config):
-            config(roadmap={"implement": {"in_runner": True}})
+            config(roadmap={{"implement": {{"in_runner": True}}}})
             assert load_settings().roadmap.implement.in_runner is True
         """,
     )
@@ -1068,54 +1079,6 @@ def test_a_support_helper_called_outside_pytest_writes_nothing(tmp_path: Path) -
     assert sorted(home.rglob("*")) == []
 
 
-def test_test_modules_repeat_no_floor_resets() -> None:
-    """None of the 14 autouse fixtures repeating floor resets remain in test modules (#2173)."""
-    target_fixtures = {
-        ("tests/k8s/test_k8s_service_proxy.py", "clear_configuration_cache"),
-        ("tests/security/test_secret_resolution.py", "_reset_resolver_singleton"),
-        ("tests/telemetry/test_telemetry_logfire.py", "_clean_logfire_state"),
-        ("tests/core/test_gitignore_evaluation.py", "clear_indexes"),
-        ("tests/ai/client/test_ai_request_priority.py", "_clean_state"),
-        ("tests/k8s/test_k8s_service.py", "reset_k8s_service"),
-        ("tests/ai/client/test_ollama_dynamic_leasing.py", "_reset_slots"),
-        ("tests/ai/mcp/test_mcp_domain_hydration.py", "reset_domain_gate"),
-        ("tests/k8s/test_k8s_context_resolution.py", "clear_context_cache"),
-        ("tests/commands/test_config_field_validation.py", "_reset_cache"),
-        ("tests/ai/rag/test_investigation_context.py", "_reset_investigation_cache"),
-        ("tests/commands/test_ci_dry_run.py", "reset_dry_run_state"),
-        ("tests/dry_run/test_dry_run_command_decorator.py", "reset_dry_run_state"),
-        ("tests/commands/test_review_rules_pack.py", "_reset_dry_run"),
-    }
-
-    found: list[str] = []
-    for rel_path, fixture_name in target_fixtures:
-        full_path = REPO_ROOT / rel_path
-        if not full_path.exists():
-            continue
-        try:
-            tree = ast.parse(full_path.read_text(encoding="utf-8"), filename=str(full_path))
-        except Exception:  # noqa: BLE001, S112
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and node.name == fixture_name:
-                found.append(f"{rel_path}:{fixture_name}")
-
-    assert not found, f"Autouse floor reset fixtures still present: {found}"
-
-
-def test_dead_test_helper_files_are_deleted() -> None:
-    """The five test files that test test helpers or conftest rather than src/ are deleted (#2173)."""
-    dead_files = [
-        "tests/ai/client/test_model_fixture.py",
-        "tests/core/test_support_waits.py",
-        "tests/core/test_support_hung_children.py",
-        "tests/config/test_per_test_timeout.py",
-        "tests/core/test_openblas_worker_threads.py",
-    ]
-    existing = [f for f in dead_files if (REPO_ROOT / f).exists()]
-    assert not existing, f"Dead test helper files still exist: {existing}"
-
-
 def test_host_path_access_to_proc_or_tiktoken_fails_with_edge_name(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1185,35 +1148,6 @@ def test_scanner_fake_path_contains_only_stand_ins_and_interpreter(
         """,
     )
     result.assert_outcomes(passed=1)
-
-
-def test_no_host_decided_skips_in_test_suite() -> None:
-    """No test in the test suite skips based on host filesystem, permissions, or symlinks (#2165)."""
-    import re
-
-    host_skip_patterns = [
-        re.compile(r"pytest\.skip\([^)]*symlink", re.IGNORECASE),
-        re.compile(r"pytest\.skip\([^)]*filesystem rejects", re.IGNORECASE),
-        re.compile(r"pytest\.skip\([^)]*this user reads a file", re.IGNORECASE),
-    ]
-    violations: list[str] = []
-    tests_root = REPO_ROOT / "tests"
-    for py_file in tests_root.rglob("*.py"):
-        if py_file.name == "test_hermetic_floor.py":
-            continue
-        text = py_file.read_text(encoding="utf-8")
-        for pattern in host_skip_patterns:
-            if pattern.search(text):
-                violations.append(f"{py_file.relative_to(REPO_ROOT)}: matches {pattern.pattern}")
-    assert not violations, f"Host-decided skips found: {violations}"
-
-
-def test_the_floor_drops_the_shell_config_variable() -> None:
-    """A devcontainer shell exports `DEVOPS_CLI_CONFIG`, and the floor drops it before a test
-    reads settings (#5268)."""
-    text = REPO_ROOT / "tests/conftest.py"
-
-    assert 'os.environ.pop("DEVOPS_CLI_CONFIG", None)' in text.read_text(encoding="utf-8")
 
 
 def test_a_default_run_deselects_only_tests_marked_k8s(

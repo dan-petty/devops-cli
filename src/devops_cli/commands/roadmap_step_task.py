@@ -22,6 +22,8 @@ from devops_cli.output import print_error, write_stdout
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from devops_cli.roadmap.alert_agent import AlertRun
+    from devops_cli.roadmap.alert_tools import AlertReads
     from devops_cli.roadmap.shared_state import RequestWindows
     from devops_cli.roadmap.stores.store import Item, RoadmapStore
     from devops_cli.roadmap.task_agent import TaskReply, TaskRun
@@ -41,7 +43,7 @@ def task_cmd(
     repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.repo)] = None,
     item: Annotated[int | None, typer.Option("--item", help=HELP.roadmap.step_task_item)] = None,
 ) -> None:
-    """Pick the item. In the mode `on`, run the read-only agent and end with its result; else end
+    """Investigate `item` when it is an alert issue (#12183). Else pick the item. In the mode `on`, run the read-only agent and end with its result; else end
     `planned` with no write. A reply is published with the token of the task permission set
     (#10748, #10746, #10747)."""
     from devops_cli.config.constants import CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS
@@ -76,19 +78,62 @@ def task_cmd(
                 optional=not acts_as_github_app(),
                 wait_end=CONST_ROADMAP_TASK_WINDOW_WAIT_END_SECONDS,
             )
-            result = run_task(
-                store,
-                target,
-                mode=mode,
-                item=item,
-                agent=_agent_of(store, target, windows) if mode == "on" else None,
-                publish=_publisher_of(store, target) if mode == "on" else None,
-                stop=_stopper_of(store) if mode == "on" else None,
-            )
+            line = _alert_line(store, target, item, windows)
+            if line is None:
+                line = run_task(
+                    store,
+                    target,
+                    mode=mode,
+                    item=item,
+                    agent=_agent_of(store, target, windows) if mode == "on" else None,
+                    publish=_publisher_of(store, target) if mode == "on" else None,
+                    stop=_stopper_of(store) if mode == "on" else None,
+                ).to_json()
     except (DevOpsCLIError, ConnectionError, TimeoutError, TimeoutExpired) as exc:
         print_error(f"Could not run the task step for {target}: {exc}", safe=True)
         raise typer.Exit(_exit_code(exc)) from exc
-    write_stdout(result.to_json() + "\n")
+    write_stdout(line + "\n")
+
+
+def _alert_line(
+    store: RoadmapStore, repo: str, number: int | None, windows: RequestWindows | None
+) -> str | None:
+    """The result line of the investigation of issue `number`, or None when it is no alert issue or
+    `roadmap.task.alerts.mode` is `off` (#12183). The live reads take their addresses from the
+    settings and one start time, so the second run of a query reads the same window."""
+    from datetime import UTC, datetime
+
+    from devops_cli.config.settings import load_settings
+
+    settings = load_settings()
+    limits = settings.roadmap.task.alerts
+    if number is None or limits.mode == "off":
+        return None
+    from devops_cli.roadmap.alert_due import is_alert_issue
+    from devops_cli.roadmap.alert_tools import AlertReads
+    from devops_cli.roadmap.steps.alert import run_alert
+
+    chosen = store.item(number)
+    if chosen is None or not is_alert_issue(chosen):
+        return None
+    now = datetime.now(UTC)
+    live = AlertReads(
+        prometheus_url=settings.prometheus.url,
+        loki_url=settings.loki.url,
+        alertmanager_url=settings.roadmap.incident.alertmanager_url,
+        max_chars=settings.roadmap.task.read_max_chars,
+        started=now,
+    )
+    return run_alert(
+        store,
+        repo,
+        chosen,
+        mode=limits.mode,
+        max_runs_per_day=limits.max_runs_per_day,
+        agent=_alert_agent_of(repo, live, windows),
+        check=live.check,
+        now=now,
+    ).to_json()
 
 
 def _publisher_of(store: RoadmapStore, repo: str) -> Callable[[Item, TaskReply], TaskPublish]:
@@ -118,34 +163,82 @@ def _stopper_of(store: RoadmapStore) -> Callable[[Item, str], None]:
     return stop
 
 
+def _work_clock(windows: RequestWindows | None) -> Callable[[], float]:
+    """The clock of a run. A wait for a full window of `windows` is no work, so it leaves it out
+    (#11593)."""
+
+    def read() -> float:
+        return clock.monotonic() - (windows.waited() if windows is not None else 0.0)
+
+    return read
+
+
+def _checkout_of(repo: str) -> tuple[Path, str]:
+    """The clone of `repo` under the data directory, made or updated first, and its commit: a pod
+    starts in a folder with no checkout (#11368)."""
+    from devops_cli.config.commands import BIN_GIT
+    from devops_cli.core.process import run_subprocess
+    from devops_cli.roadmap.run import status_clone
+
+    source = status_clone(repo, blobless=True)
+    code = run_subprocess([BIN_GIT, "-C", str(source), "rev-parse", "HEAD"], quiet=True, timeout=30)
+    if code.returncode != 0 or not code.stdout.strip():
+        raise DevOpsCLIError(f"Could not read the HEAD commit of {source}.")
+    return source, code.stdout.strip()
+
+
+def _alert_agent_of(
+    repo: str, live: AlertReads, windows: RequestWindows | None
+) -> Callable[[Item, str], AlertRun]:
+    """The agent run on one alert issue of `repo`, with the limits of `roadmap.task.alerts`."""
+    from devops_cli.ai.client.factory import get_task_model
+    from devops_cli.config.settings import load_settings
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.alert_agent import run_alert_agent
+    from devops_cli.roadmap.task_github import TaskGitHubTools
+
+    def run(chosen: Item, episode: str) -> AlertRun:
+        source, sha = _checkout_of(repo)
+        settings = load_settings()
+        limits = settings.roadmap.task.alerts
+        return run_alert_agent(
+            model=get_task_model("task"),
+            number=chosen.number,
+            title=chosen.title,
+            body=chosen.body,
+            episode=episode,
+            source=source,
+            sha=sha,
+            live=live,
+            token_budget=limits.token_budget,
+            time_limit_minutes=limits.time_limit_minutes,
+            github=TaskGitHubTools(
+                get_github_session(),
+                repo=repo,
+                allowed=settings.service.repos,
+                max_chars=settings.roadmap.task.read_max_chars,
+            ),
+            clock=_work_clock(windows),
+        )
+
+    return run
+
+
 def _agent_of(
     store: RoadmapStore, repo: str, windows: RequestWindows | None
 ) -> Callable[[Item], TaskRun]:
     """The agent run of one item of `repo`, with the limits of `roadmap.task`, the open issues that
     an earlier run of the item filed, and the GitHub read tools of `repo` and `service.repos`. The
-    run works in the clone of `repo` under the data
-    directory, made or updated first: a pod starts in a folder with no checkout (#11368). A wait for
-    a full window of `windows` is no work, so the clock of the run leaves it out (#11593)."""
+    run works in the clone of `repo` (`_checkout_of`) on the clock of `_work_clock`."""
     from devops_cli.ai.client.factory import get_task_model
-    from devops_cli.config.commands import BIN_GIT
     from devops_cli.config.settings import load_settings
-    from devops_cli.core.process import run_subprocess
     from devops_cli.github.session import get_github_session
-    from devops_cli.roadmap.run import status_clone
     from devops_cli.roadmap.task_agent import run_task_agent
     from devops_cli.roadmap.task_due import follow_ups
     from devops_cli.roadmap.task_github import TaskGitHubTools
 
-    def work_clock() -> float:
-        return clock.monotonic() - (windows.waited() if windows is not None else 0.0)
-
     def run(chosen: Item) -> TaskRun:
-        source = status_clone(repo, blobless=True)
-        code = run_subprocess(
-            [BIN_GIT, "-C", str(source), "rev-parse", "HEAD"], quiet=True, timeout=30
-        )
-        if code.returncode != 0 or not code.stdout.strip():
-            raise DevOpsCLIError(f"Could not read the HEAD commit of {source}.")
+        source, sha = _checkout_of(repo)
         settings = load_settings()
         limits = settings.roadmap.task
         return run_task_agent(
@@ -154,7 +247,7 @@ def _agent_of(
             title=chosen.title,
             body=chosen.body,
             source=source,
-            sha=code.stdout.strip(),
+            sha=sha,
             token_budget=limits.token_budget,
             time_limit_minutes=limits.time_limit_minutes,
             max_actions=limits.max_actions,
@@ -168,7 +261,7 @@ def _agent_of(
                 allowed=settings.service.repos,
                 max_chars=limits.read_max_chars,
             ),
-            clock=work_clock,
+            clock=_work_clock(windows),
         )
 
     return run

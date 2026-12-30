@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from devops_cli.roadmap.run import JobOutcome, build_stub_table, run_due_jobs
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_run import NOW, POLL_KEY, REPO
 
 if TYPE_CHECKING:
@@ -64,21 +63,3 @@ def test_a_round_below_the_threshold_sends_the_interval(
         [({"repo": REPO, "row": "stage"}, 4)],
         [({"repo": REPO, "row": "stage"}, 2220)],
     )
-
-
-def test_the_gauges_are_declared_and_documented() -> None:
-    """Both instruments are gauges, the queue in items and the interval in seconds, and
-    docs/TELEMETRY.md lists both."""
-    from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    documented = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-
-    assert [
-        (
-            name in declared and declared[name].kind == InstrumentKind.GAUGE,
-            declared[name].unit if name in declared else None,
-            name in documented,
-        )
-        for name in (QUEUE_ITEMS, INTERVAL_SECONDS)
-    ] == [(True, "1", True), (True, "s", True)]

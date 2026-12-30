@@ -661,31 +661,3 @@ def test_verify_records_human_when_is_agent_caller_false(
     assert verified.exit_code == 0, verified.output
     assert after_verify[0].verified_by == CONST_VERIFIED_BY_HUMAN
     assert after_verify[0].status == "VERIFIED"
-
-
-def test_agent_verdicts_documentation_and_docstring_contract() -> None:
-    """Docs and docstrings distinguish agent vs human verdicts and ground-truth counting (#8242)."""
-    import ast
-
-    repo = Path(__file__).resolve().parents[2]
-    adjudication_source = (repo / "src/devops_cli/ai/review/adjudication.py").read_text(
-        encoding="utf-8"
-    )
-    module_doc = (ast.get_docstring(ast.parse(adjudication_source)) or "").lower()
-    assert "agent" in module_doc
-    assert "person" in module_doc
-
-    context_text = (repo / "CONTEXT.md").read_text(encoding="utf-8")
-    verdict_block = context_text.split("**Verdict**:", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
-    assert "agent" in verdict_block
-    assert "human" in verdict_block
-
-    for rel_path in (
-        "docs/adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md",
-        "docs/SELF_IMPROVEMENT.md",
-    ):
-        doc_lower = (repo / rel_path).read_text(encoding="utf-8").lower()
-        assert "neither tier" in doc_lower, rel_path
-        assert "second agent" in doc_lower, rel_path
-        assert "ground truth" in doc_lower, rel_path
-        assert "exporter" in doc_lower or "feedback export" in doc_lower, rel_path

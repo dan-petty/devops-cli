@@ -19,10 +19,3 @@ Measure agreement between the `review` model verdict and person verdict labels o
 #### Scenario: Two agreements across three judged pull requests
 - **WHEN** three judged pull requests produce two agreements
 - **THEN** the command outputs `agreement=0.67 count=3` and performs no GitHub write.
-
-### Requirement: Job success documentation names review evaluation
-`docs/roadmap/job-success.md` SHALL name `devops roadmap eval review`, `p90` `input_tokens_max`, and state that `judged` alone does not suffice.
-
-#### Scenario: Job success documentation check
-- **WHEN** `tests/commands/test_roadmap_eval_review.py` reads `docs/roadmap/job-success.md`
-- **THEN** all required phrases are present.

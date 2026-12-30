@@ -686,9 +686,13 @@ class PremiseRecordKey(StrEnum):
 
 class TaskRecordKey(StrEnum):
     """Job record keys written by the task job (#11368): `task.body_hash` is the hash of the text
-    that the last run read, when that run left the item open."""
+    that the last run read, when that run left the item open. For an alert issue (#12183),
+    `task.alert_episode` is the episode that the last investigation read, and `task.alert_runs`
+    holds the times of its runs of the last 24 hours, with a space between them."""
 
     BODY_HASH = "task.body_hash"
+    ALERT_EPISODE = "task.alert_episode"
+    ALERT_RUNS = "task.alert_runs"
 
 
 _RecordKey = (

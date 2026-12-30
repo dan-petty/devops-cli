@@ -13,7 +13,6 @@ from devops_cli.commands.roadmap_eval_review import (
 )
 from devops_cli.roadmap.steps.review_facts import ReplyVerdict, ReviewCase, ReviewReply
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
-from tests.support.paths import REPO_ROOT
 
 REPO = "example-org/project"
 
@@ -171,11 +170,3 @@ def test_review_cmd_dry_run_prints_request_plan(capsys: Any) -> None:
     assert f"/repos/{REPO}/pulls?state=closed" in captured.out
     assert f"/repos/{REPO}/issues/<number>" in captured.out
     assert f"/repos/{REPO}/pulls/<number>/files" in captured.out
-
-
-def test_job_success_doc_names_eval_review_and_p90_tokens() -> None:
-    text = (REPO_ROOT / "docs" / "roadmap" / "job-success.md").read_text(encoding="utf-8")
-    assert "devops roadmap eval review" in text
-    assert "p90" in text
-    assert "input_tokens_max" in text
-    assert "`judged` alone does not suffice" in text

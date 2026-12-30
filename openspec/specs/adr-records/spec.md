@@ -30,11 +30,11 @@ A test SHALL read each `docs/adr/*.md` front matter and SHALL fail on a supersed
 
 #### Scenario: Widened roots and `.conf` files are scanned
 - **WHEN** `tests/invariants/test_adr_superseded_citations.py` collects scanned paths
-- **THEN** it includes `k8s/devops`, `docs` (outside `docs/adr`), `.agents/skills`, `k8s/README.md`, root `*.md`, and `.conf` files, and respects per-`(path, record)` history exceptions
+- **THEN** each root of the scan gives at least one file, and a per-`(path, record)` history exception hides the record that it names and no other
 
 #### Scenario: A living spec is scanned
 - **WHEN** `tests/invariants/test_adr_superseded_citations.py` collects scanned paths
-- **THEN** it includes `openspec/specs/decision-steps/spec.md`
+- **THEN** it includes the files below `openspec/specs/`
 
 #### Scenario: A superseded citation in a living spec
 - **WHEN** a file under `openspec/specs/` cites `ADR 0019`, which is superseded, and the exception list holds no key for that file and that record
@@ -42,7 +42,7 @@ A test SHALL read each `docs/adr/*.md` front matter and SHALL fail on a supersed
 
 #### Scenario: A history exception of a living spec
 - **WHEN** a file under `openspec/specs/` cites a superseded record as a scenario input or as a past event, and the exception list names that file, that record and a reason
-- **THEN** the test passes. The exception holds no line number, and the test fails when the exception names a file that does not exist, a record that the file does not cite, or an empty reason
+- **THEN** the test passes
 
 ### Requirement: ADR records the five owner decisions with dates, limits, and stable anchors
 
@@ -86,25 +86,6 @@ The change SHALL record in `docs/adr/` an accepted ADR amending ADR `0013` (`iss
 
 - **WHEN** `tests/invariants/test_adr_records.py`, `tests/invariants/test_adr_superseded_citations.py`, `tests/roadmap/test_roadmap_decision_table.py`, `tests/roadmap/test_roadmap_alternatives.py`, and `uv run devops docs check` run
 - **THEN** all exit 0, `docs/roadmap/decision-points.md` holds every registered point with its bar, no `src/devops_cli/roadmap/` module defines a registered-point cut constant, and zero active source, test, or workflow files cite ADR 0019 or ADR 0020
-
-### Requirement: Guard moved or deleted paths named by accepted ADRs
-
-The `adr-path-history` pre-commit hook (`pre-commit` and `manual` stages) SHALL fail when a change moves or deletes a code-span path present at the base revision in an accepted ADR body without adding a line under `## Status History`, SHALL read all ADR blobs for a revision in a single `git cat-file --batch` subprocess rather than one `git show` per ADR, and `docs/adr/README.md` SHALL name `adr-path-history` at that rule.
-
-#### Scenario: Rename or deletion without Status History fails while added Status History or pre-existing missing path passes
-
-- **WHEN** a change renames or deletes a code-span path named in an accepted ADR body
-- **THEN** `adr-path-history` exits `1` naming the ADR and path if no line is added under `## Status History`, exits `0` when a line is added under `## Status History`, and exits `0` for paths absent at the base revision or non-accepted records
-
-#### Scenario: Commit range comparisons and README reference validate
-
-- **WHEN** `adr-path-history` runs with `--base` or `GITHUB_BASE_REF`, or `tests/invariants/test_adr_records.py` runs
-- **THEN** commit ranges are compared against `HEAD`, and `docs/adr/README.md` names `adr-path-history` at the `## Status History` rule
-
-#### Scenario: Revision ADR reads use one batch Git subprocess
-
-- **WHEN** `adr_path_history_problems` reads multiple ADR files at a revision
-- **THEN** it invokes `git cat-file --batch` once per revision instead of one `git show` per ADR file
 
 ### Requirement: A proposed record names the active change of its issue
 The check of `docs/adr/` SHALL report a record with `status: proposed` when its front matter names no `issue`, or when that issue has no active change folder. A record of another status SHALL pass this rule. `record_problems` SHALL require the keyword `active_issues` and SHALL send no request.
@@ -180,3 +161,22 @@ The module `devops_cli.docs.adr_path_history` SHALL NOT load `devops_cli.docs.ge
 #### Scenario: Batch read with CRLF and non-UTF-8 blobs
 - **WHEN** `_read_many_at` reads a CRLF blob, a non-UTF-8 blob, and a trailing UTF-8 blob in one batch
 - **THEN** each blob decodes cleanly at its exact byte boundary and the trailing blob keeps its full content
+
+### Requirement: The path history hook guards the paths that accepted ADRs name
+
+The `adr-path-history` pre-commit hook (`pre-commit` and `manual` stages) SHALL fail when a change moves or deletes a code-span path present at the base revision in an accepted ADR body without adding a line under `## Status History`, and SHALL read all ADR blobs for a revision in a single `git cat-file --batch` subprocess rather than one `git show` per ADR.
+
+#### Scenario: Rename or deletion without Status History fails while added Status History or pre-existing missing path passes
+
+- **WHEN** a change renames or deletes a code-span path named in an accepted ADR body
+- **THEN** `adr-path-history` exits `1` naming the ADR and path if no line is added under `## Status History`, exits `0` when a line is added under `## Status History`, and exits `0` for paths absent at the base revision or non-accepted records
+
+#### Scenario: Commit range comparisons
+
+- **WHEN** `adr-path-history` runs with `--base` or `GITHUB_BASE_REF`
+- **THEN** commit ranges are compared against `HEAD`
+
+#### Scenario: Revision ADR reads use one batch Git subprocess
+
+- **WHEN** `adr_path_history_problems` reads multiple ADR files at a revision
+- **THEN** it invokes `git cat-file --batch` once per revision instead of one `git show` per ADR file

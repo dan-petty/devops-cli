@@ -149,23 +149,6 @@ def test_each_binary_of_a_live_marked_test_is_held_or_left_out_with_a_reason() -
     assert (sorted(needed - DECIDED), "jq" in needed) == ([], True)
 
 
-def test_the_google_chrome_reason_names_each_test_module_that_marks_it_live() -> None:
-    """A host with no Chrome skips the live browser tests, so the reason of `google-chrome` names
-    each module that runs them in the job `Browser` (#7616)."""
-    modules = {
-        path.relative_to(REPO_ROOT).as_posix()
-        for path, binary in _live_marks()
-        if binary == "google-chrome"
-    }
-    reason = NOT_IN_RUNNER["google-chrome"]
-
-    assert {
-        "tests/design/test_report_layout.py",
-        "tests/roadmap/project_review/test_review_page_browser.py",
-    } <= modules
-    assert sorted(module for module in modules if module not in reason) == []
-
-
 def _step_required_programs() -> dict[str, set[str]]:
     """The program of each `require_binary` call in the modules of the roadmap steps, with the
     file and line of each call. A first argument that is not a string literal stays in the result

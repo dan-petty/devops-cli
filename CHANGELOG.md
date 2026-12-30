@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.454.2](https://github.com/dan-petty/devops-cli/compare/v0.454.1...v0.454.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **roadmap:** repair the refused text of a plan in its run ([#12182](https://github.com/dan-petty/devops-cli/issues/12182)) ([ec4a9fe](https://github.com/dan-petty/devops-cli/commit/ec4a9feb8625e56fb4797323e290b6b46852dce4))
+
 ## [0.454.1](https://github.com/dan-petty/devops-cli/compare/v0.454.0...v0.454.1) (2026-12-30)
 
 

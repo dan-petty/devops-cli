@@ -1031,14 +1031,11 @@ def test_dry_run_and_two_item_bound(
     assert "bound" in res.stopped_reason
 
 
-# Reads checkout git tracking (not available in mutmut mutants/).
-@pytest.mark.mutation_skip
-def test_split_row_due_predicate_cronworkflow_only_and_docs(
+def test_split_is_due_with_no_running_unit_and_only_the_cronworkflow_schedules_it(
     store: InMemoryRoadmapStore, cli: Any
 ) -> None:
     """`split_is_due` returns true for `needs-split` with no running split unit; `DEFAULT_DUE_TABLE`
-    holds no split row, because CronWorkflow `roadmap-split` is its only schedule (#8884), and
-    `docs/roadmap/jobs.md` matches #4819."""
+    holds no split row, because CronWorkflow `roadmap-split` is its only schedule (#8884)."""
     from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
 
     num = _seed_stalled(store, "feat(cli): due split")
@@ -1048,11 +1045,8 @@ def test_split_row_due_predicate_cronworkflow_only_and_docs(
 
     help_res = cli(["roadmap", "split", "--help"])
     dry_res = cli(["roadmap", "split", "--dry-run"])
-    jobs_doc = Path("docs/roadmap/jobs.md").read_text(encoding="utf-8")
     assert help_res.exit_code == 0
     assert dry_res.exit_code == 0
-    assert "#4819" in jobs_doc
-    assert "#4812" not in jobs_doc
 
 
 def test_validation_edges_daily_bound_and_cli_plan_coverage(

@@ -1,7 +1,7 @@
 # review-conventions Specification
 
 ## Purpose
-Which project files a review copies with the code it reviews, and which file a generated AGENTS.md routes a review to: a defect corpus and a pull request checkout carry the source project's `AGENTS.md` and no review guards file.
+Which project files a review copies with the code it reviews: a defect corpus and a pull request checkout carry the source project's `AGENTS.md` and no review guards file.
 
 ## Requirements
 
@@ -18,13 +18,6 @@ The checkout of a pull request review SHALL write only the head version of each 
 #### Scenario: A base that keeps review guards
 - **WHEN** a pull request whose base holds `AGENTS.md` and `.devops/review.md` and whose head changes `src/a.py` is materialized
 - **THEN** the checkout holds `src/a.py`, holds neither `AGENTS.md` nor `.devops/review.md`, and makes no request for `.devops/review.md` or `AGENTS.md`
-
-### Requirement: A generated AGENTS.md routes no task to a review guards file
-`devops ai agents` SHALL write an `AGENTS.md` that names no `.devops/review.md`, also in a project that keeps one.
-
-#### Scenario: A project that keeps review guards
-- **WHEN** the agent instructions are scaffolded in a project that holds `.devops/review.md`
-- **THEN** the generated `AGENTS.md` does not name `.devops/review.md`
 
 ### Requirement: Documents match the code
 `docs/SELF_IMPROVEMENT.md` SHALL NOT name `conventions_digest` or describe swapping conventions files between benchmark arms.

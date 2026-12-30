@@ -754,6 +754,26 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "a Prometheus read with no answer fails the incident step before its Job deadline (#10320)",
     ),
+    "CONST_ROADMAP_RELEASE_CHECK_WINDOW_MINUTES": (
+        "other",
+        "how long a release runs before its live check reads it (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_DUE_MINUTES": (
+        "other",
+        "how long a release stays due, so each release gets 2 runs of the live check (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_DEPLOYMENTS": (
+        "kept",
+        "one page of deployments holds each deployment of the last 90 minutes (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_TAGS": (
+        "kept",
+        "one page of tags holds each release of the last day (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_PROMETHEUS_TIMEOUT_SECONDS": (
+        "kept",
+        "a Prometheus read with no answer fails the live check before its Job deadline (#12179)",
+    ),
     "CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS": (
         "kept",
         "ends a consolidate run before the 900 s MCP tool limit (#4856)",
@@ -933,6 +953,46 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES": (
         "setting",
         "new (#12081); the cap of the web searches of one task run, set in `roadmap.task`",
+    ),
+    "DEFAULT_ROADMAP_TASK_ALERTS_TOKEN_BUDGET": (
+        "setting",
+        "new (#12183); the cap of the new tokens of one alert run, set in `roadmap.task.alerts`",
+    ),
+    "DEFAULT_ROADMAP_TASK_ALERTS_TIME_LIMIT_MINUTES": (
+        "setting",
+        "new (#12183); the cap of the minutes of one alert run, set in `roadmap.task.alerts`",
+    ),
+    "DEFAULT_ROADMAP_TASK_ALERTS_MAX_RUNS_PER_DAY": (
+        "setting",
+        "new (#12183); the cap of the alert runs of one day, set in `roadmap.task.alerts`",
+    ),
+    "CONST_ROADMAP_ALERT_MAX_RANGE_HOURS": (
+        "kept",
+        "new (#12183); the window of one live read, so a query loads no long range from Prometheus or Loki",
+    ),
+    "CONST_ROADMAP_ALERT_MAX_SERIES": (
+        "kept",
+        "new (#12183); the series of one answer; the notice tells the model to select by labels",
+    ),
+    "CONST_ROADMAP_ALERT_MAX_LOG_LINES": (
+        "kept",
+        "new (#12183); the lines of one Loki answer; the character cap of the answer cuts first",
+    ),
+    "CONST_ROADMAP_ALERT_RANGE_POINTS": (
+        "kept",
+        "new (#12183); the points of one series that Prometheus computes for a read",
+    ),
+    "CONST_ROADMAP_ALERT_LOG_LINE_CHARS": (
+        "kept",
+        "new (#12183); one log line in an answer, after the masker",
+    ),
+    "CONST_ROADMAP_ALERT_MAX_EVIDENCE": (
+        "kept",
+        "new (#12183); the cited queries of a reply, which code runs again",
+    ),
+    "CONST_ROADMAP_ALERT_WAIT_HOURS": (
+        "kept",
+        "new (#12183); the wait of refine for the first result of an alert issue",
     ),
     "DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS": (
