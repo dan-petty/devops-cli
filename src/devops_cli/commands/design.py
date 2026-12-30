@@ -9,11 +9,12 @@ import typer
 
 from devops_cli.core.cli import new_typer
 from devops_cli.design.export import (
-    ALL_EXPORT_FILES,
     changed_export_files,
     export_css,
+    export_files,
     export_paths,
 )
+from devops_cli.design.hosted import HostedService
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.lang import HELP, MESSAGES
@@ -35,23 +36,32 @@ def design() -> None:
 def export(
     out: Annotated[Path, typer.Option("--out", help=HELP.design.export_out)],
     check: Annotated[bool, typer.Option("--check", help=HELP.design.export_check)] = False,
+    service: Annotated[
+        HostedService | None, typer.Option("--service", help=HELP.design.export_service)
+    ] = None,
 ) -> None:
-    """Write the token CSS files and the component stylesheet to a directory, or compare a
-    directory with the package data."""
+    """Write the files of the design base or the stylesheet of one hosted service to a directory,
+    or compare a directory with the package data."""
     if check:
-        changed = changed_export_files(out)
+        changed = changed_export_files(out, service)
+        option = "" if service is None else f" --service {service}"
         for name in changed:
-            print_error(MESSAGES.design.export_differs.format(path=out / name), prefix=False)
+            print_error(
+                MESSAGES.design.export_differs.format(path=out / name, option=option), prefix=False
+            )
         if changed:
             raise typer.Exit(1)
-        print_success(
-            MESSAGES.design.export_current.format(count=len(ALL_EXPORT_FILES), path=out),
-            prefix=False,
+        files = export_files(service)
+        current = (
+            MESSAGES.design.export_current.format(count=len(files), path=out)
+            if service is None
+            else MESSAGES.design.export_service_current.format(path=out / files[0])
         )
+        print_success(current, prefix=False)
         return
     if is_dry_run():
-        for path in export_paths(out):
+        for path in export_paths(out, service):
             print_info(MESSAGES.design.export_would_write.format(path=path), prefix=False)
         return
-    for path in export_css(out):
+    for path in export_css(out, service):
         print_success(MESSAGES.design.export_wrote.format(path=path), prefix=False)

@@ -4,7 +4,8 @@
 Style Dictionary builds the four token files into this package, `css/phosphor.css` holds the
 components of the phosphor layer, and `fonts.css` plus `fonts/` hold the OFL-1.1 WOFF2 font set.
 `devops design export` writes all of them to a directory, so no site copies a variable or fetches
-fonts from an outside origin.
+fonts from an outside origin. With a hosted service, it writes the stylesheet of that service and no
+other file (#12143).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Final
 
+from devops_cli.design.hosted import HOSTED_UIS, HostedService, hosted_css
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import MESSAGES
 from devops_cli.output.file_writer import write_text_file
@@ -48,11 +50,23 @@ FONT_EXPORT_PATHS: Final[tuple[str, ...]] = (
     *(f"{FONT_DIR}/{name}" for name in FONT_FILES),
 )
 ALL_EXPORT_FILES: Final[tuple[str, ...]] = (*EXPORT_FILES, *FONT_EXPORT_PATHS)
+# The service of each hosted stylesheet, by the name of its file.
+_HOSTED_CSS_FILES: Final[dict[str, HostedService]] = {
+    f"{service}.css": service for service in HOSTED_UIS
+}
 _HAND_WRITTEN_DIR: Final[str] = "css"
 
 
+def export_files(service: HostedService | None = None) -> tuple[str, ...]:
+    """The files of one export: the stylesheet of `service`, or `ALL_EXPORT_FILES` with no
+    service."""
+    return ALL_EXPORT_FILES if service is None else (f"{service}.css",)
+
+
 def export_text(name: str) -> str:
-    """The text of one CSS file of `EXPORT_FILES` or `FONT_CSS_FILE` as the package holds it."""
+    """The text of one CSS file of an export as the package holds it."""
+    if name in _HOSTED_CSS_FILES:
+        return hosted_css(_HOSTED_CSS_FILES[name])
     root = files("devops_cli.design")
     if name in TOKEN_CSS_FILES or name == FONT_CSS_FILE:
         source = root.joinpath(name)
@@ -62,7 +76,7 @@ def export_text(name: str) -> str:
 
 
 def export_bytes(rel_path: str) -> bytes:
-    """The raw bytes of one exported file in `ALL_EXPORT_FILES`."""
+    """The raw bytes of one file of `export_files`."""
     root = files("devops_cli.design")
     if rel_path.startswith(f"{FONT_DIR}/"):
         return root.joinpath(FONT_DIR, rel_path.removeprefix(f"{FONT_DIR}/")).read_bytes()
@@ -82,18 +96,18 @@ def docs_site_css() -> str:
     return "\n".join((phosphor_css(), frame.read_text(encoding="utf-8")))
 
 
-def export_paths(out_dir: Path) -> list[Path]:
-    """The path of each file of `ALL_EXPORT_FILES` in `out_dir`, refused when `out_dir` exists and
-    is not a directory."""
+def export_paths(out_dir: Path, service: HostedService | None = None) -> list[Path]:
+    """The path of each file of `export_files` in `out_dir`, refused when `out_dir` exists and is
+    not a directory."""
     if out_dir.exists() and not out_dir.is_dir():
         raise ValidationError(MESSAGES.design.export_not_a_directory.format(path=out_dir))
-    return [out_dir / rel for rel in ALL_EXPORT_FILES]
+    return [out_dir / rel for rel in export_files(service)]
 
 
-def export_css(out_dir: Path) -> list[Path]:
-    """Write each CSS file, `fonts.css`, and `fonts/*` of `ALL_EXPORT_FILES` to `out_dir`."""
+def export_css(out_dir: Path, service: HostedService | None = None) -> list[Path]:
+    """Write each file of `export_files` to `out_dir`."""
     written: list[Path] = []
-    for rel, path in zip(ALL_EXPORT_FILES, export_paths(out_dir), strict=True):
+    for rel, path in zip(export_files(service), export_paths(out_dir, service), strict=True):
         if rel.startswith(f"{FONT_DIR}/"):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(export_bytes(rel))
@@ -103,12 +117,12 @@ def export_css(out_dir: Path) -> list[Path]:
     return written
 
 
-def changed_export_files(out_dir: Path) -> list[str]:
-    """The relative path of each file of `ALL_EXPORT_FILES` that `out_dir` lacks or holds with
-    other bytes than the package."""
-    export_paths(out_dir)
+def changed_export_files(out_dir: Path, service: HostedService | None = None) -> list[str]:
+    """The relative path of each file of `export_files` that `out_dir` lacks or holds with other
+    bytes than the package."""
+    export_paths(out_dir, service)
     return [
         rel
-        for rel in ALL_EXPORT_FILES
+        for rel in export_files(service)
         if not (out_dir / rel).is_file() or (out_dir / rel).read_bytes() != export_bytes(rel)
     ]
