@@ -602,7 +602,7 @@ After the stage agent ends, the agent phase SHALL run the search and the confirm
 - **THEN** the agent gets that defect in one more run, and the patch holds the repaired plan
 
 #### Scenario: A sound plan
-- **WHEN** the check confirms no blocking defect
+- **WHEN** the check confirms no blocking defect and `text_findings` gives no finding
 - **THEN** the agent gets no second run, and the patch holds the plan as the agent wrote it
 
 #### Scenario: An edit outside the change folder
@@ -785,3 +785,22 @@ The task of the agent SHALL hold each series label set that the stage input hold
 #### Scenario: A path under tests as an argument
 - **WHEN** the command has the option `--file ./tests/fixtures/kilo.jsonl`
 - **THEN** `publish` records `plan_defect`
+
+### Requirement: The repair of the agent phase holds the findings of the text
+The agent phase SHALL run `text_findings`, the checks of `publish` that need no request, on each plan that it checks. The one repair SHALL hold each finding together with the confirmed defects. The agent SHALL get the findings also when the reviewer finds no defect and when the reviewer fails.
+
+#### Scenario: A plan with no verdict line
+- **WHEN** the plan holds no `Premise verdict:` line and the check confirms no blocking defect
+- **THEN** the agent gets that finding in one more run, and the patch holds the repaired plan
+
+#### Scenario: A finding and a defect
+- **WHEN** the plan holds no `Premise verdict:` line and the check confirms a blocking defect
+- **THEN** the agent gets both in the same run, and the log line counts 2 defects
+
+#### Scenario: The reviewer fails for a plan with a finding
+- **WHEN** a model call of the check fails and the plan holds no `Premise verdict:` line
+- **THEN** the agent gets the finding in one more run, and the log line names the type of the error and the result of the repair
+
+#### Scenario: A plan with text like a secret
+- **WHEN** a file of the plan holds an example URL with a password and the check confirms no blocking defect
+- **THEN** the agent gets the file, the line and the label of that text in one more run, and not the text itself

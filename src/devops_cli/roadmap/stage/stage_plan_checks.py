@@ -57,7 +57,7 @@ from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_github_snapshot import referenced_issue_numbers
 from devops_cli.roadmap.step_files import section_text
-from devops_cli.security.sanitizer import mask_secrets
+from devops_cli.security.sanitizer import find_secret, mask_secrets
 
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient, IssueView
@@ -763,6 +763,26 @@ def cause_findings(files: Mapping[str, str], body: str) -> list[str]:
     return [MESSAGES.roadmap.stage_plan_no_cause.format(alert=name)]
 
 
+def secret_findings(files: Mapping[str, str]) -> list[str]:
+    """The finding of each file that holds text like a secret, at its first line of that kind."""
+    return [
+        MESSAGES.roadmap.stage_secret.format(path=path, line=found.line, label=found.label)
+        for path, text in files.items()
+        if (found := find_secret(text))
+    ]
+
+
+def text_findings(files: Mapping[str, str], *, repo: str, body: str) -> list[str]:
+    """The findings of the text of the plan of `repo` for the issue text `body` that need no request:
+    its secrets, its verdict line, its samples and the cause of an alert."""
+    return [
+        *secret_findings(files),
+        *verdict_findings(files),
+        *sample_findings(files, repo=repo),
+        *cause_findings(files, body),
+    ]
+
+
 __all__ = [
     "AlertFacts",
     "PrometheusFacts",
@@ -777,5 +797,7 @@ __all__ = [
     "is_incident_body",
     "merged_fixes",
     "sample_findings",
+    "secret_findings",
+    "text_findings",
     "verdict_findings",
 ]
