@@ -692,6 +692,11 @@ def _git(checkout: Path, *args: str, local: bool = True) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _git_raw(checkout: Path, *args: str, local: bool = True) -> str:
+    result = run_subprocess(["git", *args], cwd=checkout, local_read=local, quiet=True)
+    return result.stdout if result.returncode == 0 else ""
+
+
 def _converge_roots() -> Mapping[str, str]:
     """Configured root-to-repository map for `devops tf converge`, falling back to defaults."""
     configured = load_settings().tf.converge_roots
@@ -732,19 +737,32 @@ def allowed_root(root: Path) -> tuple[str, Path]:
     return relative, checkout
 
 
-def _dirty_paths(checkout: Path) -> list[str]:
-    """The paths that make the tree not clean: a change, an untracked file, and an ignored file.
-    An ignored file counts, because OpenTofu reads `terraform.tfvars` and `*.auto.tfvars`, which
-    the `.gitignore` of the repository ignores. The folder `.terraform` of `tofu init` is not
-    listed."""
-    lines = _git(
-        checkout, "status", "--porcelain", "--untracked-files=all", "--ignored"
-    ).splitlines()
-    return [
-        line[3:]
-        for line in lines
-        if not (line.startswith("!! ") and ".terraform" in Path(line[3:]).parts)
-    ]
+def _dirty_paths(checkout: Path, relative: str) -> list[str]:
+    """The porcelain lines that make the tree not clean. A change and an untracked file count at
+    any place in the checkout. An ignored file counts only in the folder of the root, because
+    OpenTofu reads `terraform.tfvars` and `*.auto.tfvars` there, which the `.gitignore` of the
+    repository ignores. The folder `.terraform` of `tofu init` is not listed."""
+    fields = _git_raw(
+        checkout, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored"
+    ).split("\0")
+    prefix = f"{relative}/"
+    kept: list[str] = []
+    index = 0
+    while index < len(fields):
+        entry = fields[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        status, path = entry[:2], entry[3:]
+        if "R" in status or "C" in status:
+            index += 1
+        if status == "!!":
+            if not (path == relative or path.startswith(prefix)):
+                continue
+            if ".terraform" in Path(path).parts:
+                continue
+        kept.append(entry)
+    return kept
 
 
 def require_checkout(checkout: Path, relative: str, *, fetch: bool) -> None:
@@ -776,20 +794,28 @@ def require_checkout(checkout: Path, relative: str, *, fetch: bool) -> None:
                     remote=CONST_TF_CONVERGE_REMOTE,
                     reason=f"git fetch failed, so {remote_ref} may be old: "
                     + (fetched.stderr or "no output").strip()[-200:],
+                    remedy="",
                 ),
                 step="preflight",
             )
     reason = ""
+    remedy = ""
     if _git(checkout, "rev-parse", "--abbrev-ref", "HEAD") != CONST_TF_CONVERGE_BRANCH:
         reason = f"the checkout is not on branch {CONST_TF_CONVERGE_BRANCH}"
     elif (head := _git(checkout, "rev-parse", "HEAD")) != _git(checkout, "rev-parse", remote_ref):
         reason = f"HEAD {head[:12] or 'unknown'} is not {remote_ref}"
-    elif dirty := _dirty_paths(checkout):
-        reason = f"the tree holds changes, untracked or ignored files ({', '.join(dirty[:3])})"
+    elif dirty := _dirty_paths(checkout, relative):
+        paths = [line[3:] for line in dirty]
+        reason = f"the tree holds changes, untracked or ignored files ({', '.join(paths[:3])})"
+        if any(line.startswith("!! ") for line in dirty):
+            remedy = " Move the file, or use a new clone."
     if reason:
         raise TFConvergeError(
             ERRORS.tf.converge_checkout_refused.format(
-                branch=CONST_TF_CONVERGE_BRANCH, remote=CONST_TF_CONVERGE_REMOTE, reason=reason
+                branch=CONST_TF_CONVERGE_BRANCH,
+                remote=CONST_TF_CONVERGE_REMOTE,
+                reason=reason,
+                remedy=remedy,
             ),
             step="preflight",
         )

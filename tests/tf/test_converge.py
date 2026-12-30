@@ -255,7 +255,7 @@ class Host:
             ("rev-parse", "--abbrev-ref", "HEAD"): "branch",
             ("rev-parse", "HEAD"): "head",
             ("rev-parse", "origin/main"): "remote",
-            ("status", "--porcelain", "--untracked-files=all", "--ignored"): "status",
+            ("status", "--porcelain", "-z", "--untracked-files=all", "--ignored"): "status",
             ("remote", "get-url", "origin"): "origin",
         }
         key = table.get(call.argv[1:])
@@ -1160,12 +1160,13 @@ def test_a_failed_fetch_refuses_the_run_before_any_write(
 
 
 @pytest.mark.parametrize(
-    "line",
+    "path",
     [
-        "!! tf/github/dan-petty/terraform.tfvars",
-        "!! tf/github/dan-petty/x.auto.tfvars",
-        "!! tf/github/dan-petty/x.auto.tfvars.json",
-        "!! .ansible/",
+        "tf/github/dan-petty/terraform.tfvars",
+        "tf/github/dan-petty/x.auto.tfvars",
+        "tf/github/dan-petty/x.auto.tfvars.json",
+        "tf/github/dan-petty/my vars.auto.tfvars",
+        "tf/github/dan-petty/é.auto.tfvars",
     ],
 )
 def test_an_ignored_file_makes_the_tree_not_clean(
@@ -1173,22 +1174,82 @@ def test_an_ignored_file_makes_the_tree_not_clean(
     host: Host,
     rulesets: RulesetApi,
     run: Callable[[], Any],
-    line: str,
+    path: str,
 ) -> None:
-    host.git["status"] = line
+    host.git["status"] = f"!! {path}\0"
 
     with pytest.raises(TFConvergeError, match="ignored files") as caught:
         run()
 
-    assert line[3:] in str(caught.value)
+    assert path in str(caught.value)
+    assert "move the file" in str(caught.value).lower()
+    assert "new clone" in str(caught.value).lower()
     assert rulesets.writes == []
     assert host.verbs == []
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "!! .venv/.lock\0!! .venv/.gitignore\0!! .kube/config\0",
+        "!! .ansible/\0",
+        "!! tf/github/dan-petty/.terraform/\0!! .terraform/providers/x\0",
+    ],
+)
+def test_an_ignored_file_outside_the_folder_of_the_root_passes(
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    status: str,
+) -> None:
+    host.git["status"] = status
+
+    run()
+
+    assert len(host.tofu("apply")) == 1
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        " M README.md\0",
+        "?? k8s/x.yaml\0",
+        "R  new.tf\0old.tf\0",
+    ],
+)
+def test_a_change_or_untracked_file_outside_the_folder_of_the_root_stops(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    entry: str,
+) -> None:
+    host.git["status"] = entry
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert entry.split("\0")[0][3:] in str(caught.value)
+    assert rulesets.writes == []
+    assert host.verbs == []
+
+
+def test_a_leading_space_of_a_change_keeps_the_first_character_of_its_path(
+    agent_caller: None, host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.git["status"] = " M README.md\0"
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert "(README.md)" in str(caught.value)
+    assert "(EADME.md)" not in str(caught.value)
 
 
 def test_the_folder_of_tofu_init_does_not_make_the_tree_dirty(
     host: Host, rulesets: RulesetApi, run: Callable[[], Any]
 ) -> None:
-    host.git["status"] = "!! tf/github/dan-petty/.terraform/\n!! .terraform/providers/x"
+    host.git["status"] = "!! tf/github/dan-petty/.terraform/\0!! .terraform/providers/x\0"
 
     run()
 
@@ -1349,8 +1410,8 @@ def test_a_saved_drift_plan_that_cannot_be_shown_is_an_error(
     [
         ({"branch": "feature"}, "branch main"),
         ({"head": "b" * 40}, "is not origin/main"),
-        ({"status": " M main.tf"}, "clean tree"),
-        ({"status": "?? extra.tf"}, "untracked"),
+        ({"status": " M main.tf\0"}, "clean tree"),
+        ({"status": "?? extra.tf\0"}, "untracked"),
         ({"origin": "https://github.com/someone/infra.git"}, "someone/infra"),
         ({"origin": ""}, "none"),
     ],
@@ -1480,7 +1541,7 @@ def test_a_dry_run_checks_the_checkout_and_writes_nothing(
 def test_a_dry_run_on_a_dirty_checkout_is_refused(
     agent_caller: None, host: Host, checkout: Path
 ) -> None:
-    host.git["status"] = " M main.tf"
+    host.git["status"] = " M main.tf\0"
 
     result = runner.invoke(app, ["converge", "--dry-run", str(checkout / ROOT)])
 
@@ -1583,8 +1644,8 @@ def test_private_root_requires_clean_homelab_main_checkout(
     [
         ({"branch": "feat/1-x"}, "branch main"),
         ({"head": "b" * 40}, "origin/main"),
-        ({"status": " M repositories.yaml"}, "clean tree"),
-        ({"status": "!! terraform.tfvars"}, "terraform.tfvars"),
+        ({"status": " M repositories.yaml\0"}, "clean tree"),
+        ({"status": "!! tf/github/dan-petty-private/terraform.tfvars\0"}, "terraform.tfvars"),
     ],
 )
 def test_private_root_is_refused_unless_homelab_checkout_is_clean_main_at_origin(
