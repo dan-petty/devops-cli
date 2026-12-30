@@ -351,10 +351,6 @@ def _inputs() -> StageAgentInput:
     )
 
 
-def test_the_instructions_of_the_agent_match_the_snapshot(snapshot: SnapshotAssertion) -> None:
-    assert load_task_prompt("roadmap_stage_coder.md") == snapshot
-
-
 def test_the_pending_prefixes_of_the_instructions_are_the_ones_that_the_readers_match() -> None:
     """The prompt gives one bullet prefix for a step of a person and one for a step of an agent. The
     merge gate reads both by their prefix under another item, and the inbox reads the one of the

@@ -11,7 +11,7 @@ Task:
 - For a `plan`: decide whether an agent can build the plan, and whether the plan does what the issue asks. Look for a task that names a file or a command that the diff or the plan does not support, a requirement that the issue asks for and the plan leaves out, and a plan that changes something that the issue does not ask for.
 - For a `delivery`: decide whether the diff does what the plan and the issue ask. Look for a task of the plan that the diff does not do, a change in the diff that the plan does not ask for, and a test that does not test the new behavior.
 
-For each criterion of `unnamed_criteria`, look for the work in the diff. Other words for the same behavior are correct, and a criterion that a person or an agent does after the merge is not missing. Only a criterion with no work in the diff needs a fix.
+For each criterion of `unnamed_criteria`, look for the work in the diff. Other words for the same behavior are correct, and a criterion that a person or an agent does after the merge is not missing. Only a criterion with no work in the diff needs a fix. A test that only a correct change can make fail, such as a test of a sentence of a document or of the absence of a removed name, is not missing when a command shows the result.
 
 Give one verdict:
 

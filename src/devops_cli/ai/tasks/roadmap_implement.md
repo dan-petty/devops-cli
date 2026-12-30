@@ -24,6 +24,6 @@ The branch holds committed work that does what the task asks. It passes the chec
 - Your file tools make no folder, so a write in a folder that is not there fails. Before you write a file in a new folder, make the folder with `mkdir -p`.
 - Write no measured value, no date and no command output that no command of this run printed and that the task text does not give.
 - When a task needs a service that the pod cannot reach, leave its task box empty, do not archive the change, and name the command and its error in your last message.
-- Do not remove or weaken a test or a check to make it pass, unless the task says so.
+- Do not remove or weaken a test or a check to make it pass, unless the task says so. One exception is a test that only a correct change can make fail, such as a copy of a sentence or of a count. Delete such a test and do not update the copy. Name it in your last message, with the reason.
 
 Finish with a short message. Say what you changed, which commands passed, and what remains.
