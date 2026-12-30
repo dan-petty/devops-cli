@@ -3,7 +3,8 @@
 ## Decisions
 
 - The rule is a question, not a list of patterns: which fault of the product makes this test fail? `docs/TESTING.md` holds the list only as examples.
-- The rule goes to each place where a plan starts or is judged: `openspec/config.yaml`, two prompts of writers and three prompts of reviewers. A rule in one place loses against a reviewer that asks for the test.
+- The rule goes to each place where a plan starts or is judged: `openspec/config.yaml`, two prompts of writers and five prompts of reviewers. A rule in one place loses against a reviewer that asks for the test.
+- An empty test in a plan is `blocking` in the confirm run. That run drops each `minor` statement, so a lower severity lets the plan pass.
 
 ## Rejected alternatives
 

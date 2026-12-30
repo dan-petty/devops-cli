@@ -25,7 +25,7 @@ None.
 ## Impact
 
 - The next plans of the Service, and each plan that an agent writes from `openspec/config.yaml`.
-- #12149, #12150 and #12151 delete the present tests of these kinds.
+- #12149, #12150 and #12151 delete the present tests of these kinds. #12149 also removes two requirements that ask for a test of each prompt rule, in `roadmap-stage/phases` and `roadmap-implement-runner`.
 
 ## Feasibility
 
