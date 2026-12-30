@@ -50,7 +50,7 @@ dependencies = [
     "tree-sitter-go==0.25.0",
     "tree-sitter-rust==0.24.2",
     "tree-sitter-java==0.23.5",
-    "tree-sitter-hcl==1.2.0",
+    "tree-sitter-hcl==2.0.0",
     "tree-sitter-c-sharp==0.25.1",
     "tree-sitter-c==0.24.2",
     "tree-sitter-cpp==0.23.4",
