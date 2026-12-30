@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.453.0](https://github.com/dan-petty/devops-cli/compare/v0.452.0...v0.453.0) (2026-12-30)
+
+
+### Features
+
+* **ci:** create the recurring task items on a schedule ([#12135](https://github.com/dan-petty/devops-cli/issues/12135)) ([a43db8f](https://github.com/dan-petty/devops-cli/commit/a43db8fb7002de05f51774409f8864f6092b117b))
+
 ## [0.452.0](https://github.com/dan-petty/devops-cli/compare/v0.451.9...v0.452.0) (2026-12-30)
 
 
