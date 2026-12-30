@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Rules, conditions, never-changed invariants, role list, and exception control table in `SECURITY.md` for dedicated development resources and sandboxes, together with links from the SRE and agentic-jobs guidelines and an invariant test of the control table.
+The exception control table in `SECURITY.md` for dedicated development resources and sandboxes with the fields of its rows, the resource list with no host name, the section on the controls of the GitHub settings, and the check of these texts.
 
 ## Requirements
 

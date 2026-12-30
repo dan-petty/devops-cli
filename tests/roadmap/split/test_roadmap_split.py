@@ -1031,7 +1031,6 @@ def test_dry_run_and_two_item_bound(
     assert "bound" in res.stopped_reason
 
 
-# Reads checkout git tracking (not available in mutmut mutants/).
 def test_split_is_due_with_no_running_unit_and_only_the_cronworkflow_schedules_it(
     store: InMemoryRoadmapStore, cli: Any
 ) -> None:

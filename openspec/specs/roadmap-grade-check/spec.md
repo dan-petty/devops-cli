@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the daily `grade-check` roadmap step that tracks workflow held grades with hysteresis, manages one deduplicated issue per workflow and repository, and replaces the 80% hold rule in job success documentation.
+Define the daily `grade-check` roadmap step that tracks workflow held grades with hysteresis, and manages one deduplicated issue per workflow and repository.
 
 ## Requirements
 

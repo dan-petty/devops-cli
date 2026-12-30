@@ -1,8 +1,7 @@
 """The instrument of the steps of a stage round (#4066).
 
 The histogram `devops_cli_roadmap_step_seconds` holds one sample for each call of a step, under
-`repo`, `row`, `step` and `result`. These tests read the declaration of the instrument and the
-record that an earlier release wrote.
+`repo`, `row`, `step` and `result`. The test reads the record that an earlier release wrote.
 """
 
 from __future__ import annotations

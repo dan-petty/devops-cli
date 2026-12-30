@@ -6,7 +6,7 @@ The owner asked on 2026-12-30 to delete the tests that find no fault of the prod
 
 ## What Changes
 
-- The change deletes 101 tests and trims 26 tests. A trim keeps the test and removes the asserts that find no fault.
+- The change deletes 101 tests and changes 26 tests. In 24 of them it removes the asserts that find no fault. `test_delta_chooses_modified_or_added_from_base_spec` gets another input, and the test of the variables of the outer environment gets a case for `DEVOPS_CLI_CONFIG`.
 - The helpers, the constants and the imports that only those tests used go with them.
 - Each requirement that demands such a check is removed, or it keeps only its behavior. `openspec validate` refuses a MODIFIED requirement that drops or renames a scenario. Such a requirement is REMOVED, and its behavior comes back as an ADDED requirement with a new name.
 - Three requirements were wrong, and no test showed it. The person-only line of a generated `AGENTS.md` names no `devops tf converge`. The implement row sends one step and not three. The onboard row is in `NO_MODEL_ROWS`. The first and the last one are corrected, and the second one is removed.
@@ -22,7 +22,7 @@ None.
 ### Modified Capabilities
 
 - Documents and instructions: `adr-records`, `agent-instructions`, `docs-cli-reference`, `docs-code-span-paths`, `docs-job-result-bounds`, `docs-site`, `github-app-identity`, `pr-lifecycle-docs`, `review-conventions`, `review-extra-guard`, `security-controls-policy`, `shared-report-layout`, `web-ui-bundle`.
-- Metrics: `ci-freshness`, `gateway-failure-rollup`, `github-api-metrics`, `metric-instruments`, `tag-gateway-budgets`, `telemetry-series-budget`.
+- Metrics: `ci-freshness`, `gateway-failure-rollup`, `github-api-metrics`, `metric-instruments`, `project-metrics-dashboard`, `tag-gateway-budgets`, `telemetry-series-budget`.
 - Roadmap jobs: `repos-onboard/service`, `roadmap-alternatives/verdicts`, `roadmap-due-table-naming`, `roadmap-eval-review`, `roadmap-grade-check`, `roadmap-implement-job/stops`, `roadmap-implement-runner`, `roadmap-intake-jev`, `roadmap-intake-priority`, `roadmap-item-claim`, `roadmap-refine/alternatives`, `roadmap-refine/investigation`, `roadmap-retitle`, `roadmap-split`, `roadmap-stage/cleanup`, `roadmap-stage/job`, `roadmap-stage/phases`, `roadmap-sweep`.
 
 ### Removed Capabilities

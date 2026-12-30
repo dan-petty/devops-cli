@@ -1,7 +1,6 @@
 """The review scan Job is gone, and no pod of the Service can bring it back (ADR 0081, #11298).
 
-The scan Job never ran: no code made it. This file is the only one outside the records that names
-its parts. One test finds a name that comes back, and the others evaluate the CEL rules of the
+The scan Job never ran: no code made it. The tests evaluate the CEL rules of the
 ValidatingAdmissionPolicy `roadmap-service-jobs` with `cel-python` on the Job that the removed
 builder made, and on a runner Job that takes one part of it.
 """

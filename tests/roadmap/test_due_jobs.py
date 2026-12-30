@@ -1,4 +1,4 @@
-"""Tests for pure `due_jobs(subject)`, `explain` integration, and workflow pipeline table (#5504)."""
+"""Tests for pure `due_jobs(subject)` and the `explain` integration (#5504)."""
 
 from __future__ import annotations
 

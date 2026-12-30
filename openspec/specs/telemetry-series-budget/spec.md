@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Measured metric series budgets for short pods, CLI processes, and `roadmap-service`, counter cardinality limits, `_created` series suppression, and the `DevopsCliMetricSeriesOverBudget` Prometheus alert (#8023).
+The primed label sets, no `_created` series, the limit of the row series of a sweep pod, and the Prometheus alert `DevopsCliMetricSeriesOverBudget` on a Service pod above its series budget (#8023).
 
 ## Requirements
 

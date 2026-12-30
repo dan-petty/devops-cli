@@ -1,7 +1,7 @@
 # review-conventions Specification
 
 ## Purpose
-Which project files a review copies with the code it reviews, and which file a generated AGENTS.md routes a review to: a defect corpus and a pull request checkout carry the source project's `AGENTS.md` and no review guards file.
+Which project files a review copies with the code it reviews: a defect corpus and a pull request checkout carry the source project's `AGENTS.md` and no review guards file.
 
 ## Requirements
 
