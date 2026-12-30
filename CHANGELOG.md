@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.6](https://github.com/dan-petty/devops-cli/compare/v0.456.5...v0.456.6) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ai:** refuse a default benchmark model with a password ([#12204](https://github.com/dan-petty/devops-cli/issues/12204)) ([da1d935](https://github.com/dan-petty/devops-cli/commit/da1d9353e35a1117c1fbf7f6adf0c14c7fda0963))
+
 ## [0.456.5](https://github.com/dan-petty/devops-cli/compare/v0.456.4...v0.456.5) (2026-12-30)
 
 
