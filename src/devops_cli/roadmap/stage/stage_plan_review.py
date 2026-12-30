@@ -4,7 +4,8 @@ A plan can miss a text of the repository that says the opposite after the change
 requirement or a caller. The implement Job then builds the missing part or not, and a review finds
 it some rounds later. So the phase runs the search and the confirm run of the step `review`
 (`review_confirm`) on the plan as soon as the stage agent ends. They read a commit of the clone that
-holds the base and the change folder. The stage agent gets the confirmed defects one time.
+holds the base and the change folder. The stage agent gets the confirmed defects one
+time, together with the findings of the text of the plan (`text_findings`).
 
 In the trial on 37 plans of the Service, the check held 19 plans, and each of them had a real
 defect.

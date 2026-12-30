@@ -2,7 +2,7 @@
 
 ## 1. Repair the text of the plan in its run
 
-- [x] 1.1 Add tests of the agent phase: a missing verdict line, another value, findings together with a defect, a reviewer that fails, a text like a secret, and the findings of a sample and of a cause
+- [x] 1.1 Add tests of the agent phase: a missing verdict line, another value, findings together with a defect, a reviewer that fails, a text like a secret, a repair with a finding that stops, and the findings of a sample and of a cause
   - Verification: `$ uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_plan_review.py`
 - [x] 1.2 Give the findings of `text_findings` to the one repair, and call the same function in `publish`
   - Verification: `$ uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_plan_review.py tests/roadmap/stage/test_roadmap_stage_plan_checks.py tests/roadmap/stage/test_roadmap_stage_publish.py`

@@ -988,7 +988,9 @@ def _check_plan(
     messages, result = _repair_plan(agent, clone, inputs, log, history, plan.commit, task)
     ended = f"{failed}, {result}" if failed else result
     _log_check(ended, spend, len(findings) + len(defects), seconds)
-    return messages, plan.commit if result.startswith("repair_") else None
+    # `publish` refuses a plan with a finding, so the edits of a stopped repair are never worse.
+    fall_back = result.startswith("repair_") and not findings
+    return messages, plan.commit if fall_back else None
 
 
 def _repair_task(findings: Sequence[str], defects: Sequence[str]) -> str:

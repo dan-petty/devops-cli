@@ -6,6 +6,7 @@
 - `review_plan` is now two functions. `read_plan` gives the commit and the files of the plan, and `review_plan` gives the defects of the reviewer. Thus a reviewer that fails does not hide the findings of the text.
 - `secret_findings` gives the file, the line and the label of a text like a secret, and not the text. `publish` still refuses a secret before each other check.
 - One repair holds the findings and the defects. The agent gets no second repair, as before.
+- When a repair with a finding stops, `publish` gets the edits of the agent. It refuses the plan that the check read in each case, so the edits are never worse. A repair of defects alone keeps the plan that the check read, as before.
 - When the reviewer fails and a finding exists, the log line holds both results, such as `failed (AIClientError), repaired`.
 
 ## Rejected alternatives

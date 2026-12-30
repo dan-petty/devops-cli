@@ -1,7 +1,8 @@
 """The checks of the text of a plan of the stage Job (#10317, #10318, #10319, #10321).
 
 `openspec validate` judges the form of a change, not what it says. `publish` reads the text of the
-plan files with these checks. Each reads an explicit statement and guesses nothing from prose:
+plan files with these checks, and the agent phase gives its agent the findings of the ones that need
+no request (`text_findings`, #12176). Each reads an explicit statement and guesses nothing from prose:
 
 - The line `Premise verdict: false` of the Feasibility section returns the item with that line, and
   opens no pull request.

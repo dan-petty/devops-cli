@@ -614,14 +614,14 @@ After the stage agent ends, the agent phase SHALL run the search and the confirm
 - **THEN** the phase makes no check, and the patch holds the plan
 
 ### Requirement: A failed plan check holds no plan back
-A check that raises SHALL leave the end of the phase as it is, and the patch SHALL hold the plan. When the repair stops, or ends with no check of its edits, the patch SHALL hold the plan that the check read. The phase SHALL write one log line with the result, the count of the defects, the model calls and the cost of the check, and with no text of the model. The outcome SHALL count the stage agent alone.
+A check that raises SHALL leave the end of the phase as it is, and the patch SHALL hold the plan. When a repair of defects alone stops, or ends with no check of its edits, the patch SHALL hold the plan that the check read. The phase SHALL write one log line with the result, the count of the defects, the model calls and the cost of the check, and with no text of the model. The outcome SHALL count the stage agent alone.
 
 #### Scenario: The model refuses the check
 - **WHEN** a model call of the check fails
 - **THEN** the outcome holds the end `ended`, the patch holds the plan, and the log line names the type of the error
 
 #### Scenario: The repair stops
-- **WHEN** the repair changes the plan and then a model call fails
+- **WHEN** the repair of a defect changes the plan and then a model call fails
 - **THEN** the patch holds the plan that the check read
 
 #### Scenario: The repair changes nothing
@@ -787,7 +787,7 @@ The task of the agent SHALL hold each series label set that the stage input hold
 - **THEN** `publish` records `plan_defect`
 
 ### Requirement: The repair of the agent phase holds the findings of the text
-The agent phase SHALL run `text_findings`, the checks of `publish` that need no request, on each plan that it checks. The one repair SHALL hold each finding together with the confirmed defects. The agent SHALL get the findings also when the reviewer finds no defect and when the reviewer fails.
+The agent phase SHALL run `text_findings`, the checks of `publish` that need no request, on each plan that it checks. The one repair SHALL hold each finding together with the confirmed defects. The agent SHALL get the findings also when the reviewer finds no defect and when the reviewer fails. When that repair stops, the patch SHALL hold the edits of the agent, because `publish` refuses the plan that the check read.
 
 #### Scenario: A plan with no verdict line
 - **WHEN** the plan holds no `Premise verdict:` line and the check confirms no blocking defect
@@ -804,3 +804,7 @@ The agent phase SHALL run `text_findings`, the checks of `publish` that need no 
 #### Scenario: A plan with text like a secret
 - **WHEN** a file of the plan holds an example URL with a password and the check confirms no blocking defect
 - **THEN** the agent gets the file, the line and the label of that text in one more run, and not the text itself
+
+#### Scenario: A repair with a finding stops
+- **WHEN** the agent removes a text like a secret, and then a model call fails or the repair ends with no check of its edits
+- **THEN** the patch holds the plan without that text
