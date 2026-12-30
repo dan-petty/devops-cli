@@ -529,18 +529,14 @@ The published Dev Container executes by default as non-root user `vscode` (UID 1
 
 The DevOps CLI Dev Container provides first-class support for both container-embedded local Kubernetes clusters and external workstation or cloud-managed clusters.
 
-```mermaid
-flowchart TD
-    A[DevContainer Workspace] --> B{k8s.context Setting}
-    B -->|"minikube (default)"| C[Embedded Minikube Cluster]
-    B -->|"docker-desktop"| D[Docker Desktop K8s on Host]
-    B -->|"kind / k3s / k3d"| E[Local Host Cluster]
-    B -->|"EKS / GKE / AKS"| F[Cloud-Managed Cluster]
-    C -->|"docker driver on Podman"| G[Pods: Monitoring, ArgoCD, Tempo, LLMs]
-    D -->|"~/.kube bind mount"| H[Host Docker Desktop Runtime]
-    E -->|"host.docker.internal"| I[Host Container Runtime]
-    F -->|"Cloud CLI / IAM Auth"| J[Remote Cloud Infrastructure]
-```
+The setting `k8s.context` selects the cluster:
+
+| Value of `k8s.context` | Cluster | Connection | Where the pods run |
+| :--- | :--- | :--- | :--- |
+| `minikube` (default) | [Embedded Minikube cluster](#topology-1-embedded-minikube-in-devcontainer-default-mode) | `docker` driver on Podman | In the dev container. The pods are those of the stacks that you deploy, such as monitoring, Argo CD, Tempo and the LLMs |
+| `docker-desktop` | [Kubernetes of Docker Desktop](#topology-2-docker-desktop-kubernetes-docker-desktop) on the host | Bind mount of `~/.kube` | In the runtime of Docker Desktop on the host |
+| The context of a `kind`, `k3s` or `k3d` cluster | [Local cluster on the host](#topology-3-local-workstation-clusters-kind-k3s-k3d) | `host.docker.internal` | In the container runtime of the host |
+| The context of an EKS, GKE or AKS cluster | [Cloud-managed cluster](#topology-4-cloud-managed-kubernetes-amazon-eks-google-gke-azure-aks) | Cloud CLI with IAM authentication | In the remote cloud |
 
 ### Configuration setting: `k8s.context`
 
