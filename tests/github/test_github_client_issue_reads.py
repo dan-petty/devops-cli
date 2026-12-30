@@ -5,6 +5,7 @@ of open items. The session runs over the fake of GitHub's REST API."""
 from __future__ import annotations
 
 import time
+from datetime import date
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
@@ -450,6 +451,39 @@ def test_the_search_terms_hold_no_qualifier(search_quota: GitHubApiFake) -> None
         [],
         [f"GET https://api.github.com{path}"],
     )
+
+
+@pytest.mark.parametrize(
+    ("options", "qualifiers"),
+    [
+        ({"state": "merged", "since": date(2026, 12, 23)}, "is:merged merged:2026-12-23..*"),
+        (
+            {"state": "closed", "since": date(2026, 12, 23), "until": date(2026, 12, 24)},
+            "is:closed closed:2026-12-23..2026-12-24",
+        ),
+        ({"state": "merged"}, "is:merged"),
+        (
+            {"state": "closed", "label": 'type/task" repo:other/private'},
+            'is:closed label:"type/task repo:other/private"',
+        ),
+    ],
+)
+def test_the_search_for_items_builds_each_qualifier(
+    search_quota: GitHubApiFake, options: dict[str, Any], qualifiers: str
+) -> None:
+    """The label stays in its quotes, so it names no repository (#12130)."""
+    path = _search_path(f"repo:{_REPO} {qualifiers}", 10)
+    search_quota.route(
+        "GET",
+        path,
+        github_json(
+            {"total_count": 0, "incomplete_results": False, "items": []},
+            headers=quota_headers(29, resource="search", limit=30),
+        ),
+    )
+
+    assert _client().search_items(_REPO, "", limit=10, **options) == []
+    assert search_quota.requested == [f"GET https://api.github.com{path}"]
 
 
 def test_a_301_on_the_repository_name_read_is_followed(github_api: GitHubApiFake) -> None:
