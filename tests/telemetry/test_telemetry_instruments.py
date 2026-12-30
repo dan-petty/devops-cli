@@ -241,9 +241,10 @@ def test_all_dashboards_referencing_devops_cli_metrics_name_sent_series() -> Non
 
 
 def test_the_description_of_the_items_gauge_names_each_label_that_it_sends() -> None:
-    """`devops gh metrics` sends the items gauge with each label of `PROJECT_ITEM_LABELS`, and the
-    generated reference gives a reader the description (#4690)."""
-    assert [label for label in PROJECT_ITEM_LABELS if label not in PROJECT_ITEMS.description] == []
+    """`devops gh metrics` sends the items gauge with `repo` and each label of `PROJECT_ITEM_LABELS`,
+    and the generated reference gives a reader the description (#4690)."""
+    labels = ("repo", *PROJECT_ITEM_LABELS)
+    assert [label for label in labels if label not in PROJECT_ITEMS.description] == []
 
 
 def test_the_alternatives_coverage_instruments_are_declared_with_their_kinds_and_units() -> None:

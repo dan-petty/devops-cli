@@ -11,4 +11,4 @@ Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, 
 
 #### Scenario: A reader of the instruments
 - **WHEN** a reader opens the description of `devops_cli_project_items` in `docs/TELEMETRY.md`
-- **THEN** it names each label of `PROJECT_ITEM_LABELS`, which are the labels that `devops gh metrics` sends
+- **THEN** it names `repo` and each label of `PROJECT_ITEM_LABELS`, which are the labels that `devops gh metrics` sends

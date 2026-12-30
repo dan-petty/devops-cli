@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Ensure every test environment installs `lizard` via the `dev` dependency group and fails fast with the install command when absent.
+Ensure every test environment installs `lizard` via the `dev` dependency group.
 
 ## Requirements
 

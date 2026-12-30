@@ -198,7 +198,7 @@ Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, 
 
 #### Scenario: A reader of the instruments
 - **WHEN** a reader opens the description of `devops_cli_project_items` in `docs/TELEMETRY.md`
-- **THEN** it names each label of `PROJECT_ITEM_LABELS`, which are the labels that `devops gh metrics` sends
+- **THEN** it names `repo` and each label of `PROJECT_ITEM_LABELS`, which are the labels that `devops gh metrics` sends
 
 ### Requirement: A snapshot for telemetry holds the whole repository
 `devops gh metrics --emit-telemetry` SHALL exit with an error that names the refused option when `--milestone` is given or `--limit` is not its default of 10. It SHALL refuse before any request and send no point. With no `--limit` or with `--limit 10`, it SHALL send the snapshot.
