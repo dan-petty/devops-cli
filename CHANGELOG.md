@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.4](https://github.com/dan-petty/devops-cli/compare/v0.456.3...v0.456.4) (2026-12-30)
+
+
+### Code Refactoring
+
+* **ai:** delete the tests of removed names and unused constants ([#12175](https://github.com/dan-petty/devops-cli/issues/12175)) ([ec6db51](https://github.com/dan-petty/devops-cli/commit/ec6db51351ed22ecaa8f6796de48b63fac8aacab)), refs [#12150](https://github.com/dan-petty/devops-cli/issues/12150)
+
 ## [0.456.3](https://github.com/dan-petty/devops-cli/compare/v0.456.2...v0.456.3) (2026-12-30)
 
 
