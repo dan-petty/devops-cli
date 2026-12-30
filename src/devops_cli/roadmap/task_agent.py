@@ -218,7 +218,7 @@ def new_tokens(usage: RunUsage) -> int:
     return usage.input_tokens - usage.cache_read_tokens + usage.output_tokens
 
 
-def _budget(
+def run_budget(
     limit_seconds: float, token_budget: int, clock: Callable[[], float]
 ) -> list[PrepareTools[Any] | Hooks[Any]]:
     """The two limits of the run. After `_ANSWER_SHARE` of the time or of the new tokens, a request
@@ -281,7 +281,7 @@ def run_task_agent(
         row=_TASK,
         toolset=_TASK,
         record_metrics=True,
-        capabilities=_budget(time_limit_minutes * 60, token_budget, clock),
+        capabilities=run_budget(time_limit_minutes * 60, token_budget, clock),
         name="task_agent",
     )
     if isinstance(outcome, InvestigationStopped):
@@ -297,6 +297,7 @@ __all__ = [
     "TaskRun",
     "TaskVerdict",
     "new_tokens",
+    "run_budget",
     "run_task_agent",
     "task_request",
     "task_tools",

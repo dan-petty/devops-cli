@@ -276,6 +276,10 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
+    DEFAULT_ROADMAP_TASK_ALERTS_MAX_RUNS_PER_DAY,
+    DEFAULT_ROADMAP_TASK_ALERTS_MODE,
+    DEFAULT_ROADMAP_TASK_ALERTS_TIME_LIMIT_MINUTES,
+    DEFAULT_ROADMAP_TASK_ALERTS_TOKEN_BUDGET,
     DEFAULT_ROADMAP_TASK_MAX_ACTIONS,
     DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES,
     DEFAULT_ROADMAP_TASK_MODE,
@@ -309,6 +313,7 @@ from devops_cli.config.defaults import (
     DEFAULT_VALKEY_TIMEOUT_SECONDS,
     DEFAULT_WORKSPACE_FILE,
     VALID_EVALUATE_MODES,
+    AlertRunMode,
     BrainDigestMode,
     DecisionMode,
     EvaluateMode,
@@ -2846,6 +2851,37 @@ class RoadmapDocsAuditConfig(BaseModel):
     )
 
 
+class RoadmapTaskAlertsConfig(BaseModel):
+    """What the task job does with an alert issue and may spend on one (#12183)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[AlertRunMode, Variable()] = Field(
+        description=(
+            "Mode of the investigation of an alert issue by the task job (`off`, `shadow`, or "
+            "`on`). `off` starts no run; `shadow` runs and writes the result to the log only; `on` "
+            "writes one comment on the issue, and refine waits for it. A run starts only for an "
+            "issue of a private repository"
+        ),
+        default=DEFAULT_ROADMAP_TASK_ALERTS_MODE,
+    )
+    token_budget: Annotated[int, Variable()] = Field(
+        description="The most new tokens that one investigation may use; cached input does not count",
+        default=DEFAULT_ROADMAP_TASK_ALERTS_TOKEN_BUDGET,
+        ge=1,
+    )
+    time_limit_minutes: Annotated[int, Variable()] = Field(
+        description="The most minutes that one investigation may take",
+        default=DEFAULT_ROADMAP_TASK_ALERTS_TIME_LIMIT_MINUTES,
+        ge=1,
+    )
+    max_runs_per_day: Annotated[int, Variable()] = Field(
+        description="The most investigations of one repository in 24 hours",
+        default=DEFAULT_ROADMAP_TASK_ALERTS_MAX_RUNS_PER_DAY,
+        ge=0,
+    )
+
+
 class RoadmapTaskConfig(BaseModel):
     """What the row `task` does and may spend (#10748)."""
 
@@ -2894,6 +2930,10 @@ class RoadmapTaskConfig(BaseModel):
         description="The most web searches of the `search_web` tool of one task run",
         default=DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES,
         ge=1,
+    )
+    alerts: RoadmapTaskAlertsConfig = Field(
+        description="The investigation of alert issues",
+        default_factory=RoadmapTaskAlertsConfig,
     )
 
 

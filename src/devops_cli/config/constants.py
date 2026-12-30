@@ -4171,6 +4171,18 @@ CONST_ROADMAP_REVIEW_RUN_MAX_TOOL_CALLS: Final[int] = 120
 # The token budget and the time limit of `roadmap.task` are the limits of the run.
 CONST_ROADMAP_TASK_MAX_REQUESTS: Final[int] = 200
 CONST_ROADMAP_TASK_MAX_TOOL_CALLS: Final[int] = 300
+# The limits of one read of the live data of an alert (#12183): the hours of its range, the series and
+# the log lines of one answer, the points of one series, and the characters of one log line.
+CONST_ROADMAP_ALERT_MAX_RANGE_HOURS: Final[float] = 48.0
+CONST_ROADMAP_ALERT_MAX_SERIES: Final[int] = 20
+CONST_ROADMAP_ALERT_MAX_LOG_LINES: Final[int] = 200
+CONST_ROADMAP_ALERT_RANGE_POINTS: Final[int] = 120
+CONST_ROADMAP_ALERT_LOG_LINE_CHARS: Final[int] = 400
+# The most queries that one investigation cites. Code runs each of them again.
+CONST_ROADMAP_ALERT_MAX_EVIDENCE: Final[int] = 8
+# How long refine waits for the first investigation of an alert issue. A run that fails, or a day
+# whose runs are used up, holds no issue for longer.
+CONST_ROADMAP_ALERT_WAIT_HOURS: Final[int] = 6
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2

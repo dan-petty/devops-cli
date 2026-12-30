@@ -845,6 +845,7 @@ k8s/
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, lets browser-check Jobs and browser-relay reach the browser server in namespace research, and gives browser-relay CoreDNS egress
 │   ├── networkpolicy-roadmap-usage-errors.yaml # Lets roadmap-usage-errors pods reach Loki on TCP 3100
 │   ├── networkpolicy-roadmap-incident.yaml # Lets roadmap-incident pods reach Alertmanager on TCP 9093 and Prometheus on TCP 9090
+│   ├── networkpolicy-roadmap-task.yaml # Lets roadmap-task pods read Prometheus on TCP 9090, Alertmanager on TCP 9093 and Loki on TCP 3100 for an alert
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service
