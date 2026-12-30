@@ -11,6 +11,6 @@
 ## Rejected alternatives
 
 - A prompt that tells the reviewer to name the fault for each test, one at a time. It named the empty tests in 11 of 12 runs, against 9 of 12 with the present text. But on two good plans, it called tests of a behavior that must stay the same empty in 3 of 4 runs. The present text did this in no run.
-- A sentence in the confirm prompt that a statement on a missing test of these kinds is `false`. On the same statements, it changed no answer.
+- A sentence in the confirm prompt that a statement on a missing test of these kinds is `false`. On the same statements, the request for one more check of a prompt sentence stayed `blocking`, so the sentence did not help. One other answer changed: a correct statement about two copied counts became `false`.
 - A gate that finds such tests. A scan of the syntax tree on 2026-12-30 gave 44 candidates that read Python source, and 26 of them stay, because they use the source only as input. `docs/TESTING.md` also says that a check that no standard tool expresses is not built (#8041).
 - Mutation testing in CI. It needs a run of the tests for each mutant, and the suite holds more than 21,000 tests.

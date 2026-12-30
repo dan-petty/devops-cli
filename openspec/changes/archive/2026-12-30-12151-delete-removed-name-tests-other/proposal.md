@@ -44,7 +44,7 @@ None.
 - Click refuses each unknown command by itself: `devops scan fix` *(example)* prints `No such command 'fix'` and exits 2. So a test of one deleted command finds no fault.
 - An import of a deleted module fails at once, and `mypy --strict src` reports it. So a test of one deleted module finds no fault.
 - 5 tests that were on the list stay, because each one finds a fault. `design.md` names them.
-- The change of #12149 deletes 29 other tests of the list and trims one more.
+- The change of #12149 deletes 26 other tests of the list and trims four more.
 - The run of the whole suite in CI and the comparison of the coverage with `main` prove that the deletion lost no check of the source code.
 
 ## Existing Tool Considered
