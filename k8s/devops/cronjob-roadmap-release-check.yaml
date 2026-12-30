@@ -1,0 +1,144 @@
+# The live check of a release (#12179). Two times each hour one pod runs
+# `devops roadmap step release-check --confirm`: it reads the GitHub deployments that Argo CD writes,
+# finds the release that went live 30 to 90 minutes ago, and reads its first 30 minutes in Loki and
+# in Prometheus. `roadmap.release_check.mode` decides whether it writes the result to GitHub, and
+# `--confirm` only lets mode `on` write. It blocks, reverts and deploys nothing.
+#
+# It is no Argo CD hook: a hook that waits 30 minutes keeps the sync open, and the next release waits
+# behind it. Each release gets 2 runs, and each run reads the same 30 minutes, so a run that finds
+# Loki or Prometheus down fails, and the next one gives the result.
+#
+# The pod acts as the GitHub App of the Service with one key of Secret devops-cli, the private key of
+# the App, and scopes its token to `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`: Contents write for
+# the line in the GitHub release, and Issues write for the issue. It mounts no ServiceAccount token,
+# and ServiceAccount devops-cli has no Role. Its egress is that of `devops-default-perimeter-egress`
+# and of `networkpolicy-roadmap-release-check.yaml` (Loki on TCP 3100 and Prometheus on TCP 9090). The
+# ingress policies of namespaces logging and monitoring in dan-petty/homelab admit the pod label
+# `app.kubernetes.io/name: roadmap-release-check` on these ports.
+#
+# The timeouts nest: each read of Prometheus waits at most 30 s and each read of Loki at most 60 s for
+# an answer < `activeDeadlineSeconds` (480 s) < the schedule interval (1800 s) < the token life
+# (3600 s).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: roadmap-release-check
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: roadmap-release-check
+    app.kubernetes.io/component: roadmap-release-check
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
+      A Job made with kubectl create job --from=cronjob/roadmap-release-check keeps the TTL that
+      docs/guidelines/kubernetes.md (Bounded) asks for each Job (#6068).
+    ignore-check.kube-linter.io/no-liveness-probe: >-
+      A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
+    ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
+spec:
+  schedule: "13,43 * * * *"
+  timeZone: Etc/UTC
+  # One run at a time. A start that comes more than 5 minutes late waits for the next slot.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: roadmap-release-check
+        app.kubernetes.io/component: roadmap-release-check
+        app.kubernetes.io/part-of: devops-cli-stack
+    spec:
+      # No retry: the next slot runs the step again 30 minutes later.
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      activeDeadlineSeconds: 480
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: roadmap-release-check
+            app.kubernetes.io/component: roadmap-release-check
+            app.kubernetes.io/part-of: devops-cli-stack
+        spec:
+          restartPolicy: Never
+          serviceAccountName: devops-cli
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: roadmap-release-check
+              image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args:
+                - roadmap
+                - step
+                - release-check
+                - --confirm
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                # The metrics of the release. `loki.url` of ConfigMap devops-cli-config gives Loki.
+                - name: DEVOPS_CLI_PROMETHEUS_URL
+                  value: http://prometheus-server.monitoring.svc.cluster.local:9090
+                - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                - name: OTEL_SERVICE_NAME
+                  value: roadmap-release-check
+                # One pod sends at a time, so its metric stream continues across the Job pods
+                # (#4697).
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: service.instance.id=roadmap-release-check
+                - name: K8S_CONTEXT
+                  value: homelab-k3s
+                - name: POD_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: home
+                  mountPath: /home/devops
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: "2"
+                  memory: 512Mi
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+            - name: home
+              emptyDir:
+                sizeLimit: 128Mi
+            - name: config
+              projected:
+                sources:
+                  - configMap:
+                      name: devops-cli-config
+                  - configMap:
+                      name: devops-cli-config-overrides

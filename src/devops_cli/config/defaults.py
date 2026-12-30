@@ -1279,6 +1279,9 @@ DEFAULT_ROADMAP_SKIP_AUTHORS: Final[tuple[str, ...]] = (f"{CONST_RENOVATE_GITHUB
 DEFAULT_ROADMAP_REVIEW_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_PAGES_HEALTH_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_GRADE_CHECK_MODE: RowMode = "plan"
+# The step release-check (#12179) starts in `plan`, and `on` needs the limit of the error lines,
+# which has no default: a person sets it from a week of measured values.
+DEFAULT_ROADMAP_RELEASE_CHECK_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_DOCS_AUDIT_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT: int = 50
 DEFAULT_ROADMAP_PREMISE_MODE: RowMode = "plan"

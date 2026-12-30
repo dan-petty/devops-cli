@@ -2026,6 +2026,19 @@ class RoadmapCommandHelp:
         "Without it, the step prints its plan and writes nothing."
     )
     step_grade_check_dry_run: str = "Make no network request and write nothing."
+    step_release_check: str = (
+        "Check the logs and metrics of a release 30 minutes after it goes live (#12179)."
+    )
+    step_release_check_loki_url: str = "Override the Loki base URL used to read the log counts."
+    step_release_check_prometheus_url: str = (
+        "Override the Prometheus base URL used to read the metrics."
+    )
+    step_release_check_confirm: str = (
+        "Mark a release that passes and open an issue for one that does not when "
+        "roadmap.release_check.mode is on. Without it, the step prints its result and writes "
+        "nothing."
+    )
+    step_release_check_dry_run: str = "Make no network request and write nothing."
     step_outcome_fit: str = (
         "Run the weekly Phase B outcome fit across jobs holding 80% for 3 daily checks (#9117)."
     )
