@@ -15,6 +15,7 @@ from typing import Any, Final
 
 import numpy as np
 import pytrec_eval
+from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
 
 from devops_cli.exceptions import ValidationError
@@ -318,7 +319,9 @@ def score_retrieval_run(eval_set: RetrievalEvalSet, run: RetrievalRunFile) -> Ru
     )
 
 
-def _paired_mean_diff(values_b: np.ndarray, values_a: np.ndarray, axis: int = -1) -> np.ndarray:
+def _paired_mean_diff(
+    values_b: NDArray[np.float64], values_a: NDArray[np.float64], axis: int = -1
+) -> NDArray[np.float64]:
     return np.mean(values_b - values_a, axis=axis)
 
 
