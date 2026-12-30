@@ -37,6 +37,7 @@ from devops_cli.output import (
     print_info,
     write_stdout,
 )
+from devops_cli.security.sanitizer import redact_text
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -358,7 +359,8 @@ class BenchmarkRunner:
             )
         except Exception as exc:  # noqa: BLE001
             duration = time.monotonic() - start_time
-            logger.warning("Model %s failed on task %s: %s", model_name, task.id, exc)
+            text = redact_text(str(exc))
+            logger.warning("Model %s failed on task %s: %s", model_name, task.id, text)
             with self._print_lock:
                 print_info(
                     f"  ✗ task=[accent]{task.id}[/accent] | "
@@ -372,7 +374,7 @@ class BenchmarkRunner:
                 model=model_name,
                 provider=self.provider,
                 server=_server_name(server_url),
-                response=f"Error generating response: {exc}",
+                response=f"Error generating response: {text}",
                 duration_seconds=round(duration, 2),
             )
 

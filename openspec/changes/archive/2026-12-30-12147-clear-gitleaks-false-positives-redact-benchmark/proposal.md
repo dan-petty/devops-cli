@@ -14,7 +14,7 @@ The work resolves the actionable alerts of #12147.
 ## What Changes
 
 - `.gitleaks.toml` adds `__pycache__/` and `*.pyc` to the global path allowlist.
-- `.gitleaks.toml` adds three rule-scoped allowlists, each holding one anchored regex for one exact identifier: one under `local-network-name` for the example URL path of `openspec/specs/web-search/spec.md`, and two under `local-network-name-python` for the image source key of `src/devops_cli/config/constants.py` and the attribute reference of `src/devops_cli/k8s/app_sources.py`. The global path allowlist keeps no entry for those files, and no allowlist entry matches another name that ends in the same dotted suffix. No entry names a file path: gitleaks 8.30.1 treats the `paths` and `regexes` of one allowlist entry as alternatives, so a path in the entry would allowlist the whole file.
+- `.gitleaks.toml` adds three rule-scoped allowlists, each with `condition = "AND"`, one anchored file path and one anchored regex for one exact identifier: one under `local-network-name` for `settings.local` in `openspec/specs/web-search/spec.md`, and two under `local-network-name-python` for `source.local` in `src/devops_cli/config/constants.py` and `self.local` in `src/devops_cli/k8s/app_sources.py`. The global path allowlist keeps no entry for those files. With `condition = "AND"`, an entry allows the identifier only in its named file. The identifier stays refused in another file, and another `.local` name stays refused in the named file.
 - The table row of `docs/agent/archive/calibration-records.md` names `<gpu-device>` in place of the literal GPU device path.
 - `_generate_single_task_response` calls `redact_text()` on the exception text before its `logger.warning` call and before it returns the text in `TaskResponse.response`.
 
@@ -46,7 +46,7 @@ The premise was confirmed against the real system, with gitleaks 8.30.1 installe
 - The other findings of that run stay outside the scope of #12147 and stay refused by the rules.
 - `src/devops_cli/ai/benchmark/runner.py:361` logs `exc` with `logger.warning` and line 375 returns it in `response=f"Error generating response: {exc}"`, with no call of `redact_text`.
 - `redact_text` exists at `src/devops_cli/security/sanitizer.py` and other modules already use it on exception text, for example `src/devops_cli/ai/rag/investigator.py:222`.
-- A probe with gitleaks 8.30.1 showed the setting of an allowlist entry: an entry that named one file path and one regex allowed every finding in the file and the whole identifier in every other file, because the tool treats `paths` and `regexes` of one entry as alternatives. An entry with one anchored regex for the exact identifier allowed that identifier only.
+- Two probes with gitleaks 8.30.1 showed how an allowlist entry combines its conditions. The first probe, with the default condition, showed that an entry that named one file path and one regex allowed every finding in the file and the whole identifier in every other file. The second probe, with `condition = "AND"`, showed that an entry with one anchored path and one anchored regex allows the exact identifier in its named file only: the identifier stays refused in another file, and another `.local` name stays refused in the named file.
 - A second probe with gitleaks 8.30.1 showed that the two path entries `__pycache__/` and `*.pyc` in the global path allowlist of `.gitleaks.toml` change a scan of a folder holding a synthetic token in a cache file from 3 findings to 0.
 
 **Premise verdict:** holds

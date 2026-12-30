@@ -80,3 +80,12 @@ The JSON plan of an embedding dry run SHALL hold the keys `is_dry_run` and `requ
 #### Scenario: A server of another provider
 - **WHEN** a dry run gets `--provider openai --servers https://example.com/v1`, or `--provider gateway` with a `model@endpoint` entry whose endpoint is in `ai.ollama_urls`
 - **THEN** the plan holds `https://example.com/v1/embeddings` for the first, and `/api/embed` on that endpoint for the second, as the run does
+
+### Requirement: The benchmark runner redacts failed task text
+
+The benchmark runner SHALL pass the text of a failed task through `redact_text()` before it logs that text, and SHALL return that redacted text in the response of the task.
+
+#### Scenario: A failed task holds a credential
+
+- **WHEN** the benchmark runner runs a task whose client raises an exception with a synthetic GitHub token in its text
+- **THEN** the log record of the failure and the `response` of the returned task result hold the masked form of the token and no part of its value

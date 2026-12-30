@@ -10,6 +10,8 @@ paths = [
   '''^openspec/changes/archive/''',
   '''^openspec/specs/secret-masking/spec\.md$''',
   '''^src/devops_cli/ai/knowledge_base/it_domains/tools/grafana\.md$''',
+  '''__pycache__/''',
+  '''\.pyc$''',
 ]
 
 [[rules]]
@@ -36,6 +38,14 @@ paths = [
 description = "Skip the packaged copy of Chart.js"
 paths = ['''^src/devops_cli/roadmap/project_review/assets/vendor/chart\.umd\.min\.js$''']
 
+# The web-search spec names an example URL path that ends in `.local` (#12147).
+# Both the path and the regex must match, so the identifier stays refused elsewhere.
+[[rules.allowlists]]
+description = "The example URL path settings.local in the web-search spec"
+condition = "AND"
+paths = ['''^openspec/specs/web-search/spec\.md$''']
+regexes = ['''(?i)^settings\.local$''']
+
 [[rules]]
 id = "local-network-name-python"
 description = "A quoted or URL host name ending in .local in Python files"
@@ -46,6 +56,20 @@ secretGroup = 1
 [[rules.allowlists]]
 description = "Cluster DNS domain ending in cluster.local"
 regexes = ['''(?i)(?:^|\.)cluster\.local$''']
+
+# The BuildKit cache type key `source.local` is not a host name (#12147).
+[[rules.allowlists]]
+description = "The cache type key source.local in the constants module"
+condition = "AND"
+paths = ['''^src/devops_cli/config/constants\.py$''']
+regexes = ['''(?i)^source\.local$''']
+
+# The docstring reference to the `self.local` attribute is not a host name (#12147).
+[[rules.allowlists]]
+description = "The attribute reference self.local in the k8s app sources module"
+condition = "AND"
+paths = ['''^src/devops_cli/k8s/app_sources\.py$''']
+regexes = ['''(?i)^self\.local$''']
 
 [[rules]]
 id = "device-path"

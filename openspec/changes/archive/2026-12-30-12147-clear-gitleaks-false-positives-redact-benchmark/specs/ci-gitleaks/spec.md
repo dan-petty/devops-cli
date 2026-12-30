@@ -24,6 +24,12 @@
 - **WHEN** a scratch clone stages a call of the method `local` of the object `e` in `assets/vendor/chart.umd.min.js` of `src/devops_cli/roadmap/project_review/`, then the same text in `assets/ui/devops-ui.iife.js`, then a synthetic GitHub token in the copy of Chart.js
 - **THEN** the first scan exits 0, the second exits 1 with the rule `local-network-name`, and the third exits 1 with the rule `github-pat`
 
+## ADDED Requirements
+
+### Requirement: Gitleaks allowlists bytecode caches and three file-scoped identifiers
+
+`.gitleaks.toml` SHALL allowlist bytecode caches under a `__pycache__/` folder or ending in `.pyc`. It SHALL allowlist only three `.local` identifiers, each tied by `condition = "AND"` to its file: `settings` plus `.local` in `openspec/specs/web-search/spec.md`, `source` plus `.local` in `src/devops_cli/config/constants.py`, and `self` plus `.local` in `src/devops_cli/k8s/app_sources.py`.
+
 #### Scenario: A bytecode cache path is skipped
 
 - **WHEN** a scratch folder holds the `.gitleaks.toml` of the repository, a file under a `__pycache__/` folder, and a loose file that ends in `.pyc` whose bytes hold a synthetic GitHub token, and `gitleaks dir . --config .gitleaks.toml --redact` runs there
@@ -33,6 +39,16 @@
 
 - **WHEN** `gitleaks dir . --config .gitleaks.toml --redact` runs on the repository
 - **THEN** the command reports no finding in the web-search capability spec under `openspec/specs/`, in `src/devops_cli/config/constants.py`, or in `src/devops_cli/k8s/app_sources.py`
+
+#### Scenario: An allowed identifier stays refused in another file
+
+- **WHEN** a scratch folder holds the `.gitleaks.toml` of the repository and the paths `openspec/specs/web-search/spec.md`, `src/devops_cli/config/constants.py`, and `src/devops_cli/k8s/app_sources.py`, and the identifiers `settings` plus `.local`, `source` plus `.local`, and `self` plus `.local` appear in files with other paths, and `gitleaks dir . --config .gitleaks.toml --redact` runs there
+- **THEN** the command reports a finding for each identifier in the other file, with the rule of the file type, and reports no finding in the three named paths
+
+#### Scenario: Another local name stays refused in a named file
+
+- **WHEN** a scratch folder holds the `.gitleaks.toml` of the repository and the paths `openspec/specs/web-search/spec.md`, `src/devops_cli/config/constants.py`, and `src/devops_cli/k8s/app_sources.py`, and each file names a different `.local` name, and `gitleaks dir . --config .gitleaks.toml --redact` runs there
+- **THEN** the command reports a finding in each of the three named paths, with the rule of the file type
 
 #### Scenario: Another name with the same dotted suffix stays refused
 
