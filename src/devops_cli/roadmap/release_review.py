@@ -21,12 +21,13 @@ def _utc_iso_week(published_at: datetime | str) -> str:
 
 
 def render_review_line(base_url: str, published_at: datetime | str) -> str:
-    """Render one marked Markdown link line for the release's ISO week."""
+    """Render one marked Markdown link line for the release's ISO week. The marker is at the end:
+    Markdown reads a line that starts with an HTML comment as raw HTML, and shows no link."""
     base = base_url.strip().rstrip("/")
     if not base:
         raise ValidationError("PROJECT_REVIEW_URL must not be empty", field="PROJECT_REVIEW_URL")
     week_id = _utc_iso_week(published_at)
-    return f"{REVIEW_MARKER} [Project review for {week_id}]({base}/{week_id}/)"
+    return f"[Project review for {week_id}]({base}/{week_id}/) {REVIEW_MARKER}"
 
 
 def update_release_body(body: str, line: str) -> str:

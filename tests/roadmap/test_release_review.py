@@ -19,11 +19,11 @@ from devops_cli.roadmap.release_review import (
 BASE_URL = "https://reviews.example.com"
 
 
-def test_render_review_line_uses_iso_week_with_marker() -> None:
+def test_render_review_line_starts_with_the_link_and_ends_with_the_marker() -> None:
+    """Markdown shows no link in a line that starts with an HTML comment."""
     line = render_review_line(f"{BASE_URL}/", "2026-11-16T10:00:00Z")
 
-    assert line.startswith(REVIEW_MARKER)
-    assert f"[Project review for 2026-W47]({BASE_URL}/2026-W47/)" in line
+    assert line == f"[Project review for 2026-W47]({BASE_URL}/2026-W47/) {REVIEW_MARKER}"
 
 
 def test_render_review_line_accepts_naive_datetime_and_rejects_empty_base() -> None:

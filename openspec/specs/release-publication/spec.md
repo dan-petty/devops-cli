@@ -65,11 +65,11 @@ The build provenance of the `devcontainer` image SHALL name the signer `.github/
 - **THEN** the subject alternative name is the signer of that image
 
 ### Requirement: release-review-line
-The release review module SHALL render one line that starts with the marker `<!-- devops-project-review -->` and holds a Markdown link to `<base>/<ISO year>-W<ISO week>/`.
+The release review module SHALL render one line that starts with a Markdown link to `<base>/<ISO year>-W<ISO week>/` and ends with the marker `<!-- devops-project-review -->`.
 
 #### Scenario: The module renders the line of a release
 - **WHEN** `render_review_line` is called with `https://reviews.example.com` and `2026-11-16T10:00:00Z`
-- **THEN** the line starts with `<!-- devops-project-review -->` and holds `[Project review for 2026-W47](https://reviews.example.com/2026-W47/)`
+- **THEN** the line is `[Project review for 2026-W47](https://reviews.example.com/2026-W47/) <!-- devops-project-review -->`
 
 ### Requirement: release-review-rerun
 The body updater SHALL leave exactly one marked line in the body after it adds the new line.
