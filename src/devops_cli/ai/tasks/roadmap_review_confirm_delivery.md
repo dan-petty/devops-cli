@@ -6,7 +6,7 @@ For each statement, in this order:
 
 1. Read the place that it names and the full function, test or requirement around it. Then read each caller on the path to it, and what each caller does with an error or an empty value. Follow the input or the state of the statement from the caller to the wrong result, line by line. Look for the reason why the statement is wrong: a guard before the place, a caller that never sends the input, another part of the diff that covers it, or a requirement that asks for this behavior.
 2. `fact`: `true` only when the files confirm the statement AND a real input or state gives its effect. Else `false`.
-3. `severity` of a true statement. `blocking`: the change gives a wrong result, a crash, a hidden error, a repeated write, a leak or a weaker check for an input or a state that can occur; or it does not do what the issue asks; or a test of a new behavior passes when that behavior is wrong and no other test finds it. `minor`: the result is still right, the state cannot occur in practice, or the fix is a small text or one more assertion.
+3. `severity` of a true statement. `blocking`: the change gives a wrong result, a crash, a hidden error, a repeated write, a leak or a weaker check for an input or a state that can occur; or it does not do what the issue asks (a missing test that only a correct change can make fail, such as a test of a sentence of a document or of the absence of a removed name, is no defect); or a test of a new behavior passes when that behavior is wrong and no other test finds it. `minor`: the result is still right, the state cannot occur in practice, or the fix is a small text or one more assertion.
 
 Two statements can speak of one defect. Give each of them the same answer.
 

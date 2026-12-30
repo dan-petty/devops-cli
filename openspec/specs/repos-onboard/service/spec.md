@@ -60,13 +60,6 @@ When the head of the template pull request holds multiple check runs for the sam
 - **WHEN** the head commit holds an older completed check run with conclusion `success` and a newer completed run of the same check with conclusion `failure`
 - **THEN** row 9 fails and names the check as failed
 
-### Requirement: Legacy poll helpers and GraphQL merge mutations are removed
-`src/devops_cli/github/onboard/template_pr.py` SHALL remove `_read_checks`, `_wait_for_checks`, `_AUTO_MERGE_MUTATION`, `_MERGE_MUTATION`, `_MERGE_STATE_QUERY`, and `_MERGEABLE_NOW`, and `ROUTES` in `src/devops_cli/github/onboard/routes.py` SHALL hold `pull-merge` and no `enablePullRequestAutoMerge` or `mergePullRequest` route while keeping `pull-ready`.
-
-#### Scenario: Legacy names and routes are absent
-- **WHEN** a test inspects `template_pr` and `ROUTES`
-- **THEN** none of the removed symbols exist, `pull-merge` is in `ROUTES`, and `pull-ready` names `markPullRequestReadyForReview`
-
 ### Requirement: Row 9 keeps a file that the repository owns
 Row 9 SHALL write a template file only when the default branch lacks it, at any path. When the default branch holds it, row 9 SHALL return its path as kept when it differs from the render, and SHALL restore the file of the default branch on an open template pull request that changes or deletes it.
 
@@ -318,3 +311,10 @@ Row 3 SHALL treat HTTP `403` and `404` responses of `private_vulnerability_repor
 #### Scenario: Private vulnerability reporting returns 404 while other settings match
 - **WHEN** the fake GitHub returns `404` for `private-vulnerability-reporting` and matching states for the other row 3 settings on an onboarded repository
 - **THEN** row 3 is `present` with reason `not available on this plan: private_vulnerability_reporting`, sends no `PUT` to `private-vulnerability-reporting`, and the drift count is 0
+
+### Requirement: The template pull request merges only through the route pull-merge
+`ROUTES` in `src/devops_cli/github/onboard/routes.py` SHALL hold `pull-merge` and no `enablePullRequestAutoMerge` or `mergePullRequest` route while keeping `pull-ready`.
+
+#### Scenario: The merge routes
+- **WHEN** a test reads `ROUTES`, the only routes that `RouteWriter` writes through
+- **THEN** `pull-merge` takes `gh pr merge <number>`, `pull-ready` names `markPullRequestReadyForReview`, and no route names `enablePullRequestAutoMerge` or `mergePullRequest`

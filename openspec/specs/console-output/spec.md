@@ -53,13 +53,6 @@ Terminal severity rendering SHALL use the single severity map `SEV_COLOR_MAP` in
 - **WHEN** tests inspect `scalars.py`, `review/report.py`, `commands/review.py`, and `commands/scan.py`
 - **THEN** all four sites share `SEV_COLOR_MAP` and `INFO` maps to `sev.info` (`dim`), never green
 
-### Requirement: Status enum
-Status logic in `src/devops_cli` SHALL classify security status using `SecurityStatus` enum members and SHALL contain zero comparisons to emoji string literals.
-
-#### Scenario: Status logic scan
-- **WHEN** a test scans status logic under `src/devops_cli` for emoji literal comparisons
-- **THEN** zero emoji comparisons are found
-
 ### Requirement: Syntax theme setting
 The syntax highlighter SHALL use `ansi_dark` by default and SHALL use `ansi_light` when `output.syntax_theme` selects it.
 
@@ -164,3 +157,10 @@ The pytest configuration SHALL unset `FORCE_COLOR` via `pytest-env` before test 
 #### Scenario: Default ellipsis and explicit fold
 - **WHEN** a test builds a `TableColumn` with no `overflow` and a `TableColumn` with `overflow="fold"` and renders both at width 80
 - **THEN** the default column cuts a 60-character address with an ellipsis, and the folded column renders the address with no ellipsis
+
+### Requirement: A security status takes its color from its member
+Status logic in `src/devops_cli` SHALL classify security status using `SecurityStatus` enum members.
+
+#### Scenario: A network reference with a status member
+- **WHEN** the network table shows a reference with the text `! Flagged Low Risk` and the status member `SecurityStatus.FLAGGED`
+- **THEN** the cell is red, the color of that member, and not green, the color of the words `Low Risk`

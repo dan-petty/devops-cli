@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
@@ -1112,3 +1113,51 @@ def test_execute_tasks_benchmark_coverage_branches(
         )
     out = capsys.readouterr().out
     assert "# Benchmark Tasks Markdown" in out
+
+
+_BENCHMARK_EXCEPTION_TOKEN = "ghp_" + "a1B2C3d4" * 4 + "e5F6"
+
+
+def test_a_failed_benchmark_task_redacts_the_secret_in_exception_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A secret in the text of a failed task reaches neither the log nor the report (#12147)."""
+    mock_client = MagicMock()
+    mock_client.chat.side_effect = RuntimeError(f"bad credential {_BENCHMARK_EXCEPTION_TOKEN}")
+    b_runner = BenchmarkRunner(
+        models=["mock-model"], tasks=[BENCHMARK_TASKS[0]], servers=["http://localhost:11434"]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.benchmark.runner"):
+        response = b_runner._generate_single_task_response(
+            BENCHMARK_TASKS[0],
+            mock_client,
+            "mock-model",
+            "http://localhost:11434",
+            "ollama",
+        )
+
+    assert "Error generating response:" in response.response
+    assert "<masked-github-token>" in response.response
+    assert _BENCHMARK_EXCEPTION_TOKEN not in response.response
+    assert "<masked-github-token>" in caplog.text
+    assert _BENCHMARK_EXCEPTION_TOKEN not in caplog.text
+
+
+def test_the_log_of_a_failed_task_names_the_model_by_its_position(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A model name can hold a part of a URL with a password, so the log does not hold it (#12147)."""
+    mock_client = MagicMock()
+    mock_client.chat.side_effect = RuntimeError("refused")
+    name = "http://admin:" + "SynthPw9@unknown"
+    b_runner = BenchmarkRunner(models=["m1", "m2"], tasks=[BENCHMARK_TASKS[0]], servers=[])
+    b_runner.models[1] = name
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.benchmark.runner"):
+        b_runner._generate_single_task_response(
+            BENCHMARK_TASKS[0], mock_client, name, None, "ollama"
+        )
+
+    assert f"Model 2 of the run failed on task {BENCHMARK_TASKS[0].id}: refused" in caplog.text
+    assert "SynthPw9" not in caplog.text

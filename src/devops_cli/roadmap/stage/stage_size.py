@@ -38,9 +38,6 @@ class SizeBucket(StrEnum):
     XL = "xl"
 
 
-SIZE_BUCKETS: Final[tuple[str, ...]] = tuple(bucket.value for bucket in SizeBucket)
-
-
 def size_bucket_of(groups: int) -> SizeBucket:
     """Return the bounded `size_bucket` for `groups` numbered plan groups."""
     if groups <= 0:
@@ -150,7 +147,6 @@ def recorded_bucket(item: Item) -> SizeBucket:
 
 
 __all__ = [
-    "SIZE_BUCKETS",
     "SizeBucket",
     "StageSize",
     "effort_of",

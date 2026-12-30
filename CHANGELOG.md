@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.1](https://github.com/dan-petty/devops-cli/compare/v0.456.0...v0.456.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.22.0 ([#12191](https://github.com/dan-petty/devops-cli/issues/12191)) ([08c39a4](https://github.com/dan-petty/devops-cli/commit/08c39a4d2261956ffdb2a2332cf00d492c9be752))
+
+## [0.456.0](https://github.com/dan-petty/devops-cli/compare/v0.455.0...v0.456.0) (2026-12-30)
+
+
+### Features
+
+* **roadmap:** refuse a plan whose test finds no fault ([#12162](https://github.com/dan-petty/devops-cli/issues/12162)) ([5a2a963](https://github.com/dan-petty/devops-cli/commit/5a2a963de07e75a65ca7ee9d03acd8060b0e2442)), refs [#12148](https://github.com/dan-petty/devops-cli/issues/12148)
+
+
+### Code Refactoring
+
+* **roadmap:** delete the tests of removed names and copied values ([#12177](https://github.com/dan-petty/devops-cli/issues/12177)) ([74f5002](https://github.com/dan-petty/devops-cli/commit/74f5002e69602ef38e2dda5117a396059c23b1bb)), refs [#12151](https://github.com/dan-petty/devops-cli/issues/12151)
+
+## [0.455.0](https://github.com/dan-petty/devops-cli/compare/v0.454.2...v0.455.0) (2026-12-30)
+
+
+### Features
+
+* **release:** check logs and metrics after a release goes live ([#12181](https://github.com/dan-petty/devops-cli/issues/12181)) ([c3ff983](https://github.com/dan-petty/devops-cli/commit/c3ff983103068ee3f500f202d252efd31a5bfb5d))
+* **roadmap:** find the cause of an alert before it is planned ([#12184](https://github.com/dan-petty/devops-cli/issues/12184)) ([3efa819](https://github.com/dan-petty/devops-cli/commit/3efa8190604dc63bea0f795c8ba071af8464c2a3))
+
+
+### Bug Fixes
+
+* **ai:** refuse a benchmark model entry that leaks a ([#12185](https://github.com/dan-petty/devops-cli/issues/12185)) ([ac3992e](https://github.com/dan-petty/devops-cli/commit/ac3992e857aa90dd7e0f516c12819260d519cc30))
+
+
+### Code Refactoring
+
+* delete the tests that compare a sentence with its own copy ([#12178](https://github.com/dan-petty/devops-cli/issues/12178)) ([1075bf1](https://github.com/dan-petty/devops-cli/commit/1075bf1b8ab3a8b859ef80d34b49134287b2fbdc)), refs [#12149](https://github.com/dan-petty/devops-cli/issues/12149)
+
 ## [0.454.2](https://github.com/dan-petty/devops-cli/compare/v0.454.1...v0.454.2) (2026-12-30)
 
 

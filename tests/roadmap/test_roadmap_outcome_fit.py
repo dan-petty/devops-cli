@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import itertools
 import json
 import logging
@@ -21,7 +20,6 @@ from devops_cli.roadmap.decision_point import (
     ResolverChain,
 )
 from devops_cli.roadmap.decision_step import Band, Cut, Thresholds
-from tests.support.paths import REPO_ROOT
 
 NOW = datetime(2026, 12, 5, 4, 0, tzinfo=UTC)
 
@@ -800,8 +798,8 @@ def test_pinned_cut_keeps_value_without_pinning_the_point(caplog: pytest.LogCapt
     ) in caplog.messages
 
 
-def test_wilson_fix_rate_matches_22_of_25_and_uses_only_job_grade_wilson() -> None:
-    """22/25 refits to point=0.88, interval=[0.70, 0.96] using job_grade.wilson_interval only."""
+def test_wilson_fix_rate_matches_22_of_25() -> None:
+    """22/25 refits to point=0.88, interval=[0.70, 0.96]."""
     from devops_cli.roadmap.outcome_fit import CodeOutcome, refit_fix_rates
 
     rates = refit_fix_rates([CodeOutcome(code="no_tool", fixes=22, attempts=25)])
@@ -809,20 +807,6 @@ def test_wilson_fix_rate_matches_22_of_25_and_uses_only_job_grade_wilson() -> No
     assert rate.point == pytest.approx(0.88)
     assert rate.lower == pytest.approx(0.70)
     assert rate.upper == pytest.approx(0.96)
-
-    # Source check: outcome_fit.py calls job_grade.wilson_interval and defines no second wilson fn
-    src_path = REPO_ROOT / "src" / "devops_cli" / "roadmap" / "outcome_fit.py"
-    source = src_path.read_text(encoding="utf-8")
-    tree = ast.parse(source, filename=str(src_path))
-    wilson_defs = [
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and "wilson" in node.name.lower()
-    ]
-    assert wilson_defs == []
-    assert "from devops_cli.roadmap.job_grade import" in source
-    assert "wilson_interval" in source
 
 
 def _daily_snapshots(

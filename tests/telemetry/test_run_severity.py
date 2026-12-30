@@ -24,11 +24,6 @@ if TYPE_CHECKING:
 _STUB = "tests.support.command_status_commands:app"
 
 
-def test_the_four_severities_are_a_closed_set() -> None:
-    assert [s.value for s in Severity] == ["ok", "warning", "handled_error", "unhandled_error"]
-    assert SEVERITY_LABEL == "severity"
-
-
 def test_the_handler_counts_a_warning_and_not_the_error_of_a_failed_command() -> None:
     log = logging.getLogger("tests.severity")
     with counted_warnings() as count:

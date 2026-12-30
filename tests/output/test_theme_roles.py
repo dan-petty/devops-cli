@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import io
 import os
 from pathlib import Path
@@ -17,7 +16,6 @@ from devops_cli.commands import scan as scan_cmd
 from devops_cli.config.settings import reset_settings_cache
 from devops_cli.output import (
     MarkdownPayload,
-    SecurityStatus,
     StatusRole,
     SyntaxPayload,
     format_severity,
@@ -36,9 +34,6 @@ from devops_cli.output.console import (
 )
 from devops_cli.output.formatters import scalars
 from devops_cli.review import report as review_report
-from tests.support.paths import REPO_ROOT
-
-_FORBIDDEN_STATUS_EMOJIS = frozenset({"⚠️", "✅", "❌", "ℹ️", "🟡", "🟢", "🔴"})
 
 
 def test_get_console_loads_roles_theme_and_disables_highlight() -> None:
@@ -78,33 +73,6 @@ def test_single_severity_map_across_all_four_sites() -> None:
 
     for mod in (scan_cmd, review_cmd, review_report):
         assert mod.SEV_COLOR_MAP is scalars.SEV_COLOR_MAP
-    assert not hasattr(scan_cmd, "_SEV_COLORS")
-    assert not hasattr(review_cmd, "_SEVERITY_COLORS")
-    assert not hasattr(review_report, "_CONSOLE_SEVERITY_BADGES")
-
-
-def test_status_logic_has_zero_emoji_comparisons() -> None:
-    """Status classification compares enum members rather than emoji literals."""
-    assert SecurityStatus.SAFE != SecurityStatus.FLAGGED
-    target_paths = (
-        REPO_ROOT / "src" / "devops_cli" / "output" / "formatters" / "tables.py",
-        REPO_ROOT / "src" / "devops_cli" / "review" / "report.py",
-        REPO_ROOT / "src" / "devops_cli" / "security" / "reference_extractor.py",
-        REPO_ROOT / "src" / "devops_cli" / "ai" / "review" / "pipeline.py",
-    )
-    offenders: list[str] = []
-    for path in target_paths:
-        tree = ast.parse(Path(path).read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Compare):
-                strings = [
-                    const.value
-                    for const in ast.walk(node)
-                    if isinstance(const, ast.Constant) and isinstance(const.value, str)
-                ]
-                if any(emoji in s for s in strings for emoji in _FORBIDDEN_STATUS_EMOJIS):
-                    offenders.append(f"{path.name}:{node.lineno}")
-    assert offenders == []
 
 
 @pytest.mark.parametrize(

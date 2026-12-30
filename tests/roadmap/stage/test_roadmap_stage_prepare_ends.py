@@ -37,7 +37,7 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap import run as run_module
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.stage import stage_job, stage_job_phases
+from devops_cli.roadmap.stage import stage_job_phases
 from devops_cli.roadmap.stage.stage_job import JobCheckIn, StageJobExit
 from devops_cli.roadmap.stage.stage_job_phases import StageState, prepare_stage_job
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
@@ -634,10 +634,3 @@ def test_an_end_of_a_job_whose_draft_exists_is_a_success_with_no_failure_marks(
     assert held is not None
     check_in = JobCheckIn.model_validate_json(held.job_record[StageRecordKey.JOB_RESULT])
     assert (check_in.result, "stage.failed_at" in _record(store, number)) == ("succeeded", False)
-
-
-def test_stage_job_exports_only_live_check_in_surface() -> None:
-    """Dead check-in reader is absent from `stage_job` and its `__all__` surface (#8434)."""
-    dead = "_".join(("recorded", "check", "in"))
-    assert not hasattr(stage_job, dead)
-    assert dead not in stage_job.__all__

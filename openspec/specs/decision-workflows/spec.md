@@ -394,13 +394,6 @@ The fit SHALL join decision and outcome lines over 14 days, and over 28 days whe
 - **WHEN** A fixture holds 20 labelled outcomes in 14 days and 40 in 28 days.
 - **THEN** The fit uses the 28-day window and writes that window to the log.
 
-### Requirement: One Wilson implementation
-The weekly fit SHALL call wilson_interval from job_grade.py for each Wilson interval and MUST NOT define a second Wilson function.
-
-#### Scenario: One Wilson implementation
-- **WHEN** The change adds the weekly fit.
-- **THEN** A source test finds the call to job_grade.wilson_interval and no second Wilson function.
-
 ### Requirement: Join of decision and outcome lines
 The fit SHALL join the decision line and the outcome line of each attempt in the window.
 

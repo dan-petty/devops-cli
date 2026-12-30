@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
-import devops_cli.security.sbom as sbom
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 
@@ -113,12 +112,3 @@ def test_scan_sbom_dry_run(
     """Verify devops scan sbom previews execution plan in dry-run mode."""
     res = cli(["--dry-run", "scan", "sbom", str(tmp_path)])
     assert res.exit_code == 0
-
-
-def test_security_sbom_deletes_hand_rolled_builders() -> None:
-    """Verify custom SBOM data classes and dictionary generators are deleted."""
-    assert not hasattr(sbom, "extract_workspace_components")
-    assert not hasattr(sbom, "generate_cyclonedx_sbom")
-    assert not hasattr(sbom, "generate_spdx_sbom")
-    assert not hasattr(sbom, "SBOMComponent")
-    assert not hasattr(sbom, "SBOMDocument")

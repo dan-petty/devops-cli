@@ -112,31 +112,6 @@ def test_kb_metadata_problems_rejects_article_missing_applies_to(tmp_path: Path)
     assert "devops_cli/tasks/missing_applies.md" in problems[0]
 
 
-def test_kb_copy_articles_are_removed_and_unreferenced() -> None:
-    """Removed copy articles do not exist in the KB tree or appear in src/ or tests/ (#3917)."""
-    from tests.support.paths import REPO_ROOT
-
-    kb_dir = get_knowledge_base_dir()
-    stems = (
-        "architecture",
-        "cli_command_reference",
-        "configuration_and_settings",
-        "python_packages",
-    )
-    removed = [f"{stem}.md" for stem in stems]
-    assert not any((kb_dir / "devops_cli" / name).exists() for name in removed)
-    matches = [
-        f"{path.relative_to(REPO_ROOT).as_posix()}:{name}"
-        for tree in (REPO_ROOT / "src", REPO_ROOT / "tests")
-        for path in tree.rglob("*.py")
-        if "knowledge_base/devops_cli/" in (text := path.read_text(encoding="utf-8"))
-        or "devops_cli/" in text
-        for name in removed
-        if f"devops_cli/{name}" in text
-    ]
-    assert matches == []
-
-
 def test_a_tool_manual_drifts_only_from_the_version_of_a_tool_that_ran(tmp_path: Path) -> None:
     """The version of a tool comes from the environment, which the runs of the tools record. A
     tool with no known version matches by its name, and no pin stands in for it. Only a recorded

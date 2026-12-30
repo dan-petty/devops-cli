@@ -10,7 +10,6 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from types import FrameType
 
 from markdown_it import MarkdownIt
@@ -49,21 +48,6 @@ def test_the_factory_returns_one_cached_parser() -> None:
 
     assert p1 is p2
     assert len(builds) == 1
-
-
-def test_every_plain_commonmark_construction_is_in_markdown_module() -> None:
-    """Every reader that parses plain CommonMark uses commonmark_parser() and does not
-    build its own MarkdownIt("commonmark")."""
-    roadmap_dir = Path("src/devops_cli/roadmap")
-    found: list[str] = []
-    for path in sorted(roadmap_dir.rglob("*.py")):
-        for line_num, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if 'MarkdownIt("commonmark")' in line:
-                if not any(token in line for token in (".use(", ".enable(", ".disable(")):
-                    found.append(f"{path.as_posix()}:{line_num}")
-
-    assert all(item.startswith("src/devops_cli/roadmap/markdown.py:") for item in found)
-    assert len(found) == 1
 
 
 def test_three_refine_reads_build_one_parser() -> None:

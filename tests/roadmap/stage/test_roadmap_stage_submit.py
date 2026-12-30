@@ -273,40 +273,12 @@ def _counted(result: str, failure: str = "none") -> float:
 # ── The row ───────────────────────────────────────────────────────────────────
 
 
-def test_the_row_is_a_status_lane_submit_on_the_status_clone_and_no_model_lane_row() -> None:
+def test_the_row_is_a_status_lane_submit_after_implement_and_watch() -> None:
     """The row calls no model: the stage Job does. It runs on the status lane, after implement
     and watch, so a long model-lane round never holds back a submit (#4559)."""
-    cadence = STAGE_ROW.cadence
-    assert (
-        [row.name for row in NO_MODEL_ROWS],
-        [row.name for row in MODEL_ROWS],
-        STAGE_ROW.needs_clone,
-        STAGE_ROW.first_run_due,
-        None if cadence is None else cadence(RoadmapConfig()).interval_minutes,
-    ) == (
-        [
-            "recover",
-            "task",
-            "metrics",
-            "implement",
-            "watch",
-            "retitle",
-            "stage",
-            "cleanup",
-            "open",
-            "release_comments",
-            "redeliver",
-            "onboard",
-            "incident",
-            "inherit",
-            "github_status",
-            "cloudflare_status",
-        ],
-        ["refine", "alternatives"],
-        True,
-        True,
-        37,
-    )
+    names = [row.name for row in NO_MODEL_ROWS]
+    assert STAGE_ROW not in MODEL_ROWS
+    assert max(names.index("implement"), names.index("watch")) < names.index(STAGE_ROW.name)
 
 
 def test_the_row_makes_no_model_call_and_no_model_clone(

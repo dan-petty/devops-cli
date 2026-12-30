@@ -19,7 +19,6 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_EVENT_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
-    CONST_ROADMAP_REFINE_DUE_STAMP,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_INTAKE_LIMIT
 from devops_cli.config.settings import ServiceConfig
@@ -200,11 +199,11 @@ def test_intake_is_due_for_a_record_with_no_newest_issue_only_when_the_row_never
     ) == (True, False, False)
 
 
-def test_batch_and_scoped_intake_step_contract_and_no_refine_mark(
+def test_batch_and_scoped_intake_step_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Batch intake step passes `DEFAULT_ROADMAP_INTAKE_LIMIT`, writes no `refine_due` stamp for a
-    placed P0 fix, and scoped intake keeps ADR 0077 record rules (#4567)."""
+    """Batch intake step passes `DEFAULT_ROADMAP_INTAKE_LIMIT`, a placed P0 fix is due for refine,
+    and scoped intake keeps ADR 0077 record rules (#4567)."""
     from devops_cli.roadmap.steps.intake import run_intake_step
 
     store = InMemoryRoadmapStore(repo=REPO)
@@ -246,7 +245,6 @@ def test_batch_and_scoped_intake_step_contract_and_no_refine_mark(
     report = run_intake_step(store, repo=REPO, repo_dir=tmp_path, now=NOW)
     assert recorded_limits == [DEFAULT_ROADMAP_INTAKE_LIMIT]
     assert report.placed == 1
-    assert not (tmp_path / CONST_ROADMAP_REFINE_DUE_STAMP).exists()
     placed_item = store.item(number)
     assert placed_item is not None
     assert Job.REFINE in due_jobs(DueSubject(item=placed_item, now=NOW))

@@ -107,13 +107,6 @@ The tracer SHALL batch ended spans in one SDK `TracerProvider` and encode spans,
 - **WHEN** `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are set in the environment
 - **THEN** the SDK resource includes those attributes on exported spans
 
-### Requirement: Propagator uses TraceContextTextMapPropagator
-Trace context propagation over HTTP headers and `TRACEPARENT` / `TRACESTATE` process environment variables SHALL delegate parsing and formatting to `TraceContextTextMapPropagator`.
-
-#### Scenario: No hand-written traceparent parsing or formatting
-- **WHEN** source scans check `telemetry/propagation.py`, `server/app.py`, and `server/service.py`
-- **THEN** none define `to_traceparent`, `parse_traceparent`, or a `00-` traceparent f-string
-
 ### Requirement: A shut-down tracer sends no export
 Shutting a telemetry client down SHALL first flush what it holds, and SHALL then close it. A closed client SHALL send no export request and SHALL queue no export, so that a span, a metric or a log that it is asked for after the close reaches no collector.
 
@@ -182,3 +175,10 @@ The telemetry client SHALL NOT start a periodic export thread when its periodic 
 #### Scenario: A metric of a closed client
 - **WHEN** a test shuts a client down and then records a metric on it
 - **THEN** `_periodic_export` stays `None` and no thread named `devops-otel-metrics` is alive
+
+### Requirement: Each carrier keeps the trace context
+Trace context propagation over HTTP headers and `TRACEPARENT` / `TRACESTATE` process environment variables SHALL delegate parsing and formatting to `TraceContextTextMapPropagator`.
+
+#### Scenario: A context goes through each carrier
+- **WHEN** a test puts a trace context with a `tracestate` in HTTP headers, and a new trace context in a process environment that holds an old `traceparent`
+- **THEN** the context that it reads from the headers equals the first one, and the environment holds the new trace in `TRACEPARENT` and no old value

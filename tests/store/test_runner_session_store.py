@@ -133,14 +133,14 @@ def test_runner_review_uploads_all_session_files_to_cache_and_keeps_local(
     )
 
 
-def test_session_publisher_refuses_non_cache_bucket_and_writes_no_lifecycle(
+def test_session_publisher_refuses_non_cache_bucket_and_writes_to_cache(
     tmp_path: Path,
     config: Callable[..., Path],
     keyring_store: FakeKeyring,
     store_client: InMemoryStoreClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The publisher takes the bucket from `cache`, refuses `reports`, and writes no lifecycle."""
+    """The publisher takes the bucket from `cache`, refuses `reports`, and changes no setting of the bucket."""
     from devops_cli.store import sessions as session_store
 
     _configure(config, keyring_store, monkeypatch, tmp_path)
@@ -169,25 +169,15 @@ def test_session_publisher_refuses_non_cache_bucket_and_writes_no_lifecycle(
             )
     assert ("reports" in str(exc_info.value), store_client.calls) == (True, [])
 
-    # With default cache target, no lifecycle operations are invoked.
-    original_build = session_store.build_client_from_settings
-
-    def tracking_build(*args: Any, **kwargs: Any) -> Any:
-        client = original_build(*args, **kwargs)
-        assert not hasattr(client, "put_bucket_lifecycle")
-        assert not hasattr(client, "put_bucket_lifecycle_configuration")
-        return client
-
-    monkeypatch.setattr(session_store, "build_client_from_settings", tracking_build)
     uploaded = session_store.publish_review_session(
         session_dir,
         repo=RepoRef("Dan-Petty/Devops-Cli"),
         session_id="01TESTSESSION0000000000000",
         settings=load_settings(),
     )
-    assert (len(uploaded), [c.bucket for c in store_client.calls_for("PutObject")]) == (
+    assert (len(uploaded), [(c.operation, c.bucket) for c in store_client.calls]) == (
         2,
-        ["cache", "cache"],
+        [("PutObject", "cache")] * 2,
     )
 
 

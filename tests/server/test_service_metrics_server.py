@@ -162,10 +162,10 @@ def test_the_stop_waits_one_scrape_interval_after_the_drain_with_the_metrics_ser
     )
 
 
-def test_the_stop_grace_holds_only_the_http_shutdown() -> None:
-    """The stateless router drops the 600 s drain wait, 30 s cut wait and 5 s Lease call (#4575)."""
-    assert CONST_SERVICE_STOP_GRACE_SECONDS == 85
-    assert CONST_SERVICE_STOP_GRACE_SECONDS > CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS
+def test_the_stop_grace_covers_the_prestop_sleep_the_exit_and_the_last_scrape() -> None:
+    """Kubernetes kills the pod at the end of the grace. The preStop sleep (10 s) and the exit (15 s)
+    count in it, so the last scrape gets only the rest (#4876)."""
+    assert CONST_SERVICE_STOP_GRACE_SECONDS >= 10 + 15 + CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS
 
 
 def test_the_real_start_serves_the_registry_on_a_loopback_port() -> None:

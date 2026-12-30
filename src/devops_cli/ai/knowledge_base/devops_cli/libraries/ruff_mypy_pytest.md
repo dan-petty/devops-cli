@@ -84,4 +84,4 @@ uv run pytest -n auto --cov=src --cov-report=term-missing
 
 1. **Zero Type Errors Permitted**: All modified modules must pass `mypy --strict` with zero errors.
 2. **Test Conventions**: What devops-cli's tests may double, where they go and what they assert is set in [`docs/TESTING.md`](../../../../../../docs/TESTING.md).
-3. **Maintain the Code Coverage**: Every new feature or refactor must supply corresponding unit tests to prevent coverage drops below `fail_under` in `pyproject.toml`.
+3. **Maintain the Code Coverage**: New behavior gets a test, and coverage stays at or above `fail_under` in `pyproject.toml`. A refactor that keeps the behavior gets no new test. Write no test that only a correct change makes fail.

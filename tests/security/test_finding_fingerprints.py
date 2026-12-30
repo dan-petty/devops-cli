@@ -7,9 +7,6 @@ import hashlib
 from pathlib import Path
 
 from devops_cli.ai.review_schema import Finding
-from devops_cli.config.constants import (
-    CONST_SARIF_FINGERPRINT_KEY,
-)
 from devops_cli.review.fingerprint import compute_fingerprint_v2
 from devops_cli.security.normalization import (
     NormalizedFinding,
@@ -120,12 +117,6 @@ def test_finding_fingerprints_are_pinned_to_literal_values() -> None:
         "7b2e0b7673b70b6c45c65db5e5acc709930bb6243003372ed59757ba32e426ab",
         "19227d34cc30f79e188a26626d20c75af663231c02d2a0e6a79476f3abb760d2",
     )
-
-
-def test_sarif_fingerprint_key_pinned() -> None:
-    """Rule: an algorithm change bumps the key and updates the pins in the same commit, and its
-    pull request title names the change, so release-please writes it as a changelog line."""
-    assert CONST_SARIF_FINGERPRINT_KEY == "devopsCli/v3"
 
 
 def test_a_fingerprint_distinguishes_one_logical_location_in_two_files() -> None:

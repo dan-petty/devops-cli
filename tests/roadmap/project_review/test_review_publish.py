@@ -381,30 +381,22 @@ def test_hung_s3_endpoint_times_out_before_job_deadline(
         sock.close()
 
 
-def test_publish_review_sends_no_tracker_comment_and_has_no_tracker_issue_field(
+def test_publish_review_sends_no_issue_comment(
     config: Callable[..., Path],
     github_api: GitHubApiFake,
     store_client: InMemoryStoreClient,
     tmp_path: Path,
 ) -> None:
-    """#9689: `publish_review` sends zero issue comment requests, drops `tracker_issue`, and help names content store only."""
-    from devops_cli.lang import HELP, MESSAGES
-
+    """`publish_review` writes no comment on an issue (#9689)."""
     _setup_store_config(config)
     _route_repo(github_api, REPO, private=False)
     folder = tmp_path / "week"
     base = _sample_data()
     write_review(base.model_copy(update={"facts": [base.facts[0]]}), folder)
 
-    report = publish_review(folder)
+    publish_review(folder)
 
-    assert not hasattr(report, "tracker_issue")
     assert not any(
         req.url.path.startswith(f"/repos/{REPO}/issues/") and req.url.path.endswith("/comments")
         for req in github_api.sent
     )
-    assert not hasattr(MESSAGES.roadmap, "review_no_tracker_issue")
-    assert "content store" in HELP.roadmap.review_run_publish.lower()
-    assert "tracker issue" not in HELP.roadmap.review_run_publish.lower()
-    assert "content store" in HELP.roadmap.review_publish.lower()
-    assert "tracker issue" not in HELP.roadmap.review_publish.lower()

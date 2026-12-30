@@ -97,13 +97,11 @@ def test_no_option_and_no_setting_falls_back_to_kubectl_with_no_http(
     assert (result.source, web.sent) == ("k8s_fallback", [])
 
 
-def test_resolve_loki_url_and_no_default_constant(config: Callable[..., Path]) -> None:
-    """`resolve_loki_url` resolves explicit > setting, raises naming `loki.url` when unset, and `DEFAULT_LOKI_URL` is absent (#5481)."""
-    from devops_cli.config import defaults
-    from devops_cli.k8s import logql
-
-    assert not hasattr(defaults, "DEFAULT_LOKI_URL")
-    assert not hasattr(logql, "DEFAULT_LOKI_URL")
+def test_the_loki_url_is_the_argument_or_the_setting_and_has_no_default(
+    config: Callable[..., Path],
+) -> None:
+    """`resolve_loki_url` takes the argument, then the setting, and raises naming `loki.url` when
+    both are unset. `execute_loki_query` has no default URL (#5481)."""
     assert (
         inspect.signature(execute_loki_query).parameters["loki_url"].default
         is inspect.Parameter.empty

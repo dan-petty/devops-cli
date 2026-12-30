@@ -6,13 +6,6 @@ Keep runner Job CPU and memory sizes in suspended CronJob manifests rather than 
 
 ## Requirements
 
-### Requirement: No runner size table in code
-The implement size module SHALL hold no CPU or memory table for runner Jobs.
-
-#### Scenario: The size module has no table
-- **WHEN** `tests/roadmap/implement/test_roadmap_implement_size.py` imports `devops_cli.roadmap.implement.implement_size`
-- **THEN** the module exposes no `RUNNER_SIZES` tuple and no `RunnerSize` class.
-
 ### Requirement: Service reads resources from the chosen CronJob template
 The Service SHALL select the runner CronJob template by `ServiceRow` and preserve the `agent` container resources from that template.
 

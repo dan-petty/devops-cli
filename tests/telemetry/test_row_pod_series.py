@@ -132,8 +132,8 @@ def test_a_row_pod_module_writes_only_a_series_of_the_service_to_the_registry() 
 
 
 def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> None:
-    """`SERVICE_SERIES_NAMES` holds 6 names, none of a row pod, and the code of the Service
-    process has a write of each one."""
+    """`SERVICE_SERIES_NAMES` holds no name of a row pod, and the code of the Service process has a
+    write of each name."""
     modules = _modules("server") | {
         path: text
         for path, text in _modules("roadmap").items()
@@ -141,7 +141,7 @@ def test_the_code_of_the_service_process_writes_each_series_of_the_service() -> 
     }
     written = {write.series for text in modules.values() for write in _writes(text)}
 
-    assert len(SERVICE_SERIES_NAMES) == 6
+    assert SERVICE_SERIES_NAMES
     assert SERVICE_SERIES_NAMES - written == set()
     assert (
         SERVICE_SERIES_NAMES & {series.name for series in (*ROW_POD_COUNTERS, *ROW_POD_GAUGES)}

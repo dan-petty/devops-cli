@@ -24,7 +24,6 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.inbox import _PENDING_AGENT_BULLET_RE
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.pre_merge import unfinished_pre_merge_steps
-from devops_cli.roadmap.stage.stage_agent import STAGE_CHECKS
 from devops_cli.roadmap.stage.stage_job_phases import (
     AgentComment,
     StageAgentInput,
@@ -324,10 +323,6 @@ def test_a_commit_of_the_agent_runs_the_installed_hook_in_the_environment_of_the
     assert run_git(_clone(folders), "log", "-1", "--format=%s") == "docs: a"
 
 
-def test_the_agent_has_one_check_and_it_is_openspec_validate_with_strict() -> None:
-    assert len(STAGE_CHECKS) == 1
-
-
 def _inputs() -> StageAgentInput:
     return StageAgentInput(
         repo="example/roadmap",
@@ -349,10 +344,6 @@ def _inputs() -> StageAgentInput:
         change="7-the-job-drops-a-comment",
         deadline=datetime(2026, 12, 1, 12, 0, tzinfo=UTC),
     )
-
-
-def test_the_instructions_of_the_agent_match_the_snapshot(snapshot: SnapshotAssertion) -> None:
-    assert load_task_prompt("roadmap_stage_coder.md") == snapshot
 
 
 def test_the_pending_prefixes_of_the_instructions_are_the_ones_that_the_readers_match() -> None:

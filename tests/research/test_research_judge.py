@@ -100,13 +100,7 @@ def test_no_write_tool() -> None:
         )
 
 
-def test_judge_instructions_name_the_verdicts() -> None:
-    assert "yes" in JUDGE_INSTRUCTIONS
-    assert "no" in JUDGE_INSTRUCTIONS
-    assert "unknown" in JUDGE_INSTRUCTIONS
-    assert "record id" in JUDGE_INSTRUCTIONS.lower() or "record_id" in JUDGE_INSTRUCTIONS.lower()
-    assert "url" in JUDGE_INSTRUCTIONS.lower()
-
+def test_the_judge_agent_gets_the_instructions() -> None:
     corpus = FakeCorpus()
     agent = build_judge_agent(TestModel(), corpus)
     raw_instructions = getattr(agent, "_instructions", [])

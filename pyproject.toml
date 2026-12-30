@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.454.2"
+version = "0.456.1"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
 dependencies = [
     "click==8.5.1",
-    "typer==0.32.0",
+    "typer==0.34.0",
     "rich==15.0.0",
     "pydantic==2.14.4",
     "cryptography==51.0.1",
@@ -33,7 +33,7 @@ dependencies = [
     "python-hcl2==8.3.0",
     "packaging==26.4",
     "platformdirs==4.16.0",
-    "fastapi==0.170.4",
+    "fastapi==0.170.7",
     "uvicorn==0.58.0",
     "tiktoken==0.14.0",
     "pydantic-ai[spec]==2.85.0",

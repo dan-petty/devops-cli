@@ -36,7 +36,6 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.scripted_model import Script, call
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
@@ -466,20 +465,6 @@ def test_the_next_request_carries_a_failure_longer_than_2000_characters(
     assert failure is not None
     assert len(failure) > 2000
     assert json.loads(client.prompts[-1])["judge_findings"] == [failure]
-
-
-def test_no_character_cap_cuts_a_refine_failure() -> None:
-    """Neither cap of a refine failure stays in the code, so the whole failure of an earlier try
-    reaches the record and the next request (#6327)."""
-    sources = (
-        REPO_ROOT / "src" / "devops_cli" / "config" / "constants.py",
-        REPO_ROOT / "src" / "devops_cli" / "roadmap" / "refine" / "refine.py",
-    )
-
-    text = "\n".join(path.read_text(encoding="utf-8") for path in sources)
-
-    assert "CONST_ROADMAP_REFINE_FAILURE_MAX_CHARS" not in text
-    assert "CONST_ROADMAP_REFINE_JUDGE_FINDINGS_MAX_CHARS" not in text
 
 
 def test_an_investigation_that_runs_out_of_output_retries_is_a_job_failure(

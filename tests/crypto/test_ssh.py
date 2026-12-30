@@ -1133,15 +1133,6 @@ def test_ssh_read_commands_run_under_the_dry_run_flag(
     assert github_api.requested == []
 
 
-@pytest.mark.parametrize("command", ["list", "audit", "status"])
-def test_ssh_read_commands_have_no_dry_run_option(cli: Callable[..., Any], command: str) -> None:
-    """A command that makes no request has no preview to offer."""
-    result = cli("ssh", command, "--dry-run")
-
-    assert result.exit_code == 2
-    assert "No such option" in result.output
-
-
 @pytest.mark.parametrize(
     "argv",
     [

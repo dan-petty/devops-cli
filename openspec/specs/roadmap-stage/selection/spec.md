@@ -184,7 +184,7 @@ The job SHALL leave an item out of the selection until the `RETRY_AFTER` wait of
 
 #### Scenario: A stale setting
 - **WHEN** a config file still holds `roadmap.stage.retry_hours`
-- **THEN** the settings load without error and the stage settings hold no such field
+- **THEN** the settings load without error
 
 ### Requirement: The stage selection leaves out an item with an open recorded blocker
 The stage selection SHALL leave out an item whose `refine.blocked_by` record names an issue that gives an open blocker (the rule of `roadmap-dependency-cycle`). The reason SHALL name each open blocker. A recorded parent tracker of the item SHALL NOT leave it out.

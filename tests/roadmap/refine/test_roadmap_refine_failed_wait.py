@@ -9,7 +9,6 @@ its tries from 1, so the item gets the limit of tries again under the present ru
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -172,11 +171,3 @@ def test_the_new_round_counts_its_tries_from_one_and_fails_again_at_the_limit(
         [(number, NextStep.FAILED)],
         0,
     )
-
-
-def test_the_rules_time_is_later_than_the_last_rule_change() -> None:
-    """The rule of the step `failed` holds from a time after the release that ended the cause of the
-    failure of the form check `acceptance_criteria` (2026-11-29 18:43Z, #7810) and after the rule of
-    #8248, so each item that older rules left failed gets one round (#8185)."""
-    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 11, 29, 18, 43, tzinfo=UTC)
-    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 3, 16, 0, tzinfo=UTC)

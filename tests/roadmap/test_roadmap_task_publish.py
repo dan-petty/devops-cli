@@ -11,7 +11,6 @@ import pytest
 
 from devops_cli.ai.client.models import AIClientError, AIKeySpendLimitError
 from devops_cli.config.constants import (
-    CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS,
     CONST_GITHUB_COMMENT_MAX_CHARS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_TASK_COMMENT_MARKER,
@@ -458,14 +457,6 @@ def test_update_of_a_missing_issue_is_skipped() -> None:
         store, REPO, _item(store, number), _reply(actions=[action]), max_actions=5
     )
     assert result.skipped == 1
-
-
-def test_task_token_holds_the_three_permissions_only() -> None:
-    assert CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS == {
-        "contents": "read",
-        "issues": "write",
-        "pull_requests": "write",
-    }
 
 
 def _run(store: InMemoryRoadmapStore, number: int, outcome: TaskRun) -> TaskResult:

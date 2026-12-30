@@ -9,9 +9,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from devops_cli.config.constants import (
-    CONST_BRANCH_TYPES,
-)
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement.implement_submit import _emit_implement_metrics
 from devops_cli.roadmap.stage.stage import (
@@ -27,7 +24,6 @@ from devops_cli.roadmap.stage.stage import (
 )
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stage.stage_size import (
-    SIZE_BUCKETS,
     StageSize,
     item_class_of,
     plan_size,
@@ -158,10 +154,8 @@ def test_size_bucket_and_item_class_values_are_bounded() -> None:
         "xl",
         "xl",
     ]
-    assert len(SIZE_BUCKETS) == 5
     assert item_class_of("feat(roadmap): add check") == "feat"
     assert item_class_of("security(ssh): verify host keys") == "chore"
-    assert len(CONST_BRANCH_TYPES) == 11
 
 
 def test_stage_one_writes_stage_size_and_remove_staged_keeps_it(

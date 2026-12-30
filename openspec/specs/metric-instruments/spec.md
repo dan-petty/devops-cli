@@ -76,14 +76,6 @@ The resource of a process sets the Prometheus labels `job` and `instance`, and a
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/devops-ai-rag.json` checks the panel
 - **THEN** the counter is the first argument of `increase(`, and the histogram is the first argument of `increase(` inside `histogram_avg(`
 
-### Requirement: Alternatives coverage instruments are declared
-`INSTRUMENTS` SHALL hold the gauge `devops_cli_roadmap_alternatives_unchecked_items` (unit `1`), the gauge `devops_cli_roadmap_alternatives_oldest_check_age_seconds` (unit `s`) and the histogram `devops_cli_roadmap_alternatives_searches` (unit `1`). The alternatives job SHALL send them through `emit()`.
-
-#### Scenario: The registry holds the three instruments
-- **WHEN** a test reads `INSTRUMENTS`
-- **THEN** it finds the three names with the kinds gauge, gauge and histogram, and the units `1`, `s` and `1`
-- **AND** no name of a gauge ends in `_total`
-
 ### Requirement: The telemetry dashboard shows the alternatives check
 The row "Alternatives check" of `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL show the unchecked items, the oldest check age, the mean searches per check and the count of checks. A gauge SHALL give, for each `repo`, the value of the pod that sent the last sample in the time range, because each sweep pod that ended leaves its own series in the range. The histogram SHALL be read through `increase`.
 
@@ -96,15 +88,15 @@ The row "Alternatives check" of `k8s/devops/dashboards/roadmap-service-telemetry
 - **THEN** the panels give 4 items and 300 s for that repository
 
 ### Requirement: The row seconds histogram is declared and documented
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 76 series: 19 rows x 4 results, and the buckets add no series.
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most one series for each pair of a row and a result, and the buckets SHALL add no series.
 
 #### Scenario: The registry and the document list the histogram
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** both list `devops_cli_roadmap_row_seconds`, and the registry gives the kind histogram and the unit `s`
 
 #### Scenario: The series of one repository are bounded
-- **WHEN** a test counts the rows of the due table and the results of a job
-- **THEN** it finds 19 rows and 4 results
+- **WHEN** one row of a repository runs in two rounds and ends with the same result
+- **THEN** the histogram holds one series with the labels `repo`, `row` and `result`, and that series holds two samples
 
 ### Requirement: Each row that ran adds its seconds
 A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`. The `result` SHALL be `success`, `error`, `stopped` or `held`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
@@ -485,7 +477,7 @@ A row pod SHALL send the reset of a gauge that an earlier pod set, with no memor
 
 ### Requirement: A row pod module writes only a declared series
 
-A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_cli/github/` writes a series to `GLOBAL_METRICS` that `SERVICE_SERIES_NAMES` does not hold. `SERVICE_SERIES_NAMES` SHALL hold 6 names, and the code of the Service process SHALL have a write of each one.
+A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_cli/github/` writes a series to `GLOBAL_METRICS` that `SERVICE_SERIES_NAMES` does not hold. The code of the Service process SHALL have a write of each name of `SERVICE_SERIES_NAMES`.
 
 #### Scenario: A row pod module writes an undeclared series
 
@@ -500,7 +492,7 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: The names of the Service
 
 - **WHEN** a test reads `SERVICE_SERIES_NAMES`
-- **THEN** it holds none of the 11 row pod series, and the guard finds a write of each of its 6 names in the code of the Service process
+- **THEN** it holds no row pod series, and the guard finds a write of each of its names in the code of the Service process
 
 ### Requirement: A scheduled run that the pause stops sends the time of the stop
 `INSTRUMENTS` SHALL hold `devops_cli_roadmap_run_last_paused_timestamp_seconds` as a gauge with the unit `s` and no attribute. A scheduled roadmap run that the maintenance pause stops SHALL send it with the Unix time of the stop. The sweep does not stop, so it SHALL NOT send it.
@@ -519,3 +511,10 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: The pairs of the counter
 - **WHEN** a person reads `REVIEW_VERDICTS`
 - **THEN** it holds `topic` with `add`, `refuse` and `none`, `approval` with `approve`, `publish`, `refuse` and `none`, `conflict` with `stale` and `none`, `due` with `confirm`, `stale` and `none`, and `pair` with `distinct`, `conflict`, `supersede` and `none`
+
+### Requirement: The alternatives coverage instruments are declared and documented
+`INSTRUMENTS` SHALL hold the gauge `devops_cli_roadmap_alternatives_unchecked_items` (unit `1`), the gauge `devops_cli_roadmap_alternatives_oldest_check_age_seconds` (unit `s`) and the histogram `devops_cli_roadmap_alternatives_searches` (unit `1`). The alternatives job SHALL send them through `emit()`. `docs/TELEMETRY.md` SHALL list each one with its kind and its unit.
+
+#### Scenario: The registry and the document list the three instruments
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
+- **THEN** both list the three names with the kinds gauge, gauge and histogram, and the units `1`, `s` and `1`

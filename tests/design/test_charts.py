@@ -328,11 +328,10 @@ def test_burn_rate_and_error_budget_charts_obey_c8_and_c12() -> None:
     )
 
 
-def test_golden_signals_order_units_sample_gate_and_toil() -> None:
-    """Golden signal order, y units, latency sample-size gate, and toil stacks match C12."""
+def test_golden_signals_units_sample_gate_and_toil() -> None:
+    """Golden signal y units, latency sample-size gate, and toil stacks match C12."""
     pytest.importorskip("altair")
     from devops_cli.design.charts import (
-        GOLDEN_SIGNAL_ORDER,
         errors_chart,
         golden_signal_charts,
         latency_chart,
@@ -341,7 +340,6 @@ def test_golden_signals_order_units_sample_gate_and_toil() -> None:
         traffic_chart,
     )
 
-    assert GOLDEN_SIGNAL_ORDER == ("latency", "traffic", "errors", "saturation")
     sample_lat = [
         {"time": "2026-11-01T00:00:00Z", "p50": 0.05, "p95": 0.12, "p99": 0.25},
         {"time": "2026-11-01T01:00:00Z", "p50": 0.06, "p95": 0.14, "p99": 0.30},

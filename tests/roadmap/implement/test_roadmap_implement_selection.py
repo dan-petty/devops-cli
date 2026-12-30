@@ -101,13 +101,6 @@ def _reasons(plan: ImplementPlan) -> dict[int, str]:
     return {left.number: left.reason for left in plan.left_out}
 
 
-def test_the_default_filter_names_the_ready_and_planned_items() -> None:
-    assert settings.RoadmapImplementConfig().filter == [
-        "status=ready",
-        "status=planned",
-    ]
-
-
 def test_a_filter_entry_of_the_setting_that_names_no_family_is_refused() -> None:
     with pytest.raises(SettingsValidationError, match="owner"):
         settings.RoadmapImplementConfig(filter=["owner=agent"])

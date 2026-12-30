@@ -170,38 +170,6 @@ def _stub_tf_show_for_state(process_fake: Any) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_notify_plan_command_and_regex_removed() -> None:
-    """`devops tf notify-plan`, `_PLAN_ACTION_COUNT`, and `tf_notify_plan` MCP tool are gone."""
-    import asyncio
-
-    from devops_cli.ai.mcp.server import mcp
-    from devops_cli.commands import tf as tf_cmd
-
-    tf_source = Path(tf_cmd.__file__).read_text(encoding="utf-8")
-    assert "notify-plan" not in tf_source
-    assert "_PLAN_ACTION_COUNT" not in tf_source
-
-    registered_names = {cmd.name or cmd.callback.__name__ for cmd in tf_cmd.app.registered_commands}
-    assert "notify-plan" not in registered_names
-
-    mcp_names = {tool.name for tool in asyncio.run(mcp.list_tools(run_middleware=False))}
-    assert "tf_notify_plan" not in mcp_names
-
-
-def test_hcl_configuration_parser_removed() -> None:
-    """`src/devops_cli/tf/analysis.py` keeps no HCL parser or declared-vs-state compare."""
-    analysis_source = Path(tf_analysis.__file__).read_text(encoding="utf-8")
-    for forbidden in (
-        "parse_hcl_directory",
-        "IaCConfiguration",
-        "extract_references",
-        "hcl2.load",
-        "missing_from_state",
-        "orphaned_in_state",
-    ):
-        assert forbidden not in analysis_source
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. DOT dependency graph & plan JSON blast radius
 # ─────────────────────────────────────────────────────────────────────────────

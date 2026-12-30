@@ -264,51 +264,6 @@ def test_the_sarif_command_rejects_a_document_that_is_not_sarif(
     assert result.exit_code == 2
 
 
-def test_suppression_module_removed() -> None:
-    """`devops_cli.security.suppression` is removed in favor of native ignore files (#7505)."""
-    import importlib
-
-    with pytest.raises(ModuleNotFoundError, match="suppression"):
-        importlib.import_module("devops_cli.security.suppression")
-
-
-def test_dependency_remediator_module_removed() -> None:
-    """`devops_cli.security.dependency_remediator` is removed in favor of Renovate (#7505)."""
-    import importlib
-
-    with pytest.raises(ModuleNotFoundError, match="dependency_remediator"):
-        importlib.import_module("devops_cli.security.dependency_remediator")
-
-
-def test_scan_report_rejects_removed_suppress_option(
-    tmp_path: Path, cli: Callable[..., Any]
-) -> None:
-    """`devops scan report --suppress` fails as an unknown option (#7505)."""
-    policy = tmp_path / "policy.yaml"
-    policy.write_text("suppressions: []\n")
-    result = cli(
-        [
-            "scan",
-            "report",
-            str(tmp_path),
-            "--scanner",
-            "bandit",
-            "--dry-run",
-            "--suppress",
-            str(policy),
-        ]
-    )
-    assert result.exit_code != 0
-    assert "--suppress" in result.output
-
-
-def test_scan_fix_command_is_absent(cli: Callable[..., Any], tmp_path: Path) -> None:
-    """`devops scan fix` is removed from the scan CLI (#7505)."""
-    result = cli(["scan", "fix", str(tmp_path), "--dry-run"])
-    assert result.exit_code != 0
-    assert "fix" in result.output
-
-
 def test_scan_report_keeps_findings_without_policy(tmp_path: Path) -> None:
     """`devops scan report` pipeline keeps every finding with no suppression policy (#7505)."""
     report = build_report(
