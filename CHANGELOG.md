@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.0](https://github.com/dan-petty/devops-cli/compare/v0.455.0...v0.456.0) (2026-12-30)
+
+
+### Features
+
+* **roadmap:** refuse a plan whose test finds no fault ([#12162](https://github.com/dan-petty/devops-cli/issues/12162)) ([5a2a963](https://github.com/dan-petty/devops-cli/commit/5a2a963de07e75a65ca7ee9d03acd8060b0e2442)), refs [#12148](https://github.com/dan-petty/devops-cli/issues/12148)
+
+
+### Code Refactoring
+
+* **roadmap:** delete the tests of removed names and copied values ([#12177](https://github.com/dan-petty/devops-cli/issues/12177)) ([74f5002](https://github.com/dan-petty/devops-cli/commit/74f5002e69602ef38e2dda5117a396059c23b1bb)), refs [#12151](https://github.com/dan-petty/devops-cli/issues/12151)
+
 ## [0.455.0](https://github.com/dan-petty/devops-cli/compare/v0.454.2...v0.455.0) (2026-12-30)
 
 
