@@ -42,8 +42,6 @@ def _refuse_unsafe_entry(entry: str, position: int) -> None:
     The error is a `ValidationError`, which is a `ValueError`, and its message names the position
     of the entry and holds no text of it (#12161).
     """
-    import urllib.parse
-
     from devops_cli.exceptions.validation import ValidationError
     from devops_cli.http.urls import validate_http_url
     from devops_cli.lang import ERRORS
@@ -59,8 +57,7 @@ def _refuse_unsafe_entry(entry: str, position: int) -> None:
         raise ValidationError(
             ERRORS.ai.benchmark_model_entry.format(position=position), field="models"
         )
-    parts = urllib.parse.urlsplit(endpoint)
-    if parts.query or parts.fragment:
+    if "?" in endpoint or "#" in endpoint:
         raise ValidationError(
             ERRORS.ai.benchmark_model_endpoint_query.format(position=position), field="models"
         )

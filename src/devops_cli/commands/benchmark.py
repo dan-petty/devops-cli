@@ -71,18 +71,6 @@ def _validate_corpus_choice(document: Path | None, code: Path | None) -> None:
         raise ValidationError(ERRORS.ai.benchmark_corpus_conflict, field="code")
 
 
-def _parse_model_list(models: str | None, default_model: str | None) -> list[str]:
-    """Parse `--models` and refuse an unsafe entry as a validation error of the option (#12161).
-
-    The parser raises a `ValueError` for an entry that can carry a part of a URL password. The
-    option owns the message, so the error names `models` and no part of the refused entry.
-    """
-    try:
-        return parse_model_list(models, default_model)
-    except ValueError as exc:
-        raise ValidationError(str(exc), field="models") from exc
-
-
 def _parse_server_list(servers: str | None) -> list[str] | None:
     """Parse comma-separated Ollama server URLs, each checked as `ai.ollama_urls` checks a URL.
 
@@ -235,7 +223,7 @@ def run_benchmark(
     from devops_cli.exceptions import ConfigurationError
 
     settings = load_settings()
-    model_list = _parse_model_list(models, settings.ai.model)
+    model_list = parse_model_list(models, settings.ai.model)
     effective_ai_cfg = settings.ai
     if provider:
         effective_ai_cfg = settings.ai.model_copy(update={"provider": provider})

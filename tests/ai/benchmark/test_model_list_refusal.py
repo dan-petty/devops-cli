@@ -70,14 +70,43 @@ def test_a_model_entry_that_is_a_plain_url_is_refused() -> None:
 
 def test_a_model_endpoint_whose_password_holds_commas_is_refused() -> None:
     """A comma inside a URL password makes extra entries, and the refusal names no entry text."""
-    value = f"m1, m@{_http_url(userinfo='bob:AAA')},{_WORD},{_WORD}@{_HOST}:1"
+    value = f"m1, m@{_http_url(userinfo='bob:AAA,BBB')},{_WORD}@{_HOST}:1"
     message = _refused_message(value)
-    assert ("entry 4" in message, "m1" in message, _HOST in message, "bob" in message) == (
+    assert ("entry 2" in message, "m1" in message, _HOST in message, "bob" in message) == (
         True,
         False,
         False,
         False,
     )
+
+
+def test_a_model_endpoint_password_with_digits_only_before_a_comma_refuses_only_the_last_part() -> (
+    None
+):
+    """The first part of a comma-split password is a valid URL, so only the last entry is refused."""
+    first = f"m@{_http_url(userinfo='bob:123')}"
+    value = f"m1, {first},{_WORD}@{_HOST}:{_PORT}"
+    message = _refused_message(value)
+    assert (
+        parse_model_list(first),
+        "entry 3" in message,
+        _WORD in message,
+        _HOST in message,
+    ) == ([first], True, False, False)
+
+
+@pytest.mark.parametrize("special", ["\uff1a", "\uff0f", "\uff1f", "\uff03", "\uff20", "\u2100"])
+def test_a_model_endpoint_password_with_a_delimiter_lookalike_leaks_nothing(special: str) -> None:
+    """A delimiter lookalike in a URL password is accepted or refused with no password text."""
+    password = f"S3{special}CRET"
+    entry = f"m@{_http_url(userinfo=f'bob:{password}')}"
+    try:
+        result = parse_model_list(entry)
+    except ValueError as exc:
+        message = str(exc)
+        assert (password in message, "bob" in message, _HOST in message) == (False, False, False)
+    else:
+        assert (result, model_label(entry)) == ([entry], f"m@{_HOST}:{_PORT}")
 
 
 def test_plain_model_names_are_accepted_in_their_order() -> None:
