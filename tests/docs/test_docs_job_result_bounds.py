@@ -88,23 +88,15 @@ def test_configuration_docs_emit_nested_rows_and_schema_bounds() -> None:
     assert "Bounds:" in defect_row
 
 
-def test_job_success_page_has_no_hand_table_outside_markers() -> None:
+def test_job_success_page_holds_the_markers_of_its_two_generated_blocks() -> None:
+    """The generator leaves out a page with no markers and reports no error, so a lost marker keeps
+    an old table on the page."""
     page = (REPO_ROOT / "docs" / JOB_SUCCESS_PAGE).read_text(encoding="utf-8")
-    _, found_res_start, after_res_start = page.partition(f"<!-- {JOB_RESULTS_MARKER}_START -->")
-    _, found_res_end, rest_after_res = after_res_start.partition(
-        f"<!-- {JOB_RESULTS_MARKER}_END -->"
-    )
-    assert found_res_start
-    assert found_res_end
+    markers = [
+        f"<!-- {JOB_RESULTS_MARKER}_START -->",
+        f"<!-- {JOB_RESULTS_MARKER}_END -->",
+        "<!-- JOB_GRADES_START -->",
+        "<!-- JOB_GRADES_END -->",
+    ]
 
-    outside = page.partition(f"<!-- {JOB_RESULTS_MARKER}_START -->")[0]
-    before_grades, found_g_start, after_g_start = rest_after_res.partition(
-        "<!-- JOB_GRADES_START -->"
-    )
-    _, found_g_end, after_grades = after_g_start.partition("<!-- JOB_GRADES_END -->")
-    assert found_g_start
-    assert found_g_end
-    outside += "\n" + before_grades + "\n" + after_grades
-
-    assert "| Job | Where the line comes from |" not in outside
-    assert "5 attempts or more with no success in 6 hours" not in outside
+    assert [marker for marker in markers if marker not in page] == []

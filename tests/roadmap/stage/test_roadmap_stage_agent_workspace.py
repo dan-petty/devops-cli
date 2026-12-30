@@ -9,6 +9,7 @@ agent a neutral task text.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -20,7 +21,9 @@ import pytest
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import CONST_PRE_COMMIT_CONFIG_FILENAME
 from devops_cli.github.rate_limiter import get_github_rate_limiter
+from devops_cli.roadmap.inbox import _PENDING_AGENT_BULLET_RE
 from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.pre_merge import unfinished_pre_merge_steps
 from devops_cli.roadmap.stage.stage_agent import STAGE_CHECKS
 from devops_cli.roadmap.stage.stage_job_phases import (
     AgentComment,
@@ -352,54 +355,21 @@ def test_the_instructions_of_the_agent_match_the_snapshot(snapshot: SnapshotAsse
     assert load_task_prompt("roadmap_stage_coder.md") == snapshot
 
 
-def test_the_instructions_hold_the_pending_agent_and_person_rules() -> None:
+def test_the_pending_prefixes_of_the_instructions_are_the_ones_that_the_readers_match() -> None:
+    """The prompt gives one bullet prefix for a step of a person and one for a step of an agent. The
+    merge gate reads both by their prefix under another item, and the inbox reads the one of the
+    agent."""
     prompt = load_task_prompt("roadmap_stage_coder.md")
-    normalized = " ".join(prompt.split())
+    prefixes = sorted(set(re.findall(r"`(Pending [^`]+)`", prompt)))
+    bullets = [f"  - {prefix} run the check" for prefix in prefixes]
+    tasks = "\n".join(["## Before the merge", "", "- [x] 1.1 Done", *bullets, ""])
 
-    assert "Pending an agent:" in normalized
-    assert "Pending a person:" in normalized
-    assert "SECURITY.md" in normalized
-    assert "Agent Steps" in normalized
-    assert "review" in normalized
-    assert "comment" in normalized
-
-
-def _stage_prompt() -> str:
-    return " ".join(load_task_prompt("roadmap_stage_coder.md").split())
-
-
-def test_the_stage_prompt_lists_what_the_implement_agent_can_reach() -> None:
-    """#11561: the plan held a task that read the profile store of the cluster. #11328: the pod of
-    the agent reaches named public hosts only."""
-    reach = (
-        "The implement agent can reach only the checkout, the model gateway, GitHub and the package "
-        "hosts of Python, npm, OpenTofu and Ansible. A proxy refuses each other public host, for "
-        "you too."
-    )
-    forbid = "Write no task that needs a refused host, the cluster, a metric store or a provider account."
-    text = _stage_prompt()
-
-    assert reach in text, f"missing rule: {reach}"
-    assert forbid in text, f"missing rule: {forbid}"
-
-
-def test_the_stage_prompt_marks_a_read_that_runs_after_the_merge_as_pending_an_agent() -> None:
-    rule = (
-        "Write a read that can run after the merge as a plain bullet starting `Pending an agent:` "
-        "that names the read and gives its command in a code span."
-    )
-
-    assert rule in _stage_prompt(), f"missing rule: {rule}"
-
-
-def test_the_stage_prompt_returns_the_item_when_its_wanted_result_is_a_live_read() -> None:
-    rule = (
-        "When the wanted result of the item is, or first needs, a live read that needs the "
-        "cluster, a metric store or a provider account, write the verdict `false` and name the "
-        "read on that line. The job then returns the item."
-    )
-
-    assert rule in _stage_prompt(), f"missing rule: {rule}"
+    assert len(prefixes) == 2
+    assert len(unfinished_pre_merge_steps(tasks)) == 2
+    assert [_PENDING_AGENT_BULLET_RE.match(bullet) is not None for bullet in bullets] == [
+        False,
+        True,
+    ]
 
 
 def test_the_task_text_of_an_item_matches_the_snapshot(snapshot: SnapshotAssertion) -> None:

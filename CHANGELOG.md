@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.454.2](https://github.com/dan-petty/devops-cli/compare/v0.454.1...v0.454.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **roadmap:** repair the refused text of a plan in its run ([#12182](https://github.com/dan-petty/devops-cli/issues/12182)) ([ec4a9fe](https://github.com/dan-petty/devops-cli/commit/ec4a9feb8625e56fb4797323e290b6b46852dce4))
+
+## [0.454.1](https://github.com/dan-petty/devops-cli/compare/v0.454.0...v0.454.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.20.12 ([#12172](https://github.com/dan-petty/devops-cli/issues/12172)) ([a2138f6](https://github.com/dan-petty/devops-cli/commit/a2138f64b550585d8bcac4f3c0cf63f51e0b168f))
+
+## [0.454.0](https://github.com/dan-petty/devops-cli/compare/v0.453.2...v0.454.0) (2026-12-30)
+
+
+### Features
+
+* **design:** add drawing, fact and page rules from technoscaper ([#12144](https://github.com/dan-petty/devops-cli/issues/12144)) ([d8cf506](https://github.com/dan-petty/devops-cli/commit/d8cf50640887652d5a04f3e460222b8bedf734d4)), refs [#12137](https://github.com/dan-petty/devops-cli/issues/12137)
+
+## [0.453.2](https://github.com/dan-petty/devops-cli/compare/v0.453.1...v0.453.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update @fission-ai/openspec to v2.5.0 ([#12158](https://github.com/dan-petty/devops-cli/issues/12158)) ([d4164e1](https://github.com/dan-petty/devops-cli/commit/d4164e1284e3a88d3d1efb6050d7fdbb08018163))
+
+## [0.453.1](https://github.com/dan-petty/devops-cli/compare/v0.453.0...v0.453.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.20.11 ([#12155](https://github.com/dan-petty/devops-cli/issues/12155)) ([5b38c61](https://github.com/dan-petty/devops-cli/commit/5b38c61d556600eae3c75bfe9e370a944e5876c6))
+
 ## [0.453.0](https://github.com/dan-petty/devops-cli/compare/v0.452.0...v0.453.0) (2026-12-30)
 
 

@@ -306,7 +306,7 @@ The stage coder prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL na
 
 #### Scenario: Prompt test holds the pending rule
 - **WHEN** `uv run pytest -n 0 tests/roadmap/stage/test_roadmap_stage_agent_workspace.py` runs after the change to `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the test passes and asserts that the prompt holds both bullet prefixes and the rule for each
+- **THEN** the test passes and asserts that the prompt holds both bullet prefixes
 
 ### Requirement: The stage agent records spend for each model request
 `build_stage_agent` SHALL attach `spend_capability("agent_run", "stage")` so each completed model request records one entry in the spend ledger with stage `stage`, including completed requests in runs that raise later.
@@ -570,29 +570,22 @@ The Kilo stage engine SHALL end a run as `setup`, and start no `kilo` child, whe
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL state that the implement agent can reach only the checkout, the model gateway, GitHub and the package hosts of Python, npm, OpenTofu and Ansible, and that a proxy refuses each other public host. It SHALL forbid a plan task that needs a refused host, the cluster, a metric store or a provider account.
 
 #### Scenario: A planner drafts a cluster task
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt names the checkout, the model gateway, GitHub and the package hosts as the resources that the implement agent can reach, and forbids a plan task that needs a refused host, the cluster, a metric store or a provider account
+- **WHEN** the stage agent plans an item, and one step of the work needs a refused host, the cluster, a metric store or a provider account
+- **THEN** the agent writes no plan task for that step
 
 ### Requirement: The stage prompt marks a post-merge read as pending an agent
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL direct the planner to write a read that can run after the merge as a plain bullet that starts with `Pending an agent:`, names the read and gives its command in a code span.
 
 #### Scenario: A read can run after the merge
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt directs the planner to write a read that can run after the merge as a `Pending an agent:` bullet with its command in a code span
+- **WHEN** the stage agent plans an item that needs a read, and the read can run after the merge
+- **THEN** the agent writes a plain bullet that starts with `Pending an agent:`, names the read and gives its command in a code span
 
 ### Requirement: The stage prompt returns an item whose wanted result is a live read
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL direct the plan job to return the item and name the read when the wanted result of the item is, or first needs, a live read that needs the cluster, a metric store or a provider account.
 
 #### Scenario: The wanted result is a live read
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt tells the plan job to return the item and name the read when the wanted result is, or first needs, a live read that needs the cluster, a metric store or a provider account
-
-### Requirement: A regression test holds the stage prompt rules
-`tests/roadmap/stage/test_roadmap_stage_agent_workspace.py` SHALL hold a regression test for each new rule of the stage prompt. Each test SHALL fail and name the missing rule when that rule leaves the prompt.
-
-#### Scenario: A required rule is removed from the stage prompt
-- **WHEN** a developer removes one of the new rules from `src/devops_cli/ai/tasks/roadmap_stage_coder.md` and runs `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_agent_workspace.py`
-- **THEN** a test fails and names the missing rule
+- **WHEN** the wanted result of an item is, or first needs, a live read that needs the cluster, a metric store or a provider account
+- **THEN** the agent writes the verdict `false` and names the read, and the plan job returns the item and opens no pull request
 
 ### Requirement: The agent phase checks the plan and repairs it one time
 After the stage agent ends, the agent phase SHALL run the search and the confirm run of `review_confirm` on a commit of the base with the change folder. When the confirm run confirms a blocking defect, the same agent SHALL get the defects one time, with the messages of its run. No second check SHALL follow. A Kilo run, a plan with a false premise, and a run with less than `CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS` of its budget left SHALL have no check.
@@ -602,7 +595,7 @@ After the stage agent ends, the agent phase SHALL run the search and the confirm
 - **THEN** the agent gets that defect in one more run, and the patch holds the repaired plan
 
 #### Scenario: A sound plan
-- **WHEN** the check confirms no blocking defect
+- **WHEN** the check confirms no blocking defect and `text_findings` gives no finding
 - **THEN** the agent gets no second run, and the patch holds the plan as the agent wrote it
 
 #### Scenario: An edit outside the change folder
@@ -614,14 +607,14 @@ After the stage agent ends, the agent phase SHALL run the search and the confirm
 - **THEN** the phase makes no check, and the patch holds the plan
 
 ### Requirement: A failed plan check holds no plan back
-A check that raises SHALL leave the end of the phase as it is, and the patch SHALL hold the plan. When the repair stops, or ends with no check of its edits, the patch SHALL hold the plan that the check read. The phase SHALL write one log line with the result, the count of the defects, the model calls and the cost of the check, and with no text of the model. The outcome SHALL count the stage agent alone.
+A check that raises SHALL leave the end of the phase as it is, and the patch SHALL hold the plan. When a repair of defects alone stops, or ends with no check of its edits, the patch SHALL hold the plan that the check read. The phase SHALL write one log line with the result, the count of the defects, the model calls and the cost of the check, and with no text of the model. The outcome SHALL count the stage agent alone.
 
 #### Scenario: The model refuses the check
 - **WHEN** a model call of the check fails
 - **THEN** the outcome holds the end `ended`, the patch holds the plan, and the log line names the type of the error
 
 #### Scenario: The repair stops
-- **WHEN** the repair changes the plan and then a model call fails
+- **WHEN** the repair of a defect changes the plan and then a model call fails
 - **THEN** the patch holds the plan that the check read
 
 #### Scenario: The repair changes nothing
@@ -785,3 +778,26 @@ The task of the agent SHALL hold each series label set that the stage input hold
 #### Scenario: A path under tests as an argument
 - **WHEN** the command has the option `--file ./tests/fixtures/kilo.jsonl`
 - **THEN** `publish` records `plan_defect`
+
+### Requirement: The repair of the agent phase holds the findings of the text
+The agent phase SHALL run `text_findings`, the checks of `publish` that need no request, on each plan that it checks. The one repair SHALL hold each finding together with the confirmed defects. The agent SHALL get the findings also when the reviewer finds no defect and when the reviewer fails. When that repair stops, the patch SHALL hold the edits of the agent, because `publish` refuses the plan that the check read.
+
+#### Scenario: A plan with no verdict line
+- **WHEN** the plan holds no `Premise verdict:` line and the check confirms no blocking defect
+- **THEN** the agent gets that finding in one more run, and the patch holds the repaired plan
+
+#### Scenario: A finding and a defect
+- **WHEN** the plan holds no `Premise verdict:` line and the check confirms a blocking defect
+- **THEN** the agent gets both in the same run, and the log line counts 2 defects
+
+#### Scenario: The reviewer fails for a plan with a finding
+- **WHEN** a model call of the check fails and the plan holds no `Premise verdict:` line
+- **THEN** the agent gets the finding in one more run, and the log line names the type of the error and the result of the repair
+
+#### Scenario: A plan with text like a secret
+- **WHEN** a file of the plan holds an example URL with a password and the check confirms no blocking defect
+- **THEN** the agent gets the file, the line and the label of that text in one more run, and not the text itself
+
+#### Scenario: A repair with a finding stops
+- **WHEN** the agent removes a text like a secret, and then a model call fails or the repair ends with no check of its edits
+- **THEN** the patch holds the plan without that text

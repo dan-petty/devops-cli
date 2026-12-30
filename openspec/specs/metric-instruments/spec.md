@@ -125,17 +125,6 @@ A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds`
 - **WHEN** a row takes 4 seconds and then raises an error
 - **THEN** the collector receives a sample of 4 seconds with `result` `error`, and with `result` `stopped` when the error is the stop of the Service
 
-### Requirement: The step seconds histogram is declared and documented
-`INSTRUMENTS` SHALL hold the histogram `devops_cli_roadmap_step_seconds` (unit `s`, attributes `repo`, `row`, `step`, `result`). `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 4 series to the histogram for the stage row (2 steps, 2 results). The buckets SHALL add none.
-
-#### Scenario: The registry and the document list the instrument
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** both list `devops_cli_roadmap_step_seconds`, and the registry gives the kind histogram with the unit `s`
-
-#### Scenario: The instrument text states the series count
-- **WHEN** a test reads the description of the instrument
-- **THEN** the histogram text holds "4 series"
-
 ### Requirement: Each step of a stage round adds its seconds
 A stage round SHALL send one sample of `devops_cli_roadmap_step_seconds` for each call of a step, with the attributes `repo`, `row` `stage`, `step` and `result`. The `step` SHALL be `select` or `apply`. The `result` SHALL be `error` when the step raised an error, else `ok`. A replay of the golden set, which has no repository, sends none.
 
@@ -148,11 +137,11 @@ A stage round SHALL send one sample of `devops_cli_roadmap_step_seconds` for eac
 - **THEN** the collector receives an `apply` sample with `result` `error`
 
 ### Requirement: The intake outcome counter is declared and documented
-`INSTRUMENTS` SHALL hold the counter `devops_cli_roadmap_intake_candidates_total` (unit `1`, attributes `repo` and `result`). The `result` SHALL be `placed`, `duplicate`, `skipped` or `failed`. `docs/TELEMETRY.md` SHALL list the counter. One repository SHALL add 4 series, and the text of the instrument SHALL say "4 series".
+`INSTRUMENTS` SHALL hold the counter `devops_cli_roadmap_intake_candidates_total` (unit `1`, attributes `repo` and `result`). The `result` SHALL be `placed`, `duplicate`, `skipped` or `failed`. `docs/TELEMETRY.md` SHALL list the counter. One repository SHALL add 4 series.
 
 #### Scenario: The registry and the document list the counter
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** both list `devops_cli_roadmap_intake_candidates_total`, the registry gives the kind counter with the unit `1`, and the text holds "4 series"
+- **THEN** both list `devops_cli_roadmap_intake_candidates_total`, and the registry gives the kind counter with the unit `1`
 
 ### Requirement: Each intake candidate counts once under its result
 `apply_intake` SHALL take the keyword `repo` and SHALL add 1 to `devops_cli_roadmap_intake_candidates_total` for each candidate of the plan, with the attributes `repo` and `result`. A candidate that intake wrote with no possible duplicate SHALL count as `placed`, and one that it wrote with a possible duplicate SHALL count as `duplicate` and not as `placed`.
@@ -187,13 +176,6 @@ The intake round SHALL add 0 to `devops_cli_roadmap_intake_candidates_total` for
 - **WHEN** the intake round places one candidate
 - **THEN** the counter holds 1 for `placed` and 0 for the other three results
 
-### Requirement: The implement series are counted in the text of the instrument
-One repository SHALL add 6 series for the implement row (3 steps, 2 results), and the buckets SHALL add none. The text of the instrument SHALL say "6 series", and `docs/TELEMETRY.md` SHALL hold it.
-
-#### Scenario: The text states the series counts
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** both hold "6 series" for the implement row and "10 series" for the stage row
-
 ### Requirement: An upstream status gauge holds one series for each service and component
 `emit_service_status_telemetry` SHALL send `devops_cli_upstream_service_status` with the label `service` only, and `devops_cli_upstream_component_status` with the labels `service` and `component` only. The value holds the indicator or the component status, so a new status replaces the value of the one series.
 
@@ -204,17 +186,6 @@ One repository SHALL add 6 series for the implement row (3 steps, 2 results), an
 #### Scenario: The status of a component changes
 - **WHEN** the GitHub component `Actions` goes from `major_outage` to `operational`
 - **THEN** the export holds one series of `devops_cli_upstream_component_status` for `Actions`, and its last value is 0
-
-### Requirement: The decision point duration and failed instruments are declared and documented
-`INSTRUMENTS` SHALL hold the histogram `devops_cli_decision_point_duration_seconds`, with the unit `s` and the attributes `point` and `resolver`, and the counter `devops_cli_decision_point_failed_total`, with the unit `1` and the attributes `point` and `error`. `docs/TELEMETRY.md` SHALL list both. The description of each instrument SHALL state its per-point bound: 3 series for the histogram and 7 for the counter.
-
-#### Scenario: The registry and the document list both instruments
-- **WHEN** A test reads `INSTRUMENTS` and the telemetry document
-- **THEN** Both list `devops_cli_decision_point_duration_seconds` as a histogram with the unit `s` and `devops_cli_decision_point_failed_total` as a counter with the unit `1`
-
-#### Scenario: The instrument texts state the series counts
-- **WHEN** A test reads the description of each of the two instruments
-- **THEN** The histogram text holds `3 series` and the counter text holds `7 series`
 
 ### Requirement: A cut tool answer names its cap
 A stage planner tool that cuts its answer at a cap SHALL mark the answer with the name of that cap in the metadata of its `ToolReturn`: `lines` for `CONST_ROADMAP_REFINE_TOOL_MAX_LINES`, `chars` for the default character cap, `spec` for `CONST_ROADMAP_STAGE_SPEC_MAX_CHARS`, `log` for `CONST_ROADMAP_STAGE_LOG_MAX_COUNT`, and `map` for `CONST_ROADMAP_STAGE_MAP_MAX_FILES`. An answer that no cap cuts SHALL carry no cut name.
@@ -250,11 +221,11 @@ The record of a tool call in the run trace SHALL hold the cap that cut its answe
 - **THEN** both list `devops_cli_roadmap_tool_cuts_total` with the kind Counter and the unit 1
 
 ### Requirement: The inbox gauge is declared and documented
-The instruments module SHALL declare `devops_cli_roadmap_inbox_items` as a gauge with unit `1` and list it in `INSTRUMENTS`. The description SHALL name the labels `repo` and `kind`. The telemetry document SHALL list the gauge with its kind and unit.
+The instruments module SHALL declare `devops_cli_roadmap_inbox_items` as a gauge with unit `1` and list it in `INSTRUMENTS`. The telemetry document SHALL list the gauge with its kind and unit.
 
 #### Scenario: The instrument list holds the inbox gauge
-- **WHEN** The telemetry instruments are listed
-- **THEN** The list holds `devops_cli_roadmap_inbox_items` with kind Gauge, unit `1` and a description naming `repo` and `kind`, and `uv run devops docs check` reports no error
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
+- **THEN** the registry and the document list `devops_cli_roadmap_inbox_items` with the kind Gauge and the unit `1`
 
 ### Requirement: The metrics row and inbox command send the count of each counted kind
 `emit_inbox_counts` SHALL send one value of `devops_cli_roadmap_inbox_items` for each kind of `COUNTED_KINDS`, with the repository as the label `repo` and the kind as `kind`. The metrics row and `inbox_cmd` SHALL call it. The metrics row SHALL send no read that only an uncounted kind needs. It SHALL read `.github/labels.yml` from the clone of the rows when a fetch ended in it in the last 15 minutes, else from GitHub.
@@ -285,13 +256,6 @@ The instruments module SHALL declare `devops_cli_roadmap_inbox_items` as a gauge
 #### Scenario: Seven repositories
 - **WHEN** The inbox of seven repositories holding a line of each counted kind is sent
 - **THEN** The gauge holds at most 56 series, and each series has a `repo` label and a `kind` label
-
-### Requirement: Person cause telemetry and alerts
-The instruments module SHALL declare instruments for inflow, outflow, and age of typed person causes. An alert rule SHALL trigger when person cause daily inflow exceeds the daily cap.
-
-#### Scenario: Person cause instruments declared
-- **WHEN** Telemetry instruments are listed
-- **THEN** The list holds counters for inflow and outflow and a gauge for age of typed person causes
 
 ### Requirement: The claims gauge is declared and documented
 The telemetry module SHALL define `devops_cli_roadmap_claims` as a gauge with unit `1`.
@@ -342,13 +306,6 @@ No series of the Service metrics SHALL carry a label named item, branch or workt
 - **WHEN** `uv run pytest -n 4 tests/telemetry/test_service_counter_series.py` runs.
 - **THEN** The case `test_no_service_series_carries_an_item_branch_or_worktree_label` primes the Service counters, walks each sample of the metrics registry, and finds no label named item, branch or worktree on any of them.
 
-### Requirement: Telemetry docs keep instance-id rule without stale Job list
-`DocGenerator.generate_telemetry_docs()` SHALL state that pods which run at the same time need different `service.instance.id` values and name `OTEL_RESOURCE_ATTRIBUTES` in manifests under `k8s/devops/` as where each value is configured, and SHALL NOT contain `Both CronJob templates`, `cronjob`, or `devops-cli-job`.
-
-#### Scenario: Rendered telemetry docs obey rule and drop stale list
-- **WHEN** `DocGenerator.generate_telemetry_docs()` runs and `docs/TELEMETRY.md` is generated from it
-- **THEN** the rendered text states the concurrency rule, names `OTEL_RESOURCE_ATTRIBUTES` and `k8s/devops/`, contains neither `Both CronJob templates`, `cronjob`, nor `devops-cli-job`, and passes `uv run devops docs check`
-
 ### Requirement: Brain task run counter starts at zero
 `devops roadmap brain` SHALL create a zero child of `devops_cli_brain_task_runs_total` for each task and result pair that the code of its task records, before the first task runs.
 
@@ -390,37 +347,13 @@ The premise step in mode `on` and the watch row SHALL create a zero child of `de
 - **WHEN** a test runs a watch round for `example/app` and reads the exporter
 - **THEN** the first `devops_cli_roadmap_person_cause_inflow_total` sample for `example/app` and `watch_cycles` has the value 0
 
-### Requirement: The last success gauge description names the process start time
-The description of `devops_cli_brain_task_last_success_timestamp_seconds` in `INSTRUMENTS` SHALL say that the gauge holds the process start time until the first successful run of the task.
-
-#### Scenario: The description is true
-- **WHEN** a test reads the description of `BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS`
-- **THEN** the text names the process start time and the first successful run
-
 ### Requirement: The parked items gauge is declared and documented
 
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_parked_items` as a gauge with the unit `1`. Its description SHALL name the labels `repo` and `phase` and say that a parked item is one that neither the stage row nor the implement row takes. `docs/TELEMETRY.md` SHALL list the gauge with its kind and unit.
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_parked_items` as a gauge with the unit `1`. `docs/TELEMETRY.md` SHALL list the gauge with its kind and unit.
 
 #### Scenario: The instrument list holds the parked gauge
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** it finds `devops_cli_roadmap_parked_items` as a gauge with the unit `1`, and the document lists it
-
-### Requirement: The stalled items description names the parked item
-
-The description of `devops_cli_roadmap_stalled_items` SHALL say that a Ready or Planned item that neither the stage row nor the implement row selects is parked and is not stalled. `docs/TELEMETRY.md` SHALL hold the same text.
-
-#### Scenario: The stalled description names parked items
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** both contain the word `parked`
-
-### Requirement: The AI counter texts name their labels
-
-The text of `devops_cli_ai_requests_total`, `devops_cli_ai_tokens_total` and `devops_cli_ai_spend_usd_total` SHALL name the label `request_type`, and the text of `devops_cli_ai_model_answers_total` SHALL name the label `served`.
-
-#### Scenario: The instrument texts name the new labels
-
-- **WHEN** a test reads the descriptions of the four AI instruments in `INSTRUMENTS`
-- **THEN** the text of the three counters holds `request_type`, and the text of the answer counter holds `served`
 
 ### Requirement: Row useful counter starts at zero
 Each `resolve` or `split` row run, in `plan` mode and live, SHALL create the zero children of `devops_cli_roadmap_row_useful_total` for its row and both `useful` values before the first count of that run.
@@ -436,13 +369,6 @@ Each `resolve` or `split` row run, in `plan` mode and live, SHALL create the zer
 #### Scenario: A live run counts an item after the zero samples
 - **WHEN** a test calls the useful measure of a row with the write flag set and a store that holds one item whose 7 days ended, and reads the exporter
 - **THEN** the exporter holds the two samples with the value 0 and one sample with the value 1 for the `useful` value of that item
-
-### Requirement: The stalled items description names a throttle wait
-The description of `devops_cli_roadmap_stalled_items` SHALL say that an item that waits behind the stage or implement limit is not stalled. `docs/TELEMETRY.md` SHALL hold the same text.
-
-#### Scenario: The stalled description names the throttle wait
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** both the instrument description and `docs/TELEMETRY.md` say that a throttle wait is not stalled
 
 ### Requirement: Brain proposal decisions counter
 `devops_cli_brain_proposals_total` SHALL be a counter with an `outcome` attribute, declared in `INSTRUMENTS`, and SHALL count each proposal decision in mode `on` and each planned decision in mode `plan` under the outcomes `accepted`, `refused_no_source`, `refused_gate`, `refused_cap`, `planned_accept`, `planned_refuse` and `planned_refused_cap`.
@@ -465,13 +391,6 @@ The description of `devops_cli_roadmap_stalled_items` SHALL say that an item tha
 #### Scenario: A cap refusal adds to its primed series
 - **WHEN** a test primes the brain task series and then counts one outcome `refused_cap`
 - **THEN** the series of the outcome `refused_cap` holds the value 0 first and the value 1 after, with the same labels
-
-### Requirement: The stalled items description names an open dependency
-The description of `devops_cli_roadmap_stalled_items` SHALL say that an item with an open dependency is not stalled. `docs/TELEMETRY.md` SHALL hold the same text.
-
-#### Scenario: The stalled description names an open dependency
-- **WHEN** `uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py` runs
-- **THEN** both the instrument description and `docs/TELEMETRY.md` say that an open dependency is not stalled
 
 ### Requirement: A complete sweep sends its time over OTLP
 `INSTRUMENTS` SHALL hold `devops_cli_roadmap_sweep_last_success_timestamp_seconds` as a gauge with the unit `s` and the attribute `repo`. A complete sweep of a repository SHALL send it with the Unix time of its end and the lower case repository name. A sweep that finds the lock of the repository held, or that has a failed row, SHALL send no value.
@@ -600,14 +519,3 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: The pairs of the counter
 - **WHEN** a person reads `REVIEW_VERDICTS`
 - **THEN** it holds `topic` with `add`, `refuse` and `none`, `approval` with `approve`, `publish`, `refuse` and `none`, `conflict` with `stale` and `none`, `due` with `confirm`, `stale` and `none`, and `pair` with `distinct`, `conflict`, `supersede` and `none`
-
-### Requirement: The conflict gauge description names the active-peer rule
-The description of `devops_cli_brain_conflicts_open` in `INSTRUMENTS` SHALL state that the gauge counts active brain entries that have at least one active entry in `conflict_with`, by kind. `docs/TELEMETRY.md` SHALL hold the generated description.
-
-#### Scenario: The instrument text states the rule
-- **WHEN** An offline test in `tests/telemetry/test_telemetry_instruments.py` reads the description of `BRAIN_CONFLICTS_OPEN`.
-- **THEN** The description states that an entry counts only when `conflict_with` names an active entry.
-
-#### Scenario: The telemetry reference matches the instrument
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs.
-- **THEN** The hook exits 0 and `docs/TELEMETRY.md` holds the generated description with the active-peer rule.

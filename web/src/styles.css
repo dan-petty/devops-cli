@@ -518,7 +518,8 @@ details.figure-table summary:hover {
   padding: 0;
 }
 
-.status-mark.status-info {
+.status-mark.status-info,
+.status-mark.status-unknown {
   color: var(--color-status-info);
   background: transparent;
   border: 0;

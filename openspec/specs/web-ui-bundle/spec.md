@@ -46,7 +46,7 @@ The job of the required check `Semantic PR title` in `.github/workflows/pr-check
 #### Scenario: Required job holds the bundle step
 - **WHEN** `uv run pytest tests/invariants/test_workflow_contracts.py -k bundle` runs
 - **THEN** it passes: one step of `semantic-title` runs `make web-ui-check` after the install, with no `if` and no `continue-on-error`.
-- **AND** the trigger has no path filter, and `.github/workflows/web-ui-bundle.yml` does not exist.
+- **AND** the trigger has no path filter.
 
 #### Scenario: Stale bundle fails the required check
 - **WHEN** a pull request into `main` holds a file of the bundle folder that is not the build
@@ -76,13 +76,6 @@ The source of `web/src/main.ts` SHALL contain no block that reads `docs-page-dat
 
 #### Scenario: Dead component absent
 - **WHEN** `git grep -n OpenUiExecutiveSlot -- web/src src/devops_cli/roadmap/project_review/assets/ui` runs
-- **THEN** it finds no line.
-
-### Requirement: Dead CSS rules removed
-The source of `web/src/styles.css` SHALL contain no rule for `.docs-shell`, `.docs-grid`, `.docs-sidebar` or `.docs-prose`.
-
-#### Scenario: Dead CSS rules absent
-- **WHEN** `git grep -n -e docs-shell -e docs-grid -e docs-sidebar -e docs-prose -- web/src/styles.css src/devops_cli/roadmap/project_review/assets/ui` runs
 - **THEN** it finds no line.
 
 ### Requirement: Renovate branch needs only the build

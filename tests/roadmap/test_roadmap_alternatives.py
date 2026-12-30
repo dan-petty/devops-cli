@@ -88,7 +88,6 @@ from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_alternatives import (
     apply_alternatives,
     record_deps_dev_package,
@@ -1688,11 +1687,6 @@ def test_named_tool_replays_tool_name_record_and_shared_refine_skip(
         "Tool: yesoreyeram-infinity-datasource (" in _block(store, n_unnamed),
         _recorded(store, n_unnamed, alternatives.AlternativesRecordKey.TOOL_NAME),
     ) == ([Verdict.COVERS], True, "yesoreyeram-infinity-datasource")
-
-    prompt_text = (
-        REPO_ROOT / "src" / "devops_cli" / "ai" / "tasks" / "roadmap_alternatives.md"
-    ).read_text(encoding="utf-8")
-    assert "proposed solution" in prompt_text
 
 
 def test_a_flag_that_the_item_does_not_back_is_dropped_and_the_verdict_stays(

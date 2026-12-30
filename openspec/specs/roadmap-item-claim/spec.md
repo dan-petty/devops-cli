@@ -196,8 +196,8 @@ The claim command MUST refuse an agent claim when the Item holds a Job record th
 - **THEN** the command exits 1 and sends no label write
 
 ### Requirement: Claim refusal text names the agent path
-The message `claim_held` and the help of `devops roadmap claim` SHALL name the agent and the person as the actors that may take an item from the Service.
+The message `claim_held` SHALL name the agent and the person as the actors that may take an item from the Service.
 
 #### Scenario: A person holds the item and an agent claims it
 - **WHEN** The item holds `owner/human` and an agent runs `devops roadmap claim 42 --as agent --confirm`
-- **THEN** the refusal message does not contain `Only a person can take an item from the Service.`
+- **THEN** the command exits 1, and the refusal message names the agent and the person

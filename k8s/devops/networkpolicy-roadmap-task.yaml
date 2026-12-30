@@ -1,0 +1,46 @@
+# Lets the pods of WorkflowTemplate roadmap-task read the live data of an alert (#12183): Prometheus on
+# TCP 9090 and Alertmanager on TCP 9093 in namespace monitoring, and Loki on TCP 3100 in namespace
+# logging. This policy adds to `devops-default-perimeter-egress`. The agent of the run has no shell and
+# no web tool in an alert run, and its three tools send only GET requests to these addresses.
+# Prometheus and Alertmanager also take writes on these ports with no credential, and a NetworkPolicy
+# admits no single path. The ingress policies of namespaces monitoring and logging in the environment
+# repository must admit the same two pod labels.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-task-observability-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-task
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 9093
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: logging
+      ports:
+        - protocol: TCP
+          port: 3100

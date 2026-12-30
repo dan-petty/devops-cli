@@ -231,6 +231,10 @@ def test_tiles_and_status_mark_match_between_web_and_report_css() -> None:
 
     for selector in (".kpi-card", ".slo-tile", ".status-mark"):
         assert decls(web, selector) == decls(report, selector), selector
+    for state in ("ok", "warn", "fail", "info", "unknown"):
+        selector = f".status-mark.status-{state}"
+        assert decls(report, selector)["color"], selector
+        assert decls(web, selector)["color"] == decls(report, selector)["color"], selector
 
 
 def test_no_uppercase_text_transform_in_web_or_report_css() -> None:

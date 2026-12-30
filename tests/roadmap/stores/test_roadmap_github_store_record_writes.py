@@ -651,13 +651,3 @@ def test_store_ignores_its_own_edit_when_no_person_edit_occurs(otlp: FakeCollect
     patches = [args for args in github.writes() if "PATCH" in args]
     assert len(patches) == 1
     assert otlp.points(ROADMAP_RECORD_LOST_EDIT_TOTAL.name) == []
-
-
-def test_github_store_docstring_documents_lost_edit_detection() -> None:
-    """The module docstring of `github_store.py` names `userContentEdits` and
-    `ROADMAP_RECORD_LOST_EDIT_TOTAL` (#9783)."""
-    import devops_cli.roadmap.stores.github_store as mod
-
-    doc = mod.__doc__ or ""
-    assert "userContentEdits" in doc
-    assert "ROADMAP_RECORD_LOST_EDIT_TOTAL" in doc

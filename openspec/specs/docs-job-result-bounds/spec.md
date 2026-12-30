@@ -21,7 +21,7 @@ The `JOB_GRADES` block SHALL include `TREND_WINDOWS`, `TOP_CLASSES`, `MIN_VERSIO
 - **THEN** the `JOB_GRADES` block contains the patched threshold
 
 ### Requirement: Nested settings and schema bounds in CONFIGURATION.md
-`DocGenerator.generate_configuration_docs()` SHALL render individual dotted rows for nested `BaseModel` settings with type, default, and bounds from `model_json_schema()` (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`), and `docs/roadmap/job-success.md` outside markers SHALL contain no duplicate generated table or threshold values.
+`DocGenerator.generate_configuration_docs()` SHALL render individual dotted rows for nested `BaseModel` settings with type, default, and bounds from `model_json_schema()` (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`).
 
 #### Scenario: Nested bounded setting appears with upper bound
 - **WHEN** `DocGenerator.generate_configuration_docs()` renders `RoadmapConfig`

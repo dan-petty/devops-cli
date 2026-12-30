@@ -1,12 +1,12 @@
 # System architecture & technical design — devops-cli
 
-This document outlines the architecture, subsystem design, data flow, and security boundaries of `devops-cli`.
+This document shows how `devops-cli` is built: its parts, how data moves between them, and where the security limits are.
 
 ---
 
 ## 1. High-Level system architecture
 
-`devops-cli` is architected as a modular infrastructure automation CLI and multi-agent code analysis platform.
+`devops-cli` is a command-line tool with separate modules for infrastructure work and for code review. A person and an AI agent use the same core.
 
 ```mermaid
 flowchart TD

@@ -862,14 +862,23 @@ def _run_task_adapter(
     jobs: ClusterJobs | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Submit one `roadmap-task` Workflow for a due `type/task` item, and none when the mode of
-    the row `task` is `off` (#10748). The Service makes no model call and writes nothing here."""
-    if load_settings().roadmap.task.mode == "off":
+    """Submit one `roadmap-task` Workflow for a due alert issue (#12183), else for a due
+    `type/task` item (#10748). Each of the two has a mode, and `off` submits none of its kind. An
+    alert goes first, because refine waits for its result. The Service makes no model call and
+    writes nothing here."""
+    task = load_settings().roadmap.task
+    if task.mode == "off" and task.alerts.mode == "off":
         return JobOutcome()
+    from devops_cli.roadmap.alert_due import due_alerts
     from devops_cli.roadmap.task_due import runnable_tasks
     from devops_cli.roadmap.task_submit import submit_task
 
-    submit_task(repo, runnable_tasks(store), jobs=jobs)
+    due: list[Item] = []
+    if task.alerts.mode != "off":
+        due += due_alerts(store, max_runs_per_day=task.alerts.max_runs_per_day)
+    if task.mode != "off":
+        due += runnable_tasks(store)
+    submit_task(repo, due, jobs=jobs)
     return JobOutcome()
 
 

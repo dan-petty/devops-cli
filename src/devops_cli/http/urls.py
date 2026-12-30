@@ -37,6 +37,23 @@ def url_candidates(text: str) -> list[str]:
     return candidates
 
 
+def validate_http_url(value: str) -> str | None:
+    """Return `value` when it is an HTTP or HTTPS URL with a host, else None.
+
+    The check reads the URL only and sends no request. It validates with the `HttpUrlStr` type
+    that `ai.ollama_urls` uses, so the `--servers` check and the model endpoint check refuse the
+    same URLs.
+    """
+    from pydantic import TypeAdapter, ValidationError
+
+    from devops_cli.config.settings import HttpUrlStr
+
+    try:
+        return TypeAdapter(HttpUrlStr).validate_python(value)
+    except ValidationError:
+        return None
+
+
 def _bracket_bare_ipv6(s: str) -> str:
     """Bracket bare IPv6 address literal if valid, else return unchanged."""
     try:
@@ -141,4 +158,5 @@ __all__ = [
     "get_url_origin",
     "read_url_or_authority",
     "service_base_url",
+    "validate_http_url",
 ]

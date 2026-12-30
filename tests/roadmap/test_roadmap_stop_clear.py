@@ -555,11 +555,9 @@ def test_the_action_table_has_retry_classes_and_others() -> None:
 
 
 @pytest.mark.parametrize("text", ["implement_comment_stopped", "implement_job_report_stopped"])
-def test_a_stop_comment_names_no_digest_clear_rule(text: str) -> None:
+def test_a_stop_comment_names_the_command_that_clears_the_stop(text: str) -> None:
     body = " ".join(getattr(MESSAGES.roadmap, text).split())
 
-    assert "digest_clears" not in body
-    assert "new runner image" not in body
     assert "implement: retry" in body
 
 

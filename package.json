@@ -2,7 +2,7 @@
   "name": "devops-cli",
   "private": true,
   "dependencies": {
-    "@fission-ai/openspec": "2.4.2"
+    "@fission-ai/openspec": "2.5.0"
   },
   "devDependencies": {
     "@hummingbirdui/hummingbird": "1.4.1",

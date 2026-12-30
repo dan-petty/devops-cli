@@ -1,46 +1,49 @@
-# Vision — devops-cli
+# Vision
 
-The principles devops-cli is built on and the themes it is heading toward. This file is written by hand and carries no release numbers. The plans live in GitHub issues and milestones ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). What merged to `main` ships when a person merges the release pull request ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)). A theme becomes work when someone opens an issue for it.
+This page says what devops-cli is for, which principles it follows today, and where it goes next. The plans are in the GitHub issues and milestones ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). An idea becomes work when someone opens an issue for it.
 
-## Core vision & design principles
+## Goal
 
-1. **Workstation-Native DevContainer First**: Native to local Dev Container workstation environments with Python 3.15+ runtime, `uv` virtual environments, and reproducible toolchains.
-2. **Zero-Plaintext Secret Isolation**: Mandatory OS Keyring integration (`keyring`) for tokens and credentials (`github`, `grafana`, `argocd`, `ai`), eliminating plaintext storage across files, logs, and artifacts.
-3. **SSRF-Defended AI Integrations**: Multi-provider LLM client (`ollama`, `claude`, `copilot`, `openai`) with private-network egress guards (`DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK=true`) and strict destination endpoint validation.
-4. **Adaptive Workflow & Model Routing ("Own the Sensitive, Rent the Frontier")**: Decouple static single-model dependence. Dynamically route across two decision axes (Complexity and Freshness) to retain sensitive internal code on air-gapped/local open models (Granite, Qwen, DeepSeek) while renting frontier reasoning engines for high-complexity architectural design.
-5. **Agent Harness Slots & Sub-Agent Local Offloading**: Partition multi-agent execution into swappable slots (Model, Skills, Tools, Sub-Agents). Offload token-intensive sub-agent tasks (code exploration, AST symbol mapping) to local open-weight models ("Big decides, small types, big checks") toward an unmeasured token savings target.
-6. **Model Curation & AI Bill of Materials (AIBOM)**: `devops scan aibom` flags models that use `trust_remote_code` and compiles AI Bill of Materials (AIBOM) records; automated model curation and static AST/Semgrep inspection before GPU provisioning remain visionary themes with no implementation yet.
-7. **Model Dependency Chaos Engineering & Slow-Zone Resilience**: Deliberately test fallback models ("Chaos Monkey for Models") against tool suites and keep documentation/CLI `--help` 100% synchronized so lesser models can pilot automation without human coaching.
-8. **Evidence-First Code Reviews**: A finding exists only when one of these produces it: a pinned, version-aware analysis tool; a vulnerability database; a language or dependency fact confirmed at the versions the project declares and locks; a rule from the project's tested rule pack (reference-exploit rules included, admitted by a person); or a replayable sandbox observation. The pipeline checks its location against the reviewed commit before reporting it. The review keeps a reference library: official language, dependency, tool and practice documentation, plus the project's own knowledge-base manuals where the versions they state match. The library is pinned to the versions the reviewed project declares and locks, derived from the project itself, refreshed as a side effect of use, and reported for coverage in every review. Language models correlate, investigate, explain and plan across findings, but never create, re-rate or overturn one. Their quotes, citations and version claims are checked before they are shown. A proposed fix counts only when re-running the same tools and the project's tests on the patched tree confirms it. Review work runs as content-addressed jobs, so no GPU host idles while the queue holds work it can serve. Every review states what it checked, with which versions, and what it could not check.
-9. **Zero Boilerplate & Standard Library Leverage**: Expressive integration of modern standard library utilities (`pathlib`, `ast`, `collections`, `itertools`, `functools`), Pydantic v2 schemas, and strict block-nesting discipline via Ruff `PLR1702` ([Quality limits](../CONTRIBUTING.md#quality-limits)).
-10. **Complete Observability Triad & Centralized Kubernetes Logging**: Unified telemetry integrating Prometheus client metrics, Tempo/OTel distributed tracing, and Grafana Loki centralized log aggregation with LogQL CLI querying and agentic incident diagnosis.
-11. **Pre-1.0 Alpha Velocity & Post-1.0 SemVer Change Management**: Until at least release `1.0.0`, `devops-cli` is active alpha software with no intention of maintaining backwards compatibility. The codebase must remain clean of legacy references and obsolete shims at all times so that it can reach maturity at a reasonable rate. Any version after `1.0.0` will follow strict semantic versioning conventions, and use all change management best practices including feature flags, deprecations, and migration functionality.
-12. **Hypothesis-Driven Trial-and-Error & Counterexample-Guided Synthesis (CEGIS)**: Never rely on fragile single-shot generation for complex defects, performance bottlenecks, or refactorings. Formulate falsifiable hypotheses, explore solution trees (Tree-of-Thought / MCTS) in ephemeral shadow worktrees, accumulate failing counterexamples as formal negative constraints (CEGIS), enforce cascading fast-fail verification gates, and minimize discovered patches to atomic, Pareto-optimal diffs.
-13. **Cognitive Information Foraging & Syntopical Epistemic Hygiene**: Agents must read, research, and gather information with human-like cognitive discipline—prioritizing inspectional multi-scale outlines over monolithic token dumps, traversing information scent cues with backtracking, maintaining active marginalia, triangulating claims against ground-truth primary sources, and synthesizing syntopical mental models that resolve dialectical contradictions.
-14. **Autonomous Agentic Project Governance & Grounded Lifecycle Orchestration**: Software delivery must be autonomously governed through closed-loop, agentic project management. Work items, review remediations, and architectural epics must be decomposed into atomic, traceable issues with grounded taxonomy, real-time board transitions across lifecycle states, explicit dependency tracking, and dynamic WIP budgeting to eliminate ungrounded development and project drift.
-15. **Reactive Terminal Ergonomics & Unified Workstation Command Center**: The developer terminal is the primary operational canvas. The canvas is made of pinned open tools: `k9s` for Kubernetes, `gh-dash` for pull requests and issues, and `tuicr` for diff review. The devtools image installs each one. `devops dashboard` covers only what no open tool covers, in a reactive terminal interface with non-blocking async workers, master-detail split screens and live log streaming.
-16. **Stochastic Language Bound by Deterministic Mechanical Oracles & Feedback Inversion**: Autonomous engineering velocity relies on pairing probabilistic LLM token generation with deterministic mechanical oracles (AST complexity parsers, negative JSON schema validation, POSIX process group containment, and pre-flight boundary limits). As quality gates reach 100% pass rates, feedback loops dynamically invert from reactive defect remediation to proactive quality elevation: complete docstrings, type hints and tests.
+One tool that takes care of the routine work around Git, Kubernetes and code review, for an engineer at a terminal and for an AI agent. A person stays in charge of each change to the code.
+
+## Principles
+
+devops-cli follows these principles today. Each one links the document that describes it.
+
+1. **Work in a dev container.** Each contributor gets the same tools and the same Python version ([dev container guide](DEVCONTAINER_USAGE.md)).
+2. **Keep secrets in a secret store.** Tokens and API keys go to the keyring of the operating system, and no configuration file holds one ([security policy](../SECURITY.md)).
+3. **Check each outgoing connection.** The HTTP clients check the address that they connect to, and they refuse cloud metadata addresses ([security policy](../SECURITY.md)).
+4. **Let tools find the defects.** A review finding comes from a scanner, a vulnerability database, a tested rule or a sandbox run. A language model connects and explains the findings ([ADR 0053](adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md)).
+5. **Use a rule before a model.** When a fixed rule can make a decision, the rule makes it ([ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md)).
+6. **Use an open tool before new code.** `k9s`, `gh-dash` and `tuicr` do their part well, so the dashboard covers only what no open tool covers ([dashboard tabs audit](DASHBOARD_TABS_AUDIT.md)).
+7. **Test new behavior first.** A change also passes limits for coverage, complexity and nesting ([quality limits](../CONTRIBUTING.md#quality-limits)).
+8. **Make the work visible.** Metrics, traces and logs show what the tool and its services do ([telemetry](TELEMETRY.md)).
+9. **Plan in public.** Each item is a GitHub issue with a written plan, and a person merges each code change ([ADR 0062](adr/0062-openspec-changes-plan-each-item.md), [SDLC workflow](SDLC.md)).
+10. **Change freely before `1.0.0`.** The project is alpha software, so a release can change a command. From `1.0.0` it follows semantic versioning ([versioning policy](../RELEASE_CYCLE.md#versioning-policy)).
 
 ## Themes
 
-- **Cognitive Information Foraging & Epistemic Synthesis**
-- **Autonomous Trial-and-Error Synthesis, MCTS & Delta-Debugging**
-- **Autonomous Multi-Repo Fleet Governance, Dependency DAG & Continuous Reconciler**
-- **IDE Native Agentic Ecosystem & VS Code Companion**
-- **Cloud-Native Mesh, Distributed Inference & Multi-Cluster Federation**
-- **Cloud Web Agent, Copilot Extension & Autonomous CI Self-Healing**
+These themes have open issues:
 
-## Major visionary themes
+- **Shared project memory:** agents and people find earlier decisions and documents in one index ([#4624](https://github.com/dan-petty/devops-cli/issues/4624)).
+- **Better search for AI answers:** measure and improve how the tool finds the right document ([#4961](https://github.com/dan-petty/devops-cli/issues/4961)).
+- **Graded agent work:** measure how well each agent job does, and choose the model from the result ([#5164](https://github.com/dan-petty/devops-cli/issues/5164)).
+- **Reviews of a whole project:** look back at a release or at a month, and not only at one change ([#4679](https://github.com/dan-petty/devops-cli/issues/4679)).
+- **Issue care:** keep the issues sorted, current and complete ([#4780](https://github.com/dan-petty/devops-cli/issues/4780)).
+- **A sturdier roadmap Service:** run its jobs on Argo Workflows and keep their shared state in Valkey ([#4517](https://github.com/dan-petty/devops-cli/issues/4517)).
 
-### Enterprise fleet intelligence, autonomous distributed swarms & Air-Gapped sovereign ops
-- **Multi-Agent Swarm Consensus Protocols**: Decentralized Byzantine-fault-tolerant and Raft-style consensus algorithms enabling heterogeneous subagent swarms to independently validate architecture proposals, patch candidates, and security policies without single-agent bias.
-- **Air-Gapped & Sovereign Enclave Operations**: Turnkey execution mode operating in strictly disconnected, classified, or air-gapped network enclaves. Enforces zero egress policies, local cryptographic hardware token signing (PKCS#11, YubiKey), and local air-gapped vector/model indexing.
-- **Enterprise Policy as Code & Semantic Commit Gates**: Integration with Open Policy Agent (OPA), Gatekeeper, and Kyverno for continuous semantic policy enforcement on every commit, PR, and Kubernetes manifest.
-- **Heterogeneous GPU & Accelerator Fleet Orchestration**: Dynamic workload dispatch and migration across heterogeneous hardware pools (NVIDIA CUDA, Apple Silicon Metal, AMD ROCm, Intel Gaudi), auto-tuning quantization ($4\text{-bit}$, $8\text{-bit}$, $16\text{-bit}$) and batch sizes per device architecture.
-- **Differential Privacy Federated Knowledge Mesh**: Secure, privacy-preserving cross-organization knowledge federation allowing multi-repo teams to share learned architectural patterns, defect remediations, and performance profiles without leaking intellectual property or proprietary source code.
+## Ideas
 
-### Self-Evolving autonomous systems engineering, neurosymbolic synthesis & continuous formal verification
-- **Neurosymbolic Program Synthesis & SMT Proof Verification**: Unifies large language model generative heuristics with rigorous Satisfiability Modulo Theories (SMT) solvers (Z3, CVC5) to mathematically prove the correctness, termination, and memory safety of generated critical-path algorithms.
-- **Continuous Evolutionary Codebase Mutator & Self-Optimization**: Autonomous background engine continuously applying genetic programming, AST mutations, and empirical benchmarks to discover optimal data structures, zero-allocation memory layouts, and algorithmic micro-optimizations.
-- **Full-Lifecycle Autonomous Product Engineering**: End-to-end autonomous discovery, specification, implementation, formal verification, canary deployment, and operational monitoring of complex software capabilities from high-level natural language intent to production stability.
-- **Formally Verified Kernel & Sandbox Isolation Proofs**: Machine-checked mathematical proofs (via Coq or Lean 4) establishing formal containment, non-interference, and information flow security for all workstation sandbox runtimes and dynamic code execution environments.
+Nobody has planned these ideas yet, and some of them may never happen. To move one forward, open an issue and say what problem it solves for you.
+
+- Send sensitive code to a local model, and use a hosted model only for the hard parts.
+- Test how well the tool works when the usual model is not available.
+- Check a model before it runs on a GPU of your own.
+- Try several fixes for a hard defect in parallel, and keep the smallest one that passes.
+- Keep a group of repositories in line with one set of rules.
+- Support networks with no internet access.
+- Check policies on each commit with Open Policy Agent, Gatekeeper or Kyverno.
+- Spread model work over different kinds of GPU.
+- Share lessons between teams, with no private code in them.
+- Prove the most important code and the sandbox limits with formal methods.
+- Add a VS Code extension.

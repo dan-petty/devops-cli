@@ -24,7 +24,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum  # noqa: F401
@@ -167,22 +167,26 @@ from devops_cli.roadmap.stage.stage_plan_checks import (
     alert_firing,
     alert_name,
     alert_prometheus,
-    cause_findings,
     citation_findings,
     false_premise,
     is_incident_body,
     merged_fixes,
-    sample_findings,
-    verdict_findings,
+    secret_findings,
+    text_findings,
 )
-from devops_cli.roadmap.stage.stage_plan_review import PlanReview, plan_changed, review_plan
+from devops_cli.roadmap.stage.stage_plan_review import (
+    WrittenPlan,
+    plan_changed,
+    read_plan,
+    review_plan,
+)
 from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import Item, PremiseRecordKey, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
 from devops_cli.roadmap.workspace_timeouts import WORKSPACE_TOOL_NAMES
-from devops_cli.security.sanitizer import find_secret, mask_secrets
+from devops_cli.security.sanitizer import mask_secrets
 
 _GIT_OPERATION: Final[str] = "roadmap.stage.phases"
 _CODER_PROMPT: Final[str] = "roadmap_stage_coder.md"
@@ -948,33 +952,59 @@ def _check_plan(
     log: StageRunLog,
     history: list[ModelMessage],
 ) -> tuple[list[ModelMessage], str | None]:
-    """Check the plan and give its confirmed defects to `agent` one time, after the messages
-    `history` of its run (#12055). Gives the messages of the repair, and the commit of the checked
-    plan when `publish` must get that one. A check that fails does not hold the plan back, because
-    the review of the pull request comes after it. The log says how the check ended."""
+    """Check the plan and give its faults to `agent` one time, after the messages `history` of its
+    run: the confirmed defects of the reviewer (#12055) and the findings of the text for which
+    `publish` refuses the plan. Gives the messages of the repair, and the commit of the checked plan
+    when `publish` must get that one. A reviewer that fails does not hold the plan back, because the
+    review of the pull request comes after it. The log says how the check ended."""
     if _seconds_left(inputs) < CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS:
         _log_check("no_time")
         return [], None
+    root = _change_root(inputs)
+    plan: WrittenPlan | None = None
+    defects: tuple[str, ...] = ()
+    failed = ""
     with attempt_context() as spend:
         try:
-            review = review_plan(
-                clone,
-                inputs.base,
-                _change_root(inputs),
-                item=inputs.item,
-                title=inputs.title,
-                body=inputs.body,
-            )
+            plan = read_plan(clone, inputs.base, root)
+            if plan is not None:
+                defects = review_plan(
+                    clone,
+                    inputs.base,
+                    root,
+                    plan,
+                    item=inputs.item,
+                    title=inputs.title,
+                    body=inputs.body,
+                )
         except _RUN_ERRORS as error:
-            _log_check(f"failed ({type(error).__name__})", spend, seconds=spend.seconds)
-            return [], None
+            failed = f"failed ({type(error).__name__})"
         seconds = spend.seconds
-    if review is None or not review.defects:
-        _log_check("no_check" if review is None else "clean", spend, seconds=seconds)
+    findings = text_findings(plan.files, repo=inputs.repo, body=inputs.body) if plan else []
+    if plan is None or not (findings or defects):
+        _log_check(failed or ("clean" if plan else "no_check"), spend, seconds=seconds)
         return [], None
-    messages, result = _repair_plan(agent, clone, inputs, log, history, review)
-    _log_check(result, spend, len(review.defects), seconds)
-    return messages, review.commit if result.startswith("repair_") else None
+    task = _repair_task(findings, defects)
+    first = log.unverified
+    messages, result = _repair_plan(agent, clone, inputs, log, history, plan.commit, task)
+    ended = f"{failed}, {result}" if failed else result
+    _log_check(ended, spend, len(findings) + len(defects), seconds)
+    # A plan with a finding cannot pass `publish`, which checks the edits of a stopped repair again.
+    fall_back = result.startswith("repair_") and not findings
+    if fall_back or (result != "repaired" and log.unverified is None):
+        log.unverified = first
+    return messages, plan.commit if fall_back else None
+
+
+def _repair_task(findings: Sequence[str], defects: Sequence[str]) -> str:
+    """The task of the repair: the findings of the text, then the defects of the reviewer."""
+    texts = MESSAGES.roadmap
+    parts = []
+    if findings:
+        parts.append(texts.stage_agent_task_findings.format(findings="\n".join(findings)))
+    if defects:
+        parts.append(texts.stage_agent_task_defects.format(defects="\n".join(defects)))
+    return "\n\n".join(parts)
 
 
 def _repair_plan(
@@ -983,14 +1013,14 @@ def _repair_plan(
     inputs: StageAgentInput,
     log: StageRunLog,
     history: list[ModelMessage],
-    review: PlanReview,
+    commit: str,
+    task: str,
 ) -> tuple[list[ModelMessage], str]:
-    """Give the defects of `review` to `agent`. Gives the messages of the run and its result:
-    `repaired`, `kept` when the plan did not change, `repair_failed` when the run stopped, or
-    `repair_unverified` when it ended with no check of its edits. Only a repaired plan loses the
-    unverified end of the first run."""
-    first, log.unverified = log.unverified, None
-    task = MESSAGES.roadmap.stage_agent_task_defects.format(defects="\n".join(review.defects))
+    """Give the repair `task` of the plan in `commit` to `agent`. Gives the messages of the run and
+    its result: `repaired`, `kept` when the plan did not change, `repair_failed` when the run
+    stopped, or `repair_unverified` when it ended with no check of its edits. `log` holds the
+    unverified end of this run only."""
+    log.unverified = None
     result = "repaired"
     with capture_run_messages() as messages:
         try:
@@ -1002,12 +1032,10 @@ def _repair_plan(
             )
             if log.unverified is not None:
                 result = "repair_unverified"
-            elif not plan_changed(clone, review.commit, _change_root(inputs)):
+            elif not plan_changed(clone, commit, _change_root(inputs)):
                 result = "kept"
         except _RUN_ERRORS as error:
             result = f"repair_failed ({type(error).__name__})"
-    if result != "repaired":
-        log.unverified = first
     return messages, result
 
 
@@ -1549,9 +1577,7 @@ class _Publish:
     def check_text(self, files: Mapping[str, str], findings: _Findings) -> None:
         """Add the findings of the text of the plan: its verdict line, its samples, the cause of an
         alert, and the state on GitHub of each item that it claims (`stage_plan_checks`)."""
-        findings.plan.extend(verdict_findings(files))
-        findings.plan.extend(sample_findings(files, repo=self.state.repo))
-        findings.plan.extend(cause_findings(files, self.target.item.body))
+        findings.plan.extend(text_findings(files, repo=self.state.repo, body=self.target.item.body))
         try:
             read = partial(get_github_session().client.get_issue, self.state.repo)
             findings.plan.extend(
@@ -1563,11 +1589,8 @@ class _Publish:
     def check_content(self, files: Mapping[str, str]) -> None:
         """Refuse a secret and a date of the change other than the date of `prepare`."""
         texts = MESSAGES.roadmap
-        for path, text in files.items():
-            if finding := find_secret(text):
-                raise RoadmapStageError(
-                    texts.stage_secret.format(path=path, line=finding.line, label=finding.label)
-                )
+        if secrets := secret_findings(files):
+            raise RoadmapStageError(" ".join(secrets))
         meta = files.get(f"{self.root}/.openspec.yaml")
         found = _CREATED.search(meta or "")
         created = self.state.created.isoformat() if self.state.created is not None else ""

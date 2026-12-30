@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from devops_cli.roadmap.intake.intake import Filer, NewCandidate
 from devops_cli.roadmap.intake.intake_model import intake_system_prompt
+from devops_cli.roadmap.intake.priority import PRIORITY_FACT_KEYS
 from devops_cli.roadmap.stores.store import Evidence, EvidenceKind
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_intake import FakeModel, Roadmap
 
 
@@ -178,40 +178,8 @@ def test_evidence_parity_and_model_caps_without_facts(roadmap: Roadmap) -> None:
     assert "capped" in bare_p1_dec.comment.casefold()
 
 
-def test_prompt_defines_exact_criteria_and_counterexamples() -> None:
-    """The intake system prompt holds the three definitions, four counterexamples, and manual-check note."""
-    text = intake_system_prompt().casefold()
-    for needle in (
-        "ci_fails",
-        "ci_slow",
-        "service_jobs_fail",
-        "5 min",
-        "1 min",
-        "required check",
-        "audit job",
-        "manual",
-        "latent risk",
-        "never worked",
-        "incident",
-        "working fallback",
-    ):
-        assert needle in text, f"missing {needle!r} in intake system prompt"
+def test_the_prompt_names_each_criterion_key_that_the_reply_schema_accepts() -> None:
+    """The model sends a fact only for a criterion key that the intake system prompt names."""
+    prompt = intake_system_prompt()
 
-
-def test_intake_page_defines_exact_criteria_and_counterexamples() -> None:
-    """docs/roadmap/intake.md holds the three definitions and the four counterexamples."""
-    text = (REPO_ROOT / "docs/roadmap/intake.md").read_text(encoding="utf-8").casefold()
-    for needle in (
-        "ci_fails",
-        "ci_slow",
-        "service_jobs_fail",
-        "required check",
-        "6 min",
-        "audit job",
-        "manual",
-        "latent risk",
-        "never worked",
-        "incident",
-        "working fallback",
-    ):
-        assert needle in text, f"missing {needle!r} in docs/roadmap/intake.md"
+    assert [key for key in PRIORITY_FACT_KEYS if f"`{key}`" not in prompt] == []

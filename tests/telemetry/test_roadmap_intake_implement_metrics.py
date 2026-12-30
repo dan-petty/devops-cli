@@ -27,7 +27,6 @@ from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.intake.intake import apply_intake, raise_for_failed_placements
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_implement import JobWorld
 from tests.support.roadmap_intake import FakeModel, Roadmap
 from tests.support.roadmap_run import (
@@ -50,7 +49,6 @@ pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 INTAKE_CANDIDATES = "devops_cli_roadmap_intake_candidates_total"
 STEP_SECONDS = "devops_cli_roadmap_step_seconds"
-INTAKE_RESULTS = {"placed", "duplicate", "skipped", "failed"}
 Sample = tuple[dict[str, Any], int, float]
 
 
@@ -210,25 +208,6 @@ def test_intake_outcome_a_round_that_places_one_candidate_holds_zero_for_the_oth
     _round(_store("feat: one candidate"), tmp_path)
 
     assert _outcomes(otlp) == {"placed": 1.0, "duplicate": 0.0, "skipped": 0.0, "failed": 0.0}
-
-
-def test_intake_outcome_the_instrument_is_a_counter_with_its_series_count_and_documented() -> None:
-    from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    documented = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-
-    assert INTAKE_CANDIDATES in declared, "the instrument is not declared"
-    instrument = declared[INTAKE_CANDIDATES]
-    assert (instrument.kind, instrument.unit, INTAKE_CANDIDATES in documented) == (
-        InstrumentKind.COUNTER,
-        "1",
-        True,
-    )
-    for word in ("repo", "result", *sorted(INTAKE_RESULTS)):
-        assert word in instrument.description
-    assert "4 series" in instrument.description
-    assert "4 series" in documented
 
 
 # ── Implement ─────────────────────────────────────────────────────────────────

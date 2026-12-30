@@ -157,13 +157,6 @@ Intake SHALL include `retitle_fault` on triage requests when title rules are mar
 - **WHEN** `plan_intake` and `apply_intake` process a candidate and a placed item with title-rule `retitle.fault` marks alongside a body-only fault item and a clean item
 - **THEN** only the two title-faulted items receive rewritten titles and cleared `retitle.fault` marks, and the fixes counter increments by 2
 
-### Requirement: Non-model row and zero-request dry run
-`NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, `devops roadmap retitle` *(example)* SHALL be removed with no shim, `ai.tasks.retitle` SHALL be rejected by configuration loading, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
-
-#### Scenario: Dry run and command removal
-- **WHEN** `devops roadmap step retitle --dry-run` runs and `devops roadmap retitle --help` *(example)* is invoked
-- **THEN** `--dry-run` sends 0 GitHub or model requests and `devops roadmap retitle --help` *(example)* exits non-zero
-
 ### Requirement: Intake rewrites a placed title only from a current mark
 Intake SHALL rewrite the title of an open placed item from its `retitle.fault` mark only when the mark `retitle.checked` equals the hash of the title, the text of a person in the body and the `stage.pr` mark that intake reads. Otherwise intake SHALL leave the title and the mark, and the next pass of the retitle step checks the item again.
 
@@ -200,3 +193,10 @@ The retitle step SHALL read the issue forms of a repository only when an item is
 #### Scenario: Two runs inside the hour
 - **WHEN** the step runs twice with a due item each time, less than 1 hour apart
 - **THEN** the store lists the template folder once, and it lists it again after the hour
+
+### Requirement: Retitle row with no model and a dry run with no request
+`NO_MODEL_ROWS` SHALL include `retitle`, `MODEL_ROWS` SHALL omit `retitle`, and `devops roadmap step retitle --dry-run` SHALL send 0 requests and emit one JSON result line.
+
+#### Scenario: Dry run
+- **WHEN** `devops roadmap step retitle --dry-run` runs
+- **THEN** `--dry-run` sends 0 GitHub or model requests
