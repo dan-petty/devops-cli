@@ -154,7 +154,8 @@ a {
   color: var(--color-status-error);
 }
 
-.status-mark.status-info {
+.status-mark.status-info,
+.status-mark.status-unknown {
   color: var(--color-status-info);
 }
 

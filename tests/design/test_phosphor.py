@@ -750,13 +750,16 @@ def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_p
 
 # ---------- The parts of a page with service status and metrics (#11040) ----------
 
-# The four states of a status mark: the variant, which the layer and the reports share, and the word.
+# The five states of a status mark: the variant, which the layer and the reports share, and the word.
 _STATES: Final[tuple[tuple[str, str], ...]] = (
     ("ok", "OK"),
     ("warn", "Warn"),
     ("fail", "Fail"),
     ("info", "Info"),
+    ("unknown", "Not known"),
 )
+# The color token of a state whose variant has another name. "Not known" is neutral, as "Info" is.
+_STATE_COLORS: Final[dict[str, str]] = {"fail": "error", "unknown": "info"}
 _REPORT_TEMPLATE: Final[Path] = REPO_ROOT / "src/devops_cli/templates/report.html.j2"
 
 
@@ -772,7 +775,7 @@ def _merged(css: str, selector: str) -> dict[str, str]:
 
 def test_the_status_mark_has_the_form_and_the_shapes_of_a_report() -> None:
     """A status mark of the layer and a status mark of a report have the same box, the same text
-    and the same four colors. `docs/DESIGN.md` gives the four shapes of the report template (T6)."""
+    and the same colors. `docs/DESIGN.md` gives the five shapes of the report template (T6)."""
     form = ("display", "align-items", "gap", "font-family", "font-size", "line-height")
     layer, report = _merged("phosphor", ".phosphor-status"), _merged("report", ".status-mark")
     shapes = re.findall(
@@ -1040,7 +1043,7 @@ def test_the_parts_of_a_service_page_have_their_form_in_each_theme(
             for marks in (found["status"], *found["alerts"])
         ] == [
             {
-                state: [values[f"color-status-{'error' if state == 'fail' else state}"]] * 2
+                state: [values[f"color-status-{_STATE_COLORS.get(state, state)}"]] * 2
                 for state, _word in _STATES
             }
         ] * 3

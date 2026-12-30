@@ -481,7 +481,8 @@
 .phosphor-status.phosphor-status--fail {
   color: var(--color-status-error);
 }
-.phosphor-status.phosphor-status--info {
+.phosphor-status.phosphor-status--info,
+.phosphor-status.phosphor-status--unknown {
   color: var(--color-status-info);
 }
 

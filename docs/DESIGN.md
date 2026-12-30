@@ -8,6 +8,7 @@ This spec sets the look of every devops-cli artifact: the docs site, the README 
 - **Layout.** The layout model of Tufte CSS 1.9.0: a reading column, margin notes and wide figures.
 - **Look.** Measured traits of the Google SRE books and of sre.google: an editorial, calm page that holds much information, with much white space. Headings have the regular weight. The reading text is 18 px on a 28.8 px line. Tables are rules and measured numbers. A caption "Figure N-M." is below each figure, and a caption "Table N-M." is above each table. Diagrams use few colors.
 - **Page frame.** The [phosphor layer](#phosphor-layer) adds the look of the concept "phosphor session" to the frame of a page. The light theme shows a paper teletype printout, and the dark theme shows a phosphor CRT. Charts, tables and dashboards keep the look of this section.
+- **Drawings and facts.** dan-petty/technoscaper gives the [drawing rules](#drawing-rules), the [fact rules](#fact-rules) and the [page rules](#page-rules), and it draws the pictures. The page frame stays the phosphor layer.
 - **Practice.** The SRE practice ([the SRE guideline](guidelines/sre.md)) gives the dashboard and report patterns: the SLO panel, the error budget, the multiwindow burn rate with one page line for each window, the four golden signals, toil, capacity and the postmortem outline.
 - **Type.** The Adobe Source family (OFL-1.1): Source Serif 4, Source Sans 3 and Source Code Pro.
 - **Not used.** The colors of the Google logo, Google marks and logos, and the Google Sans and Product Sans fonts. No artifact looks like a Google product or page.
@@ -190,7 +191,7 @@ Code blocks are 14 px on a 1.5 line, and inline code is 0.875 em. The `h1` of a 
 - **Numbers.** Each numeric cell, stat and tick uses `tabular-nums lining-nums`. Numbers align right with fixed decimals in each column. Write `,` as the thousands separator, the minus sign U+2212 for a negative value, and a no-break space between a number and its unit ("212 ms", "99.9 %"). Write a multiplier with no space and the sign U+00D7 ("14.4×"). Use IEC prefixes for bytes (KiB, MiB, GiB), ISO 8601 dates and 24-hour UTC times ("14:00 UTC").
 - **Case.** Use sentence case for each heading, title, panel title, axis title, legend, form label and table header. Do not use all capitals, but for acronyms, unit symbols and the terminal text of the [phosphor layer](#rules-of-the-layer).
 - **Measure.** Reading text is 40rem wide (about 70 characters). Figures and tables are up to 60rem wide.
-- **Status marks.** On web pages, a status mark is an inline SVG shape, not a font glyph: web fonts do not have all mark glyphs. [Markup of the parts of a service page](#markup-of-the-parts-of-a-service-page) gives the four shapes.
+- **Status marks.** On web pages, a status mark is an inline SVG shape, not a font glyph: web fonts do not have all mark glyphs. [Markup of the parts of a service page](#markup-of-the-parts-of-a-service-page) gives the five shapes.
 
 ## Spacing and layout
 
@@ -265,7 +266,7 @@ The phosphor layer is the frame of each page of the project and of its sites (#1
 | Link card | `phosphor-link-card` | A card that is one link: an `a` element with `phosphor-card` also. Parts: a line of a directory list (`__path`, with `__mode`). |
 | Steps | `phosphor-steps` | An `ol` of an order of work. Each item gets a counter such as `[01]`. The variant `--total` shows the number of steps also, such as `[01/03]`: the page sets `--phosphor-steps-total` on the list to a string, such as `"03"`. |
 | Facts | `phosphor-facts` | A `dl` of short values, with one `div` for each pair of `dt` and `dd`. |
-| Status mark | `phosphor-status` | The state of a thing: an inline SVG shape and one `span` with the word (T6). Variants: `--ok`, `--warn`, `--fail` and `--info`. More text can follow the word, such as "Warn (1/2)". A page error is a status mark also: a `p` with `--fail` and `role="alert"`, whose text starts with "Fail:". |
+| Status mark | `phosphor-status` | The state of a thing: an inline SVG shape and one `span` with the word (T6). Variants: `--ok`, `--warn`, `--fail`, `--info` and `--unknown`. More text can follow the word, such as "Warn (1/2)". A page error is a status mark also: a `p` with `--fail` and `role="alert"`, whose text starts with "Fail:". |
 | Meter | `phosphor-meter` | A `<meter>` for a measured value between limits, such as the used memory. The browser takes the length and the color from the attributes, so the page sets no style and no class for the state. |
 | Table | `phosphor-table` | A `table` of measured values that follows the [table rules](#table-rules). Parts: the scroll box around the table (`__box`, T7), a number and the header of its column (`__number`, T4), and an identifier in the mono face (`__name`). |
 | Field | `phosphor-field` | A text input or a search input (`input`). It has the width of its container. The page gives its name with a `label` or with `aria-label`: a placeholder is not a name. |
@@ -277,13 +278,14 @@ The hero frame `phosphor-hero` is not a component. It holds the display heading 
 
 ### Markup of the parts of a service page
 
-A page draws the shape of a status, because a stylesheet cannot give an inline SVG. The four shapes are the shapes of the reports:
+A page draws the shape of a status, because a stylesheet cannot give an inline SVG. The five shapes are the shapes of the reports:
 
 ```html
 <span class="phosphor-status phosphor-status--ok"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.5 7 10.5 11 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>OK</span></span>
 <span class="phosphor-status phosphor-status--warn"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.5 15,14 1,14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><line x1="8" y1="6" x2="8" y2="10" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="12" r="0.8" fill="currentColor"/></svg><span>Warn</span></span>
 <span class="phosphor-status phosphor-status--fail"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="5,1.5 11,1.5 14.5,5 14.5,11 11,14.5 5,14.5 1.5,11 1.5,5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 6 10 10M10 6 6 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Fail</span></span>
 <span class="phosphor-status phosphor-status--info"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="11.5" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="4.8" r="0.8" fill="currentColor"/></svg><span>Info</span></span>
+<span class="phosphor-status phosphor-status--unknown"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.6 1.8"/></svg><span>Not known</span></span>
 ```
 
 The status and the metrics of a service are in its card, and the state of a button is in its ARIA attribute:
@@ -343,7 +345,7 @@ In Python, `devops_cli.design.phosphor_css()` gives the five files as one text.
 | C7 | Color | At most 3 colored series (`chart.max-series`), in the order `cat.1` to `cat.3`, plus "Other" in `color.data.neutral`. Color follows the entity. Status colors show only a state. Text never has a series color. Each series has its dash pattern, a direct label at a peak or at the end of the line, and a legend when the chart has 2 or more series. |
 | C8 | References | Thresholds, targets and SLO lines are 1 px lines with the dash `2 2` and a direct label at the left end in the plot, so the label stays visible when the chart scrolls on a phone. Labels have a 3 px halo in `color.bg`. Deploys and incidents are vertical 1 px dotted lines in `color.fg-muted` with a label above the plot. |
 | C9 | Sample size | Each aggregate states n and the window. Do not show p99 when n is less than 100, or p95 when n is less than 20: print "low sample" and the n. The caption marks each window with n less than 30. |
-| C10 | Uncertainty | Show only measured intervals, as a band at `chart.band-opacity` (0.2) or as error bars, and name the method ("95 % CI, bootstrap, 1,000 resamples"). A range from minimum to maximum is not an interval. A benchmark shows the spread next to the median. |
+| C10 | Uncertainty | Show only measured intervals, as a band at `chart.band-opacity` (0.2) or as error bars, and name the method ("95 % CI, bootstrap, 1,000 resamples"). A range from minimum to maximum is not an interval. An own estimate follows F4. A benchmark shows the spread next to the median. |
 | C11 | Accessibility | An SVG chart has `role="img"` with a `title` and a `desc` that states the message. A data table follows in a `details` element. No information is only in a hover. |
 | C12 | SRE patterns | For an SLO over a window of 28 or 30 days (SRE workbook, Table 5-8, and the window catalogs of Sloth): (a) the SLO panel has four tiles: the SLO target with its window, the SLI over the window, the error budget left in %, and the burn rate now. Each tile shows a 36 px number and a state shape with a word. Budget thresholds: more than 25 % neutral, 0 to 25 % warn, less than 0 % error. (b) The error budget chart shows the budget left (%) over the window, from 100 %, with a dashed line of even burn to 0 % at the end of the window. (c) The burn-rate chart shows the 1 h series against its page line of 2 % of the budget, the 6 h series against its page line of 5 % of the budget, and the 1x line of the budget pace (a ticket on the 3-day window, 10 %). The page lines follow the SLO window: 13.44x and 5.6x for 28 days, 14.4x and 6x for 30 days. y starts at 0, and the unit is x. Never draw a 1 h series against the 6x line. (d) The golden signals, in the order of the book: latency of successful requests (s; p50, p95 and p99 as sequential steps 5, 7 and 9), traffic (reqps), errors (percentunit, with the SLO line) and saturation (percentunit, with the limit line). (e) Toil: stacked columns of hours each week from zero, 3 categories plus "Other", with labeled totals. (f) Capacity: the lines of use, request and limit, and the headroom as text. Label a projection as a projection. |
 | C13 | Terminal charts | A sparkline or a waterfall in the terminal prints the minimum, the maximum and the unit next to its block characters. Color never holds the meaning. |
@@ -382,11 +384,100 @@ One Grafana unit id for each quantity (`CONST_GRAFANA_UNIT_IDS` in `src/devops_c
 | T3 | Text | 14 px Source Sans 3 on a 1.4 line. The header is 600 in sentence case. Text aligns left. A cell does not wrap a number. |
 | T4 | Numbers | Numbers align right with `tabular-nums lining-nums` and fixed decimals in each column. Write `,` as the thousands separator, the minus sign U+2212. The unit is in the column header, not in the cells ("Latency, p95 (ms)"). A column of changes has a sign ("+2.4", "−8.1"). |
 | T5 | Empty and special values | A hyphen-minus `-` for no value in HTML and Markdown. "low sample" with the n when C9 applies. No emoji as data: write "Yes" or "Pass". |
-| T6 | State column | In HTML, an inline SVG shape with a word: a circle with a check for "OK", a triangle with "!" for "Warn", a hexagon with "x" for "Fail" and a square with "i" for "Info". In Markdown and the terminal, a text mark with the word. |
+| T6 | State column | In HTML, an inline SVG shape with a word: a circle with a check for "OK", a triangle with "!" for "Warn", a hexagon with "x" for "Fail", a square with "i" for "Info" and a dashed circle for "Not known" (F2). In Markdown and the terminal, a text mark with the word. |
 | T7 | Width | A table is in a box with `overflow-x: auto` (`tabindex="0"`, `role="region"`, `aria-labelledby` the caption), up to 60rem wide. The page never scrolls to the side. |
 | T8 | Markdown alignment | `\| :--- \|` for a text column and `\| ---: \|` for a number column, with spaces, in hand-written and generated files. |
 | T9 | Check results | One table format for check results, with the columns Check, Result and Link. |
 | T10 | Postmortem | Action items have the columns Item, Type, Owner role, Issue and State. A timeline has the columns Time (UTC) and Event. |
+
+## Drawing rules
+
+A drawing shows the parts of a thing, a way or a place. The rules come from dan-petty/technoscaper, a 3D world of technology, and they hold for a Mermaid diagram, a picture and hand-made line art. A chart follows the [chart rules](#chart-rules).
+
+| Rule | Name | Rule text |
+| :--- | :--- | :--- |
+| D1 | Use | Use a drawing where a reader needs an overview, as the table [Where a drawing is used](#where-a-drawing-is-used) tells. A drawing never shows a measured value: C1 forbids 3D there. When a sentence, a list or a table says the same, use that. |
+| D2 | Source | The source is plain Mermaid `flowchart` text in git, with no `init`, `style`, `classDef` or HTML. Nobody edits a picture by hand. A file `<name>.sha256` beside the picture holds the hash of the text, so `sha256sum --check` finds a picture that is older than its text. |
+| D3 | Picture pair | Technoscaper draws the text two times: in the style Axonometric for the light theme and in the style Phosphor for the dark theme. A `<picture>` element holds the two. A picture is 1200 x 630 px. |
+| D4 | Size | A flowchart has 15 boxes or fewer, in 6 groups or fewer. The name of a box has at most 28 characters, the name of a group 34 and the name of a line 24. A picture has 6 boxes or more. Split a larger flowchart, or write a table. |
+| D5 | Shape | The width and the height are between 1:2.5 and 2.5:1. A long chain turns a corner: the main way has one direction, and the parts beside it stand in groups. A chain that has no branch is a numbered list and not a diagram. |
+| D6 | Labels | No two texts overlap. A label stands on clear ground, near its part. The target for lines that cross, or that go through a text, is zero. Leave out a label that has no place, or show a number and a numbered list. |
+| D7 | One lit part | Only the lit part of an icon and the lines that carry something have the strong color. In hand-made line art, one part has `color.accent`. When the reader selects a part, that part is lit and the others step back. |
+| D8 | Dashes | A dashed outline marks a thing that is not certain: unknown, estimated, planned or ended. The caption tells which one. Mermaid on github.com has no dashed box, so there the name ends with "(planned)". A dash in a chart names its series (C7), so this rule does not apply to charts. |
+| D9 | Lines | A line starts on one thing and ends on another, with no gap. `-->` carries a call or data. `-.->` reads or watches. `==>` is the main way. The caption explains the forms when a drawing has more than one. |
+| D10 | Icons | An icon is a small model of the real device, or a sign that the industry knows. It has few large parts and one lit part, and no logo of a vendor. An icon of 28 px has at most 3 parts. A reader who does not see the names can tell what it is: if not, draw it again. |
+| D11 | Ground | The area behind text is quiet. `color.bg`, `color.surface`, `color.screen` and `color.band` have an OKLCh chroma of 0.02 or less. The strong color belongs to the drawing. |
+| D12 | Text beside it | The alt text states the message. The same facts are in text on the page: the Mermaid source, a list of the parts or 3 to 7 numbered steps. No fact is only in a picture. |
+| D13 | Scale | A drawing that compares sizes says "to scale" and has a ruler. A drawing whose sizes can mislead says "not to scale". |
+
+### Make a picture
+
+Technoscaper (MIT) is the drawing tool, and devops-cli has no renderer of its own ([ADR 0083](adr/0083-technoscaper-draws-the-pictures-of-the-projects.md)). The words of a name select the icon: "Ansible for nodes" gets a server, and "Helm packages" gets a parcel. A name with no known word gets a plain box, so select a name that tells what the thing is.
+
+1. Write the text to `<name>.mmd`, and keep the limits of D4.
+2. Open the scene "Diagram" of <https://technoscaper.danielpetty.com/> and paste the text. The page puts the drawing in its address after `#`, and a browser does not send that part to a server.
+3. In a clone of dan-petty/technoscaper, take the two pictures. `plate` is the style Axonometric, and `<code>` is the part of the address from `pako:`:
+
+   ```bash
+   export SIZE=1200x630 SHOT_BROWSER=local EVAL='document.getElementById("foot").hidden = true'
+   tools/shot.sh out parts-light 'ui=0#diagram-plate-<code>'
+   tools/shot.sh out parts-dark 'ui=0#diagram-phosphor-<code>'
+   ```
+
+4. Look at the two pictures. Correct the text until D5, D6 and D10 hold.
+5. Run `sha256sum <name>.mmd > <name>.sha256`, and commit the text, the hash and the two pictures.
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/parts-dark.png">
+  <img src="docs/assets/parts-light.png" width="1200" height="630" alt="A person or an AI agent asks, devops-cli runs the tools">
+</picture>
+```
+
+### Where a drawing is used
+
+| Surface | Drawing | Reason |
+| :--- | :--- | :--- |
+| Head of a README, head of a docs site | One picture pair of the parts of the project | The reader decides in seconds if the project is useful |
+| Preview card of a repository or a site | The same picture, with the name and one line of text | A card has one job, and equal cards tell nothing apart |
+| Architecture page | Mermaid text, and a picture pair for the overview | The text stays readable, and the picture gives the orientation |
+| Front page of danielpetty.com | Hero art, and one icon for each project | The page is the public entry to the projects |
+| 404 page | An empty plate with a dashed outline (D8) | The page is not there |
+| Start page, index of a content store | An icon of 28 px in `phosphor-card__icon` | A menu is scanned by shape |
+| Grafana dashboard, chart, table, log | None | Depth makes a value harder to read |
+| Report, postmortem | Mermaid text only | The finding is the message |
+| Terminal output, resume, changelog, hosted service UI | None | The surface has no place for a picture, or its reader does not want one |
+
+Technoscaper is the source of these rules and no target of the page frame. It takes the floors of this spec: text of 12 px or more, the contrast ratios, the focus outline and a word for each state.
+
+## Fact rules
+
+The rules hold for each text, table, chart, report and page that states a fact.
+
+| Rule | Name | Rule text |
+| :--- | :--- | :--- |
+| F1 | Source | A fact that a reader can doubt has its source directly after it: a link with the name of the publisher. A list of sources gives the date of reading (`YYYY-MM-DD`). If no source gives a number, leave the number out. |
+| F2 | Not known | A value with no reading has the state "Not known" (T6). It is never OK, never zero and never empty. A summary counts it apart: "7 of 9 are OK, 2 are not known". A check that did not run is "Not run" and not "Pass". |
+| F3 | Time of a reading | A live value and a stored value show the time of the reading in UTC. A page tells if the value is live or stored. A page that cannot read again shows the last value with its time. |
+| F4 | Own estimate | An own estimate starts with "About" and says "our estimate". It gives the range, the calculation and the sources. It uses only facts of the thing itself, never the values of similar things. In a drawing it has a dashed outline (D8), and in a chart its name holds the word "estimate". |
+| F5 | Claim | A statement of a party about itself is a claim until another source confirms it. A comparison marks each one as "Confirmed", "Differs" or "Claim". An own measurement is "Measured". |
+| F6 | Limits | A data set, a benchmark and a report tell what they leave out and what they cannot show. The limit stands beside the result, not only in another document. |
+| F7 | Counts | Write a count in a text only when a command makes it or a check compares it. If not, leave it out. |
+| F8 | Credits | A picture, a font or a data set of another party has its credit, its license and its address in the repository that shows it. |
+
+## Page rules
+
+The rules hold for each web page of the project.
+
+| Rule | Name | Rule text |
+| :--- | :--- | :--- |
+| P1 | Addresses | A thing that a reader can select has an address that opens it again. A new name does not change the address. When a page moves, the old address leads to the new one. |
+| P2 | Keys | Show a hot key only when the page handles it. The brackets of a hot key that only decorate have `aria-hidden="true"`. |
+| P3 | Motion and data | `prefers-reduced-motion` stops the motion and never the data. |
+| P4 | Input of the reader | Text that a reader enters stays in the browser. In an address it stands only after `#`. A request that sends it needs a button that says so. |
+| P5 | Failure | A failed load leaves the last complete content on the page. One sentence tells what did not work, and one sentence tells the next step. |
+| P6 | Choice of the reader | A choice of the reader, such as the theme, wins over an automatic value and stays on the next page. |
+| P7 | Report a mistake | A public page has a link that opens an issue with the address of the page. The link holds no text that the reader entered. |
 
 ## Rules for each target
 
@@ -396,7 +487,7 @@ Each item applies the spec to its target. The rules of a target are in force whe
 | :--- | :--- | :--- |
 | Docs site | The site that `uv run devops docs site build` builds with the Zensical renderer: a local build and the job Docs Site Build. The published site of devops-cli is a site of the Vue renderer (row "Sites of the Vue renderer"). The frame of each page is the [phosphor layer](#phosphor-layer). `zensical.toml` loads the three token files, `phosphor.css` and then `docs/assets/css/site/theme.css` (`extra_css`). The repository holds no copy of `phosphor.css` under `docs/`: the stage of `devops docs site build` writes the stylesheet of the design package beside the token files of the staged pages. `theme.css` maps the theme variables of Zensical to the token variables, under the selectors `[data-md-color-scheme="default"]` and `[data-md-color-scheme="slate"]`. The dark values come from `tokens-dark-docs.css`. The system theme sets the first scheme, and the palette toggle lets the reader select another. The templates of `overrides/` hold the parts with a class of `phosphor.css`. The menu bar is the header and the tabs of the theme in the mono face on `color.bg` with a hairline rule: the brand (`phosphor-menu__brand`) is the name of the site with the block cursor, a tab shows in inverse video on hover, and the open tab and the open page of the navigation have `color.phosphor`. Each page starts with the section rule with a kicker (`phosphor-rule`): `$ cat` and the path of the source file. Each `h2` has a 1 px rule above it. Each code block is a screen panel (`phosphor-screen`, the setting `pymdownx.highlight.css_class`), with the copy button in the top right corner of its text area. A page has no index cards: the Vue renderer shows the HTML of a card as text, and the two renderers read the same Markdown. The 404 page frame is `phosphor-not-found` with a screen panel and a button to the home page. The footer shows the build data in the mono face and the 88x31 button to the repository. One css2 request of the theme CSS loads the three Source faces with `display=swap`, and `theme.font` is `false`, so no face loads twice. The reading text is Source Serif 4 at 16 px, and 18 px from 40rem. The theme sets the root font size to 125 %, and `theme.css` keeps it at 125 % in a window from 1600 px, where the theme makes it larger. `theme.css` divides each token with a length in rem by 1.25 for the elements of the page, and a test fails when a token has no such line. The `:focus-visible` outline is 2 px in `color.focus` with a 2 px offset. The code roles are the syntax tokens: comments in italics, strings, keywords at weight 600 and all other code in `color.fg`. The breakpoints are 40rem and 75rem. The caption classes are `doc-caption` and `doc-caption--table`. One SVG favicon. The header, the tabs and the navigation keep the markup of the theme, so they do not have the class `phosphor-menu`, and a tab has no hot key. The job Docs Site Build runs a layout check in Google Chrome: 4 pages at 400 px and 1280 px in both schemes, with no sideways scroll, every text pair at 4.5:1 or more and each part of the frame. | #4745 (done), #10918 (done) |
 | Sites of the Vue renderer | `devops docs site build --renderer vue` builds the site of each repository that uses the shared Pages workflow. Each page has the frame of the [phosphor layer](#phosphor-layer): the menu bar with the name of the repository, the search field, the theme switch and the link `[G]itHub`; the section rule with the kicker `$ cat <file>`; a screen panel for each code block; and the 88x31 button in the footer, after the build data. The navigation is a column at the left from `breakpoint.md`, and it comes after the text under that width. From that width the menu bar stays at the top, and a jump to a heading stops under it. A site with one page has no search field. It has no navigation too, unless the navigation holds an external link such as the Project review. An `h2` is a section with the rule above it, and it has the spacing of [Spacing and layout](#spacing-and-layout), as each table has. Each table is in a scroll box (T7) and follows T2 to T4. A Markdown table has no caption, so the name of its box is `Table` and its number on the page. The `<code>` of a code block scrolls in its screen panel and has the name `Code block` and its number. The images of one paragraph, such as badges, stand in a row. A GitHub alert is a callout on `color.surface` with the border of a quotation, and its name is its title in `color.phosphor`. The hand-written `src/devops_cli/design/css/docs-site.css` holds the frame. It reads only token variables, and its only literal sizes are 0.875 em for inline code and the size of the window. `devops_cli.design.docs_site_css()` gives the token layers, `phosphor.css` and the frame as one text, and the build writes that text to `assets/design/site.css`. A page loads the font link of [Type](#type), then the stylesheet of the UI bundle, then `assets/design/site.css`. The rules of the bundle that apply to such a page are in cascade layers, so the rules of the frame win. The bundle draws only the search field, the theme switch and the Mermaid diagrams. | #10937 |
-| Mermaid | On github.com: no `init` directive, `classDef`, `style` or hex value, because GitHub draws its own light and dark themes. Use `flowchart`, labels in sentence case, 15 nodes or fewer and one direction. On the docs site: the theme `base`, with the theme variables read from the token CSS variables, drawn again when the theme changes. The site serves the library itself, at the version that `web/docs-site/package-lock.json` pins. On a site of the Vue renderer the bundle draws each diagram with `look` `classic`, which has no shadow, and gives it a number. A diagram keeps its size, so its text does not shrink, and it scrolls to the side in its own box with the name `Diagram` and its number. The source of the diagram is in a closed box after it, which a screen reader reaches. A diagram that is not drawn stays a code block. | #4755 (done), #11763 (done), #11807 (done) |
+| Mermaid | On github.com: no `init` directive, `classDef`, `style` or hex value, because GitHub draws its own light and dark themes. Use `flowchart`, labels in sentence case, and the [drawing rules](#drawing-rules) D4 to D6, D8 and D9. On the docs site: the theme `base`, with the theme variables read from the token CSS variables, drawn again when the theme changes. The site serves the library itself, at the version that `web/docs-site/package-lock.json` pins. On a site of the Vue renderer the bundle draws each diagram with `look` `classic`, which has no shadow, and gives it a number. A diagram keeps its size, so its text does not shrink, and it scrolls to the side in its own box with the name `Diagram` and its number. The source of the diagram is in a closed box after it, which a screen reader reaches. A diagram that is not drawn stays a code block. | #4755 (done), #11763 (done), #11807 (done) |
 | README, docs, issues and pull requests | Headings in sentence case. Table rules T5, T8 and T9. Captions as C3 says. Charts as `<picture>` with a light and a dark SVG source and alt text. GitHub alerts `NOTE`, `WARNING` and `CAUTION` for callouts. Static badges in `5f5f59`. `CHANGELOG.md` stays with release-please. | #4605, #8880 |
 | Labels | One color for each label family, from the light token hex: priority p0 `color.status.error`, p1 `color.status.warn`, p2 `color.accent`, p3 `color.fg-muted`; the types `cat.1`, `cat.2`, `cat.3` and grays; other families gray. No brand colors. A test checks each label color against the light tokens. | #4652 (done) |
 | Grafana | The default theme is `system`. Colors as [Grafana](#grafana) and C14 say. Each panel has a unit (C4, one unit id for each quantity), a title in sentence case and a description. Each panel with a query target sets `fieldConfig.defaults.noValue` so that a reader sees what it shows when its query returns no series (#9527, #9727). The linter checks the colors, the units and the empty case of the own dashboards. The dashboards copied from upstream stay as they are published: the linter takes a dashboard with a `gnetId` or the tag `upstream` as a copy (#7942). The dashboard of a Kubernetes service comes from one template, `devops_cli.grafana.service_dashboard`: `devops grafana dashboards generate <spec_file>` builds each spec into `<uid>.json` and `<uid>-rules.yaml` (with optional `burn_rate_alerts = true` for `google-28d` multiwindow burn-rate alerts) in the [Grafana layout](#spacing-and-layout) and C12, with the Grafana Foundation SDK and the token colors, and `--check` detects drift (#9141). The check also fails and names a generated file in the spec folder that no `[[service]]` table produces: a dashboard JSON file with `generated` in its `tags`, or a rule file whose name ends with `-rules.yaml` (#10530). The SLO window rolls (default 28 days), so the budget chart shows the budget left of the window before each point, with the warn line at 25 % and the line at 0 %, which a steady 1x burn holds. The template and `k8s/devops/dashboards/devops-cli.json` draw the syncs of Argo CD and the critical alerts that fire as annotation lines, from two Prometheus queries (#5261). Known gap: Grafana shows the annotation text only on hover, so these lines do not meet the label above the plot of C8, and they do not meet C11 ("No information is only in a hover"). | #8879, #4762, #5184, #9141, #10530 |
