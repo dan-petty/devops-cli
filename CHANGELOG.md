@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.455.0](https://github.com/dan-petty/devops-cli/compare/v0.454.2...v0.455.0) (2026-12-30)
+
+
+### Features
+
+* **release:** check logs and metrics after a release goes live ([#12181](https://github.com/dan-petty/devops-cli/issues/12181)) ([c3ff983](https://github.com/dan-petty/devops-cli/commit/c3ff983103068ee3f500f202d252efd31a5bfb5d))
+* **roadmap:** find the cause of an alert before it is planned ([#12184](https://github.com/dan-petty/devops-cli/issues/12184)) ([3efa819](https://github.com/dan-petty/devops-cli/commit/3efa8190604dc63bea0f795c8ba071af8464c2a3))
+
+
+### Bug Fixes
+
+* **ai:** refuse a benchmark model entry that leaks a ([#12185](https://github.com/dan-petty/devops-cli/issues/12185)) ([ac3992e](https://github.com/dan-petty/devops-cli/commit/ac3992e857aa90dd7e0f516c12819260d519cc30))
+
+
+### Code Refactoring
+
+* delete the tests that compare a sentence with its own copy ([#12178](https://github.com/dan-petty/devops-cli/issues/12178)) ([1075bf1](https://github.com/dan-petty/devops-cli/commit/1075bf1b8ab3a8b859ef80d34b49134287b2fbdc)), refs [#12149](https://github.com/dan-petty/devops-cli/issues/12149)
+
 ## [0.454.2](https://github.com/dan-petty/devops-cli/compare/v0.454.1...v0.454.2) (2026-12-30)
 
 
