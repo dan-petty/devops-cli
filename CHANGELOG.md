@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.452.0](https://github.com/dan-petty/devops-cli/compare/v0.451.9...v0.452.0) (2026-12-30)
+
+
+### Features
+
+* **roadmap:** let the task agent read reviews and merged items ([#12132](https://github.com/dan-petty/devops-cli/issues/12132)) ([40236e1](https://github.com/dan-petty/devops-cli/commit/40236e10bfb77fd158a6cafa2fce33ccbb7f8c7d))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.20.10 ([#12133](https://github.com/dan-petty/devops-cli/issues/12133)) ([272c75b](https://github.com/dan-petty/devops-cli/commit/272c75bee051f4b55fe53571344a8ce286854af2))
+
 ## [0.451.9](https://github.com/dan-petty/devops-cli/compare/v0.451.8...v0.451.9) (2026-12-30)
 
 
