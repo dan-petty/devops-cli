@@ -43,7 +43,7 @@ A table SHALL have a 2 px rule under its header, a 1 px rule under each body row
 - **THEN** each table sits in an element with `tabindex="0"` and `role="region"`, its `Table N-M.` caption is the previous sibling of that element, and `report.css` holds the 2 px header rule and 1 px row rule with no vertical rule or fill
 
 ### Requirement: Status marks
-A status mark SHALL be an inline SVG shape with a word: a circle with a check for "OK", a triangle with "!" for "Warn", a hexagon with "x" for "Fail" and a square with "i" for "Info".
+A status mark SHALL be an inline SVG shape with a word: a circle with a check for "OK", a triangle with "!" for "Warn", a hexagon with "x" for "Fail", a square with "i" for "Info" and a dashed circle for "Not known".
 
 #### Scenario: Each status mark
 - **WHEN** `uv run pytest tests/design/test_report_template.py::test_status_marks` renders a sample report with each status

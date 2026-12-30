@@ -8,7 +8,10 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from devops_cli.design import REFERENCE_DASH, SERIES_DASHES, tokens
+import pytest
+from coloraide import Color
+
+from devops_cli.design import REFERENCE_DASH, SERIES_DASHES, THEME_MODES, ThemeMode, tokens
 from tests.support.design_tokens import (
     DESIGN_SPEC,
     DOCS_THEME_CSS_DIR,
@@ -65,6 +68,10 @@ _VUE_START_PAGE: Final[tuple[str, ...]] = (
     "Homelab does not use Homepage",
     "`devops design export`",
 )
+
+
+# The largest OKLCh chroma of a ground behind text (rule D11).
+_GROUND_CHROMA: Final[float] = 0.02
 
 
 def _dash(cell: str) -> tuple[int, ...]:
@@ -128,6 +135,36 @@ def test_the_spec_states_each_rule_that_the_phosphor_layer_changes() -> None:
     section = text.partition("\n## Phosphor layer\n")[2].partition("\n## ")[0]
 
     assert [words for words in _PHOSPHOR_RULES if words not in section] == []
+
+
+def test_each_table_row_has_the_cells_of_its_header() -> None:
+    """A `|` with no backslash ends a cell, also in a code span, and GitHub drops each cell after
+    the last column. Then a rule ends in the middle of its text."""
+    cells = 0
+    cut: list[str] = []
+    for line in DESIGN_SPEC.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            cells = 0
+            continue
+        found = len(re.findall(r"(?<!\\)\|", line)) - 1
+        cells = cells or found
+        if found != cells:
+            cut.append(line[:40])
+
+    assert cut == []
+
+
+@pytest.mark.parametrize("mode", THEME_MODES)
+def test_each_ground_behind_text_is_quiet(mode: ThemeMode) -> None:
+    """Rule D11: the strong color belongs to the drawing and not behind the text."""
+    colors = tokens(mode)
+    grounds = ("color-bg", "color-surface", "color-screen", "color-band")
+
+    assert {
+        name: chroma
+        for name in grounds
+        if (chroma := Color(str(colors[name])).convert("oklch")["chroma"]) > _GROUND_CHROMA
+    } == {}
 
 
 def test_each_media_width_is_a_breakpoint_token() -> None:

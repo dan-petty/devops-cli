@@ -85,6 +85,7 @@ def sample_context(
                         "rows": [
                             ["Latency, p95 (ms)", "42", "OK"],
                             ["Error ratio (%)", "0.06", "Warn"],
+                            ["Queue depth", "-", "Not known"],
                         ],
                     }
                 ],
