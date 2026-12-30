@@ -4,21 +4,26 @@
 
 ### Requirement: Converge passes no color to each OpenTofu step
 
-`_tofu` of `devops tf converge` SHALL pass `-no-color` to OpenTofu, before the subcommand of the step, for each step that the run starts: `init`, `plan`, `show` and `apply`.
+`_tofu` of `devops tf converge` SHALL pass `-no-color` to OpenTofu directly after the subcommand of the step, for each step that the run starts: `init`, `plan`, `show` and `apply`. OpenTofu v1.13.13 refuses `-no-color` before the subcommand with `Error: Failed to parse command-line options`.
 
 #### Scenario: Each converge step runs OpenTofu with no color
 
 - **WHEN** a test runs `devops tf converge` against a stubbed process edge and records the argument list of each `tofu` call
-- **THEN** each recorded argument list holds `-no-color` directly after `tofu` and before the subcommand
+- **THEN** each recorded argument list holds `-no-color` directly after the subcommand of the step
 
-### Requirement: A failed converge step keeps each OpenTofu error message and address
+### Requirement: A failed converge step keeps each OpenTofu error diagnostic
 
-A failed step of `devops tf converge` SHALL put in the detail of its `TFConvergeError` the message of each `Error:` diagnostic of the output of OpenTofu, with the resource address of the `with` line of that diagnostic. It SHALL NOT put in the detail the output of the step only as the last five lines when the output holds an `Error:` line.
+A failed step of `devops tf converge` SHALL put in the detail of its `TFConvergeError` each line that is not blank, from the first `Error:` line to the end of the output of OpenTofu. The detail therefore holds each message, each resource address of a `with` line and each paragraph that explains the message. It SHALL NOT put in the detail the output of the step only as the last five lines when the output holds an `Error:` line.
 
 #### Scenario: OpenTofu reports two errors
 
 - **WHEN** the output of a failed step holds two `Error:` diagnostics with their `with` lines and their source lines
 - **THEN** the raised `TFConvergeError` holds both messages and both resource addresses
+
+#### Scenario: The cause of the error follows the source line
+
+- **WHEN** the output of a failed step holds an `Error:` line and a paragraph after the source lines that explains it
+- **THEN** the raised `TFConvergeError` holds the paragraph
 
 ### Requirement: A converged step error holds no ANSI escape sequence
 

@@ -6,10 +6,9 @@
 
 ## What Changes
 
-- `_tofu` in `src/devops_cli/tf/converge.py` runs OpenTofu with `-no-color`, so the output of a step holds no ANSI color sequence.
-- A failure of a step keeps each `Error:` diagnostic of OpenTofu, with its message and the resource address of its `with` line, in place of the last five lines of the output. When the output holds no `Error:` line, the detail stays the last five lines of the output.
+- `_tofu` in `src/devops_cli/tf/converge.py` runs OpenTofu with `-no-color` directly after the subcommand, so the output of a step holds no ANSI color sequence. OpenTofu v1.13.13 refuses the option before the subcommand.
+- A failure of a step keeps each line that is not blank from the first `Error:` line to the end of the output, in place of the last five lines. The detail therefore holds each message, each resource address of a `with` line and each paragraph that explains the message. When the output holds no `Error:` line, the detail stays the last five lines of the output.
 - The detail of the failure goes through the masking of `DevOpsCLIError`, which calls `mask_secrets()`, and the ANSI escape sequences are removed before that call, so a message that a color sequence wraps is found and still redacted.
-- Each step a converge run starts passes `-no-color` to OpenTofu. The test double `Host` of `tests/tf/test_converge.py` and the assertions that read the `tofu` argument list read the subcommand after the global options, so the tests do not depend on the position of the option.
 
 The error text of a failed converge step is observable to a person and to an agent, and the `tf-github-agent-guard` capability describes the converge command, so the change carries a spec delta.
 
@@ -21,7 +20,7 @@ None.
 
 ### Modified Capabilities
 
-- `tf-github-agent-guard`: new requirements state that each OpenTofu step of the converge command runs with `-no-color`, that a failed step keeps each `Error:` message with its resource address, that the detail holds no ANSI escape sequence, that the detail is redacted, and that a failure with no `Error:` line keeps the last five lines of the output.
+- `tf-github-agent-guard`: new requirements state that each OpenTofu step of the converge command runs with `-no-color` directly after the subcommand, that a failed step keeps each `Error:` diagnostic from its first `Error:` line to the end of the output, that the detail holds no ANSI escape sequence, that the detail is redacted, and that a failure with no `Error:` line keeps the last five lines of the output.
 
 ## Impact
 

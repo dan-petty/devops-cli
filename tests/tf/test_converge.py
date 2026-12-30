@@ -240,6 +240,7 @@ class Host:
         self.drift_show_error: str | None = None
         self._refreshed = False
         self.tofu_failure: str | None = None
+        self.tofu_error: str | None = None
         fake.answer("git", self._git)
         fake.answer("kubectl", self._kubectl)
         fake.answer("tofu", self._tofu)
@@ -271,6 +272,8 @@ class Host:
     def _tofu(self, call: ProcessCall) -> ProcessAnswer:
         verb = call.argv[1]
         if verb == self.tofu_failure:
+            if self.tofu_error is not None:
+                return ProcessAnswer(returncode=1, stderr=self.tofu_error)
             return ProcessAnswer(returncode=1, stderr=f"{verb} failed")
         if verb == "show":
             if self._refreshed and self.drift_show_error is not None:
@@ -744,7 +747,7 @@ def test_an_agent_runs_every_step_in_order(
     assert host.verbs == ["init", "plan", "show", "apply", "plan", "show"]
     plan, apply = host.tofu("plan")[0], host.tofu("apply")[0]
     out = plan.argv[plan.argv.index("-out") + 1]
-    assert apply.argv == ("tofu", "apply", out)
+    assert apply.argv == ("tofu", "apply", "-no-color", out)
     assert Path(out).name == "converge.tfplan"
     assert Path(out).parent != host.checkout
     assert [(m.repo, m.moved) for m in result.moves if m.moved] == [
@@ -1292,7 +1295,131 @@ def test_a_failed_apply_stops_before_the_drift_check(
     assert host.verbs == ["init", "plan", "show", "apply"]
 
 
+def test_each_converge_step_runs_tofu_with_no_color(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """OpenTofu takes `-no-color` directly after the subcommand, so each step passes it there."""
+    run()
+
+    steps = [c for c in host.fake.calls if c.argv[0] == "tofu"][:4]
+    assert [c.argv[1] for c in steps] == ["init", "plan", "show", "apply"]
+    assert all(c.argv[2] == "-no-color" for c in steps)
+
+
+def test_a_failed_converge_step_keeps_both_error_messages_and_addresses(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """The detail holds the cause of each failed diagnostic, not its location alone."""
+    host.tofu_failure = "apply"
+    host.tofu_error = TOFU_TWO_ERRORS
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    message = str(caught.value)
+    assert message.count("local-exec provisioner error") == 2
+    assert "terraform_data.one" in message
+    assert "terraform_data.two" in message
+
+
+def test_a_failed_converge_step_keeps_the_explanation_of_an_error(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """The paragraph after the source lines holds the cause as often as the message line does."""
+    host.tofu_failure = "apply"
+    host.tofu_error = TOFU_EXPLANATION_ERROR
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert "no file exists at" in str(caught.value)
+
+
+def test_a_failed_converge_step_holds_no_ansi_escape_sequence(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.tofu_failure = "apply"
+    host.tofu_error = TOFU_COLORED_ERROR
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    message = str(caught.value)
+    assert "local-exec provisioner error" in message
+    assert "terraform_data.one" in message
+    assert "\x1b" not in message
+
+
+def test_a_failed_converge_step_redacts_its_detail(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.tofu_failure = "apply"
+    host.tofu_error = (
+        "Error: the token ghp_supersecrettoken1234567890abcdefghijklmn is refused\n"
+        "\n"
+        "Error: cannot clone https://someone:the-password@example.com/org/repo.git\n"
+    )
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    message = str(caught.value)
+    assert "<masked-github-token>" in message
+    assert "<masked-user>:<masked-password>" in message
+    for value in ("supersecrettoken", "ghp_supersecrettoken", "someone", "the-password"):
+        assert value not in message
+
+
+def test_a_failed_converge_step_with_no_error_line_keeps_the_last_five_lines(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.tofu_failure = "apply"
+    host.tofu_error = "".join(f"line {n} of the step\n" for n in range(1, 9))
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    message = str(caught.value)
+    assert "line 8 of the step" in message
+    assert "line 4 of the step" in message
+    assert "line 3 of the step" not in message
+
+
 GITHUB_PROVIDER = "registry.opentofu.org/integrations/github"
+
+TOFU_TWO_ERRORS = (
+    "Error: local-exec provisioner error\n"
+    "\n"
+    "  with terraform_data.one,\n"
+    '  on main.tf line 2, in resource "terraform_data" "one":\n'
+    '   2:   provisioner "local-exec" {\n'
+    "\n"
+    "Error running command 'exit 1': exit status 1. Output:\n"
+    "\n"
+    "Error: local-exec provisioner error\n"
+    "\n"
+    "  with terraform_data.two,\n"
+    '  on main.tf line 8, in resource "terraform_data" "two":\n'
+    '   8:   provisioner "local-exec" {\n'
+    "\n"
+    "Error running command 'exit 1': exit status 1. Output:\n"
+)
+
+TOFU_EXPLANATION_ERROR = (
+    "Error: Invalid function argument\n"
+    "\n"
+    '  on main.tf line 9, in resource "terraform_data" "one":\n'
+    '   9:   input = file("${path.module}/absent.txt")\n'
+    "\n"
+    'Invalid value for "path" parameter: no file exists at "./absent.txt"; this function works\n'
+    "only with files that are distributed as part of the configuration source code.\n"
+)
+
+TOFU_COLORED_ERROR = (
+    "\x1b[31m│\x1b[0m \x1b[0m\x1b[1m\x1b[31mError: \x1b[0m"
+    "\x1b[0m\x1b[1mlocal-exec provisioner error\x1b[0m\n"
+    "\x1b[31m│\x1b[0m \x1b[0m\x1b[0m  with terraform_data.one,\n"
+)
 
 
 def _drift_plan(

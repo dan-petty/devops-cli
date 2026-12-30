@@ -881,13 +881,30 @@ def preflight_local(root: Path, *, fetch: bool) -> ConvergeContext:
 # =============================================================================
 
 
+_ANSI_ESCAPE: Final[re.Pattern[str]] = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_FRAME: Final[re.Pattern[str]] = re.compile(r"^│\s?")
+
+
+def _diagnostic_detail(output: str) -> list[str]:
+    """The lines of the detail of a failed OpenTofu step: each line that is not blank, from the
+    first `Error:` line to the end of the output, with no ANSI escape sequence and no frame. The
+    output holds no `Error:` line when the step fails before OpenTofu writes a diagnostic, and
+    then the detail is the last five lines."""
+    lines = [_FRAME.sub("", line).strip() for line in _ANSI_ESCAPE.sub("", output).splitlines()]
+    first = next((n for n, line in enumerate(lines) if line.startswith("Error:")), None)
+    if first is None:
+        return [line for line in lines if line][-5:]
+    return [line for line in lines[first:] if line]
+
+
 def _tofu(
     context: ConvergeContext, step: str, argv: Sequence[str], *, capture: bool = False
 ) -> str:
-    """Run one OpenTofu command in the root, with the token and the kube settings, and stop on a
-    failed exit code."""
+    """Run one OpenTofu command in the root, with the token and the kube settings, with no color,
+    and stop on a failed exit code. `-no-color` comes after the subcommand, where OpenTofu takes
+    it."""
     result = run_subprocess(
-        argv,
+        [argv[0], argv[1], "-no-color", *argv[2:]],
         cwd=context.root,
         env=dict(context.env),
         capture_output=True,
@@ -895,7 +912,7 @@ def _tofu(
         interrupt_grace=tf_interrupt_grace(argv[1:]),
     )
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip().splitlines()[-5:]
+        detail = _diagnostic_detail(result.stderr or result.stdout or "")
         raise TFConvergeError(
             ERRORS.tf.converge_step_failed.format(
                 step=step, code=result.returncode, detail=" | ".join(detail)
