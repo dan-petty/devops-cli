@@ -23,7 +23,7 @@ from devops_cli.roadmap.refine.refine import NextStep, plan_refine
 from devops_cli.roadmap.run import _run_task_adapter
 from devops_cli.roadmap.stores.store import ItemField, TaskRecordKey
 from tests.support.alert_issue import BODY, alert_item, fire_again, seed_alert
-from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.roadmap_store import DEFAULT_ROADMAP_MEMORY_REPO, InMemoryRoadmapStore
 
 if TYPE_CHECKING:
     from tests.support.fakes.kubernetes import FakeCluster
@@ -131,10 +131,11 @@ def test_a_refine_round_leaves_an_alert_issue_until_its_result(
     config: Callable[..., Path], git_repo: Path, model_fake: ModelFake
 ) -> None:
     config(roadmap={"task": {"alerts": {"mode": "on"}}})
-    store = InMemoryRoadmapStore(repo=REPO, is_private=True)
+    repo = DEFAULT_ROADMAP_MEMORY_REPO  # The origin of the checkout of `git_repo`.
+    store = InMemoryRoadmapStore(repo=repo, is_private=True)
     number = seed_alert(store)
 
-    plan = plan_refine(store, repo=REPO, source=git_repo)
+    plan = plan_refine(store, repo=repo, source=git_repo)
 
     left = MESSAGES.roadmap.refine_left_alert.format(hours=CONST_ROADMAP_ALERT_WAIT_HOURS)
     assert [(w.item.number, w.step, w.details) for w in plan.waiting_items] == [

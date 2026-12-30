@@ -2,7 +2,7 @@
 
 ## Why
 
-The incident step opens one issue for each alert, and the roadmap treats the issue as a code change (#12183). From 2026-12-18 to 2026-12-30 it opened 108 issues, and for 43 of them refine wrote that "an agent runs these commands". No job runs them. Of these 43 issues, 40 have no linked pull request: the answer was a cause, a repair somewhere else or an alert that ended.
+The incident step opens one issue for each alert, and the roadmap treats the issue as a code change (#12183). From 2026-12-18 to 2026-12-30 it opened 156 issues, and for 53 of them refine wrote that "an agent runs these commands". No job runs them. No pull request mentions 47 of these 53 issues: the answer was often a cause, a repair somewhere else or an alert that ended.
 
 The task job already investigates, reports and has limits. It cannot read metrics or logs, and it takes only items with the label `type/task`.
 

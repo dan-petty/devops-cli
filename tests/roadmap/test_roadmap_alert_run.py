@@ -365,7 +365,7 @@ def test_a_refused_model_request_is_recorded_and_raised() -> None:
     def agent(*_: Any) -> AlertRun:
         raise AIClientError("too long", status=413)
 
-    with pytest.raises(AIClientError):
+    with pytest.raises(AIClientError, match="too long"):
         _run(store, number, agent=agent)
 
     assert "refused the model request" in store.comments_on(number)[0].body
