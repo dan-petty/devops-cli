@@ -8,9 +8,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/dan-petty/devops-cli/blob/main/LICENSE)
 [![DevContainer Native](https://img.shields.io/badge/DevContainer-Native-green.svg)](https://github.com/dan-petty/devops-cli/blob/main/.devcontainer/devcontainer.json)
 
-`devops-cli` is a workstation CLI for SREs and DevOps engineers. It puts Git, Kubernetes, Argo CD, Grafana and Prometheus workflows behind one `devops` command. In its code review, static scanners find the defects and AI models explain them. An MCP server exposes its tools to AI agents. Credentials stay in the OS keyring.
+SREs and DevOps engineers work across Git, Kubernetes, Argo CD, Grafana and Prometheus, each with its own commands and credentials. `devops-cli` puts these workflows behind one [`devops` command](docs/CLI_REFERENCE.md), for engineers at a terminal and for [AI agents](docs/MCP_TOOLS.md). In its code review, static scanners find the defects and AI models explain them. Credentials stay in the [OS keyring](SECURITY.md).
 
 **Status:** alpha. Commands can change between releases until `1.0.0` ([versioning policy](RELEASE_CYCLE.md#versioning-policy)).
+
+Built by [Daniel Petty](https://danielpetty.com), who takes on consulting work in Kubernetes, CI/CD and DevSecOps.
 
 Full documentation: <https://dan-petty.github.io/devops-cli/>
 
@@ -42,6 +44,12 @@ $ devops review path Dockerfile --no-pre-analysis --no-group-analysis
 │ Add 'USER <non root user name>' line to the Dockerfile                                           │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
+
+## How changes are checked
+
+- Each pull request must pass strict type checks, security scans and tests that cover at least 85% of the code ([quality limits](CONTRIBUTING.md#quality-limits)).
+- Code review runs its scanners in a sandbox with no network by default ([security policy](SECURITY.md)).
+- A person merges each code change. Dependency updates and releases merge on their own when the checks pass ([details](docs/SDLC.md#machine-merges)).
 
 ## Quick start
 
