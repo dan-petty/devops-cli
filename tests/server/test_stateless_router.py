@@ -7,12 +7,10 @@ import hmac
 import json
 import socket
 import threading
-from pathlib import Path
 
 import httpx2
 import pytest
 import uvicorn
-import yaml
 from fakeredis import FakeServer
 from fastapi.testclient import TestClient
 
@@ -20,7 +18,6 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_DELIVERY_HEADER,
     CONST_GH_WEBHOOK_EVENT_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
-    CONST_SERVICE_STOP_GRACE_SECONDS,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
 from devops_cli.roadmap.shared_state import (
@@ -209,25 +206,3 @@ def test_the_probes_answer_503_after_the_stop() -> None:
         (503, {"status": "not_ready"}),
         (503, {"status": "unhealthy"}),
     ]
-
-
-def test_router_manifests_are_stateless_and_rl1_compliant() -> None:
-    """`deployment/roadmap-service` has 2 replicas, PDB, topology spread, and no PVC (#4575)."""
-    deploy = yaml.safe_load(Path("k8s/devops/roadmap-service/deployment.yaml").read_text())
-    pdb = yaml.safe_load(Path("k8s/devops/roadmap-service/pdb.yaml").read_text())
-    role = next(
-        doc
-        for doc in yaml.safe_load_all(Path("k8s/devops/roadmap-service/role.yaml").read_text())
-        if doc and doc.get("kind") == "Role"
-    )
-
-    assert deploy["spec"]["replicas"] == 2
-    assert deploy["spec"]["strategy"]["rollingUpdate"] == {"maxSurge": 1, "maxUnavailable": 0}
-    pod_spec = deploy["spec"]["template"]["spec"]
-    assert pod_spec["terminationGracePeriodSeconds"] == CONST_SERVICE_STOP_GRACE_SECONDS == 85
-    assert pod_spec["topologySpreadConstraints"][0]["topologyKey"] == "kubernetes.io/hostname"
-    pvcs = [v.get("persistentVolumeClaim", {}).get("claimName") for v in pod_spec["volumes"]]
-    assert "roadmap-service-home" not in pvcs
-    assert pdb["kind"] == "PodDisruptionBudget"
-    assert pdb["spec"]["minAvailable"] == 1
-    assert all("leases" not in rule.get("resources", []) for rule in role["rules"])

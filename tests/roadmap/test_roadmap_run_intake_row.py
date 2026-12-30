@@ -12,9 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_REFINE_DUE_STAMP,
-)
 from devops_cli.exceptions import (
     RoadmapRunError,
 )
@@ -352,7 +349,6 @@ def test_cross_lane_intake_p0_writes_no_refine_due_stamp(
     )
     assert triage_ran == ("intake",)
     schedule = json.loads((tmp_path / REPO_DIR / "schedule.json").read_text(encoding="utf-8"))
-    assert CONST_ROADMAP_REFINE_DUE_STAMP not in schedule
     assert schedule["intake"] == NOW.isoformat()
 
 

@@ -150,13 +150,6 @@ Mode `shadow` SHALL count in the counter of mode `on`, `devops_cli_roadmap_intak
 - **WHEN** a valid mark holds the probability 1.0
 - **THEN** the report counts it in the last band
 
-### Requirement: Shadow duplicate check
-The shadow duplicate check SHALL read the nearest item only through `best_neighbour` from `intake_jev.py`, and SHALL NOT hold a `duplicate_of_` literal or an answer guard of kind `object`.
-
-#### Scenario: Shadow duplicate answer name
-- **WHEN** A test reads `_duplicate` in `intake_jev_shadow.py`.
-- **THEN** The function calls `best_neighbour`, holds no `duplicate_of_` literal, and holds no `_answer_of` call whose kind is `object`.
-
 ### Requirement: Shadow answer error
 `observation_of` SHALL raise `ShadowError` when a choice or score answer is missing or has a wrong kind.
 

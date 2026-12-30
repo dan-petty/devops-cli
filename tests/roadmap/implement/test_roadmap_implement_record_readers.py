@@ -82,11 +82,3 @@ def test_the_reader_of_a_key_reads_it(key: str) -> None:
         assert _reads(source, key), f"{path} does not read {key}"
     else:
         assert text[0] in source, f"{path} does not hold the text for {key}"
-
-
-def test_a_key_with_neither_a_reader_nor_a_spec_line_is_found() -> None:
-    """The table is checked against the members of the enum: a member that the table lacks, and a
-    line of the table that names no member, both make the first test fail."""
-    members = {key.value for key in ImplementRecordKey} | {"implement.unread"}
-
-    assert members - set(READERS) == {"implement.unread"}

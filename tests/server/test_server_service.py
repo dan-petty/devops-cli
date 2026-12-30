@@ -685,12 +685,6 @@ def test_service_creates_single_server_span_and_no_probe_spans(
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-    import devops_cli.server.service as service_module
-
-    assert not hasattr(service_module, "_service_trace_middleware"), (
-        "_service_trace_middleware must be removed in favor of maintained FastAPI telemetry"
-    )
-
     sent_payloads: list[tuple[str, dict[str, Any]]] = []
     tracer = get_tracer()
     tracer.enabled = True

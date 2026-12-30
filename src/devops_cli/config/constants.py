@@ -4658,7 +4658,6 @@ CONST_ROADMAP_API_OPENAPI_PATH: Final[str] = f"{CONST_ROADMAP_API_PREFIX}/openap
 CONST_ROADMAP_RUN_CLONE_DIRNAME: Final[str] = "clone"
 # The clone of the commands of the model rows when a person gives no `--source` (#2654).
 CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME: Final[str] = "model-clone"
-CONST_ROADMAP_REFINE_DUE_STAMP: Final[str] = "refine_due"
 # The variable of the sweep pod that holds the name of the webhook event of its Workflow (#11132).
 CONST_ROADMAP_SWEEP_EVENT_VARIABLE: Final[str] = "ROADMAP_SWEEP_EVENT"
 CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (

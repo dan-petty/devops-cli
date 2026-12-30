@@ -559,10 +559,8 @@ def world(github_api_and_gh: tuple[GitHubApiFake, ProcessFake]) -> World:
     return World(api, gh)
 
 
-def test_the_settings_start_in_plan_with_three_rounds_and_a_generous_cap() -> None:
-    review = Settings().roadmap.review
-
-    assert (review.mode, review.rounds, review.token_budget) == ("plan", 3, 16_000_000)
+def test_the_review_starts_in_the_mode_plan() -> None:
+    assert Settings().roadmap.review.mode == "plan"
 
 
 def test_the_mode_off_sends_no_request(world: World) -> None:

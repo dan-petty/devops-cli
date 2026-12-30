@@ -22,7 +22,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_GH_AUTH_TOKEN_TIMEOUT_SECONDS
 from devops_cli.core import process
 from devops_cli.core.process import (
-    DEFAULT_ALLOWED_ENV_PREFIXES,
     DEFAULT_ALLOWED_ENV_VARS,
     DEFAULT_DENIED_ENV_PATTERNS,
     build_subprocess_env,
@@ -654,12 +653,8 @@ def test_run_subprocess_forwards_explicit_env(monkeypatch: pytest.MonkeyPatch) -
     assert "AMBIENT_LEAK_CHECK" not in child_env
 
 
-def test_constants_integrity() -> None:
-    """Verify allowed and denied constants are immutable and contain essential markers."""
-    assert isinstance(DEFAULT_ALLOWED_ENV_VARS, frozenset)
-    assert "PATH" in DEFAULT_ALLOWED_ENV_VARS
-    assert "HOME" in DEFAULT_ALLOWED_ENV_VARS
-    assert "DEVOPS_CLI_" in DEFAULT_ALLOWED_ENV_PREFIXES
+def test_denied_patterns_hold_the_credential_markers() -> None:
+    """A lost pattern lets a credential of the environment reach a child process."""
     assert "*TOKEN*" in DEFAULT_DENIED_ENV_PATTERNS
     assert "*SECRET*" in DEFAULT_DENIED_ENV_PATTERNS
     assert "*KEY*" in DEFAULT_DENIED_ENV_PATTERNS

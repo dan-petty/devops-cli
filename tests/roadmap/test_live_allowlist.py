@@ -93,11 +93,6 @@ def _fake_item(
     )
 
 
-def test_external_allowlist_is_empty() -> None:
-    """`LIVE_EXTERNAL_ALLOWLIST` holds no program after #8639."""
-    assert LIVE_EXTERNAL_ALLOWLIST == frozenset()
-
-
 def test_check_live_marks_raises_usage_error_for_unlisted_program() -> None:
     item = _fake_item(
         TESTS_ROOT / "roadmap" / "test_dummy.py",

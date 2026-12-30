@@ -231,13 +231,6 @@ When the job record of the item holds `refine.failure`, the next proposal reques
 - **WHEN** a test calls `_judge_findings` with a job record whose form-check failure is longer than 2000 characters
 - **THEN** the findings that the next request carries hold the whole text
 
-### Requirement: No character cap cuts a refine failure
-The refine code MUST NOT cut the text of a failure or of the review findings with a fixed character cap, and neither `CONST_ROADMAP_REFINE_FAILURE_MAX_CHARS` nor `CONST_ROADMAP_REFINE_JUDGE_FINDINGS_MAX_CHARS` SHALL exist.
-
-#### Scenario: No cap constant
-- **WHEN** a test reads the constants of the project
-- **THEN** it finds neither `CONST_ROADMAP_REFINE_FAILURE_MAX_CHARS` nor `CONST_ROADMAP_REFINE_JUDGE_FINDINGS_MAX_CHARS`
-
 ### Requirement: A post-merge question converts to a pending-person criterion
 `validate_proposal` MUST convert a `person` question asking who or when merges the pull request, record, ADR, change, or draft — or who runs or confirms a live proof after delivery — into an acceptance criterion named `Pending a person after the merge` with no open question.
 
@@ -472,3 +465,10 @@ After a round in which every design reply differs after `redact_text`, refine MU
 #### Scenario: A person answers in a comment
 - **WHEN** a Ready item waits with the next step `edit`, and a trusted person then comments on it
 - **THEN** the next round refines the item one time
+
+### Requirement: The whole text of a refine failure stays
+The refine code MUST NOT cut the text of a failure or of the review findings with a fixed character cap.
+
+#### Scenario: A long open question
+- **WHEN** a round leaves open a question of more than 500 characters, and its searches found no source
+- **THEN** `refine.failure` holds the whole question and ends with the searches

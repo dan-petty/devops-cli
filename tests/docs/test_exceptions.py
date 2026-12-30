@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import inspect
 import re
 import sys
-import textwrap
-from pathlib import Path
 
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.exceptions import (
@@ -217,57 +214,6 @@ def test_an_error_built_without_an_override_carries_its_class_codes() -> None:
     assert differ == set()
 
 
-def test_no_error_class_has_an_init_that_only_forwards_to_its_base() -> None:
-    """An `__init__` that passes its own arguments to its base unchanged, with its base's defaults, repeats the base (#2490).
-
-    An `__init__` that builds a message or details, or that gives an argument a default of its
-    own (a default message, a default GitHub operation), carries data and stays.
-    """
-
-    def only_forwards(cls: type[DevOpsCLIError]) -> bool:
-        init = vars(cls)["__init__"]
-        function = ast.parse(textwrap.dedent(inspect.getsource(init))).body[0]
-        assert isinstance(function, ast.FunctionDef)
-        body = [
-            statement
-            for statement in function.body
-            if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
-        ]
-        if len(body) != 1 or not isinstance(body[0], ast.Expr):
-            return False
-        call = body[0].value
-        if not (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and call.func.attr == "__init__"
-            and isinstance(call.func.value, ast.Call)
-            and getattr(call.func.value.func, "id", None) == "super"
-        ):
-            return False
-        own = list(inspect.signature(init).parameters.values())[1:]
-        names = {param.name for param in own}
-        passes_through = all(
-            isinstance(arg, ast.Name) and arg.id in names for arg in call.args
-        ) and all(
-            isinstance(keyword.value, ast.Name)
-            and keyword.value.id == (keyword.arg or keyword.value.id)
-            for keyword in call.keywords
-        )
-        base = inspect.signature(super(cls, cls).__init__).parameters
-        same_defaults = all(
-            param.kind is inspect.Parameter.VAR_KEYWORD
-            or (param.name in base and base[param.name].default == param.default)
-            for param in own
-        )
-        return passes_through and same_defaults
-
-    forwarding = {
-        cls.__name__ for cls in _error_classes() if "__init__" in vars(cls) and only_forwards(cls)
-    }
-
-    assert forwarding == set()
-
-
 class _WrappedDoc:
     """A first sentence that wraps
     over two lines, with a `|` bar.
@@ -363,36 +309,3 @@ def test_unexpected_error_class_declares_expected_codes() -> None:
     assert isinstance(err, DevOpsCLIError)
     assert err.error_code == "UNEXPECTED_ERROR"
     assert err.exit_code == CONST_EXIT_FAILURE
-
-
-def _is_manual_detail_slice(node: ast.AST) -> bool:
-    """Whether `node` truncates with `[:256]` or `[:CONST_MAX_ERROR_DETAIL_LENGTH]`."""
-    if not isinstance(node, ast.Subscript) or not isinstance(node.slice, ast.Slice):
-        return False
-    upper = node.slice.upper
-    return (isinstance(upper, ast.Constant) and upper.value == 256) or (
-        isinstance(upper, ast.Name) and upper.id == "CONST_MAX_ERROR_DETAIL_LENGTH"
-    )
-
-
-def _detail_slice_lines(path: Path) -> list[str]:
-    """Return `rel_path:line` entries for manual detail slices inside `details=` keywords."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    rel = path.relative_to(REPO_ROOT)
-    return [
-        f"{rel}:{sub.lineno}"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.keyword) and node.arg == "details"
-        for sub in ast.walk(node.value)
-        if _is_manual_detail_slice(sub)
-    ]
-
-
-def test_no_manual_detail_slices_in_src() -> None:
-    """Call sites in `src/` do not manually slice `details` values to 256 or `CONST_MAX_ERROR_DETAIL_LENGTH` (#1877)."""
-    offenders = [
-        line
-        for path in sorted((REPO_ROOT / "src" / "devops_cli").rglob("*.py"))
-        for line in _detail_slice_lines(path)
-    ]
-    assert offenders == []

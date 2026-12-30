@@ -333,20 +333,6 @@ def test_an_error_that_no_class_names_logs_its_trace(
     assert not any(record.exc_info for record in caplog.records)
 
 
-def test_the_failure_classes_are_seven() -> None:
-    from devops_cli.roadmap.decision_step import FailureClass
-
-    assert {klass.value for klass in FailureClass} == {
-        "timeout",
-        "model_error",
-        "parse",
-        "secret",
-        "no_cuts",
-        "model_mismatch",
-        "other",
-    }
-
-
 def test_a_question_with_no_answer_falls_back_and_keeps_the_answers(
     tmp_path: Path, jev: JevFake
 ) -> None:

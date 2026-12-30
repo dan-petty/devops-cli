@@ -22,8 +22,6 @@ from devops_cli.config.commands import BIN_GOLANGCI_LINT
 from devops_cli.config.constants import CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG
 from devops_cli.security.base import ScanOutcome
 from devops_cli.security.golangci_lint import (
-    DEFAULT_LINTERS,
-    OPTIONAL_LINTERS,
     GolangciLintScanner,
 )
 from devops_cli.security.registry import ScannerRegistry
@@ -83,17 +81,6 @@ def test_golangci_lint_scanner_registered_in_registry() -> None:
     assert scanner is not None
     assert isinstance(scanner, GolangciLintScanner)
     assert "golangci-lint" in registry.list_scanners()
-
-
-def test_golangci_lint_default_linters_and_ordering() -> None:
-    """Default linters are errcheck, govet, and staticcheck in that order."""
-    assert DEFAULT_LINTERS == ("errcheck", "govet", "staticcheck")
-    assert OPTIONAL_LINTERS == ("contextcheck",)
-
-    scanner = GolangciLintScanner()
-    assert scanner.linters == ["errcheck", "govet", "staticcheck"]
-    assert tuple(scanner.DEFAULT_LINTERS) == ("errcheck", "govet", "staticcheck")
-    assert tuple(scanner.OPTIONAL_LINTERS) == ("contextcheck",)
 
 
 def test_golangci_lint_contextcheck_optional() -> None:

@@ -357,19 +357,6 @@ def test_a_consecutive_record_that_another_release_wrote(
     assert ConsecutiveFailures(client=client).hold(REPO) is None
 
 
-def test_old_file_helpers_and_due_marks_are_removed_from_run_module() -> None:
-    """`roadmap.run` holds no old file-helper attributes and writes no due marks (#4565)."""
-    for removed in (
-        "_SCHEDULE_LOCK",
-        "_read_schedule",
-        "_write_schedule",
-        "read_intake_record",
-        "_write_intake_record",
-        "_stamp_stage_due",
-    ):
-        assert not hasattr(roadmap_run, removed), f"roadmap.run still defines {removed}"
-
-
 def test_acl_template_grants_each_writer_only_its_key_kinds_without_wildcard() -> None:
     """Each key kind built via `RepoRef.valkey_key` matches its writer's ACL patterns, and no user
     holds `~roadmap:v1:*` (#4565)."""

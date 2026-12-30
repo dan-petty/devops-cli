@@ -364,7 +364,7 @@ def test_large_window_projects_to_headings_and_titles(config: Callable[..., Path
     assert "HUGE_CHANGE_BODY" not in joined
 
 
-def test_cost_cap_refuses_calls_over_five_cents(
+def test_cost_cap_refuses_a_call_over_the_cap(
     config: Callable[..., Path], otlp: FakeCollector
 ) -> None:
     config(
@@ -393,7 +393,6 @@ def test_cost_cap_refuses_calls_over_five_cents(
         model=FunctionModel(never_called, model_name="stub-expensive"),
     )
 
-    assert DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD == 0.05
     assert (calls, narrative.result) == (0, "fallback")
     assert narrative.estimated_cost_usd > DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD
     assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "fallback"}, 1.0)]

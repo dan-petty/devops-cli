@@ -931,7 +931,6 @@ def test_the_items_gauge_is_sent_with_the_labels_of_its_description(otlp: FakeCo
         )
     )
 
-    assert PROJECT_ITEM_LABELS == ("release", "state", "type", "priority")
     assert _sent_items(otlp) == {
         ("", "open", "bug", "P1-High"): 2.0,
         ("v0.2.25", "closed", "feature", ""): 5.0,

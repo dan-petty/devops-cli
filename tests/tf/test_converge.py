@@ -15,9 +15,7 @@ import httpx2
 import pytest
 from typer.testing import CliRunner
 
-import devops_cli.tf.converge as converge_mod
 from devops_cli.commands.tf import app
-from devops_cli.config import constants
 from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
 from devops_cli.config.defaults import DEFAULT_TF_INTERRUPT_GRACE_SECONDS
 from devops_cli.core.repo import user_data_root
@@ -723,10 +721,6 @@ def test_counts_rule_reads_allowed_types_from_constant(
 
     assert EMPTY_RULE_ADDRESS in str(caught.value)
     assert host.tofu("apply") == []
-
-
-def test_the_allowlist_has_no_old_name() -> None:
-    assert not hasattr(constants, "CONST_TF_CONVERGE_ALLOWED_CHANGES")
 
 
 # ── the run: pass conditions and order ────────────────────────────────────────
@@ -2250,4 +2244,3 @@ def test_ruleset_snapshot_names_the_step_in_the_help() -> None:
     help_text = " ".join(result.output.replace("│", " ").split())
     assert result.exit_code == 0, result.output
     assert "ruleset snapshot" in help_text
-    assert "ruleset snapshot" in (converge_mod.__doc__ or "")

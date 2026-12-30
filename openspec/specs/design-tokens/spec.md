@@ -294,17 +294,6 @@ The design package SHALL list only `argocd` and `gitea` as hosted UIs. `hosted_c
 - **WHEN** a caller reads `devops_cli.design.HOSTED_UIS` and calls `hosted_css("homepage")`
 - **THEN** `HOSTED_UIS` is `("argocd", "gitea")`, `_HOSTED_SERVICE_MODES` has no `"homepage"` key, and `hosted_css("homepage")` raises `ValidationError`
 
-### Requirement: The repository and token build hold no Homepage bundle
-The repository and `make design-tokens` SHALL hold no Homepage stylesheet, token layer, token-only map or Style Dictionary config.
-
-#### Scenario: Homepage files are absent
-- **WHEN** a test looks for the removed Homepage files
-- **THEN** `src/devops_cli/design/hosted/homepage.css`, `src/devops_cli/design/hosted/tokens-homepage-light.css`, `src/devops_cli/design/hosted/tokens-homepage-dark.css`, `src/devops_cli/design/css/hosted/homepage.css`, `design/sd/hosted/homepage-light.json` and `design/sd/hosted/homepage-dark.json` do not exist
-
-#### Scenario: Run the token build
-- **WHEN** `make design-tokens` runs after the change
-- **THEN** the command exits 0, it writes no file with `homepage` in its name under `src/devops_cli/design/`, and `git diff --exit-code -- docs/assets/css src/devops_cli/design` shows no changed or new file
-
 ### Requirement: The design spec names the Vue start page and no orphan stylesheet
 `docs/DESIGN.md` SHALL name the Vue start page of `dan-petty/homelab#1491`, SHALL state that dan-petty/homelab does not use Homepage, and SHALL name no `homepage.css`.
 

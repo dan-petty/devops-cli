@@ -59,16 +59,11 @@ def test_a_config_file_and_a_variable_set_the_limit_and_the_filter(
     assert _stage_settings() == (["status=ready", "type=feature"], 1)
 
 
-def test_a_config_file_that_still_names_retry_hours_loads_and_the_setting_is_gone(
-    config: Callable[..., Path],
-) -> None:
+def test_a_config_file_that_still_names_retry_hours_loads(config: Callable[..., Path]) -> None:
     """The wait of a failed item follows its failure class (#4060). A stale key is ignored."""
-    config(roadmap={"stage": {"retry_hours": 2}})
+    config(roadmap={"stage": {"retry_hours": 2, "limit": 1}})
 
-    loaded = settings.load_settings().roadmap.stage
-
-    assert "retry_hours" not in type(loaded).model_fields
-    assert not hasattr(loaded, "retry_hours")
+    assert _stage_settings() == (DEFAULT_FILTER, 1)
 
 
 def test_a_config_file_sets_the_filter_as_a_list(config: Callable[..., Path]) -> None:
@@ -113,7 +108,7 @@ REMOVED_STAGE_SETTINGS = (
 )
 
 
-def test_a_config_file_that_still_names_a_removed_stage_setting_loads_and_the_setting_is_gone(
+def test_a_config_file_that_still_names_a_removed_stage_setting_loads_the_defaults(
     config: Callable[..., Path],
 ) -> None:
     """The stage agent has no planner loop, so its limits and tools are no settings (#8039). A
@@ -122,7 +117,7 @@ def test_a_config_file_that_still_names_a_removed_stage_setting_loads_and_the_se
 
     loaded = settings.load_settings().roadmap.stage
 
-    assert not set(REMOVED_STAGE_SETTINGS) & set(type(loaded).model_fields)
+    assert loaded == type(loaded)()
 
 
 def test_the_review_toolset_defaults_to_base() -> None:
@@ -203,14 +198,11 @@ def _plan(cli: Cli, repo: StageRepo, *args: str) -> str:
     return str(result.output)
 
 
-def test_the_stage_settings_drop_the_removed_budget_field(config: Callable[..., Path]) -> None:
-    """`RoadmapStageConfig` drops the removed step budget field, and a stale key is ignored (#8431)."""
+def test_a_config_file_that_still_names_the_removed_budget_loads(
+    config: Callable[..., Path],
+) -> None:
+    """A stale key of the removed step budget is ignored (#8431)."""
     removed_field = "_".join(("step", "tokens"))
-    config(roadmap={"stage": {removed_field: 64000}})
+    config(roadmap={"stage": {removed_field: 64000, "limit": 1}})
 
-    loaded = settings.load_settings().roadmap.stage
-
-    assert (removed_field in type(loaded).model_fields, hasattr(loaded, removed_field)) == (
-        False,
-        False,
-    )
+    assert _stage_settings() == (DEFAULT_FILTER, 1)

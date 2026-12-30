@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from devops_cli.config.constants import CONST_EXIT_FAILURE
-from devops_cli.core.process import DEFAULT_ALLOWED_ENV_VARS, build_subprocess_env, run_subprocess
+from devops_cli.core.process import build_subprocess_env, run_subprocess
 from devops_cli.exceptions import SecurityError
 
 pytestmark = pytest.mark.live("python")
@@ -94,12 +94,6 @@ def test_an_isolated_child_gets_no_virtual_env_or_npm_program_key_from_the_envir
     env = build_subprocess_env(env={"EXAMPLE_FLAG": "on"})
 
     assert sorted(set(environment_keys) & set(env)) == []
-
-
-def test_virtual_env_is_not_in_the_ambient_allowlist() -> None:
-    """`VIRTUAL_ENV` names the environment whose `bin/python` uv starts. No child of devops-cli
-    reads it: the `uv` calls name their interpreter or use the project environment (#2673)."""
-    assert "VIRTUAL_ENV" not in DEFAULT_ALLOWED_ENV_VARS
 
 
 def test_a_child_without_isolation_gets_the_uv_and_npm_program_keys_of_the_person(

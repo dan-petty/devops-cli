@@ -63,11 +63,10 @@ def test_stream_multi_pod_logs_captures_no_output(process_fake: ProcessFake) -> 
     assert call.timeout == DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 
 
-def test_stream_multi_pod_logs_follow_runs_for_one_working_day(process_fake: ProcessFake) -> None:
-    """A follow session outlives the 1,800 s default of `run_subprocess`."""
+def test_stream_multi_pod_logs_follow_gets_the_follow_timeout(process_fake: ProcessFake) -> None:
+    """A follow session gets its own timeout, not the default of `run_subprocess`."""
     process_fake.answer(lambda _call: True, ProcessAnswer(returncode=0))
     stream_multi_pod_logs("test-app", follow=True)
-    assert _FOLLOW_TIMEOUT_SECONDS == 28800.0
     assert process_fake.calls[0].timeout == _FOLLOW_TIMEOUT_SECONDS
 
 

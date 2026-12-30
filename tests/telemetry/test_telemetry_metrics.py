@@ -44,7 +44,6 @@ def test_metrics_registry_histograms() -> None:
     }
     hist = families["devops_cli_llm_turn_duration_ms"]
     samples = {(s.name, s.labels.get("le")): s.value for s in hist.samples}
-    assert "get_histogram_samples" not in dir(registry)
     assert (
         hist.type,
         samples[("devops_cli_llm_turn_duration_ms_count", None)],

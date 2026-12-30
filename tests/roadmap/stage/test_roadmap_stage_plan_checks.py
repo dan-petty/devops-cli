@@ -50,7 +50,6 @@ from devops_cli.roadmap.stores.store import (
 )
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
@@ -1423,8 +1422,7 @@ def test_the_prepare_prometheus_client_uses_the_stage_timeout(
 
     alert_prometheus(_PROM_URL, ALERT_NAME, now=datetime.now(UTC))
 
-    assert CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS == 120.0
-    assert seen == [120.0]
+    assert seen == [CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS]
 
 
 def test_the_range_read_uses_the_step_of_five_minutes_over_seven_days(
@@ -1719,12 +1717,3 @@ def test_a_quiet_alert_with_a_merged_fix_reads_no_prometheus_rule(
     assert run is not None
     assert run.exit_code is StageJobExit.RESULT
     assert _prometheus_reads(github_api) == []
-
-
-def test_the_stage_prepare_reads_prometheus_with_the_project_client_only() -> None:
-    source = (REPO_ROOT / "src/devops_cli/roadmap/stage/stage_plan_checks.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "PrometheusClient" in source
-    assert "prometheus_api_client" not in source

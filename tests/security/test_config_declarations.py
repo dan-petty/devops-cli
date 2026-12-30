@@ -3,7 +3,6 @@ settings, variables and keyring entries is a view of that declaration (#2444).""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from collections.abc import Callable
 from typing import Any
@@ -742,10 +741,6 @@ def test_the_sweep_and_metrics_passwords_of_the_check_are_declared_credentials(
         "sweep-test-password",
         "metrics-test-password",
     )
-
-
-def test_the_options_module_is_gone() -> None:
-    assert importlib.util.find_spec("devops_cli.config.options") is None
 
 
 def test_config_show_prints_every_setting_and_credential_once(cli: Callable[..., Any]) -> None:

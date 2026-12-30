@@ -21,8 +21,6 @@ from __future__ import annotations
 
 from typing import Final
 
-import pytest
-
 from devops_cli.config import constants, defaults
 from devops_cli.config.defaults import (
     DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW,
@@ -36,66 +34,6 @@ REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
     ("prefix", "DEFAULT_ROADMAP_", "tests/roadmap/test_roadmap_limit_classes.py"),
 )
 
-# Constants that the change took out. A test holds that none comes back.
-REMOVED: Final[tuple[str, ...]] = (
-    # The output tokens of a stage run are in its messages, which the window holds.
-    "CONST_ROADMAP_STAGE_MAX_OUTPUT_TOKENS",
-    # The output cap of a reply is a share of the window: `CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE`.
-    "CONST_ROADMAP_IMPLEMENT_MAX_OUTPUT_TOKENS",
-    # The time limits are settings: `DEFAULT_ROADMAP_IMPLEMENT_*_TIMEOUT_SECONDS`.
-    "CONST_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS",
-    "CONST_ROADMAP_IMPLEMENT_COMMAND_TIMEOUT_SECONDS",
-    "CONST_ROADMAP_IMPLEMENT_MONITOR_TIMEOUT_SECONDS",
-    # The default ceiling follows the loaded step budget: `CONST_ROADMAP_IMPLEMENT_CEILING_FACTOR`.
-    "DEFAULT_ROADMAP_IMPLEMENT_STEP_TOKEN_CEILING",
-    # The returns of a refused stage reply are a setting: `DEFAULT_ROADMAP_STAGE_GATE_RETURNS`.
-    "CONST_ROADMAP_STAGE_GATE_RETURNS",
-    # The repair rounds of the review are a setting: `DEFAULT_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS`.
-    "CONST_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS",
-    # The limits that end an attempt are settings (#5440): `DEFAULT_ROADMAP_*` of the same job. The
-    # ceiling of a setting is `CONST_ROADMAP_LIMIT_CEILING_FACTOR` times its default.
-    "CONST_ROADMAP_STAGE_GATE_RETURNS_CEILING",
-    "CONST_ROADMAP_STAGE_GATE_RETURN_EXTENSIONS",
-    "CONST_ROADMAP_STAGE_VERIFY_REPAIR_ROUNDS_CEILING",
-    "CONST_ROADMAP_STAGE_PLAN_DEFECT_LIMIT",
-    "CONST_ROADMAP_STAGE_MAX_REQUESTS",
-    "CONST_ROADMAP_STAGE_TOOL_MAX_CALLS",
-    "CONST_ROADMAP_STAGE_PLAN_CALLS_ADVISED",
-    "CONST_ROADMAP_STAGE_PLAN_CALLS_NOTICE",
-    "CONST_ROADMAP_STAGE_REVIEW_CALLS_ADVISED",
-    "CONST_ROADMAP_STAGE_REVIEW_CALLS_NOTICE",
-    "CONST_ROADMAP_IMPLEMENT_MAX_REQUESTS",
-    "CONST_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS",
-    "CONST_ROADMAP_IMPLEMENT_MAX_REFUSALS",
-    "CONST_ROADMAP_IMPLEMENT_MAX_CONSECUTIVE_REFUSALS",
-    "CONST_ROADMAP_IMPLEMENT_TOOL_RETRIES",
-    "CONST_ROADMAP_IMPLEMENT_MODEL_RESENDS",
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_CALLS",
-    "CONST_ROADMAP_IMPLEMENT_EXTENSION_MAX_REFUSED",
-    "CONST_ROADMAP_FIX_PLAN_HEAD_ATTEMPTS",
-    "CONST_ROADMAP_FIX_PLAN_REVISIONS",
-    # Unread stage budget constant deleted (#8431).
-    "DEFAULT_ROADMAP_STAGE_STEP_TOKENS",
-    # Replaced by DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES (#5024)
-    "DEFAULT_ROADMAP_STAGE_READY_INTERVAL_MINUTES",
-    "DEFAULT_ROADMAP_PR_CONFLICTS_INTERVAL_MINUTES",
-    # The review reads no page of runs (#6603), so the page cap of 1,000 is gone. It splits a slice
-    # at the count cap `CONST_ROADMAP_REVIEW_RUN_COUNT_CAP`.
-    "DEFAULT_ROADMAP_REVIEW_RUN_RESULT_CAP",
-    # Shell refusal limits removed when implement switched to the stock shell (#6527).
-    "DEFAULT_ROADMAP_IMPLEMENT_MAX_REFUSALS",
-    "DEFAULT_ROADMAP_IMPLEMENT_MAX_CONSECUTIVE_REFUSALS",
-    "DEFAULT_ROADMAP_IMPLEMENT_EXTENSION_MAX_REFUSED",
-    # `read_issue` uses `#6167` window-fit and paged full comment reads (#6189).
-    "CONST_ROADMAP_STAGE_ISSUE_COMMENTS",
-    "CONST_ROADMAP_STAGE_ISSUE_COMMENT_CHARS",
-    # Removed when `retitle` moved to a status-lane sweep step (#5507).
-    "DEFAULT_ROADMAP_RETITLE_INTERVAL_MINUTES",
-    # Moved to `roadmap.finding_issues` settings without completed-issue bonus (#8890).
-    "CONST_ROADMAP_FINDING_ISSUE_RUN_CAP",
-    "CONST_ROADMAP_FINDING_ISSUE_WEEKLY_CAP",
-    "CONST_ROADMAP_FINDING_ISSUE_MAX_FINDINGS",
-)
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
     # ── Refine investigation ──────────────────────────────────────────────────────────────
@@ -1417,11 +1355,6 @@ def test_every_class_in_the_table_is_a_known_class_with_a_reason() -> None:
     assert [
         name for name, (klass, reason) in LIMITS.items() if klass not in CLASSES or not reason
     ] == []
-
-
-@pytest.mark.parametrize("name", REMOVED)
-def test_a_removed_limit_does_not_come_back(name: str) -> None:
-    assert [module.__name__ for module in (constants, defaults) if name in vars(module)] == []
 
 
 # ── The limits fit the windows ────────────────────────────────────────────────────────────

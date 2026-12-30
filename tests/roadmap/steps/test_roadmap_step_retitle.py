@@ -1,10 +1,9 @@
 """Tests for the deterministic `retitle` sweep step (`src/devops_cli/roadmap/steps/retitle.py`)
-and the removal of the old `retitle` model row and command (#5507)."""
+and the removal of the old `retitle` command (#5507)."""
 
 from __future__ import annotations
 
 import base64
-import inspect
 import json
 import logging
 from collections.abc import Callable
@@ -20,13 +19,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_START_MARKER,
     CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS,
 )
-from devops_cli.roadmap.job_result import FIRST_PASS, SUCCESS_RESULTS, RoadmapJob
-from devops_cli.roadmap.run import (
-    DEFAULT_DUE_TABLE,
-    MODEL_ROWS,
-    NO_MODEL_ROWS,
-    build_stub_table,
-)
+from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.steps.retitle import (
     RULE_MISSING_SECTION_PREFIX,
     RULE_TITLE_LENGTH,
@@ -167,19 +160,6 @@ def test_retitle_step_dry_run_no_model_and_no_unit(
     assert model_fake.factory_calls == []
     assert cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []) == []
     assert store.item(num).job_record.get(RetitleRecordKey.FAULT) == RULE_TITLE_LENGTH  # type: ignore[union-attr]
-
-
-def test_due_table_stub_table_and_first_pass_contract() -> None:
-    """`MODEL_ROWS` holds no `retitle`; `NO_MODEL_ROWS` holds `retitle`; `build_stub_table` omits
-    `include_retitle` and `retitle`; `FIRST_PASS` holds no `RETITLE`; `SUCCESS_RESULTS` holds
-    `fault`, `clear`, `skipped` (#5507)."""
-    assert all(row.name != "retitle" for row in MODEL_ROWS)
-    assert any(row.name == "retitle" for row in NO_MODEL_ROWS)
-    assert any(row.name == "retitle" for row in DEFAULT_DUE_TABLE)
-    assert "include_retitle" not in inspect.signature(build_stub_table).parameters
-    assert all(row.name != "retitle" for row in build_stub_table())
-    assert RoadmapJob.RETITLE not in FIRST_PASS
-    assert SUCCESS_RESULTS[RoadmapJob.RETITLE] == frozenset({"fault", "clear", "skipped"})
 
 
 def test_retitle_step_candidate_limit_and_telemetry(

@@ -226,14 +226,6 @@ reason. The lock SHALL be released one time, and the key
 - **WHEN** a row of a sweep over two repositories gets SIGTERM in a pydantic serializer, or catches the exception of the stop and ends
 - **THEN** the command ends with status 143, no later row and no later repository starts, the sweep lock is free, and the row has no job count, no due mark and no entry in the failure ledger
 
-### Requirement: The sweep handles SIGTERM through the stage Job helper
-`acquire_sweep_lock` SHALL take its SIGTERM handler from `devops_cli.roadmap.attempt_kill.sigterm_raises`.
-The sweep path SHALL hold no SIGTERM handler of its own.
-
-#### Scenario: One SIGTERM helper in the sweep path
-- **WHEN** a source test reads `src/devops_cli/roadmap/sweep.py` and `src/devops_cli/commands/roadmap_jobs.py`
-- **THEN** `sweep.py` imports `sigterm_raises`, and neither file calls `signal.signal`
-
 ### Requirement: A refused identity writes the halt of the installation
 When GitHub refuses the identity in the work of a repository, `devops roadmap sweep` and `devops roadmap metrics` SHALL write the halt of the installation of that repository to `valkey-roadmap`, SHALL write one error line that names the identity, the repository and the command that removes the halt, and SHALL end with status 1.
 

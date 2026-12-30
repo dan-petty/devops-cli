@@ -5,21 +5,6 @@ The roadmap jobs carry numeric limits that can cut work short. Each limit has a 
 
 ## Requirements
 
-### Requirement: Every numeric limit of the roadmap jobs has a class
-Each numeric value named `CONST_ROADMAP_*` in `config/constants.py` or `DEFAULT_ROADMAP_*` in `config/defaults.py` SHALL have one entry in the table of `tests/roadmap/test_roadmap_limit_classes.py`, with a class and a reason. The classes are `raised`, `guard`, `window`, `setting`, `kept` and `other`. A limit that left the code SHALL be in the list of removed names, and none of them SHALL be defined again.
-
-#### Scenario: A limit with no class
-- **WHEN** a numeric `CONST_ROADMAP_*` value is added and the table has no entry for it
-- **THEN** the test fails and names the limit
-
-#### Scenario: An entry for a limit that is gone
-- **WHEN** the table names a limit that no module defines
-- **THEN** the test fails and names the entry
-
-#### Scenario: A removed limit comes back
-- **WHEN** a module defines `CONST_ROADMAP_STAGE_MAX_OUTPUT_TOKENS`
-- **THEN** the test fails
-
 ### Requirement: The raised limits fit the windows of the stack
 The default step budget and the turn reserve SHALL fit the default context window of the implement task. The output cap of a reply, the packed file and the tool result of a step SHALL fit that window too. The body that the alternatives check sends SHALL be at most a quarter of the window of the task `alternatives` that the example ConfigMap sets.
 
@@ -49,3 +34,14 @@ A reply at the output cap, at the measured rate of the model, with a cold read o
 #### Scenario: The lines of the map
 - **WHEN** the map holds its most files at their longest line
 - **THEN** the lines are not longer than one tool answer
+
+### Requirement: Each numeric limit of the roadmap jobs has a class and a reason
+Each numeric value named `CONST_ROADMAP_*` in `config/constants.py` or `DEFAULT_ROADMAP_*` in `config/defaults.py` SHALL have one entry in the table of `tests/roadmap/test_roadmap_limit_classes.py`, with a class and a reason. The classes are `raised`, `guard`, `window`, `setting`, `kept` and `other`.
+
+#### Scenario: A limit with no class
+- **WHEN** a numeric `CONST_ROADMAP_*` value is added and the table has no entry for it
+- **THEN** the test fails and names the limit
+
+#### Scenario: An entry for a limit that is gone
+- **WHEN** the table names a limit that no module defines
+- **THEN** the test fails and names the entry

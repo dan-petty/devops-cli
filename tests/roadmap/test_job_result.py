@@ -174,12 +174,6 @@ def test_the_docs_and_pages_steps_count_a_written_or_planned_run_as_a_success() 
     )
 
 
-def test_infra_apply_result_enum_holds_applied_and_failed() -> None:
-    """`RoadmapJob.INFRA_APPLY` and `InfraApplyResult` hold the infra apply outcomes (#8500)."""
-    assert RoadmapJob.INFRA_APPLY.value == "infra_apply"
-    assert {result.value for result in InfraApplyResult} == {"applied", "failed"}
-
-
 # The next steps of refine that are no wait: the job failed (`retry`, `failed`), or refine changes
 # no item (`none`). Each other next step is a wait that refine set (#6037).
 REFINE_NO_WAIT = frozenset({NextStep.RETRY, NextStep.FAILED, NextStep.NONE})

@@ -506,13 +506,6 @@ The repository SHALL define `PriorityClass` manifests `platform`, `service`, and
 - **WHEN** `kubectl kustomize k8s/devops` is validated with `kubeconform`, `devops k8s lint k8s/devops`, and `tests/k8s/test_k8s_priority_classes.py`
 - **THEN** all checks exit `0`
 
-### Requirement: Runner tool registry holds Kilo
-`RUNNER_TOOLS` SHALL include `_devtools("kilo", "job:stage")` with source `ToolSource.DEVTOOLS`, check `("kilo", "--version")`, and reason `job:stage`, and `NOT_IN_RUNNER` SHALL NOT contain `kilo`.
-
-#### Scenario: Registry holds the Kilo entry
-- **WHEN** tests inspect `RUNNER_TOOLS` and `NOT_IN_RUNNER`
-- **THEN** `kilo` is present in `RUNNER_TOOLS` with `ToolSource.DEVTOOLS`, check `("kilo", "--version")`, and reason `job:stage`, and absent from `NOT_IN_RUNNER`
-
 ### Requirement: run-job calls the Kubernetes API through the client
 `devops k8s run-job` and `devops roadmap implement --item` outside a runner SHALL read the CronJob, list the running Jobs and create the Job through `ClusterJobs` of the Kubernetes client. They SHALL read the pods and follow the log through it too. They SHALL start no kubectl process. Each `ClusterJobs` call SHALL have the connect bound of 5 seconds and the read bound of 10 seconds. The shared client configuration SHALL not change.
 
@@ -774,3 +767,10 @@ The hosts of a run are the hosts of its plays under the limit, and for an apply 
 #### Scenario: A host of the limit gives no key
 - **WHEN** a test saves a plan with the limit `node-3`, `ssh-keyscan` of `node-3` then fails, and the test runs the apply of that plan and a new plan with the same limit
 - **THEN** both exit 1 and name `node-3`
+
+### Requirement: The runner image holds Kilo
+The runner image SHALL hold `kilo`, which the stage Job starts, and `RUNNER_TOOLS` SHALL name it as a tool of the image.
+
+#### Scenario: The smoke test of the runner image
+- **WHEN** `python -m devops_cli.roadmap.runner_tools` runs in the built runner image
+- **THEN** `kilo --version` exits 0, and the command exits 1 and names `kilo` when the image does not hold it

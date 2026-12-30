@@ -2,23 +2,9 @@
 
 ## Purpose
 
-Build the OpenTofu dependency graph from `tofu graph` DOT output and compute blast radius from `tofu show -json` plan configuration without parsing HCL files or keeping `devops tf notify-plan` *(example)*.
+Build the OpenTofu dependency graph from `tofu graph` DOT output and compute blast radius from `tofu show -json` plan configuration without parsing HCL files.
 
 ## Requirements
-
-### Requirement: Remove the notify-plan command
-The CLI SHALL NOT register the `devops tf notify-plan` *(example)* command and SHALL NOT keep the `_PLAN_ACTION_COUNT` regex or the `tf_notify_plan` MCP tool.
-
-#### Scenario: The notify-plan command is absent
-- **WHEN** a test reads the Typer command registry and the generated MCP tool list and searches `src/devops_cli/commands/tf.py` for `notify-plan` and `_PLAN_ACTION_COUNT`
-- **THEN** no registered command or MCP tool is named `notify-plan`/`tf_notify_plan` and neither name occurs in the file
-
-### Requirement: Remove the HCL configuration parser
-`src/devops_cli/tf/analysis.py` SHALL NOT parse HCL files and SHALL NOT build an `IaCConfiguration` from them.
-
-#### Scenario: The HCL parser is gone
-- **WHEN** a test searches `src/devops_cli/tf/analysis.py` for `parse_hcl_directory`, `IaCConfiguration`, `extract_references`, and `hcl2.load`
-- **THEN** none of the four names occurs in the file
 
 ### Requirement: Read the graph from tofu graph
 The `tf graph` command SHALL build the dependency graph from the DOT output of `tofu graph`.

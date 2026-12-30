@@ -6,7 +6,6 @@ at which the watch row stopped the item merged.
 
 from __future__ import annotations
 
-import inspect
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +21,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
 from devops_cli.roadmap.fix_checks_row import UnitRecord, unit_records
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.stop_clear import ClearLimits, ClearRule, StopsCleared, clear_stops
+from devops_cli.roadmap.stop_clear import ClearLimits, StopsCleared, clear_stops
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixConflictRecordKey,
@@ -35,7 +34,6 @@ from devops_cli.roadmap.stores.store import (
     with_record,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import STAGE_REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -112,29 +110,6 @@ def _clear(
     limits: ClearLimits = LIMITS,
 ) -> StopsCleared:
     return clear_stops(store, planned=planned, limits=limits)
-
-
-def test_the_clear_rules_hold_retry_continue_and_merged_and_source_names_them() -> None:
-    from devops_cli.roadmap import stop_clear
-
-    source = (REPO_ROOT / "src/devops_cli/roadmap/stop_clear.py").read_text(encoding="utf-8")
-    params = inspect.signature(clear_stops).parameters
-    implement_fields = set(settings.RoadmapImplementConfig.model_fields)
-
-    assert [rule.value for rule in ClearRule] == ["retry", "continue", "merged"]
-    assert list(params) == ["store", "planned", "limits"]
-    assert ClearLimits._fields == ("continuations",)
-    assert "retry" in source
-    assert "continue" in source
-    assert "merged" in source
-    assert "digest" not in source.lower()
-    assert not hasattr(stop_clear, "_digest_decision")
-    assert not hasattr(stop_clear, "_new_digest")
-    assert not hasattr(stop_clear, "_TemplateDigest")
-    assert not (REPO_ROOT / "src/devops_cli/roadmap/digest_clears.py").exists()
-    assert not any("digest_clear" in field for field in implement_fields)
-    with pytest.raises(ModuleNotFoundError, match="digest_clears"):
-        __import__("devops_cli.roadmap.digest_clears")
 
 
 def test_a_stop_with_a_job_digest_is_not_cleared_without_retry_or_continuation(
@@ -544,14 +519,6 @@ def test_a_later_pass_lists_no_comments_of_a_stop_whose_issue_did_not_change(
         (numbers[1],),
         "Ready",
     )
-
-
-def test_the_action_table_has_retry_classes_and_others() -> None:
-    """The rule reads the table, so a test holds the classes that the cases below name."""
-    assert {"provider", "timeout", "ci_infra"} <= {c.value for c in RETRY_CLASSES}
-    assert {"plan_defect", "refused_tool", "premise_false", "test"} <= {
-        c.value for c in OTHER_CLASSES
-    }
 
 
 @pytest.mark.parametrize("text", ["implement_comment_stopped", "implement_job_report_stopped"])

@@ -283,17 +283,14 @@ plan. `devops tf converge --dry-run <directory>` SHALL show them and send none.
   whose condition names the `github_repository_ruleset` updates, and the fake session sent no
   request
 
-### Requirement: Docs name the new step
+### Requirement: The help of the converge command names the ruleset snapshot step
 
-The module docstring of `src/devops_cli/tf/converge.py` and the help of `devops tf converge` SHALL
-name the ruleset snapshot step.
+The help of `devops tf converge` SHALL name the ruleset snapshot step.
 
 #### Scenario: The help text names the step
 
-- **WHEN** a test invokes `devops tf converge --help` and checks `converge.__doc__`, and
-  `uv run devops docs check` runs
-- **THEN** both name the ruleset snapshot step, and `docs/commands/tf.md` holds the updated help
-  text
+- **WHEN** a test invokes `devops tf converge --help`, and `uv run devops docs check` runs
+- **THEN** the help names the ruleset snapshot step, and `docs/commands/tf.md` holds the same help text
 
 ### Requirement: Check in the plain apply path
 

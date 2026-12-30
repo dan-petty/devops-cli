@@ -25,11 +25,16 @@ def _write(root: Path, rel: str, content: str) -> Path:
     return path
 
 
-def test_pending_cue_list_holds_the_seven_cues_of_the_issue() -> None:
-    """The cue list has one pattern for each cue that the issue names."""
-    from devops_cli.docs.stale_issue import STALE_ISSUE_PENDING_CUES
+@pytest.mark.parametrize("cue", ["not implemented", "awaits #2162", "waits for #2162"])
+def test_a_line_with_the_cue_fails(tmp_path: Path, cue: str) -> None:
+    """A delivered issue beside the cue is a finding. The other tests give the other cues."""
+    from devops_cli.docs.stale_issue import check_stale_issue_cues
 
-    assert len(STALE_ISSUE_PENDING_CUES) == 7
+    _write(tmp_path, "docs/TESTING.md", f"The row {cue} (#2162).\n")
+
+    assert [d.message for d in check_stale_issue_cues(tmp_path, [_ARCHIVED_2162])] == [
+        f'docs/TESTING.md:1: #2162 with "{cue}"'
+    ]
 
 
 def test_active_part_folder_gives_no_finding(tmp_path: Path) -> None:

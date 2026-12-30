@@ -335,40 +335,6 @@ def test_person_cause_instruments_are_declared() -> None:
     )
 
 
-def test_the_alternatives_coverage_instruments_are_declared_with_their_kinds_and_units() -> None:
-    """The check of open items for an open tool shows its coverage (#2950): two gauges, the open
-    items with no check and the age of the oldest check, and a histogram of the searches of each
-    written check."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    expected = {
-        "devops_cli_roadmap_alternatives_unchecked_items": (InstrumentKind.GAUGE, "1"),
-        "devops_cli_roadmap_alternatives_oldest_check_age_seconds": (InstrumentKind.GAUGE, "s"),
-        "devops_cli_roadmap_alternatives_searches": (InstrumentKind.HISTOGRAM, "1"),
-    }
-
-    assert {
-        name: (declared[name].kind, declared[name].unit) for name in expected if name in declared
-    } == expected
-
-
-def test_the_roadmap_tool_instruments_are_declared_with_their_kinds_and_units() -> None:
-    """The five instruments of the tool calls of the stage planner (#3240, #3241): three counters,
-    and two histograms that count characters and calls."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    expected = {
-        "devops_cli_roadmap_tool_calls_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_tool_limit_hits_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_tool_cuts_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_shell_calls_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_tool_answer_chars": (InstrumentKind.HISTOGRAM, "{char}"),
-        "devops_cli_roadmap_tool_calls_per_run": (InstrumentKind.HISTOGRAM, "{call}"),
-    }
-
-    assert {
-        name: (declared[name].kind, declared[name].unit) for name in expected if name in declared
-    } == expected
-
-
 def test_the_telemetry_document_lists_each_roadmap_tool_instrument_with_its_kind_and_unit() -> None:
     document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
 

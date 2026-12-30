@@ -22,7 +22,6 @@ from devops_cli.k8s.cluster_job import (
     BRAIN_PRIVATE_RULES_CONFIGMAP,
     IMPLEMENT_WORKFLOW_TEMPLATE,
     RUNNER_TEMPLATE,
-    TemplateName,
     build_job,
     image_digest,
     implement_workflow,
@@ -50,10 +49,6 @@ BRANCH = "fix/42-the-job-drops-a-comment"
 def _stage_workflow(item: int = 42, plan_key: str = "body-hash") -> dict[str, Any]:
     name = stage_job_name(REPO, item, plan_key)
     return stage_workflow(REPO, item, name, deadline=DEADLINE, branch=BRANCH, worktree="/clone")
-
-
-def test_the_run_job_templates_are_the_default_and_the_runner_only() -> None:
-    assert [member.value for member in TemplateName] == ["default", "runner"]
 
 
 def test_the_workflow_carries_the_component_owner_repo_and_item_labels() -> None:

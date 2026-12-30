@@ -8,7 +8,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from devops_cli.commands.grafana import app as grafana_app
-from devops_cli.grafana.linter import _BLOCKED_PANEL_ISSUES, lint_dashboard, load_dashboard
+from devops_cli.grafana.linter import lint_dashboard, load_dashboard
 from tests.support.paths import REPO_ROOT
 
 _FIXTURES = REPO_ROOT / "tests" / "fixtures" / "dashboards"
@@ -104,15 +104,3 @@ def test_blocked_panel_with_issue() -> None:
     payload["panels"][0]["description"] += " Blocked by dan-petty/homelab#293."
     report = lint_dashboard(load_dashboard(payload))
     assert report.warnings == []
-
-
-def test_blocked_panel_issues() -> None:
-    """`_BLOCKED_PANEL_ISSUES` maps the six `devops_cli:job_*` recording rules to homelab#293."""
-    assert _BLOCKED_PANEL_ISSUES == {
-        "devops_cli:job_point_grade:grade7d": "dan-petty/homelab#293",
-        "devops_cli:job_success_ratio:ratio7d": "dan-petty/homelab#293",
-        "devops_cli:job_attempts:sum7d": "dan-petty/homelab#293",
-        "devops_cli:job_first_pass_ratio:ratio7d": "dan-petty/homelab#293",
-        "devops_cli:job_infra_share:ratio7d": "dan-petty/homelab#293",
-        "devops_cli:job_tokens_per_success:ratio7d": "dan-petty/homelab#293",
-    }

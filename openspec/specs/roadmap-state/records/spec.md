@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Valkey-backed roadmap schedule, intake, release, and failure stores under `roadmap:v1:<kind>:<owner>/<name>`, their ADR 0047 cache-fallback and coordination fail-closed behavior, and removal of due marks and legacy file helpers (#4565).
+Valkey-backed roadmap schedule, intake, release, and failure stores under `roadmap:v1:<kind>:<owner>/<name>`, and their ADR 0047 cache-fallback and coordination fail-closed behavior (#4565).
 
 ## Requirements
 
@@ -19,10 +19,3 @@ Valkey-backed roadmap schedule, intake, release, and failure stores under `roadm
 #### Scenario: Failure store keeps entries independent and fails closed
 - **WHEN** two items record failures in `roadmap:v1:failures:<owner>/<name>` and one succeeds, or Valkey becomes unreachable
 - **THEN** only the succeeded item's fields are deleted, the other item keeps its count and digest, and an unreachable Valkey raises `SharedStateUnavailableError` with exit code 75
-
-### Requirement: No due marks or legacy file helpers in roadmap.run
-`devops_cli.roadmap.run` SHALL NOT define `_SCHEDULE_LOCK`, `_read_schedule`, `_write_schedule`, `read_intake_record`, `_write_intake_record`, or `_stamp_stage_due`, and SHALL NOT write `roadmap:v1:due:*` keys or `refine_due`/`stage_due` schedule fields (#4565).
-
-#### Scenario: Legacy helpers and due marks are absent
-- **WHEN** `devops_cli.roadmap.run` is inspected and rounds complete
-- **THEN** none of the legacy helper attributes exist and no `refine_due`, `stage_due`, or `roadmap:v1:due:*` key is written

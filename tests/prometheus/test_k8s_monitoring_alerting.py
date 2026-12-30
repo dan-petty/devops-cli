@@ -683,13 +683,6 @@ def test_each_recorded_product_series_is_served() -> None:
     assert missing == []
 
 
-def test_the_module_docstring_names_each_series_source() -> None:
-    """The module docstring names all four sources of series in SERVED_SERIES (#9612)."""
-    doc = (__doc__ or "").casefold()
-    for source in ("scrape", "opentelemetry collector", "recording rule group", "loki ruler"):
-        assert source in doc, f"missing source {source!r} in module docstring"
-
-
 @pytest.mark.parametrize(
     ("expression", "unserved"),
     [
@@ -910,27 +903,6 @@ def _slo_specs(
 
     (tmp_path / f"{stem}.yaml").write_text(text, encoding="utf-8")
     return load_slo_specs(tmp_path)
-
-
-def test_slo_rules_module_and_old_renderer_symbols_are_gone() -> None:
-    """The in-repo rule renderer and `devops_cli.prometheus.slo_rules` are removed (#7504)."""
-    import importlib.util
-
-    import devops_cli.prometheus as prometheus_pkg
-
-    assert importlib.util.find_spec("devops_cli.prometheus.slo_rules") is None
-    for forbidden in (
-        "render_slo_groups",
-        "_ratio_rule",
-        "_alert_rule",
-        "_constant_rule",
-        "_event_guard",
-        "write_slo_groups",
-    ):
-        assert not hasattr(prometheus_pkg, forbidden)
-        for mod_name in ("slo_specs", "slo_burn_rates", "slo_render"):
-            mod = importlib.import_module(f"devops_cli.prometheus.{mod_name}")
-            assert not hasattr(mod, forbidden), f"{mod_name} must not define {forbidden}"
 
 
 def test_slo_specs_and_burn_rate_modules_expose_sloth_records_and_dashboard_rows() -> None:
