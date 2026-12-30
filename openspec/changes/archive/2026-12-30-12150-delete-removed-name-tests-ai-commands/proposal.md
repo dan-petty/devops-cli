@@ -11,7 +11,7 @@ The owner asked on 2026-12-30 to delete the tests that find no fault of the prod
 - The helpers, the constants and the imports that only those tests used go with them.
 - Each requirement that demands such a check is removed, or it keeps only its behavior. `openspec validate` refuses a MODIFIED requirement that drops or renames a scenario. Such a requirement is REMOVED, and its behavior comes back as an ADDED requirement with a new name.
 - Six specs held a false statement, and the change corrects them. `mcp-role-server` had an old number of tools. `ai-spend-pricing` and `ai-jev-decide` had the name of a deleted function. `rag-drift` left out the count of the points of the project. `argo-cd-route-names` named a tool that the registry of the roadmap jobs does not hold. `review-extra-guard` had an old version of `lizard`.
-- The number of tools of the implementation role was also the only check that this role gets no read of the cluster by mistake. A test now states that limit by name: the role holds one tool more than the review role, `pr_describe`.
+- The numbers of tools also found a wrong tool in a role. For the reads of the cluster, except `k8s_pods` in the implementation role, no other test did. A test now states that limit with no number: the implementation role and the review role read GitHub and the brain, and the review role also has the security lookups.
 - The change has a spec delta because the specs state the deleted checks. The product keeps its behavior: under `src/`, only the constants `ARMS` and `ARM_RUNS` go, which no code reads.
 - The change fits one pull request.
 

@@ -7,7 +7,7 @@ A test of this group looks for a name that is gone, or compares a declaration wi
 ## Decisions
 
 - **One question decides.** Name a fault of the product that makes the test fail. When there is none, the test goes. When one assert of a test answers the question, the test keeps that assert.
-- **Two agents read each listed test.** One agent named the fault of each test. A second agent argued against each deletion.
+- **Two agents read each listed test.** One agent named the fault of each test. A second agent argued against each listed deletion.
 - **A negative control stays.** It proves that a scan can fail. Without it, a scan that reads no file passes. `test_negative_control_detects_missing_format_option` in `tests/commands/test_cli_format_adoption.py` is an example.
 - **A refusal with its own message stays.** `test_removed_ci_and_wait_print_by_design_hints` in `tests/commands/test_roadmap_step_usage_errors.py` reads the hint that a person gets for `devops pr wait`. The load of a config file with `ai.portkey_url` names the command that removes the key. A person needs each of these texts, and Click does not give them.
 - **A value of an old record stays.** An old `profile.json` can hold a field that the profile no longer defines. The test of its load stays.

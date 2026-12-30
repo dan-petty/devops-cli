@@ -103,9 +103,11 @@ def test_two_connections_with_different_roles_see_different_tool_lists() -> None
         True,
         {"pr_describe"},
     )
-    assert (planning & {"k8s_pods"}, implementation & {"k8s_pods"}) == ({"k8s_pods"}, set())
-    # The role that writes code reads no cluster and no metric: one tool more than the review role.
-    assert implementation - review == {"pr_describe"}
+    assert "k8s_pods" in planning
+    # Only the planning role reads the cluster and its monitoring. The other two roles read GitHub
+    # and the brain, and the review role also has the security lookups.
+    families = {"brain", "gh", "pr", "security"}
+    assert {n for n in implementation | review if n.partition("_")[0] not in families} == set()
 
 
 def test_the_implementation_role_holds_no_security_lookup() -> None:
