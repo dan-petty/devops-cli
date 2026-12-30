@@ -1279,6 +1279,9 @@ DEFAULT_ROADMAP_SKIP_AUTHORS: Final[tuple[str, ...]] = (f"{CONST_RENOVATE_GITHUB
 DEFAULT_ROADMAP_REVIEW_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_PAGES_HEALTH_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_GRADE_CHECK_MODE: RowMode = "plan"
+# The step release-check (#12179) starts in `plan`, and `on` needs the limit of the error lines,
+# which has no default: a person sets it from a week of measured values.
+DEFAULT_ROADMAP_RELEASE_CHECK_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_DOCS_AUDIT_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT: int = 50
 DEFAULT_ROADMAP_PREMISE_MODE: RowMode = "plan"
@@ -1294,6 +1297,13 @@ DEFAULT_ROADMAP_TASK_MAX_ACTIONS: int = 5
 # tool of refine keep their own limits of 3 and 10.
 DEFAULT_ROADMAP_TASK_PAGE_FETCH_MAX: int = 30
 DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES: int = 40
+# What the task job does with an alert issue (#12183): `off` starts no run, `shadow` runs and writes
+# the result to the log only, `on` writes the comment.
+AlertRunMode = Literal["off", "shadow", "on"]
+DEFAULT_ROADMAP_TASK_ALERTS_MODE: AlertRunMode = "off"
+DEFAULT_ROADMAP_TASK_ALERTS_TOKEN_BUDGET: int = 1_000_000
+DEFAULT_ROADMAP_TASK_ALERTS_TIME_LIMIT_MINUTES: int = 15
+DEFAULT_ROADMAP_TASK_ALERTS_MAX_RUNS_PER_DAY: int = 10
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3
 DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI

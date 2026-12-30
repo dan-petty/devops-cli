@@ -15,7 +15,6 @@ import yaml
 from devops_cli.dry_run.state import set_dry_run
 from devops_cli.k8s.catalog import build_catalog
 from devops_cli.k8s.environment import EnvironmentTree
-from devops_cli.k8s.image_pins import application_renders
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
@@ -226,11 +225,11 @@ def _seed_base_fixture(
     return k8s_dir
 
 
-def test_application_renders_is_public_and_catalog_writes_markdown(
+def test_catalog_writes_each_section_with_the_values_of_the_tree(
     tmp_path: Path, process_fake: ProcessFake, cli: Callable[..., Any]
 ) -> None:
-    """`devops k8s catalog` uses public `application_renders` and writes `<k8s-dir>/CATALOG.md`."""
-    assert callable(application_renders)
+    """`devops k8s catalog` writes `<k8s-dir>/CATALOG.md` with the services, SLOs, workloads, stores
+    and cluster classes of the tree."""
     k8s_dir = _seed_base_fixture(tmp_path, process_fake)
 
     result = cli("k8s", "catalog", "--k8s-dir", str(k8s_dir))

@@ -72,6 +72,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ISSUE_BRANCHES,
     ROADMAP_ITEM_AGE,
     ROADMAP_OLDEST_ITEM,
+    ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
     ROADMAP_ROW_USEFUL_TOTAL,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
@@ -507,7 +508,7 @@ SERVED_SERIES = frozenset(
         # their sum (#4606).
         ARGO_WORKFLOWS_GAUGE,
         # The items that a typed person cause adds to the roadmap (#8970).
-        "devops_cli_roadmap_person_cause_inflow_total",
+        ROADMAP_PERSON_CAUSE_INFLOW_TOTAL.name,
         ARGO_WORKFLOWS_TEMPLATE_RUNS,
         ARGO_WORKFLOWS_LOCKS_TAKEN,
         ROADMAP_PENDING_WORK_RECORD,

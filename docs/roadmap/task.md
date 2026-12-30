@@ -31,10 +31,31 @@ A build item is never due. Refine gives no proposal to a task item, so a New ite
 
 Each round creates at most one Workflow for each repository, and none while a task Workflow of the repository runs. A failed Workflow holds its item for 24 hours, and the round takes the next item. Then the row deletes the failed Workflow and runs the item again.
 
+## Alert issues
+
+The incident step opens one issue for each alert. Most of these issues need a cause and not a code change. So the task job looks for the cause before refine plans the issue (#12183). The code is in `roadmap/alert_due.py`, `roadmap/alert_tools.py`, `roadmap/alert_agent.py`, `roadmap/alert_publish.py` and `roadmap/steps/alert.py`.
+
+**What is due.** An open, New issue that the incident step wrote and that nobody claims, when no run gave a result for its current episode. The alert has a new episode when it starts again on the same open issue. The row submits an alert issue before a task item. Refine leaves the issue until the result, for at most 6 hours after the issue opened. So a run that fails, or a day with no runs left, holds no issue for longer.
+
+**Private repositories only.** A run starts only when GitHub says that the repository of the issue is private. The step reads this at the start and again before the comment. When the repository is public, or the read fails, the step writes nothing and ends with the result `not_private`.
+
+**What the agent reads.** It has the repository tools and the GitHub read tools of the task job, and 3 live reads: `query_metrics` (Prometheus), `read_logs` (Loki) and `list_alerts` (Alertmanager). A read covers at most 48 hours, 20 series or 200 log lines, and `roadmap.task.read_max_chars` characters. Each answer passes the masker before the cut. The model names a query and never an address. The run has no web search and no page fetch, because a log line can hold words of an outside account, and hidden text must have no way to send data out. It has no shell and no write tool. The masked answers go to the model provider of the task `task`, as the answers of each tool do.
+
+**What code writes.** Code runs each cited query again, on the same time window. The comment marks each one `holds`, `no data` or `failed`. The comment also gives the cause, one next step, the sources, what the run did not check, the tokens and the cost. The next step is one of these:
+
+- `no_change`: the cause is known and over. Refine gives it as the reason that no change is built.
+- `fix`: a file must change. The comment names the place, and refine plans the change. When no cited query holds in the second run, code changes this step to `unknown`.
+- `person`: a person must act. The issue gets the label `owner/human`.
+- `unknown`: the evidence shows no single cause.
+
+No run closes an issue: the quiet-alert rule of the incident step does that. One episode gets one comment, also when the pod starts again.
+
+**Modes.** `roadmap.task.alerts.mode` is `off`, `shadow` or `on`. In `shadow`, the run writes the text of the comment to its result line in the pod log, records the episode on the issue, and refine does not wait. Set `shadow` after the ingress policies of the environment admit the pods of `roadmap-task` to Prometheus, Alertmanager and Loki. Set `on` after a replay on 10 closed alert issues with a known cause names the right cause in at least 8 of them.
+
 ## How to hold an item or stop the row
 
 - To hold one item, give it the label `owner/human`.
-- To stop the row, set `roadmap.task.mode` to `off` in `k8s/devops/configmap.yaml`.
+- To stop the row, set `roadmap.task.mode` and `roadmap.task.alerts.mode` to `off` in `k8s/devops/configmap.yaml`. Each one stops its own kind of item.
 
 ## Settings
 
@@ -47,5 +68,9 @@ Each round creates at most one Workflow for each repository, and none while a ta
 | `roadmap.task.max_actions` | 5 | The most actions of one reply that the publish step makes |
 | `roadmap.task.page_fetch_max` | 30 | The most page fetches of one run |
 | `roadmap.task.max_search_queries` | 40 | The most web searches of one run |
+| `roadmap.task.alerts.mode` | `off` | The run on an alert issue: `off`, `shadow` or `on` |
+| `roadmap.task.alerts.token_budget` | 1000000 | The most new tokens of one alert run |
+| `roadmap.task.alerts.time_limit_minutes` | 15 | The most minutes of one alert run |
+| `roadmap.task.alerts.max_runs_per_day` | 10 | The most alert runs of one repository in 24 hours |
 
 The row creates the Workflow from the WorkflowTemplate `roadmap-task` ([#10745](https://github.com/dan-petty/devops-cli/issues/10745)). The row counts in the Service counters, so the budget of label sets of one counter is 2,500 (#10748).

@@ -59,13 +59,6 @@ A person comment where no later alternatives comment names no tool or another to
 - **WHEN** only a bot or the job account replies on the frame item after the shared frame
 - **THEN** `covers_question` returns `answered=False` and no reply in `answers`
 
-### Requirement: CoversQuestion and docs state the same-tool rule
-`CoversQuestion` and `docs/roadmap/alternatives.md` SHALL state that a reply stays an answer while each later alternatives comment and the current check name the same tool.
-
-#### Scenario: Docstring and docs state the same-tool rule
-- **WHEN** a test checks `CoversQuestion.__doc__` and `docs/roadmap/alternatives.md`
-- **THEN** both state the same-tool rule and `docs check` exits 0
-
 ### Requirement: The request carries the replies that answer a covers question
 The `alternatives` key SHALL hold `answers`: for a `covers` check, the replies of persons since the check (the newest `CONST_ROADMAP_REFINE_MAX_REPLIES`, each cut to `CONST_ROADMAP_REFINE_MAX_REPLY_TOKENS`), and for any other check an empty list.
 

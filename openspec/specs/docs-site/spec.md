@@ -62,7 +62,7 @@ The home page that `devops docs site build --renderer vue` builds SHALL start it
 #### Scenario: The home page holds no summary card
 
 - **WHEN** `build_vue_docs_site()` runs on a repository that holds `README.md` and `version.txt`
-- **THEN** the first element of the main part of `index.html` is the first heading of `README.md`, the page holds no `devops-openui-slot`, no `docs-page-data` and no `summary_text`, and the footer holds the version and the short commit
+- **THEN** the first element of the main part of `index.html` is the first heading of `README.md`, and the footer holds the version and the short commit
 
 ### Requirement: A repository keeps a root document out of its site
 
@@ -114,7 +114,7 @@ Each page that `devops docs site build --renderer vue` builds SHALL have the men
 #### Scenario: A page holds the frame and the design stylesheet
 
 - **WHEN** `build_vue_docs_site()` runs on a repository with the origin `https://github.com/example/frame-demo.git` that holds `README.md`, two other root documents and `docs/guide.md`
-- **THEN** each page loads the Google Fonts link, `assets/ui/devops-ui.css` and `assets/design/site.css` in that order, holds a `phosphor-menu` with the brand `frame-demo` and a link `[G]itHub` to the repository, holds a section rule with the kicker `$ cat` and the path of its document, and holds no class `docs-shell`, `docs-grid`, `docs-sidebar`, `docs-prose` or `btn-outline`
+- **THEN** each page loads the Google Fonts link, `assets/ui/devops-ui.css` and `assets/design/site.css` in that order, holds a `phosphor-menu` with the brand `frame-demo` and a link `[G]itHub` to the repository, and holds a section rule with the kicker `$ cat` and the path of its document
 
 #### Scenario: A code block is a screen panel and a table has a scroll box
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide the shared token-driven stylesheet bundle (`report_css`), HTML report Jinja2 outline (`render_report`), and agent artifact guidance for `devops-cli` HTML reports and artifacts.
+Provide the shared token-driven stylesheet bundle (`report_css`), and HTML report Jinja2 outline (`render_report`) for `devops-cli` HTML reports and artifacts.
 
 ## Requirements
 
@@ -83,10 +83,3 @@ The template SHALL include a link to the Google Fonts css2 API for Source Serif 
 #### Scenario: Google Fonts link
 - **WHEN** `uv run pytest tests/design/test_report_template.py::test_fonts_link` parses the rendered sample report
 - **THEN** the page holds a `<link>` to `https://fonts.googleapis.com/css2` with the three families and `display=swap`
-
-### Requirement: Agent guideline
-The guideline page SHALL tell an agent to inline `report_css()` in each HTML artifact and to load the Source faces from Google Fonts.
-
-#### Scenario: Guideline content
-- **WHEN** `uv run pytest tests/invariants/test_guidelines.py::test_agent_html_artifacts` reads `docs/guidelines/agent-html-artifacts.md`
-- **THEN** the page names `report_css()`, the Google Fonts css2 API and `display=swap`, and `docs/guidelines/index.md` links to the page

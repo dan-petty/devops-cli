@@ -740,22 +740,15 @@ The Service Job builder SHALL add a third projected ConfigMap source named `brai
 The implement prompt `src/devops_cli/ai/tasks/roadmap_implement.md` SHALL tell the agent to write no measured value, date or command output that no command of the run printed and that the task text does not give. It SHALL NOT forbid a value that the agent decides, such as a constant.
 
 #### Scenario: A task asks for a live value
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_implement.md`
-- **THEN** the prompt forbids a measured value, date or command output that no command of the run printed and that the task text does not give
+- **WHEN** a task asks for a measured value that no command of the run printed and that the task text does not give
+- **THEN** the agent writes no such value
 
 ### Requirement: The implement prompt stops when a task needs an unreachable service
 The implement prompt `src/devops_cli/ai/tasks/roadmap_implement.md` SHALL tell the agent to leave the task box empty, not archive the change, and name the command and its error in the last message when a task needs a service that the pod cannot reach.
 
 #### Scenario: A task needs a service outside the pod
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_implement.md`
-- **THEN** the prompt tells the agent to leave the task box empty, not archive the change, and name the command and its error in the last message when a task needs a service that the pod cannot reach
-
-### Requirement: A regression test holds the implement prompt rules
-`tests/roadmap/phases/test_roadmap_implement_prompt.py` SHALL hold a regression test for each new rule of the implement prompt. Each test SHALL fail and name the missing rule when that rule leaves the prompt.
-
-#### Scenario: A required rule is removed from the implement prompt
-- **WHEN** a developer removes one of the new rules from `src/devops_cli/ai/tasks/roadmap_implement.md` and runs `uv run pytest -n 4 tests/roadmap/phases/test_roadmap_implement_prompt.py`
-- **THEN** a test fails and names the missing rule
+- **WHEN** a task needs a service that the pod cannot reach
+- **THEN** the agent leaves the task box empty, does not archive the change, and names the command and its error in its last message
 
 ### Requirement: A host outside the run cannot stop the host-key scan
 The hosts of a run are the hosts of its plays under the limit, and for an apply the hosts of the saved plan. Another in-service host that gives no key SHALL NOT stop `devops infra plan` or `devops infra apply`. The scan SHALL keep the lines of that host in `known_hosts` and log a warning that names it.

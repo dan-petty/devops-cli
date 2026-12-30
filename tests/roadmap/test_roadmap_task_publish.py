@@ -689,9 +689,7 @@ def test_an_issue_whose_answer_was_lost_is_not_filed_again(clock: ClockFake, std
     store = GitHubRoadmapStore(REPO, runner=github, session=cast("ListingSession", github))
     action = TaskAction(kind="file_issue", title="fix(kb): follow up", body="Do the work.")
 
-    made = task_publish._tried(
-        lambda: task_publish._run_action(store, 1, 0, action, "0123456789ab")
-    )
+    made = task_publish.tried(lambda: task_publish._run_action(store, 1, 0, action, "0123456789ab"))
 
     assert (made, github.creates, clock.waits) == (False, 1, [10.0])
 

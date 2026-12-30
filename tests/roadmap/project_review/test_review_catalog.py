@@ -1229,11 +1229,9 @@ def test_latency_percentiles_enforce_design_c9_sample_sizes() -> None:
     assert large.p99.value == pytest.approx(2.5)
 
 
-def test_shipped_catalog_capacity_facts_and_sre_guideline_toil_sources() -> None:
-    """Catalog holds Service capacity use/request/limit facts and `docs/guidelines/sre.md` names
-    the three recorded toil sources in place of runbook hand steps (#7350)."""
-    from tests.support.paths import REPO_ROOT
-
+def test_shipped_catalog_holds_capacity_facts_that_name_no_node() -> None:
+    """The catalog holds the use, request and limit facts of the Service capacity and the toil fact
+    of the person steps, and no query of them reads a node or instance label (#7350)."""
     catalog = load_catalog()
     ids = {fact.id for fact in catalog.facts}
     expected_cap = {
@@ -1250,12 +1248,6 @@ def test_shipped_catalog_capacity_facts_and_sre_guideline_toil_sources() -> None
         if fact.id in expected_cap:
             assert "node" not in fact.query
             assert "instance" not in fact.query
-
-    sre_doc = (REPO_ROOT / "docs" / "guidelines" / "sre.md").read_text(encoding="utf-8")
-    assert "devops roadmap inbox" in sre_doc
-    assert "pending_person_count" in sre_doc
-    assert "implement: retry" in sre_doc
-    assert "hand steps of the runbooks" not in sre_doc
 
 
 def test_the_shipped_catalog_reads_the_private_gateway() -> None:

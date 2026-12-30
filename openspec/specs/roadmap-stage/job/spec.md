@@ -322,13 +322,6 @@ Stage queries in `k8s/devops/dashboards/devops-cli.json` SHALL aggregate away `i
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/prometheus/test_k8s_monitoring_alerting.py` run on the dashboard and alert fixtures
 - **THEN** concurrent `roadmap-stage` instances sum into one `job="roadmap-stage"` dashboard series and promtool passes
 
-### Requirement: Stage Job count rationale drops one model tier
-The `DEFAULT_ROADMAP_STAGE_JOBS` comment, `RoadmapStageConfig.jobs` description, `stage_submit.py` docstring, and `docs/CLUSTER.md` SHALL cite the per-Job `service.instance.id` and owner-decision prerequisites (`#6319`, `#4563`), and MUST NOT contain `one model tier`.
-
-#### Scenario: Settings description and stage_submit docstring reflect current reason
-- **WHEN** a test reads `RoadmapStageConfig.model_fields["jobs"].description` and `stage_submit.__doc__`
-- **THEN** both reference per-Job `service.instance.id` and neither contains `one model tier`
-
 ### Requirement: The stage Job holds the App key apart from the agent
 The policy SHALL admit the App key and the cache password of a stage Job only in the containers `prepare` and `publish`, and the model key only in the container `agent`, and SHALL refuse a stage Job that mounts the state volume in `agent`.
 

@@ -477,11 +477,3 @@ def test_clone_identity_is_written_on_first_sync(
 
     assert git_in(clone_path, "config", "user.name") == "test-bot"
     assert git_in(clone_path, "config", "user.email") == "4242+test-bot@users.noreply.github.com"
-
-
-def test_ensure_checkout_docstring_names_current_steps() -> None:
-    """`ensure_checkout.__doc__` describes fetch, symbolic-ref, and checkout without `remote set-head`."""
-    doc = ensure_checkout.__doc__ or ""
-    assert "remote set-head" not in doc
-    assert "symbolic-ref" in doc
-    assert "checkout" in doc

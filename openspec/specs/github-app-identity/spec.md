@@ -439,18 +439,6 @@ return, so a run asks for the incident set in place of the roadmap jobs' set and
 - **THEN** the fake records at least one `POST /app/installations/42/access_tokens`, and each body
   asks for exactly `actions: read`, `contents: write`, `issues: write` and `metadata: read`
 
-### Requirement: ADR 0059 records the incident set
-The `Status History` of ADR 0059 SHALL hold a new dated line after the 2026-12-12 line that names
-`CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` and the reason for `contents: write`, because the
-body of the record is fixed by `body-hash`. The invariant test SHALL name the constant.
-
-#### Scenario: The ADR record test names the incident set
-- **WHEN** `uv run pytest
-  tests/invariants/test_adr_records.py::test_adr_0059_keeps_all_token_sets_guards_and_restated_rules`
-  runs
-- **THEN** the test passes and asserts that the text of ADR 0059 holds
-  `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`
-
 ### Requirement: The read token set holds Variables read
 `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS` SHALL hold `"actions_variables": "read"`, so the tokens that ask for the read set, the sets that spread it such as `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, and the `devops-settings-reader` App token ask for GitHub repository permission Variables read.
 

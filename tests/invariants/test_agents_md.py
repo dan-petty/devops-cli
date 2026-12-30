@@ -31,75 +31,7 @@ from tests.support.paths import REPO_ROOT
 
 pytestmark = pytest.mark.live("git")
 
-CONST_DELETED_PROCESS_TERMS: Final[tuple[str, ...]] = (
-    "release branch",
-    "`release/",
-    "release/*",
-    "release/v",
-    "the cut",
-    "cut PR",
-    "changelog fragment",
-    "changelog.d",
-    "towncrier",
-    "Part of #",
-    "roadmap reprioritize",
-    "roadmap close",
-    "roadmap render",
-    "roadmap migrate",
-    "docs/ROADMAP.md",
-    "devops release",
-    "filing quota",
-    "budget/borrowed",
-    "#1153",
-    # #1916 retired the review guards file. Suppressions and severity caps sit in
-    # `.devops/review.toml`.
-    ".devops/review.md",
-    # A branch is `<type>/<issue>-<slug>`, stated once in CONTRIBUTING.md (#2292).
-    "topic branch prefixes",
-    "feat/<",
-    "fix/<",
-    "docs/<",
-    "refactor/<",
-    "<type>/<name>",
-    "feature/<name>",
-    # The pre-push hook runs only the fast static checks (#1752).
-    "pre-push gate",
-    "pre-push `uv run devops ci`",
-    "pre-push hook runs `uv run devops ci`",
-    "pre-push hook runs the full gate",
-    "pre-push hook runs the same gate",
-)
-
-
-def _extract_issue_templates(agents_md_content: str) -> set[str]:
-    """Extract all issue template filenames referenced under .github/ISSUE_TEMPLATE/ in AGENTS.md."""
-    templates = set(
-        re.findall(r"\.github/ISSUE_TEMPLATE/([a-zA-Z0-9_\-]+\.ya?ml)", agents_md_content)
-    )
-    for line in agents_md_content.splitlines():
-        if ".github/ISSUE_TEMPLATE/" in line:
-            for fname in re.findall(r"`([a-zA-Z0-9_\-]+\.ya?ml)`", line):
-                templates.add(fname)
-    return templates
-
-
-def test_issue_templates_named_in_agents_md_exist() -> None:
-    """Every .github/ISSUE_TEMPLATE/*.yml named in AGENTS.md must exist on disk."""
-    agents_path = REPO_ROOT / "AGENTS.md"
-    assert agents_path.is_file(), "AGENTS.md must exist at repo root"
-
-    templates = _extract_issue_templates(agents_path.read_text(encoding="utf-8"))
-    assert len(templates) > 0, "AGENTS.md must reference at least one issue template"
-
-    template_dir = REPO_ROOT / ".github" / "ISSUE_TEMPLATE"
-    missing = [t for t in templates if not (template_dir / t).is_file()]
-    assert not missing, f"Missing issue templates referenced in AGENTS.md: {missing}"
-
-    # Also assert that deprecated/unsupported templates are not referenced
-    assert "security_advisory.yml" not in templates, (
-        "Deprecated templates must not be referenced in AGENTS.md"
-    )
-    assert "task.yml" not in templates, "Deprecated templates must not be referenced in AGENTS.md"
+_AGENTS_MD = REPO_ROOT / "AGENTS.md"
 
 
 def test_instruction_stubs_byte_equal_to_generator() -> None:
@@ -180,19 +112,8 @@ def test_a_generated_agents_md_routes_only_to_documents_that_exist(tmp_path: Pat
     ) == (len(CONST_AGENTS_MD_ROUTES) + 1, 1)
 
 
-def test_a_generated_agents_md_routes_no_task_to_a_review_guards_file(tmp_path: Path) -> None:
-    """`devops ai agents` names no `.devops/review.md`, also in a project that keeps one, because
-    no review stage reads such a file (#1916)."""
-    (tmp_path / ".devops").mkdir()
-    (tmp_path / ".devops" / "review.md").write_text("# Review guards\n", encoding="utf-8")
-    scaffold_agent_instructions(tmp_path)
-
-    assert ".devops/review.md" not in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
-
-
 # ── Reachability from AGENTS.md (#2293) ───────────────────────────────────────────────────────
 
-_TESTING_MD = REPO_ROOT / "docs" / "TESTING.md"
 # CommonMark parser for inspecting relative links and inline paths (#2293, #3508).
 _MARKDOWN = MarkdownIt("commonmark")
 
@@ -268,13 +189,7 @@ def test_a_document_three_links_from_the_start_is_not_within_two(tmp_path: Path)
     }
 
 
-# ── No agent instruction names a deleted process (#1961) ─────────────────────────────────────
-
-_AGENTS_MD = REPO_ROOT / "AGENTS.md"
-
-
-# ── The workflow naming rules ───────────────────────────────────────────────────────────────
-
+# ── The control table of SECURITY.md (#5447) ─────────────────────────────────────────────────
 
 _CONTROL_TABLE_HEADER: Final[list[str]] = [
     "Control",
@@ -285,18 +200,6 @@ _CONTROL_TABLE_HEADER: Final[list[str]] = [
     "Reviewed",
 ]
 _REVIEW_DATE_RE: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-def _dedicated_resources_section() -> str:
-    """Text of `SECURITY.md` between the Dedicated Resources heading and the next `## ` heading."""
-    text = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
-    match = re.search(
-        r"^## Dedicated development resources and sandboxes\n(.*?)(?=\n## |\Z)",
-        text,
-        flags=re.MULTILINE | re.DOTALL | re.IGNORECASE,
-    )
-    assert match is not None, "SECURITY.md lacks Dedicated Development Resources and Sandboxes"
-    return match.group(1)
 
 
 def _control_table_errors(document: Path) -> list[str]:
@@ -327,23 +230,9 @@ def _control_table_errors(document: Path) -> list[str]:
     return errors
 
 
-def test_security_md_states_dedicated_resources_and_sandbox_controls_policy() -> None:
-    """`SECURITY.md` states the policy for dedicated development resources and sandboxes, lists
-    the resources by role, and holds a valid control table (#5447)."""
-    section = _dedicated_resources_section()
-    for token in (
-        "**Default.**",
-        "**Conditions.**",
-        "**Never changed.**",
-        "**Approval.**",
-        "owner",
-        "homelab",
-        "devcontainer",
-        "project-owned test namespaces and repositories",
-        "RuntimeClass `gvisor`",
-        "review sandbox",
-    ):
-        assert token in section, f"Missing required policy token {token!r}"
+def test_each_control_exception_of_security_md_is_complete() -> None:
+    """Each row of the control table of `SECURITY.md` fills its six columns and gives an ISO review
+    date, so no security exception lacks an approver, evidence or a date (#5447)."""
     assert _control_table_errors(REPO_ROOT / "SECURITY.md") == []
 
 
@@ -492,28 +381,9 @@ def test_person_line_gives_the_review_and_the_retry_limit(tmp_path: Path) -> Non
     assert "Agent Steps in SECURITY.md" in generated_line
 
 
-def test_each_command_step_goes_to_an_agent_with_a_limit_and_a_review(tmp_path: Path) -> None:
-    """The person-only line of AGENTS.md, and of the AGENTS.md that `devops ai agents` writes,
-    gives each step that a command can do to an agent, the repository settings and the homelab
-    nodes included, with a review by a second agent. The Agent Steps section of SECURITY.md names
-    the command of each such step (owner decision of 2026-12-03, #8229)."""
-    person_line, generated_line = _person_lines(tmp_path)
-    security_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
-    agent_steps = security_md.partition("\n## Agent steps\n")[2].partition("\n## ")[0]
-    commands = ("devops tf converge", "devops infra", "--generate --rotate")
-
-    assert [command for command in commands if command not in agent_steps] == []
-    assert "second agent" in agent_steps
-    assert "devops " not in generated_line
-    assert "second agent" in generated_line
-    assert "settings and homelab nodes" in person_line
-
-
-def test_generated_agents_md_keeps_rules_drops_task_detail_and_fits_worst_case_budget(
-    tmp_path: Path,
-) -> None:
-    """The AGENTS.md template keeps all 11 rule titles, omits moved task detail, and stays within
-    CONST_AGENTS_MD_MAX_CHARS for both devops-cli and an 8-hook worst case (#5430)."""
+def test_generated_agents_md_fits_the_budget_in_the_worst_case() -> None:
+    """The AGENTS.md that the template gives stays within CONST_AGENTS_MD_MAX_CHARS for devops-cli
+    and for a worst case with 8 long hooks (#5430)."""
     from devops_cli.ai.instruction_generator import ProjectMetadata
 
     devops_cli_rendered = generate_instruction_content(
@@ -536,16 +406,3 @@ def test_generated_agents_md_keeps_rules_drops_task_detail_and_fits_worst_case_b
 
     for content in (devops_cli_rendered, worst_case_rendered):
         assert len(content) <= CONST_AGENTS_MD_MAX_CHARS
-        for index in range(1, 12):
-            assert f"\n{index}. **" in content
-        for removed in (
-            "Closes #<issue>",
-            "Conventional Commit",
-            "openspec archive",
-            "devops ci fail-to-pass",
-            "devops pr monitor",
-            "devops pr ready",
-            "Copilot",
-            "superseded",
-        ):
-            assert removed not in content

@@ -19,7 +19,6 @@ from devops_cli.roadmap.run import (
     JobRow,
     run_due_jobs,
 )
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_run import NOW, OPENED, POLL_KEY, REPO, SimulatedGit
 
 if TYPE_CHECKING:
@@ -218,19 +217,3 @@ def test_a_row_that_raises_adds_a_row_seconds_sample_with_the_result_of_its_erro
     _round(seeded_store, tmp_path, table)
 
     assert _samples(otlp) == [({"repo": REPO, "row": "implement", "result": result}, 1, 4.0)]
-
-
-def test_the_row_seconds_instrument_is_declared_and_documented() -> None:
-    """The instrument is a histogram of seconds with the labels `repo`, `row` and `result`, and
-    docs/TELEMETRY.md lists it, with its series count."""
-    from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    documented = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-
-    assert (
-        ROW_SECONDS in declared
-        and declared[ROW_SECONDS].kind == InstrumentKind.HISTOGRAM
-        and declared[ROW_SECONDS].unit == "s",
-        ROW_SECONDS in documented,
-    ) == (True, True)

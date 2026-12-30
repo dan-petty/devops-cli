@@ -650,8 +650,6 @@ ROADMAP_TOOL_CUTS_TOTAL = Instrument(
     "CONST_ROADMAP_STAGE_MAP_MAX_FILES, and output_limits for the ToolOutputLimits of a Coder "
     "run. An answer that no cap cut adds nothing",
 )
-ROADMAP_AGE_LABELS = ("repo", "phase")
-"""The labels of `ROADMAP_ITEM_AGE` and `ROADMAP_OLDEST_ITEM`, in the order the dashboard names them."""
 ROADMAP_ITEM_AGE = Instrument(
     "devops_cli_roadmap_item_age_seconds",
     InstrumentKind.GAUGE,
@@ -1782,7 +1780,6 @@ __all__ = [
     "REPOS_DRIFT_ROWS",
     "RESEARCH_OPEN_FINDINGS",
     "REVIEW_DURATION",
-    "ROADMAP_AGE_LABELS",
     "ROADMAP_AGING_ITEMS",
     "ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE",
     "ROADMAP_ALTERNATIVES_SEARCHES",

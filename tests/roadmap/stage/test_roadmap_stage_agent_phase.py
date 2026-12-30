@@ -62,6 +62,7 @@ def _fake_github(github_api: GitHubApiFake) -> None:
 
 CHANGE = "1-the-job-drops-a-comment"
 ROOT = f"openspec/changes/{CHANGE}"
+PROPOSAL = "## Feasibility\n\n**Premise verdict:** holds\n"
 
 
 @pytest.fixture
@@ -140,9 +141,11 @@ def test_an_edit_with_no_check_ends_unverified_and_hands_over_the_patch(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
 ) -> None:
     folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    proposal = _clone(folders) / ROOT / "proposal.md"
     script = ModelScript(
         tool_call("write_file", path=f"{ROOT}/design.md", content="# Design\n\nKept.\n"),
         say("done"),
+        effects={1: lambda: _write_text(proposal, PROPOSAL)},
     )
 
     outcome = _agent(folders, script)
@@ -158,6 +161,10 @@ def test_an_edit_with_no_check_ends_unverified_and_hands_over_the_patch(
         )
         == outcome
     )
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
 
 
 def _raise_setup(*_args: object, **_kwargs: object) -> None:
@@ -204,6 +211,7 @@ def test_a_script_that_writes_a_plan_file_ends_the_run_and_the_patch_holds_the_f
 
     def script_run() -> None:
         (clone / ROOT / "design.md").write_text("# Design\n\nKept.\n", encoding="utf-8")
+        _write_text(clone / ROOT / "proposal.md", PROPOSAL)
         (clone / "PLAN_PULL_REQUEST.md").write_text("# Keep it\n", encoding="utf-8")
 
     outcome = _agent(folders, ModelScript(say("done"), effects={1: script_run}))

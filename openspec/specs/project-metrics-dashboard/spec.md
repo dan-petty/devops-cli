@@ -190,15 +190,15 @@ The project dashboard SHALL hold the timeseries panel "Oldest item age by phase"
 - **THEN** panel "Oldest item age by phase" uses `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))` with zero overlaps and zero lint errors
 
 ### Requirement: Each project series carries the repository of its snapshot
-Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, the casefolded `owner/name` of the report that holds the value, so the snapshots of two repositories never share a series. The description of each such instrument SHALL name `repo`.
+Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, the casefolded `owner/name` of the report that holds the value, so the snapshots of two repositories never share a series.
 
 #### Scenario: Two repositories in one process
 - **WHEN** a test emits the report of `Example/One` with 2 stars and then the report of `Example/Two` with 7 stars, in one process
 - **THEN** each `devops_cli_project_*` instrument has points with `repo=example/one` and points with `repo=example/two`, and the stars points are 2 for `example/one` and 7 for `example/two`
 
 #### Scenario: A reader of the instruments
-- **WHEN** a test reads the description of each `devops_cli_project_*` instrument of `INSTRUMENTS`
-- **THEN** each description names `repo`, and the description of `devops_cli_project_items` also names `release`, `state`, `type` and `priority`
+- **WHEN** a reader opens the description of `devops_cli_project_items` in `docs/TELEMETRY.md`
+- **THEN** it names `repo` and each label of `PROJECT_ITEM_LABELS`, which are the labels that `devops gh metrics` sends
 
 ### Requirement: A snapshot for telemetry holds the whole repository
 `devops gh metrics --emit-telemetry` SHALL exit with an error that names the refused option when `--milestone` is given or `--limit` is not its default of 10. It SHALL refuse before any request and send no point. With no `--limit` or with `--limit 10`, it SHALL send the snapshot.

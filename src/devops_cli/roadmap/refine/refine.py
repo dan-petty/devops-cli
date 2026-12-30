@@ -182,6 +182,7 @@ from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
     CONST_AGENTS_MD_FILENAME,
     CONST_ROADMAP_ADR_DIRECTORY,
+    CONST_ROADMAP_ALERT_WAIT_HOURS,
     CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
@@ -250,6 +251,7 @@ from devops_cli.github.repo_ref import RepoRef, is_repository_name, repo_ref_or_
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.adr import Adr, adr_of, item_names_tool
 from devops_cli.roadmap.agent_run import ensure_agent_run_context
+from devops_cli.roadmap.alert_due import investigation_of, waits_for_investigation
 from devops_cli.roadmap.ask_tools import research_ask
 from devops_cli.roadmap.body_hash import (
     ISSUE_REF_RE,
@@ -4752,6 +4754,19 @@ def _failed_lately(item: Item, now: datetime) -> WaitingItem | None:
     return WaitingItem(item, NextStep.RETRY, (detail,))
 
 
+def _left_to_another_job(store: RoadmapStore, item: Item) -> str | None:
+    """Why refine leaves `item` to its sub-issues (#3703) or to the task job, or None. The task job
+    works each task item (#10722), and looks for the cause of an alert issue first (#12183)."""
+    texts = MESSAGES.roadmap
+    if item.is_tracker:
+        return texts.refine_left_tracker
+    if item.is_task:
+        return texts.refine_left_task
+    if waits_for_investigation(store, item):
+        return texts.refine_left_alert.format(hours=CONST_ROADMAP_ALERT_WAIT_HOURS)
+    return None
+
+
 @dataclass
 class _Selection:
     """The items one selection takes, and those it leaves with their next step. It reads the
@@ -4825,7 +4840,8 @@ class _Selection:
     def consider(self, item: Item) -> None:
         """Take `item` unless another owner claims it (#8961), it is a tracker (#3703), an
         account that the jobs do not trust opened it (#2478), its title type is not listed
-        (#4508), its model call failed less than the wait of the failure class ago (#4061), its
+        (#4508), it is an alert issue whose cause the task job looks for (#12183), its model call
+        failed less than the wait of the failure class ago (#4061), its
         wait is not over, or refine wrote its cap of comments on it in the last 24 hours (#2475).
         A section that does not hash as `refine.section_hash` is input for the round (#8478)."""
         if (owner := claimed_by(item)) is not None:
@@ -4835,15 +4851,8 @@ class _Selection:
                 )
             )
             return
-        if item.is_tracker:
-            self.waiting.append(
-                WaitingItem(item, NextStep.NONE, (MESSAGES.roadmap.refine_left_tracker,))
-            )
-            return
-        if item.is_task:
-            self.waiting.append(
-                WaitingItem(item, NextStep.NONE, (MESSAGES.roadmap.refine_left_task,))
-            )
+        if (left := _left_to_another_job(self.store, item)) is not None:
+            self.waiting.append(WaitingItem(item, NextStep.NONE, (left,)))
             return
         outside = _outside_author(item)
         if outside is not None:
@@ -5422,6 +5431,7 @@ def _proposal_request(
         "number": item.number,
         "title": item.title,
         "body": current_body,
+        "alert_investigation": investigation_of(comments),
         "replies": _replies_for_model(comments, read_at=_read_at(item)),
         "stage_return": _stage_evidence(returned),
         "alternatives": _alternatives_request(check, comments, covers),

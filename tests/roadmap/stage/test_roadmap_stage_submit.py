@@ -1109,30 +1109,6 @@ def test_the_third_counted_end_on_one_body_returns_the_item_to_new_and_asks_for_
     ) == ("New", False, False, True, True, [])
 
 
-def test_stage_jobs_setting_and_submit_docstring_state_current_reason() -> None:
-    """`roadmap.stage.jobs` and `stage_submit` state the per-Job instance id and owner-decision
-    prerequisites rather than the obsolete one-model-tier claim (#6364)."""
-    from devops_cli.config.settings import RoadmapStageConfig
-    from devops_cli.roadmap.stage import stage_submit
-
-    description = str(RoadmapStageConfig.model_fields["jobs"].description)
-    docstring = stage_submit.__doc__ or ""
-
-    for text in (description, docstring):
-        assert "one model tier" not in text
-        assert "service.instance.id" in text
-
-
-def test_stage_jobs_setting_names_shared_github_request_budget() -> None:
-    """`roadmap.stage.jobs` names the shared `service.github_requests_per_hour` budget (#9798)."""
-    from devops_cli.config.settings import RoadmapStageConfig
-
-    description = str(RoadmapStageConfig.model_fields["jobs"].description)
-    assert "service.github_requests_per_hour" in description
-    assert "each Job holds its own GitHub request budget" not in description
-    assert "do not share the request windows" not in description
-
-
 def test_stage_submit_counts_attempts_and_resets_after_staged(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,

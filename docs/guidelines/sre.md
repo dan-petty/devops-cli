@@ -161,9 +161,10 @@ The SRE workbook ("Incident Response") gives the roles: the incident commander, 
 1. **Detect.** A trigger of [Incidents and postmortems](#incidents-and-postmortems) fires.
 2. **Declare.** Open the incident issue with `devops roadmap intake`, in the shape of the bug report form. Use the title `fix(<scope>): incident on SLO <n>, trigger <t>`. The words "incident on" in the title mark the record. In the body, write the trigger, the SLO and the start time in UTC.
 3. **Mitigate first.** Stop the harm before you look for the cause. A person does the stop switch of the product, because its first step needs the web interface of GitHub. An agent opens a pull request that reverts the commit, or pauses the GitOps application.
-4. **Record.** Add each step to the incident issue with its UTC time.
-5. **Resolve.** Close the incident issue at the end of the incident ([Incidents and postmortems](#incidents-and-postmortems)).
-6. **Review.** Write the postmortem when [Incidents and postmortems](#incidents-and-postmortems) asks for one.
+4. **Find the cause.** An agent with read access to the metrics, the logs and the repository looks for the cause before a job plans a change. It writes the cause, the queries that show it, what it did not check and one next step on the incident issue. Code runs each query again, and a query with no data is no evidence. The agent runs only on an issue of a private repository. It has no web access, no shell and no write access, because a log line can hold the words of an attacker.
+5. **Record.** Add each step to the incident issue with its UTC time.
+6. **Resolve.** Close the incident issue at the end of the incident ([Incidents and postmortems](#incidents-and-postmortems)).
+7. **Review.** Write the postmortem when [Incidents and postmortems](#incidents-and-postmortems) asks for one.
 
 A job does the detect, declare and record steps (principle 9):
 

@@ -13,7 +13,9 @@
 # The run clones the repository and fetches pages over that path through `devops_cli.http.entry`
 # (SSRF checks, SECURITY.md). Two more policies give the paths of the refine pod
 # (networkpolicy-research.yaml, #11368): the label `browser-client: "true"` for the browser server,
-# and the component label for SearXNG. The pod gets no Qdrant key: the agent only reads.
+# and the component label for SearXNG. The pod gets no Qdrant key: the agent only reads. The policy
+# `roadmap-task-observability-egress` (networkpolicy-roadmap-task.yaml, #12183) gives Prometheus,
+# Alertmanager and Loki for the run on an alert issue.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -136,6 +138,10 @@ spec:
               secretKeyRef:
                 name: valkey-roadmap-auth
                 key: sweep
+          # Prometheus in namespace monitoring on TCP 9090, admitted by NetworkPolicy
+          # roadmap-task-observability-egress. An alert run reads it (#12183).
+          - name: DEVOPS_CLI_PROMETHEUS_URL
+            value: http://prometheus-server.monitoring.svc.cluster.local:9090
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_CONFIG_OVERRIDE

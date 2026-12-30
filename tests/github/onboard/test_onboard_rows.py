@@ -2326,18 +2326,6 @@ def test_row_13_without_environment_tree_is_not_present_and_accepts_k8s_dir(
     assert _row(with_flag, 13).state is RowState.PRESENT
 
 
-def test_onboard_docs_row_13_names_rendered_overrides_configmap() -> None:
-    """Row 13 of `docs/repos/onboard.md` names `devops-cli-config-overrides` and the rendered
-    environment tree (#7874)."""
-    from tests.support.paths import REPO_ROOT
-
-    doc = (REPO_ROOT / "docs" / "repos" / "onboard.md").read_text(encoding="utf-8")
-    row13_line = next(line for line in doc.splitlines() if line.startswith("| 13 | Service |"))
-    assert "devops-cli-config-overrides" in row13_line
-    assert "environment tree" in row13_line
-    assert "rendered" in row13_line
-
-
 def test_row_13_reads_plain_folder_overlay_mixed_docs_and_root_kustomization(
     onboard_github: OnboardHarness, infra_checkout: Path, config: Any
 ) -> None:

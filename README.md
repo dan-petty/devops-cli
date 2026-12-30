@@ -97,7 +97,7 @@ The [dev container guide](docs/DEVCONTAINER_USAGE.md) gives the configuration, D
 
 ## AI assistant personas
 
-Specialized personas available for interactive conversations via `devops ai chat --persona <name>`:
+You can talk to an AI assistant in one of six roles, with `devops ai chat --persona <name>`:
 
 - **DevSecOps (`--persona devsecops`)**: Security threat modeling, OWASP risk identification, secret leaks, supply chain posture.
 - **Architect (`--persona architect`)**: SOLID principles, clean architecture/DDD, microservice coupling, observability, API contract design.

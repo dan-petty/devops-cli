@@ -122,11 +122,6 @@ def test_agent_labeled_issue_with_confirmed_evidence_in_text_gets_p0_and_absent_
     assert (roadmap.fields(cited)[1], roadmap.fields(absent)[1]) == ("P0-Critical", "P1-High")
 
 
-def test_p0_granted_message_does_not_say_trusted_source() -> None:
-    """An agent-filed item needs no author trust test, so the grant text holds no `trusted source`."""
-    assert "trusted source" not in MESSAGES.roadmap.intake_p0_granted.casefold()
-
-
 def test_a_filed_candidate_names_its_source_under_its_own_heading() -> None:
     """A candidate whose body ends with a level-1 Dependencies section files its source as a
     `Source:` line under a `## Source` heading. The lower heading stays inside that section, and

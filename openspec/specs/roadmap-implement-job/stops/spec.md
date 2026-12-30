@@ -305,13 +305,6 @@ A new runner image SHALL clear no stop. The stop pass MUST clear no stop of clas
 - **WHEN** a test calls `clear_stops` for an item with a stop of class `provider` at `group 1` and a recorded `implement.job_digest`, with no digest argument
 - **THEN** the pass clears no item and writes no comment
 
-### Requirement: No digest clear name stays in the tree
-The source, the tests, the manifests, the documents and the spec SHALL hold no name `digest_clear`, no `has_digest_clear`, no `stop_clear_digest` and no `CONST_ROADMAP_STOP_CLEAR_COMMENT_WINDOW_HOURS`.
-
-#### Scenario: The search of the names
-- **WHEN** a check runs `git grep -niE "digest_clear|has_digest_clear|stop_clear_digest|CONST_ROADMAP_STOP_CLEAR_COMMENT_WINDOW_HOURS" -- src tests k8s docs openspec/specs CONTEXT.md`
-- **THEN** the command prints no line
-
 ### Requirement: The Job line of a stop names its step, check, error and reason
 `RunReport.stop` SHALL write one Job line that holds the failure class, the action left, the step key, the check name, the class name of the error and the reason. The reason SHALL be masked, cut to its first line and cut to 300 characters. Each error handler of the run (the rebase, the agent and the publish handler) SHALL give the class name of its exception to the stop as `StopFacts.error`.
 

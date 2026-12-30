@@ -50,6 +50,9 @@ ALLOWLIST: dict[str, str] = {
         "the `pages-health` step installs no shared window"
     ),
     "src/devops_cli/roadmap/steps/ready.py": "the `ready` step installs no shared window",
+    "src/devops_cli/roadmap/steps/release_check.py": (
+        "the `release-check` step installs no shared window"
+    ),
     "src/devops_cli/roadmap/steps/review.py": (
         "the `--phase` path installs the windows at `roadmap/steps/review_phases.py:297` and "
         "`:554`; the one-process `run_review` path of `devops roadmap step review` installs none"
