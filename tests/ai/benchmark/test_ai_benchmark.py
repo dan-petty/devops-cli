@@ -1153,3 +1153,22 @@ def test_a_failed_benchmark_task_redacts_the_secret_in_exception_text(
     assert _BENCHMARK_EXCEPTION_TOKEN not in response.response
     assert "<masked-github-token>" in caplog.text
     assert _BENCHMARK_EXCEPTION_TOKEN not in caplog.text
+
+
+def test_the_log_of_a_failed_task_names_the_model_by_its_position(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A model name can hold a part of a URL with a password, so the log does not hold it (#12147)."""
+    mock_client = MagicMock()
+    mock_client.chat.side_effect = RuntimeError("refused")
+    name = "http://admin:" + "SynthPw9@unknown"
+    b_runner = BenchmarkRunner(models=["m1", "m2"], tasks=[BENCHMARK_TASKS[0]], servers=[])
+    b_runner.models[1] = name
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.benchmark.runner"):
+        b_runner._generate_single_task_response(
+            BENCHMARK_TASKS[0], mock_client, name, None, "ollama"
+        )
+
+    assert f"Model 2 of the run failed on task {BENCHMARK_TASKS[0].id}: refused" in caplog.text
+    assert "SynthPw9" not in caplog.text

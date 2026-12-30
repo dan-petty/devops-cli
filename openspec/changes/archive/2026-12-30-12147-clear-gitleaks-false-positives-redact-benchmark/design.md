@@ -40,6 +40,8 @@ The three entries are:
 
 `src/devops_cli/ai/benchmark/runner.py:361` logs the exception and line 375 returns it. The handler assigns `text = redact_text(str(exc))` and uses `text` in the `logger.warning` call and in `response=f"Error generating response: {text}"`. The module imports `redact_text` from `devops_cli.security.sanitizer`, as `src/devops_cli/ai/rag/investigator.py:41` does.
 
+- **The log names a failed model by its position, not by its name.** Two independent checks of CodeQL alert 1885 showed that a wrong model value can put a part of a password into the model name. The terminal shows the name at the same moment, so the log needs only the position. Rejected: a dismissal of the alert, because the alert is true, and one more filter for the name, because a filter must know each wrong form.
+
 ## Rejected alternatives
 
 - **One allowlist entry naming both the file path and the identifier regex with the default condition.** Rejected: the first gitleaks 8.30.1 probe reported 0 findings for both files; the default condition ORs `paths` and `regexes` in one entry.

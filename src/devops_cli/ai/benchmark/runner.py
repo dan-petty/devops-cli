@@ -360,7 +360,9 @@ class BenchmarkRunner:
         except Exception as exc:  # noqa: BLE001
             duration = time.monotonic() - start_time
             text = redact_text(str(exc))
-            logger.warning("Model %s failed on task %s: %s", model_name, task.id, text)
+            # A model name can hold a part of a URL with a password, so the log gives its position.
+            position = self.models.index(model_name) + 1 if model_name in self.models else 0
+            logger.warning("Model %d of the run failed on task %s: %s", position, task.id, text)
             with self._print_lock:
                 print_info(
                     f"  ✗ task=[accent]{task.id}[/accent] | "
