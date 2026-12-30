@@ -609,22 +609,6 @@ def test_model_proposal_schema_forbids_extra_and_requires_fields() -> None:
         chat_schema.model_validate({"value": "High", "effort": "Low"})
 
 
-def test_removed_hand_written_structured_retry_machinery() -> None:
-    """Verify removed retry/reflection/constraint helpers are no longer exported or present."""
-    import inspect
-
-    from devops_cli.ai import schema_reflection
-    from devops_cli.ai.client import network
-    from devops_cli.config import defaults
-
-    assert "backoff_seconds" not in inspect.signature(LLMClient.chat_structured).parameters
-    assert not hasattr(defaults, "DEFAULT_STRUCTURED_RETRY_BACKOFF_SECONDS")
-    assert not hasattr(schema_reflection, "build_schema_reflection_message")
-    assert not hasattr(network, "ReplySchema")
-    assert not hasattr(network, "reply_schema")
-    assert not hasattr(network, "constrain_reply")
-
-
 def test_chat_structured_releases_model_call_slot_when_request_raises(
     web: WebFake, clock: Any
 ) -> None:

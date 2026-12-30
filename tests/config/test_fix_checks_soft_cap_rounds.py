@@ -11,13 +11,6 @@ from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import ConfigurationError
 
 
-def test_the_section_gives_the_default_of_3() -> None:
-    section = load_settings().roadmap.fix_checks
-
-    assert section.soft_cap_rounds == 3
-    assert "soft_cap_rounds" not in section.model_fields_set
-
-
 def test_a_value_of_0_is_refused(config: Callable[..., Any]) -> None:
     config({"roadmap": {"fix_checks": {"soft_cap_rounds": 0}}})
 

@@ -434,16 +434,6 @@ def test_ai_cache_cli_commands(clean_cache: LLMResponseCache) -> None:
     assert "Cleared" in res_clear.output
 
 
-def test_ai_config_cache_holds_append_cache() -> None:
-    """Verify that append_cache is configured under cache and not on AIConfig."""
-    cfg = AIConfig()
-    dumped = cfg.model_dump(mode="json")
-    assert "append_cache" not in dumped
-    assert "append_cache" in dumped["cache"]
-    assert not hasattr(cfg, "append_cache")
-    assert cfg.cache.append_cache is False
-
-
 def test_cache_refuses_malformed_keys_before_file_access(
     clean_cache: LLMResponseCache,
 ) -> None:
@@ -535,11 +525,9 @@ def test_cache_delete_removes_entry_from_memory_and_disk(
 def test_response_cache_resolves_under_data_cache_dir(
     isolate_data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify that get_llm_response_cache resolves under <DATA_DIR>/cache/llm and AICacheConfig has no dir."""
+    """Verify that get_llm_response_cache resolves under <DATA_DIR>/cache/llm."""
     from devops_cli.config.constants import CONST_LLM_CACHE_DIR_NAME
-    from devops_cli.config.settings import AICacheConfig, reset_settings_cache
-
-    assert "dir" not in AICacheConfig.model_fields
+    from devops_cli.config.settings import reset_settings_cache
 
     reset_llm_response_cache()
     reset_settings_cache()

@@ -152,7 +152,7 @@ Every new test follows these rules. Some of them name a path, fixture or check t
 
 ### Test data
 
-- A test builds a domain object with a builder: one per glossary term, named after it (`make_finding`, `make_verdict`, `make_item`, `make_candidate`), in `tests/support/builders.py`. A builder is a plain function that builds a valid object through the real constructor or parser, with its validation, from valid defaults, and takes keyword-only overrides; a model's builder refuses a key that is no field of the model with `TypeError` naming it, so a typo or an alias fails rather than being dropped.
+- A test builds a domain object with a builder: one per glossary term, named after it (`make_finding`, `make_item`), in `tests/support/builders.py`. A builder is a plain function that builds a valid object through the real constructor or parser, with its validation, from valid defaults, and takes keyword-only overrides; a model's builder refuses a key that is no field of the model with `TypeError` naming it, so a typo or an alias fails rather than being dropped.
 - An output whose whole text is the contract, such as a command's output, a rendered manifest or a prompt that code builds, is checked against a snapshot that syrupy stores. A snapshot of a prompt file that no code changes is a copy, so do not write one. Any other expected value is a literal written in the test. A Pydantic model is snapshotted through `model_dump()` or syrupy's Amber Pydantic plugin.
 - A snapshot is regenerated, never edited by hand, with `uv run pytest <test-file> --snapshot-update`, and the commit says why it changed. Syrupy locks the amber snapshot file by itself when pytest-xdist distributes work.
 

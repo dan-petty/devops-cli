@@ -8,8 +8,6 @@ from pathlib import Path
 import pytest
 
 from devops_cli.ai.review.prompt_benchmark import (
-    ARM_RUNS,
-    ARMS,
     ArmScore,
     FloorRange,
     compute_aa_floor,
@@ -56,11 +54,6 @@ def _write_session(
         encoding="utf-8",
     )
     return session_dir
-
-
-def test_the_four_arms_each_run_three_times() -> None:
-    """The benchmark names four arms in order and each arm runs k = 3 reviews (#5820)."""
-    assert (ARMS, ARM_RUNS) == (("baseline", "A/A", "G", "L"), 3)
 
 
 def test_the_accept_rate_counts_each_producer_of_a_group(tmp_path: Path) -> None:

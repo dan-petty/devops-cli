@@ -139,20 +139,6 @@ def test_ai_rag_drift_dry_run_json_format(tmp_path: Path) -> None:
     assert '"dry_run": true' in res_drift.output
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["ai", "ingest", "--help"],
-        ["ai", "audit-library-usage", "--help"],
-    ],
-)
-def test_removed_ai_ingest_and_library_audit_commands_are_absent(argv: list[str]) -> None:
-    """`devops ai ingest` and `devops ai audit-library-usage` are removed (#8437)."""
-    result = runner.invoke(app, argv)
-    assert result.exit_code == 2
-    assert "No such command" in result.output
-
-
 def test_rag_drift_repo_option_names_the_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

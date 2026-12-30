@@ -10,6 +10,7 @@ import httpx2
 import pytest
 
 from devops_cli.config.settings import load_settings, save_settings
+from devops_cli.gitea.remotes import sync_repo_to_gitea
 from devops_cli.http.entry import install_transport, remove_transport
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.keyring import FakeKeyring
@@ -445,6 +446,22 @@ def test_repos_sync_pushes_only_the_branches_gitea_lacks_or_holds_at_another_com
     ]
 
 
+def test_a_sync_with_no_configured_pattern_pushes_the_default_branch_and_main(
+    isolate_devops_cli_config: Path, git_fake: GitFake, tmp_path: Path
+) -> None:
+    """A config that names no branch keeps each other branch of GitHub away from Gitea."""
+    clone = ScriptedClone(
+        git_fake,
+        tmp_path,
+        default_branch="develop",
+        origin_branches={"develop": SHA_A, "main": SHA_B, "topic": SHA_B},
+        gitea_remote=f"{GITEA_URL}/myorg/myrepo.git",
+    ).install()
+
+    assert sync_repo_to_gitea(tmp_path, "myrepo", load_settings()) is True
+    assert clone.gitea_heads == {"develop": SHA_A, "main": SHA_B}
+
+
 def test_repos_sync_pushes_when_git_cannot_read_the_gitea_branches(
     cli: Callable[..., Any],
     isolate_devops_cli_config: Path,
@@ -734,8 +751,6 @@ def test_repos_clone_skips_gitea_when_token_unset(
 
 def test_sync_repo_to_gitea_direct_unit_cases(tmp_path: Path, git_fake: GitFake) -> None:
     """Direct tests for sync_repo_to_gitea edge branches."""
-    from devops_cli.gitea.remotes import sync_repo_to_gitea
-
     repo_dir = tmp_path / "sample"
     repo_dir.mkdir()
     settings = load_settings()

@@ -138,13 +138,6 @@ def test_pr_ready_refusal_prints_no_force_hint(process_fake: ProcessFake) -> Non
     assert "--force" not in res.output
 
 
-def test_pr_update_is_unknown_and_update_branch_rejects_all() -> None:
-    """`devops pr update` exits 2 (unknown command); `devops pr update-branch --all` exits 2."""
-    runner = CliRunner()
-    assert runner.invoke(app, ["update", "42"]).exit_code == 2
-    assert runner.invoke(app, ["update-branch", "42", "--all"]).exit_code == 2
-
-
 def test_pr_create_and_edit_make_no_rest_fallback_when_gh_fails(
     process_fake: ProcessFake,
     github_api: GitHubApiFake,

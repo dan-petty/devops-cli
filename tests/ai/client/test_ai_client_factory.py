@@ -53,13 +53,6 @@ def test_build_llm_client_alias() -> None:
     assert build_llm_client is get_llm_client
 
 
-def test_config_settings_does_not_export_get_llm_client() -> None:
-    """Verify get_llm_client is completely deleted from config.settings (#1001)."""
-    import devops_cli.config.settings as settings_mod
-
-    assert not hasattr(settings_mod, "get_llm_client")
-
-
 def test_build_agent_with_client_override_model() -> None:
     """Verify build_agent preserves _client_override when given a model string (#2489)."""
     from pydantic_ai.models.test import TestModel

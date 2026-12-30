@@ -44,7 +44,7 @@ A role server SHALL offer no resource, no prompt and no `hydrate_tool_domain`. T
 
 #### Scenario: Each client has its own session
 - **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_http.py -k own_session` opens a session on `/planning/mcp` and a second client opens a session on the same endpoint
-- **THEN** the two sessions have different session ids, and each `tools/list` holds the 25 planning tools
+- **THEN** the two sessions have different session ids, and each `tools/list` holds the planning tools
 
 ### Requirement: The remote transport needs a bearer token to start
 The `streamable-http` transport SHALL refuse to start, and its dry run SHALL refuse, when the credential of its role is unset or has fewer than 32 characters. The credential of a job role is `mcp.token`. The credential of the role `brain` is `roadmap.brain.token`. It SHALL refuse a host that is not loopback unless `--allow-remote` is set.
@@ -118,7 +118,7 @@ The implementation role MUST NOT hold `security_intel_network` or `security_inte
 
 #### Scenario: The implementation role holds no security lookup
 - **WHEN** A test calls `tools_for_role` for the implementation role with the catalogue of the server.
-- **THEN** The returned names hold neither `security_intel_network` nor `security_intel_package`, and the role holds 16 tools.
+- **THEN** The returned names hold neither `security_intel_network` nor `security_intel_package`.
 
 #### Scenario: The planning and review roles keep the lookups
 - **WHEN** A test calls `tools_for_role` for the planning role and for the review role.
@@ -159,14 +159,14 @@ The termination grace of Deployment `mcp-server`, `CONST_MCP_SERVER_STOP_GRACE_S
 
 #### Scenario: A new pod does not know an old session
 - **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_http.py -k unknown_session` sends `tools/list` with a session id that the app never gave, and then opens a new session with `initialize`
-- **THEN** the first request gets HTTP 404, and the new session lists the 25 planning tools.
+- **THEN** the first request gets HTTP 404, and the new session lists the planning tools.
 
 ### Requirement: A role endpoint answers in an event stream
 A role endpoint SHALL answer a `tools/list` and a `tools/call` as a `text/event-stream` whose `data:` line holds the JSON-RPC result.
 
 #### Scenario: A tool list and a tool call over an event stream
 - **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_http.py -k event_stream` opens a session on `/planning/mcp` and sends `tools/list` and `tools/call`
-- **THEN** each answer is `text/event-stream`, and its `data:` line holds the 25 planning tools and the call result
+- **THEN** each answer is `text/event-stream`, and its `data:` line holds the planning tools and the call result
 
 ### Requirement: A role endpoint keeps the cancellation signal
 The streamable-http server SHALL build each role app with `json_response=False` and `stateless_http=False`, so the MCP SDK keeps cancellation active for each role.

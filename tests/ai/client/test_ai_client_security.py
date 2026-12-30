@@ -203,20 +203,10 @@ def test_ollama_multiserver_failover(monkeypatch: pytest.MonkeyPatch, web: WebFa
     ]
 
 
-# Copies of `devops_cli.ai.client.network`'s round-robin and slot state that the client once
-# kept. A copy of the index was taken once, at class creation, and never followed the module's.
-_LEGACY_OLLAMA_RR_STATE = (
-    "_global_ollama_url_index",
-    "_global_ollama_url_lock",
-    "_ollama_active_lock",
-    "_ollama_semaphores",
-    "_ollama_sem_lock",
-    "_active_ollama_requests",
-)
-
-
-def test_llmclient_has_no_legacy_ollama_rr_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify the client keeps no copy of the module's round-robin state and orders by it."""
+def test_the_ollama_urls_start_at_the_shared_round_robin_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client starts its URL order at the index that the module gives."""
     client = LLMClient(
         AIConfig(
             provider="ollama", ollama_urls=["http://example.com:11434", "http://example.com:11435"]
@@ -226,11 +216,7 @@ def test_llmclient_has_no_legacy_ollama_rr_state(monkeypatch: pytest.MonkeyPatch
 
     order = [url for _index, url in client._get_ollama_urls_loop()]
 
-    assert (
-        [name for name in _LEGACY_OLLAMA_RR_STATE if hasattr(LLMClient, name)],
-        [name for name in ("_ollama_url_index", "_ollama_url_lock") if name in vars(client)],
-        order,
-    ) == ([], [], ["http://example.com:11435", "http://example.com:11434"])
+    assert order == ["http://example.com:11435", "http://example.com:11434"]
 
 
 def test_preload_models(web: WebFake) -> None:

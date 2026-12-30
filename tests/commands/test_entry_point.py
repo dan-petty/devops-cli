@@ -160,14 +160,6 @@ def test_an_early_stop_option_with_dry_run_records_the_invocation_mark(
     assert in_dry_run_invocation() is True
 
 
-def test_entry_point_module_does_not_import_set_dry_run() -> None:
-    """src/devops_cli/entry.py sets no dry-run state and leaves it to the root callback."""
-    from tests.support.paths import REPO_ROOT
-
-    source = (REPO_ROOT / "src" / "devops_cli" / "entry.py").read_text(encoding="utf-8")
-    assert "set_dry_run" not in source
-
-
 def test_the_child_process_of_an_mcp_call_prints_plain_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

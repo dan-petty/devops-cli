@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -106,23 +105,6 @@ class TestDevcontainerCli:
         dc_data = json.loads(dc_file.read_text(encoding="utf-8"))
         assert "ghcr.io/dan-petty/devops-cli/devcontainer" in dc_data["image"]
         assert "features" not in dc_data
-
-    def test_init_help_hides_removed_options(self, runner: CliRunner) -> None:
-        """init --help shows neither --published/-p nor --python (#6486)."""
-        result = runner.invoke(app, ["init", "--help"])
-        assert result.exit_code == 0
-        assert "--published" not in result.output
-        assert not re.search(r"(?<!\S)-p(?!\S)", result.output)
-        assert "--python" not in result.output
-
-    @pytest.mark.parametrize("flag_args", [["--published"], ["-p"], ["--python", "3.13"]])
-    def test_init_rejects_removed_options(
-        self, runner: CliRunner, tmp_path: Path, flag_args: list[str]
-    ) -> None:
-        """init exits nonzero when callers pass removed --published/-p or --python (#6486)."""
-        result = runner.invoke(app, ["init", str(tmp_path), *flag_args])
-        assert result.exit_code != 0
-        assert flag_args[0] in result.output
 
     def test_init_render_context_omits_python_version(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

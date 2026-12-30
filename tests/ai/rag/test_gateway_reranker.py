@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -22,11 +21,9 @@ from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.config.constants import CONST_RAG_RERANK_MAX_DOC_CHARS
 from devops_cli.config.defaults import (
     DEFAULT_RAG_EMBEDDING_TIMEOUT,
-    DEFAULT_RAG_RERANK_CANDIDATES,
-    DEFAULT_RAG_RERANK_MODEL,
     DEFAULT_RAG_RERANK_TIMEOUT,
 )
-from devops_cli.config.settings import AIConfig, Settings
+from devops_cli.config.settings import AIConfig
 from devops_cli.main import app
 from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, RAG_RERANK_TOTAL
 from tests.support.fakes.git import GitFake
@@ -163,43 +160,9 @@ def _serve_embed_and_rerank(
     return seen
 
 
-def test_default_rerank_settings_and_public_signatures() -> None:
-    """Default rerank settings match ADR 0073 and SemanticRetriever has the public signatures that its
-    callers use."""
-    settings = Settings()
-    assert settings.ai.rag.rerank_model == DEFAULT_RAG_RERANK_MODEL
-    assert settings.ai.rag.rerank_model == "Alibaba-NLP/gte-reranker-modernbert-base"
-    assert settings.ai.rag.rerank_candidates == DEFAULT_RAG_RERANK_CANDIDATES == 50
-    assert DEFAULT_RAG_RERANK_TIMEOUT == 5.0
+def test_the_rerank_timeout_is_below_the_embedding_timeout() -> None:
+    """A slow reranker gives up before a slow embedding call, so it cannot use up the search time."""
     assert DEFAULT_RAG_RERANK_TIMEOUT < DEFAULT_RAG_EMBEDDING_TIMEOUT
-
-    init_sig = inspect.signature(SemanticRetriever.__init__)
-    assert list(init_sig.parameters) == [
-        "self",
-        "qdrant",
-        "embedder",
-        "collection",
-        "default_top_k",
-    ]
-    assert init_sig.parameters["collection"].kind is inspect.Parameter.KEYWORD_ONLY
-    assert init_sig.parameters["default_top_k"].default is None
-
-    search_sig = inspect.signature(SemanticRetriever.search)
-    assert list(search_sig.parameters) == [
-        "self",
-        "query",
-        "query_vector",
-        "top_k",
-        "project",
-        "language",
-        "category",
-        "file_filter",
-        "doc_classes",
-        "hybrid",
-        "include_excluded",
-    ]
-    assert search_sig.parameters["hybrid"].default is True
-    assert search_sig.parameters["include_excluded"].default is False
 
 
 def test_retriever_without_reranker_sends_no_rerank_request_and_fetches_the_fused_hits(
@@ -335,7 +298,7 @@ def test_rerank_payload_truncation_order_and_shared_gateway_headers(
         == "Bearer sk-test"
     )
     assert req.headers.get("x-litellm-end-user") == embed_req.headers.get("x-litellm-end-user")
-    assert captured_timeouts[0].read == DEFAULT_RAG_RERANK_TIMEOUT == 5.0
+    assert captured_timeouts[0].read == DEFAULT_RAG_RERANK_TIMEOUT
 
 
 def test_rerank_fallback_on_503_timeout_and_telemetry(

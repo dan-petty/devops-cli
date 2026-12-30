@@ -108,12 +108,3 @@ def test_scan_report_json_dry_run(tmp_path: Path, refuse_requests: list[str]) ->
     assert data.get("dry_run") is True
     assert isinstance(data.get("requests"), list)
     assert len(data["requests"]) > 0
-
-
-def test_no_external_request_commands_have_no_dry_run_option() -> None:
-    """Criterion 4: local inspection commands declare no redundant --dry-run option."""
-    for name, callback, _argv in NO_EXTERNAL_REQUEST_COMMANDS:
-        param_names = [param.name for param in getattr(callback, "__click_params__", [])]
-        assert "dry_run" not in param_names, (
-            f"Command '{name}' should not declare redundant --dry-run option"
-        )

@@ -180,24 +180,6 @@ The line-window chunker MUST clamp its window to `CONST_RAG_MAX_CHUNK_TOKENS`, s
 - **WHEN** the chunker chunks a file with `ai.rag.chunk_size` set to 16,000 and `ai.rag.chunk_overlap` set to 1,600
 - **THEN** no chunk holds more than 8,192 tokens, and the token split step has no chunk to split
 
-### Requirement: The index command holds no knowledge-base option
-
-`devops ai rag index` SHALL hold no `--include-kb` option. The command SHALL index the files of the knowledge base of the tree as files of the tree, like each other file that it collects.
-
-#### Scenario: The removed option
-
-- **WHEN** a user runs `devops ai rag index --include-kb <path>` *(example)*
-- **THEN** the command exits 2, names `--include-kb` as an option that it does not hold, and writes no point
-
-### Requirement: The RAG command group holds no knowledge-base index command
-
-`devops ai rag` SHALL hold no `index-kb` command. A knowledge base is indexed from the tree by `devops ai rag index`, so no second command indexes it.
-
-#### Scenario: The removed command
-
-- **WHEN** a user runs `devops ai rag index-kb` *(example)*
-- **THEN** the command exits 2, names `index-kb` as a command that it does not hold, and writes no point
-
 ### Requirement: A run skips a batch that it cannot embed and indexes the others
 The indexer SHALL skip a batch that fails both attempts with a transient error. It SHALL skip a batch whose reply refuses its input with HTTP 400, 413 or 422 after one attempt. It SHALL mark the files of a skipped batch incomplete in the index cache. It SHALL embed the other batches of the run, code and documents alike. It SHALL store the chunks of a skipped batch that take a stored vector. A run that stops because the embedding endpoint is not available SHALL embed no later batch.
 
@@ -541,3 +523,12 @@ Each batch of a group SHALL keep its `ai.rag.upsert_chunk_batch` span with the a
 #### Scenario: The spans of two batches
 - **WHEN** a test calls `_upsert_chunks` for two batches with an indexer whose qdrant is a `QdrantClient` over the native client in the in-memory mode and whose embedder is an `EmbeddingsEngine` answered by the gateway fake, and reads the `otlp` collector
 - **THEN** the trace of `ai.rag.upsert_chunk_batch_group` holds two `ai.rag.upsert_chunk_batch` spans with `rag.batch_index` 0 and 1, two `qdrant.upsert_points` spans and two `ai.rag.embed_texts` spans, and each span holds its existing attribute keys and values
+
+### Requirement: The index command indexes the knowledge base as files of the tree
+
+`devops ai rag index` SHALL index the files of the knowledge base of the tree as files of the tree, like each other file that it collects.
+
+#### Scenario: A tree that holds a knowledge base
+
+- **WHEN** the indexer indexes a tree of the project `owner/tree-repo` that holds one article under `src/devops_cli/ai/knowledge_base/`
+- **THEN** the collection holds one point for the article, and its project is `owner/tree-repo`

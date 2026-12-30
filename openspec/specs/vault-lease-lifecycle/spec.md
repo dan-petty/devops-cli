@@ -17,7 +17,7 @@ The system SHALL manage a session-scoped lease registry that rebuilds automatica
 - **THEN** the system instantiates and returns a new registry instance for the new credentials
 
 ### Requirement: Vault lease revocation subcommand requires explicit lease identifier
-The system SHALL require an explicit `<lease-id>` argument when running `devops vault leases revoke`, rejecting invocations without a lease identifier or using the removed `--revoke` flag.
+The system SHALL require an explicit `<lease-id>` argument when running `devops vault leases revoke`, rejecting invocations without a lease identifier.
 
 #### Scenario: Missing lease identifier rejects execution
 - **WHEN** user executes `devops vault leases revoke` without `<lease-id>`

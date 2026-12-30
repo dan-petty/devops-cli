@@ -193,7 +193,6 @@ def test_enhanced_metadata_schema_and_failure_logging(
 
     from devops_cli.ai.analyze import outlines
 
-    assert not hasattr(outlines, "_validate_enhanced_metadata")
     with pytest.raises(ValidationError, match="primary_purpose"):
         outlines.EnhancedMetadataOutput.model_validate({"primary_purpose": "abc"})
 

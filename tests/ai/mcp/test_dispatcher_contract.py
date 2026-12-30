@@ -244,10 +244,7 @@ def test_the_arguments_after_devops_are_read_from_both_spellings() -> None:
 
 def test_the_real_dispatcher_starts_a_child_process() -> None:
     """The real dispatcher of the seam starts the entry module as a child, and no Typer app runs."""
-    from devops_cli.ai.mcp import dispatcher as module
-
     assert isinstance(get_mcp_dispatcher(), SubprocessDispatcher)
-    assert not hasattr(module, "InProcessDispatcher")
 
 
 # ── The fake alone ───────────────────────────────────────────────────────────

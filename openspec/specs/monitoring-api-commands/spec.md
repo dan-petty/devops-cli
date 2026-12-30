@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Aligns `devops grafana` and `devops prometheus` API subcommands with their HTTP route nouns and verbs (`alert-rules list`, `dashboards get`, `dashboards update`, `datasources list`, `rules list`, `targets list`), removes legacy leaf paths, and updates references and command docs.
+Aligns `devops grafana` and `devops prometheus` API subcommands with their HTTP route nouns and verbs (`alert-rules list`, `dashboards get`, `dashboards update`, `datasources list`, `rules list`, `targets list`), and keeps references and command docs in step.
 
 ## Requirements
 
@@ -14,15 +14,6 @@ Aligns `devops grafana` and `devops prometheus` API subcommands with their HTTP 
 
 - **WHEN** tests run `devops grafana alert-rules list --dry-run`, `devops grafana dashboards get demo --dry-run`, `devops grafana dashboards update`, `devops grafana datasources list --dry-run`, `devops prometheus rules list --dry-run`, and `devops prometheus targets list --dry-run`
 - **THEN** all six commands succeed under their route-derived names with expected HTTP methods, paths, and zero network calls
-
-### Requirement: Legacy Grafana command aliases are removed while retained commands work
-
-`devops grafana alerts` *(example)*, `devops grafana dashboards export` *(example)*, and `devops grafana dashboards import` *(example)* SHALL exit 2 when invoked, while retained paths `devops grafana dashboards list`, `devops grafana dashboards sync`, `devops grafana dashboards lint`, `devops grafana search`, `devops prometheus query`, `devops prometheus query-range`, and `devops prometheus analyze` SHALL continue answering `--help`.
-
-#### Scenario: Removed paths exit 2 and retained paths exit 0
-
-- **WHEN** tests invoke `--help` on the three removed Grafana paths and the seven retained monitoring paths
-- **THEN** the removed paths exit 2 and the retained paths exit 0
 
 ### Requirement: Prometheus range commands parse relative, Unix, and RFC 3339 time options
 `devops prometheus query-range` (`--start`, `--end`) and `devops prometheus analyze` (`--start`) SHALL use `parse_time_option` to convert relative durations, keep non-negative Unix timestamps, convert offset-aware RFC 3339 timestamps, default omitted `--end` to current Unix seconds, emit identical timestamps in `--dry-run`, exit 2 before HTTP calls on invalid values, and document all three forms in help and generated docs.
@@ -52,3 +43,12 @@ Aligns `devops grafana` and `devops prometheus` API subcommands with their HTTP 
 #### Scenario: Instant and range queries show metric names and serialize to JSON
 - **WHEN** `tests/models/test_prometheus_models.py` and `tests/commands/test_prometheus.py` invoke `series_str`, `devops prometheus query`, and `devops prometheus query-range` with `--format table` or `--format json` / `--json`
 - **THEN** table/range text displays `__name__` instead of `(no labels)` and JSON output includes `series[0].labels.__name__` alongside values
+
+### Requirement: The other Grafana and Prometheus commands keep their paths
+
+`devops grafana dashboards list`, `devops grafana dashboards sync`, `devops grafana dashboards lint`, `devops grafana search`, `devops prometheus query`, `devops prometheus query-range`, and `devops prometheus analyze` SHALL answer `--help`.
+
+#### Scenario: Each path answers its help
+
+- **WHEN** tests invoke `--help` on each of these monitoring paths
+- **THEN** each path exits 0

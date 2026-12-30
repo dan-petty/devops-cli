@@ -208,13 +208,6 @@ A command that needs a folder, an Application or a path of its own tables that t
 - **WHEN** `kubectl api-resources` prints the row of the kind `CronWorkflow` and exits 1, because an API group that the kind does not need is down, and the same command runs
 - **THEN** the command deletes the CronWorkflow and the ConfigMap, prints no warning that the cluster does not serve the kind, and exits 0
 
-### Requirement: The module holds no list of the files of the product base
-`src/devops_cli/commands/k8s/stack_lifecycle.py` MUST hold no list of the files of the product base. The kustomization of the base SHALL be the one copy of that set, so a new file needs no line of the module.
-
-#### Scenario: The constants of the product base
-- **WHEN** a test reads the attributes of the module `devops_cli.commands.k8s.stack_lifecycle`
-- **THEN** the module holds `PRODUCT_BASE_STACKS`, `PRODUCT_BASE_POST_HELM_KINDS` and `PRODUCT_OPTION`, and no other attribute whose name starts with `PRODUCT_`
-
 ### Requirement: The documents name the build of the product base
 `k8s/README.md` and `docs/CLUSTER.md` SHALL name `k8s/devops/kustomization.yaml` as the source of the product base and the Kustomize build that `deploy-stack` makes of it. Neither document SHALL name a constant of the module that lists the files of the product base.
 

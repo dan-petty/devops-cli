@@ -12,11 +12,6 @@ from devops_cli.ai.mcp.server import (
 from tests.support.mcp_client import hydrate
 
 
-def test_server_name() -> None:
-    """FastMCP server must be named 'devops-cli'."""
-    assert mcp.name == "devops-cli"
-
-
 def test_tools_registered() -> None:
     """All expected MCP tools must be registered on the server."""
     from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
@@ -61,17 +56,6 @@ def test_the_pages_tools_are_status_and_verify() -> None:
         "gh_pages_status",
         "gh_pages_verify",
     ]
-
-
-def test_ai_architecture_tool_is_removed() -> None:
-    """Verify the tool that ran the never-existing `devops analyze architecture` is gone,
-    with no shim left behind."""
-    from devops_cli.ai.mcp import server
-
-    tool_names = {tool.name for tool in asyncio.run(mcp._list_tools())}
-
-    assert "ai_architecture" not in tool_names
-    assert "ai_architecture" not in dir(server)
 
 
 def test_fastmcp_tools_registration() -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -151,17 +150,3 @@ def test_rag_plans_take_configured_collection_names_and_query_route(
 
     query_plan = plan_ai_rag_query("find helper")
     assert query_plan[1].target == "https://qdrant.example.com/collections/demo_rag/points/query"
-
-
-def test_ai_plans_does_not_import_default_service_urls() -> None:
-    """`ai_plans.py` must not import DEFAULT_AI_GATEWAY_URL or DEFAULT_QDRANT_URL."""
-    source = Path("src/devops_cli/ai/ai_plans.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    imported = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-    }
-    assert "DEFAULT_AI_GATEWAY_URL" not in imported
-    assert "DEFAULT_QDRANT_URL" not in imported

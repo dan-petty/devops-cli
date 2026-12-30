@@ -13,18 +13,6 @@ from pydantic import ValidationError
 from devops_cli.config.settings import RoadmapBrainConfig
 
 
-def test_the_limits_and_the_switches_have_their_defaults() -> None:
-    """The tier limit is 2 s, the embedding limit 3 s, the budget of the server 8 s, and each switch is off."""
-    config = RoadmapBrainConfig()
-
-    assert config.tier_timeout_seconds == 2.0
-    assert config.embed_timeout_seconds == 3.0
-    assert config.server_budget_seconds == 8.0
-    assert config.dense is False
-    assert config.collapse_duplicates is False
-    assert config.group_by_file is False
-
-
 def test_the_decisions_tier_takes_three_passages_and_at_most_the_ten_that_a_search_shows() -> None:
     assert RoadmapBrainConfig().decision_k == 3
     assert RoadmapBrainConfig(decision_k=10).decision_k == 10

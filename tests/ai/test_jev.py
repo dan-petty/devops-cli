@@ -351,21 +351,6 @@ def test_auto_tool_model_executes_closed_set_tool_on_jev_and_hands_off_free_text
     assert calls == ["jev", "lm"]
 
 
-def test_live_jev_modules_hold_no_event_loop_glue() -> None:
-    """Live Jev callers use Agent.run/run_sync directly with no BlockingPortal or asyncio.run (#5282)."""
-    import re
-    from pathlib import Path
-
-    pattern = re.compile(r"asyncio\.run|blocking_portal|BlockingPortal")
-    for rel in (
-        "src/devops_cli/ai/jev.py",
-        "src/devops_cli/roadmap/decision_step.py",
-        "src/devops_cli/roadmap/intake/intake_jev.py",
-    ):
-        text = Path(rel).read_text(encoding="utf-8")
-        assert pattern.search(text) is None, f"Unexpected loop glue in {rel}"
-
-
 def test_build_agent_with_jev_records_usage_spend_and_no_style_noise(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

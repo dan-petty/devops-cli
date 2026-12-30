@@ -19,10 +19,3 @@ The `gpu_node_total_not_accepted` warning SHALL name `llm/profiles/ollama-profil
 #### Scenario: Warning for a GPU total that no tier lists
 - **WHEN** `MESSAGES.k8s.gpu_node_total_not_accepted` is formatted for a node whose total is not in the tier list
 - **THEN** the formatted text holds `llm/profiles/ollama-profiles.yaml` and holds no `kubectl label node`
-
-### Requirement: GPU placement warnings hold no manual label command
-Every `gpu_node_*` warning of `MESSAGES.k8s` MUST NOT hold the text `kubectl label node`.
-
-#### Scenario: GPU placement warning catalog
-- **WHEN** a test inspects every attribute of `MESSAGES.k8s` whose name starts with `gpu_node_`
-- **THEN** no attribute holds `kubectl label node`

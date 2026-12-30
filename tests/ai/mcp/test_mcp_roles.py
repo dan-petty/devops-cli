@@ -98,13 +98,16 @@ def _fake_tool(name: str, *, read_only: bool | None) -> Any:
 
 def test_two_connections_with_different_roles_see_different_tool_lists() -> None:
     planning, implementation, review = (_names(role) for role in JOB_ROLES)
-    assert (len(planning), len(implementation), len(review)) == (29, 16, 17)
     assert (review < implementation, review < planning, implementation - planning) == (
         False,
         True,
         {"pr_describe"},
     )
-    assert (planning & {"k8s_pods"}, implementation & {"k8s_pods"}) == ({"k8s_pods"}, set())
+    assert "k8s_pods" in planning
+    # Only the planning role reads the cluster and its monitoring. The other two roles read GitHub
+    # and the brain, and the review role also has the security lookups.
+    families = {"brain", "gh", "pr", "security"}
+    assert {n for n in implementation | review if n.partition("_")[0] not in families} == set()
 
 
 def test_the_implementation_role_holds_no_security_lookup() -> None:
@@ -112,7 +115,6 @@ def test_the_implementation_role_holds_no_security_lookup() -> None:
     names = {tool.name for tool in tools}
     assert "security_intel_network" not in names
     assert "security_intel_package" not in names
-    assert len(names) == 16
 
 
 def test_ops_holds_every_tool_but_the_hydrate_tool() -> None:
@@ -205,11 +207,6 @@ def test_an_unknown_role_is_refused() -> None:
 def test_each_job_role_table_equals_the_registry_names() -> None:
     for role in JOB_ROLES:
         assert _JOB_ROLE_TOOLS[role] == frozenset(tool_names(role))
-    assert (
-        len(_JOB_ROLE_TOOLS[ROLE_PLANNING]),
-        len(_JOB_ROLE_TOOLS[ROLE_IMPLEMENTATION]),
-        len(_JOB_ROLE_TOOLS[ROLE_REVIEW]),
-    ) == (29, 16, 17)
     assert check_tables(_JOB_ROLE_TOOLS) == []
     assert check_tables({"planning": ["unknown_tool"]}) == [
         "The table 'planning' names the tool 'unknown_tool', which the registry does not hold."

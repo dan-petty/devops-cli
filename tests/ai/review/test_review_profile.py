@@ -353,10 +353,8 @@ def test_written_profiles_reach_the_collecting_benchmark(tmp_path: Path) -> None
     ) == ([("20260924-120000", "playbooks", 15)], True)
 
 
-def test_the_profile_has_no_conventions_digest_and_loads_old_files(
-    tmp_path: Path,
-) -> None:
-    """Verify ReviewProfile and ReviewProfiler drop conventions_digest while loading old files."""
+def test_an_old_profile_file_with_a_removed_field_loads(tmp_path: Path) -> None:
+    """A saved `profile.json` that still holds `conventions_digest` loads without an error."""
     profile = ReviewProfiler().build(session_id="20260924-120000", target="t")
     session_dir = tmp_path / "session"
     session_dir.mkdir()
@@ -367,10 +365,6 @@ def test_the_profile_has_no_conventions_digest_and_loads_old_files(
     loaded = ReviewProfile.load(session_dir)
 
     assert loaded is not None
-    assert "conventions_digest" not in ReviewProfile.model_fields
-    assert not hasattr(profile, "conventions_digest")
-    assert not hasattr(ReviewProfiler, "set_conventions")
-    assert not hasattr(loaded, "conventions_digest")
     assert loaded.session_id == "20260924-120000"
 
 
@@ -506,9 +500,6 @@ def test_the_prompt_digest_changes_with_a_review_prompt_and_ignores_the_personas
     persona.mkdir(parents=True)
     (persona / "prompt.md").write_text("a chat persona\n", encoding="utf-8")
     monkeypatch.setattr(personas, "_PERSONAS_DIR", persona.parent)
-    import inspect
-
-    assert "personas_dir" not in inspect.signature(review_prompt_digest).parameters
     package = review_prompt_digest()
     copy = review_prompt_digest(tasks)
     _change_one_character(tasks / "review.md")

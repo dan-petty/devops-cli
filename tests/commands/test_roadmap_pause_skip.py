@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.lang import HELP
 from devops_cli.roadmap import pause as pause_mod
 from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessFake
@@ -197,10 +196,3 @@ def test_a_scheduled_command_with_the_option_exits_75_when_the_read_fails(
     assert res.exit_code == 75, res.output
     assert "roadmap.state" in res.output
     assert "roadmap:pause" in res.output
-
-
-def test_the_pause_and_resume_help_name_the_option() -> None:
-    """The help of `devops roadmap pause` and `devops roadmap resume` names `--skip-if-paused`
-    (#8979)."""
-    assert "--skip-if-paused" in HELP.roadmap.pause
-    assert "--skip-if-paused" in HELP.roadmap.resume

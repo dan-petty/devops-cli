@@ -12,20 +12,6 @@ The drift check that compares the working tree and the Qdrant points of one proj
 - **WHEN** The user runs `devops ai rag drift` with the option `--repo owner/name` from a directory that holds another name
 - **THEN** The report names the project owner/name and reads its points and its cache entries.
 
-### Requirement: The drift check reports only the tree and the git head
-
-`RAGDriftDetector.detect_drift` SHALL read the files of the tree, the index cache and the git head only. It SHALL make no scroll for a `devops-cli-kb` point and SHALL compare no knowledge-base digest. `RAGDriftReport` SHALL hold no `kb_drift`, `installed_kb_digest` or `recorded_kb_digest` field, and the JSON of `devops ai rag drift`, which the MCP tool `ai_rag_drift` runs, SHALL hold none of those keys.
-
-#### Scenario: A store with no knowledge-base point and a clean tree
-
-- **WHEN** a test indexes a tree of one file with `FakeQdrantClient`, adds no `devops-cli-kb` point, and calls `RAGDriftDetector.detect_drift`
-- **THEN** the report holds `drift_score` 0.0, `git_commit_drift` false, no stale file and no new file, and the gauge `devops_cli_rag_drift_detected` is 0
-
-#### Scenario: The JSON of the drift check
-
-- **WHEN** `devops ai rag drift --format json` runs on a tree that holds no drift
-- **THEN** the command exits 0 and its JSON object holds no `kb_drift`, `installed_kb_digest` or `recorded_kb_digest` key
-
 ### Requirement: An auto-sync keeps the visibility that the store holds
 `RAGDriftDetector.detect_and_sync(auto_sync=True)` SHALL index the drifted workspace with the `visibility` of the first point of the project. A project that the store does not hold SHALL be indexed as `private`. A point that holds `public` is visible to every task until an ingest pass reads the visibility of the repository. A read of that point that fails SHALL count as an unknown visibility. The run SHALL index the project as `private` and log a warning.
 
@@ -54,3 +40,12 @@ The drift check SHALL report a file as stale when its cached state holds an olde
 #### Scenario: A file of an earlier chunker version
 - **WHEN** a file is indexed, the version of the chunker goes up, and `detect_and_sync` runs with `auto_sync`
 - **THEN** the report before the sync names the file as stale, the sync indexes it again, and a check with the earlier version reports no drift
+
+### Requirement: The drift check compares the project and not the knowledge base
+
+`RAGDriftDetector.detect_drift` SHALL read the files of the tree, the index cache, the git head and the count of the points of the project. It SHALL make no scroll for a `devops-cli-kb` point and SHALL compare no knowledge-base digest.
+
+#### Scenario: A store with no knowledge-base point and a clean tree
+
+- **WHEN** a test indexes a tree of one file with `FakeQdrantClient`, adds no `devops-cli-kb` point, and calls `RAGDriftDetector.detect_drift`
+- **THEN** the report holds `drift_score` 0.0, `git_commit_drift` false, no stale file and no new file, and the gauge `devops_cli_rag_drift_detected` is 0

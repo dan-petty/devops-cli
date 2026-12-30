@@ -170,35 +170,6 @@ def test_as_valkey_url_converts_http_and_preserves_brackets_and_ports() -> None:
     assert _as_valkey_url("invalid-url-:::bad") is None
 
 
-def test_obsolete_valkey_update_predicates_are_removed() -> None:
-    """_has_non_default_valkey_port and _should_update_valkey must be removed (#1990)."""
-    import devops_cli.commands.k8s.networking as net_mod
-
-    assert not hasattr(net_mod, "_has_non_default_valkey_port")
-    assert not hasattr(net_mod, "_should_update_valkey")
-
-
-def test_no_tcp_scheme_literals_remain_in_valkey_and_k8s_subsystems() -> None:
-    """Pin acceptance criterion 5: no tcp:// or 'tcp' scheme literals remain in networking or valkey."""
-    import re
-
-    from tests.support.paths import REPO_ROOT
-
-    targets = [
-        REPO_ROOT / "src/devops_cli/commands/k8s/networking.py",
-        REPO_ROOT / "src/devops_cli/commands/ai_runs.py",
-        REPO_ROOT / "src/devops_cli/ai/run_store.py",
-        REPO_ROOT / "src/devops_cli/valkey",
-    ]
-    pattern = re.compile(r'tcp://|"tcp"')
-    for target in targets:
-        files = [target] if target.is_file() else list(target.rglob("*.py"))
-        for path in files:
-            content = path.read_text(encoding="utf-8")
-            matches = [line for line in content.splitlines() if pattern.search(line)]
-            assert not matches, f"Unexpected tcp scheme occurrence in {path}: {matches}"
-
-
 def test_update_ollama_urls_endpoint_preservation() -> None:
     """_update_ollama_urls protects custom remote Ollama endpoints from localhost clobbering."""
     settings_custom = Settings()

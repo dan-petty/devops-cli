@@ -101,6 +101,10 @@ The section `search` of the settings SHALL have `providers`, a list of `searxng`
 - **WHEN** the settings are built with the providers `duckduckgo` and `bing`
 - **THEN** the settings raise a validation error that names `providers`
 
+#### Scenario: SearXNG is asked first by default
+- **WHEN** `search.searxng_url` is set, `search.providers` is not set, and SearXNG gives hits
+- **THEN** the search returns the hits of SearXNG and sends no request to another provider
+
 #### Scenario: The address has no default
 - **WHEN** the settings are built with no value for `search.searxng_url`
 - **THEN** `search.searxng_url` is not set

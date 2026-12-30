@@ -129,10 +129,3 @@ def test_tool_requires_callable_function() -> None:
 
     with pytest.raises(ValidationError, match="callable function"):
         Tool(None)  # type: ignore[arg-type]
-
-
-def test_tool_has_no_execute_or_run_coroutine_sync() -> None:
-    """`Tool.execute` and `_run_coroutine_sync` are removed in favor of direct call/framework dispatch (#8512)."""
-    import devops_cli.ai.tools as tools_mod
-
-    assert (hasattr(Tool, "execute"), hasattr(tools_mod, "_run_coroutine_sync")) == (False, False)

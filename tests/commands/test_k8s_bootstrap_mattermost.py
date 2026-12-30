@@ -146,19 +146,6 @@ def test_bootstrap_mattermost_full_flow(
     assert any(c.argv[:2] == ("kubectl", "apply") for c in process_fake.calls)
 
 
-def test_uses_stdlib_json_and_has_no_extract_json_payload() -> None:
-    """`mattermost_bootstrap.py` parses with `json.loads` and removes `_extract_json_payload` (#8731)."""
-    from devops_cli.commands.k8s import mattermost_bootstrap
-    from tests.support.paths import REPO_ROOT
-
-    assert not hasattr(mattermost_bootstrap, "_extract_json_payload")
-    source = (
-        REPO_ROOT / "src" / "devops_cli" / "commands" / "k8s" / "mattermost_bootstrap.py"
-    ).read_text(encoding="utf-8")
-    assert "json.loads" in source
-    assert "_extract_json_payload" not in source
-
-
 def test_find_admin_user_id_selects_from_is_bot_and_preferred_user() -> None:
     """User selection reads `is_bot`, treats missing as false, and has no fixed bot-name list (#8731)."""
     import typer

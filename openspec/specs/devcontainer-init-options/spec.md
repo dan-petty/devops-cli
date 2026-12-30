@@ -2,23 +2,9 @@
 
 ## Purpose
 
-Enforce that `devops devcontainer init` exposes only effective options (removing dead `--published` and `--python` and omitting `python_version` from its render context) while keeping `update --python` and docs aligned.
+Enforce that `devops devcontainer init` exposes only effective options and omits `python_version` from its render context, while keeping `update --python` and docs aligned.
 
 ## Requirements
-
-### Requirement: Init help hides removed options
-The `init` command of `devops devcontainer` SHALL show neither `--published` nor `--python` in its help.
-
-#### Scenario: Help of init
-- **WHEN** A test runs `devops devcontainer init --help` in the CLI runner.
-- **THEN** The output holds no `--published`, no `-p` and no `--python`.
-
-### Requirement: Init rejects removed options
-The `init` command of `devops devcontainer` SHALL exit with a nonzero code when a caller passes `--published` or `--python`.
-
-#### Scenario: Removed option use
-- **WHEN** A test runs `devops devcontainer init --published` *(example)* in the CLI runner.
-- **THEN** The command exits with a nonzero code and its output names `--published`.
 
 ### Requirement: Init render context
 The `init` command SHALL NOT pass `python_version` to `devcontainer.json.j2`.

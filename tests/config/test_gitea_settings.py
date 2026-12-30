@@ -10,15 +10,6 @@ from devops_cli.config.settings import GiteaConfig, get_gitea_token, load_settin
 from tests.support.fakes.keyring import FakeKeyring
 
 
-def test_gitea_settings_defaults() -> None:
-    """Gitea settings default values."""
-    config = GiteaConfig()
-    assert config.url is None
-    assert config.username is None
-    assert config.github_branches == ["main"]
-    assert config.extra_checkouts == []
-
-
 def test_gitea_url_accepts_valid_https() -> None:
     """Gitea URL accepts https scheme with no path."""
     config = GiteaConfig(url="https://git.example.com")

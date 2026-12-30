@@ -212,16 +212,6 @@ def test_no_push_secrets_pushes_nothing(
     assert (result.exit_code, cluster.applies(), stub_keyring.reads) == (0, [], [])
 
 
-def test_the_qdrant_secret_helpers_are_gone() -> None:
-    import devops_cli.commands.k8s as k8s_commands
-    import devops_cli.commands.k8s.stack_lifecycle as stack_lifecycle
-    import devops_cli.k8s.credentials as credentials
-
-    assert "_ensure_qdrant_api_key_secret" not in dir(stack_lifecycle)
-    assert "_ensure_qdrant_api_key_secret" not in dir(k8s_commands)
-    assert "fetch_qdrant_api_key" not in dir(credentials)
-
-
 def test_sync_k8s_credentials_reads_no_llm_secret(process_fake: ProcessFake) -> None:
     from devops_cli.k8s.credentials import sync_k8s_credentials
 

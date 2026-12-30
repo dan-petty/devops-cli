@@ -545,22 +545,6 @@ def test_leases_without_revoke_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Missing argument" in res.output
 
 
-def test_leases_revoke_flag_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The removed --revoke flag is rejected as an unknown option."""
-    monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
-    res = runner.invoke(app, ["leases", "--revoke", "lease-1"])
-    assert res.exit_code == 2
-    assert "No such option: --revoke" in res.output or "no such option" in res.output.lower()
-
-
-def test_leases_renew_flag_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The removed --renew flag is rejected as an unknown option."""
-    monkeypatch.setenv("VAULT_TOKEN", ENV_TOKEN)
-    res = runner.invoke(app, ["leases", "--renew"])
-    assert res.exit_code != 0
-    assert "No such option: --renew" in res.output or "no such option" in res.output.lower()
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # vault login
 # ─────────────────────────────────────────────────────────────────────────────

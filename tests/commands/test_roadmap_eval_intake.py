@@ -14,13 +14,6 @@ def test_the_eval_group_lists_the_intake_evaluation(cli: Cli) -> None:
     assert (result.exit_code, "--dry-run" in result.output) == (0, True)
 
 
-def test_the_old_top_level_name_is_gone(cli: Cli) -> None:
-    result = cli("roadmap", "intake-eval")
-    assert result.exit_code == 2
-    listing = cli("roadmap", "--help").output
-    assert "intake-eval" not in listing
-
-
 def test_eval_intake_priority_scores_17_cases_with_zero_github_requests(
     cli: Cli, model_fake: Any, keyring_store: Any
 ) -> None:

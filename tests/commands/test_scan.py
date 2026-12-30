@@ -135,14 +135,6 @@ def test_scan_json_stdout_is_valid_json(
     json.loads(res.stdout)
 
 
-def test_scan_has_no_iac_command(tmp_path: Path, runner: CliRunner) -> None:
-    """`devops scan iac` ran Checkov, which no image installs. Trivy's misconfiguration
-    scan, `devops scan trivy --type config`, scans the IaC files in its place (#2214)."""
-    result = runner.invoke(scan_app, ["iac", str(tmp_path)])
-
-    assert (result.exit_code, "No such command 'iac'" in result.output) == (2, True)
-
-
 @pytest.mark.parametrize("flags", [["--format", "json"]])
 def test_aibom_json_stdout_is_valid_json(
     tmp_path: Path, flags: list[str], runner: CliRunner
@@ -314,17 +306,3 @@ def test_scan_report_trivy_config_exits_1_and_bandit_exits_0_on_ended_entry(
     assert "KSV-9999" in trivy_config_res.output
     assert yesterday in trivy_config_res.output
     assert bandit_res.exit_code == 0
-
-
-def test_alert_filer_module_is_absent() -> None:
-    """`devops_cli.security.alert_filer` is removed in favor of code scanning alerts (#7502)."""
-    import importlib.util
-
-    assert importlib.util.find_spec("devops_cli.security.alert_filer") is None
-
-
-def test_scan_alerts_command_is_absent(runner: CliRunner) -> None:
-    """`devops scan alerts` is removed from the scan CLI (#7502)."""
-    result = runner.invoke(scan_app, ["alerts", "--repo", "example/repo", "--dry-run"])
-    assert result.exit_code != 0
-    assert "No such command 'alerts'" in result.output

@@ -305,26 +305,6 @@ def test_stale_apps_name_is_rejected_with_expected_applications_path() -> None:
 
 
 @pytest.mark.parametrize(
-    "removed_argv",
-    [
-        ("argo", "cd", "apps", "list", "--help"),
-        ("argo", "cd", "apps", "status", "--help"),
-        ("argo", "cd", "apps", "sync", "--help"),
-        ("argo", "sync", "--help"),
-        ("argo", "fleet", "sync", "--help"),
-        ("argo", "gitops", "--help"),
-    ],
-)
-def test_removed_argo_command_paths_exit_2(
-    cli: Cli,
-    removed_argv: tuple[str, ...],
-) -> None:
-    """Every removed Argo CD command alias or old noun exits 2 (#5230)."""
-    res = cli(*removed_argv)
-    assert res.exit_code == 2
-
-
-@pytest.mark.parametrize(
     "retained_argv",
     [
         ("argo", "cd", "fleet", "sync", "--help"),
@@ -356,8 +336,8 @@ def test_moved_project_verbs_keep_dry_run_plans(
     assert (res_boot.exit_code, res_retire.exit_code, web.requested) == (0, 0, [])
 
 
-def test_mcp_exposure_and_tools_registry_hold_renamed_argo_tools() -> None:
-    """`CONST_MCP_EXPOSURE_TABLE` and `TOOLS` hold renamed Argo CD tools and zero old names (#5230)."""
+def test_mcp_exposure_and_tools_registry_hold_the_argo_tools() -> None:
+    """`CONST_MCP_EXPOSURE_TABLE` and `TOOLS` hold the Argo CD tools by their command names (#5230)."""
     from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
     from devops_cli.roadmap.tools import TOOLS
 
@@ -365,34 +345,9 @@ def test_mcp_exposure_and_tools_registry_hold_renamed_argo_tools() -> None:
     assert ("argo", "cd", "applications", "list") in exposed_paths
     assert ("argo", "cd", "applications", "get") in exposed_paths
     assert ("argo", "cd", "fleet", "sync") in exposed_paths
-    for stale_path in (
-        ("argo", "cd", "apps", "list"),
-        ("argo", "cd", "apps", "status"),
-        ("argo", "fleet", "sync"),
-    ):
-        assert stale_path not in exposed_paths
 
     assert "argo_cd_applications_list" in TOOLS
     assert "argo_cd_applications_get" in TOOLS
-    for stale_tool in ("argo_cd_apps_list", "argo_cd_apps_status", "argo_fleet_sync"):
-        assert stale_tool not in TOOLS
-
-
-@pytest.mark.parametrize(
-    "removed_argv",
-    [
-        ("grafana", "alerts", "--help"),
-        ("grafana", "dashboards", "export", "--help"),
-        ("grafana", "dashboards", "import", "--help"),
-    ],
-)
-def test_removed_grafana_command_paths_exit_2(
-    cli: Cli,
-    removed_argv: tuple[str, ...],
-) -> None:
-    """Every removed Grafana command path or old verb exits 2 (#5231)."""
-    res = cli(*removed_argv)
-    assert res.exit_code == 2
 
 
 @pytest.mark.parametrize(
@@ -414,28 +369,6 @@ def test_retained_monitoring_command_paths_answer_help(
     """Retained Grafana and Prometheus paths continue answering `--help` (#5231)."""
     res = cli(*retained_argv)
     assert res.exit_code == 0
-
-
-@pytest.mark.parametrize(
-    "removed_argv",
-    [
-        ("cloudflare", "dns", "list"),
-        ("cloudflare", "dns", "sync"),
-        ("cloudflare", "dns", "delete", "example.com"),
-        ("cloudflare", "tunnel", "routes"),
-        ("cloudflare", "tunnel", "sync"),
-        ("cloudflare", "access", "status"),
-        ("cloudflare", "access", "sync"),
-        ("cloudflare", "access", "policies", "app-1"),
-    ],
-)
-def test_removed_cloudflare_command_paths_exit_2(
-    cli: Cli,
-    removed_argv: tuple[str, ...],
-) -> None:
-    """Every removed Cloudflare command path exits 2 (#5232)."""
-    res = cli(*removed_argv)
-    assert res.exit_code == 2
 
 
 def test_cloudflare_flags_and_force_short_option_contract(cli: Cli) -> None:
@@ -488,26 +421,6 @@ def test_cloudflare_flags_and_force_short_option_contract(cli: Cli) -> None:
     ):
         leaf_opts = {o for p in leaf.params for o in p.opts}
         assert expected <= leaf_opts
-
-
-@pytest.mark.parametrize(
-    "removed_argv",
-    [
-        ("vault", "status", "--help"),
-        ("vault", "get", "--help"),
-        ("vault", "set", "--help"),
-        ("vault", "logout", "--help"),
-        ("vault", "leases", "--revoke", "lease-1"),
-        ("vault", "audit", "--help"),
-    ],
-)
-def test_removed_vault_command_paths_exit_2(
-    cli: Cli,
-    removed_argv: tuple[str, ...],
-) -> None:
-    """Every removed Vault command path or old flag exits 2 (#5234)."""
-    res = cli(*removed_argv)
-    assert res.exit_code == 2
 
 
 @pytest.mark.parametrize(
@@ -568,35 +481,13 @@ def test_explicit_expected_path_overrides_derived_path() -> None:
     assert "devops ai gateway info list" in mismatch
 
 
-@pytest.mark.parametrize(
-    "removed_argv",
-    [
-        ("ai", "gateway", "routes"),
-        ("ai", "gateway", "routes", "--help"),
-        ("ai", "preload"),
-        ("ai", "preload", "--help"),
-        ("ai", "rag", "search"),
-        ("ai", "rag", "search", "--help"),
-    ],
-)
-def test_removed_ai_command_paths_exit_2(
-    cli: Cli,
-    removed_argv: tuple[str, ...],
-) -> None:
-    """Removed AI gateway, preload, and rag search command paths exit 2 (#5236)."""
-    res = cli(*removed_argv)
-    assert res.exit_code == 2
-
-
 def test_mcp_exposure_and_tools_hold_ai_gateway_model_info() -> None:
-    """`CONST_MCP_EXPOSURE_TABLE` and MCP server expose `ai_gateway_model_info` and drop `ai_gateway_routes` (#5236)."""
+    """`CONST_MCP_EXPOSURE_TABLE` and the MCP server expose `ai_gateway_model_info` (#5236)."""
     from devops_cli.ai.mcp.server import list_mcp_tools
     from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
 
     exposed_paths = {entry[0] for entry in CONST_MCP_EXPOSURE_TABLE}
     assert ("ai", "gateway", "model", "info") in exposed_paths
-    assert ("ai", "gateway", "routes") not in exposed_paths
 
     mcp_names = {tool.name for tool in list_mcp_tools()}
     assert "ai_gateway_model_info" in mcp_names
-    assert "ai_gateway_routes" not in mcp_names

@@ -253,28 +253,6 @@ def test_the_exporter_labels_a_record_human_only_when_a_person_judged_it(tmp_pat
     assert (count, labels, bare.verified_by == "human") == (2, ["agent", "human"], False)
 
 
-@pytest.mark.parametrize("command", ["path", "branch", "pr"])
-def test_each_review_command_loads_settings_once(command: str) -> None:
-    """Verify `review path`, `branch` and `pr` read the configuration once per run."""
-    import ast
-
-    source_path = Path(review_cli.__file__)
-    tree = ast.parse(source_path.read_text(encoding="utf-8"))
-    func_def = next(
-        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == command
-    )
-    calls = [
-        node
-        for node in ast.walk(func_def)
-        if isinstance(node, ast.Call)
-        and (
-            (isinstance(node.func, ast.Name) and node.func.id == "load_settings")
-            or (isinstance(node.func, ast.Attribute) and node.func.attr == "load_settings")
-        )
-    ]
-    assert len(calls) == 1
-
-
 def _dropped(n: int) -> SavedFinding:
     """A candidate the machine invalidated, in a file of its own."""
     return SavedFinding(

@@ -6,13 +6,6 @@ The four-arm group-analysis benchmark: the per-producer G10 accept rate, the A/A
 
 ## Requirements
 
-### Requirement: Four arm definitions
-The prompt benchmark SHALL name the four arms `baseline`, `A/A`, `G` and `L` in order, and each arm MUST run `k = 3` reviews.
-
-#### Scenario: Four arms with three runs each
-- **WHEN** `uv run pytest tests/ai/review/test_prompt_benchmark.py -k test_the_four_arms_each_run_three_times` runs
-- **THEN** the arm names are `baseline`, `A/A`, `G` and `L` in that order and the run count of each is 3
-
 ### Requirement: Per-producer G10 accept rate
 The arm score SHALL count, for each producer, the dispatched groups that hold its findings and have status `verified`, over all dispatched groups that hold its findings, and it SHALL leave out `skipped` groups.
 

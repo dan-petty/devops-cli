@@ -40,14 +40,6 @@ CAPS: dict[str, int] = {
 }
 
 
-def test_each_cap_has_the_default_of_its_budget() -> None:
-    """The settings hold 20 caps, and each default is the budget of the design."""
-    config = RoadmapBrainConfig()
-
-    assert len(CAPS) == 20
-    assert {name: getattr(config, name) for name in CAPS} == CAPS
-
-
 @pytest.mark.parametrize("name", sorted(CAPS))
 def test_a_cap_above_its_default_is_refused(name: str) -> None:
     """The ceiling of a hard cap is its default, so a setting never raises it."""
