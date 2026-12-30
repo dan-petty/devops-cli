@@ -345,10 +345,11 @@ def test_drift_has_no_head_commit_when_git_runs_out_of_time(
     assert report.current_head_commit is None
 
 
-def test_drift_checks_tree_only_with_no_kb_fields_or_qdrant_kb_scroll(
+def test_the_drift_check_scrolls_no_point_of_the_knowledge_base(
     tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any, otlp: Any
 ) -> None:
-    """Drift reads only the workspace tree, cache, and git head without devops-cli-kb (#8438)."""
+    """The search index holds no knowledge base any more, so a drift check asks for no point of
+    the project `devops-cli-kb` (#8438)."""
     from devops_cli.telemetry.instruments import RAG_DRIFT_DETECTED
 
     workspace = _workspace(tmp_path)
@@ -363,14 +364,11 @@ def test_drift_checks_tree_only_with_no_kb_fields_or_qdrant_kb_scroll(
     )
 
     assert (
-        hasattr(report, "kb_drift"),
-        hasattr(report, "installed_kb_digest"),
-        hasattr(report, "recorded_kb_digest"),
         report.drift_score,
         report.git_commit_drift,
         report.stale_files,
         report.new_files,
-    ) == (False, False, False, 0.0, False, [], [])
+    ) == (0.0, False, [], [])
     assert not any(
         call[0] == "scroll_points"
         and (call[2].get("filter_payload") or {}).get("project_name") == "devops-cli-kb"

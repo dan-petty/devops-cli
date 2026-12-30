@@ -129,6 +129,18 @@ def test_a_good_reply_gives_hits_with_the_provider_tag(
     assert (hits, _points(otlp)) == (_FROM_FIXTURE, [_count("searxng", "ok")])
 
 
+def test_with_no_list_of_providers_searxng_is_asked_first(
+    web: WebFake, config: Callable[..., Any]
+) -> None:
+    """The Service sets the address and no list, so the default order decides whether its queries
+    go to its own SearXNG or to a public page."""
+    config(search={"searxng_url": _LOOPBACK}, firecrawl={"api_key": None})
+    _answers(web)
+
+    assert web_search(_QUERY) == _FROM_FIXTURE
+    assert [url for url in web.requested if not url.startswith(_LOOPBACK)] == []
+
+
 def test_the_request_is_a_get_of_the_search_path_with_the_json_format(
     web: WebFake, searxng: Callable[..., None], config: Callable[..., Any]
 ) -> None:

@@ -481,7 +481,7 @@ All traffic routed to a `*.local` `api_base` SHALL count as local savings, unles
 - **THEN** `is_local` is false, `devops_cli_ai_spend_usd_total` records the spend, and the tokens carry `local` `false`
 
 ### Requirement: A Jev decision call is recorded in the spend ledger
-Each Jev decision call SHALL add one row to the spend ledger with the model `typesafe/jev-1.14`, the prompt and output tokens of the answer, and the cost of those tokens at the Jev price of 0.042 USD per million input tokens with no output charge. The call SHALL record the row after it gets the answer, in `decide_with_jev` and in the decision of `roadmap intake`.
+Each Jev decision call SHALL add one row to the spend ledger with the model `typesafe/jev-1.14`, the prompt and output tokens of the answer, and the cost of those tokens at the Jev price of 0.042 USD per million input tokens with no output charge. The call SHALL record the row after it gets the answer.
 
 #### Scenario: One call through the Jev fake
 - **WHEN** one decision call runs against `JevFake`, which answers 64 input tokens

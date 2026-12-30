@@ -203,11 +203,6 @@ def test_an_unknown_role_is_refused() -> None:
 def test_each_job_role_table_equals_the_registry_names() -> None:
     for role in JOB_ROLES:
         assert _JOB_ROLE_TOOLS[role] == frozenset(tool_names(role))
-    assert (
-        len(_JOB_ROLE_TOOLS[ROLE_PLANNING]),
-        len(_JOB_ROLE_TOOLS[ROLE_IMPLEMENTATION]),
-        len(_JOB_ROLE_TOOLS[ROLE_REVIEW]),
-    ) == (29, 16, 17)
     assert check_tables(_JOB_ROLE_TOOLS) == []
     assert check_tables({"planning": ["unknown_tool"]}) == [
         "The table 'planning' names the tool 'unknown_tool', which the registry does not hold."

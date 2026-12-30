@@ -15,12 +15,14 @@ Kind: other. Reads: the test files of `tests/ai/`, `tests/commands/` and `tests/
 - [x] 1.5 Delete the four test files that have no test left
   - Verification: `$ ! ls tests/ai/review/test_support_builders.py tests/commands/test_pr_wait_removed.py tests/commands/test_review_removed_options.py tests/commands/test_roadmap_step.py`
 
-## 2. Trim the listed tests
+## 2. Trim the tests
 
 Kind: other. Reads: the test files of the command below. Changes: `tests/`.
 
-- [x] 2.1 Remove the asserts that find no fault from 27 tests, and keep the asserts that find one
-  - Verification: `$ uv run pytest -n 2 tests/ai/analyze/test_ai_analyze_outlines.py tests/ai/client/test_ai_client_security.py tests/ai/client/test_response_cache.py tests/ai/mcp/test_dispatcher_contract.py tests/ai/mcp/test_mcp_roadmap_tools.py tests/ai/mcp/test_mcp_roles.py tests/ai/rag/test_codebase_hygiene_and_shims.py tests/ai/rag/test_gateway_reranker.py tests/ai/review/test_review_profile.py tests/ai/review/test_review_project_conventions.py tests/commands/k8s/test_k8s.py tests/commands/test_ai_rag_commands.py tests/commands/test_api_command_names.py tests/commands/test_brain_commands.py tests/commands/test_pr_update.py tests/commands/test_review_dry_run.py tests/commands/test_valkey.py tests/config/test_decision_point_settings.py tests/config/test_roadmap_job_limit_settings.py tests/config/test_roadmap_resolve_settings.py tests/config/test_unknown_config_keys.py`
+- [x] 2.1 Remove the asserts that find no fault from 33 tests, and keep the asserts that find one
+  - Verification: `$ uv run pytest -n 2 tests/ai/analyze/test_ai_analyze_outlines.py tests/ai/client/test_ai_client_security.py tests/ai/client/test_response_cache.py tests/ai/mcp/test_dispatcher_contract.py tests/ai/mcp/test_mcp_http.py tests/ai/mcp/test_mcp_roadmap_tools.py tests/ai/mcp/test_mcp_roles.py tests/ai/rag/test_codebase_hygiene_and_shims.py tests/ai/rag/test_gateway_reranker.py tests/ai/rag/test_index_drift.py tests/ai/review/test_review_profile.py tests/ai/review/test_review_project_conventions.py tests/commands/k8s/test_k8s.py tests/commands/test_ai_rag_commands.py tests/commands/test_api_command_names.py tests/commands/test_brain_commands.py tests/commands/test_gh_cmd.py tests/commands/test_pr_update.py tests/commands/test_review_dry_run.py tests/commands/test_valkey.py tests/config/test_decision_point_settings.py tests/config/test_roadmap_job_limit_settings.py tests/config/test_roadmap_resolve_settings.py tests/config/test_unknown_config_keys.py`
+- [x] 2.2 Add one test of the default branches of a sync, and one test of the default order of the search providers
+  - Verification: `$ uv run pytest -n 0 tests/commands/test_repos_sync_gitea.py tests/ai/test_web_search_searxng.py`
 
 ## 3. Remove the unused helpers
 
@@ -28,6 +30,8 @@ Kind: other. Reads: the changed test files. Changes: `tests/`.
 
 - [x] 3.1 Remove each helper, constant, fixture and import that only a deleted test used
   - Verification: `$ uv run ruff check tests`
+- [x] 3.2 Remove the builders `make_verdict`, `make_milestone` and `make_candidate`, which no other test uses
+  - Verification: `$ ! git grep -nwE 'make_verdict|make_milestone|make_candidate' -- tests docs`
 
 ## 4. Correct the specs
 

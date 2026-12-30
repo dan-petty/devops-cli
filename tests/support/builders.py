@@ -4,8 +4,7 @@ Each is a plain function whose keyword-only overrides replace its defaults, and 
 make a valid object. Each builds through the type's own constructor, so an override the type
 refuses raises the type's own error: pydantic's `ValidationError` for a model. A model builder
 takes only the model's field names, so a typo or an alias such as `file=` raises `TypeError`
-naming it. URLs are on `example.com`, and an Item's or a candidate's default URL follows its
-number.
+naming it. URLs are on `example.com`, and the default URL of an Item follows its number.
 """
 
 from __future__ import annotations
@@ -15,11 +14,9 @@ from typing import Any, Literal, overload
 
 from pydantic import BaseModel
 
-from devops_cli.ai.review.adjudication import Verdict
 from devops_cli.ai.review_schema import Finding, SavedFinding
-from devops_cli.config.constants import CONST_STATUS_VERIFIED
 from devops_cli.review.report import ReportInput
-from devops_cli.roadmap.stores.store import Candidate, Item, Milestone
+from devops_cli.roadmap.stores.store import Item
 from devops_cli.security.normalization import NormalizedFinding
 
 _ISSUES_URL = "https://example.com/octo/repo/issues"
@@ -66,28 +63,11 @@ def make_normalized_finding(**overrides: Any) -> NormalizedFinding:
     return NormalizedFinding(**{**_NORMALIZED_FINDING, **overrides})
 
 
-def make_verdict(**overrides: Any) -> Verdict:
-    """A person's verdict on a finding: VERIFIED, with a reason."""
-    return Verdict(**{"status": CONST_STATUS_VERIFIED, "reason": "Reproduced.", **overrides})
-
-
 def make_item(**overrides: Any) -> Item:
     """An open Item, #1, with no fields set."""
     number = overrides.get("number", 1)
     defaults = {"number": number, "title": "An item", "url": f"{_ISSUES_URL}/{number}"}
     return _validated(Item, defaults, overrides)
-
-
-def make_milestone(**overrides: Any) -> Milestone:
-    """An open milestone, number 1, titled `2026-11-05`, with no due date."""
-    return _validated(Milestone, {"number": 1, "title": "2026-11-05"}, overrides)
-
-
-def make_candidate(**overrides: Any) -> Candidate:
-    """An open issue with no priority label, #2, in no milestone."""
-    number = overrides.get("number", 2)
-    defaults = {"number": number, "title": "A candidate", "url": f"{_ISSUES_URL}/{number}"}
-    return _validated(Candidate, defaults, overrides)
 
 
 def make_report_input(**overrides: Any) -> ReportInput:

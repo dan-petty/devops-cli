@@ -16,6 +16,7 @@ from devops_cli.ai.mcp.remote import BearerTokenVerifier, build_http_app, resolv
 from devops_cli.ai.mcp.server import run_mcp_server
 from devops_cli.exceptions import SecurityError
 from devops_cli.lang import ERRORS
+from devops_cli.roadmap.tools import tool_names
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 _TOKEN = "t0ken-" + "a" * 40
@@ -100,7 +101,9 @@ def test_each_role_endpoint_lists_the_tools_of_its_role(client: TestClient) -> N
     planning, implementation, review = (
         _tool_names(client, role) for role in ("planning", "implementation", "review")
     )
-    assert (len(planning), len(implementation), len(review)) == (29, 16, 17)
+    assert (planning, implementation, review) == tuple(
+        set(tool_names(role)) for role in ("planning", "implementation", "review")
+    )
     assert "k8s_pods" in planning
     assert "brain_search" in implementation
     assert "brain_show" in review
@@ -159,13 +162,13 @@ def test_a_tool_call_is_logged_with_its_role_and_no_argument(
 
 def test_each_client_has_its_own_session(client: TestClient) -> None:
     """Two clients on `/planning/mcp` receive distinct `Mcp-Session-Id` headers and each lists the
-    25 planning tools (#9787)."""
+    planning tools (#9787)."""
     first = _open_session(client, "planning")
     second = _open_session(client, "planning")
 
     assert first != second
-    assert len(_tool_names(client, "planning", first)) == 29
-    assert len(_tool_names(client, "planning", second)) == 29
+    assert _tool_names(client, "planning", first) == set(tool_names("planning"))
+    assert _tool_names(client, "planning", second) == set(tool_names("planning"))
 
 
 def test_role_endpoint_answers_over_event_stream(client: TestClient) -> None:
@@ -182,7 +185,8 @@ def test_role_endpoint_answers_over_event_stream(client: TestClient) -> None:
 
     assert list_response.status_code == 200
     assert call_response.status_code == 200
-    assert len(_sse_json(list_response)["result"]["tools"]) == 29
+    listed = {tool["name"] for tool in _sse_json(list_response)["result"]["tools"]}
+    assert listed == set(tool_names("planning"))
     call_result = _sse_json(call_response)["result"]
     assert call_result["isError"] is True
     assert call_result["content"][0]["text"] == "Unknown tool: 'gh_issue_create'"
@@ -200,7 +204,7 @@ def test_unknown_session_returns_404_and_new_initialize_works(client: TestClient
     assert stale.status_code == 404
 
     fresh = _open_session(client, "planning")
-    assert len(_tool_names(client, "planning", fresh)) == 29
+    assert _tool_names(client, "planning", fresh) == set(tool_names("planning"))
 
 
 @pytest.mark.parametrize("path", ["/ops/mcp", "/mcp", "/", "/planning", "/planning/sse"])

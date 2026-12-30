@@ -1,7 +1,7 @@
 # trivy-config-alerts Specification
 
 ## Purpose
-What the `trivy config` scan reads and skips, the ignore file with the end of each entry, and the rule of `SECURITY.md` that names the judge and the time (#7502).
+What the `trivy config` scan reads and skips, and the ignore file with the end of each entry (#7502).
 
 ## Requirements
 
