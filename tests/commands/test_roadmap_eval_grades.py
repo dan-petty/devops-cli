@@ -481,3 +481,13 @@ def test_jev_row_shows_none_or_last_stored_eval_score(
     two_jev = next(line for line in two_res.output.splitlines() if line.startswith("jev "))
     assert "0.83" in two_jev
     assert "0.75" not in two_jev
+
+
+def test_a_loki_url_with_no_host_is_refused_naming_the_option(cli: Cli, web: WebFake) -> None:
+    """`--loki-url https:/example.org` stops before a request, naming `--loki-url`."""
+    result = cli("roadmap", "eval", "grades", "--loki-url", "https:/example.org")
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --loki-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output

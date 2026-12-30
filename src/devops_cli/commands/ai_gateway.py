@@ -62,6 +62,7 @@ from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import DevOpsCLIError, SSRFBlockedError, ValidationError
 from devops_cli.http.egress import configured_level
+from devops_cli.http.urls import service_base_url
 from devops_cli.k8s.context import resolve_context
 from devops_cli.k8s.node_port import NodePortSpec, ServiceNotReachableError, node_port_address
 from devops_cli.lang import HELP, MESSAGES
@@ -127,6 +128,8 @@ def status_cmd(
     ] = False,
 ) -> None:
     """Probe LLM Gateway health, latency, and circuit breaker metrics."""
+    if gateway_url is not None:
+        service_base_url(gateway_url, "--gateway-url")
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_gateway_status
         from devops_cli.ai.gateway import GatewayStatus
@@ -427,6 +430,8 @@ def probe_backend_cmd(
     ] = False,
 ) -> None:
     """Directly probe health and latency of an inference backend."""
+    if backend_url is not None:
+        service_base_url(backend_url, "--backend-url")
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_gateway_probe_backend
 
