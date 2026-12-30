@@ -8,7 +8,7 @@ Work in this order:
 
 1. Read the labels and the times in the issue. Find the rule of the alert in the repository when it holds one, so you know what the alert measures.
 2. Read the metric of the alert over a window that starts before the alert did. Find when it changed.
-3. Read the logs of the named object around that time. Read `list_alerts` when another alert can have the same cause.
+3. Read the logs of the named object around that time. Read `list_alerts` when another alert can have the same cause. When a row of the roadmap Service failed, or a run of `roadmap-sweep` or `roadmap-metrics` did, the pod log does not hold the error. Read it with this query, and put the name of the row and the repository in it when you know them: `{service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The (row )?.+ of [^ ]+ (failed|ended)"`. The failure class `ci_infra` is the default for an error that no rule knows. It does not say that a CI check failed.
 4. Search the repository, its issues and its pull requests for a change near that time, and for an earlier issue of the same alert.
 5. Test your cause against one more query that can prove it wrong.
 
@@ -21,7 +21,7 @@ Return one JSON object with these keys:
 - `sources`: the `path:line` places, issues and pull requests that you read and that the cause rests on, or an empty list.
 - `not_checked`: what you could not check and why. Never leave it out: write "Nothing" when you checked all that matters.
 - `next_step`: one of
-  - `no_change`: the cause is known, it is over, and nothing needs a change;
+  - `no_change`: the cause is known, it is over, and nothing needs a change. For a failed row, `cause` must quote the text of its error. Without that text the step is `unknown`;
   - `fix`: a file of a repository must change. Give `place` as `owner/name: path` and `action` as what to change;
   - `person`: a person must act, because the step needs a sign-in, a device, money or a decision. Give `action` as the exact step;
   - `unknown`: the evidence does not show one cause. An honest `unknown` is better than a guess.

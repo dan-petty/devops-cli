@@ -890,6 +890,8 @@ serverFiles:
       # reads either. The controller runs with --managed-namespace devops, so the gauge
       # argo_workflows_gauge counts the Workflows of devops only. The controller-down case is
       # the rule TargetDown, and the run records of the roadmap jobs read the Job series.
+      # The description of ArgoWorkflowFailed holds the Loki query of RoadmapServiceJobsFailing for
+      # all rows, because only the OpenTelemetry handler sends the error of a row (#11827, #12215).
       - name: argo-workflows
         rules:
           - alert: ArgoWorkflowFailed
@@ -905,7 +907,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: "A run of the Argo WorkflowTemplate {{ $labels.name }} failed in the last hour"
-              description: "A Workflow of the WorkflowTemplate {{ $labels.name }} ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+              description: 'A Workflow of the WorkflowTemplate {{ $labels.name }} ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting). The pod log of roadmap-sweep and roadmap-metrics does not hold the error of a failed row, so read it with {service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The .+ of [^ ]+ (failed|ended)".'
           # A Workflow that waits for a mutex or a semaphore slot stays Pending, and a queue of
           # them keeps the Pending count above 0 while it moves: 11 intake runs queued on the
           # triage slot for about 36 minutes on 2026-12-21. The rule fires only when no
