@@ -4,7 +4,8 @@ A plan can miss a text of the repository that says the opposite after the change
 requirement or a caller. The implement Job then builds the missing part or not, and a review finds
 it some rounds later. So the phase runs the search and the confirm run of the step `review`
 (`review_confirm`) on the plan as soon as the stage agent ends. They read a commit of the clone that
-holds the base and the change folder. The stage agent gets the confirmed defects one time.
+holds the base and the change folder. The stage agent gets the confirmed defects one
+time, together with the findings of the text of the plan (`text_findings`).
 
 In the trial on 37 plans of the Service, the check held 19 plans, and each of them had a real
 defect.
@@ -25,11 +26,11 @@ _OPERATION = "roadmap.stage.plan_review"
 
 
 @dataclass(frozen=True)
-class PlanReview:
-    """The commit that holds the plan that the check read, and the defects that it confirmed."""
+class WrittenPlan:
+    """The commit that holds the plan of the agent, and the text of each Markdown file by path."""
 
     commit: str
-    defects: tuple[str, ...]
+    files: dict[str, str]
 
 
 def _commit_plan(clone: Path, base: str, folder: str) -> str:
@@ -48,11 +49,9 @@ def _commit_plan(clone: Path, base: str, folder: str) -> str:
     )
 
 
-def review_plan(
-    clone: Path, base: str, folder: str, *, item: int, title: str, body: str
-) -> PlanReview | None:
-    """Check the plan in `folder` of `clone` for the item `item`. None when there is nothing to
-    check: no change in the folder, or a plan that finds the premise of the item false."""
+def read_plan(clone: Path, base: str, folder: str) -> WrittenPlan | None:
+    """The plan in `folder` of `clone`. None when there is nothing to check: no change in the
+    folder, or a plan that finds the premise of the item false."""
     commit = _commit_plan(clone, base, folder)
     changed = git(
         clone,
@@ -64,24 +63,29 @@ def review_plan(
         for path in changed.splitlines()
         if path.endswith(".md")
     }
-    if not files or false_premise(files):
-        return None
+    return None if not files or false_premise(files) else WrittenPlan(commit, files)
+
+
+def review_plan(
+    clone: Path, base: str, folder: str, plan: WrittenPlan, *, item: int, title: str, body: str
+) -> tuple[str, ...]:
+    """The defects that the search and the confirm run find in `plan` for the item `item`."""
     case = ReviewCase(
         kind=PullKind.PLAN,
         # The plan has no pull request yet, so an error text of a run names the item.
         pull=item,
         title=title,
         issue=f"#{item} {title}\n\n{body}",
-        plan="\n\n".join(f"=== {path} ===\n{text}" for path, text in files.items()),
-        diff=git(clone, "diff", base, commit, "--", folder, operation=_OPERATION),
-        files=tuple(files),
+        plan="\n\n".join(f"=== {path} ===\n{text}" for path, text in plan.files.items()),
+        diff=git(clone, "diff", base, plan.commit, "--", folder, operation=_OPERATION),
+        files=tuple(plan.files),
     )
     unread = ReviewReply(verdict=ReplyVerdict.MERGEABLE, reason="No reviewer read the plan yet.")
-    settled = settled_replies(case, {Reviewer.DEFECTS: unread}, source=clone, head=commit)
+    settled = settled_replies(case, {Reviewer.DEFECTS: unread}, source=clone, head=plan.commit)
     reply = settled[Reviewer.DEFECTS]
     if reply.verdict is ReplyVerdict.MERGEABLE:
-        return PlanReview(commit, ())
-    return PlanReview(commit, tuple(each.note for each in reply.evidence))
+        return ()
+    return tuple(each.note for each in reply.evidence)
 
 
 def plan_changed(clone: Path, commit: str, folder: str) -> bool:
@@ -93,4 +97,4 @@ def plan_changed(clone: Path, commit: str, folder: str) -> bool:
     return bool(names)
 
 
-__all__ = ["PlanReview", "plan_changed", "review_plan"]
+__all__ = ["WrittenPlan", "plan_changed", "read_plan", "review_plan"]
