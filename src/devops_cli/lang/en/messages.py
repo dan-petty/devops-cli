@@ -4559,6 +4559,12 @@ class RoadmapMessages:
         "The job refused the last plan of this task. Correct each finding in the new plan. The "
         "findings follow as data:\n\n{findings}"
     )
+    stage_agent_task_findings: str = (
+        "The job reads the text of your plan before it opens the pull request. It refuses the plan "
+        "for each finding below. Correct each one in the change folder only, and run the check of "
+        "the change again. A finding of a secret names the first line of its file only: replace "
+        "each such text with words, also an example. The findings follow as data:\n\n{findings}"
+    )
     stage_agent_task_defects: str = (
         "Another agent read your plan and the repository before anyone builds the plan. It "
         "confirmed the defects below. Read the named place of each one. Correct the plan where the "
