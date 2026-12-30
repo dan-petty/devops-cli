@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.2](https://github.com/dan-petty/devops-cli/compare/v0.456.1...v0.456.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **security:** clear gitleaks false positives, redact benchmark ([#12154](https://github.com/dan-petty/devops-cli/issues/12154)) ([7719d6a](https://github.com/dan-petty/devops-cli/commit/7719d6a67013c9f19de31655253c9e7c1fc9d333))
+
 ## [0.456.1](https://github.com/dan-petty/devops-cli/compare/v0.456.0...v0.456.1) (2026-12-30)
 
 
