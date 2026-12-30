@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import AIConfig
+
+# The text that makes a model part a URL with a scheme. A model name holds no such text, so an
+# entry whose model part holds it is a URL whose userinfo password reads as a model name (#12161).
+_SCHEME_SEPARATOR: Final[str] = "://"
 
 
 def parse_model_spec(entry: str) -> tuple[str, str | None]:
@@ -32,10 +36,48 @@ def configured_provider(ai: AIConfig, endpoint: str) -> str | None:
     return "gateway" if origin == get_url_origin(ai.gateway_url or "") else None
 
 
+def _refuse_unsafe_entry(entry: str, position: int) -> None:
+    """Refuse an entry that can carry a comma of a URL, or a URL in its model part.
+
+    The error is a `ValidationError`, which is a `ValueError`, and its message names the position
+    of the entry and holds no text of it (#12161).
+    """
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.http.urls import validate_http_url
+    from devops_cli.lang import ERRORS
+
+    model, endpoint = parse_model_spec(entry)
+    if _SCHEME_SEPARATOR in model:
+        raise ValidationError(
+            ERRORS.ai.benchmark_model_entry.format(position=position), field="models"
+        )
+    if not endpoint:
+        return
+    if validate_http_url(endpoint) is None:
+        raise ValidationError(
+            ERRORS.ai.benchmark_model_entry.format(position=position), field="models"
+        )
+    if "?" in endpoint or "#" in endpoint:
+        raise ValidationError(
+            ERRORS.ai.benchmark_model_endpoint_query.format(position=position), field="models"
+        )
+
+
 def parse_model_list(models: str | None, default_model: str | None = None) -> list[str]:
-    """Parse comma-separated model string into list of models."""
+    """Parse comma-separated model string into list of models.
+
+    Refuse an entry whose model part holds a URL, and an entry whose endpoint is not an HTTP or
+    HTTPS URL with no query and no fragment. The check reads the URL only and sends no request.
+    """
     if models:
-        return [m.strip() for m in models.split(",") if m.strip()]
+        entries: list[str] = []
+        for position, raw in enumerate(models.split(","), 1):
+            entry = raw.strip()
+            if not entry:
+                continue
+            _refuse_unsafe_entry(entry, position)
+            entries.append(entry)
+        return entries
     if default_model is not None:
         return [default_model]
     return []

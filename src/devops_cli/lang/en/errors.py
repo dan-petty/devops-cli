@@ -25,6 +25,12 @@ class AIErrorMessages:
         "--document and --code each choose the corpus the embedding benchmark ranks: pass one."
     )
     benchmark_server_url: str = "--servers entry {position} ({server}) is not an http or https URL."
+    benchmark_model_entry: str = (
+        "--models entry {position} is not a model name with an http or https endpoint."
+    )
+    benchmark_model_endpoint_query: str = (
+        "--models entry {position} has a query or a fragment in its endpoint."
+    )
     benchmark_no_code_queries: str = (
         "No code chunk under '{path}' has a symbol name to query by, so the benchmark has "
         "nothing to retrieve: point --code at a directory of source files."
