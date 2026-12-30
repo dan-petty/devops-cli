@@ -1358,6 +1358,15 @@ _WARNING_CLASS_KEY: Final[re.Pattern[str]] = re.compile(
 _CLASS_KEY: Final[re.Pattern[str]] = re.compile(rf"<!-- {INCIDENT_SEARCH_MARKER}: (?P<key>.+?) -->")
 
 
+def incident_class(body: str) -> str | None:
+    """The class key of the incident issue with the text `body`, such as `warning:TargetDown`, or
+    None when the incident step did not write the text."""
+    if not body.lstrip().startswith(INCIDENT_BODY_HEADING):
+        return None
+    found = _CLASS_KEY.search(body)
+    return found.group("key") if found is not None else None
+
+
 def _quiet_query(body: str, alertname: str) -> str | None:
     """The quiet query of the alert issue with the text `body` and the alert `alertname`, or None
     when the issue names no safe class (#11327).
