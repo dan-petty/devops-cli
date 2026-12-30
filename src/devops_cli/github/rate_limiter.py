@@ -80,6 +80,7 @@ from devops_cli.github.error_classifier import (
     gh_failure_details,
     gh_http_status,
     is_gh_truncated_reply,
+    is_gh_unread,
     names_rate_limit,
     parse_retry_after,
 )
@@ -655,6 +656,7 @@ def _refresh_failure(proc: subprocess.CompletedProcess[str]) -> GitHubOperationE
         f"Failed to refresh rate limits from GitHub API: {said}",
         operation=_REFRESH_OPERATION,
         details=details,
+        is_outage=is_gh_unread(stderr),
     )
 
 
@@ -1077,6 +1079,7 @@ class GitHubRateLimiter:
                 f"{timeout:g} seconds",
                 operation=_REFRESH_OPERATION,
                 details={"timeout_seconds": timeout},
+                is_outage=True,
             ) from exc
         if proc.returncode != 0:
             raise _refresh_failure(proc)

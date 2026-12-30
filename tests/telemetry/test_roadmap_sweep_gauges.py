@@ -76,7 +76,7 @@ def test_a_sweep_that_another_sweep_holds_or_that_fails_sends_no_time(
         "example/broken", client=_valkey(), due_names=("watch",), step_runner=fail
     )
 
-    assert broken.failed == ("row watch of example/broken",)
+    assert [part.name for part in broken.failed] == ["row watch of example/broken"]
     sent = [attributes for attributes, _value in otlp.points(LAST_SUCCESS)]
     assert sent == [{"repo": "example/app"}]
 

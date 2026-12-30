@@ -1,5 +1,6 @@
 """The three guards that stop the work of `devops roadmap sweep` and `devops roadmap metrics`: the
-halt of a refused identity, the maintenance pause and the lost sweep lock (#11130).
+halt of a refused identity, the maintenance pause and the lost sweep lock (#11130). An outage of
+GitHub stops no work: it changes only the exit status of the sweep (#12219).
 
 Each test runs the command in process against the in-memory `valkey-roadmap`. The rows of the sweep
 are stubs that send one GitHub request, and the metrics of a repository send one too, so a test
@@ -324,3 +325,41 @@ def test_a_lock_that_another_sweep_took_ends_the_work_on_the_repository(
 
     assert (result.exit_code, started) == (1, [(FIRST, "watch")])
     assert store.get(key) == "another-sweep"
+
+
+# ── A short outage of GitHub ──────────────────────────────────────────────────
+
+
+@pytest.fixture
+def outage(github: GitHubApiFake) -> None:
+    """GitHub answers each request for the first repository with 503, also after the retries."""
+    answer = github_json({"message": "No server is currently available"}, status=503)
+    github.route("GET", f"/repos/{FIRST}", answer)
+
+
+@pytest.mark.usefixtures("outage")
+def test_a_sweep_that_only_an_outage_failed_ends_with_the_status_that_argo_retries(
+    cli: Cli, store: FakeValkey, started: list[tuple[str, str]]
+) -> None:
+    """Each row still starts, the halt stays unset, and the status is 75 (#12219)."""
+    result = cli("roadmap", "sweep")
+
+    assert (result.exit_code, store.get(HALT_KEY)) == (75, None), result.output
+    assert started == [(repo, row) for repo in (FIRST, SECOND) for row in ROWS]
+
+
+@pytest.mark.usefixtures("outage")
+def test_a_sweep_with_one_other_failure_ends_with_status_1(cli: Cli, actions: RowActions) -> None:
+    """A retry does not repair a defect, so the outage in another row does not hide it."""
+
+    def fail() -> None:
+        raise ValueError("a defect")
+
+    actions[SECOND, "stage"] = fail
+
+    assert cli("roadmap", "sweep").exit_code == 1
+
+
+@pytest.mark.usefixtures("outage")
+def test_a_metrics_run_that_an_outage_failed_keeps_status_1(cli: Cli) -> None:
+    assert cli("roadmap", "metrics").exit_code == 1

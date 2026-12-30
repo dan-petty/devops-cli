@@ -85,6 +85,7 @@ _REQUIREMENT_RE: Final[re.Pattern[str]] = re.compile(
 _NON_SIZE_CLASSES: Final[frozenset[str]] = frozenset(
     {
         "ci_infra",
+        "network",
         "provider",
         "refused_tool",
         "conflict",

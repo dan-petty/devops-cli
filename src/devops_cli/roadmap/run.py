@@ -1753,8 +1753,8 @@ def _count_failure(
     """Count a failed round of `job` at `now`, and log once when it reaches the limit, or when it
     is past a limit that a person lowered (#11774). A round that the stop of the Service ends is
     not at fault, so it leaves the count as it was (#2753).
-    So is a network failure that stayed after the retries of the git call: the next round reads
-    again, and no row waits for it (#10637).
+    So is a network failure that stayed after the retries of the git call, and an outage of GitHub
+    (#12219): the next round reads again, and no row waits for it (#10637).
     The cause is the value of the failure class of `exc`. An error that is no `DevOpsCLIError`
     is `ci_infra`, as `retry_after` reads an unknown record (#4065)."""
     if ended_by_stop(exc):
