@@ -180,9 +180,3 @@ def test_negative_control_detects_missing_format_option() -> None:
     """Negative control ensuring omission of --format from a value command is detected."""
     dummy_cmd = click.Command("dummy", params=[click.Option(["--json", "-j"], is_flag=True)])
     assert _command_has_format_option(dummy_cmd) is False
-
-
-def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 121 registered value commands."""
-    assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 121

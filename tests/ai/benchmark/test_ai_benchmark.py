@@ -727,17 +727,6 @@ def test_embedding_eval_dataset_parsers() -> None:
     assert len(corpus) >= len(all_pairs)
 
 
-def test_the_feedback_suite_is_gone() -> None:
-    """Verify `ai benchmark --suite` and its module are deleted (#950): the suite sent empty
-    prompts, from two task files that never existed, and scored the fix as the code under
-    test. #413's corpus arms replace it."""
-    import importlib.util
-
-    res = runner.invoke(ai_app, ["benchmark", "--suite", "--dry-run"])
-
-    assert (res.exit_code, importlib.util.find_spec("devops_cli.ai.benchmark.suite")) == (2, None)
-
-
 @pytest.mark.parametrize("benchmark_type", ["suite", "chats"])
 def test_an_unknown_benchmark_type_is_refused(benchmark_type: str, cli: Any) -> None:
     """Verify `--type` takes only auto, chat or embedding: `--type suite`, which #950 removed,

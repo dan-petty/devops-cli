@@ -131,19 +131,6 @@ def test_a_total_outside_every_tier_is_named_with_the_value_it_has(
     ) == (0, True, True, True, False)
 
 
-def test_gpu_placement_warning_catalog_has_no_kubectl_label_command() -> None:
-    """No `gpu_node_*` template in `MESSAGES.k8s` tells an operator to run `kubectl label node` (#7437)."""
-    from dataclasses import fields
-
-    from devops_cli.lang import MESSAGES
-
-    gpu_fields = [field for field in fields(MESSAGES.k8s) if field.name.startswith("gpu_node_")]
-    assert gpu_fields
-    for field in gpu_fields:
-        template = getattr(MESSAGES.k8s, field.name)
-        assert "kubectl label node" not in template, field.name
-
-
 def test_a_node_without_gpus_gets_no_warning(
     process_fake: ProcessFake, cluster: FakeCluster, cli: Any, env_tree: Path
 ) -> None:

@@ -304,16 +304,3 @@ def test_dry_run_plans_match_dispatched_arguments() -> None:
 
     p_restart = plan_argo_rollouts_restart("rollout1", namespace="prod")
     assert "restartAt" in json.loads(p_restart[0].stdin or "{}")["spec"]
-
-
-def test_echo_only_previews_are_gone() -> None:
-    """Criterion 7: Echo-only previews of these commands are gone, with no shim."""
-    argo_cmd_file = Path("src/devops_cli/commands/argo.py")
-    assert argo_cmd_file.exists()
-    content = argo_cmd_file.read_text(encoding="utf-8")
-    assert "@dry_run_command" not in content, (
-        "@dry_run_command still found in src/devops_cli/commands/argo.py"
-    )
-    assert "render_dry_run_result" not in content, (
-        "render_dry_run_result still found in src/devops_cli/commands/argo.py"
-    )

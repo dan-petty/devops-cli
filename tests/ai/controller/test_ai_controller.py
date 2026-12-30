@@ -181,9 +181,3 @@ class TestConstellationCLI:
         ]
         counts = {"suspended_count", "rerouted_count", "resumed_count"}
         assert [counts & set(p) for p in payloads] == [set(), set(), set()]
-
-    def test_removed_options_are_rejected(self) -> None:
-        """--force and --drain-timeout acted on tasks that no longer exist."""
-        force = runner.invoke(app, ["ai", "failover", "--force"])
-        drain = runner.invoke(app, ["ai", "quiesce", "--drain-timeout", "5"])
-        assert (force.exit_code, drain.exit_code) == (2, 2)

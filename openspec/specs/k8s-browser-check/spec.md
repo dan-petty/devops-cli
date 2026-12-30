@@ -92,13 +92,6 @@ The check Job pod SHALL run the checks against the browser Service of namespace 
 - **WHEN** the pod runs the command in the in-cluster mode
 - **THEN** each check loads its page through the browser Service and the command starts no Job
 
-### Requirement: The `--local-port` option is gone
-The option `--local-port` MUST NOT exist. The command SHALL take no local port.
-
-#### Scenario: The local port option is refused
-- **WHEN** a person runs the command with the local port option
-- **THEN** the command refuses the unknown option and exits 2
-
 ### Requirement: One context reaches the Job and the label probe
 `devops k8s browser-check` SHALL resolve the context one time: the option `--context`, else the configured context. It SHALL give the result to the check Job and to the label probe.
 

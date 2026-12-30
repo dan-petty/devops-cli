@@ -6,7 +6,7 @@
 ## Requirements
 
 ### Requirement: Live Jev calls run through build_agent without portal glue
-Live TypeSafe Jev calls SHALL construct an `Agent` with `build_agent(model, output_type=..., settings=...)` and run synchronously via `agent.run_sync(...)` or asynchronously via `await agent.run(...)`. `src/devops_cli/ai/jev.py` SHALL NOT import `BlockingPortal` or `start_blocking_portal` or expose `decide_with_jev`, `record_jev_spend`, `jev_portal`, or `reset_jev_portal`.
+Live TypeSafe Jev calls SHALL construct an `Agent` with `build_agent(model, output_type=..., settings=...)` and run synchronously via `agent.run_sync(...)` or asynchronously via `await agent.run(...)`.
 
 #### Scenario: The run usage reaches the spend hook
 - **WHEN** a test runs one decision through `build_agent` with `JevFake` reporting 64 input tokens and 1 output token and a spend ledger

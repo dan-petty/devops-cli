@@ -12,13 +12,6 @@ The configuration SHALL define the settings `gitea.url`, `gitea.username`, `gite
 - **WHEN** `gitea.url` is set to `http://git.example.com`
 - **THEN** settings validation raises an error and no token is sent
 
-### Requirement: Gitea branch settings defaults
-`gitea.github_branches` SHALL default to `["main"]` and `gitea.extra_checkouts` SHALL default to an empty list.
-
-#### Scenario: The defaults load
-- **WHEN** a config file sets no `gitea` keys
-- **THEN** the settings hold `["main"]` and `[]`
-
 ### Requirement: Gitea token credential
 `gitea.token` SHALL be a `Credential` in `CREDENTIALS` with keyring name `gitea_token` and environment variable `DEVOPS_CLI_GITEA_TOKEN`.
 
@@ -429,3 +422,10 @@ The repository SHALL hold `docs/repos/gitea-remotes.md` defining all nine live G
 #### Scenario: Sync skips pushing a clone with no origin
 - **WHEN** `devops repos sync` runs on a clone that has no `origin` remote
 - **THEN** the command prints `no origin`, starts no `git push`, and exits 0
+
+### Requirement: The Gitea sync has default branch patterns
+`gitea.github_branches` SHALL default to `["main"]` and `gitea.extra_checkouts` SHALL default to an empty list.
+
+#### Scenario: A sync with the default branch patterns
+- **WHEN** a config file sets no `gitea.github_branches`, the GitHub default branch is `develop`, and `origin` has the branches `develop`, `main` and `topic`
+- **THEN** `devops repos sync` covers `develop` and `main`, and leaves `topic` out

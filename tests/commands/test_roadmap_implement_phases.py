@@ -215,16 +215,3 @@ def test_implement_rejects_phase_all_with_usage_error(cli: Cli) -> None:
     assert "prepare" in result.output
     assert "agent" in result.output
     assert "publish" in result.output
-
-
-def test_implement_phase_enum_and_module_remove_one_process_entry() -> None:
-    """`RunPhase` has no `ALL` member, and `implement_phases` has no `apply_implement` (#8540)."""
-    from devops_cli.config import constants
-    from devops_cli.roadmap.implement import implement_phases
-    from devops_cli.roadmap.phases.names import RunPhase
-
-    assert not hasattr(RunPhase, "ALL")
-    assert [member.value for member in RunPhase] == ["prepare", "agent", "publish"]
-    assert not hasattr(implement_phases, "apply_implement")
-    assert isinstance(constants.CONST_RUNNER_PHASE_PREPARE, str)
-    assert isinstance(constants.CONST_RUNNER_PHASE_AGENT, str)

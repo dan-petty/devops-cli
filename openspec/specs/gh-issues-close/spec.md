@@ -64,13 +64,6 @@ When `-c/--comment <text>` is supplied, `devops gh issue close` SHALL forward `-
 - **WHEN** the user runs `devops gh issue reopen 7 -c 'Reopening.'`
 - **THEN** `gh issue reopen 7 -c Reopening.` runs once cleanly
 
-### Requirement: Edit delegates to gh issue edit
-`devops gh issue edit <number>` SHALL pass `--title`, `--body`, `-F/--body-file`, `--milestone`, `--remove-milestone`, `--add-label`, `--remove-label`, `--add-assignee`, `--remove-assignee`, and `-R/--repo` directly to `gh issue edit` once with zero REST lookups, and MUST reject `-s/--state` and `--clear-milestone` with exit code 2.
-
-#### Scenario: Edit passes gh flags and rejects removed flags
-- **WHEN** the user runs `devops gh issue edit 7 --remove-milestone --add-label x --add-assignee octocat --remove-assignee hubot -F body.md --dry-run`
-- **THEN** it prints the planned `gh issue edit` argv with zero requests, while `--state open` or `--clear-milestone` exit 2
-
 ### Requirement: Create forwards assignee and project flags
 `devops gh issue create` SHALL accept repeatable `-a/--assignee` and `-p/--project` alongside existing `gh issue create` options and forward them cleanly.
 
@@ -144,3 +137,10 @@ The close command MUST refuse a duplicate close with exit code 1 after 20 duplic
 #### Scenario: Live transfer forwards argv and output
 - **WHEN** the user runs `devops gh issue transfer 7 owner/dest -R owner/src`
 - **THEN** `gh issue transfer 7 owner/dest --repo owner/src` runs once cleanly
+
+### Requirement: Edit passes its flags to gh issue edit
+`devops gh issue edit <number>` SHALL pass `--title`, `--body`, `-F/--body-file`, `--milestone`, `--remove-milestone`, `--add-label`, `--remove-label`, `--add-assignee`, `--remove-assignee`, and `-R/--repo` directly to `gh issue edit` once with zero REST lookups.
+
+#### Scenario: Edit passes gh flags
+- **WHEN** the user runs `devops gh issue edit 7 --remove-milestone --add-label x --add-assignee octocat --remove-assignee hubot -F body.md --dry-run`
+- **THEN** it prints the planned `gh issue edit` argv with zero requests

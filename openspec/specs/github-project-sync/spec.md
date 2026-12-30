@@ -52,8 +52,8 @@ The system SHALL cache `@me` only when the owner argument matches the authentica
 - **WHEN** an organization project lookup fails and fallback succeeds
 - **THEN** system does not associate the organization name with `@me` in owner cache
 
-### Requirement: Project template and views commands are removed
-The repository MUST NOT track `.github/project-template.json`, MUST NOT register the removed `views` subgroup under `gh` or the `status`, `audit`, or `template` subcommands under `gh project`, MUST NOT expose the five removed MCP tools or two MCP resources, and `devops gh project workflows list` MUST require `--project-number`.
+### Requirement: The list of the project workflows needs a project number
+`devops gh project workflows list` MUST require `--project-number`.
 
 #### Scenario: Missing project number stops workflows list
 - **WHEN** `uv run devops gh project workflows list` runs without `--project-number`

@@ -95,10 +95,3 @@ def test_dotted_set_coerces_json_list_string_for_list_field() -> None:
     settings = Settings()
     dotted_set(settings, "service.repos", '["org/repo1", "org/repo2"]')
     assert settings.service.repos == ["org/repo1", "org/repo2"]
-
-
-def test_ai_config_has_no_append_cache_shim() -> None:
-    """AIConfig has no append_cache property or legacy migration shim."""
-    settings = Settings()
-    assert not hasattr(settings.ai, "append_cache")
-    assert hasattr(settings.ai.cache, "append_cache")

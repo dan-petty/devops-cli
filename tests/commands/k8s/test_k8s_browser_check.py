@@ -231,12 +231,6 @@ def test_the_in_cluster_mode_exits_one_on_a_failed_check(
     ) == (1, True)
 
 
-def test_the_removed_local_port_option_exits_two(cli: Callable[..., Any]) -> None:
-    result = _check(cli, "--local-port", "13001")
-
-    assert (result.exit_code, "no such option" in result.output.lower()) == (2, True)
-
-
 def test_the_context_option_reaches_the_job_and_every_kubectl_call(
     cli: Callable[..., Any], cluster_jobs: JobCluster, probe: ProcessFake
 ) -> None:

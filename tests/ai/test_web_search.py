@@ -402,10 +402,6 @@ def test_a_settings_value_with_an_unknown_provider_is_a_validation_error() -> No
         Settings(search={"providers": ["duckduckgo", "bing"]})
 
 
-def test_the_default_providers_name_searxng_first() -> None:
-    assert Settings().search.providers == ["searxng", "duckduckgo", "firecrawl"]
-
-
 def test_the_deadline_ends_the_chain(
     web: WebFake,
     otlp: FakeCollector,

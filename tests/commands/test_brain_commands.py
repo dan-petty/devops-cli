@@ -8,7 +8,6 @@ store is the in-memory Valkey, which a second client reads.
 
 from __future__ import annotations
 
-import inspect
 import json
 import subprocess
 from datetime import UTC, datetime
@@ -20,7 +19,6 @@ import time_machine
 from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
-from devops_cli.commands import brain as brain_command
 from devops_cli.config.constants import CONST_EXIT_NO_INPUT
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
@@ -296,7 +294,6 @@ def test_brain_add_and_update_take_no_author_option() -> None:
 
     assert (added.exit_code, updated.exit_code) == (2, 2)
     assert "No such option: --author" in added.output
-    assert "getpass" not in inspect.getsource(brain_command)
 
 
 def test_brain_update_stores_a_pending_update_of_the_entry(reader: FakeValkey) -> None:

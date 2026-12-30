@@ -52,13 +52,6 @@ A command with `--skip-if-paused` SHALL exit 75 with a `SharedStateUnavailableEr
 - **WHEN** an agent runs `git grep -L -e '--skip-if-paused' -- k8s/devops/workflowtemplate-roadmap-{resolve,split,docs,brain,usage-errors}.yaml k8s/devops/workflowtemplate-grade-check.yaml k8s/devops/workflowtemplate-project-review.yaml`, the same command with `-e 'valkey-client: "true"'` and with `-e 'DEVOPS_CLI_ROADMAP_STATE_USER'`, then `uv run devops k8s lint k8s/devops`, `uv run pre-commit run kubeconform --hook-stage manual --all-files`, `uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual --all-files`
 - **THEN** each grep prints no file and each validator command exits 0
 
-### Requirement: The pause help names the option
-The help of `devops roadmap pause` SHALL name `--skip-if-paused` as the option that makes a scheduled roadmap run stop while the pause is in force.
-
-#### Scenario: The pause help output
-- **WHEN** a test reads `HELP.roadmap.pause` and an agent runs `COLUMNS=200 uv run devops roadmap pause --help | grep -e '--skip-if-paused'`
-- **THEN** the string and the output name `--skip-if-paused`
-
 ### Requirement: A scheduled run that the change leaves out is named
 The change SHALL leave `infra-drift`, `github-settings-drift`, `rag-ingest`, CronJob `roadmap-incident` and CronJob `research-sweep` without the option, and `design.md` SHALL give the reason for each.
 

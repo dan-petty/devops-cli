@@ -5,21 +5,6 @@ The phases `prepare`, `agent` and `publish` of the stage Job on one run folder. 
 
 ## Requirements
 
-### Requirement: The stage Job takes a phase and a run folder
-`devops roadmap stage --job-item <n> --confirm` SHALL take `--phase prepare|agent|publish` and `--work <folder>`. A phase SHALL need `--job-item`, `--confirm` and `--work`. The command SHALL refuse a call with no `--phase`, and it SHALL refuse the phase `all`. The command SHALL refuse `--source` with `--phase agent` and with `--phase publish`.
-
-#### Scenario: A phase with no run folder
-- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase agent` runs with no `--work`
-- **THEN** the command exits 1, names `--work` and runs no phase
-
-#### Scenario: A source for publish
-- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase publish --work <folder> --source <clone>` runs
-- **THEN** the command exits 1, names `--source` and runs no phase
-
-#### Scenario: The phase all
-- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase all` *(example)* runs
-- **THEN** the command exits 2 and runs no phase
-
 ### Requirement: Prepare decides what needs no model
 `prepare` SHALL read the round of the item and make the writes of `StageWriter.begin`. It SHALL decide the job-time premise, the false premise of the body probe and the blocker of an open plan. When one of these ends the run, `prepare` SHALL write the end in `state/` and check in. A failed GitHub read SHALL fail the item with the class `ci_infra`.
 
@@ -785,3 +770,14 @@ The task of the agent SHALL hold each series label set that the stage input hold
 #### Scenario: A path under tests as an argument
 - **WHEN** the command has the option `--file ./tests/fixtures/kilo.jsonl`
 - **THEN** `publish` records `plan_defect`
+
+### Requirement: The stage Job needs a phase and a run folder
+`devops roadmap stage --job-item <n> --confirm` SHALL take `--phase prepare|agent|publish` and `--work <folder>`. A phase SHALL need `--job-item`, `--confirm` and `--work`. The command SHALL refuse a call with no `--phase`. The command SHALL refuse `--source` with `--phase agent` and with `--phase publish`.
+
+#### Scenario: A phase with no run folder
+- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase agent` runs with no `--work`
+- **THEN** the command exits 1, names `--work` and runs no phase
+
+#### Scenario: A source for publish
+- **WHEN** `devops roadmap stage --job-item 1 --confirm --phase publish --work <folder> --source <clone>` runs
+- **THEN** the command exits 1, names `--source` and runs no phase

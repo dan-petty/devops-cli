@@ -184,17 +184,6 @@ The tflint adapter SHALL keep no built-in patterns. When no directory of PATH ho
 - **WHEN** no directory of PATH holds tflint, and the adapter scans a directory with a security group open to `0.0.0.0/0`
 - **THEN** the outcome status is `unavailable`, the reason is `Binary 'tflint' not found on PATH`, and the outcome has no finding
 
-### Requirement: No scanner or command runs dive
-The scanner registry SHALL hold no scanner named `dive`. The `devops docker` commands SHALL include no `analyze-layers` command.
-
-#### Scenario: The registry lists its scanners
-- **WHEN** a test lists the scanners of the default registry
-- **THEN** the list has 13 scanners, and none is named `dive`
-
-#### Scenario: The docker command group lists its commands
-- **WHEN** `devops docker analyze-layers alpine:latest` *(example)* runs
-- **THEN** the command exits 2 and says that the command does not exist
-
 ### Requirement: uv audit refuses a project outside the workspace
 The uv audit adapter SHALL resolve the project that uv would audit from the target, and SHALL NOT start the audit when that project lies outside the workspace. It SHALL give the outcome `not_applicable`, with no finding, and a reason that names the directory of that project. It SHALL resolve the project with `uv workspace dir`, so the project is the one that uv would audit. It SHALL treat the working directory of the process as the workspace.
 

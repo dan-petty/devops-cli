@@ -1,7 +1,7 @@
 # trivy-config-alerts Specification
 
 ## Purpose
-How GitHub code scanning tracks open `Trivy-config` alerts after removing `devops scan alerts` *(example)* and its daily workflow, the rule of `SECURITY.md` that names the judge and the time, and the ignore file that the `trivy config` scan reads (#7502).
+How GitHub code scanning tracks open `Trivy-config` alerts, the rule of `SECURITY.md` that names the judge and the time, and the ignore file that the `trivy config` scan reads (#7502).
 
 ## Requirements
 
@@ -25,13 +25,6 @@ The `trivy config` scan SHALL name `.trivyignore.yaml` of its directory with `--
 #### Scenario: Config builders include all skip directories and omit them from fs scans
 - **WHEN** `build_trivy_scan_cmd(Path("."), "config")` or `TrivyConfigScanner().build_command(target, cwd=target)` runs
 - **THEN** `--skip-dirs` is passed once each for `.venv`, `**/.venv`, `**/node_modules`, and `tests/fixtures`, while `build_trivy_scan_cmd("src", "fs")` adds no `--skip-dirs`
-
-### Requirement: Alert filer module and command removed
-The security package and CLI SHALL not provide `devops_cli.security.alert_filer` or `devops scan alerts` *(example)*, and the repository SHALL hold no `.github/workflows/trivy-config-alerts.yml` workflow.
-
-#### Scenario: The filer module and scan alerts command are absent
-- **WHEN** code checks `importlib.util.find_spec("devops_cli.security.alert_filer")` or invokes `devops scan alerts` *(example)*
-- **THEN** `find_spec` returns `None` and the CLI exits non-zero as an unknown command
 
 ### Requirement: The config scan reads the check data of the repository
 The root file `trivy.yaml` SHALL give `trivy config` the data directory `.trivy/data` with the key `rego.data`, so that each `trivy config` run from the root reads the same check data. The file `.trivy/data/ksv0125.yaml` SHALL set `ksv0125.trusted_registries` to `ghcr.io`, and `.trivyignore.yaml` SHALL hold no KSV-0125 entry for an image from `ghcr.io`.

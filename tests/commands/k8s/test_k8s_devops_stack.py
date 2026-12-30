@@ -415,18 +415,6 @@ def test_an_object_of_a_chart_kind_waits_for_the_helm_step(
     assert "CronWorkflow" in capsys.readouterr().out
 
 
-def test_the_module_holds_no_list_of_the_files_of_the_product_base() -> None:
-    """The kustomization of `k8s/devops` is the one copy of the set of files of the product base, so
-    a new file of the base needs no line of the module (#8452)."""
-    from devops_cli.commands.k8s import stack_lifecycle
-
-    assert [name for name in dir(stack_lifecycle) if name.startswith("PRODUCT_")] == [
-        "PRODUCT_BASE_POST_HELM_KINDS",
-        "PRODUCT_BASE_STACKS",
-        "PRODUCT_OPTION",
-    ]
-
-
 def test_deploy_stack_devops_dry_run(
     isolate_devops_cli_config: Path, process_fake: ProcessFake, env_tree: Path
 ) -> None:

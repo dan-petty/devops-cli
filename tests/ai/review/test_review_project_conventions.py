@@ -1,4 +1,4 @@
-"""Review environment exports and branch base resolution tests."""
+"""Review environment helpers and branch base resolution tests."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from unittest.mock import patch
 import pytest
 import typer
 
-from devops_cli.ai.review import review_environment
 from devops_cli.ai.review.review_environment import reviewed_tree, validate_criteria_command
 from devops_cli.ai.review.runner import prepare_branch_content
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
@@ -157,15 +156,16 @@ def git(git_fake: GitFake) -> Callable[..., None]:
     return run
 
 
-def test_review_environment_has_no_conventions_reader(tmp_path: Path) -> None:
-    """Verify review_environment removes conventions discovery while keeping live helpers."""
+def test_a_subfolder_resolves_to_its_repository_and_a_read_only_criterion_is_valid(
+    tmp_path: Path,
+) -> None:
+    """The reviewed tree of a subfolder is its repository root, and `git status` is a valid
+    criterion command."""
     (tmp_path / ".git").mkdir()
     sub = tmp_path / "sub"
     sub.mkdir()
     ok, err, args = validate_criteria_command("git status")
 
-    assert "nearest_conventions" not in vars(review_environment)
-    assert "_TARGET_CONVENTIONS_CANDIDATES" not in vars(review_environment)
     assert (reviewed_tree(sub), ok, err, args) == (
         tmp_path.resolve(),
         True,

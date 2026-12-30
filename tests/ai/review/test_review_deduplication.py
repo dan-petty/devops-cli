@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
 from devops_cli.ai.review.adjudication import Verdict, judge_candidate
@@ -81,9 +80,3 @@ def test_verdict_on_raised_finding_is_mirrored_on_findings_json_copy_found_by_ke
     assert candidates.findings[0].verified is True
     assert reported.findings[0].status == "VERIFIED"
     assert reported.findings[0].verified is True
-
-
-def test_classification_and_contract_grounding_modules_are_deleted() -> None:
-    """Asserts that devops_cli.ai.review.classification and contract_grounding are deleted."""
-    assert importlib.util.find_spec("devops_cli.ai.review.classification") is None
-    assert importlib.util.find_spec("devops_cli.ai.review.contract_grounding") is None

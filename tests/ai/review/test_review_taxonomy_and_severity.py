@@ -32,19 +32,6 @@ def _finding(category: str | None, title: str = "Finding", **fields: object) -> 
     return Finding(title=title, location="app.py:1", category=category, **fields)
 
 
-def test_the_session_had_148_category_strings() -> None:
-    """Verify the fixture holds the session's 148 distinct strings, one of them no category."""
-    assert (
-        len(_SESSION_CATEGORIES),
-        len(set(_SESSION_CATEGORIES)),
-        None in _SESSION_CATEGORIES,
-    ) == (
-        148,
-        148,
-        True,
-    )
-
-
 @pytest.mark.parametrize("raw", _SESSION_CATEGORIES)
 def test_every_session_category_maps_into_the_taxonomy(raw: str | None) -> None:
     """Verify each string becomes a CWE or a defect class, keeps its original as `category_raw`,

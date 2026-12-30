@@ -1343,14 +1343,6 @@ def test_repos_list_runs_under_the_dry_run_flag(
     assert _external_calls(git_fake) == []
 
 
-def test_repos_list_has_no_dry_run_option(cli: Callable[..., Any]) -> None:
-    """`repos list` makes no request, so it has no preview to offer."""
-    result = cli(["repos", "list", "--dry-run"])
-
-    assert result.exit_code == 2
-    assert "No such option" in result.output
-
-
 _CLONE_URL = "https://github.com/example-org/app.git"
 
 

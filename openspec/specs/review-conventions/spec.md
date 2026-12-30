@@ -26,16 +26,16 @@ The checkout of a pull request review SHALL write only the head version of each 
 - **WHEN** the agent instructions are scaffolded in a project that holds `.devops/review.md`
 - **THEN** the generated `AGENTS.md` does not name `.devops/review.md`
 
-### Requirement: Review environment has no conventions reader
-The module `devops_cli.ai.review.review_environment` SHALL NOT define `nearest_conventions`, its directory walk, or `_TARGET_CONVENTIONS_CANDIDATES`, while `reviewed_tree` and `validate_criteria_command` remain operational.
-
-#### Scenario: Module names
-- **WHEN** a test inspects `devops_cli.ai.review.review_environment`
-- **THEN** `nearest_conventions` and `_TARGET_CONVENTIONS_CANDIDATES` are absent, and `reviewed_tree` and `validate_criteria_command` succeed
-
 ### Requirement: Documents match the code
 `docs/SELF_IMPROVEMENT.md` SHALL NOT name `conventions_digest` or describe swapping conventions files between benchmark arms.
 
 #### Scenario: Document text
 - **WHEN** `docs/SELF_IMPROVEMENT.md` is checked
 - **THEN** it holds neither `conventions_digest` nor a step that copies conventions between arms
+
+### Requirement: The review environment finds the repository and checks a criterion command
+`reviewed_tree` SHALL give the root of the repository that holds a folder. `validate_criteria_command` SHALL accept a command of the read-only allowlist.
+
+#### Scenario: A subfolder and a read-only command
+- **WHEN** a test calls `reviewed_tree` for a subfolder of a repository, and `validate_criteria_command` for `git status`
+- **THEN** the first call gives the root of the repository, and the second call accepts the command with no error

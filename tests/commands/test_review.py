@@ -10,8 +10,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from devops_cli.ai.review_schema import ReviewSessionPayload, SavedFinding
 from tests.support.builders import make_finding
 
@@ -74,37 +72,6 @@ def test_a_verdict_is_a_person_label_on_the_session_files_alone(
         [("INVALIDATED", "human", "x")],
         "# Report\n",
         set(),
-    )
-
-
-@pytest.mark.parametrize(
-    "option",
-    [
-        ["--adjudicator", "agent"],
-        ["--perimeter", "src/config.py"],
-        ["--regression-test", "tests/test_config.py"],
-    ],
-    ids=["adjudicator", "perimeter", "regression-test"],
-)
-def test_verify_has_no_agent_perimeter_or_regression_test_options(
-    cli: Callable[..., Any],
-    option: list[str],
-    isolate_data_dir: Path,
-    write_review_session: Callable[..., Path],
-) -> None:
-    """The options that fed the agent path, the mitigations ledger and its perimeter are gone:
-    Click refuses each as unknown and the finding is left as it was."""
-    session = write_review_session(
-        isolate_data_dir / "reviews" / "20261009-090000",
-        generated_at="2026-10-09T09:00:00+00:00",
-        findings=[_finding()],
-    )
-
-    res = cli("review", "verify", session.name, "--index", "1", "--status", "MITIGATED", *option)
-
-    assert (res.exit_code, _saved(session / "findings.json")) == (
-        2,
-        [("UNVERIFIED", None, None)],
     )
 
 

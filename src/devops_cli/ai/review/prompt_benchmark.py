@@ -21,7 +21,6 @@ from devops_cli.config.constants import (
     CONST_REVIEW_FINDINGS_FILENAME,
     CONST_REVIEW_PROFILE_FILENAME,
 )
-from devops_cli.config.defaults import DEFAULT_REVIEW_BENCHMARK_RUNS
 
 ArmName = Literal["baseline", "A/A", "G", "L"]
 DecisionKind = Literal["keep", "delete"]
@@ -29,9 +28,6 @@ DecisionKind = Literal["keep", "delete"]
 REQUIRED_PRODUCERS: Final[tuple[str, ...]] = ("mypy", "semgrep")
 MAX_TOKEN_INCREASE_RATIO: Final[float] = 0.10
 _FLOAT_EPSILON: Final[float] = 1e-9
-
-ARMS: Final[tuple[ArmName, ...]] = ("baseline", "A/A", "G", "L")
-ARM_RUNS: Final[int] = DEFAULT_REVIEW_BENCHMARK_RUNS
 
 
 class _StrictModel(BaseModel):
@@ -410,8 +406,6 @@ def render_benchmark_report(
 
 
 __all__ = [
-    "ARMS",
-    "ARM_RUNS",
     "MAX_TOKEN_INCREASE_RATIO",
     "REQUIRED_PRODUCERS",
     "ArmDecision",

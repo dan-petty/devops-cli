@@ -64,18 +64,6 @@ def test_scan_injection_sarif_output(tmp_path: Path) -> None:
     assert "INJ005" in rules
 
 
-def test_scan_injection_rejects_removed_suppress_option(tmp_path: Path) -> None:
-    f = tmp_path / "test_fixture.txt"
-    f.write_text("Test with delimiter: <|im_start|>\n", encoding="utf-8")
-
-    policy_file = tmp_path / "policy.yaml"
-    policy_file.write_text("suppressions: []\n", encoding="utf-8")
-
-    result = runner.invoke(scan_app, ["injection", str(tmp_path), "--suppress", str(policy_file)])
-    assert result.exit_code != 0
-    assert "--suppress" in result.output
-
-
 def test_scan_injection_fail_on_threshold(tmp_path: Path) -> None:
     f = tmp_path / "exfil.md"
     # INJ005 is HIGH severity

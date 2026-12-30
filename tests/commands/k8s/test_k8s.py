@@ -3491,18 +3491,6 @@ def test_watching_pods_sends_no_timeout_and_asks_for_bookmarks(cluster: FakeClus
     assert "timeout_seconds" not in kwargs
 
 
-def test_k8s_pods_rejects_removed_interval_option(cluster: FakeCluster) -> None:
-    """`devops k8s pods` removes `--interval` and `HELP.k8s.interval` (#8561)."""
-    from devops_cli.commands.k8s import app as k8s_app
-    from devops_cli.lang import HELP
-
-    result = runner.invoke(k8s_app, ["pods", "--interval", "5"])
-
-    assert result.exit_code == 2
-    assert "--interval" in result.output
-    assert not hasattr(HELP.k8s, "interval")
-
-
 def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absent(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
@@ -3745,26 +3733,20 @@ def test_deploy_stack_resolves_trivy_operator_chart_version_from_application(
     ) == (True, "aquasecurity/trivy-operator", "0.38.1", "trivy-system")
 
 
-def test_ollama_namespace_constant_and_command_paths(
+def test_the_ollama_commands_use_the_ollama_namespace(
     cluster: FakeCluster,
     process_fake: ProcessFake,
     tcp_probe: TcpProbe,
 ) -> None:
-    """DEFAULT_OLLAMA_NAMESPACE targets ollama while DEFAULT_LLM_NAMESPACE stays llm (#5012)."""
+    """Port-forward, URL detection and prune use the namespace `ollama`; the other services of the
+    stack stay in `llm` (#5012)."""
     from devops_cli.commands.k8s.networking import (
         _collect_port_forward_services,
         _configure_llm_stack_urls,
     )
-    from devops_cli.config.defaults import (
-        DEFAULT_LLM_NAMESPACE,
-        DEFAULT_OLLAMA_CLUSTER_SERVICE,
-        DEFAULT_OLLAMA_NAMESPACE,
-    )
+    from devops_cli.config.defaults import DEFAULT_OLLAMA_CLUSTER_SERVICE
     from devops_cli.config.settings import Settings
     from devops_cli.k8s.ollama_prune import plan_ollama_prune_requests
-
-    assert DEFAULT_OLLAMA_NAMESPACE == "ollama"
-    assert DEFAULT_LLM_NAMESPACE == "llm"
 
     ports = dict.fromkeys(
         (
@@ -3805,4 +3787,4 @@ def test_ollama_namespace_constant_and_command_paths(
         "      model: ollama/qwen3:8b\n"
         "      api_base: http://ollama-fast.ollama.svc.cluster.local:11434\n"
     )
-    assert all("ollama" in req.argv for req in requests)
+    assert [req.argv[req.argv.index("-n") + 1] for req in requests] == ["ollama"]

@@ -27,26 +27,12 @@ How `devops gh api` delegates pagination (`--paginate`, `--slurp`), filtering (`
 - **WHEN** `devops gh api user --cache 60m` runs against the gh process double
 - **THEN** the double records `api user --cache 60m`
 
-### Requirement: The custom cache option is gone
-`devops gh api` SHALL NOT accept `--cache-ttl`.
-
-#### Scenario: Removed option
-- **WHEN** `devops gh api --help` runs
-- **THEN** output shows `--cache` and omits `--cache-ttl`
-
 ### Requirement: The jq filter passes to gh
 `devops gh api` SHALL pass `--jq` / `-q` to `gh api` when specified.
 
 #### Scenario: Filter on each page
 - **WHEN** `devops gh api repos/o/r/issues --paginate --jq .number` runs against the gh process double
 - **THEN** the double records `api repos/o/r/issues --paginate -q .number`
-
-### Requirement: The page module is deleted
-The package SHALL NOT contain `devops_cli.github.api_pages`.
-
-#### Scenario: Import of removed module
-- **WHEN** importing `devops_cli.github.api_pages`
-- **THEN** `ModuleNotFoundError` is raised
 
 ### Requirement: The response cache is deleted
 `run_gh` SHALL forward each read to `gh` without caching earlier responses.

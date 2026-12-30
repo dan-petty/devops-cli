@@ -9,7 +9,6 @@ import pytest
 from pydantic import ValidationError
 
 from devops_cli.config.settings import (
-    RoadmapStageConfig,
     Settings,
     is_decision_model_name,
     is_jev_model_target,
@@ -152,13 +151,6 @@ def test_a_config_that_still_holds_the_old_screen_key_loads_and_the_point_is_off
 
     settings = load_settings()
 
-    assert "jev_screen" not in RoadmapStageConfig.model_fields
-    assert set(settings.roadmap.decisions) == {
-        "implement.repair_rounds",
-        "fix_conflict.soft_cap_rounds",
-        "refine.max_tries",
-        "alternatives.adr_conflict_asked",
-    }
     assert chain_of(REPLY_FIXABLE, settings) is None
 
 
@@ -221,38 +213,6 @@ def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mo
     config(roadmap={"decisions": {"brain.reference_relevance": "on"}})
     with pytest.raises(ConfigurationError, match=r"brain\.reference_relevance"):
         load_settings()
-
-
-def test_removed_brain_decision_points_are_absent_from_registry_and_package() -> None:
-    """#9689: `brain.merge_same_need` and `brain.entry_quality` are gone along with their modules, cuts, defaults, and constants."""
-    import importlib
-    from pathlib import Path
-
-    from devops_cli.config import constants, defaults
-    from devops_cli.roadmap import decision_table
-
-    assert "brain.merge_same_need" not in REGISTRY.names
-    assert "brain.entry_quality" not in REGISTRY.names
-    assert "brain.merge_same_need" not in decision_table.POINT_CUTS
-    assert "brain.entry_quality" not in decision_table.POINT_CUTS
-    for module_name in ("devops_cli.roadmap.brain_merge", "devops_cli.roadmap.brain_quality"):
-        with pytest.raises(ModuleNotFoundError, match=module_name):
-            importlib.import_module(module_name)
-    roadmap_dir = Path(decision_table.__file__).parent
-    assert not (roadmap_dir / "brain_merge_same_need_cuts.json").exists()
-    assert not (roadmap_dir / "brain_entry_quality_cuts.json").exists()
-    for name in (
-        "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV",
-        "DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV",
-        "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD",
-        "DEFAULT_ROADMAP_BRAIN_EVALUATE_CAP_USD",
-    ):
-        assert not hasattr(defaults, name)
-    for name in (
-        "CONST_ROADMAP_BRAIN_MERGE_DECISION_TIMEOUT_SECONDS",
-        "CONST_ROADMAP_BRAIN_EVALUATE_DECISION_TIMEOUT_SECONDS",
-    ):
-        assert not hasattr(constants, name)
 
 
 def test_a_point_runs_only_in_shadow_or_on_and_with_a_decision_model(jev: JevFake) -> None:

@@ -228,23 +228,13 @@ def test_checks_that_cannot_be_read_get_no_update(github_api_and_gh: Edges) -> N
     ) == (1, [], True)
 
 
-def test_the_update_command_takes_one_pull_request_and_has_no_all_option(
-    process_fake: ProcessFake,
-) -> None:
-    """`--all` is gone, and the command needs the number of one pull request (#4674)."""
+def test_update_branch_takes_one_pull_request_and_refuses_all(process_fake: ProcessFake) -> None:
+    """The command refuses `--all`, and it needs the number of one pull request (#4674)."""
     runner = CliRunner()
-    with_all = runner.invoke(app, ["update", "--all"])
-    without_number = runner.invoke(app, ["update"])
-    help_text = runner.invoke(app, ["update", "--help"]).output
+    with_all = runner.invoke(app, ["update-branch", "42", "--all"])
+    without_number = runner.invoke(app, ["update-branch"])
 
-    assert (
-        with_all.exit_code,
-        without_number.exit_code,
-        "--all" in help_text,
-        "--base" in help_text,
-        "--dispatch-ci" in help_text,
-        process_fake.calls,
-    ) == (2, 2, False, False, False, [])
+    assert (with_all.exit_code, without_number.exit_code, process_fake.calls) == (2, 2, [])
 
 
 def test_the_dry_run_plan_reads_the_checks_before_the_conditional_update() -> None:

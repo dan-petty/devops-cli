@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.ai.rag.models import SearchResult
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from tests.support.fakes.qdrant import seed_scored_chunk
 
@@ -56,10 +55,6 @@ def test_a_hybrid_search_forwards_the_query_text_and_the_fusion_settings(
     assert search_call[2]["rrf_k"] == 61
     assert search_call[2]["prefetch_limit"] == 100
     assert search_call[2]["limit"] == 7
-
-
-def test_a_result_holds_its_chunk_and_its_score_only() -> None:
-    assert set(SearchResult.model_fields) == {"chunk", "score"}
 
 
 def test_search_applies_hybrid_fusion_by_default(qdrant: Any, embedder: Any) -> None:

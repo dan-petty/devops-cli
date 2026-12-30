@@ -218,21 +218,6 @@ async def test_each_registered_tool_carries_the_tags_of_its_domain() -> None:
     assert mismatched == {}
 
 
-async def test_the_old_gate_is_gone() -> None:
-    """The process-wide set and the middleware that read it are replaced by FastMCP rules."""
-    assert [
-        name
-        for name in (
-            "_HYDRATED_DOMAINS",
-            "_is_advertised",
-            "DomainGateMiddleware",
-            "_notify_tool_list_changed",
-            "_BACKGROUND_TASKS",
-        )
-        if hasattr(mcp_server, name)
-    ] == []
-
-
 async def test_the_reset_forgets_the_domains_of_every_session() -> None:
     """A test that hydrates leaves no domain to the next test."""
     async with Client(mcp_server.mcp) as client:

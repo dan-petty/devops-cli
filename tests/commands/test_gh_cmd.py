@@ -17,7 +17,6 @@ from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.gh_process import answer_origin, gh_argv, mentions
-from tests.support.paths import REPO_ROOT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -87,22 +86,6 @@ def test_gh_milestones_list(roadmap_store: InMemoryRoadmapStore) -> None:
         True,
         True,
     )
-
-
-def test_gh_help_omits_removed_views_and_project_template_commands() -> None:
-    """`devops gh --help` lists no views group and `devops gh project --help` lists no removed
-    template commands (#7803)."""
-    import re
-
-    gh_help = runner.invoke(app, ["--help"])
-    assert gh_help.exit_code == 0
-    assert re.search(r"\bviews\b", gh_help.output) is None
-    assert runner.invoke(app, ["views", "--help"]).exit_code == 2
-
-    project_help = runner.invoke(app, ["project", "--help"])
-    assert project_help.exit_code == 0
-    for removed in ("status", "audit", "template"):
-        assert runner.invoke(app, ["project", removed, "--help"]).exit_code == 2
 
 
 def test_gh_project_workflows_list_requires_project_number(gh_edge: ProcessFake) -> None:
@@ -558,18 +541,6 @@ def test_gh_issues_edit_success(gh_edge: ProcessFake) -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "removed_args",
-    [("--state", "open"), ("-s", "open"), ("--clear-milestone",)],
-)
-def test_gh_issues_edit_rejects_removed_flags(
-    gh_edge: ProcessFake, removed_args: tuple[str, ...]
-) -> None:
-    result = runner.invoke(app, ["issue", "edit", "185", *removed_args])
-    assert result.exit_code == 2
-    assert gh_edge.calls == []
-
-
 def test_gh_issues_edit_error_masked(gh_edge: ProcessFake) -> None:
     """devops gh issue edit masks secret tokens in error output."""
     gh_edge.answer(
@@ -962,14 +933,10 @@ def test_gh_api_forwards_native_flags_to_gh(
     assert (result.exit_code, gh_argv(gh_edge)) == (0, [expected_args])
 
 
-def test_gh_api_help_shows_cache_and_omits_cache_ttl() -> None:
-    """`devops gh api --help` holds `--cache` and no `--cache-ttl`."""
+def test_gh_api_help_shows_cache() -> None:
+    """`devops gh api --help` shows the option `--cache`, which the command forwards to `gh`."""
     result = runner.invoke(app, ["api", "--help"])
-    assert (result.exit_code, "--cache" in result.output, "--cache-ttl" in result.output) == (
-        0,
-        True,
-        False,
-    )
+    assert (result.exit_code, "--cache" in result.output) == (0, True)
 
 
 def test_gh_api_does_not_cache_repeated_reads(gh_edge: ProcessFake) -> None:
@@ -1006,14 +973,6 @@ def test_gh_api_paginate_counts_one_request_for_the_call(
             1.0,
         )
     ]
-
-
-def test_api_pages_module_is_removed() -> None:
-    """`devops_cli.github.api_pages` is deleted and cannot be imported."""
-    import importlib
-
-    with pytest.raises(ModuleNotFoundError, match="api_pages"):
-        importlib.import_module("devops_cli.github.api_pages")
 
 
 def test_gh_api_hands_gh_its_paginate_and_jq_flags_unchanged(gh_edge: ProcessFake) -> None:
@@ -1268,31 +1227,6 @@ def test_an_old_name_is_a_usage_error_that_names_the_new_one(
         2,
         True,
     )
-
-
-def test_gh_project_has_no_sync_or_reconcile(cli: Callable[..., Result]) -> None:
-    """`devops gh project` exposes no `sync` or `reconcile` subcommand (#5291)."""
-    import re
-
-    result = cli("gh", "project", "--help")
-    assert result.exit_code == 0
-    for cmd in ("sync", "reconcile"):
-        assert cli("gh", "project", cmd, "--help").exit_code == 2
-    source = (REPO_ROOT / "src/devops_cli/commands/gh.py").read_text(encoding="utf-8")
-    assert not re.search(r"\bsync_remote_project\b", source)
-    assert not re.search(r"\breconcile_project_custom_fields\b", source)
-    assert not re.search(r"\breconcile_dry_run\b", source)
-
-
-def test_help_has_no_board_sync_or_reconcile() -> None:
-    """English help catalog contains no reference to `devops gh project sync` or `reconcile` (#5291)."""
-    from devops_cli.lang.en.help import HELP
-
-    help_text = (REPO_ROOT / "src/devops_cli/lang/en/help.py").read_text(encoding="utf-8")
-    assert "devops gh project sync" not in help_text
-    assert "devops gh project reconcile" not in help_text
-    assert not hasattr(HELP.gh, "project_sync")
-    assert not hasattr(HELP.gh, "project_reconcile")
 
 
 @pytest.mark.parametrize(

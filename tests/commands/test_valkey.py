@@ -360,10 +360,8 @@ class TestValkeyUrl:
             {"key": "valkey.url"},
         )
 
-    def test_default_valkey_url_constant_is_absent(self) -> None:
-        import devops_cli.config.defaults as defaults
-
-        assert not hasattr(defaults, "DEFAULT_VALKEY_URL")
+    def test_the_url_is_unset_by_default(self) -> None:
+        """The code dials no address that a person did not configure."""
         assert ValkeyConfig().url is None
 
     @pytest.mark.parametrize(

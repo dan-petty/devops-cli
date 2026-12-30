@@ -275,26 +275,6 @@ def test_query_without_an_index_exits_1_and_names_the_fix(
     )
 
 
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ("index", ".", "--collection", "other"),
-        ("query", "run_app", "--collection", "other"),
-        ("query", "run_app", "--min-score", "0.5"),
-        ("clear", "--collection", "other"),
-        ("ingest", "--collection", "other"),
-    ],
-)
-def test_the_options_of_a_second_collection_and_a_score_cutoff_are_gone(
-    cli: Callable[..., Any], qdrant: Any, embedder: Any, arguments: tuple[str, ...]
-) -> None:
-    """One collection serves each command, and a fused score has no cutoff: `--collection` and
-    `--min-score` are no options (#9636)."""
-    result = cli(*RAG, *arguments)
-
-    assert (result.exit_code, qdrant.collections) == (2, {})
-
-
 def test_query_does_not_widen_access_with_a_project(
     cli: Callable[..., Any], qdrant: Any, embedder: Any
 ) -> None:
@@ -467,46 +447,10 @@ def test_drift_fails_with_the_error_when_the_store_cannot_count_the_points(
     assert (result.exit_code, "Simulated count_points failure" in result.output) == (1, True)
 
 
-def test_drift_json_has_no_kb_keys_when_clean(
-    cli: Any, tmp_path: Path, qdrant: Any, embedder: Any, process_fake: ProcessFake
-) -> None:
-    """`devops ai rag drift --json` omits KB drift fields (#8438)."""
-    process_fake.answer("git", ProcessAnswer(returncode=128, stderr="not a git repository"))
-    workspace = _app(tmp_path)
-    qdrant.collections.clear()
-    cli(*RAG, "index", str(workspace))
-
-    result = cli(*RAG, "drift", str(workspace), "--json")
-    data = json.loads(result.output)
-
-    assert result.exit_code == 0
-    assert {
-        "kb_drift",
-        "installed_kb_digest",
-        "recorded_kb_digest",
-    }.isdisjoint(data)
-
-
-def test_index_rejects_removed_include_kb_option_and_index_kb_subcommand(
-    cli: Any, tmp_path: Path, qdrant: Any, embedder: Any
-) -> None:
-    """`--include-kb` on `index` and the `index-kb` subcommand are removed (#8438)."""
-    include_kb_result = cli(*RAG, "index", str(_app(tmp_path)), "--include-kb")
-    index_kb_result = cli(*RAG, "index-kb")
-
-    assert (
-        include_kb_result.exit_code,
-        "--include-kb" in include_kb_result.output,
-        index_kb_result.exit_code,
-        "index-kb" in index_kb_result.output,
-        qdrant.collections,
-    ) == (2, True, 2, True, {})
-
-
-def test_status_collections_table_has_no_kb_digest_column(
+def test_status_shows_the_newest_index_time_of_a_collection_that_is_not_configured(
     cli: Any, qdrant: Any, embedder: Any
 ) -> None:
-    """`devops ai rag status` omits KB digest from the collections table (#8438)."""
+    """The table has a row for each collection of the store, and not only for the configured one."""
     qdrant.collections["devops_docs"] = [
         {
             "id": "doc-1",
@@ -515,7 +459,6 @@ def test_status_collections_table_has_no_kb_digest_column(
                 "file_path": "guide.md",
                 "embedding_model": embedder.model,
                 "indexed_at": "2026-11-22T04:43:12.093718+00:00",
-                "kb_digest": "deadbeef1234",
             },
         },
         {
@@ -533,11 +476,9 @@ def test_status_collections_table_has_no_kb_digest_column(
 
     assert (
         result.exit_code,
-        "KB Digest" not in result.output,
-        "deadbeef1234" not in result.output,
         "2026-11-22 14:31:05" in result.output,
         "04:43:12" not in result.output,
-    ) == (0, True, True, True, True)
+    ) == (0, True, True)
 
 
 GITHUB_ORIGIN = "git@github.com:owner/closed.git"

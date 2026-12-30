@@ -14,17 +14,9 @@ def _roadmap_tool_parameters(name: str) -> dict[str, object]:
     return dict(tool.parameters["properties"])
 
 
-def test_the_roadmap_tools_are_registered_and_the_planner_tools_are_gone() -> None:
-    """Roadmap tools publish Click parameters and default preview options; no tool renders,
-    migrates, reprioritizes or closes, since those commands are gone."""
-    import asyncio
-
-    run = _roadmap_tool_parameters("roadmap_run")
-    gone = [
-        asyncio.run(registered_tool(name))
-        for name in ("roadmap_render", "roadmap_migrate", "roadmap_reprioritize", "roadmap_close")
-    ]
-    assert (sorted(run), gone) == (["confirm", "dry_run", "repo"], [None] * 4)
+def test_roadmap_run_is_registered_with_the_parameters_of_its_command() -> None:
+    """The tool publishes the Click parameters of `devops roadmap run`."""
+    assert sorted(_roadmap_tool_parameters("roadmap_run")) == ["confirm", "dry_run", "repo"]
 
 
 def test_the_roadmap_tools_hydrate_with_the_roadmap_domain() -> None:

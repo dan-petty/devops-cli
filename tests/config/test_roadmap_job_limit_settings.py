@@ -15,7 +15,12 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.settings import Settings, load_settings, setting_default
+from devops_cli.config.settings import (
+    RoadmapImplementConfig,
+    Settings,
+    load_settings,
+    setting_default,
+)
 from devops_cli.exceptions import ConfigurationError
 
 # Each new setting and the value of the constant that it replaces.
@@ -90,8 +95,8 @@ def test_the_live_doubled_values_load(config: Callable[..., Path]) -> None:
     assert {path: _value(settings, path) for path in doubled} == doubled
 
 
-def test_the_implement_settings_hold_no_refusal_count(config: Callable[..., Path]) -> None:
-    """Group 9 (#6527): the three refusal settings are gone and unknown keys still load."""
+def test_a_config_that_still_holds_the_refusal_counts_loads(config: Callable[..., Path]) -> None:
+    """A config file with the three refusal settings of #6527 loads, and they change no setting."""
     config(
         roadmap={
             "implement": {
@@ -102,8 +107,4 @@ def test_the_implement_settings_hold_no_refusal_count(config: Callable[..., Path
         }
     )
 
-    implement = load_settings().roadmap.implement
-
-    assert not hasattr(implement, "max_refusals")
-    assert not hasattr(implement, "max_consecutive_refusals")
-    assert not hasattr(implement, "extension_max_refused")
+    assert load_settings().roadmap.implement == RoadmapImplementConfig()

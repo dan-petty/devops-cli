@@ -360,7 +360,6 @@ Under dry run, each command SHALL make zero external requests, execute zero subp
 ### Requirement: scan-no-external-request
 Seven local scan commands SHALL carry the `no-external-request` dry-run class: `scan aibom`, `scan complexity`, `scan injection`, `scan sarif`, `scan sbom`, `scan secrets`, and `scan workflows`.
 Under `devops --dry-run`, each command SHALL execute locally without external network requests.
-Echo-only previews and explicit `--dry-run` options SHALL be removed from read-only commands without a shim.
 
 #### Scenario: Dry run on scan complexity
 - **WHEN** user executes `devops --dry-run scan complexity`
@@ -613,37 +612,6 @@ The seven commands `branches sync`, `branches update`, `repos clone`, `repos clo
 #### Scenario: The plan matches the real run
 - **WHEN** a test runs `devops repos sync` on a `git_fake` that answers the local reads, and compares the git commands that are not local reads with the plan of `devops repos sync --dry-run`
 - **THEN** the commands and the plan lines are the same, in the same order
-
-### Requirement: git-workspace-no-external-request
-The five commands `branches clean`, `branches jira`, `branches list`, `repos list` and `repos worktrees status` SHALL carry the `no-external-request` dry-run class. `branches list`, `repos list` and `repos worktrees status` SHALL run normally under `devops --dry-run` and have no `--dry-run` option. `branches clean` and `branches jira` SHALL preview under `--dry-run` and change nothing.
-
-#### Scenario: Dry run on branches list
-- **WHEN** user executes `devops --dry-run branches list --base-dir <dir>`
-- **THEN** the command lists the branches of each repository and starts only git commands that read
-
-#### Scenario: Dry run on repos list
-- **WHEN** user executes `devops --dry-run repos list`
-- **THEN** the command lists the cloned repositories and prints no JSON preview
-
-#### Scenario: repos list has no dry-run option
-- **WHEN** user executes `devops repos list --dry-run` *(example)*
-- **THEN** the command exits with status 2 and reports `No such option: --dry-run`
-
-#### Scenario: Dry run on repos worktrees status
-- **WHEN** user executes `devops --dry-run repos worktrees status`
-- **THEN** the command lists the worktrees and starts only git commands that read
-
-#### Scenario: Dry run on branches clean
-- **WHEN** user executes `devops --dry-run branches clean --base-dir <dir>` for a repository with a merged branch
-- **THEN** the output says that it would delete the branch and no branch is deleted
-
-#### Scenario: Dry run on branches jira with a bad ticket
-- **WHEN** user executes `devops branches jira bad --dry-run`
-- **THEN** the command exits with status 1, as a run does
-
-#### Scenario: Dry run on branches jira
-- **WHEN** user executes `devops --dry-run branches jira PROJ-1 --repo <repo>`
-- **THEN** the output says that it would create the branch `feature/PROJ-1` and no `git checkout` runs
 
 ### Requirement: ssh-request-plans
 The commands `ssh register` and `ssh rotate` SHALL carry the `request-plan` dry-run class and SHALL expose `--dry-run`. A dry run SHALL make no request to GitHub, start no process, and print the requests of the real run in order. A dry run of `ssh rotate` for a prefix that is not the project prefix SHALL list no GitHub key request and no `git config` command.
@@ -981,3 +949,30 @@ With the global `--dry-run`, a command that takes its repository from the origin
 #### Scenario: Command with no repository option
 - **WHEN** a test runs `devops --dry-run brain memory push --json` in a checkout with an origin
 - **THEN** the command prints its plan and exits 0
+
+### Requirement: git-workspace-dry-run
+The five commands `branches clean`, `branches jira`, `branches list`, `repos list` and `repos worktrees status` SHALL carry the `no-external-request` dry-run class. `branches list`, `repos list` and `repos worktrees status` SHALL run normally under `devops --dry-run`. `branches clean` and `branches jira` SHALL preview under `--dry-run` and change nothing.
+
+#### Scenario: Dry run on branches list
+- **WHEN** user executes `devops --dry-run branches list --base-dir <dir>`
+- **THEN** the command lists the branches of each repository and starts only git commands that read
+
+#### Scenario: Dry run on repos list
+- **WHEN** user executes `devops --dry-run repos list`
+- **THEN** the command lists the cloned repositories and prints no JSON preview
+
+#### Scenario: Dry run on repos worktrees status
+- **WHEN** user executes `devops --dry-run repos worktrees status`
+- **THEN** the command lists the worktrees and starts only git commands that read
+
+#### Scenario: Dry run on branches clean
+- **WHEN** user executes `devops --dry-run branches clean --base-dir <dir>` for a repository with a merged branch
+- **THEN** the output says that it would delete the branch and no branch is deleted
+
+#### Scenario: Dry run on branches jira with a bad ticket
+- **WHEN** user executes `devops branches jira bad --dry-run`
+- **THEN** the command exits with status 1, as a run does
+
+#### Scenario: Dry run on branches jira
+- **WHEN** user executes `devops --dry-run branches jira PROJ-1 --repo <repo>`
+- **THEN** the output says that it would create the branch `feature/PROJ-1` and no `git checkout` runs

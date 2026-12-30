@@ -13,13 +13,6 @@ The `devops ai gateway model info` command SHALL print `GET <gateway>/model/info
 - **WHEN** `devops ai gateway model info --dry-run` runs and MCP tools are listed
 - **THEN** the dry-run plan prints `GET <gateway>/model/info` with zero requests and the MCP server exposes `ai_gateway_model_info`
 
-### Requirement: Removed AI command aliases exit 2
-`devops ai gateway routes` *(example)*, `devops ai preload` *(example)*, and `devops ai rag search` *(example)* SHALL exit with code 2.
-
-#### Scenario: Removed commands fail option parsing
-- **WHEN** a test invokes `devops ai gateway routes` *(example)*, `devops ai preload` *(example)*, or `devops ai rag search` *(example)*
-- **THEN** each invocation exits with code 2
-
 ### Requirement: Prewarm sends integer keep-alive values unquoted
 `devops ai prewarm --keep-alive -1` SHALL parse numeric `keep_alive` inputs as integers and send `POST /api/generate` with `keep_alive` `-1` as a JSON number in both live execution and `plan_ai_prewarm`.
 
@@ -64,14 +57,3 @@ Each RAG dry-run plan in `src/devops_cli/ai/ai_plans.py` SHALL take its collecti
 - **WHEN** a search and `plan_ai_rag_query` run with the same options, outside any run scope and in the run scope of `owner/closed`
 - **THEN** the plan body equals the request that the search gave to the client
 - **AND** the filter, the prefetches, the prefetch limit, the fusion `k` and weights, the limit (`top_k` plus the tie margin) and the include-list are equal
-
-### Requirement: The RAG commands hold no collection option and no score cutoff
-`devops ai rag index`, `devops ai rag query`, `devops ai rag clear` and `devops ai rag ingest` SHALL hold no `--collection` option, and `devops ai rag query` SHALL hold no `--min-score` option. A run that gives one of them SHALL exit with code 2 and SHALL write no collection. The input schemas of the MCP tools `ai_rag_index` and `ai_rag_query` SHALL hold no `collection` property, and the schema of `ai_rag_query` SHALL hold no `min_score` property.
-
-#### Scenario: The removed options
-- **WHEN** a test gives the option `--collection` to each of `devops ai rag index`, `devops ai rag query`, `devops ai rag clear` and `devops ai rag ingest`, and gives the option `--min-score` to `devops ai rag query`
-- **THEN** each run exits with code 2 and the store holds no collection
-
-#### Scenario: The MCP tool listing
-- **WHEN** the MCP tools are listed
-- **THEN** the input schemas of `ai_rag_index` and `ai_rag_query` hold no `collection` property, and the schema of `ai_rag_query` holds no `min_score` property

@@ -19,9 +19,6 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.review import (
-    app as review_app,
-)
-from devops_cli.commands.review import (
     benchmark as cmd_benchmark,
 )
 from devops_cli.commands.review import (
@@ -217,16 +214,6 @@ def test_dry_run_classes_decorated() -> None:
         )
 
 
-def test_all_40_review_commands_removed_from_gaps() -> None:
-    """Verify all 20 review commands and 20 ai review aliases are absent from dry_run_gaps.json."""
-    gaps_path = Path("tests/fixtures/dry_run_gaps.json")
-    assert gaps_path.exists()
-    gaps = json.loads(gaps_path.read_text(encoding="utf-8"))
-
-    review_gaps = [cmd for cmd in gaps if cmd.startswith("review") or cmd.startswith("ai review")]
-    assert review_gaps == [], f"Found review commands still in gaps: {review_gaps}"
-
-
 @pytest.mark.parametrize("name,callback,argv", REQUEST_PLAN_COMMANDS)
 def test_request_plan_commands_run_cleanly(name: str, callback: Any, argv: list[str]) -> None:
     """Execute each request-plan command with --dry-run and verify clean exit and plan output."""
@@ -303,19 +290,10 @@ def test_no_external_request_commands_run(name: str, callback: Any, argv: list[s
     assert result.exit_code == 0, f"{name} failed with {result.output}"
 
 
-def test_rules_test_has_no_dry_run_option() -> None:
-    """Verify that review rules test no longer exposes --dry-run."""
-    result = runner.invoke(review_app, ["rules", "test", "--dry-run"])
-    assert result.exit_code != 0
-    assert "No such option: --dry-run" in result.output
-
-
 def test_review_corpus_generate_dry_run_previews_locally_and_writes_nothing(
     tmp_path: Path,
 ) -> None:
     """`review corpus generate` and its `ai review` alias preview target files without requests or writes (#5396)."""
-    import devops_cli.review.review_plans as review_plans
-
     src_dir = tmp_path / "sample_src"
     src_dir.mkdir()
     (src_dir / "mod.py").write_text("x = 1\n", encoding="utf-8")
@@ -332,6 +310,3 @@ def test_review_corpus_generate_dry_run_previews_locally_and_writes_nothing(
         assert "POST" not in result.output
         assert "embeddings" not in result.output
         assert not out_dir.exists()
-
-    assert not hasattr(review_plans, "plan_review_corpus_generate")
-    assert not hasattr(review_plans, "_get_review_embedding_target")

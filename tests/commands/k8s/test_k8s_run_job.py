@@ -950,20 +950,3 @@ def test_the_dry_run_of_the_runner_template_shows_job_name_placeholder_and_repo_
 
 
 # ── The stage unit is a Workflow (#6594) ──────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        pytest.param(("--template", "stage", "--repo", REPO), id="stage-template"),
-        pytest.param(("--repo", REPO, "--item", "7"), id="item-option"),
-    ],
-)
-def test_the_stage_template_and_the_item_option_are_gone(
-    cluster_jobs: JobCluster, args: tuple[str, ...]
-) -> None:
-    """The stage unit of an item is an Argo Workflow of WorkflowTemplate `roadmap-stage`, so there
-    is no CronJob that run-job can make a Job from."""
-    result = _run(*args, "--", "x")
-
-    assert (result.exit_code, cluster_jobs.calls) == (2, [])

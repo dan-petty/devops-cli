@@ -238,8 +238,8 @@ The gateway render SHALL set `model_info.id` to the service name on each Ollama 
 - **WHEN** `uv run pytest tests/ai/test_ai_gateway_render.py -k embedding_model_info_id` runs
 - **THEN** The test passes and each rendered embedding deployment has a `model_info.id` equal to the service name of its `api_base` host.
 
-### Requirement: Portkey gateway provider and settings key are removed
-`AIConfig` SHALL NOT declare `portkey_url`, `CONST_REMOVED_CONFIG_KEYS` SHALL include `ai.portkey_url`, `CONST_AI_GATEWAY_PROVIDERS`, `CONST_AI_CASCADE_PROVIDERS`, and `CONST_AI_GATEWAY_URL_SETTINGS` SHALL hold no `portkey` entry, and `MANIFESTS_BY_STACK` SHALL hold no `llm/portkey/` path.
+### Requirement: The settings load refuses the key ai.portkey_url
+`CONST_REMOVED_CONFIG_KEYS` SHALL include `ai.portkey_url`, so that the load of a config file that holds this key fails and names the command that removes it.
 
 #### Scenario: Cascade builds with ai.portkey_url unset and removed key is refused
 - **WHEN** `cascade` builds from settings without `ai.portkey_url`, and when a config file declaring `ai.portkey_url` is loaded

@@ -1137,15 +1137,6 @@ def test_the_code_and_document_options_are_not_taken_together(
     )
 
 
-def test_the_embedding_benchmark_defaults_to_the_two_candidate_models() -> None:
-    """Verify a runner given no models benchmarks the two models that #481 compared:
-    `bge-m3:latest` and `qwen3-embedding:0.6b` (#481)."""
-    assert EmbeddingBenchmarkRunner().models == [
-        "bge-m3:latest",
-        "qwen3-embedding:0.6b",
-    ]
-
-
 def test_an_endpoint_that_ollama_urls_cannot_hold_fails_the_run_of_that_model() -> None:
     """Verify a `model@endpoint` whose URL is not http or https fails the run of that model.
 

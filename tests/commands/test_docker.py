@@ -123,21 +123,6 @@ def test_docker_stats_sdk_table(docker_engine: Any, docker_client: Any) -> None:
     assert _format_bytes(5_242_880) == "5.0 MB"
 
 
-def test_docker_has_no_analyze_layers_command() -> None:
-    """dive is gone (#2427), and no command in its place analyzes the layers of an image."""
-    result = runner.invoke(docker_app, ["analyze-layers", "alpine:latest"])
-
-    assert (result.exit_code, "No such command" in result.output) == (2, True)
-
-
-@pytest.mark.parametrize("command", ["sign", "verify"])
-def test_docker_has_no_signature_command(command: str) -> None:
-    """The release signs each image with actions/attest, and `gh attestation verify` checks it."""
-    result = runner.invoke(docker_app, [command, "alpine:latest"])
-
-    assert (result.exit_code, f"No such command '{command}'" in result.output) == (2, True)
-
-
 def test_docker_client_and_error_branches(
     tmp_path: Path, docker_engine: Any, docker_client: Any
 ) -> None:

@@ -106,21 +106,6 @@ When intake files a candidate whose `--source` links an issue of the same reposi
 - **WHEN** intake files a candidate whose `--source` links an issue in the same repository
 - **THEN** intake adds the filed issue as a sub-issue of that issue, and lists the write in the dry-run plan
 
-### Requirement: The intake evaluation runs in the eval group
-The CLI SHALL run the intake duplicate evaluation as `devops roadmap eval intake`, and MUST NOT register `devops roadmap intake-eval` *(example)* as a command or as an alias.
-
-#### Scenario: The eval group holds intake
-- **WHEN** A user runs `devops roadmap eval intake --help`.
-- **THEN** The command exits 0 and its help text names the intake duplicate evaluation.
-
-#### Scenario: The old command is gone
-- **WHEN** A user runs `devops roadmap intake-eval` *(example)*.
-- **THEN** The command exits 2 and reports no such command.
-
-#### Scenario: The eval group lists intake
-- **WHEN** A test lists the command names of `eval_app`.
-- **THEN** The names include `intake` and hold no `intake-eval`.
-
 ### Requirement: The moved evaluation keeps its options and its output
 `devops roadmap eval intake` SHALL keep the `--dry-run` option, the scoring output and the exit codes of the evaluation it runs.
 
@@ -171,3 +156,10 @@ Intake SHALL record the flag `intake.duplicate_of`, with the number and the time
 #### Scenario: A shared path alone does not flag
 - **WHEN** a merged pull request changed a path that the candidate names and the model names no duplicate, or the named pull request changed no path of the candidate
 - **THEN** the item holds no flag
+
+### Requirement: The eval group runs the intake evaluation
+The CLI SHALL run the intake duplicate evaluation as `devops roadmap eval intake`.
+
+#### Scenario: The eval group holds intake
+- **WHEN** A user runs `devops roadmap eval intake --help`.
+- **THEN** The command exits 0 and its help text names the intake duplicate evaluation.
