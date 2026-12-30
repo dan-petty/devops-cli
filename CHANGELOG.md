@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.7](https://github.com/dan-petty/devops-cli/compare/v0.456.6...v0.456.7) (2026-12-30)
+
+
+### Bug Fixes
+
+* let converge run in a clone with ignored files ([#12198](https://github.com/dan-petty/devops-cli/issues/12198)) ([f5a7ed2](https://github.com/dan-petty/devops-cli/commit/f5a7ed264cb329443a6be778ec11b06fd9577577))
+
 ## [0.456.6](https://github.com/dan-petty/devops-cli/compare/v0.456.5...v0.456.6) (2026-12-30)
 
 
