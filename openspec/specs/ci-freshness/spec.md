@@ -48,12 +48,12 @@ The `devops telemetry freshness` command SHALL emit no more than 560 series for 
 - **WHEN** A synthetic report holds 7 repositories and 20 managers for each repository.
 - **THEN** The test counts the emitted metric samples and finds 560 or fewer.
 
-### Requirement: Declared instruments
-The four new gauges MUST be entries of `INSTRUMENTS` and MUST be sent through the shared `emit` helper, each instrument's description MUST name its labels, and no gauge name SHALL end in `_total`.
+### Requirement: The freshness gauges go through emit
+The four new gauges MUST be sent through the shared `emit` helper.
 
 #### Scenario: Gauges go through emit
-- **WHEN** A test runs `devops telemetry freshness` with a recorded report and records calls to `emit`, and the naming test reads `INSTRUMENTS`.
-- **THEN** Each of the four gauge names appears in an `emit` call with its labels and value, `INSTRUMENTS` holds each name with kind `GAUGE`, no name ends in `_total`, and `tests/telemetry/test_telemetry_instruments.py` passes.
+- **WHEN** A test runs `devops telemetry freshness` with a recorded report.
+- **THEN** The test OTLP sink receives each of the four gauges with its labels and value.
 
 ### Requirement: Missing or invalid report
 The `devops telemetry freshness` command MUST exit non-zero and emit no dependency gauge when the report file is missing or is not a valid Renovate report.

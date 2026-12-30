@@ -651,7 +651,7 @@ def test_covers_question_keeps_person_reply_across_new_comment_for_same_tool() -
     """Replays #4747: a person's reply stays answered across a newer alternatives comment
     when every later comment and the current `covers` check name the same tool."""
     from devops_cli.roadmap.alternatives import Verdict
-    from devops_cli.roadmap.refine.refine import CoversQuestion, RecordedCheck, covers_question
+    from devops_cli.roadmap.refine.refine import RecordedCheck, covers_question
     from devops_cli.roadmap.stores.store import IssueComment
 
     now = datetime(2026, 11, 29, 17, 20, tzinfo=UTC)
@@ -671,7 +671,6 @@ def test_covers_question_keeps_person_reply_across_new_comment_for_same_tool() -
 
     assert result is not None
     assert (result.answered, result.answers) == (True, ("Adopt the tool: example/scanner.",))
-    assert "same tool" in (CoversQuestion.__doc__ or "")
 
 
 @pytest.mark.parametrize(

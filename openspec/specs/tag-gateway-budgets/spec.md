@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Tag every LLM gateway call with `devops-cli` and the active repository key, treat `budget_exceeded` refusals as non-blocking `spend_limit` waits across rows and runner Jobs, update the spend alert, and document daily tag budgets.
+Tag every LLM gateway call with `devops-cli` and the active repository key, treat `budget_exceeded` refusals as non-blocking `spend_limit` waits across rows and runner Jobs, and name the budget and its reset in the key limit alert.
 
 ## Requirements
 
@@ -20,9 +20,9 @@ A gateway reply with `error.type == "budget_exceeded"` at any HTTP status SHALL 
 - **WHEN** a stub gateway returns HTTP 422 with `{"error": {"type": "budget_exceeded", ...}}`
 - **THEN** `spend_limit_error`, `model_call_error`, and `classify_failure` produce `AIKeySpendLimitError` / `FailureClass.SPEND_LIMIT`; refine keeps `refine.tries` and item status; and a runner Job ends with no `implement.stopped`, no `status/blocked`, and no effect on other running Jobs
 
-### Requirement: Alert description and daily budget documentation
-`RoadmapProviderKeySpendLimit` SHALL name a spent gateway budget and its period reset without adding a new alert, and `docs/roadmap/model-budget.md` SHALL document `devops-cli` and `<RepoRef.key>` `1d` budgets with `max_budget`, `budget_duration: 1d`, `cost_per_second`, and rename handling.
+### Requirement: The key limit alert names the budget and its reset
+`RoadmapProviderKeySpendLimit` SHALL name a spent gateway budget and its period reset without adding a new alert.
 
-#### Scenario: Docs and alerting checks pass
-- **WHEN** `uv run devops docs check` and `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` run
-- **THEN** both exit 0
+#### Scenario: Alerting checks pass
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** it exits 0

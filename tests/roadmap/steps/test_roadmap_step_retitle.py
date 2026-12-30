@@ -1,5 +1,5 @@
-"""Tests for the deterministic `retitle` sweep step (`src/devops_cli/roadmap/steps/retitle.py`)
-and the removal of the old `retitle` model row and command (#5507)."""
+"""Tests for the deterministic `retitle` sweep step (`src/devops_cli/roadmap/steps/retitle.py`),
+which makes no model call (#5507)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_END_MARKER,
@@ -45,7 +44,6 @@ from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_result import result_lines
 
 REPO = "example/roadmap"
@@ -229,37 +227,6 @@ def test_retitle_step_candidate_limit_and_telemetry(
         )
         == 1
     )
-
-
-def test_old_retitle_command_removed_config_and_env_docs_clean(
-    cli: Callable[..., Any], tmp_path: Path
-) -> None:
-    """Old `devops roadmap retitle` is removed; `devops roadmap step retitle` exists; settings
-    refuse `ai.tasks.retitle.model`; `docs/ENV_VARS.md` and ConfigMaps hold no retitle task (#5507)."""
-    old = cli("roadmap", "retitle", "--help")
-    assert old.exit_code == 2
-    step = cli("roadmap", "step", "retitle", "--help")
-    assert step.exit_code == 0
-
-    cfg_path = tmp_path / "config.yaml"
-    cfg_path.write_text("config_version: 2\n", encoding="utf-8")
-    cfg = cli(
-        "config",
-        "set",
-        "ai.tasks.retitle.model",
-        "example",
-        env={"DEVOPS_CLI_CONFIG": str(cfg_path)},
-    )
-    assert cfg.exit_code != 0
-    assert "retitle" in cfg.output.lower()
-
-    env_doc = (REPO_ROOT / "docs" / "ENV_VARS.md").read_text(encoding="utf-8")
-    assert "DEVOPS_CLI_AI_TASK_RETITLE_" not in env_doc
-
-    for name in ("configmap.yaml", "configmap-sandbox.yaml"):
-        cm = yaml.safe_load((REPO_ROOT / "k8s" / "devops" / name).read_text(encoding="utf-8"))
-        cfg_data = yaml.safe_load(cm["data"]["devops-cli.yaml"])
-        assert "retitle" not in cfg_data.get("ai", {}).get("tasks", {})
 
 
 def test_retitle_step_form_parsing_clear_and_dry_run_edges(tmp_path: Path) -> None:

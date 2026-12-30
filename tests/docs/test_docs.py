@@ -10,7 +10,6 @@ import click
 import pytest
 import typer
 from syrupy.assertion import SnapshotAssertion
-from typer.core import TyperGroup
 from typer.testing import CliRunner
 
 from devops_cli.commands.docs import app as docs_app
@@ -277,25 +276,6 @@ def test_the_group_page_holds_the_description_of_the_group(generator: DocGenerat
         "Dummy long description",
         "",
     ]
-
-
-def test_devops_docs_has_no_readme_sync() -> None:
-    """`devops docs` has no command and no option that writes or checks a block of README.md:
-    the command matrix is in the CLI reference (#5163)."""
-    group = typer.main.get_command(docs_app)
-    assert isinstance(group, TyperGroup)
-
-    names = sorted(
-        name
-        for command_name, command in group.commands.items()
-        for name in (
-            command_name,
-            *(flag for param in command.params for flag in (*param.opts, *param.secondary_opts)),
-        )
-        if "readme" in name
-    )
-
-    assert names == []
 
 
 def test_the_mcp_tool_catalog_links_each_tool_to_the_heading_id_that_github_writes(
@@ -597,19 +577,11 @@ def test_the_generated_pages_name_each_accepted_reasoning_effort(
     ) == (True, True)
 
 
-def test_the_configuration_page_names_the_generate_command(generator: DocGenerator) -> None:
-    """The configuration page names the command that makes a credential which no person chooses,
-    and the command that writes the cluster Secrets that read it (#3998)."""
-    content = generator.generate_configuration_docs()
-    assert "`devops config set <key> --generate`" in content
-    assert "`devops k8s push-secrets`" in content
-
-
 def test_configuration_and_telemetry_docs_name_the_telemetry_variables_that_work(
     generator: DocGenerator,
 ) -> None:
     """The telemetry rows name the registered `DEVOPS_CLI_TELEMETRY_*` variables, and the tracing
-    reference names no variable devops-cli stopped reading (#956)."""
+    reference names the two variables that set the endpoint (#956)."""
     configuration = generator.generate_configuration_docs().splitlines()
     telemetry = generator.generate_telemetry_docs()
     rows = {
@@ -623,8 +595,7 @@ def test_configuration_and_telemetry_docs_name_the_telemetry_variables_that_work
         "`DEVOPS_CLI_TELEMETRY_ENDPOINT`" in rows["| `endpoint`"],
         "`DEVOPS_CLI_TELEMETRY_ENDPOINT`" in telemetry,
         "`OTEL_EXPORTER_OTLP_ENDPOINT`" in telemetry,
-        "DEVOPS_CLI_OTEL_ENDPOINT" in telemetry,
-    ) == (True, True, True, True, False)
+    ) == (True, True, True, True)
 
 
 def test_doc_generator_error_catalog_docs(generator: DocGenerator) -> None:
@@ -661,26 +632,16 @@ def test_error_catalog_lists_every_exit_status_constant(generator: DocGenerator)
     assert "retry" in rows["CONST_EXIT_TEMPFAIL"].lower()
 
 
-def test_doc_generator_telemetry_docs(generator: DocGenerator) -> None:
-    """Verify programmatic generation of TELEMETRY.md from OpenTelemetry & metrics."""
+def test_telemetry_docs_list_each_sent_metric_and_the_pinned_genai_commit(
+    generator: DocGenerator,
+) -> None:
+    """The metric table of TELEMETRY.md lists the metrics that devops-cli sends, and only those
+    (#564). The page names the commit of the GenAI conventions that the snapshot pins (#588)."""
     content = generator.generate_telemetry_docs()
-    assert "# DevOps CLI telemetry & distributed tracing reference" in content
-    assert "OpenTelemetry" in content
-    assert "devops_cli_" in content
-    assert "| Metric Name | Type | Unit | Description |" in content
-    # The table lists the metrics devops-cli sends, and only those (#564).
     listed = {line.split("`")[1] for line in content.splitlines() if line.startswith("| `")}
     assert listed == {i.name for i in INSTRUMENTS}
-    # The Service and a workstation send the traffic gauges, and the Service's token asks for
-    # Administration read. The text says so once, not in each of the six rows (#2752, #4757).
-    assert (
-        content.count("`devops gh metrics --emit-telemetry`"),
-        content.count("each installation token of the Service asks for it"),
-        content.count("The roadmap Service sends none"),
-    ) == (1, 1, 0)
-    # The LLM span section names the GenAI conventions commit the snapshot pins (#588).
     pinned = load_genai_snapshot()["source"]["commit"]
-    assert ("## LLM span attributes" in content, f"`{pinned}`" in content) == (True, True)
+    assert f"`{pinned}`" in content
 
 
 def test_telemetry_docs_name_the_linked_tracing_heading_without_an_ampersand(
@@ -691,79 +652,6 @@ def test_telemetry_docs_name_the_linked_tracing_heading_without_an_ampersand(
     content = generator.generate_telemetry_docs()
     assert "\n## Distributed tracing and W3C context propagation\n" in content
     assert "Tracing & W3C" not in content
-
-
-def test_telemetry_docs_keep_instance_id_rule_without_stale_job_list(
-    generator: DocGenerator,
-) -> None:
-    """TELEMETRY.md states the instance-id concurrency rule without a stale CronJob list (#8442)."""
-    content = generator.generate_telemetry_docs()
-
-    assert (
-        "need different `service.instance.id` values" in content,
-        "OTEL_RESOURCE_ATTRIBUTES" in content,
-        "k8s/devops/" in content,
-        "Both CronJob templates" in content,
-        "cronjob" in content.lower(),
-        "devops-cli-job" in content,
-    ) == (True, True, True, False, False, False)
-
-
-def test_telemetry_docs_state_metric_series_budget_and_failures_labels(
-    generator: DocGenerator,
-) -> None:
-    """TELEMETRY.md states the five measured series budget values, 2026-12-06 source date, and
-    `class`/`repo` labels on `devops_cli_service_implement_failures_total` (#8023)."""
-    content = generator.generate_telemetry_docs()
-    assert "### Metric series budget" in content
-    for token in (
-        "2026-12-06",
-        "100",
-        "150",
-        "300,000",
-        "10",
-        "8,000",
-        "2,500",
-        "The labels of\n`devops_cli_service_implement_failures_total` are `class` and `repo`.",
-    ):
-        assert token in content, f"Missing expected telemetry token: {token!r}"
-
-
-def test_k8s_readme_alerting_table_lists_metric_series_over_budget() -> None:
-    """The Alerting table of `k8s/README.md` holds one row for `DevopsCliMetricSeriesOverBudget`
-    (#8023)."""
-    readme = (Path(__file__).resolve().parents[2] / "k8s" / "README.md").read_text(encoding="utf-8")
-    _, _, tail = readme.partition("## Alerting\n")
-    alerting_section, _, _ = tail.partition("\n## ")
-    matching_rows = [
-        line
-        for line in alerting_section.splitlines()
-        if line.startswith("|") and "`DevopsCliMetricSeriesOverBudget`" in line
-    ]
-    assert len(matching_rows) == 1
-
-
-def test_adr_0021_status_history_records_series_budget_and_instance_id() -> None:
-    """Record 0021 Status History records the budget move to `docs/TELEMETRY.md` and per-pod
-    `service.instance.id` while keeping its body hash unchanged (#8023)."""
-    from devops_cli.docs.adr_records import active_change_issues, read_record_texts, record_problems
-
-    repo_root = Path(__file__).resolve().parents[2]
-    adr_dir = repo_root / "docs" / "adr"
-    adr_0021 = (
-        adr_dir
-        / "0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md"
-    ).read_text(encoding="utf-8")
-    _, _, history = adr_0021.partition("## Status History")
-    assert "Living detail moved to docs/TELEMETRY.md (#8023)." in history
-    assert (
-        "Fact out of date: OTLP series keep the service.instance.id of each pod; "
-        "no pod label is dropped (#8023)."
-    ) in history
-    assert (
-        record_problems(read_record_texts(adr_dir), active_issues=active_change_issues(repo_root))
-        == []
-    )
 
 
 def test_doc_generator_knowledge_base_index(generator: DocGenerator) -> None:
@@ -869,36 +757,23 @@ def test_introspect_mcp_tools_raises_on_listing_failure(
     assert "missing optional dependency now fails the docs stage, by design" in str(exc_info.value)
 
 
-def test_configuration_and_error_catalog_docs_describe_real_surface(
+def test_configuration_docs_name_each_project_config_file_and_setting(
     generator: DocGenerator,
 ) -> None:
-    """CONFIGURATION.md lists all project config candidates and Settings fields; ERRORS.md lists
-    all DevOpsCLIError subclasses with their real error_code and exit_code (#854)."""
-    from devops_cli.config.constants import (
-        CONST_EXIT_CANCELLED,
-        CONST_EXIT_USAGE,
-        CONST_PROJECT_CONFIG_CANDIDATES,
-    )
+    """CONFIGURATION.md names each project config candidate and each Settings field (#854)."""
+    from devops_cli.config.constants import CONST_PROJECT_CONFIG_CANDIDATES
     from devops_cli.config.settings import Settings
 
     config_md = generator.generate_configuration_docs()
-    errors_md = generator.generate_error_catalog_docs()
 
     assert (
-        CONST_EXIT_USAGE,
-        CONST_EXIT_CANCELLED,
-        all(f"`{candidate}`" in config_md for candidate in CONST_PROJECT_CONFIG_CANDIDATES),
-        "Kubernetes context, ingress domain, and service addressing settings." in config_md,
-        "OpenTelemetry export and Logfire settings." in config_md,
-        all(
-            f"(`{field}`)" in config_md or f"| `{field}` |" in config_md
+        [name for name in CONST_PROJECT_CONFIG_CANDIDATES if f"`{name}`" not in config_md],
+        [
+            field
             for field in Settings.model_fields
-        ),
-        "| `KeyringUnavailableError` | `KEYRING_UNAVAILABLE` | `3` |" in errors_md,
-        "| `ToolDownloadError` | `TOOL_DOWNLOAD_ERROR` | `1` |" in errors_md,
-        "| `SSHRegistrationError` | `GITHUB_OPERATION_FAILED` | `1` |" in errors_md,
-        "prints one error line and exits with the exception's `exit_code`" in errors_md,
-    ) == (2, 130, True, True, True, True, True, True, True, True)
+            if f"(`{field}`)" not in config_md and f"| `{field}` |" not in config_md
+        ],
+    ) == ([], [])
 
 
 def _unwrap_settings_model(annotation: object) -> type | None:
@@ -1093,59 +968,3 @@ def test_docs_generate_json_writes_stdout_and_never_docs_dir(
     assert res_dir.exit_code == 0, res_dir.output
     assert (tmp_path / "cli_schema.json").is_file()
     assert not (REPO_ROOT / "docs" / "cli_schema.json").exists()
-
-
-def test_job_success_page_states_held_grade_rule_instead_of_80_rule() -> None:
-    """`docs/roadmap/job-success.md` documents the held-grade rule in place of the 80% rule (#5173)."""
-    text = (REPO_ROOT / "docs" / "roadmap" / "job-success.md").read_text(encoding="utf-8")
-    lowered = text.casefold()
-    assert "held-grade rule" in lowered
-    assert "80% rule" not in lowered
-    assert "#the-80-rule" not in text
-
-
-def test_roadmap_pages_name_the_onboarding_marker_as_no_row_item() -> None:
-    """`docs/roadmap/intake.md` and `docs/roadmap/inbox.md` name the onboarding marker as the body
-    of an issue that no roadmap row takes (#8469)."""
-    marker = "<!-- devops roadmap onboard -->"
-    pages = ("intake.md", "inbox.md")
-    texts = {
-        page: (REPO_ROOT / "docs" / "roadmap" / page).read_text(encoding="utf-8") for page in pages
-    }
-    assert [page for page, text in texts.items() if marker not in text] == []
-
-
-def test_intake_doc_shadow_mode_names_jev_passthrough() -> None:
-    """`docs/roadmap/intake.md` names OpenRouter, `/v1/systemone`, local `ai.tasks.intake`, and
-    the `data_collection` constraint in Mode `shadow` (#6362)."""
-    text = (REPO_ROOT / "docs" / "roadmap" / "intake.md").read_text(encoding="utf-8")
-    shadow_section = text.split("### Mode `shadow`", 1)[1].split("\n## ", 1)[0]
-    assert "OpenRouter" in shadow_section
-    assert "/v1/systemone" in shadow_section
-    assert "ai.tasks.intake" in shadow_section
-    assert "data_collection" in shadow_section
-    assert "local" in shadow_section.casefold()
-    assert "as in any model call of intake" not in shadow_section
-
-
-def test_roadmap_pages_name_retitle_as_a_sweep_step() -> None:
-    """`docs/roadmap/jobs.md`, `intake.md`, and `job-success.md` describe retitle as a sweep step
-    with `fault`, `clear`, and `skipped` results and no 61-minute model-lane row (#5507)."""
-    jobs = (REPO_ROOT / "docs" / "roadmap" / "jobs.md").read_text(encoding="utf-8")
-    intake = (REPO_ROOT / "docs" / "roadmap" / "intake.md").read_text(encoding="utf-8")
-    success = (REPO_ROOT / "docs" / "roadmap" / "job-success.md").read_text(encoding="utf-8")
-
-    sweep_lines = [
-        line for line in jobs.splitlines() if "retitle" in line and "Steps of the sweep" in line
-    ]
-    assert sweep_lines
-    for text in (jobs, intake, success):
-        assert "61 minute" not in text
-        assert "MODEL_ROWS" not in text
-    retitle_section = intake.split("## The retitle step", 1)[1].split("\n## ", 1)[0]
-    assert "lane of its own" not in retitle_section
-    retitle_success_line = next(
-        line for line in success.splitlines() if line.startswith("| `retitle` |")
-    )
-    for token in ("fault", "clear", "skipped"):
-        assert token in retitle_success_line

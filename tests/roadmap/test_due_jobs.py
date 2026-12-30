@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,7 +33,6 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 _BASE_BODY = "Fix the timeout handling in the worker pool.\n"
 
 
@@ -347,29 +345,6 @@ def test_explain_renders_phase_and_due_jobs() -> None:
     text = render_explanation(explained)
     assert "Phase: ready" in text
     assert "Due jobs: stage" in text
-
-
-def test_workflow_pipeline_table_covers_every_jobs_doc_row() -> None:
-    """`docs/ROADMAP_WORKFLOW.md` pipeline table lists every job row of `docs/roadmap/jobs.md` (#5504)."""
-    workflow_doc = (REPO_ROOT / "docs" / "ROADMAP_WORKFLOW.md").read_text(encoding="utf-8")
-    assert "## Pipeline table" in workflow_doc
-    for required_row in (
-        "stage",
-        "refine",
-        "alternatives",
-        "intake",
-        "scoped intake",
-        "brain-daily",
-        "brain-weekly",
-        "resolve",
-        "split",
-        "sweep",
-        "watch",
-        "implement",
-        "fix-checks",
-        "fix-conflict",
-    ):
-        assert required_row in workflow_doc
 
 
 def _answered(

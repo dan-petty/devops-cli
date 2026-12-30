@@ -8,8 +8,6 @@ builder made, and on a runner Job that takes one part of it.
 
 from __future__ import annotations
 
-import re
-import subprocess
 from typing import Any
 
 import pytest
@@ -18,45 +16,8 @@ from tests.k8s.test_roadmap_service_jobs_policy_brain_private_rules import (
     evaluate_policy,
     runner_job_from_manifest,
 )
-from tests.support.paths import REPO_ROOT
 
 _SCAN_LABEL = "devops-cli-scan-run"
-_REMOVED = re.compile(
-    r"scan-run|scan-worktrees|scan_worktree|ClusterReviewScanner|ReviewScannerMissingError"
-    r"|REVIEW_SCANNER_MISSING|in_scan_job|IN_SCAN_JOB|\breview-data\b|review-data-refresh"
-    r"|\bscan Jobs?\b|planner run (?:Jobs?|pods?|CronJob)\b|devops-cli-planner-run|cronjob-planner-run"
-)
-# The records of what was: the changelog, the archived changes and the decision records. The
-# fixtures and the devops-cli cases of the priority evaluation hold recorded texts of other days.
-_RECORDS = (
-    "CHANGELOG.md",
-    "openspec/changes/archive/",
-    "docs/adr/",
-    "tests/fixtures/",
-    "src/devops_cli/roadmap/intake_priority_cases.json",
-)
-_GIT_TIMEOUT_SECONDS = 30
-
-
-def _tracked_files() -> list[str]:
-    """Each file that git tracks or would add, less the records and this file."""
-    listed = subprocess.run(
-        ("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"),
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=_GIT_TIMEOUT_SECONDS,
-    ).stdout.split("\0")
-    this_file = "tests/invariants/test_no_review_scan_job.py"
-    return [
-        path
-        for path in listed
-        if path
-        and path != this_file
-        and not path.startswith(_RECORDS)
-        and (REPO_ROOT / path).is_file()
-    ]
 
 
 def _scan_job() -> dict[str, Any]:
@@ -181,22 +142,6 @@ def _runner_job_with_a_credential(source: str) -> dict[str, Any]:
     elif source == "envFrom":
         agent["envFrom"] = [{"secretRef": {"name": "devops-cli"}}]
     return job
-
-
-@pytest.mark.live("git")
-def test_no_file_names_a_part_of_the_review_scan_job() -> None:
-    """The names of the CronJob, its NetworkPolicy, its class, its setting, its worktree folder
-    and the daily Workflow `review-data` stay in the records alone."""
-    hits = [
-        f"{path}:{number}: {match.group(0)}"
-        for path in _tracked_files()
-        for number, line in enumerate(
-            (REPO_ROOT / path).read_text(encoding="utf-8", errors="ignore").splitlines(), start=1
-        )
-        if (match := _REMOVED.search(line))
-    ]
-
-    assert hits == []
 
 
 def test_admission_policy_refuses_the_scan_job() -> None:

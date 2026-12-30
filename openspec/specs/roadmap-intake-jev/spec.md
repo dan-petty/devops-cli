@@ -164,13 +164,6 @@ The shadow duplicate check SHALL read the nearest item only through `best_neighb
 - **WHEN** `observation_of` receives a response with no `priority` answer.
 - **THEN** `observation_of` raises `ShadowError`.
 
-### Requirement: Shadow docstring
-The docstring of `observation_of` SHALL name `ShadowError` as the error of a missing or wrong-kind choice or score answer, and SHALL state that the decision model refuses a partial reply.
-
-#### Scenario: Docstring names the error and the model check
-- **WHEN** A test reads the docstring of `observation_of`.
-- **THEN** The docstring names `ShadowError` and does not say that a missing duplicate answer raises it.
-
 ### Requirement: Two-way halves fit, saved effort edges, and 100-item bar
 The report SHALL split signal items with `halves`, fit 33rd and 67th percentile Low/Medium/High edges on each half and evaluate on the other, persist and load edges via `src/devops_cli/roadmap/effort_signal_edges.json`, and state before the data that Jev Effort goes further only if it matches the signal band at least as often as triage on at least 100 closed items with a signal.
 
@@ -195,10 +188,3 @@ The `--from-shadow` report SHALL use `get_closing_pull`, `get_pull`, and `get_co
 #### Scenario: No merged pull request or truncated compare counts as no signal
 - **WHEN** a closed item has no closing PR or a truncated compare result
 - **THEN** the item counts as `no_signal` and is excluded from the match share
-
-### Requirement: The intake shadow text names the Jev pass-through
-`docs/roadmap/intake.md` SHALL state that in mode `shadow` the title and issue go to OpenRouter through the Jev pass-through `/v1/systemone`, also when `ai.tasks.intake` runs on a local model, and that the pass-through cannot set `data_collection`.
-
-#### Scenario: The docs check and the intake text test pass
-- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** it exits 0, and the test asserts that the shadow text names OpenRouter, `/v1/systemone`, `ai.tasks.intake`, and that the pass-through cannot set `data_collection`

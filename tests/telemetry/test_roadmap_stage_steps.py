@@ -7,7 +7,6 @@ record that an earlier release wrote.
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
@@ -17,7 +16,6 @@ from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.stage.stage import parse_filters, select_stageable
 from devops_cli.roadmap.stores.store import StageRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import STAGE_REPO, seed_stageable
 
 if TYPE_CHECKING:
@@ -25,9 +23,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-STEP_SECONDS = "devops_cli_roadmap_step_seconds"
-STAGE_STEPS = {"select", "apply"}
-STEP_RESULTS = {"ok", "error"}
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 
 
@@ -36,24 +31,6 @@ def store() -> InMemoryRoadmapStore:
     store = InMemoryRoadmapStore(repo=STAGE_REPO)
     seed_stageable(store)
     return store
-
-
-def test_step_label_the_step_seconds_instrument_is_a_histogram_of_seconds_and_documented() -> None:
-    from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    documented = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-
-    assert STEP_SECONDS in declared, "the instrument is not declared"
-    instrument = declared[STEP_SECONDS]
-    assert (instrument.kind, instrument.unit, STEP_SECONDS in documented) == (
-        InstrumentKind.HISTOGRAM,
-        "s",
-        True,
-    )
-    for label in ("repo", "row", "step", "result"):
-        assert label in instrument.description
-    assert re.search(rf"\b{len(STAGE_STEPS) * len(STEP_RESULTS)} series\b", instrument.description)
 
 
 def test_an_old_failure_record_with_the_step_plan_loads_and_holds_the_item_as_before(

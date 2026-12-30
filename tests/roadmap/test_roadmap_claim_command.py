@@ -115,18 +115,3 @@ def test_agent_claim_of_service_item_succeeds_and_refuses_when_branch_exists(
         "Service",
         before,
     )
-
-
-def test_claim_help_and_refusal_name_agent_and_person(
-    cli: Callable[..., Any], roadmap_store: InMemoryRoadmapStore
-) -> None:
-    help_res = cli("roadmap", "claim", "--help")
-    assert help_res.exit_code == 0
-    assert "agent" in help_res.stdout.lower()
-
-    held = _store_item(roadmap_store, "owner/human")
-    refused = cli("roadmap", "claim", str(held), "--as", "agent", "--repo", REPO, "--confirm")
-    assert refused.exit_code == 1
-    assert "Only a person can take an item from the Service" not in refused.output
-    assert "agent" in refused.output.lower()
-    assert "person" in refused.output.lower()

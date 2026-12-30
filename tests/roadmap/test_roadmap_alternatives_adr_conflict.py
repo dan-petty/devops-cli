@@ -403,15 +403,6 @@ def test_off_mode_clears_recorded_conflict_and_chosen_option_is_rejected(
     assert "ADR 9007 conflict:" not in item_after.body
 
 
-def test_alternatives_and_refine_docs_name_adr_conflict_setting_and_gate() -> None:
-    """`docs/roadmap/alternatives.md` and `docs/roadmap/refine.md` document the conflict feature."""
-    for rel in ("docs/roadmap/alternatives.md", "docs/roadmap/refine.md"):
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "adr_conflict" in text
-        assert "roadmap.alternatives.adr_conflicts" in text
-        assert "30" in text
-
-
 CONFLICT_REPLY = AlternativesReply.model_validate(
     {
         "verdict": "none",

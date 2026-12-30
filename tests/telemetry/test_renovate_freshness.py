@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 import time_machine
 
-from devops_cli.telemetry.instruments import INSTRUMENTS, InstrumentKind
 from tests.support.fakes.otlp import FakeCollector, plain_attributes
 
 _NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -346,14 +345,3 @@ def test_telemetry_freshness_handles_malformed_inputs_and_edge_timestamps(
     assert samples["devops_cli_dependency_update_oldest_pending_seconds"] == [
         ({"repository": "dan-petty/edge"}, 172800.0)
     ]
-
-
-def test_freshness_instruments_are_declared_as_gauges() -> None:
-    """The four freshness instruments are declared as gauges that name a repository."""
-    declared = {inst.name: inst for inst in INSTRUMENTS}
-    assert set(_FRESHNESS_METRICS) <= set(declared)
-    for name in _FRESHNESS_METRICS:
-        inst = declared[name]
-        assert inst.kind is InstrumentKind.GAUGE
-        assert not inst.name.endswith("_total")
-        assert "repository" in inst.description

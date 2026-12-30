@@ -75,3 +75,5 @@ Chosen option: "No scanner in a cluster review; the checks of the pull request s
 ## Status History
 
 2026-12-24: Supersedes ADR 0076 (#11298).
+
+2026-12-30: Fact out of date: `test_no_review_scan_job.py` checks only the admission policy. The search of the files for the names of removed parts is deleted (#12149).

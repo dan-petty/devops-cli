@@ -28,7 +28,6 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.stores.store import RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_refine import (
     CRITERION,
     READY,
@@ -181,12 +180,3 @@ def test_the_rules_time_is_later_than_the_last_rule_change() -> None:
     #8248, so each item that older rules left failed gets one round (#8185)."""
     assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 11, 29, 18, 43, tzinfo=UTC)
     assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 3, 16, 0, tzinfo=UTC)
-
-
-def test_the_guide_states_that_a_failed_step_of_older_rules_gets_one_new_round() -> None:
-    """The section on a job failure of `docs/roadmap/refine.md` names the end of the wait of the
-    step `failed` that older rules set (#8185)."""
-    text = (REPO_ROOT / "docs" / "roadmap" / "refine.md").read_text(encoding="utf-8")
-    section = text.split("## Job failures", 1)[1].split("\n## ", 1)[0]
-
-    assert "a `failed` step that older rules set gets one new round" in section

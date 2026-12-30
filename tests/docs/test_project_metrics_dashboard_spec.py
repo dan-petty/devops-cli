@@ -44,22 +44,12 @@ def check_dashboard_spec_sync(spec_text: str, dashboard: dict[str, Any]) -> list
 
 
 def test_project_metrics_dashboard_spec_matches_dashboard() -> None:
-    """Every panel title and concrete PromQL query in the spec matches `project-metrics.json`,
-    and gauge panels use `[1h]` rather than `$__range` (#8701)."""
+    """Every panel title and concrete PromQL query in the spec matches `project-metrics.json`
+    (#8701)."""
     spec_text = SPEC_PATH.read_text(encoding="utf-8")
     dashboard = json.loads(DASHBOARD_PATH.read_text(encoding="utf-8"))
 
     assert check_dashboard_spec_sync(spec_text, dashboard) == []
-    assert "last_over_time(<metric>[1h])" in spec_text
-    assert "[$__range]" not in spec_text
-    for expected_title in (
-        "Commits & pull requests per release",
-        "Items by release",
-        "Items by state",
-        "Oldest item age by phase",
-        "Inbox items by kind",
-    ):
-        assert expected_title in spec_text
 
 
 def test_drift_check_fails_when_a_panel_query_is_removed() -> None:

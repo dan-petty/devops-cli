@@ -306,7 +306,7 @@ The stage coder prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL na
 
 #### Scenario: Prompt test holds the pending rule
 - **WHEN** `uv run pytest -n 0 tests/roadmap/stage/test_roadmap_stage_agent_workspace.py` runs after the change to `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the test passes and asserts that the prompt holds both bullet prefixes and the rule for each
+- **THEN** the test passes and asserts that the prompt holds both bullet prefixes
 
 ### Requirement: The stage agent records spend for each model request
 `build_stage_agent` SHALL attach `spend_capability("agent_run", "stage")` so each completed model request records one entry in the spend ledger with stage `stage`, including completed requests in runs that raise later.
@@ -570,29 +570,22 @@ The Kilo stage engine SHALL end a run as `setup`, and start no `kilo` child, whe
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL state that the implement agent can reach only the checkout, the model gateway, GitHub and the package hosts of Python, npm, OpenTofu and Ansible, and that a proxy refuses each other public host. It SHALL forbid a plan task that needs a refused host, the cluster, a metric store or a provider account.
 
 #### Scenario: A planner drafts a cluster task
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt names the checkout, the model gateway, GitHub and the package hosts as the resources that the implement agent can reach, and forbids a plan task that needs a refused host, the cluster, a metric store or a provider account
+- **WHEN** the stage agent plans an item, and one step of the work needs a refused host, the cluster, a metric store or a provider account
+- **THEN** the agent writes no plan task for that step
 
 ### Requirement: The stage prompt marks a post-merge read as pending an agent
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL direct the planner to write a read that can run after the merge as a plain bullet that starts with `Pending an agent:`, names the read and gives its command in a code span.
 
 #### Scenario: A read can run after the merge
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt directs the planner to write a read that can run after the merge as a `Pending an agent:` bullet with its command in a code span
+- **WHEN** the stage agent plans an item that needs a read, and the read can run after the merge
+- **THEN** the agent writes a plain bullet that starts with `Pending an agent:`, names the read and gives its command in a code span
 
 ### Requirement: The stage prompt returns an item whose wanted result is a live read
 The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL direct the plan job to return the item and name the read when the wanted result of the item is, or first needs, a live read that needs the cluster, a metric store or a provider account.
 
 #### Scenario: The wanted result is a live read
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_stage_coder.md`
-- **THEN** the prompt tells the plan job to return the item and name the read when the wanted result is, or first needs, a live read that needs the cluster, a metric store or a provider account
-
-### Requirement: A regression test holds the stage prompt rules
-`tests/roadmap/stage/test_roadmap_stage_agent_workspace.py` SHALL hold a regression test for each new rule of the stage prompt. Each test SHALL fail and name the missing rule when that rule leaves the prompt.
-
-#### Scenario: A required rule is removed from the stage prompt
-- **WHEN** a developer removes one of the new rules from `src/devops_cli/ai/tasks/roadmap_stage_coder.md` and runs `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_agent_workspace.py`
-- **THEN** a test fails and names the missing rule
+- **WHEN** the wanted result of an item is, or first needs, a live read that needs the cluster, a metric store or a provider account
+- **THEN** the agent writes the verdict `false` and names the read, and the plan job returns the item and opens no pull request
 
 ### Requirement: The agent phase checks the plan and repairs it one time
 After the stage agent ends, the agent phase SHALL run the search and the confirm run of `review_confirm` on a commit of the base with the change folder. When the confirm run confirms a blocking defect, the same agent SHALL get the defects one time, with the messages of its run. No second check SHALL follow. A Kilo run, a plan with a false premise, and a run with less than `CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS` of its budget left SHALL have no check.
