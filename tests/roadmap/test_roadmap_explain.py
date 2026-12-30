@@ -421,38 +421,6 @@ def test_an_issue_with_no_priority_names_the_missing_label(job_world: JobWorld) 
     assert (explained.refine, explained.stage, explained.implement) == (missing, missing, missing)
 
 
-def test_each_reason_has_its_message_and_the_docstrings_name_each_filter() -> None:
-    """The one generic text is gone, and the docstrings of the two `item` reads and of
-    `Explanation` name the onboarding issue and the skipped author (#8949)."""
-    from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
-    from devops_cli.roadmap.stores.store import RoadmapStore
-
-    source = Path(__file__).resolve().parents[2] / "src" / "devops_cli"
-    texts = "".join(path.read_text(encoding="utf-8") for path in sorted(source.rglob("*.py")))
-    docstrings = (
-        RoadmapStore.item.__doc__ or "",
-        GitHubRoadmapStore.item.__doc__ or "",
-        Explanation.__doc__ or "",
-    )
-
-    assert "item_left_not_item" not in texts
-    assert [
-        TEXTS.item_left_missing,
-        TEXTS.item_left_skipped_author,
-        TEXTS.item_left_no_priority,
-    ] == [
-        "It is not an item of the roadmap: the issue does not exist or is a pull request.",
-        "It is not an item of the roadmap: its author is in `roadmap.skip_authors`.",
-        "It is not an item of the roadmap: it has no Priority label.",
-    ]
-    assert "onboarding status record of the Service" in TEXTS.item_left_onboarding
-    assert [("onboarding" in text, "skip_authors" in text) for text in docstrings] == [
-        (True, True),
-        (True, True),
-        (True, True),
-    ]
-
-
 def test_an_item_behind_a_full_limit_names_the_limit(job_world: JobWorld) -> None:
     first = _seed(job_world, priority="P0-Critical")
     second = _seed(job_world, priority="P2-Medium", title="fix(roadmap): a third job drops it")

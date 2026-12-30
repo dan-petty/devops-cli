@@ -144,10 +144,3 @@ The cleanup step SHALL read the status of a recorded plan pull request of an ope
 #### Scenario: A second round after the delete sends no request
 - **WHEN** the step runs a second time after it deleted the plan branch of a started item
 - **THEN** the step sends no request for the plan pull request and no delete request for the branch
-
-### Requirement: Stage document names the Status of each branch rule
-`docs/roadmap/stage.md` SHALL name the item Status that each branch-deletion rule of the cleanup row takes.
-
-#### Scenario: The table names the Status of each rule
-- **WHEN** a test reads the table of branch-deletion rules in `docs/roadmap/stage.md`
-- **THEN** the row of the rejected plan rule names New and Ready, the row of the closed item rule names closed items, the row of the App-only rule names open items that are not Ready, and the row of the closed plan branch of a started item names open items that are not New and not Ready

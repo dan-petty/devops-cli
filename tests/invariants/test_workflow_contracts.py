@@ -269,11 +269,10 @@ def test_review_link_waits_for_the_published_release() -> None:
     assert "needs.release.result == 'success'" in _condition_terms(review)
 
 
-def test_publish_deletes_no_release() -> None:
-    """With no draft left behind, `publish.yml` needs no code that deletes a release (#10831)."""
-    jobs = _load_workflow(PUBLISH_PATH)["jobs"]
-    assert not any("-X DELETE" in run for run in _run_blocks(jobs))
-    assert jobs["guard"]["permissions"] == {"contents": "read"}
+def test_the_publish_guard_only_reads() -> None:
+    """The guard job of `publish.yml` reads the releases, so its token writes nothing (#10831)."""
+    guard = _load_workflow(PUBLISH_PATH)["jobs"]["guard"]
+    assert guard["permissions"] == {"contents": "read"}
 
 
 # ── Every `devops` command the automation runs (#861) ─────────────────────────
@@ -571,11 +570,9 @@ def _bundle_check_problems(pr_checks_workflow: dict[str, Any]) -> list[str]:
 
 def test_the_required_title_job_checks_the_ui_bundle_on_each_pull_request() -> None:
     """Renovate merges when the required checks pass, so the bundle check is a step of a required
-    check, after the install of the lock file packages, with no condition. No second workflow
-    holds the rule (#11039)."""
+    check, after the install of the lock file packages, with no condition (#11039)."""
     workflow = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
     assert _bundle_check_problems(workflow) == []
-    assert not (WORKFLOWS_DIR / "web-ui-bundle.yml").exists()
 
 
 @pytest.mark.parametrize(

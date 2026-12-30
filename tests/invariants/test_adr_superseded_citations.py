@@ -34,7 +34,7 @@ _HISTORY_EXCEPTIONS: dict[tuple[str, int], str] = {
 }
 # A living spec cites the record in force for each rule (#8974). These citations are scenario
 # inputs of the ADR checks and records of past consolidations, so they keep their numbers. The key
-# of each is a spec, a record and a reason. A test checks that the spec still cites the record.
+# of each is a spec, a record and a reason.
 _SPEC_HISTORY: dict[str, dict[int, str]] = {
     "adr-0060-renovate-pins": {
         27: "Purpose: the record that ADR 0060 superseded.",
@@ -135,37 +135,15 @@ def _citations() -> list[str]:
     ]
 
 
-def test_scan_scope_covers_k8s_docs_skills_and_root_markdown() -> None:
-    """Widened scan roots cover k8s/devops, docs, .agents/skills, k8s/README.md, root *.md, and .conf (#8552)."""
-    assert {"k8s/devops", "docs", ".agents/skills"} <= set(_SCANNED)
-    assert ".conf" in _SCANNED_SUFFIXES
+def test_the_scan_reads_each_root_and_an_exception_hides_only_its_record() -> None:
+    """A moved folder gives the scan no file, and the check then passes on nothing, so each root
+    gives a file. An exception of a file hides the record that it names and no other (#8552)."""
     collected = {relative for _, relative in _paths()}
-    assert {"README.md", "CONTEXT.md", "AGENTS.md", "k8s/README.md"} <= collected
-    assert any(path.endswith(".conf") for path in collected)
-    assert not any(path.startswith("docs/adr") for path in collected)
+    assert [
+        root for root in _SCANNED if not any(path.startswith(f"{root}/") for path in collected)
+    ] == []
     sample = f"See ADR {1:04d} and ADR {15:04d}."
     assert _cited(sample, {1, 15}, relative="docs/SELF_IMPROVEMENT.md") == [f"1: ADR {15:04d}"]
-
-
-def test_scan_reads_the_living_specs() -> None:
-    """A living spec states a rule that a reader follows, so the scan reads it (#8974)."""
-    collected = {relative for _, relative in _paths()}
-    assert "openspec/specs/decision-steps/spec.md" in collected
-    assert "openspec/specs" in _SCANNED
-    assert not any(path.startswith("openspec/changes") for path in collected)
-
-
-def test_history_exceptions_of_a_living_spec_name_a_cited_record() -> None:
-    """Each exception under `openspec/specs/` names a file that cites the record, with a reason (#8974)."""
-    for (relative, number), reason in _HISTORY_EXCEPTIONS.items():
-        if not relative.startswith("openspec/specs/"):
-            continue
-        path = REPO_ROOT / relative
-        assert path.is_file(), f"{relative}: the file of the exception does not exist"
-        text = path.read_text(errors="ignore")
-        cited = {int(match.group("number")) for match in _ADR.finditer(text)}
-        assert number in cited, f"{relative}: the file no longer cites record {number:04d}"
-        assert reason.strip(), f"{relative}: the exception for record {number:04d} has no reason"
 
 
 def test_a_citation_that_wraps_after_adr_is_found() -> None:

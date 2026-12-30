@@ -59,8 +59,8 @@ Each finding SHALL name up to five sorted tracked files with the same base name 
 - **WHEN** ten documents hold paths including moved `docs/OLD_GUIDE.md` and git tracks `docs/guides/OLD_GUIDE.md`
 - **THEN** the finding names `docs/guides/OLD_GUIDE.md` and git runs `ls-files` once
 
-### Requirement: Repository tree compliance and documents update
-The docs inventory SHALL classify `docs/HOMELAB_REPO_SWITCH.md` as `record`, the repository tree SHALL produce zero code-span path findings, `test_the_test_rules_name_only_test_files_that_exist` SHALL be removed, and `CONTRIBUTING.md` and `docs/ROUTINE_TASKS.md` SHALL name the code-span path rule.
+### Requirement: Repository tree compliance
+The repository tree SHALL produce zero code-span path findings.
 
 #### Scenario: Docs check passes cleanly on repository tree
 - **WHEN** `uv run devops docs check` runs over the repository tree

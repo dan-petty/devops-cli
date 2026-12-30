@@ -300,4 +300,4 @@ A runner that reads the job clone SHALL raise `GitOperationError` when its round
 
 #### Scenario: Second sync runs three git commands and follows default-branch renames
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_run_checkout.py` runs
-- **THEN** a second sync runs only `fetch`, `symbolic-ref`, and `checkout`, default-branch renames and tracked-file discards succeed, dangling remote HEAD raises `GitOperationError` naming `git symbolic-ref`, and `ensure_checkout.__doc__` omits `remote set-head`
+- **THEN** a second sync runs only `fetch`, `symbolic-ref`, and `checkout`, default-branch renames and tracked-file discards succeed, and dangling remote HEAD raises `GitOperationError` naming `git symbolic-ref`

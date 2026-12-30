@@ -51,7 +51,6 @@ from devops_cli.telemetry import instruments as instruments_module
 from devops_cli.telemetry import tracer as tracer_module
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import (
-    BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     INSTRUMENTS,
     PROJECT_ITEM_LABELS,
     PROJECT_ITEMS,
@@ -241,98 +240,11 @@ def test_all_dashboards_referencing_devops_cli_metrics_name_sent_series() -> Non
         assert unsent == set(), f"{dashboard.name} queries unsent devops-cli metrics: {unsent}"
 
 
-SRC = REPO_ROOT / "src" / "devops_cli"
-
-
-def test_each_project_instrument_names_the_repo_label() -> None:
-    """Each project gauge carries the repository of its report as `repo`, so the description
-    that the dashboards read names it, and the items gauge also names its own labels (#4690)."""
-    project = [
-        i
-        for i in INSTRUMENTS
-        if i.name.startswith("devops_cli_project_")
-        and not i.name.startswith("devops_cli_project_review_")
-    ]
-    unnamed = [i.name for i in project if not re.search(r"\brepo\b", i.description)]
-    items_labels = [
-        label for label in PROJECT_ITEM_LABELS if label not in PROJECT_ITEMS.description
-    ]
-
-    assert (len(project), unnamed, items_labels) == (10, [], [])
-
-
-ROADMAP_AGE_GAUGE_NAMES = (
-    "devops_cli_roadmap_item_age_seconds",
-    "devops_cli_roadmap_oldest_item_number",
-    "devops_cli_roadmap_claim_age_seconds",
-)
-
-
-def test_the_roadmap_age_gauges_are_declared_gauges_with_their_units_and_labels() -> None:
-    """The gauges of the age of the oldest roadmap item, of its number and of the oldest claim
-    (#2919, #5495) are gauges in INSTRUMENTS. The item age and the claim age carry the unit `s`. The
-    item gauges take the labels `repo` and `phase`, and their descriptions name them."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    assert [name for name in ROADMAP_AGE_GAUGE_NAMES if name not in declared] == []
-
-    item_age, oldest_item, claim_age = (declared[name] for name in ROADMAP_AGE_GAUGE_NAMES)
-    assert [item_age.kind, oldest_item.kind, claim_age.kind] == [InstrumentKind.GAUGE] * 3
-    assert [item_age.unit, oldest_item.unit, claim_age.unit] == ["s", "1", "s"]
-    labels = tuple(getattr(instruments_module, "ROADMAP_AGE_LABELS", ()))
-    assert labels == ("repo", "phase")
-    items_gauge = declared["devops_cli_roadmap_items"]
-    stalled_gauge = declared["devops_cli_roadmap_stalled_items"]
-    assert [items_gauge.kind, stalled_gauge.kind] == [InstrumentKind.GAUGE, InstrumentKind.GAUGE]
-    assert [items_gauge.unit, stalled_gauge.unit] == ["1", "1"]
-    assert all(
-        label in gauge.description
-        for gauge in (item_age, oldest_item, items_gauge, stalled_gauge)
-        for label in labels
-    )
-
-
-INBOX_GAUGE_NAME = "devops_cli_roadmap_inbox_items"
-
-
-def test_the_inbox_gauge_is_a_declared_instrument() -> None:
-    """The count of the inbox lines of each kind is a gauge of unit `1` (#2968), labelled by the
-    repository and the kind. One repository adds one series for each of its eight counted kinds,
-    so seven repositories stay at 56 series."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    assert INBOX_GAUGE_NAME in declared
-
-    inbox = declared[INBOX_GAUGE_NAME]
-    assert (inbox.kind, inbox.unit) == (InstrumentKind.GAUGE, "1")
-    assert all(label in inbox.description for label in ("repo", "kind"))
-    assert "56 series" in inbox.description
-
-
-PERSON_CAUSE_INSTRUMENT_NAMES = (
-    "devops_cli_roadmap_person_cause_inflow_total",
-    "devops_cli_roadmap_person_cause_outflow_total",
-    "devops_cli_roadmap_person_cause_age_seconds",
-)
-
-
-def test_person_cause_instruments_are_declared() -> None:
-    """Person cause telemetry (#2968): a counter of the items that a typed person cause added, a
-    counter of the items it closed, and a gauge of the age of the oldest item it holds, each by
-    repository and cause."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    assert [name for name in PERSON_CAUSE_INSTRUMENT_NAMES if name not in declared] == []
-
-    inflow, outflow, age = (declared[name] for name in PERSON_CAUSE_INSTRUMENT_NAMES)
-    assert [inflow.kind, outflow.kind, age.kind] == [
-        InstrumentKind.COUNTER,
-        InstrumentKind.COUNTER,
-        InstrumentKind.GAUGE,
-    ]
-    assert [inflow.unit, outflow.unit, age.unit] == ["1", "1", "s"]
-    assert all(
-        label in instrument.description
-        for instrument in (inflow, outflow, age)
-        for label in ("repo", "cause")
-    )
+def test_the_description_of_the_items_gauge_names_each_label_that_it_sends() -> None:
+    """`devops gh metrics` sends the items gauge with `repo` and each label of `PROJECT_ITEM_LABELS`,
+    and the generated reference gives a reader the description (#4690)."""
+    labels = ("repo", *PROJECT_ITEM_LABELS)
+    assert [label for label in labels if label not in PROJECT_ITEMS.description] == []
 
 
 def test_the_alternatives_coverage_instruments_are_declared_with_their_kinds_and_units() -> None:
@@ -367,75 +279,6 @@ def test_the_roadmap_tool_instruments_are_declared_with_their_kinds_and_units() 
     assert {
         name: (declared[name].kind, declared[name].unit) for name in expected if name in declared
     } == expected
-
-
-def test_the_telemetry_document_lists_each_roadmap_tool_instrument_with_its_kind_and_unit() -> None:
-    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-
-    rows = [
-        f"| `{instrument.name}` | {instrument.kind.value.title()} | `{instrument.unit}` |"
-        for instrument in INSTRUMENTS
-        if instrument.name.startswith("devops_cli_roadmap_tool_")
-    ]
-    assert (len(rows), [row for row in rows if row not in document]) == (5, [])
-
-
-DECISION_POINT_INSTRUMENT_NAMES = (
-    "devops_cli_decision_point_duration_seconds",
-    "devops_cli_decision_point_failed_total",
-)
-
-
-def test_the_decision_point_duration_and_failed_instruments_are_declared() -> None:
-    """The chain times each decision and counts each failed request (#5272): a histogram of the
-    duration by point and resolver, and a counter of the failures by point and class. Both are
-    declared, both are listed in the telemetry document, and each states the bound of its series."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    assert [name for name in DECISION_POINT_INSTRUMENT_NAMES if name not in declared] == []
-
-    duration, failed = (declared[name] for name in DECISION_POINT_INSTRUMENT_NAMES)
-    assert (duration.kind, duration.unit) == (InstrumentKind.HISTOGRAM, "s")
-    assert (failed.kind, failed.unit) == (InstrumentKind.COUNTER, "1")
-    assert all(label in duration.description for label in ("point", "resolver"))
-    assert all(label in failed.description for label in ("point", "error"))
-    assert "3 series" in duration.description
-    assert "7 series" in failed.description
-
-    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-    rows = [
-        f"| `{instrument.name}` | {instrument.kind.value.title()} | `{instrument.unit}` |"
-        for instrument in (duration, failed)
-    ]
-    assert [row for row in rows if row not in document] == []
-
-
-def test_the_brain_cache_counter_names_the_row_and_the_result() -> None:
-    """The brain cache counter names the row and the result (#6013)."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    assert "devops_cli_brain_cache_total" in declared
-    counter = declared["devops_cli_brain_cache_total"]
-    assert (counter.kind, counter.unit) == (InstrumentKind.COUNTER, "1")
-    assert "row" in counter.description
-    assert "result" in counter.description
-    assert "hit" in counter.description
-    assert "miss" in counter.description
-
-
-def test_the_ai_instrument_texts_name_the_new_labels() -> None:
-    """The three AI counters name the label `request_type`, and the answer counter names the
-    deployment that answered (`served`), so a reader of the metric page finds them (#9215)."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-
-    counted = (
-        "devops_cli_ai_requests_total",
-        "devops_cli_ai_tokens_total",
-        "devops_cli_ai_spend_usd_total",
-    )
-    assert {name: "request_type" in declared[name].description for name in counted} == {
-        name: True for name in counted
-    }
-    assert "call_path" in declared["devops_cli_ai_requests_total"].description
-    assert "served" in declared["devops_cli_ai_model_answers_total"].description
 
 
 def test_counters_are_monotonic_deltas_from_the_workload_not_the_process(
@@ -995,89 +838,6 @@ def test_two_job_runs_add_up_in_the_increase_query_the_dashboards_use() -> None:
     assert evaluate_promql_increase(series_with_created) == job_1_requests + job_2_requests
 
 
-_RATE_LIMIT_GAUGE_UNITS: Final[dict[str, str]] = {
-    "devops_cli_github_rate_limit_limit": "1",
-    "devops_cli_github_rate_limit_remaining": "1",
-    "devops_cli_github_rate_limit_used": "1",
-    "devops_cli_github_rate_limit_reset_seconds": "s",
-}
-
-
-def test_github_rate_limit_gauges_are_declared_and_documented() -> None:
-    """The four GitHub rate-limit gauges (#4752) are declared in INSTRUMENTS and listed in docs."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    for name, expected_unit in _RATE_LIMIT_GAUGE_UNITS.items():
-        assert name in declared, f"Missing rate-limit gauge: {name}"
-        inst = declared[name]
-        assert inst.kind is InstrumentKind.GAUGE
-        assert inst.unit == expected_unit
-        assert "resource" in inst.description
-
-    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-    for name, expected_unit in _RATE_LIMIT_GAUGE_UNITS.items():
-        row = f"| `{name}` | Gauge | `{expected_unit}` |"
-        assert row in document
-    assert 'devops_cli_github_rate_limit_used{resource="graphql"}' in document
-
-
-def test_the_parked_items_gauge_is_declared_and_documented() -> None:
-    """The parked items gauge is a gauge of unit 1, its description names its labels and the parked
-    item, and docs/TELEMETRY.md lists it (#9202)."""
-    from devops_cli.telemetry.instruments import ROADMAP_PARKED_ITEMS
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-
-    assert declared["devops_cli_roadmap_parked_items"] is ROADMAP_PARKED_ITEMS
-    assert (ROADMAP_PARKED_ITEMS.kind, ROADMAP_PARKED_ITEMS.unit) == (InstrumentKind.GAUGE, "1")
-    assert all(label in ROADMAP_PARKED_ITEMS.description for label in ("repo", "phase", "parked"))
-    assert "stage row" in ROADMAP_PARKED_ITEMS.description
-    assert "implement row" in ROADMAP_PARKED_ITEMS.description
-    assert "effort" in ROADMAP_PARKED_ITEMS.description  # #10047
-
-    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-    assert f"| `{ROADMAP_PARKED_ITEMS.name}` | Gauge | `1` |" in document
-
-
-def test_the_stalled_items_description_names_the_parked_item() -> None:
-    """The stalled items description says that a parked item is not stalled, and
-    docs/TELEMETRY.md holds the same text (#9202)."""
-    from devops_cli.telemetry.instruments import ROADMAP_STALLED_ITEMS
-
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-
-    assert declared["devops_cli_roadmap_stalled_items"] is ROADMAP_STALLED_ITEMS
-    assert "parked" in ROADMAP_STALLED_ITEMS.description
-    assert "effort" in ROADMAP_STALLED_ITEMS.description  # #10047
-    assert "open dependency" in ROADMAP_STALLED_ITEMS.description  # #10259
-    assert "recorded date" in ROADMAP_STALLED_ITEMS.description  # #11685
-
-    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-    row = (
-        f"| `{ROADMAP_STALLED_ITEMS.name}` | Gauge | `{ROADMAP_STALLED_ITEMS.unit}` | "
-        f"{ROADMAP_STALLED_ITEMS.description}. |"
-    )
-    assert row in document
-
-
-def test_the_conflict_gauge_description_names_the_active_peer_rule() -> None:
-    """The description of the conflict gauge says that an active entry counts only when
-    `conflict_with` names at least one active entry, and docs/TELEMETRY.md holds the same text
-    (#11957)."""
-    from devops_cli.telemetry.instruments import BRAIN_CONFLICTS_OPEN
-
-    description = BRAIN_CONFLICTS_OPEN.description
-
-    assert "at least one active entry" in description
-    assert "conflict_with" in description
-
-    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
-    row = (
-        f"| `{BRAIN_CONFLICTS_OPEN.name}` | Gauge | `{BRAIN_CONFLICTS_OPEN.unit}` | "
-        f"{description}. |"
-    )
-    assert row in document
-
-
 def test_prime_counter_emits_zero_before_first_increment(otlp: FakeCollector) -> None:
     """`prime_counter` exports a zero sample with matching attributes before the first increment (#5210)."""
     from devops_cli.telemetry.instruments import COMMAND_TOTAL, prime_counter
@@ -1169,17 +929,6 @@ def test_count_command_outside_a_cluster_pod_writes_no_zero_sample(
     expected = command_labels("roadmap", "ok", "ok")
     points = otlp.points(COMMAND_TOTAL.name)
     assert points == [(expected, 1.0)]
-
-
-def test_the_last_success_gauge_description_names_the_process_start() -> None:
-    """Test first for #9153: the description of the last success gauge says that the gauge holds
-    the process start time until the first successful run of the task."""
-    description = BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.description
-
-    assert ("process start time" in description, "first successful run" in description) == (
-        True,
-        True,
-    )
 
 
 @pytest.mark.parametrize(

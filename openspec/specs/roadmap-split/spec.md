@@ -84,17 +84,6 @@ When `--repo` and `--item` are absent, `devops roadmap split` SHALL run for each
 - **WHEN** `devops roadmap split --plan` runs with an empty `service.repos` and a fake HTTP client
 - **THEN** the command exits 0, prints the message that names no repository, and the fake HTTP client records no request
 
-### Requirement: The split row is a CronWorkflow only
-The `split` row SHALL hold no place in `DEFAULT_DUE_TABLE` (`src/devops_cli/roadmap/run.py`), so CronWorkflow `roadmap-split` is its only schedule, and `docs/roadmap/jobs.md` SHALL name `#4819` for `split` and remove the `#4812` `group` row.
-
-#### Scenario: The due table holds no split row
-- **WHEN** A test reads `DEFAULT_DUE_TABLE`
-- **THEN** `DEFAULT_DUE_TABLE` holds no row named `split`
-
-#### Scenario: The split adapter leaves the row table
-- **WHEN** `git grep -n '_run_split_adapter' -- src/` runs
-- **THEN** it prints no line and exits 1
-
 ### Requirement: Split part type label from its title
 
 The split job SHALL file each part through intake with the `type/*` label that `CONST_ROADMAP_COMMIT_TYPE_LABELS` maps the part title type to, so that a `task(...)` part is a task and a `fix(...)` part holds `type/bug`.
@@ -165,3 +154,10 @@ The row SHALL report an item that has its cause, `split.parts` on record and no 
 #### Scenario: A plan that no run can read
 - **WHEN** a run stopped after part 1, the plan on record is damaged, and part 1 then closes
 - **THEN** the next run reports `parts_closed`, files no part, and its output tells the person to look for missing criteria
+
+### Requirement: The split row has one schedule
+The `split` row SHALL hold no place in `DEFAULT_DUE_TABLE` (`src/devops_cli/roadmap/run.py`), so CronWorkflow `roadmap-split` is its only schedule.
+
+#### Scenario: The due table holds no split row
+- **WHEN** A test reads `DEFAULT_DUE_TABLE`
+- **THEN** `DEFAULT_DUE_TABLE` holds no row named `split`

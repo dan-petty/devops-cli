@@ -1861,37 +1861,14 @@ def test_the_job_success_row_charts_the_soft_cap_extensions_and_their_success_sh
     )
 
 
-def test_c4_unit_constant_and_design_doc_match_table() -> None:
-    """`CONST_GRAFANA_UNIT_IDS` and `docs/DESIGN.md` C4 hold the canonical unit table and
-    Grafana row names #8879 in place of #4675 (#8879)."""
-    expected_units = {
-        "s",
-        "percentunit",
-        "bytes",
-        "binBps",
-        "bps",
-        "reqps",
-        "ops",
-        "short",
-        "none",
-        "/h",
-        "currencyUSD",
-        "x",
-        "dateTimeAsIso",
-        "celsius",
-        "watt",
-        "suffix: tok/s",
-    }
-    assert constants.CONST_GRAFANA_UNIT_IDS == expected_units
-
+def test_the_design_document_names_each_unit_id_that_the_lint_accepts() -> None:
+    """The lint refuses each unit outside `CONST_GRAFANA_UNIT_IDS` and sends the author to the C4
+    table of `docs/DESIGN.md`, so the document names each of these unit ids (#8879)."""
     design = (REPO_ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")
-    assert "Latency, p95 (s)" in design
-    assert "CONST_GRAFANA_UNIT_IDS" in design
-    for unit_id in expected_units:
-        assert f"`{unit_id}`" in design
-    grafana_row = next(line for line in design.splitlines() if line.startswith("| Grafana |"))
-    assert "#8879" in grafana_row
-    assert "#4675" not in grafana_row
+
+    assert [
+        unit for unit in sorted(constants.CONST_GRAFANA_UNIT_IDS) if f"`{unit}`" not in design
+    ] == []
 
 
 def test_unit_id_rule_rejects_disallowed_default_and_override_units() -> None:

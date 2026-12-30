@@ -165,7 +165,7 @@ If the job cannot confirm the ADR of a reply, it SHALL drop the number, keep the
 - **THEN** the check has the verdict `none`
 
 ### Requirement: The model proposes in-use and the job confirms it
-The reply MAY hold `in_use`, and `src/devops_cli/ai/tasks/roadmap_alternatives.md` SHALL state that `in_use` covers tools named as the proposed solution. The job SHALL set `in-use` via `item_names_tool` when the verdict is `covers` or `partly`, no ADR rejected the tool, and either the text names the tool URL/`reply.tool_name` or `in_use` is true with inventory matching. The job SHALL ignore its block and refine section, and name the tool in the check.
+The reply MAY hold `in_use`. The job SHALL set `in-use` via `item_names_tool` when the verdict is `covers` or `partly`, no ADR rejected the tool, and either the text names the tool URL/`reply.tool_name` or `in_use` is true with inventory matching. The job SHALL ignore its block and refine section, and name the tool in the check.
 
 #### Scenario: The body names the tool
 - **WHEN** the reply gives `covers` for `https://github.com/example/scanner` with `in_use` true, and the body says "Run example/scanner on each file."
