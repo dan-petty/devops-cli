@@ -985,11 +985,14 @@ def _check_plan(
         _log_check(failed or ("clean" if plan else "no_check"), spend, seconds=seconds)
         return [], None
     task = _repair_task(findings, defects)
+    first = log.unverified
     messages, result = _repair_plan(agent, clone, inputs, log, history, plan.commit, task)
     ended = f"{failed}, {result}" if failed else result
     _log_check(ended, spend, len(findings) + len(defects), seconds)
-    # `publish` refuses a plan with a finding, so the edits of a stopped repair are never worse.
+    # A plan with a finding cannot pass `publish`, which checks the edits of a stopped repair again.
     fall_back = result.startswith("repair_") and not findings
+    if fall_back or (result != "repaired" and log.unverified is None):
+        log.unverified = first
     return messages, plan.commit if fall_back else None
 
 
@@ -1015,9 +1018,9 @@ def _repair_plan(
 ) -> tuple[list[ModelMessage], str]:
     """Give the repair `task` of the plan in `commit` to `agent`. Gives the messages of the run and
     its result: `repaired`, `kept` when the plan did not change, `repair_failed` when the run
-    stopped, or `repair_unverified` when it ended with no check of its edits. Only a repaired plan
-    loses the unverified end of the first run."""
-    first, log.unverified = log.unverified, None
+    stopped, or `repair_unverified` when it ended with no check of its edits. `log` holds the
+    unverified end of this run only."""
+    log.unverified = None
     result = "repaired"
     with capture_run_messages() as messages:
         try:
@@ -1033,8 +1036,6 @@ def _repair_plan(
                 result = "kept"
         except _RUN_ERRORS as error:
             result = f"repair_failed ({type(error).__name__})"
-    if result != "repaired":
-        log.unverified = first
     return messages, result
 
 

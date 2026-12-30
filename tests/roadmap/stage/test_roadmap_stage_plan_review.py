@@ -395,9 +395,9 @@ def test_the_agent_removes_the_text_like_a_secret_that_publish_refuses(
 
 
 @pytest.mark.parametrize(
-    ("author", "kept"),
+    ("author", "kept", "end"),
     [
-        ((say("done"), ModelHTTPError(402, "test-model")), "Second."),
+        ((say("done"), ModelHTTPError(402, "test-model")), "Second.", StageEnd.ENDED),
         (
             (
                 say("done"),
@@ -405,12 +405,17 @@ def test_the_agent_removes_the_text_like_a_secret_that_publish_refuses(
                 say("done"),
             ),
             "Third.",
+            StageEnd.UNVERIFIED,
         ),
     ],
     ids=["model-error", "no-check"],
 )
 def test_a_repair_that_stops_after_it_removes_a_finding_hands_over_its_edits(
-    phase: Phase, capsys: pytest.CaptureFixture[str], author: tuple[Any, ...], kept: str
+    phase: Phase,
+    capsys: pytest.CaptureFixture[str],
+    author: tuple[Any, ...],
+    kept: str,
+    end: StageEnd,
 ) -> None:
     """`publish` refuses the checked plan in each case, so the fallback to it helps no one."""
     password = "pass,word9"
@@ -418,6 +423,7 @@ def test_a_repair_that_stops_after_it_removes_a_finding_hands_over_its_edits(
 
     run = phase(_search(DEFECT), _confirm(), plans=(example, "Second."), author=author)
 
+    assert run.outcome.end is end
     assert kept in run.patch
     assert password not in run.patch
     assert _result(capsys).startswith("repair_")
