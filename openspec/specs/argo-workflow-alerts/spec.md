@@ -46,3 +46,10 @@ The product alerts over the Workflows that the Argo Workflows controller runs in
 #### Scenario: Pending that clears
 - **WHEN** the Pending count falls to 0 within 15 minutes
 - **THEN** the alert does not fire
+
+### Requirement: The failed run alert names the query of a row error
+The description of `ArgoWorkflowFailed` SHALL hold the Loki query of the error of a failed row of `roadmap-sweep` or `roadmap-metrics`, because the pod log does not hold it. The rule expression, `for` duration and severity SHALL stay unchanged.
+
+#### Scenario: A failed run
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool cases of a failed template
+- **THEN** the description of the alert holds the query

@@ -27,7 +27,7 @@ tests:
               name: example
             exp_annotations:
               summary: "A run of the Argo WorkflowTemplate example failed in the last hour"
-              description: "A Workflow of the WorkflowTemplate example ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+              description: 'A Workflow of the WorkflowTemplate example ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting). The pod log of roadmap-sweep and roadmap-metrics does not hold the error of a failed row, so read it with {service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The .+ of [^ ]+ (failed|ended)".'
 
   - name: The first failure of a template, a series that starts at 1, fires ArgoWorkflowFailed
     interval: 1m
@@ -43,7 +43,7 @@ tests:
               name: fresh
             exp_annotations:
               summary: "A run of the Argo WorkflowTemplate fresh failed in the last hour"
-              description: "A Workflow of the WorkflowTemplate fresh ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+              description: 'A Workflow of the WorkflowTemplate fresh ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting). The pod log of roadmap-sweep and roadmap-metrics does not hold the error of a failed row, so read it with {service_name=~"roadmap-sweep|roadmap-metrics"} |~ "^The .+ of [^ ]+ (failed|ended)".'
 
   - name: A template with only Succeeded runs in the last hour does not fire ArgoWorkflowFailed
     interval: 1m
