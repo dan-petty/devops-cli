@@ -1155,6 +1155,31 @@ def test_a_failed_benchmark_task_redacts_the_secret_in_exception_text(
     assert _BENCHMARK_EXCEPTION_TOKEN not in caplog.text
 
 
+def test_a_failed_peer_evaluation_redacts_the_secret_in_exception_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A secret in the text of a failed peer evaluation reaches neither the log nor the grade."""
+    mock_client = MagicMock()
+    mock_client.chat.side_effect = RuntimeError(f"bad credential {_BENCHMARK_EXCEPTION_TOKEN}")
+    b_runner = BenchmarkRunner(
+        models=["mock-model"], tasks=[BENCHMARK_TASKS[0]], servers=["http://localhost:11434"]
+    )
+    response = TaskResponse(
+        task_id=BENCHMARK_TASKS[0].id,
+        model="mock-model",
+        provider="ollama",
+        response="A candidate response.",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.benchmark.runner"):
+        grade = b_runner._evaluate_response(BENCHMARK_TASKS[0], response, "mock-model", mock_client)
+
+    assert "<masked-github-token>" in grade.feedback
+    assert _BENCHMARK_EXCEPTION_TOKEN not in grade.feedback
+    assert "<masked-github-token>" in caplog.text
+    assert _BENCHMARK_EXCEPTION_TOKEN not in caplog.text
+
+
 def test_the_log_of_a_failed_task_names_the_model_by_its_position(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

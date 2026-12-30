@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from devops_cli.ai.benchmark.document_chunker import SectionRetrievalTask
 from devops_cli.ai.benchmark.embedding_runner import (
     EmbeddingBenchmarkRunner,
+    _failure_reason,
 )
 from devops_cli.ai.benchmark.embedding_tasks import (
     get_embedding_eval_dataset,
@@ -22,6 +23,7 @@ from devops_cli.ai.benchmark.embedding_tasks import (
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.vector_similarity import cosine_similarity
 from devops_cli.commands.benchmark import app
+from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.security import SSRFBlockedError
 from devops_cli.models.benchmark import (
@@ -42,6 +44,22 @@ runner = CliRunner()
 # authentication. The secret must reach the server and nothing that the benchmark writes (#2481).
 _SERVER_SECRET = "FAKE-2481-value"
 _SERVER_WITH_USERINFO = f"http://bench-user:{_SERVER_SECRET}@example.com:11434"
+
+_EMBEDDING_EXCEPTION_TOKEN = "ghp_" + "a1B2C3d4" * 4 + "e5F6"
+
+
+def test_an_embedding_failure_redacts_the_secret_before_the_cut() -> None:
+    """A secret in the text of a failed embedding run reaches neither the log nor the report."""
+    prefix = "RuntimeError: "
+    # The token starts near the end of the cut, so a cut before the mask would split it.
+    start = CONST_MAX_ERROR_DETAIL_LENGTH - len(_EMBEDDING_EXCEPTION_TOKEN) + 2
+    exc = RuntimeError("A" * (start - len(prefix) - 1) + " " + _EMBEDDING_EXCEPTION_TOKEN)
+
+    reason = _failure_reason(exc)
+
+    assert "<masked-github-token>" in reason
+    assert _EMBEDDING_EXCEPTION_TOKEN not in reason
+    assert "ghp_" not in reason
 
 
 def test_cosine_similarity() -> None:
