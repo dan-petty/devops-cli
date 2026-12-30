@@ -1,9 +1,10 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-30
 decision-makers: [owner]
 issue: 12137
 kind: tool
+body-hash: efc0cbd1c0cbda675e12f7d3fe05e440878c02cc5d7d3554d765b44726964d0b
 ---
 
 # Technoscaper draws the pictures of the projects
@@ -62,4 +63,4 @@ Exit cost: new pictures from the same texts with another tool. The texts, the ru
 ## More Information
 
 - Issue #12137, and [ADR 0024](0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) for the design base.
-- Change: `openspec/changes/12137-drawing-rules/`.
+- Change: `openspec/changes/archive/2026-12-30-12137-drawing-rules/`.

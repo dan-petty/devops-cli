@@ -33,7 +33,7 @@ None.
 **Premise verdict:** holds
 
 - `git grep -il technoscaper origin/main -- docs src` prints nothing: the design spec does not name the project.
-- Technoscaper at 5604def draws a Mermaid text from its address. The trial of 2026-12-30 drew three texts of 8 to 11 boxes in both styles at 1200 x 630 px, with software rendering. The steps of `docs/DESIGN.md`, run as written, gave a pair of 82 KB and 334 KB in 70 seconds.
+- Technoscaper at 5604def draws a Mermaid text from its address. The trial of 2026-12-30 drew three texts of 8 to 11 boxes in both styles at 1200 x 630 px, with software rendering. The steps of `docs/DESIGN.md`, run as written, gave a pair of 80 KiB and 326 KiB in 70 seconds.
 - The four grounds have an OKLCh chroma of 0.0153 or less in both themes, so rule D11 holds with no change of a token.
 
 ## Existing Tool Considered

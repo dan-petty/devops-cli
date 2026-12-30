@@ -112,7 +112,7 @@ def test_table_markup() -> None:
 
 
 def test_status_marks() -> None:
-    """Each status ('OK', 'Warn', 'Fail', 'Info') renders its inline SVG shape alongside its word."""
+    """Each status of rule T6 renders its inline SVG shape alongside its word."""
     html = render_report(**sample_context())
     doc = _parse_html(html)
     marks = [
@@ -124,11 +124,14 @@ def test_status_marks() -> None:
         assert svgs, f"Status mark missing SVG: {mark.text}"
         by_word[mark.text] = svgs[0]
 
-    assert set(by_word) >= {"OK", "Warn", "Fail", "Info"}
+    assert set(by_word) >= {"OK", "Warn", "Fail", "Info", "Not known"}
     assert _find_all(by_word["OK"], "circle")
     assert _find_all(by_word["Warn"], "polygon")
     assert _find_all(by_word["Fail"], "polygon")
     assert _find_all(by_word["Info"], "rect")
+    assert [
+        ring.attrs.get("stroke-dasharray") for ring in _find_all(by_word["Not known"], "circle")
+    ] == ["2.6 1.8"]
 
 
 def test_slo_tile() -> None:

@@ -154,6 +154,23 @@ def test_the_rules_of_each_family_have_consecutive_numbers() -> None:
     }
 
 
+def test_each_table_row_has_the_cells_of_its_header() -> None:
+    """A `|` with no backslash ends a cell, also in a code span, and GitHub drops each cell after
+    the last column. Then a rule ends in the middle of its text."""
+    cells = 0
+    cut: list[str] = []
+    for line in DESIGN_SPEC.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            cells = 0
+            continue
+        found = len(re.findall(r"(?<!\\)\|", line)) - 1
+        cells = cells or found
+        if found != cells:
+            cut.append(line[:40])
+
+    assert cut == []
+
+
 @pytest.mark.parametrize("mode", THEME_MODES)
 def test_each_ground_behind_text_is_quiet(mode: ThemeMode) -> None:
     """Rule D11: the strong color belongs to the drawing and not behind the text."""

@@ -401,11 +401,11 @@ A button of the login page under the pointer SHALL have `color.bg` on `color.fg`
 - **AND** at 400 px the table scrolls in its box, the page does not scroll to the side, and the word of a status in a cell is on one line with the baseline of its row
 
 ### Requirement: The status mark has one form in the phosphor layer and in the reports
-`phosphor-status` SHALL have the box, the text and the status colors of the `.status-mark` of `report.css`. `docs/DESIGN.md` SHALL give the four shapes of the report template.
+`phosphor-status` SHALL have the box, the text and the status colors of the `.status-mark` of `report.css`. `docs/DESIGN.md` SHALL give the five shapes of the report template. The state "Not known" SHALL have a dashed circle in the neutral color of the state Info. The `.status-mark` of the web bundle SHALL have the same color for each of the five states.
 
 #### Scenario: The two status marks are compared
 - **WHEN** the test compares the declarations of `phosphor-status` and of `.status-mark`, and the shapes of `docs/DESIGN.md` and of `report.html.j2`
-- **THEN** the display, the alignment, the gap, the font, the size, the line height, the four colors and the four shapes are equal
+- **THEN** the display, the alignment, the gap, the font, the size, the line height, the colors of the five states and the five shapes are equal
 
 ### Requirement: A menu item reads its selected state from the ARIA attribute
 `phosphor-menu__item` SHALL show no browser style on a button, and a link and a button SHALL have the same height. It SHALL show inverse video with `aria-pressed="true"` and with an `aria-current` that is not `false`.
@@ -518,3 +518,17 @@ A menu of Argo CD SHALL have `color.bg` with a line of `color.border-strong` aro
 #### Scenario: Lines of a menu
 - **WHEN** a browser test opens a menu in each theme
 - **THEN** the line around it has `color.border-strong`, and the line below an item and below a disabled item has `color.border`
+
+### Requirement: The design spec numbers each rule of its families
+`docs/DESIGN.md` SHALL hold the chart rules C1 to C15, the table rules T1 to T10, the drawing rules D1 to D13, the fact rules F1 to F8 and the page rules P1 to P7, each one time and in order.
+
+#### Scenario: A rule number is absent or twice
+- **WHEN** the test reads each table with the header Rule, Name and Rule text
+- **THEN** each family has consecutive numbers from 1 to its last rule
+
+### Requirement: Each ground behind text is quiet
+`color.bg`, `color.surface`, `color.screen` and `color.band` SHALL have an OKLCh chroma of 0.02 or less in each theme.
+
+#### Scenario: The grounds are measured
+- **WHEN** the test converts the four built colors of the light and of the dark theme to OKLCh
+- **THEN** no chroma is more than 0.02

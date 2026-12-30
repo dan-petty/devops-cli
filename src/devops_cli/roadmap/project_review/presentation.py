@@ -335,7 +335,7 @@ def format_fact_display(fact: Fact) -> tuple[str, bool]:
 
 
 def status_mark_key(raw: str) -> str:
-    """Map review/SLO/fact status words into the 4 DESIGN.md T6 mark keys."""
+    """Map review/SLO/fact status words into four of the DESIGN.md T6 mark keys."""
     lower = raw.strip().lower()
     if lower in {"ok", "met", "pass", "passed", "success", "completed", "merged"}:
         return "OK"

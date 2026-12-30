@@ -259,6 +259,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0080](0080-vue-start-page-is-the-cluster-start-page.md) | The Vue start page is the cluster start page | accepted | 2026-12-22 | supersedes 0039 |
 | [0081](0081-cluster-reviews-start-no-static-scanner.md) | Cluster reviews start no static scanner | accepted | 2026-12-24 | supersedes 0076 |
 | [0082](0082-agent-pods-reach-named-hosts-through-a-proxy.md) | Agent pods reach named hosts through a proxy | accepted | 2026-12-26 | - |
-| [0083](0083-technoscaper-draws-the-pictures-of-the-projects.md) | Technoscaper draws the pictures of the projects | proposed | 2026-12-30 | - |
+| [0083](0083-technoscaper-draws-the-pictures-of-the-projects.md) | Technoscaper draws the pictures of the projects | accepted | 2026-12-30 | - |
 
 <!-- ADR_INDEX_END -->
