@@ -199,11 +199,11 @@ def test_intake_is_due_for_a_record_with_no_newest_issue_only_when_the_row_never
     ) == (True, False, False)
 
 
-def test_batch_and_scoped_intake_step_contract_and_no_refine_mark(
+def test_batch_and_scoped_intake_step_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Batch intake step passes `DEFAULT_ROADMAP_INTAKE_LIMIT`, writes no `refine_due` stamp for a
-    placed P0 fix, and scoped intake keeps ADR 0077 record rules (#4567)."""
+    """Batch intake step passes `DEFAULT_ROADMAP_INTAKE_LIMIT`, a placed P0 fix is due for refine,
+    and scoped intake keeps ADR 0077 record rules (#4567)."""
     from devops_cli.roadmap.steps.intake import run_intake_step
 
     store = InMemoryRoadmapStore(repo=REPO)

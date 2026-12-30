@@ -13,10 +13,16 @@ if TYPE_CHECKING:
 import pytest
 import time_machine
 
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config import constants
 from devops_cli.roadmap.body_hash import hash_text
-from devops_cli.roadmap.post_merge_step import PostMergeStepKind, post_merge_step_kind
+from devops_cli.roadmap.post_merge_step import (
+    POST_RELEASE_AGENT_CRITERION,
+    PostMergeStepKind,
+    post_merge_step_kind,
+)
 from devops_cli.roadmap.refine.refine import (
+    CannotBuild,
     NextStep,
     QuestionAnswer,
     _wait_refs,
@@ -707,29 +713,18 @@ def test_wait_refs_ignores_cross_repo_pr_link_and_resolves_qualified_repo_refs()
     )
 
 
-def test_prompts_and_docs_match_agent_live_proof_rules() -> None:
-    reply_prompt = Path("src/devops_cli/ai/tasks/roadmap_refine_reply.md").read_text(
-        encoding="utf-8"
-    )
-    proposal_prompt = Path("src/devops_cli/ai/tasks/roadmap_refine_proposal.md").read_text(
-        encoding="utf-8"
-    )
+def test_the_prompts_and_the_documents_name_each_part_that_code_reads() -> None:
+    """The code looks for the name of the criterion in the reply, for the keys of `CannotBuild` and
+    for the marker in a comment that an agent writes from the document (#8455)."""
+    reply_prompt = load_task_prompt("roadmap_refine_reply.md")
+    proposal_prompt = load_task_prompt("roadmap_refine_proposal.md")
     refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
     inbox_doc = Path("docs/roadmap/inbox.md").read_text(encoding="utf-8")
 
-    assert "Pending an agent after the release" in reply_prompt
-    assert "changes no file" in reply_prompt
-    assert "no proposal" in reply_prompt
-    assert "agent_command" in proposal_prompt
-    assert "changes no file" in proposal_prompt
-    assert "no proposal" in proposal_prompt
-    assert "Pending an agent after the release" in refine_doc
-    assert "`agent`" in refine_doc
-    assert "agent_command" in refine_doc
+    assert POST_RELEASE_AGENT_CRITERION in reply_prompt
+    assert [key for key in CannotBuild.model_fields if f"`{key}`" not in proposal_prompt] == []
     assert constants.CONST_ROADMAP_REFINE_RULES_SINCE.isoformat() in refine_doc
-    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 3, 18, 0, tzinfo=UTC)
-    assert "`agent`" in inbox_doc
-    assert "<!-- devops-roadmap-agent-result -->" in inbox_doc
+    assert constants.CONST_ROADMAP_AGENT_RESULT_MARKER in inbox_doc
 
 
 def test_person_wait_ignores_cross_repo_pr_link_and_wakes_on_own_qualified_ref(
