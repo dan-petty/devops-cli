@@ -61,6 +61,7 @@ resources:
 - networkpolicy-infra.yaml
 - networkpolicy-openrouter-reconcile.yaml
 - networkpolicy-research.yaml
+- networkpolicy-roadmap-task.yaml
 - networkpolicy-grade-check.yaml
 - networkpolicy-outcome-fit.yaml
 - networkpolicy-roadmap-funnel.yaml

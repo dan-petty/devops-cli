@@ -1294,6 +1294,13 @@ DEFAULT_ROADMAP_TASK_MAX_ACTIONS: int = 5
 # tool of refine keep their own limits of 3 and 10.
 DEFAULT_ROADMAP_TASK_PAGE_FETCH_MAX: int = 30
 DEFAULT_ROADMAP_TASK_MAX_SEARCH_QUERIES: int = 40
+# What the task job does with an alert issue (#12183): `off` starts no run, `shadow` runs and writes
+# the result to the log only, `on` writes the comment.
+AlertRunMode = Literal["off", "shadow", "on"]
+DEFAULT_ROADMAP_TASK_ALERTS_MODE: AlertRunMode = "off"
+DEFAULT_ROADMAP_TASK_ALERTS_TOKEN_BUDGET: int = 1_000_000
+DEFAULT_ROADMAP_TASK_ALERTS_TIME_LIMIT_MINUTES: int = 15
+DEFAULT_ROADMAP_TASK_ALERTS_MAX_RUNS_PER_DAY: int = 10
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3
 DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI

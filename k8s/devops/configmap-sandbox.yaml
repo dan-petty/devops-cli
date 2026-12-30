@@ -337,6 +337,9 @@ data:
       task:
         mode: "on"
         time_limit_minutes: 30
+        # The run on an alert issue of a private repository (#12183): `off`, `shadow` or `on`.
+        alerts:
+          mode: "off"
       # Docs-audit turned on: each family with 5 or more findings reached 90% precision (#5161).
       docs_audit:
         mode: "on"

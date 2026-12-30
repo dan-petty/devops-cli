@@ -3464,6 +3464,15 @@ class RoadmapMessages:
         "The item is a task: it has the label type/task. No code and no test are written for it, "
         "so refine leaves it alone."
     )
+    refine_left_alert: str = (
+        "The item is an alert issue: the task job looks for its cause first. Refine takes the item "
+        "after the result, or {hours} hours after the issue opened."
+    )
+    # The comment of an alert run that ended with no reply (#12183).
+    alert_stopped: str = (
+        "The investigation of this alert stopped: {reason}\n\nRefine now takes the issue without a "
+        "cause. The next episode of the alert starts a new run."
+    )
     # The comment of a task run that ended with no reply, or whose reply GitHub refused (#11368).
     task_stopped: str = (
         "The task run stopped: {reason}\n\nThe same text starts no second run. Edit "
