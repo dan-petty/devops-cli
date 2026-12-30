@@ -9,7 +9,7 @@
 
 ## 2. The alert (documents)
 
-- [x] 2.1 Give the query in the description of `ArgoWorkflowFailed` and in the Alerting table
+- [x] 2.1 Give the query in the description of `ArgoWorkflowFailed`, and point to it in the Alerting table
   - Verification: `$ uv run pytest -q -n 3 tests/prometheus`
   - Verification: `$ uv run devops docs check`
 

@@ -6,7 +6,7 @@ A failed row of `roadmap-sweep` writes its error only through the OpenTelemetry 
 ## What Changes
 - `src/devops_cli/ai/tasks/roadmap_alert.md`: the prompt names the query of the row error, says what `ci_infra` means, and allows `no_change` for a failed row only with the text of the error.
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`: the description of `ArgoWorkflowFailed` holds the same query.
-- `k8s/README.md` states the query in the Alerting table.
+- The Alerting table of `k8s/README.md` points to the query.
 
 The change fits one pull request.
 
