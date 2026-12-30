@@ -119,6 +119,7 @@ def test_each_investigate_call_names_its_agent() -> None:
         "roadmap/refine/refine_judge.py": ["refine_judge"],
         "roadmap/resolve_answer.py": ["resolve_answer"],
         "roadmap/steps/review_confirm.py": ["review_confirm", "review_search", "review_defects"],
+        "roadmap/alert_agent.py": ["alert_agent"],
         "roadmap/task_agent.py": ["task_agent"],
     }
 

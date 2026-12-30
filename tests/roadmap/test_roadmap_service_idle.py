@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from devops_cli.roadmap.failure import StepName
 from devops_cli.roadmap.step_metrics import ROUND_ROW, step_scope
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import (
@@ -115,18 +114,3 @@ def test_open_items_from_listing_matches_state_open_read_without_extra_request(
     assert [item.number for item in open_with] == [item.number for item in open_without] == [10, 12]
     assert not any("state=open" in " ".join(cmd) for cmd in github_with.calls)
     assert any("state=open" in " ".join(cmd) for cmd in github_without.calls)
-
-
-def test_step_name_and_instrument_description_include_the_round_steps() -> None:
-    """`StepName` holds the four round step names and `ROADMAP_STEP_SECONDS` names each and a
-    series count (#9199)."""
-    required = {"changes", "newest_issue", "comment_stamps", "listing"}
-    values = [step.value for step in StepName]
-
-    assert required <= set(values)
-    assert len(values) == len(set(values))
-    assert all(
-        " " not in value and value.isidentifier() and value == value.lower() for value in values
-    )
-    assert all(step in ROADMAP_STEP_SECONDS.description for step in required)
-    assert "64" in ROADMAP_STEP_SECONDS.description

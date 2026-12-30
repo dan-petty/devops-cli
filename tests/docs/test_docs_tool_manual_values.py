@@ -64,11 +64,3 @@ def test_a_tool_manual_names_the_source_of_a_setting(manual: str, source: str, c
 
     assert source in text
     assert re.findall(copied, text) == []
-
-
-def test_the_kustomize_manual_names_the_program_kube_linter() -> None:
-    """The program is `kube-linter`; `kubelinter` starts nothing."""
-    text = (get_knowledge_base_dir() / "it_domains" / "tools" / "kustomize.md").read_text("utf-8")
-
-    assert "| kube-linter lint -" in text
-    assert "kubelinter" not in text

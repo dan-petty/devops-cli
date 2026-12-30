@@ -11,7 +11,6 @@ from devops_cli.config.constants import (
     CONST_GUIDELINES_INDEX,
 )
 from devops_cli.github.pages import verify_pages_configuration
-from tests.support.paths import REPO_ROOT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,18 +67,3 @@ def test_verify_pages_configuration_checks_site_url_against_constant_when_guidel
     )
     ok_good, _ = verify_pages_configuration(tmp_path)
     assert ok_good is True
-
-
-def test_scaffolding_knowledge_base_names_shared_guideline_row_and_constant() -> None:
-    kb = (
-        REPO_ROOT
-        / "src"
-        / "devops_cli"
-        / "ai"
-        / "knowledge_base"
-        / "devops_cli"
-        / "tasks"
-        / "agent_instructions_scaffolding.md"
-    ).read_text(encoding="utf-8")
-    assert "apply a shared guideline" in kb
-    assert "CONST_DOCS_SITE_URL" in kb

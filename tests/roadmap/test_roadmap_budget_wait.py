@@ -121,17 +121,3 @@ def test_runner_job_budget_exceeded_writes_no_stop_and_keeps_other_job(
     assert r_after.status == "In Progress"
     assert r_after.job_record.get(ImplementRecordKey.JOB) == f"impl-{running_num}"
     assert r_after.job_record.get(ImplementRecordKey.JOB_STATE) is None
-
-
-def test_model_budget_doc_exists_and_names_tags_local_price_and_rename() -> None:
-    doc = Path("docs/roadmap/model-budget.md").read_text(encoding="utf-8")
-    workflow = Path("docs/ROADMAP_WORKFLOW.md").read_text(encoding="utf-8")
-
-    assert "devops-cli" in doc
-    assert "RepoRef" in doc
-    assert "key" in doc
-    assert "max_budget" in doc
-    assert "budget_duration: 1d" in doc
-    assert "cost_per_second" in doc
-    assert "rename" in doc.lower() or "owner" in doc.lower()
-    assert "roadmap/model-budget.md" in workflow

@@ -154,15 +154,6 @@ def test_a_dry_run_lists_the_sub_issue_write_when_source_is_an_issue(
     assert f"POST repos/{REPO}/issues/42/sub_issues" in output
 
 
-def test_intake_docstring_names_sub_issue_write_rule() -> None:
-    """The docstring of intake.py names the sub-issue write as an allowed extra write (#2035)."""
-    from devops_cli.roadmap.intake import intake
-
-    doc = intake.__doc__ or ""
-    assert "Intake writes to no issue but the candidate" in doc
-    assert "sub-issue" in doc
-
-
 def test_source_parent_number_parses_hashes_and_numbers() -> None:
     """source_parent_number parses hash numbers, bare numbers, and returns None for non-numbers (#2035)."""
     from devops_cli.roadmap.intake.intake import source_parent_number

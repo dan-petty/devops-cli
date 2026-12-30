@@ -158,7 +158,7 @@ def _proposals(
     for index, action in enumerate(_merged_updates(actions)):
         refusal = None
         if action.kind is ActionKind.UPDATE_ISSUE:
-            target = _tried(partial(store.issue, action.number, fresh=True))
+            target = tried(partial(store.issue, action.number, fresh=True))
             if target is None or target.pull_request:
                 refusal = "it names no issue."
             elif target.state is not GitHubState.OPEN:
@@ -195,7 +195,7 @@ def _fitted(
     return f"{head}\n\nThe report is cut here. Full report: `devops store get artifacts {key}`"
 
 
-def _tried[T](write: Callable[[], T]) -> T:
+def tried[T](write: Callable[[], T]) -> T:
     """The result of `write`, tried again on a transient fault or a change of the item during the
     write. The reply is in the memory of this process only, and a new pod gets another one."""
     retrying = Retrying(
@@ -353,18 +353,18 @@ def publish_task(
     proposals = _proposals(store, reply.actions, max_actions)
     left = [proposal for proposal in proposals if proposal.refusal is not None]
     text = _fitted(_evidence(reply, left), repo=repo, number=number, artifact=artifact)
-    comment_url = _tried(lambda: _post(store, number, run, text))
+    comment_url = tried(lambda: _post(store, number, run, text))
     made, skipped = 0, len(left)
     for proposal in proposals:
         if proposal.refusal is None:
-            outcome = _tried(
+            outcome = tried(
                 partial(_run_action, store, number, proposal.index, proposal.action, run)
             )
             made += bool(outcome)
             skipped += outcome is None
     answered = reply.verdict is TaskVerdict.ANSWERED and not skipped
-    closed = answered and _tried(lambda: _close(store, item))
-    returned = not closed and _tried(lambda: _return_item(store, item))
+    closed = answered and tried(lambda: _close(store, item))
+    returned = not closed and tried(lambda: _return_item(store, item))
     return TaskPublish(
         comment_url=comment_url, made=made, skipped=skipped, closed=closed, returned=returned
     )
@@ -375,8 +375,8 @@ def record_stop(store: RoadmapStore, item: Item, reason: str) -> None:
     return to New. No finding and no action stands, and the same text starts no second run."""
     text = MESSAGES.roadmap.task_stopped.format(reason=_public(reason.strip()) or "unknown")
     run = _run_id()
-    _tried(lambda: _post(store, item.number, run, text))
-    _tried(lambda: _return_item(store, item))
+    tried(lambda: _post(store, item.number, run, text))
+    tried(lambda: _return_item(store, item))
 
 
-__all__ = ["TaskPublish", "publish_task", "record_stop"]
+__all__ = ["TaskPublish", "publish_task", "record_stop", "tried"]

@@ -111,13 +111,6 @@ Every request that `devops roadmap sweep` sends SHALL name a row other than `oth
 - **WHEN** ast-grep scans `with request_scope(repo=repo):` in a file under `src/`
 - **THEN** the rule `github-request-scope-row` reports it
 
-### Requirement: Declared rate-limit gauge instruments
-`INSTRUMENTS` SHALL declare four gauges with the label `resource` only: `devops_cli_github_rate_limit_limit` (`1`), `devops_cli_github_rate_limit_remaining` (`1`), `devops_cli_github_rate_limit_used` (`1`), and `devops_cli_github_rate_limit_reset_seconds` (`s`).
-
-#### Scenario: Four gauges declared and documented
-- **WHEN** `tests/telemetry/test_telemetry_instruments.py` checks `INSTRUMENTS` and `docs/TELEMETRY.md`
-- **THEN** All four gauges are `InstrumentKind.GAUGE` with unit `1` (`s` for reset), name only the `resource` label, and appear in `docs/TELEMETRY.md`.
-
 ### Requirement: Session, gh, and refresh rate-limit gauges
 The rate limiter SHALL emit the rate-limit gauges for each non-absent header or resource field from GitHub session responses, `gh` command outputs, and `GET /rate_limit` refreshes, and SHALL change no gauge when a response carries no rate-limit header.
 
@@ -203,9 +196,9 @@ A test SHALL walk each `devops` command that a container of a pod template in `k
 - **WHEN** the test walks the pod templates of `k8s/devops/`, and `uv run devops k8s lint k8s/devops` runs
 - **THEN** each of the 33 commands is either one of the 19 that reach a `request_scope` call naming `repo` and `row` with the row of the test's table, or one of the 14 that the table names with a reason, and both commands pass
 
-### Requirement: Cluster documentation names the requests that count as other
-`docs/CLUSTER.md` SHALL state which GitHub requests count as `repo="other"` and which count as `row="other"`.
+### Requirement: The rate limiter sends four rate-limit gauges
+The rate limiter SHALL send four gauges with the label `resource` only: `devops_cli_github_rate_limit_limit` (`1`), `devops_cli_github_rate_limit_remaining` (`1`), `devops_cli_github_rate_limit_used` (`1`), and `devops_cli_github_rate_limit_reset_seconds` (`s`).
 
-#### Scenario: A reader finds the requests that count as other
-- **WHEN** a test reads the paragraph of `docs/CLUSTER.md` about `devops_cli_github_requests_total`
-- **THEN** the paragraph states that a value that no scope names is `other`, and names `devops roadmap brain daily`, `devops roadmap eval funnel`, `devops infra drift`, `devops research sweep`, `devops mcp serve` and `devops serve` as commands whose requests count as `other`
+#### Scenario: A refresh sends the four gauges
+- **WHEN** `gh api rate_limit` answers with the quotas of `core` and `graphql`
+- **THEN** the collector receives each of the four gauges for `core` and for `graphql`, with the values of the answer

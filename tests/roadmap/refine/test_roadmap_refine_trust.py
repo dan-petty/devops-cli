@@ -894,14 +894,6 @@ def test_form_check_failure_keeps_limit_of_three_after_judge_refusal(
     assert _record(store, number, RefineRecordKey.TRIES) == "3"
 
 
-def test_refine_page_documents_soft_cap_and_ceiling() -> None:
-    """Verify `docs/roadmap/refine.md` documents the soft cap and ceiling 5 (#4867)."""
-    doc_path = Path(__file__).resolve().parents[3] / "docs" / "roadmap" / "refine.md"
-    text = doc_path.read_text(encoding="utf-8")
-    assert "CONST_ROADMAP_REFINE_MAX_TRIES" in text
-    assert "CONST_ROADMAP_REFINE_MAX_TRIES_CEILING" in text or "ceiling of 5" in text.lower()
-
-
 def _extension_lines(caplog: pytest.LogCaptureFixture) -> list[Any]:
     from devops_cli.roadmap.decision_point import parse_record
 

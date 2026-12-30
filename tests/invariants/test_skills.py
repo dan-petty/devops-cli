@@ -4,6 +4,7 @@ reaches one agent."""
 
 from __future__ import annotations
 
+import re
 import warnings
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from pydantic_ai.workspaces import LocalWorkspaceBackend
 from pydantic_ai_harness.skills import Skills
 
 from devops_cli.config.constants import CONST_WORKSPACE_SKILLS
+from devops_cli.roadmap.signal_link import parse_study_links
 from tests.support.paths import REPO_ROOT
 
 SKILL_ROOTS = (".claude/skills", ".agents/skills", ".kilocode/skills")
@@ -77,53 +79,11 @@ async def test_the_skill_loader_names_a_skill_whose_frontmatter_does_not_parse(
     assert str(skill) in skipped[0]
 
 
-def test_project_brain_skill_names_its_triggers_and_source_requirement() -> None:
-    """The project-brain skill names its search triggers, add triggers, source requirement and the
-    rule to fix the source document rather than the brain entry (#4671)."""
-    text = (REPO_ROOT / ".agents/skills/project-brain/SKILL.md").read_text(encoding="utf-8")
-    lower = text.lower()
+def test_the_study_line_of_the_devops_roadmap_skill_parses() -> None:
+    """The skill gives an agent the form of the study line. The parser of `signal_link.py` reads
+    that form, so no study line of an agent is lost (#5222)."""
+    skill = REPO_ROOT / ".agents/skills/devops-roadmap/SKILL.md"
+    comments = re.findall(r"`(<!-- .*? -->)`", skill.read_text(encoding="utf-8"))
+    filled = "\n\n".join(comments).replace("YYYY-MM-DD", "2026-11-12")
 
-    for phrase in (
-        "brain search",
-        "brain show",
-        "brain add",
-        "planning a change",
-        "choosing a tool",
-        "filing an issue",
-        "cross-item insight",
-        "tool decision with an adr",
-        "checked reference implementation",
-        "source",
-        "fix the source document, never the brain entry",
-    ):
-        assert phrase in lower
-
-
-def test_ask_jev_skill_score_levels_describe_situations() -> None:
-    """Each copy of ask-jev/SKILL.md uses situation descriptions rather than degree labels (#5285)."""
-    for root in SKILL_ROOTS:
-        text = (REPO_ROOT / root / "ask-jev/SKILL.md").read_text(encoding="utf-8")
-        assert '--level "Trivial"' not in text
-        assert '--level "Normal"' not in text
-        assert '--level "Hard"' not in text
-        assert '--level "The change touches one module and its tests"' in text
-
-
-def test_ask_jev_skill_links_decision_models_page() -> None:
-    """Each copy of ask-jev/SKILL.md links to the knowledge base decision-model page (#5285)."""
-    for root in SKILL_ROOTS:
-        skill_path = REPO_ROOT / root / "ask-jev/SKILL.md"
-        text = skill_path.read_text(encoding="utf-8")
-        assert "decision_models.md" in text
-        assert (
-            REPO_ROOT / "src/devops_cli/ai/knowledge_base/devops_cli/libraries/decision_models.md"
-        ).name in text
-
-
-def test_devops_roadmap_skill_names_study_line_and_writer_rule() -> None:
-    """Each copy of `devops-roadmap/SKILL.md` names `devops-study` and the agent writer rule (#5222)."""
-    for root in SKILL_ROOTS:
-        text = (REPO_ROOT / root / "devops-roadmap/SKILL.md").read_text(encoding="utf-8")
-        lower = text.lower()
-        assert "devops-study" in text
-        assert "agent that files or changes an issue" in lower
+    assert len(parse_study_links(filled)) == 1

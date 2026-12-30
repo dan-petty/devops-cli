@@ -168,7 +168,7 @@ The runs of one Workflow hold one slot of the lane `refine` together. So a chang
 
 ## Items that are trackers
 
-An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issues deliver it, so refine leaves it alone. The item waits with the text of `refine_left_tracker`, also under `--item`. The round makes no model call and writes nothing for it. An agent or a person closes the parent. An item with the label `type/task` gets no refine round either (`refine_left_task`): no code is written for it (#10722). A tracker holds back no item of its own: a dependency on a tracker waits on its open sub-issues (see the dependency rule above).
+An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issues deliver it, so refine leaves it alone. The item waits with the text of `refine_left_tracker`, also under `--item`. The round makes no model call and writes nothing for it. An agent or a person closes the parent. An item with the label `type/task` gets no refine round either (`refine_left_task`): no code is written for it (#10722). An alert issue waits for the cause that the [task job](task.md#alert-issues) looks for, at most 6 hours (`refine_left_alert`, #12183). The proposal step then gets that comment as `alert_investigation`. A tracker holds back no item of its own: a dependency on a tracker waits on its open sub-issues (see the dependency rule above).
 
 ## Parts that cannot be built now
 

@@ -25,6 +25,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.stage.stage_job_phases import (
@@ -55,6 +56,15 @@ DEFECT = {
     "blocking": True,
 }
 HOLDS = {**DEFECT, "holds": True, "effect": "", "blocking": False}
+VERDICT = "**Premise verdict:**"
+NO_VERDICT = MESSAGES.roadmap.stage_plan_no_verdict
+_ALERT_BODY = (
+    "### Incident Trigger (warning_alert)\n\n"
+    "Warning alert `KubePodNotReady` active for 23 min (>= 15 min).\n\n"
+    "Labels: {'alertname': 'KubePodNotReady', 'severity': 'warning'}\n\n"
+    "<!-- devops-incident-class -->\n"
+    "<!-- devops-incident-class: warning:KubePodNotReady:ns=argo-workflows -->"
+)
 
 
 def _search(*claims: dict[str, Any]) -> str:
@@ -112,16 +122,15 @@ def phase(stage_repo: StageRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         plans: tuple[str, ...] = ("First.", "Second."),
         author: tuple[Any, ...] = (say("done"),),
         left: timedelta | None = None,
-        premise: str = "holds",
+        premise: str | None = "holds",
+        body: str | None = None,
     ) -> _Run:
-        proposal.write_text(
-            f"# Proposal\n\n## Feasibility\n\n**Premise verdict:** {premise}\n", encoding="utf-8"
-        )
+        verdict = "The code holds the fault." if premise is None else f"{VERDICT} {premise}"
+        proposal.write_text(f"# Proposal\n\n## Feasibility\n\n{verdict}\n", encoding="utf-8")
+        if body is not None:
+            _change_input(folders, body=body)
         if left is not None:
-            source = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
-            data = json.loads(source.read_text(encoding="utf-8"))
-            data["deadline"] = (datetime.now(UTC) + left).isoformat()
-            source.write_text(json.dumps(data), encoding="utf-8")
+            _change_input(folders, deadline=(datetime.now(UTC) + left).isoformat())
 
         def write(text: str) -> Callable[[], None]:
             return lambda: _write(design, text)
@@ -135,6 +144,12 @@ def phase(stage_repo: StageRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         return _Run(folders, script, reader, outcome)
 
     return run
+
+
+def _change_input(folders: RunFolders, **values: str) -> None:
+    source = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
+    data = json.loads(source.read_text(encoding="utf-8"))
+    source.write_text(json.dumps({**data, **values}), encoding="utf-8")
 
 
 def _write(path: Path, text: str) -> None:
@@ -311,3 +326,104 @@ def test_a_committed_plan_file_that_an_ignore_rule_matches_stays_in_the_patch(
     run = phase(_search())
 
     assert "An ignored file." in run.patch
+
+
+@pytest.mark.parametrize("premise", [None, "partly"], ids=["no-line", "other-value"])
+def test_the_agent_repairs_the_verdict_line_that_publish_refuses(
+    phase: Phase, capsys: pytest.CaptureFixture[str], premise: str | None
+) -> None:
+    """The reviewer finds no defect, and the agent still gets the finding one time (#12176)."""
+    run = phase(_search(), premise=premise)
+
+    assert "Second." in run.patch
+    assert len(run.author.seen) == 2
+    assert NO_VERDICT in _text(run.author.seen[1])
+    assert _result(capsys) == "repaired defects=1"
+
+
+def test_one_repair_holds_the_findings_of_the_text_and_the_defects_of_the_reviewer(
+    phase: Phase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = phase(_search(DEFECT), _confirm(), premise=None)
+
+    assert len(run.author.seen) == 2
+    assert NO_VERDICT in _text(run.author.seen[1])
+    assert EFFECT in _text(run.author.seen[1])
+    assert _result(capsys) == "repaired defects=2"
+
+
+def test_a_reviewer_that_fails_does_not_hide_the_findings_of_the_text(
+    phase: Phase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = phase(ModelHTTPError(400, "test-model", body="refused"), premise=None)
+
+    assert run.outcome.end is StageEnd.ENDED
+    assert NO_VERDICT in _text(run.author.seen[1])
+    assert "Second." in run.patch
+    assert _result(capsys) == "failed (AIClientError), repaired defects=1"
+
+
+def test_the_agent_gets_the_findings_of_a_sample_and_of_a_cause(phase: Phase) -> None:
+    """The checks that `publish` makes of the text of the plan need no request."""
+    parse = "The code parses the JSON of `kubectl get pods -o json`."
+
+    run = phase(_search(), plans=(parse, "Second."), body=_ALERT_BODY)
+
+    repair = _text(run.author.seen[1])
+    assert MESSAGES.roadmap.stage_plan_no_cause.format(alert="KubePodNotReady") in repair
+    assert (
+        MESSAGES.roadmap.stage_plan_sample_missing.format(command="kubectl get pods -o json")
+        in repair
+    )
+
+
+def test_the_agent_removes_the_text_like_a_secret_that_publish_refuses(
+    phase: Phase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plan of #12161 held an example URL with a password, and `publish` refused it."""
+    password = "pass,word9"
+    example = f"Read postgres://reader:{password}@db.example.com/app first."
+
+    run = phase(_search(), plans=(example, "Second."))
+
+    assert "Second." in run.patch
+    assert password not in run.patch
+    task = _text(run.author.seen[1]).removeprefix(_text(run.author.seen[0]))
+    assert f"in {DESIGN}:3" in task
+    assert password not in task
+    assert _result(capsys) == "repaired defects=1"
+
+
+@pytest.mark.parametrize(
+    ("author", "kept", "end"),
+    [
+        ((say("done"), ModelHTTPError(402, "test-model")), "Second.", StageEnd.ENDED),
+        (
+            (
+                say("done"),
+                tool_call("write_file", path=DESIGN, content="# Design\n\nThird.\n"),
+                say("done"),
+            ),
+            "Third.",
+            StageEnd.UNVERIFIED,
+        ),
+    ],
+    ids=["model-error", "no-check"],
+)
+def test_a_repair_that_stops_after_it_removes_a_finding_hands_over_its_edits(
+    phase: Phase,
+    capsys: pytest.CaptureFixture[str],
+    author: tuple[Any, ...],
+    kept: str,
+    end: StageEnd,
+) -> None:
+    """`publish` refuses the checked plan in each case, so the fallback to it helps no one."""
+    password = "pass,word9"
+    example = f"Read postgres://reader:{password}@db.example.com/app first."
+
+    run = phase(_search(DEFECT), _confirm(), plans=(example, "Second."), author=author)
+
+    assert run.outcome.end is end
+    assert kept in run.patch
+    assert password not in run.patch
+    assert _result(capsys).startswith("repair_")

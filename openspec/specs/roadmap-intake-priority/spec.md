@@ -73,58 +73,6 @@ Intake SHALL accept a blocker fact only when the candidate names an issue that i
 - **WHEN** a blocker fact names an issue that the body does not list under a Dependencies heading
 - **THEN** intake refuses the blocker fact
 
-### Requirement: P0 evidence parity
-
-On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence that GitHub confirms to `P0-Critical`, and a model `P0-Critical` with no evidence to `P1-High`. Intake SHALL NOT lower confirmed evidence on an agent-filed item because its author has no write access. On an item that no agent filed, intake SHALL keep the write-access test for the author, and the reason text for a granted P0 SHALL NOT say that the source is trusted when the item is agent-filed.
-
-#### Scenario: Confirmed evidence and no evidence
-
-- **WHEN** two agent-filed proposals both propose `P0-Critical`, one cites evidence that GitHub confirms and the other cites no evidence
-- **THEN** the confirmed-evidence proposal gets `P0-Critical` and the no-evidence proposal gets `P1-High`
-
-#### Scenario: Evidence is not in the text
-
-- **WHEN** an agent-filed proposal of a model `P0-Critical` cites evidence that GitHub confirms but the value is not in the title or body
-- **THEN** intake refuses the evidence and sets `P1-High`
-
-#### Scenario: An outsider cites a real failed run
-
-- **WHEN** an item with no `source/agent` label, from an author with no write access, with a model `P0-Critical`, cites a failed run of this repository that GitHub confirms and that is in the text
-- **THEN** intake sets `P1-High` and the reason says that the author has no write access
-
-#### Scenario: The granted reason of an agent-filed item
-
-- **WHEN** a test reads the text of the granted-P0 message
-- **THEN** the text holds no `trusted source`
-
-### Requirement: The prompt and page define the broad criteria
-
-The intake system prompt and `docs/roadmap/intake.md` SHALL define a CI failure as a required check failure on `main` or a pull request, slow CI as a required check that averages more than 6 minutes (the 5 minute limit and the 1 minute tolerance of `AGENTS.md`), and a service-job failure as a Service job or production CronJob that does not do its task, not an audit job that reports a finding.
-
-#### Scenario: Read the prompt and the page
-
-- **WHEN** a test reads the intake system prompt and the intake page
-- **THEN** both hold the required-check definition, the slow-check definition and the production-job definition
-
-#### Scenario: A slow check is a P0 fact
-
-- **WHEN** a proposal holds a `ci_slow` fact whose quote is in the body
-- **THEN** the fact passes and intake sets `P0-Critical`
-
-#### Scenario: A manual check is not CI
-
-- **WHEN** a test reads the intake system prompt and the intake page
-- **THEN** both say that a manual after-merge check is not a CI failure
-
-### Requirement: The prompt and page list four counterexamples
-
-The intake system prompt and `docs/roadmap/intake.md` SHALL list four counterexamples: a latent risk is not live, a feature that never worked is not a regression, an incident severity does not move to its fix item, and a working fallback is not a degradation.
-
-#### Scenario: Read the four counterexamples
-
-- **WHEN** a test reads the intake system prompt and the intake page
-- **THEN** both hold the latent-risk, never-worked, incident-severity and working-fallback counterexamples
-
 ### Requirement: The priority regression fixture
 
 The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 17 cases in the form of an agent-filed item: 13 issues of `dan-petty/devops-cli` and 4 invented cases of `example/platform`. Each case SHALL hold the repository, number, title, full body, model priority, model facts, model evidence (one evidence object or null), recorded priority, corrected priority, blocked priorities and confirmed evidence.
@@ -211,3 +159,45 @@ Each case of the priority regression fixture SHALL be an issue of the public rep
 
 - **WHEN** a test reads the repository of each case
 - **THEN** it is `dan-petty/devops-cli` for 13 cases and `example/platform` for 4 cases
+
+### Requirement: Evidence parity of a P0 proposal
+
+On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence that GitHub confirms to `P0-Critical`, and a model `P0-Critical` with no evidence to `P1-High`. Intake SHALL NOT lower confirmed evidence on an agent-filed item because its author has no write access. On an item that no agent filed, intake SHALL keep the write-access test for the author.
+
+#### Scenario: Confirmed evidence and no evidence
+
+- **WHEN** two agent-filed proposals both propose `P0-Critical`, one cites evidence that GitHub confirms and the other cites no evidence
+- **THEN** the confirmed-evidence proposal gets `P0-Critical` and the no-evidence proposal gets `P1-High`
+
+#### Scenario: Evidence is not in the text
+
+- **WHEN** an agent-filed proposal of a model `P0-Critical` cites evidence that GitHub confirms but the value is not in the title or body
+- **THEN** intake refuses the evidence and sets `P1-High`
+
+#### Scenario: An outsider cites a real failed run
+
+- **WHEN** an item with no `source/agent` label, from an author with no write access, with a model `P0-Critical`, cites a failed run of this repository that GitHub confirms and that is in the text
+- **THEN** intake sets `P1-High` and the reason says that the author has no write access
+
+### Requirement: The prompt defines the broad criteria
+
+The intake system prompt SHALL define a CI failure as a required check failure on `main` or a pull request, slow CI as a required check that averages more than 6 minutes (the 5 minute limit and the 1 minute tolerance of `AGENTS.md`), and a service-job failure as a Service job or production CronJob that does not do its task, not an audit job that reports a finding.
+
+#### Scenario: A slow check is a P0 fact
+
+- **WHEN** a proposal holds a `ci_slow` fact whose quote is in the body
+- **THEN** the fact passes and intake sets `P0-Critical`
+
+#### Scenario: A manual check is not CI
+
+- **WHEN** intake reads an issue that reports only the failure of a manual after-merge check
+- **THEN** the model gives no `ci_fails` fact for the issue
+
+### Requirement: The prompt lists four counterexamples
+
+The intake system prompt SHALL list four counterexamples: a latent risk is not live, a feature that never worked is not a regression, an incident severity does not move to its fix item, and a working fallback is not a degradation.
+
+#### Scenario: An issue that holds only a counterexample
+
+- **WHEN** intake reads an issue that reports only a latent risk, a feature that never worked, the severity of an incident that the issue fixes, or a working fallback
+- **THEN** the model gives no P0 fact and no P1 fact for the issue

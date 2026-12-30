@@ -16,7 +16,6 @@ from devops_cli.config.constants import (
 )
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.openspec import OpenSpecFake
-from tests.support.paths import REPO_ROOT
 
 pytestmark = pytest.mark.live("git")
 
@@ -24,6 +23,20 @@ Cli = Callable[..., Any]
 TITLE = "feat(openspec): scaffold the change folder"
 CHANGE_NAME = "3203-scaffold-the-change-folder"
 BRANCH = "feat/3203-scaffold-the-change-folder"
+_BASE_SPEC = """\
+# sample/limits Specification
+
+## Purpose
+A sample capability with one requirement.
+
+## Requirements
+### Requirement: Only the limit stops a round
+A round SHALL take up to `--limit` items.
+
+#### Scenario: A full backlog
+- **WHEN** the backlog holds twelve items
+- **THEN** the round takes four items
+"""
 
 
 def _clean_tree(openspec_fake: OpenSpecFake) -> Path:
@@ -235,11 +248,9 @@ def test_delta_chooses_modified_or_added_from_base_spec(
     tree = _clean_tree(openspec_fake)
     monkeypatch.chdir(tree)
 
-    # Copy the nested roadmap-refine/selection base spec into the fake tree
-    base_spec_dir = tree / CONST_OPENSPEC_SPECS_DIR / "roadmap-refine/selection"
-    base_spec_dir.mkdir(parents=True, exist_ok=True)
-    real_spec = REPO_ROOT / CONST_OPENSPEC_SPECS_DIR / "roadmap-refine/selection/spec.md"
-    (base_spec_dir / "spec.md").write_text(real_spec.read_text(encoding="utf-8"), encoding="utf-8")
+    base_spec = tree / CONST_OPENSPEC_SPECS_DIR / "sample/limits/spec.md"
+    base_spec.parent.mkdir(parents=True)
+    base_spec.write_text(_BASE_SPEC, encoding="utf-8")
 
     result = cli(
         "openspec",
@@ -248,16 +259,16 @@ def test_delta_chooses_modified_or_added_from_base_spec(
         "--title",
         TITLE,
         "--capability",
-        "roadmap-refine/selection:Only the limit stops a refine round",
+        "sample/limits:Only the limit stops a round",
     )
     assert result.exit_code == 0, result.output
 
-    delta = (
-        tree / "openspec/changes" / CHANGE_NAME / "specs/roadmap-refine/selection/spec.md"
-    ).read_text(encoding="utf-8")
+    delta = (tree / "openspec/changes" / CHANGE_NAME / "specs/sample/limits/spec.md").read_text(
+        encoding="utf-8"
+    )
     assert "## MODIFIED Requirements" in delta
-    assert "Only the limit stops a refine round" in delta
-    assert "Scenario: A backlog full of Ready items" in delta
+    assert "### Requirement: Only the limit stops a round" in delta
+    assert "#### Scenario: A full backlog" in delta
 
 
 def test_new_capability_gets_purpose_and_added(

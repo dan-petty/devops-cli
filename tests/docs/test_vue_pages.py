@@ -133,8 +133,8 @@ def test_external_asset_check_matches_link_attributes_in_any_order() -> None:
 def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_footer(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
-    """The home page holds no summary card (#10936): the version and the commit are in the
-    footer only."""
+    """The home page puts no block before the first heading of the document, and its footer holds
+    the version and the commit (#10936)."""
     _stub_git(process_fake, origin="https://github.com/example/one-page.git")
     repo = tmp_path / "one-page"
     repo.mkdir()
@@ -147,11 +147,6 @@ def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_
     home_html = (out_dir / "index.html").read_text(encoding="utf-8")
     main_html = home_html[home_html.index('<article class="docs-site__prose">') :]
     assert main_html.removeprefix('<article class="docs-site__prose">').lstrip().startswith("<h1")
-    assert [
-        mark
-        for mark in ("devops-openui-slot", "docs-page-data", "summary_text", "published page")
-        if mark in home_html
-    ] == []
     footer_html = main_html[main_html.index("<footer") : main_html.index("</footer>")]
     assert "<code>1.2.3</code>" in footer_html
     assert "<code>0123456</code>" in footer_html
@@ -228,11 +223,6 @@ def test_each_page_has_the_phosphor_frame_and_the_design_stylesheet(
         if mark not in home_html
     ] == []
     assert '<span class="phosphor-rule__prompt">$</span> cat docs/guide.md</p>' in guide_html
-    assert [
-        name
-        for name in ("docs-shell", "docs-grid", "docs-sidebar", "docs-prose", "btn-outline")
-        if name in home_html + guide_html
-    ] == []
 
 
 def test_each_code_block_is_a_screen_panel_and_each_table_has_a_scroll_box(

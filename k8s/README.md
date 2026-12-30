@@ -817,6 +817,7 @@ k8s/
 │   ├── cronjob-openrouter-reconcile.yaml # Daily OpenRouter vs gateway spend reconciliation
 │   ├── cronjob-research-sweep.yaml # Scheduled research sweep every 6 hours
 │   ├── cronjob-roadmap-incident.yaml # The incident responder: runs `devops roadmap step incident` every 10 minutes, outside the Service
+│   ├── cronjob-roadmap-release-check.yaml # The live check of a release: runs `devops roadmap step release-check` 2 times each hour
 │   ├── cronworkflow-rag-ingest.yaml # CronWorkflow rag-ingest: runs WorkflowTemplate rag-ingest every 3 minutes
 │   ├── workflowtemplate-rag-ingest.yaml # WorkflowTemplate rag-ingest: keeps the RAG index current
 │   ├── cronworkflow-infra-drift.yaml # CronWorkflow infra-drift: runs WorkflowTemplate infra-drift each day
@@ -841,10 +842,12 @@ k8s/
 │   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, valkey-roadmap, browser-relay, agent-egress and agent pods on egress (keeps each of them but renovate and valkey-roadmap on ingress). Lets each Argo Workflow pod reach the API server on TCP 6443 and object-store on TCP 8333
 │   ├── networkpolicy-infra.yaml # Lets the drift pods and the infra runner pods (runner-infra-ssh-egress) reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
+│   ├── networkpolicy-roadmap-task.yaml # Lets roadmap-task pods read Prometheus on TCP 9090, Alertmanager on TCP 9093 and Loki on TCP 3100 for an alert
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, lets browser-check Jobs and browser-relay reach the browser server in namespace research, and gives browser-relay CoreDNS egress
 │   ├── networkpolicy-roadmap-usage-errors.yaml # Lets roadmap-usage-errors pods reach Loki on TCP 3100
 │   ├── networkpolicy-roadmap-incident.yaml # Lets roadmap-incident pods reach Alertmanager on TCP 9093 and Prometheus on TCP 9090
+│   ├── networkpolicy-roadmap-release-check.yaml # Lets roadmap-release-check pods reach Loki on TCP 3100 and Prometheus on TCP 9090
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service

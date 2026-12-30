@@ -1,6 +1,6 @@
 # Security policy — DevOps CLI
 
-DevOps CLI follows an enterprise zero-trust security model designed to safeguard developer workstations, local and remote Kubernetes clusters, CI/CD pipelines, and agentic AI execution environments.
+This page tells how DevOps CLI protects your workstation, your clusters and your credentials, and how to report a vulnerability. If you found a problem, go to [Reporting a vulnerability](#reporting-a-vulnerability).
 
 ---
 
