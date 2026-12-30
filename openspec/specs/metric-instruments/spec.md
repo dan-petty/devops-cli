@@ -511,6 +511,7 @@ A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_c
 #### Scenario: The pairs of the counter
 - **WHEN** a person reads `REVIEW_VERDICTS`
 - **THEN** it holds `topic` with `add`, `refuse` and `none`, `approval` with `approve`, `publish`, `refuse` and `none`, `conflict` with `stale` and `none`, `due` with `confirm`, `stale` and `none`, and `pair` with `distinct`, `conflict`, `supersede` and `none`
+
 ### Requirement: The alternatives coverage instruments are declared and documented
 `INSTRUMENTS` SHALL hold the gauge `devops_cli_roadmap_alternatives_unchecked_items` (unit `1`), the gauge `devops_cli_roadmap_alternatives_oldest_check_age_seconds` (unit `s`) and the histogram `devops_cli_roadmap_alternatives_searches` (unit `1`). The alternatives job SHALL send them through `emit()`. `docs/TELEMETRY.md` SHALL list each one with its kind and its unit.
 
