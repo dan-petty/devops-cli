@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.8](https://github.com/dan-petty/devops-cli/compare/v0.456.7...v0.456.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **roadmap:** leave the issue of the stall alert out of its own count ([#12216](https://github.com/dan-petty/devops-cli/issues/12216)) ([196cb1f](https://github.com/dan-petty/devops-cli/commit/196cb1f57fa7a7ddaa31d32e5e222a433e148db2))
+* **roadmap:** show the alert run where a failed row writes its error ([#12217](https://github.com/dan-petty/devops-cli/issues/12217)) ([8087be9](https://github.com/dan-petty/devops-cli/commit/8087be9c13799d49436ab2e54e27776ad5a78bc0))
+
 ## [0.456.7](https://github.com/dan-petty/devops-cli/compare/v0.456.6...v0.456.7) (2026-12-30)
 
 
