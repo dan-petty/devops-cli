@@ -16,6 +16,7 @@ import typer
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
 from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run, render_request_plan
+from devops_cli.http.urls import service_base_url
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import write_stdout
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
@@ -115,6 +116,8 @@ def grades_cmd(
     from devops_cli.k8s.logql import resolve_loki_url
     from devops_cli.roadmap.job_grade_report import grade_report, render_grade_report
 
+    if loki_url is not None:
+        service_base_url(loki_url, "--loki-url")
     fmt = resolve_format(output_format, json_output=json_output)
     ref = RepoRef(repo) if repo is not None else None
     url = resolve_loki_url(loki_url)

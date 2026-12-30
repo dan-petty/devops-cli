@@ -963,3 +963,53 @@ def test_the_prewarm_table_reply_names_each_server_by_host_and_port(
             if text in result.output
         ],
     ) == (0, True, [])
+
+
+def test_gateway_status_refuses_a_gateway_url_with_no_host(
+    cli: Callable[..., Any], web: Any
+) -> None:
+    """`--gateway-url https:/example.org` stops before a request, naming `--gateway-url`."""
+    result = cli("ai", "gateway", "status", "--gateway-url", "https:/example.org")
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --gateway-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
+def test_gateway_probe_backend_refuses_a_backend_url_with_no_host(
+    cli: Callable[..., Any], web: Any
+) -> None:
+    """`--backend-url https:/example.org` stops before a request, naming `--backend-url`."""
+    result = cli("ai", "gateway", "probe-backend", "ollama", "--backend-url", "https:/example.org")
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --backend-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
+def test_gateway_status_sends_a_hosted_gateway_url_request(
+    config: Callable[..., Path], cli: Callable[..., Any], web: Any
+) -> None:
+    """A gateway URL with a host keeps the current request path and prints no input error."""
+    config(ai={"provider": "litellm"})
+    web.serve(lambda request: httpx2.Response(200, json={"data": []}))
+
+    result = cli("ai", "gateway", "status", "--gateway-url", "https://example.org")
+
+    assert web.sent != []
+    assert "Invalid --gateway-url" not in result.output
+
+
+def test_gateway_status_keeps_connection_handling_for_an_unreachable_host(
+    config: Callable[..., Path], cli: Callable[..., Any], web: Any
+) -> None:
+    """A gateway URL with a host that refuses the connection prints no missing-host error."""
+    config(ai={"provider": "litellm"})
+    web.refuse("http://example.com/health/readiness")
+
+    result = cli("ai", "gateway", "status", "--gateway-url", "http://example.com")
+
+    assert web.sent != []
+    assert "Invalid --gateway-url" not in result.output
