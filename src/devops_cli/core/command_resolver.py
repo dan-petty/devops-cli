@@ -115,18 +115,18 @@ def resolve_command_path(words: Sequence[str]) -> tuple[str, int]:
     command = _module_command(name)
     if command is None:
         return _ROOT, len(words)
-    if name in CONST_CLI_ROOT_LEVEL_COMMANDS:
-        context = _resolve_context(command, {}, _ROOT, list(words))
-    else:
-        context = _resolve_context(command, {}, f"{_ROOT} {name}", list(words[1:]))
+    is_root_level = name in CONST_CLI_ROOT_LEVEL_COMMANDS
+    prog_name = _ROOT if is_root_level else f"{_ROOT} {name}"
+    args = list(words) if is_root_level else list(words[1:])
     # Each context of the chain took one command name from the words, except a root named
     # `devops` alone: the module app of a root-level command takes its name as a subcommand.
-    names = 0
-    node: Any = context
-    while node is not None:
-        names += 0 if node.info_name == _ROOT else 1
-        node = node.parent
-    return context.command_path, len(words) - names
+    with _resolve_context(command, {}, prog_name, args) as context:
+        names = 0
+        node: Any = context
+        while node is not None:
+            names += 0 if node.info_name == _ROOT else 1
+            node = node.parent
+        return context.command_path, len(words) - names
 
 
 def cited_command_length(words: Sequence[str]) -> int:
