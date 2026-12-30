@@ -131,11 +131,8 @@ def test_map_matches_measured_by_checks_and_commands() -> None:
         assert entry.is_manual is row["manual"], row["id"]
 
 
-def test_map_holds_no_issue_number_or_gap_table_fields() -> None:
+def test_map_holds_no_issue_number_and_no_repository_of_the_owner() -> None:
     for entry in READINESS_ROWS:
-        assert not hasattr(entry, "gap_table")
-        assert not hasattr(entry, "issue_number")
-        assert not hasattr(entry, "issues")
         payload = json.dumps(
             {
                 "id": entry.id,

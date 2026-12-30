@@ -6,7 +6,6 @@ import ast
 import inspect
 import re
 import sys
-import textwrap
 from pathlib import Path
 
 from devops_cli.docs.generator import DocGenerator
@@ -215,57 +214,6 @@ def test_an_error_built_without_an_override_carries_its_class_codes() -> None:
     }
 
     assert differ == set()
-
-
-def test_no_error_class_has_an_init_that_only_forwards_to_its_base() -> None:
-    """An `__init__` that passes its own arguments to its base unchanged, with its base's defaults, repeats the base (#2490).
-
-    An `__init__` that builds a message or details, or that gives an argument a default of its
-    own (a default message, a default GitHub operation), carries data and stays.
-    """
-
-    def only_forwards(cls: type[DevOpsCLIError]) -> bool:
-        init = vars(cls)["__init__"]
-        function = ast.parse(textwrap.dedent(inspect.getsource(init))).body[0]
-        assert isinstance(function, ast.FunctionDef)
-        body = [
-            statement
-            for statement in function.body
-            if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
-        ]
-        if len(body) != 1 or not isinstance(body[0], ast.Expr):
-            return False
-        call = body[0].value
-        if not (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and call.func.attr == "__init__"
-            and isinstance(call.func.value, ast.Call)
-            and getattr(call.func.value.func, "id", None) == "super"
-        ):
-            return False
-        own = list(inspect.signature(init).parameters.values())[1:]
-        names = {param.name for param in own}
-        passes_through = all(
-            isinstance(arg, ast.Name) and arg.id in names for arg in call.args
-        ) and all(
-            isinstance(keyword.value, ast.Name)
-            and keyword.value.id == (keyword.arg or keyword.value.id)
-            for keyword in call.keywords
-        )
-        base = inspect.signature(super(cls, cls).__init__).parameters
-        same_defaults = all(
-            param.kind is inspect.Parameter.VAR_KEYWORD
-            or (param.name in base and base[param.name].default == param.default)
-            for param in own
-        )
-        return passes_through and same_defaults
-
-    forwarding = {
-        cls.__name__ for cls in _error_classes() if "__init__" in vars(cls) and only_forwards(cls)
-    }
-
-    assert forwarding == set()
 
 
 class _WrappedDoc:

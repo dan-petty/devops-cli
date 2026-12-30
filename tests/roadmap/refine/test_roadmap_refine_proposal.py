@@ -420,19 +420,11 @@ def test_two_part_split_keeps_split_step_and_fit_shows_real_count() -> None:
     assert "Needs splitting into 0 items:" in rendered
 
 
-def test_split_prompt_docs_messages_and_spec_cover_minimum_and_refresh() -> None:
-    reply_prompt = load_task_prompt("roadmap_refine_reply.md")
-    assert "at least 2 lines" in reply_prompt
+def test_the_split_minimum_is_in_the_reply_prompt_and_the_new_round_is_in_the_comment() -> None:
+    """The reply schema that the model gets does not hold the minimum of the validator, and the
+    comment of a split gives the command that starts a new round (#8459)."""
+    assert "at least 2 lines" in load_task_prompt("roadmap_refine_reply.md")
 
-    refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
-    split_event = MESSAGES.roadmap.refine_event_steps["split"]
-    split_inbox = MESSAGES.roadmap.inbox_clears["split"]
-
-    for text in (refine_doc, split_event, split_inbox):
-        assert "devops roadmap refine --item" in text
-        assert "--confirm" in text
-        assert "fits_one_pr" in text
-
-    spec_text = Path("openspec/specs/roadmap-refine/proposal/spec.md").read_text(encoding="utf-8")
-    assert "split_offs" in spec_text
-    assert "fewer than 2" in spec_text
+    comment = MESSAGES.roadmap.refine_event_steps["split"]
+    assert "devops roadmap refine --item" in comment
+    assert "--confirm" in comment

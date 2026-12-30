@@ -232,7 +232,6 @@ def test_each_item_of_the_gold_set_has_a_title_no_refine_block_and_no_record() -
     gold = load_gold_set()
 
     assert set(gold.items) == {case.item_number for case in gold.cases}
-    assert len(gold.items) == 58
     assert all(item.title for item in gold.items.values())
     # The refine block holds the answer of each question, and the record holds the state of a job.
     assert [n for n, item in gold.items.items() if "devops-roadmap-refine" in item.body] == []

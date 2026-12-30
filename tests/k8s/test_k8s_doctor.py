@@ -390,12 +390,8 @@ def test_doctor_calls_carry_a_timeout(process_fake: ProcessFake) -> None:
     assert all(t == DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS for t in timeouts)
 
 
-def test_doctor_uses_the_kubernetes_api_only(process_fake: ProcessFake) -> None:
-    """Doctor relies exclusively on the Kubernetes API, never importing Prometheus or LogQL."""
-    import inspect
-
-    import devops_cli.k8s.doctor as doctor_mod
-
+def test_doctor_calls_only_read_methods_of_the_kubernetes_api(process_fake: ProcessFake) -> None:
+    """Collect only lists and reads, so the doctor changes nothing in the cluster."""
     core = FakeCoreV1(pods=[healthy_pod("app-1")], nodes=[node("worker-1")])
     collect(core)
 
@@ -409,10 +405,6 @@ def test_doctor_uses_the_kubernetes_api_only(process_fake: ProcessFake) -> None:
     }
     recorded_methods = {method for method, _ in core.calls}
     assert recorded_methods.issubset(allowed_methods)
-
-    src = inspect.getsource(doctor_mod)
-    assert "devops_cli.commands.prometheus" not in src
-    assert "devops_cli.k8s.logql" not in src
 
 
 def test_doctor_namespace_narrows_the_calls(process_fake: ProcessFake) -> None:

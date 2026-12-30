@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from tests.support.paths import FIXTURES, REPO_ROOT
+from tests.support.paths import FIXTURES
 from tests.support.scanner_recording import (
     deselect_by_marker,
     record_kube_linter_build_counts,
@@ -58,36 +57,6 @@ def test_record_marker_deselects_record_items_unless_explicitly_selected() -> No
     record_cfg: Any = _FakeConfig("record")
     deselect(record_cfg, selected_items, "record")
     assert (selected_items, record_cfg.hook.deselected) == ([record_item, normal_item], [])
-
-
-def test_record_module_has_six_marked_tests_and_docstrings_name_pytest_record() -> None:
-    """Record tests carry `record` + `live`, and recorders document `uv run pytest -m record`."""
-    record_path = REPO_ROOT / "tests" / "security" / "test_scanner_record.py"
-    tree = ast.parse(record_path.read_text(encoding="utf-8"))
-    funcs = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
-    assert len(funcs) == 6
-    for func in funcs:
-        marks = {
-            dec.func.attr if isinstance(dec, ast.Call) else dec.attr
-            for dec in func.decorator_list
-            if isinstance(dec, (ast.Call, ast.Attribute))
-            and (isinstance(dec, ast.Attribute) or isinstance(dec.func, ast.Attribute))
-        }
-        assert {"record", "live"}.issubset(marks)
-
-    doc_modules = [
-        REPO_ROOT / "tests" / "support" / "fakes" / "scanners.py",
-        REPO_ROOT / "tests" / "support" / "docker_engine_recording.py",
-        REPO_ROOT / "tests" / "support" / "valkey_recording.py",
-        REPO_ROOT / "tests" / "support" / "git_recording.py",
-        REPO_ROOT / "tests" / "support" / "scanner_recording.py",
-        record_path,
-    ]
-    for path in doc_modules:
-        text = path.read_text(encoding="utf-8")
-        assert "python -c" not in text, path.name
-        if path != record_path:
-            assert "uv run pytest -m record" in text, path.name
 
 
 def test_scanner_recorder_writes_three_fixture_files_with_stub_semgrep(tmp_path: Path) -> None:

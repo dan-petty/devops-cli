@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from devops_cli.exceptions.k8s import ApplicationSourceError
-from devops_cli.k8s import app_render
 from devops_cli.k8s.app_render import path_source_folder, render_path_source
 from devops_cli.k8s.app_sources import SourceTrees
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
@@ -43,20 +42,6 @@ def _local_repo(root: Path) -> Path:
     (repo / "k8s" / "web").mkdir(parents=True)
     (repo / "k8s" / "web" / "kustomization.yaml").write_text("resources: []\n", encoding="utf-8")
     return repo
-
-
-def test_app_render_exports_only_path_source_helpers() -> None:
-    """`app_render` exports only the path source helpers and drops dead writers."""
-    doc = app_render.__doc__ or ""
-
-    assert app_render.__all__ == ["build_path_source", "path_source_folder", "render_path_source"]
-    for removed in ("write_path_renders", "_RENDERS_DIR", "_SOURCES_DIR", "_WORKERS"):
-        assert not hasattr(app_render, removed)
-    assert "path_source_folder" in doc
-    assert "render_path_source" in doc
-    assert "write_application_renders" in doc
-    assert "write_path_renders" not in doc
-    assert "kube-linter" not in doc
 
 
 def test_render_path_source_builds_local_and_fetched_kustomizations(tmp_path: Path) -> None:

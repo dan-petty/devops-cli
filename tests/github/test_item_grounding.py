@@ -12,7 +12,6 @@ from collections.abc import Callable
 import pytest
 
 from devops_cli.github.client import PullRequestFile
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.grounding import (
     ChangedFilesRead,
     ClosingIssue,
@@ -405,8 +404,3 @@ def test_multi_item_pr_checks_each_closed_issue_and_archive() -> None:
         )
         or ""
     )
-
-
-def test_closes_several_issues_message_is_removed() -> None:
-    """The obsolete `grounding_closes_several_issues` message is removed (#8310)."""
-    assert not hasattr(MESSAGES.pr, "grounding_closes_several_issues")

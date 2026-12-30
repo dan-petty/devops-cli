@@ -136,8 +136,8 @@ The runner SHALL exit nonzero when it cannot store the session after the adapter
 Session publication MUST NOT write a bucket lifecycle configuration.
 
 #### Scenario: No lifecycle write
-- **WHEN** the session publisher runs with a fake store adapter that records lifecycle calls
-- **THEN** the fake adapter records no lifecycle call
+- **WHEN** the session publisher uploads the two files of a session with the in-memory store client
+- **THEN** the client records two `PutObject` calls to the bucket `cache`, and no other call
 
 ### Requirement: Agent caller records an agent verdict
 `devops review verify` SHALL record `verified_by` as `CONST_VERIFIED_BY_AGENT` for any non-reset verdict when `is_agent_caller()` is true, and SHALL record `CONST_VERIFIED_BY_HUMAN` when `is_agent_caller()` is false.

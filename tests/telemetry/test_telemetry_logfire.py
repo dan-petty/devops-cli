@@ -93,12 +93,9 @@ def test_the_bridge_refuses_to_start_when_logfire_would_add_its_own_exporter(
 def test_the_logfire_bridge_registers_only_seam_processor(
     otlp: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify LogfireBridge passes only the shared seam `BatchSpanProcessor` without a dict bridge (#2536)."""
+    """Verify LogfireBridge passes only the shared seam `BatchSpanProcessor` (#2536)."""
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    from devops_cli.telemetry import logfire as logfire_module
-
-    assert not hasattr(logfire_module, "LogfireOTelBridgeProcessor")
     bridge = LogfireBridge()
     with (
         patch("logfire.configure") as configure,

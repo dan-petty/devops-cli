@@ -853,17 +853,3 @@ def test_list_projects_via_cli_raises_on_missing_scope(
     with pytest.raises(GitHubScopeError) as raised:
         list_projects_via_cli("owner")
     assert raised.value.error_code == "GITHUB_SCOPE_MISSING"
-
-
-def test_board_writers_removed() -> None:
-    """Board sync and reconcile writers are absent from devops_cli.github.projects (#5291)."""
-    for name in (
-        "sync_remote_project",
-        "project_sync_requests",
-        "reconcile_project_custom_fields",
-        "reconcile_dry_run",
-        "plan_item_changes",
-        "ReconcileResult",
-        "ProjectSyncResult",
-    ):
-        assert not hasattr(projects_mod, name), f"Unexpected board writer attribute: {name}"

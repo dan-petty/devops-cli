@@ -24,7 +24,6 @@ from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.sweep import (
     SWEEP_EXCLUDED_ROWS,
-    SWEEP_LOCK_KIND,
     SWEEP_ROWS,
     acquire_sweep_lock,
     run_metrics_sweep,
@@ -53,7 +52,6 @@ def test_sweep_acl_template_grants_sweep_lock_pattern() -> None:
 
 def test_sweep_lock_key_uses_repo_ref() -> None:
     """The lock key is `roadmap:v1:lock:sweep:<owner>/<name>` casefolded via `RepoRef`."""
-    assert SWEEP_LOCK_KIND == "lock:sweep"
     assert sweep_lock_key("Dan-Petty/DevOps-CLI") == "roadmap:v1:lock:sweep:dan-petty/devops-cli"
     assert sweep_lock_key(RepoRef("Example/App")) == "roadmap:v1:lock:sweep:example/app"
 

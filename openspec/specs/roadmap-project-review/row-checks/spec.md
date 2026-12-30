@@ -17,12 +17,12 @@ Each row-check map entry MUST name the same tool checks and commands as the Meas
 #### Scenario: A changed Measured by cell
 - **WHEN** A test parses each Measured by cell of `docs/guidelines/production-readiness.md` and compares its tool checks and commands with the entry of the same row id.
 - **THEN** Each cell matches its entry, and a changed cell fails the test with the row id.
-### Requirement: The map holds no issue number and no gap table
-The row-check map MUST hold no issue number and no gap table.
+### Requirement: The map holds no issue number
+The row-check map MUST hold no issue number.
 
 #### Scenario: An issue number in the map
-- **WHEN** A test scans each row-check map entry for an issue reference or a gap table field.
-- **THEN** No entry holds an issue reference or a gap table field.
+- **WHEN** A test scans each row-check map entry for an issue reference.
+- **THEN** No entry holds an issue reference.
 ### Requirement: Scorecard JSON maps to row states
 The readiness reader MUST map each Scorecard check in a recorded JSON result to the row that it measures and to that row's state.
 

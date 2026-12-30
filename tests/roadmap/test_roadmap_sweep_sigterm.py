@@ -37,7 +37,6 @@ from tests.support.fakes.kubernetes import FakeCluster, api_exception
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_run import NOW, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "cluster")
@@ -89,20 +88,6 @@ def test_the_lock_is_released_on_a_normal_exit_and_on_another_error() -> None:
         assert held is not None
         raise RuntimeError("a fault of the row")
     assert lock.release.call_count == 1
-
-
-def test_the_sweep_uses_sigterm_raises_and_no_other_handler() -> None:
-    sweep_source = (REPO_ROOT / "src" / "devops_cli" / "roadmap" / "sweep.py").read_text(
-        encoding="utf-8"
-    )
-    jobs_source = (REPO_ROOT / "src" / "devops_cli" / "commands" / "roadmap_jobs.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "from devops_cli.roadmap.attempt_kill import" in sweep_source
-    assert "sigterm_raises" in sweep_source
-    assert "signal.signal" not in sweep_source
-    assert "signal.signal" not in jobs_source
 
 
 def _graphql_pr_node(

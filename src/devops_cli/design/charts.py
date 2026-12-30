@@ -31,8 +31,6 @@ def _vl_convert() -> Any:
     return vl_convert
 
 
-GOLDEN_SIGNAL_ORDER: Final[tuple[str, ...]] = ("latency", "traffic", "errors", "saturation")
-
 _HALO_STROKE_WIDTH: Final[int] = 3
 _PX_PER_REM: Final[float] = 16.0
 _MIN_FONT_SIZE: Final[float] = 12.0
@@ -581,7 +579,6 @@ def toil_chart(
 
 
 __all__ = [
-    "GOLDEN_SIGNAL_ORDER",
     "burn_rate_chart",
     "error_budget_chart",
     "errors_chart",

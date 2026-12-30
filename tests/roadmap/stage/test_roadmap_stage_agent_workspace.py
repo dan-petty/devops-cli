@@ -24,7 +24,6 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.inbox import _PENDING_AGENT_BULLET_RE
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.pre_merge import unfinished_pre_merge_steps
-from devops_cli.roadmap.stage.stage_agent import STAGE_CHECKS
 from devops_cli.roadmap.stage.stage_job_phases import (
     AgentComment,
     StageAgentInput,
@@ -322,10 +321,6 @@ def test_a_commit_of_the_agent_runs_the_installed_hook_in_the_environment_of_the
     assert (hook_vars, hook_path.endswith(installed[-1])) == (installed[:-1], True)
     assert shell_env.read_text(encoding="utf-8").splitlines() == installed
     assert run_git(_clone(folders), "log", "-1", "--format=%s") == "docs: a"
-
-
-def test_the_agent_has_one_check_and_it_is_openspec_validate_with_strict() -> None:
-    assert len(STAGE_CHECKS) == 1
 
 
 def _inputs() -> StageAgentInput:

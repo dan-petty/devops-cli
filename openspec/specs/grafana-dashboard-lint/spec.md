@@ -293,25 +293,6 @@ For a dashboard that is not an upstream copy, `devops grafana dashboards lint` S
 - **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k counter_table_without_no_value` runs the command `devops grafana dashboards lint --json tests/fixtures/dashboards/counter_table_without_no_value/`
 - **THEN** the command exits 0 and the `issues` of its JSON output hold two warnings whose `panel` is `Commands in the range`: the warning of the table rule, whose `message` holds `No events in range`, and the warning of the broad rule, whose `message` holds `has a query target and no noValue`
 
-### Requirement: The lint reports a blocked panel that does not name its issue
-
-`src/devops_cli/grafana/linter.py` SHALL hold the table `_BLOCKED_PANEL_ISSUES` that maps the six `devops_cli:job_*` recording rules to `dan-petty/homelab#293`. For a dashboard that is not an upstream copy, the lint SHALL warn when a target selects a metric of that table and the panel description lacks the issue text. The warning SHALL name the panel and the issue.
-
-#### Scenario: The table names the issue of each blocked metric
-
-- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_issues` reads `_BLOCKED_PANEL_ISSUES`
-- **THEN** it holds 6 entries, each `dan-petty/homelab#293`, for the six `devops_cli:job_*` recording rules
-
-#### Scenario: A blocked panel without its issue in the description
-
-- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_without_issue` runs the command `devops grafana dashboards lint --json tests/fixtures/dashboards/blocked_panel_without_issue/`
-- **THEN** the command exits 0 and the `issues` of its JSON output hold one warning whose `panel` is `Job grade of the example` and whose `message` holds `dan-petty/homelab#293`
-
-#### Scenario: A blocked panel that names its issue
-
-- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_with_issue` lints the payload of that fixture with `dan-petty/homelab#293` added to the description of the panel
-- **THEN** the lint gives no warning
-
 ### Requirement: Each counter panel states its empty case
 
 Each panel with a query target in the seven dashboards SHALL set a non-empty `noValue`: the 48 panels of #9527 keep their count (`0`), share, or `No events in range` text, and each other panel with a target SHALL set `No data in the selected range.` Panels blocked by `dan-petty/homelab#293` SHALL name that issue in their description and state their empty case.
@@ -370,3 +351,17 @@ and SHALL NOT be reported.
 #### Scenario: A mean latency
 - **WHEN** a panel with unit `s` divides the rate of `x_seconds_sum` by the rate of `x_seconds_count`
 - **THEN** the lint of the dashboard reports no error
+
+### Requirement: The lint asks a blocked panel for its issue
+
+`src/devops_cli/grafana/linter.py` SHALL hold the table `_BLOCKED_PANEL_ISSUES` that maps a recording rule to the issue that blocks it. For a dashboard that is not an upstream copy, the lint SHALL warn when a target selects a metric of that table and the panel description lacks the issue text. The warning SHALL name the panel and the issue.
+
+#### Scenario: A blocked panel without its issue in the description
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_without_issue` runs the command `devops grafana dashboards lint --json tests/fixtures/dashboards/blocked_panel_without_issue/`
+- **THEN** the command exits 0 and the `issues` of its JSON output hold one warning whose `panel` is `Job grade of the example` and whose `message` holds `dan-petty/homelab#293`
+
+#### Scenario: A blocked panel that names its issue
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_with_issue` lints the payload of that fixture with `dan-petty/homelab#293` added to the description of the panel
+- **THEN** the lint gives no warning

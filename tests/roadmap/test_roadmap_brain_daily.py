@@ -1308,63 +1308,26 @@ def test_a_consolidate_run_starts_one_last_success_series(otlp: FakeCollector) -
     } == {"consolidate"}
 
 
-def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
+def test_the_brain_upkeep_sends_no_xadd_and_no_undurable_series(
     otlp: FakeCollector,
     roadmap_state_valkey: FakeValkey,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#9689: no tracker marker/predicate, no undurable gauge, no signals task, and zero `XADD` writes."""
-    import inspect
-
-    from devops_cli.config import constants
+    """The repair, the daily run, the audit and the proposals write no stream entry and no series
+    of undurable entries (#9689)."""
     from devops_cli.roadmap import brain_audit, brain_proposals, brain_upkeep
-    from devops_cli.roadmap.stores import store as store_mod
-    from devops_cli.telemetry import instruments
     from devops_cli.valkey.cache import ValkeyCacheTier
 
-    assert not hasattr(store_mod, "is_brain_tracker_issue")
-    assert not hasattr(constants, "CONST_ROADMAP_BRAIN_TRACKER_MARKER")
-    assert not hasattr(constants, "CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES")
-    assert not hasattr(instruments, "BRAIN_UNDURABLE_ENTRIES")
-
-    for forbidden in (
-        "_ensure_tracker_issue",
-        "_correct_stale_blocks",
-        "_merge_tools_by_canonical_id",
-        "_ask_merge_pairs",
-    ):
-        assert not hasattr(brain_upkeep, forbidden)
-    for fn in (
-        brain_upkeep.run_repair,
-        brain_upkeep.run_consolidate,
-        brain_upkeep.run_evaluate,
-        brain_upkeep.run_daily,
-    ):
-        params = set(inspect.signature(fn).parameters)
-        assert not (
-            params
-            & {
-                "tracker_store",
-                "tracker_comment_insights",
-                "merge_ask_fn",
-                "quality_ask_fn",
-                "signals_fn",
-            }
-        )
-
     brain_audit.prime_brain_task_series(REPO, "daily", now=NOW)
-    assert otlp.points("devops_cli_brain_undurable_entries") == []
 
     blocks: list[list[list[str]]] = []
 
     server = FakeServer()
     tier = ValkeyCacheTier(valkey_client_on(server, transactions=blocks))
-    repair_res = brain_upkeep.run_repair(REPO, mode="on", tier=tier, now=NOW)
-    assert not hasattr(repair_res, "tracker_created")
-    assert not hasattr(repair_res, "undurable_entries")
+    brain_upkeep.run_repair(REPO, mode="on", tier=tier, now=NOW)
 
     store = InMemoryRoadmapStore()
-    daily_res = brain_upkeep.run_daily(
+    brain_upkeep.run_daily(
         REPO,
         mode="on",
         tier=tier,
@@ -1372,7 +1335,6 @@ def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
         edges=_edges(_Judge()),
         now=NOW,
     )
-    assert all(not step.startswith("signals:") for step in daily_res.step_results)
 
     brain_audit.audit_change(
         tier, REPO_REF, task="repair", kind="item", entry_id="1", changed_at=NOW
@@ -1421,3 +1383,4 @@ def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
     xadd_cmds = [cmd for block in blocks for cmd in block if cmd and cmd[0].upper() == "XADD"]
     assert blocks
     assert xadd_cmds == []
+    assert otlp.points("devops_cli_brain_undurable_entries") == []

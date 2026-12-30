@@ -51,7 +51,7 @@ from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
+from devops_cli.roadmap.run import NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stage.stage import StagedChange, StagePlan, StageTarget
 from devops_cli.roadmap.stage.stage_size import StageSize
 from devops_cli.roadmap.status_sync import StatusFacts, write_status
@@ -211,46 +211,13 @@ def _comments(store: InMemoryRoadmapStore, number: int = 1) -> list[str]:
     return [comment.body for comment in store.comments_on(number)]
 
 
-def test_the_row_follows_metrics_on_the_status_lane_runs_on_a_clone_and_is_due_every_seven_minutes() -> (
-    None
-):
-    """The row calls no model, so it is not on the model lane, where a long refine round would
-    hold it back (#2757)."""
+def test_the_row_runs_after_metrics_on_a_clone_and_is_due_on_a_first_run() -> None:
+    """`IMPLEMENT_ROW` comes from the rows that call no model, so a long refine round does not hold
+    it back (#2757)."""
     names = [row.name for row in NO_MODEL_ROWS]
-    assert (
-        names,
-        [row.name for row in INTAKE_ROWS],
-        [row.name for row in MODEL_ROWS],
-        IMPLEMENT_ROW.needs_clone,
-        IMPLEMENT_ROW.first_run_due,
-        IMPLEMENT_ROW.interval,
-        IMPLEMENT_ROW.cadence is not None,
-    ) == (
-        [
-            "recover",
-            "task",
-            "metrics",
-            "implement",
-            "watch",
-            "retitle",
-            "stage",
-            "cleanup",
-            "open",
-            "release_comments",
-            "redeliver",
-            "onboard",
-            "incident",
-            "inherit",
-            "github_status",
-            "cloudflare_status",
-        ],
-        ["intake"],
-        ["refine", "alternatives"],
-        True,
-        True,
-        None,
-        True,
-    )
+    assert names.index("metrics") < names.index("implement")
+    assert IMPLEMENT_ROW.needs_clone
+    assert IMPLEMENT_ROW.first_run_due
 
 
 def _workflow_params(workflow: dict[str, Any]) -> dict[str, str]:

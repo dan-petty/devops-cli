@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import inspect
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -16,7 +15,6 @@ from fakeredis import FakeServer
 
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.roadmap import brain_audit, brain_upkeep
 from devops_cli.roadmap.run import repo_clone_path
 from devops_cli.roadmap.sweep import (
     _scan_unique_keys,
@@ -227,14 +225,6 @@ def test_the_result_names_each_waiting_repository() -> None:
     result = cleanup_absent_repositories(["Acme/Keep"], client=client, now=_NOW)
 
     assert len(result.waiting) == 2
-
-
-def test_brain_repair_has_no_off_repo_path() -> None:
-    """`brain_upkeep` and `brain_audit` hold no `off_repos` cleanup path (#4603)."""
-    sig = inspect.signature(brain_upkeep.run_repair)
-    assert "off_repos" not in sig.parameters
-    assert not hasattr(brain_upkeep, "_delete_off_repo_keys")
-    assert "deleted_off_repo" not in brain_audit.BrainRunResult.__dataclass_fields__
 
 
 def test_seven_day_cleanup_uses_brain_client_for_brain_keys(tmp_path: Path) -> None:

@@ -531,19 +531,6 @@ def test_vulnerability_result_fields_are_required() -> None:
     assert "status" in str(lookup_raised.value)
 
 
-def test_removed_intel_result_models_are_not_exported() -> None:
-    """NetworkIntelResult and PackageIntelResult are removed from the models package (#2636)."""
-    assert "NetworkIntelResult" not in models.__all__
-    assert "PackageIntelResult" not in models.__all__
-    with pytest.raises(ImportError) as network_import:
-        from devops_cli.models import NetworkIntelResult  # noqa: F401
-    assert "NetworkIntelResult" in str(network_import.value)
-
-    with pytest.raises(ImportError) as package_import:
-        from devops_cli.models import PackageIntelResult  # noqa: F401
-    assert "PackageIntelResult" in str(package_import.value)
-
-
 def test_each_name_of_the_models_package_resolves_to_an_attribute() -> None:
     """`models.__all__` lists only names that the package holds."""
     assert [name for name in models.__all__ if not hasattr(models, name)] == []

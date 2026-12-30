@@ -117,10 +117,9 @@ def test_a_label_of_the_other_kind_gives_no_verdict(kind: PullKind, label: str) 
     )
 
 
-def test_plan_prefix_and_kind_support_spec_and_legacy_openspec() -> None:
-    """Plan titles use `docs(spec): plan #`, and `pull_kind` classifies both `docs(spec)` and
-    legacy `docs(openspec)` plan titles as `PullKind.PLAN` (#6007)."""
-    assert PLAN_TITLE_PREFIX == "docs(spec): plan #"
+def test_the_kind_supports_spec_and_legacy_openspec_plan_titles() -> None:
+    """`pull_kind` classifies both `docs(spec)` and legacy `docs(openspec)` plan titles as
+    `PullKind.PLAN` (#6007)."""
     assert (
         pull_kind("docs(spec): plan #12 Add the apply command"),
         pull_kind("docs(openspec): plan #12 Add the apply command"),

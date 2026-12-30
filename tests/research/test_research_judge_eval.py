@@ -43,7 +43,7 @@ class EvalCorpus:
         return [{"path": "src/devops_cli/research/judge.py", "score": 0.9}]
 
 
-def test_labeled_evaluation_run(capsys: Any) -> None:
+def test_labeled_evaluation_run() -> None:
     record_map = {item.record.id: item for item in LABELED_FINDINGS}
 
     def reply(messages: list[Any], info: AgentInfo) -> ModelResponse:
@@ -82,14 +82,11 @@ def test_labeled_evaluation_run(capsys: Any) -> None:
     records = [item.record for item in LABELED_FINDINGS]
     report = judge_records(records, corpus, model)
 
-    assert len(report.findings) == 20
+    assert len(report.findings) == len(LABELED_FINDINGS)
     fn = false_negative_ids(LABELED_FINDINGS, report)
     assert fn == []
     rate = judge_agreement_rate(LABELED_FINDINGS, report)
     assert rate == 1.0
-    print(f"Agreement rate: {rate}")
-    captured = capsys.readouterr()
-    assert "1.0" in captured.out
 
 
 def test_a_false_no_fails_the_gate() -> None:

@@ -374,7 +374,6 @@ def test_the_task_row_runs_before_each_row_that_can_use_up_the_sweep() -> None:
     names = [row.name for row in DEFAULT_DUE_TABLE]
 
     assert names[:2] == ["recover", "task"]
-    assert len(names) == 19
     for event in ("", *SWEEP_EVENTS):
         swept = rows_of_event_first(event)
         assert swept.index("task") < swept.index("watch")

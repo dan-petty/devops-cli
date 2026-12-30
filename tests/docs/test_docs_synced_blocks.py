@@ -63,39 +63,37 @@ def test_a_page_with_no_markers_is_not_synced(tmp_path: Path) -> None:
     assert DocGenerator(tmp_path).synced_blocks() == {}
 
 
-def test_quality_limits_block_reads_all_six_limits_and_rule_sentence(tmp_path: Path) -> None:
-    """The quality-limits block reads the six limits from pyproject.toml and CONST_AGENTS_MD_MAX_CHARS."""
+def test_quality_limits_block_shows_each_of_the_six_limits_beside_its_source(
+    tmp_path: Path,
+) -> None:
+    """The block reads five limits from pyproject.toml and one from CONST_AGENTS_MD_MAX_CHARS."""
+    from devops_cli.config.constants import CONST_AGENTS_MD_MAX_CHARS
     from devops_cli.docs.quality_limits import render_quality_limits_block
-    from tests.support.paths import REPO_ROOT
 
-    pyproject_copy = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     target = tmp_path / "pyproject.toml"
-    target.write_text(pyproject_copy, encoding="utf-8")
-
-    block = render_quality_limits_block(target)
-
-    for expected in ("85", "90", "10", "4", "100", "4,500", "pyproject.toml", "constants.py"):
-        assert expected in block
-    assert "do not copy" in block.lower()
-    assert "link" in block.lower()
-
-
-def test_quality_limits_block_reflects_changed_fail_under(tmp_path: Path) -> None:
-    """Changing fail_under in pyproject.toml immediately updates the rendered block."""
-    from devops_cli.docs.quality_limits import render_quality_limits_block
-
-    pyproject_file = tmp_path / "pyproject.toml"
-    pyproject_file.write_text(
-        "[tool.coverage.report]\nfail_under = 80\n\n"
-        "[tool.diff_cover]\nfail_under = 90\n\n"
-        "[tool.ruff]\nline-length = 100\n\n"
-        "[tool.ruff.lint.mccabe]\nmax-complexity = 10\n\n"
-        "[tool.ruff.lint.pylint]\nmax-nested-blocks = 4\n",
+    target.write_text(
+        "[tool.coverage.report]\nfail_under = 71\n\n"
+        "[tool.diff_cover]\nfail_under = 72\n\n"
+        "[tool.ruff]\nline-length = 73\n\n"
+        "[tool.ruff.lint.mccabe]\nmax-complexity = 74\n\n"
+        "[tool.ruff.lint.pylint]\nmax-nested-blocks = 75\n",
         encoding="utf-8",
     )
 
-    block = render_quality_limits_block(pyproject_file)
-    assert "80" in block
+    block = render_quality_limits_block(target)
+
+    for value, source in (
+        ("71", "`pyproject.toml`, `[tool.coverage.report] fail_under`"),
+        ("72", "`pyproject.toml`, `[tool.diff_cover] fail_under`"),
+        ("73", "`pyproject.toml`, `[tool.ruff] line-length`"),
+        ("74", "`pyproject.toml`, `[tool.ruff.lint.mccabe] max-complexity`"),
+        ("75", "`pyproject.toml`, `[tool.ruff.lint.pylint] max-nested-blocks`"),
+        (
+            f"{CONST_AGENTS_MD_MAX_CHARS:,}",
+            "`src/devops_cli/config/constants.py`, `CONST_AGENTS_MD_MAX_CHARS`",
+        ),
+    ):
+        assert f"| {value} | {source} |" in block
 
 
 def test_stale_quality_limits_block_in_contributing_fails_docs_check(tmp_path: Path) -> None:
