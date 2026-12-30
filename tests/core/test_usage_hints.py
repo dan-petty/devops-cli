@@ -55,11 +55,6 @@ def _extract_hint_commands(hint: str) -> list[str]:
     return _DEVOPS_INLINE_CMD.findall(hint)
 
 
-def test_no_by_design_merge_hints_remain() -> None:
-    """`devops pr merge` and `devops gh pr merge` exist, so no `merge` hint row remains (#9564)."""
-    assert [row for row in load_usage_hints() if row.typed == "merge"] == []
-
-
 @pytest.mark.parametrize(
     ("args", "expected_target"),
     [

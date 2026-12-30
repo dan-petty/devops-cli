@@ -13,13 +13,6 @@ The test suite MUST provide `tests/security/test_scanner_record.py` marked with 
 - **WHEN** pytest runs without `-m record`
 - **THEN** `deselect_by_marker` deselects all `@pytest.mark.record` items and no fixture changes
 
-### Requirement: Recorder runs in-process without python dash c
-`tests/support/scanner_recording.py` and the four recorder docstrings SHALL use `uv run pytest -m record` and SHALL contain no `python -c` invocation.
-
-#### Scenario: No recorder documents uv run python -c
-- **WHEN** tests inspect `tests/support/fakes/scanners.py`, `docker_engine_recording.py`, `valkey_recording.py`, `git_recording.py`, and `test_scanner_record.py`
-- **THEN** none contains `python -c` and each recorder docstring names `uv run pytest -m record`
-
 ### Requirement: Sanitized scanner fixture recording and committed trees
 `record_scanner_fixtures` SHALL write `recorded_runs.json`, `runs_with_findings.json`, and `recorded_outputs.json` under its output directory, sanitize host paths to `{tree}` and `{workdir}`, and read findings inputs from `tests/fixtures/scanner_runs/trees/<tool>/`.
 

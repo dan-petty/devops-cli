@@ -113,7 +113,7 @@ The plan file rule SHALL accept a pull request whose title names the issue and t
 - **THEN** the file rule reports one blocker that names the folder
 
 ### Requirement: A pull request closes one or more open items of its repository
-Where the base holds `openspec/changes/`, `devops pr check-readiness` SHALL accept a pull request into the default branch that closes one or more open items of its repository. It SHALL block a pull request that closes no issue (`grounding_closes_no_issue`), fails to read every closing issue (`closing.total != len(closing.issues)`), or closes a foreign, closed, or non-item issue. `MESSAGES.pr` SHALL NOT define `grounding_closes_several_issues`.
+Where the base holds `openspec/changes/`, `devops pr check-readiness` SHALL accept a pull request into the default branch that closes one or more open items of its repository. It SHALL block a pull request that closes no issue (`grounding_closes_no_issue`), fails to read every closing issue (`closing.total != len(closing.issues)`), or closes a foreign, closed, or non-item issue.
 
 #### Scenario: The pull request closes two open items and archives both changes
 - **WHEN** a pull request into `main` closes open Items #704 and #705 of its repository and adds archived change folders for #704 and #705

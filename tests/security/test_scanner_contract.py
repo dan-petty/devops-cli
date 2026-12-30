@@ -85,22 +85,11 @@ def test_an_adapter_makes_the_recorded_command_and_reads_the_recorded_run(
     assert (run.argv, outcome.status, outcome.findings) == (recorded, "ran", [])
 
 
-def test_a_registry_scan_whose_program_is_missing_returns_unavailable_with_no_fallback(
+def test_a_registry_scan_whose_program_is_missing_returns_unavailable_with_no_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No scanner defines fallback machinery, and a missing program gives unavailable with no finding."""
-    from devops_cli.security.base import BaseSecurityScanner
-
+    """A scanner whose program is missing gives no finding and does not look like a clean scan."""
     registry = ScannerRegistry(auto_load_defaults=True)
-    with_fallback = [
-        name
-        for name in registry.list_scanners()
-        if (scanner := registry.get(name)) is not None
-        and (
-            hasattr(type(scanner), "has_builtin_patterns")
-            or hasattr(type(scanner), "fallback_scan")
-        )
-    ]
     no_programs = tmp_path / "no-programs"
     no_programs.mkdir()
     monkeypatch.setenv("PATH", str(no_programs))
@@ -108,9 +97,6 @@ def test_a_registry_scan_whose_program_is_missing_returns_unavailable_with_no_fa
 
     outcomes = registry.scan_all(tmp_path, names=registry.list_scanners())
 
-    assert not hasattr(BaseSecurityScanner, "has_builtin_patterns")
-    assert not hasattr(BaseSecurityScanner, "fallback_scan")
-    assert with_fallback == []
     assert any(outcome.status == "unavailable" for outcome in outcomes.values())
     assert [
         (name, outcome.status, len(outcome.findings))

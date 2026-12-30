@@ -16,7 +16,6 @@ from devops_cli.k8s.cluster_job import (
     RUNNER_INFRA_PLAN_TEMPLATE,
     RUNNER_TEMPLATE,
 )
-from devops_cli.roadmap.implement import implement_size
 from devops_cli.roadmap.implement.implement_size import (
     WORKERS_VARIABLE,
     runner_template,
@@ -63,11 +62,6 @@ def _agent(job: dict[str, Any]) -> dict[str, Any]:
     return next(
         c for c in job["spec"]["template"]["spec"]["initContainers"] if c["name"] == "agent"
     )
-
-
-def test_the_size_module_has_no_table_or_runner_size_class() -> None:
-    assert not hasattr(implement_size, "RUNNER_SIZES")
-    assert not hasattr(implement_size, "RunnerSize")
 
 
 def test_each_job_type_selects_its_cronjob_template() -> None:

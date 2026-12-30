@@ -765,7 +765,7 @@ ROADMAP_ROW_SECONDS = Instrument(
     "Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: "
     "success, error, stopped or held. A row that is not due, that the failure ledger "
     "suspends, or that a clone failure keeps from running adds no sample. One "
-    "repository adds at most 76 series: 19 rows and 4 results",
+    "repository adds at most one series for each pair of a row and a result",
 )
 ROADMAP_P0_INFLOW_TOTAL = Instrument(
     "devops_cli_roadmap_p0_inflow_total",

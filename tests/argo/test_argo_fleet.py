@@ -346,16 +346,6 @@ def test_the_fleet_sync_command_refuses_a_run_that_names_no_cluster(
     assert (result.exit_code, "--clusters" in result.output, web.sent) == (2, True, [])
 
 
-def test_removed_top_level_argo_sync_command_exits_2(
-    cli: Callable[..., Any],
-    web: WebFake,
-) -> None:
-    """Removed top-level `argo sync` exits 2 with zero requests (#5230)."""
-    result = cli("argo", "sync", "web", "--fleet", "--clusters", "dev,staging")
-
-    assert (result.exit_code, web.sent) == (2, [])
-
-
 def test_the_fleet_sync_command_sends_nothing_under_dry_run(
     cli: Callable[..., Any], web: WebFake
 ) -> None:

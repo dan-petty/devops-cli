@@ -231,13 +231,6 @@ When the job record of the item holds `refine.failure`, the next proposal reques
 - **WHEN** a test calls `_judge_findings` with a job record whose form-check failure is longer than 2000 characters
 - **THEN** the findings that the next request carries hold the whole text
 
-### Requirement: No character cap cuts a refine failure
-The refine code MUST NOT cut the text of a failure or of the review findings with a fixed character cap, and neither `CONST_ROADMAP_REFINE_FAILURE_MAX_CHARS` nor `CONST_ROADMAP_REFINE_JUDGE_FINDINGS_MAX_CHARS` SHALL exist.
-
-#### Scenario: No cap constant
-- **WHEN** a test reads the constants of the project
-- **THEN** it finds neither `CONST_ROADMAP_REFINE_FAILURE_MAX_CHARS` nor `CONST_ROADMAP_REFINE_JUDGE_FINDINGS_MAX_CHARS`
-
 ### Requirement: A post-merge question converts to a pending-person criterion
 `validate_proposal` MUST convert a `person` question asking who or when merges the pull request, record, ADR, change, or draft — or who runs or confirms a live proof after delivery — into an acceptance criterion named `Pending a person after the merge` with no open question.
 
@@ -251,13 +244,6 @@ The refine code MUST NOT cut the text of a failure or of the review findings wit
 #### Scenario: Pre-build person questions hold the item
 - **WHEN** a proposal asks "Which value does the owner type for the deploy key?", "Which config.yaml setting enables the merge?", and "Which disk does the owner put in the node before the deploy?" as `person` questions
 - **THEN** all three stay in `open_questions`, `check_ready` returns false, and `next_step_of` returns `person`
-
-### Requirement: The refine rules date advances for post-merge handling
-`CONST_ROADMAP_REFINE_RULES_SINCE` MUST be later than 2026-11-21 so existing waits created before this rule change are re-evaluated.
-
-#### Scenario: The constant is later than 2026-11-21
-- **WHEN** a test reads `CONST_ROADMAP_REFINE_RULES_SINCE` from `src/devops_cli/config/constants.py`
-- **THEN** its timestamp is strictly greater than `2026-11-21T13:02:06Z`
 
 ### Requirement: Resolve record in the refine request
 Refine SHALL add a `resolved` key to its request dict that holds the resolve record and the latest resolve comment.
@@ -325,13 +311,6 @@ Refine SHALL reach Ready from resolve answers alone when each key question has a
 #### Scenario: The marker in a sentence
 - **WHEN** a reply sets `problem_statement` to `The summary ends in "(truncated)" today, and this change keeps it whole.`
 - **THEN** the schema accepts the reply
-
-### Requirement: The refine rules date advances for fact and decision checks
-`CONST_ROADMAP_REFINE_RULES_SINCE` MUST be later than `2026-12-07T17:00:00Z` so existing failed records created before this change are re-evaluated.
-
-#### Scenario: The constant reflects the new rule timestamp
-- **WHEN** a test reads `CONST_ROADMAP_REFINE_RULES_SINCE` from `src/devops_cli/config/constants.py`
-- **THEN** its timestamp is strictly greater than `2026-12-07T17:00:00Z`
 
 ### Requirement: A criterion names only commands that run
 
@@ -472,3 +451,10 @@ After a round in which every design reply differs after `redact_text`, refine MU
 #### Scenario: A person answers in a comment
 - **WHEN** a Ready item waits with the next step `edit`, and a trusted person then comments on it
 - **THEN** the next round refines the item one time
+
+### Requirement: The whole text of a refine failure stays
+The refine code MUST NOT cut the text of a failure or of the review findings with a fixed character cap.
+
+#### Scenario: A long open question
+- **WHEN** a round leaves open a question of more than 500 characters, and its searches found no source
+- **THEN** `refine.failure` holds the whole question and ends with the searches

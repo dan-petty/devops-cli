@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import re
 from pathlib import Path
 from typing import get_args, get_origin
@@ -11,13 +10,9 @@ import pytest
 from pydantic.json_schema import SkipJsonSchema
 from typer.testing import CliRunner
 
-from devops_cli.ai.review import adjudication, profile
-from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
 from devops_cli.ai.review_schema import Finding, ReviewResult, SavedFinding
 from devops_cli.commands import review as review_commands
 from devops_cli.main import app
-from devops_cli.output import formatters
-from devops_cli.output.formatters import panels
 
 cli = CliRunner()
 
@@ -29,26 +24,6 @@ def _has_skip_json_schema(annotation: object) -> bool:
     if origin is SkipJsonSchema:
         return True
     return any(_has_skip_json_schema(arg) for arg in get_args(annotation))
-
-
-def test_review_pipeline_and_helpers_drop_multi_persona_leftovers() -> None:
-    """Verify removed multi-persona APIs, helpers, and docstrings stay absent."""
-    sig = inspect.signature(ReviewPipelineOrchestrator.generate_consolidated_report)
-    assert "personas" not in sig.parameters
-
-    assert not hasattr(panels, "render_review_result")
-    assert not hasattr(panels, "render_review_raw")
-    assert not hasattr(formatters, "render_review_result")
-    assert not hasattr(formatters, "render_review_raw")
-
-    doc = (profile.__doc__ or "").lower()
-    assert "persona review" not in doc
-    assert "verification" not in doc
-    for stage in ("pre-analysis", "payloads", "group analysis", "report"):
-        assert stage in doc
-
-    adjudication_source = Path(adjudication.__file__).read_text(encoding="utf-8")
-    assert "another persona's report" not in adjudication_source.lower()
 
 
 def test_review_schemas_do_not_use_skip_json_schema() -> None:

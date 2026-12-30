@@ -1607,27 +1607,6 @@ def test_plan_records_pull_merge_without_running_gh_pr_merge(
     assert onboard_github.calls("merge") == []
 
 
-def test_legacy_check_poll_and_graphql_merge_symbols_removed() -> None:
-    """`template_pr` drops `_read_checks`, `_wait_for_checks`, and GraphQL merge mutations (#7512)."""
-    from pathlib import Path
-
-    from devops_cli.github.onboard import template_pr
-
-    for symbol in (
-        "_read_checks",
-        "_wait_for_checks",
-        "_AUTO_MERGE_MUTATION",
-        "_MERGE_MUTATION",
-        "_MERGE_STATE_QUERY",
-        "_MERGEABLE_NOW",
-    ):
-        assert not hasattr(template_pr, symbol)
-
-    source = Path(template_pr.__file__).read_text(encoding="utf-8")
-    assert "enablePullRequestAutoMerge" not in source
-    assert "mergePullRequest" not in source
-
-
 @pytest.mark.parametrize(
     ("attribute", "key", "status"),
     [

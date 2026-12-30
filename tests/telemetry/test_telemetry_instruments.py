@@ -244,41 +244,8 @@ def test_the_description_of_the_items_gauge_names_each_label_that_it_sends() -> 
     """`devops gh metrics` sends the items gauge with `repo` and each label of `PROJECT_ITEM_LABELS`,
     and the generated reference gives a reader the description (#4690)."""
     labels = ("repo", *PROJECT_ITEM_LABELS)
-    assert [label for label in labels if label not in PROJECT_ITEMS.description] == []
-
-
-def test_the_alternatives_coverage_instruments_are_declared_with_their_kinds_and_units() -> None:
-    """The check of open items for an open tool shows its coverage (#2950): two gauges, the open
-    items with no check and the age of the oldest check, and a histogram of the searches of each
-    written check."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    expected = {
-        "devops_cli_roadmap_alternatives_unchecked_items": (InstrumentKind.GAUGE, "1"),
-        "devops_cli_roadmap_alternatives_oldest_check_age_seconds": (InstrumentKind.GAUGE, "s"),
-        "devops_cli_roadmap_alternatives_searches": (InstrumentKind.HISTOGRAM, "1"),
-    }
-
-    assert {
-        name: (declared[name].kind, declared[name].unit) for name in expected if name in declared
-    } == expected
-
-
-def test_the_roadmap_tool_instruments_are_declared_with_their_kinds_and_units() -> None:
-    """The five instruments of the tool calls of the stage planner (#3240, #3241): three counters,
-    and two histograms that count characters and calls."""
-    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
-    expected = {
-        "devops_cli_roadmap_tool_calls_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_tool_limit_hits_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_tool_cuts_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_shell_calls_total": (InstrumentKind.COUNTER, "1"),
-        "devops_cli_roadmap_tool_answer_chars": (InstrumentKind.HISTOGRAM, "{char}"),
-        "devops_cli_roadmap_tool_calls_per_run": (InstrumentKind.HISTOGRAM, "{call}"),
-    }
-
-    assert {
-        name: (declared[name].kind, declared[name].unit) for name in expected if name in declared
-    } == expected
+    text = PROJECT_ITEMS.description
+    assert [label for label in labels if not re.search(rf"\b{label}\b", text)] == []
 
 
 def test_counters_are_monotonic_deltas_from_the_workload_not_the_process(

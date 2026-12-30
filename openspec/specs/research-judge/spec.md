@@ -83,8 +83,8 @@ The per-sweep record limit and the daily token limit SHALL be settings of the re
 - **THEN** The output names `research.judge.record_limit` and `research.judge.daily_token_limit` with their default values
 
 ### Requirement: Labeled evaluation
-On the 20 labeled findings, the judge MUST mark no finding that affects the project as not affecting it, and the run SHALL print the agreement rate.
+On the labeled findings, the judge MUST mark no finding that affects the project as not affecting it, and the run SHALL give the agreement rate.
 
 #### Scenario: Labeled evaluation run
-- **WHEN** The evaluation runs the judge over the 20 labeled findings
-- **THEN** No finding labeled as affecting the project has affects_us set to no, and the run prints the agreement rate
+- **WHEN** The evaluation runs the judge over the labeled findings
+- **THEN** No finding labeled as affecting the project has affects_us set to no, and the run gives the agreement rate

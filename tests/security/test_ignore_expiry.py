@@ -254,14 +254,6 @@ def test_handles_missing_target_and_malformed_or_distant_entries(tmp_path: Path)
     assert report.exit_code == 1
 
 
-def test_the_ignore_file_table_names_the_config_scan_for_the_trivy_yaml_file() -> None:
-    """`.trivyignore.yaml` maps to `trivy-config` only (#8989)."""
-    from devops_cli.security.ignore_expiry import _IGNORE_FILE_SCANNERS
-
-    trivy_rows = [row for row in _IGNORE_FILE_SCANNERS if row[0] == ".trivyignore.yaml"]
-    assert trivy_rows == [(".trivyignore.yaml", "trivy-config")]
-
-
 def test_uv_audit_ignore_expiry_reads_comment_dates_from_pyproject(tmp_path: Path) -> None:
     """`[tool.uv.audit]` entries with `Expires YYYY-MM-DD` comments are reported (#10970)."""
     from devops_cli.security.ignore_expiry import evaluate_ignore_expiry

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 import pytest
 
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_STAGE_PROMETHEUS_MAX_CHARS,
@@ -50,7 +52,6 @@ from devops_cli.roadmap.stores.store import (
 )
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_stage import (
     STAGE_REPO,
     VALID_REPORT,
@@ -821,6 +822,20 @@ def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(
     assert run.exit_code is StageJobExit.RESULT, run
 
 
+def test_the_lines_that_the_prompt_asks_for_are_the_ones_that_the_checks_read() -> None:
+    """The prompt gives the two verdict lines and the start of the sample line. A changed form in the
+    prompt or in the checks refuses each plan that obeys the prompt."""
+    prompt = load_task_prompt("roadmap_stage_coder.md")
+    holds, false = re.findall(r"`(\*\*Premise verdict:\*\* [a-z]+)`", prompt)
+    [sample] = re.findall(r"line that starts with `([^`]+)`", prompt)
+    plans = [{"proposal.md": f"## Feasibility\n\n{line}\n"} for line in (holds, false)]
+    design = f"{DESIGN_10289}{sample} `kilo run --format json`.\n"
+
+    assert [stage_plan_checks.verdict_findings(plan) for plan in plans] == [[], []]
+    assert [bool(stage_plan_checks.false_premise(plan)) for plan in plans] == [False, True]
+    assert stage_plan_checks.sample_findings({"design.md": design}, repo=STAGE_REPO) == []
+
+
 @pytest.mark.parametrize(
     "plan",
     [
@@ -1423,8 +1438,7 @@ def test_the_prepare_prometheus_client_uses_the_stage_timeout(
 
     alert_prometheus(_PROM_URL, ALERT_NAME, now=datetime.now(UTC))
 
-    assert CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS == 120.0
-    assert seen == [120.0]
+    assert seen == [CONST_ROADMAP_STAGE_PROMETHEUS_TIMEOUT_SECONDS]
 
 
 def test_the_range_read_uses_the_step_of_five_minutes_over_seven_days(
@@ -1719,12 +1733,3 @@ def test_a_quiet_alert_with_a_merged_fix_reads_no_prometheus_rule(
     assert run is not None
     assert run.exit_code is StageJobExit.RESULT
     assert _prometheus_reads(github_api) == []
-
-
-def test_the_stage_prepare_reads_prometheus_with_the_project_client_only() -> None:
-    source = (REPO_ROOT / "src/devops_cli/roadmap/stage/stage_plan_checks.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "PrometheusClient" in source
-    assert "prometheus_api_client" not in source

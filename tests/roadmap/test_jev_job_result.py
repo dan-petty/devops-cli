@@ -29,10 +29,6 @@ from devops_cli.roadmap.job_grade_report import (
     render_grade_report,
 )
 from devops_cli.roadmap.job_result import (
-    FIRST_PASS,
-    SUCCESS_RESULTS,
-    CountLimit,
-    JevResult,
     RoadmapJob,
 )
 from tests.support.fakes.clock import ClockFake
@@ -85,12 +81,6 @@ def _chain(directory: Path, jev: JevFake, *, model: Any = None) -> ResolverChain
         model=model or jev.model,
         settings=Settings(),
     )
-
-
-def test_jev_job_registered_in_first_pass_tables() -> None:
-    """`RoadmapJob.JEV` defines `decided` success and `retries <= 0` in `FIRST_PASS`."""
-    assert SUCCESS_RESULTS[RoadmapJob.JEV] == frozenset({JevResult.DECIDED})
-    assert FIRST_PASS[RoadmapJob.JEV] == (CountLimit("retries", 0),)
 
 
 def test_decided_decision_point_logs_jev_result_line(

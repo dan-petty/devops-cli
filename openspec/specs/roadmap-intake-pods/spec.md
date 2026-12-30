@@ -34,12 +34,12 @@ The `roadmap-intake` launcher SHALL pass `repo` as casefolded `<owner>.<name>` a
 - **WHEN** `submit_scoped_intake` builds and creates the unit for `Example-Org/Example-Repo` issue 1234 twice
 - **THEN** the Workflow parameters hold `repo=example-org.example-repo` and `repo_path=example-org/example-repo`, the two names match, and the second create recovers from HTTP 409 as `existed`
 
-### Requirement: Intake step runs batch and scoped triage without a clone or refine mark
-`devops roadmap step intake --repo <owner/name> [--item <n>]` SHALL run intake with no git clone and write one JSON result line. It SHALL exit 0 when it is done or has nothing to do, 75 when a transient error stops it, and 1 for another error. It SHALL pass `DEFAULT_ROADMAP_INTAKE_LIMIT` in batch mode. In scoped mode it SHALL write no last success and SHALL keep every other entry of the intake record. It SHALL write no `refine_due` stamp and no due key.
+### Requirement: Intake step runs batch and scoped triage without a clone
+`devops roadmap step intake --repo <owner/name> [--item <n>]` SHALL run intake with no git clone and write one JSON result line. It SHALL exit 0 when it is done or has nothing to do, 75 when a transient error stops it, and 1 for another error. It SHALL pass `DEFAULT_ROADMAP_INTAKE_LIMIT` in batch mode. In scoped mode it SHALL write no last success and SHALL keep every other entry of the intake record.
 
 #### Scenario: Batch P0 placement and scoped record preservation
 - **WHEN** `run_intake_step` places a P0 fix in batch mode and then runs scoped mode for a second issue
-- **THEN** batch mode passes `DEFAULT_ROADMAP_INTAKE_LIMIT`, writes no `refine_due` stamp, `due_jobs` includes `Job.REFINE`, and scoped mode keeps the earlier entry of the record and writes no `schedule.json`
+- **THEN** batch mode passes `DEFAULT_ROADMAP_INTAKE_LIMIT`, `due_jobs` includes `Job.REFINE`, and scoped mode keeps the earlier entry of the record and writes no `schedule.json`
 
 #### Scenario: Exit codes of the command
 - **WHEN** `devops roadmap step intake` runs with a rate limit error, with another typed error, and with no valid repository

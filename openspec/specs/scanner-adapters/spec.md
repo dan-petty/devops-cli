@@ -228,13 +228,6 @@ The CycloneDX inventory of the osv-scanner adapter SHALL name the tool with `ven
 - **WHEN** a test parses an osv-scanner report with `parse_osv_scanner_output`
 - **THEN** `metadata.tools` of the inventory is one entry with `vendor` `Google` and `name` `osv-scanner`, and the entry has no `version` key
 
-### Requirement: Scanner base and adapters carry no fallback machinery
-`BaseSecurityScanner` and every scanner class in `ScannerRegistry` SHALL NOT define `has_builtin_patterns` or `fallback_scan`, and no file under `src/devops_cli/` SHALL reference `built-in patterns` or `built-in fallback`.
-
-#### Scenario: Registry classes and source scan
-- **WHEN** a test inspects `BaseSecurityScanner` and every registered scanner class
-- **THEN** none defines `has_builtin_patterns` or `fallback_scan`, and missing binaries produce `unavailable` with no findings
-
 ### Requirement: Scanner failures and timeouts return failed outcomes
 `BaseSecurityScanner` SHALL return a `failed` outcome when the tool command raises, times out, or exits non-zero without producing findings.
 
@@ -445,3 +438,10 @@ The kubeconform adapter SHALL leave out a file named `Chart.yaml` when each mani
 #### Scenario: A Chart.yaml that holds a manifest document with a kind
 - **WHEN** a folder holds `Chart.yaml` with `apiVersion: v1`, `kind: ConfigMap` and `metadata.name`, and a test calls `kubernetes_manifests` on it
 - **THEN** the returned list contains the path of `Chart.yaml`
+
+### Requirement: A registry scan with a missing program has no finding
+When no directory of PATH holds the program of a scanner in `ScannerRegistry`, a scan of a target that the scanner can check SHALL have the outcome `unavailable` or `not installed`, and SHALL have no finding.
+
+#### Scenario: No program is on PATH
+- **WHEN** `ScannerRegistry.scan_all` runs each registered scanner on a tree, and no directory of PATH holds a scanner program
+- **THEN** each outcome is `unavailable`, `not installed` or `not_applicable`, and no outcome has a finding

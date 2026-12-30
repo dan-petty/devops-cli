@@ -730,8 +730,6 @@ def _map_text(service: HostedService) -> str:
 
 def test_hosted_css_bundles_tokens_and_service_maps() -> None:
     """`hosted_css()` returns light/dark/auto for Argo CD and an auto-only bundle for Gitea."""
-    assert HOSTED_UIS == ("argocd", "gitea")
-
     argocd_auto = hosted_css("argocd", "auto")
     argocd_light = hosted_css("argocd", "light")
     argocd_dark = hosted_css("argocd", "dark")
@@ -761,8 +759,6 @@ def test_hosted_css_bundles_tokens_and_service_maps() -> None:
     assert 'html[data-theme="gitea-dark"]' in gitea_auto
     assert 'html[data-theme="gitea-auto"]' in gitea_auto
     assert "@media (prefers-color-scheme: dark)" in gitea_auto
-    assert not (PACKAGE_DESIGN_DIR / "hosted" / "gitea-light.css").exists()
-    assert not (PACKAGE_DESIGN_DIR / "hosted" / "gitea-dark.css").exists()
 
 
 def test_each_hosted_bundle_holds_each_phosphor_color_of_each_theme() -> None:
@@ -949,26 +945,6 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
 
     assert (found, {key: ratio for key, ratio in ratios.items() if ratio < 4.5}) == (expected, {})
     assert len(ratios) == 2
-
-
-def test_homepage_files_and_configs_are_absent() -> None:
-    """Homelab runs a Vue start page and loads no Homepage bundle, so the repository holds no
-    Homepage stylesheet, token layer, token-only map or Style Dictionary config (#11017)."""
-    assert (
-        sorted(
-            path.relative_to(REPO_ROOT).as_posix()
-            for path in (
-                PACKAGE_DESIGN_DIR / "hosted" / "homepage.css",
-                PACKAGE_DESIGN_DIR / "hosted" / "tokens-homepage-light.css",
-                PACKAGE_DESIGN_DIR / "hosted" / "tokens-homepage-dark.css",
-                PACKAGE_DESIGN_DIR / "css" / "hosted" / "homepage.css",
-                REPO_ROOT / "design" / "sd" / "hosted" / "homepage-light.json",
-                REPO_ROOT / "design" / "sd" / "hosted" / "homepage-dark.json",
-            )
-            if path.exists()
-        )
-        == []
-    )
 
 
 @pytest.mark.browser

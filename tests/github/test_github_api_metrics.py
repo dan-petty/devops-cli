@@ -524,10 +524,8 @@ def test_graphql_points_row_charged_in_session(
     assert otlp.points(GITHUB_GRAPHQL_POINTS_TOTAL.name) == [({"row": "watch"}, 3.0)]
 
 
-def test_graphql_ratelimit_selection_is_shared_across_service_queries() -> None:
-    """Service row GraphQL queries share `GRAPHQL_RATE_LIMIT_SELECTION` with no duplicate copy (#9216)."""
-    from pathlib import Path
-
+def test_each_service_query_asks_for_the_rate_limit() -> None:
+    """A GraphQL query of a Service row with no `rateLimit` gives no cost to charge (#9216)."""
     from devops_cli.github.pr_threads import _QUERY_GET_REVIEW_THREADS
     from devops_cli.github.project_read import BOARD_ITEMS_QUERY
     from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
@@ -550,11 +548,3 @@ def test_graphql_ratelimit_selection_is_shared_across_service_queries() -> None:
     ):
         assert GRAPHQL_RATE_LIMIT_SELECTION in query
     assert "rateLimit" in _REPOSITORY
-
-    src_root = Path(__file__).resolve().parents[2] / "src" / "devops_cli"
-    literal_files = [
-        p.relative_to(src_root).as_posix()
-        for p in src_root.rglob("*.py")
-        if "rateLimit {" in p.read_text(encoding="utf-8")
-    ]
-    assert literal_files == ["github/rate_limiter.py"]

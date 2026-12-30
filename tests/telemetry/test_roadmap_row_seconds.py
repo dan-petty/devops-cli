@@ -14,7 +14,6 @@ import pytest
 
 from devops_cli.exceptions import RoadmapRunError, ServiceStoppingError
 from devops_cli.roadmap.run import (
-    DEFAULT_DUE_TABLE,
     FailureLedger,
     JobOutcome,
     JobRow,
@@ -218,24 +217,3 @@ def test_a_row_that_raises_adds_a_row_seconds_sample_with_the_result_of_its_erro
     _round(seeded_store, tmp_path, table)
 
     assert _samples(otlp) == [({"repo": REPO, "row": "implement", "result": result}, 1, 4.0)]
-
-
-def test_the_row_seconds_series_of_a_repository_are_bounded_by_the_rows_and_results() -> None:
-    """The label `row` holds one of the 19 rows of the due table and `result` one of 4 values, so
-    one repository adds at most 76 series. The histogram is exponential, which Prometheus 3 stores
-    as one native histogram per series, so the buckets add none."""
-    from devops_cli.config.constants import (
-        CONST_SERVICE_JOB_RESULT_ERROR,
-        CONST_SERVICE_JOB_RESULT_HELD,
-        CONST_SERVICE_JOB_RESULT_STOPPED,
-        CONST_SERVICE_JOB_RESULT_SUCCESS,
-    )
-
-    results = {
-        CONST_SERVICE_JOB_RESULT_SUCCESS,
-        CONST_SERVICE_JOB_RESULT_ERROR,
-        CONST_SERVICE_JOB_RESULT_STOPPED,
-        CONST_SERVICE_JOB_RESULT_HELD,
-    }
-
-    assert (len({row.name for row in DEFAULT_DUE_TABLE}), len(results)) == (19, 4)

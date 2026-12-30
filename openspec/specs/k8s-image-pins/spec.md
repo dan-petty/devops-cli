@@ -178,13 +178,6 @@ For an object with `apiVersion: upgrade.cattle.io/v1` and `kind: Plan` that sets
 - **WHEN** `devops k8s image-pins` runs on a tree whose Deployment names `registry.example.svc:5000/team/tool:1.0` with no digest
 - **THEN** the command exits 0 and lists the image as a cluster-only registry image
 
-### Requirement: One copy of each test digest
-`tests/k8s/test_image_pins.py` SHALL read each `sha256` test digest from `tests/fixtures/image_pins/digests.yaml` and SHALL hold no `sha256:[0-9a-f]{64}` literal.
-
-#### Scenario: Test sources hold no digest literal
-- **WHEN** `tests/invariants/test_image_pin_digests.py` scans `tests/k8s/test_image_pins.py` for `sha256:[0-9a-f]{64}`
-- **THEN** the invariant test passes with zero matches
-
 ### Requirement: A chart default image passes by the chart version
 An image with a tag that only chart sources render, and whose tag no value file of its source names, SHALL pass with no digest. The command SHALL resolve it by its tag and SHALL name it. A value names a tag as the tag or its start before `-`, with or with no `v`, or as the image with the tag.
 

@@ -298,40 +298,12 @@ A comment `implement: retry` of the owner, a member or a collaborator, made afte
 - **WHEN** a user who is not the owner, a member or a collaborator comments `implement: retry`
 - **THEN** the item stays Blocked
 
-### Requirement: The clear rules hold no rule digest
-`ClearRule` in `src/devops_cli/roadmap/stop_clear.py` SHALL hold the members `retry`, `continue` and `merged` only, and `clear_stops` SHALL hold no `digest` parameter.
-
-#### Scenario: The member list and the signature of the stop pass
-- **WHEN** a test reads `ClearRule` and the signature of `clear_stops` in `src/devops_cli/roadmap/stop_clear.py`
-- **THEN** the member list is `["retry", "continue", "merged"]`, the signature holds no `digest` parameter, and the module holds no `_digest_decision`, no `_new_digest`, and no `_TemplateDigest`
-
-### Requirement: The stop clear module text names three rules
-The module text of `src/devops_cli/roadmap/stop_clear.py` MUST name the clear rules `retry`, `continue` and `merged`, and no rule `digest`.
-
-#### Scenario: The search of the rule digest in the module text
-- **WHEN** a test reads the source of `src/devops_cli/roadmap/stop_clear.py`
-- **THEN** the source holds `retry`, `continue` and `merged`, and holds no word `digest`
-
 ### Requirement: A new runner image clears no stop
 A new runner image SHALL clear no stop. The stop pass MUST clear no stop of class `provider` because the item records a Job digest. The rules `retry` and `merged` clear a stop of each class.
 
 #### Scenario: A stop of class provider with a recorded Job digest
 - **WHEN** a test calls `clear_stops` for an item with a stop of class `provider` at `group 1` and a recorded `implement.job_digest`, with no digest argument
 - **THEN** the pass clears no item and writes no comment
-
-### Requirement: The digest clear module is gone
-The module `src/devops_cli/roadmap/digest_clears.py` MUST NOT exist and `src/devops_cli/roadmap/stage/stage.py` MUST read no `has_digest_clear`.
-
-#### Scenario: The import of the digest clear module and the call in priority_order
-- **WHEN** a test imports `devops_cli.roadmap.digest_clears` and reads the source of `src/devops_cli/roadmap/stage/stage.py`
-- **THEN** the import raises `ModuleNotFoundError` and the source holds no `has_digest_clear`
-
-### Requirement: The clear limits and the settings hold no digest clear field
-`ClearLimits` in `src/devops_cli/roadmap/stop_clear.py` SHALL hold the field `continuations` only, and the settings model MUST hold no `digest_clears_per_class` and no `digest_clears_per_item`.
-
-#### Scenario: The field list of ClearLimits and the settings model
-- **WHEN** a test reads `ClearLimits` in `src/devops_cli/roadmap/stop_clear.py` and the model of `roadmap.implement` in `src/devops_cli/config/settings.py`
-- **THEN** the field list is `("continuations",)` and the model holds no field `digest_clears_per_class` and no field `digest_clears_per_item`
 
 ### Requirement: The Job line of a stop names its step, check, error and reason
 `RunReport.stop` SHALL write one Job line that holds the failure class, the action left, the step key, the check name, the class name of the error and the reason. The reason SHALL be masked, cut to its first line and cut to 300 characters. Each error handler of the run (the rebase, the agent and the publish handler) SHALL give the class name of its exception to the stop as `StopFacts.error`.

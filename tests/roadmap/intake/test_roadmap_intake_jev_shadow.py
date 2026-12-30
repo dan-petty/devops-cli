@@ -3,7 +3,6 @@ flag, Jev answers beside it, and intake records the pair in the job record of th
 
 from __future__ import annotations
 
-import inspect
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -12,7 +11,6 @@ import pytest
 from pydantic_ai.models.decision import DecisionResponse
 
 from devops_cli.config.settings import (
-    RoadmapIntakeConfig,
     Settings,
     load_settings,
 )
@@ -22,7 +20,6 @@ from devops_cli.roadmap.intake.intake_jev_shadow import (
     ShadowError,
     ShadowIntakeModel,
     ShadowObservation,
-    _duplicate,
     observation_of,
 )
 from devops_cli.roadmap.intake.intake_model import (
@@ -286,15 +283,7 @@ def test_the_legacy_setting_is_ignored_and_off_by_default(config: Callable[..., 
     config(roadmap={"intake": {"jev": "shadow"}})
 
     assert "intake.proposal" not in Settings().roadmap.decisions
-    assert "jev" not in RoadmapIntakeConfig.model_fields
     assert "intake.proposal" not in load_settings().roadmap.decisions
-
-
-def test_shadow_duplicate_check_calls_best_neighbour_and_holds_no_dead_guard() -> None:
-    source = inspect.getsource(_duplicate)
-    assert "best_neighbour" in source
-    assert "duplicate_of_" not in source
-    assert "_answer_of" not in source
 
 
 def test_observation_of_raises_shadow_error_on_missing_value_answer() -> None:

@@ -337,26 +337,6 @@ Echo-only previews and explicit `--dry-run` options SHALL be removed from read-o
 - **WHEN** user executes `devops --dry-run tf graph`
 - **THEN** the command renders local dependency graph data without echo-only preview
 
-### Requirement: scan-request-plans
-Four commands in `scan` SHALL carry the `request-plan` dry-run class: `scan` (callback), `scan trivy`, `scan report`, and `scan sast`.
-Under dry run, each command SHALL make zero external requests, execute zero subprocesses, and output its planned requests.
-
-#### Scenario: Dry run on scan trivy
-- **WHEN** user executes `devops scan trivy --dry-run`
-- **THEN** the command prints planned Trivy scan requests and starts no process
-
-#### Scenario: Dry run on scan sast
-- **WHEN** user executes `devops scan sast --dry-run`
-- **THEN** the command prints planned Semgrep scan requests and starts no process
-
-#### Scenario: Dry run on scan report
-- **WHEN** user executes `devops scan report --dry-run`
-- **THEN** the command prints planned scanner suite requests and starts no process
-
-#### Scenario: Dry run on scan fix
-- **WHEN** user executes `devops scan fix --dry-run` *(example)*
-- **THEN** the CLI exits non-zero as an unknown subcommand because `devops scan fix` *(example)* was removed (#7505)
-
 ### Requirement: scan-no-external-request
 Seven local scan commands SHALL carry the `no-external-request` dry-run class: `scan aibom`, `scan complexity`, `scan injection`, `scan sarif`, `scan sbom`, `scan secrets`, and `scan workflows`.
 Under `devops --dry-run`, each command SHALL execute locally without external network requests.
@@ -664,21 +644,6 @@ The commands `ssh register` and `ssh rotate` SHALL carry the `request-plan` dry-
 - **WHEN** a test runs `devops ssh rotate --prefix alpha --dry-run` with `ssh.key_prefix` set to `devops-cli`
 - **THEN** the output lists no `POST /user/keys`, no `POST /user/ssh_signing_keys` and no `git config` command, and holds the line that tells the person to put the public key on the hosts
 
-### Requirement: ssh-no-external-request
-The commands `ssh audit`, `ssh generate`, `ssh list` and `ssh status` SHALL carry the `no-external-request` dry-run class. `ssh audit`, `ssh list` and `ssh status` SHALL run normally under `devops --dry-run` and SHALL have no `--dry-run` option. `ssh generate` SHALL provide a local preview under `--dry-run` that writes no key.
-
-#### Scenario: Dry run on ssh list
-- **WHEN** user executes `devops --dry-run ssh list --key-dir <dir>` for a directory with one managed key
-- **THEN** the command prints the table of the key, starts no process and sends no request
-
-#### Scenario: ssh status has no dry-run option
-- **WHEN** user executes `devops ssh status --dry-run` *(example)*
-- **THEN** the command exits with status 2 and reports `No such option: --dry-run`
-
-#### Scenario: Dry run on ssh generate
-- **WHEN** user executes `devops ssh generate --key-dir <dir> --dry-run`
-- **THEN** the output says which key file it would write, and neither the private key nor the public key exists afterwards
-
 ### Requirement: tls-request-plans
 The command `tls enable-k8s` SHALL carry the `request-plan` dry-run class and SHALL expose `--dry-run`. A dry run SHALL start no process and print the kubectl requests of the real run, for each namespace in order.
 
@@ -981,3 +946,30 @@ With the global `--dry-run`, a command that takes its repository from the origin
 #### Scenario: Command with no repository option
 - **WHEN** a test runs `devops --dry-run brain memory push --json` in a checkout with an origin
 - **THEN** the command prints its plan and exits 0
+
+### Requirement: scan-commands-print-their-plan
+Four commands in `scan` SHALL carry the `request-plan` dry-run class: `scan` (callback), `scan trivy`, `scan report`, and `scan sast`.
+Under dry run, each command SHALL make zero external requests, execute zero subprocesses, and output its planned requests.
+
+#### Scenario: Dry run on scan trivy
+- **WHEN** user executes `devops scan trivy --dry-run`
+- **THEN** the command prints planned Trivy scan requests and starts no process
+
+#### Scenario: Dry run on scan sast
+- **WHEN** user executes `devops scan sast --dry-run`
+- **THEN** the command prints planned Semgrep scan requests and starts no process
+
+#### Scenario: Dry run on scan report
+- **WHEN** user executes `devops scan report --dry-run`
+- **THEN** the command prints planned scanner suite requests and starts no process
+
+### Requirement: ssh-commands-with-no-external-request
+The commands `ssh audit`, `ssh generate`, `ssh list` and `ssh status` SHALL carry the `no-external-request` dry-run class. `ssh audit`, `ssh list` and `ssh status` SHALL run normally under `devops --dry-run`. `ssh generate` SHALL provide a local preview under `--dry-run` that writes no key.
+
+#### Scenario: Dry run on ssh list
+- **WHEN** user executes `devops --dry-run ssh list --key-dir <dir>` for a directory with one managed key
+- **THEN** the command prints the table of the key, starts no process and sends no request
+
+#### Scenario: Dry run on ssh generate
+- **WHEN** user executes `devops ssh generate --key-dir <dir> --dry-run`
+- **THEN** the output says which key file it would write, and neither the private key nor the public key exists afterwards
