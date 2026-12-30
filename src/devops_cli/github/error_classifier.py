@@ -237,6 +237,7 @@ def _unread_error(error: HTTPException, request: FailedRequest) -> GitHubOperati
     return GitHubUnreadError(
         f"GitHub gave no readable answer to {request} (HTTP {int(error.status_code)})",
         details=request.details(error),
+        is_outage=is_server_error(error),
     )
 
 
@@ -276,6 +277,7 @@ def classify_http_error(
         return GitHubUnreadError(
             f"GitHub gave no readable answer to {request}: {type(error).__name__}",
             details=request.details(),
+            is_outage=isinstance(error, httpx2.TransportError),
         )
     classify = next(
         (build for matches, build in _HTTP_CLASSES if matches(error, request)), _refused_error

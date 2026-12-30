@@ -283,7 +283,10 @@ def retry_after(recorded: str | None, priority: str | None = None) -> timedelta:
 
 def failure_class_of(exc: DevOpsCLIError) -> FailureClass:
     """The class of `exc`, from the first entry of `CLASS_BY_EXCEPTION` that it is an instance of.
-    Pure: it reads the type, never the text."""
+    An outage of GitHub that stayed after the retries is `network`, as a git call that failed on the
+    network is (#12219). Pure: it reads the type and `is_outage`, never the text."""
+    if isinstance(exc, GitHubUnreadError) and exc.is_outage:
+        return FailureClass.NETWORK
     return next(
         klass for exception_type, klass in CLASS_BY_EXCEPTION if isinstance(exc, exception_type)
     )

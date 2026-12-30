@@ -279,7 +279,7 @@ def test_the_metrics_run_counts_each_repository(otlp: FakeCollector) -> None:
             },
         ),
         result.repos,
-        any("example/first" in name for name in result.failed),
+        any("example/first" in part.name for part in result.failed),
     ) == (1.0, 1.0, ("example/second",), True)
 
 

@@ -96,13 +96,15 @@ def _taken(store: InMemoryRoadmapStore, number: int, now: datetime) -> bool:
 
 
 @pytest.mark.parametrize("klass", sorted(INFRA_CLASSES))
-def test_an_infrastructure_failure_is_tried_again_after_one_hour(
+def test_an_infrastructure_failure_is_tried_again_after_the_wait_of_its_class(
     store: InMemoryRoadmapStore, number: int, klass: FailureClass
 ) -> None:
+    """The wait is 1 hour, and 5 minutes for an outage of the network to GitHub (#12219)."""
+    wait = timedelta(minutes=5) if klass is FailureClass.NETWORK else EARLY
     _fail(store, number, klass)
 
-    assert not _taken(store, number, FAILED + EARLY - SECOND)
-    assert _taken(store, number, FAILED + EARLY)
+    assert not _taken(store, number, FAILED + wait - SECOND)
+    assert _taken(store, number, FAILED + wait)
 
 
 @pytest.mark.parametrize(

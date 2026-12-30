@@ -2672,13 +2672,14 @@ class GitHubRoadmapStore(RoadmapStore):
                     "exit_code": proc.returncode,
                 },
             )
-        error = GitHubUnreadError if is_gh_unread(stderr) else GitHubOperationError
-        return error(
+        message = (
             f"Could not {action} in {self._repo} (exit {proc.returncode}): "
-            f"{gh_command_name(args)}; stderr: {stderr[:256] or '(empty)'}",
-            operation=operation,
-            details={"repo": self._repo, "exit_code": proc.returncode},
+            f"{gh_command_name(args)}; stderr: {stderr[:256] or '(empty)'}"
         )
+        details = {"repo": self._repo, "exit_code": proc.returncode}
+        if is_gh_unread(stderr):
+            return GitHubUnreadError(message, operation=operation, details=details, is_outage=True)
+        return GitHubOperationError(message, operation=operation, details=details)
 
 
 __all__ = [

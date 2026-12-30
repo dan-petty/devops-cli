@@ -2,7 +2,9 @@
 # Runs on a 5-minute CronWorkflow schedule (`cronworkflow-roadmap-sweep.yaml`) and from stateless
 # router wake hints (deterministic Workflow name, so duplicates get 409).
 # Acquires the per-repository Valkey lock `roadmap:v1:lock:sweep:<owner>/<name>` as ACL user `sweep`
-# and uses `brain` for `brain-sync`. Retries exit 75 only.
+# and uses `brain` for `brain-sync`. Retries exit 75 only: the sweep ends
+# with it when `valkey-roadmap` does not answer, and when each failed row has a transient error, such
+# as a short outage of GitHub (#12219).
 # The mutex lets one webhook sweep of a repository have a pod. The other webhook sweeps of that
 # repository wait for the mutex with no pod, and the wait does not use `activeDeadlineSeconds`
 # (#11132). The scheduled sweep covers all repositories, so the Valkey lock keeps it apart.

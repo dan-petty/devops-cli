@@ -218,7 +218,7 @@ The check is off for a private repository and when no search provider is configu
 
 An item is skipped, reported and recorded in its job record when its model call fails, when its run stops, when its read of deps.dev fails, or when the job refuses its reply. The job writes the other items. The run takes a skipped item again after one of two delays (#11686):
 
-- **1 hour** after a failure of the infrastructure: the result line has `infra=true`, for example `class=provider`. The failure says nothing about the item. The job records the class in `alternatives.failed_class`. This delay applies to the first 3 such failures in a row on one text of the item, which `alternatives.infra_failures` counts. An urgent item has the same delay.
+- **1 hour** after a failure of the infrastructure: the result line has `infra=true`, for example `class=provider`. The delay is 5 minutes for `class=network`, an outage of GitHub (#12219). The failure says nothing about the item. The job records the class in `alternatives.failed_class`. This delay applies to the first 3 such failures in a row on one text of the item, which `alternatives.infra_failures` counts. An urgent item has the same delay.
 - **`roadmap.alternatives.retry_days`** (3 by default) after each other failure, such as a refused reply, and after the fourth failure of the infrastructure in a row. The same text probably gives the same result.
 
 The round and the wake of a new P0 or P1 item use the same rule. While a delay holds an item, `devops roadmap explain <number>` prints the time of the next try and does not name the job `alternatives` as due. A written check clears the keys of the failure.

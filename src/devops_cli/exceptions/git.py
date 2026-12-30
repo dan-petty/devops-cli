@@ -222,7 +222,9 @@ class GitHubUnreadError(GitHubOperationError):
     """Raised when no answer from GitHub could be read, so what the request did is unknown.
 
     The cause is no connection, a server error that outlasted the retries, a body that does not
-    decode, or a request to another origin that the session refused to send.
+    decode, or a request to another origin that the session refused to send. `is_outage` is true
+    for the first two, which end with no change of the request (#12219). A listing past its page cap
+    stays unread on each try.
     """
 
     error_code = "GITHUB_UNREAD"
@@ -233,7 +235,9 @@ class GitHubUnreadError(GitHubOperationError):
         *,
         operation: str = "github_request",
         details: dict[str, Any] | None = None,
+        is_outage: bool = False,
     ) -> None:
+        self.is_outage = is_outage
         super().__init__(
             message,
             operation=operation,

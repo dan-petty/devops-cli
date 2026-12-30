@@ -15,7 +15,9 @@ Replaces the in-process Service poll and lane workers:
   that event first, and it waits a bounded time for the lock.
 - `run_metrics_sweep` reads the GitHub and Cloudflare status pages once across all repositories.
 - `keep_going` lets a run go on after one failed row, status page or repository. A refused identity
-  and `SharedStateUnavailableError` still end the run at once (#11128).
+  and `SharedStateUnavailableError` still end the run at once (#11128). It keeps with each failed
+  part whether a later run can get past the error, so a sweep that only an outage failed ends with
+  exit 75 and the engine starts it again (#12219).
 - `halt_on_refusal` writes the halt of the installation when GitHub refuses the identity, and
   `halted` tells a later run to send no GitHub request until a person removes the halt (#11130).
 - `SweepLock.owned` ends the work on a repository when its sweep lost the lock (#11130).
@@ -34,7 +36,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import Final, NamedTuple
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_COMMENT_REPLY_KEY,
@@ -45,7 +47,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions import SharedStateUnavailableError
+from devops_cli.exceptions import RoadmapRunError, SharedStateUnavailableError
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, repo_ref_or_none
 from devops_cli.k8s.cluster_job import (
@@ -57,6 +59,7 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.attempt_kill import raise_if_killed, sigterm_raises
+from devops_cli.roadmap.failure import is_transient_fault
 from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.record_lock import (
     _RENEW_JOIN_TIMEOUT_SECONDS,
@@ -129,6 +132,14 @@ _LOW_PRIORITY_ROWS: Final[frozenset[str]] = frozenset(
 )
 
 
+class FailedPart(NamedTuple):
+    """A part of a run that failed: its name, and whether each error of it is transient, so that
+    the same run can succeed on a later try (#12219)."""
+
+    name: str
+    is_transient: bool
+
+
 @dataclass(frozen=True)
 class SweepResult:
     """Outcome of one repository sweep attempt."""
@@ -137,7 +148,7 @@ class SweepResult:
     skipped_locked: bool = False
     ran: tuple[str, ...] = ()
     skipped_budget: tuple[str, ...] = ()
-    failed: tuple[str, ...] = ()
+    failed: tuple[FailedPart, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -158,7 +169,7 @@ class MetricsSweepResult:
     repos: tuple[str, ...] = field(default_factory=tuple)
     github_ok: bool = False
     cloudflare_ok: bool = False
-    failed: tuple[str, ...] = ()
+    failed: tuple[FailedPart, ...] = ()
 
 
 def _shared_state_outage(exc: BaseException) -> SharedStateUnavailableError | None:
@@ -171,10 +182,20 @@ def _shared_state_outage(exc: BaseException) -> SharedStateUnavailableError | No
     return next((outage for outage in outages if outage is not None), None)
 
 
+def _is_transient(exc: BaseException) -> bool:
+    """Whether each error that `exc` holds is an `is_transient_fault`. `run_due_jobs` puts the error
+    of a row in the group of a `RoadmapRunError`, so the error of the row decides (#12219)."""
+    if isinstance(exc, BaseExceptionGroup):
+        return all(_is_transient(error) for error in exc.exceptions)
+    if isinstance(exc, RoadmapRunError) and exc.__cause__ is not None:
+        return _is_transient(exc.__cause__)
+    return is_transient_fault(exc)
+
+
 @contextmanager
-def keep_going(failed: list[str], part: str, repo: str | None = None) -> Iterator[None]:
-    """Log an error of the block and add the name of the part to `failed`, so that the run goes on
-    with its next part (#11128). The caller ends with status 1 when `failed` holds a part.
+def keep_going(failed: list[FailedPart], part: str, repo: str | None = None) -> Iterator[None]:
+    """Log an error of the block and add the part to `failed`, so that the run goes on with its
+    next part (#11128). The caller ends with an error when `failed` holds a part.
 
     Two errors still end the run at once. When GitHub refuses the identity, it refuses each later
     request too. When `valkey-roadmap` does not answer, no cap or lock holds. That error leaves
@@ -200,7 +221,7 @@ def keep_going(failed: list[str], part: str, repo: str | None = None) -> Iterato
             if outage is not None and outage is not exc:
                 raise outage from outage.__cause__
             raise
-        failed.append(name)
+        failed.append(FailedPart(name, _is_transient(exc)))
         logger.error(
             MESSAGES.roadmap.run_part_failed.format(part=name, error=exc),
             exc_info=True,
@@ -376,7 +397,7 @@ def run_sweep_for_repo(
             return SweepResult(repo=repo, skipped_locked=True)
 
         free_ratio = remaining_ratio() if remaining_ratio is not None else None
-        failed: list[str] = []
+        failed: list[FailedPart] = []
         names = tuple(due_names) if due_names is not None else tuple(row.name for row in SWEEP_ROWS)
         ran: list[str] = []
         skipped_budget: list[str] = []
@@ -385,7 +406,7 @@ def run_sweep_for_repo(
                 skipped_budget.append(name)
                 continue
             if not held.owned():
-                failed.append(f"lock of {repo}")
+                failed.append(FailedPart(f"lock of {repo}", is_transient=False))
                 logger.error(
                     MESSAGES.roadmap.sweep_lock_lost.format(repo=repo, key=held.key, row=name),
                     extra={"repo": repo},
@@ -711,7 +732,7 @@ def run_metrics_sweep(
     """Read each status page once across `repos`, record it, and run metrics for each repo. A failed
     page or repository does not stop the others (#11128). A repository whose installation is halted
     gets no metrics, because only the status pages need no identity (#11130)."""
-    failed: list[str] = []
+    failed: list[FailedPart] = []
     statuses: dict[str, str] = {}
     for source, fetch in (("github", fetch_github), ("cloudflare", fetch_cloudflare)):
         if fetch is not None:
@@ -745,6 +766,7 @@ __all__ = [
     "SWEEP_NEAR_CAP_RATIO",
     "SWEEP_ROWS",
     "AbsentRepoCleanupResult",
+    "FailedPart",
     "MetricsSweepResult",
     "SweepLock",
     "SweepResult",

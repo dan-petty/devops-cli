@@ -26,6 +26,7 @@ from devops_cli.commands.roadmap_shared import (
     _target,
 )
 from devops_cli.config.constants import (
+    CONST_EXIT_TEMPFAIL,
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT,
     CONST_ROADMAP_IMPLEMENT_LOCAL_CLONE_DIR,
@@ -71,7 +72,7 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.run import JobRow
     from devops_cli.roadmap.stage.stage_job import StageJobRun
     from devops_cli.roadmap.stores.listing_snapshot import IncrementalListing
-    from devops_cli.roadmap.sweep import SweepResult
+    from devops_cli.roadmap.sweep import FailedPart, SweepResult
 
 
 def _new_candidate(title: str | None, body_file: Path | None) -> tuple[str, str] | None:
@@ -1712,7 +1713,7 @@ def sweep_cmd(
         raise typer.Exit(killed.exit_status) from None
     if not repo.strip():
         _run_absent_repo_cleanup(targets, service_state_dir().parent)
-    _raise_for_failed_parts(failed)
+    _raise_for_failed_parts(failed, retry_transient=True)
 
 
 def _tell_paused_sweep(event: str) -> None:
@@ -1731,7 +1732,9 @@ def _tell_paused_sweep(event: str) -> None:
     print_info(message)
 
 
-def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: str) -> list[str]:
+def _sweep_targets(
+    targets: Sequence[str], listing: IncrementalListing, event: str
+) -> list[FailedPart]:
     """Run the sweep of each repository and return the failed parts.
 
     The rows run in this process, and the job grades read the log of its container (#11250).
@@ -1740,7 +1743,7 @@ def _sweep_targets(targets: Sequence[str], listing: IncrementalListing, event: s
     from devops_cli.roadmap.sweep import halt_on_refusal, halted, keep_going
     from devops_cli.telemetry.repo_context import repo_scope
 
-    failed: list[str] = []
+    failed: list[FailedPart] = []
     with job_lines_to_stderr():
         for target in targets:
             with (
@@ -1822,13 +1825,20 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
         )
 
 
-def _raise_for_failed_parts(failed: Sequence[str]) -> None:
+def _raise_for_failed_parts(failed: Sequence[FailedPart], *, retry_transient: bool = False) -> None:
     """Raise the error that names each failed part of a run over all repositories, after the other
-    parts did their work. The command then ends with status 1 (#11128)."""
-    if failed:
-        raise RoadmapRunError(
-            MESSAGES.roadmap.run_parts_failed.format(parts=", ".join(failed)), failed_jobs=failed
-        )
+    parts did their work. The command then ends with status 1 (#11128). With `retry_transient` it
+    ends with status 75 when each failure is transient, such as a short outage of GitHub, so the
+    WorkflowTemplate runs the sweep again (#12219)."""
+    if not failed:
+        return
+    names = [part.name for part in failed]
+    retries = retry_transient and all(part.is_transient for part in failed)
+    raise RoadmapRunError(
+        MESSAGES.roadmap.run_parts_failed.format(parts=", ".join(names)),
+        failed_jobs=names,
+        exit_code=CONST_EXIT_TEMPFAIL if retries else None,
+    )
 
 
 @dry_run_class("request-plan")
