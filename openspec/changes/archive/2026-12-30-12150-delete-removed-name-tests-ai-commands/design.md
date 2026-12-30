@@ -12,7 +12,7 @@ A test of this group looks for a name that is gone, or compares a declaration wi
 - **A refusal with its own message stays.** `test_removed_ci_and_wait_print_by_design_hints` in `tests/commands/test_roadmap_step_usage_errors.py` reads the hint that a person gets for `devops pr wait`. The load of a config file with `ai.portkey_url` names the command that removes the key. A person needs each of these texts, and Click does not give them.
 - **A value of an old record stays.** An old `profile.json` can hold a field that the profile no longer defines. The test of its load stays.
 - **The spec changes with the test.** The rules for `specs` in `openspec/config.yaml` say that a test must be able to assert each scenario of the source code. A scenario that stays gives a later plan the reason to write the test again.
-- **The default of a setting is stated by its effect.** The scenario of the Gitea branches compared two defaults with their literals. The new one states which branches a sync covers with the defaults.
+- **The default of a setting is stated by its effect.** The scenario of the Gitea branches compared two defaults with their literals. The new one states which branches a sync covers with the defaults. A new test proves it.
 - **The proof is the whole suite and its coverage.** The CI of the pull request runs each test. Its job `Tests & Coverage` applies the floors `fail_under` of `pyproject.toml`, which stay the same. The total is compared with the total of `main`. A lower total names product code that lost its only test, and that test comes back.
 
 ## Rejected alternatives

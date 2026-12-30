@@ -1,7 +1,7 @@
 # trivy-config-alerts Specification
 
 ## Purpose
-How GitHub code scanning tracks open `Trivy-config` alerts, the rule of `SECURITY.md` that names the judge and the time, and the ignore file that the `trivy config` scan reads (#7502).
+What the `trivy config` scan reads and skips, the ignore file with the end of each entry, and the rule of `SECURITY.md` that names the judge and the time (#7502).
 
 ## Requirements
 

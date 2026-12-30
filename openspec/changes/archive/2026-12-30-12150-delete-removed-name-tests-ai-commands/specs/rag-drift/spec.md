@@ -4,13 +4,13 @@
 
 ### Requirement: The drift check reports only the tree and the git head
 **Reason**: It demanded the absence of three field names in the report. A field with another name passes that check.
-**Migration**: The requirement "The drift check reads only the tree and the git head" keeps the behavior.
+**Migration**: The requirement "The drift check compares the project and not the knowledge base" keeps the behavior.
 
 ## ADDED Requirements
 
-### Requirement: The drift check reads only the tree and the git head
+### Requirement: The drift check compares the project and not the knowledge base
 
-`RAGDriftDetector.detect_drift` SHALL read the files of the tree, the index cache and the git head only. It SHALL make no scroll for a `devops-cli-kb` point and SHALL compare no knowledge-base digest.
+`RAGDriftDetector.detect_drift` SHALL read the files of the tree, the index cache, the git head and the count of the points of the project. It SHALL make no scroll for a `devops-cli-kb` point and SHALL compare no knowledge-base digest.
 
 #### Scenario: A store with no knowledge-base point and a clean tree
 

@@ -41,9 +41,9 @@ The drift check SHALL report a file as stale when its cached state holds an olde
 - **WHEN** a file is indexed, the version of the chunker goes up, and `detect_and_sync` runs with `auto_sync`
 - **THEN** the report before the sync names the file as stale, the sync indexes it again, and a check with the earlier version reports no drift
 
-### Requirement: The drift check reads only the tree and the git head
+### Requirement: The drift check compares the project and not the knowledge base
 
-`RAGDriftDetector.detect_drift` SHALL read the files of the tree, the index cache and the git head only. It SHALL make no scroll for a `devops-cli-kb` point and SHALL compare no knowledge-base digest.
+`RAGDriftDetector.detect_drift` SHALL read the files of the tree, the index cache, the git head and the count of the points of the project. It SHALL make no scroll for a `devops-cli-kb` point and SHALL compare no knowledge-base digest.
 
 #### Scenario: A store with no knowledge-base point and a clean tree
 

@@ -23,7 +23,7 @@
 
 ### Requirement: The MCP exposure and the planning tools use the Argo CD command names
 
-`CONST_MCP_EXPOSURE_TABLE` and `src/devops_cli/roadmap/tools.py` SHALL register `argo_cd_applications_list`, `argo_cd_applications_get`, and `argo_cd_fleet_sync`, with `argo_cd_applications_list` and `argo_cd_applications_get` descriptions starting with `devops argo cd applications `, and `tests/commands/test_api_command_names.py` SHALL validate `argo cd` route-derived names while rejecting `argo cd apps list` against `GET /api/v1/applications`.
+`CONST_MCP_EXPOSURE_TABLE` SHALL hold `argo cd applications list`, `argo cd applications get` and `argo cd fleet sync`. `src/devops_cli/roadmap/tools.py` SHALL hold `argo_cd_applications_list` and `argo_cd_applications_get`. Their descriptions in the MCP registry SHALL start with `devops argo cd applications `. The name check SHALL refuse `argo cd apps list` for `GET /api/v1/applications`.
 
 #### Scenario: The table and the tools hold the command names
 

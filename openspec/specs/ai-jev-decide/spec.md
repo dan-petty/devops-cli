@@ -1,7 +1,7 @@
 # ai-jev-decide Specification
 
 ## Purpose
-`decide_with_jev` in `src/devops_cli/ai/jev.py` is the one public way to send a request to a TypeSafe Jev model. One model serves any number of requests.
+How a request goes to a TypeSafe Jev model: an `Agent` of `build_agent` runs with the model of `create_jev_model` in `src/devops_cli/ai/jev.py`. One model serves any number of requests.
 
 ## Requirements
 

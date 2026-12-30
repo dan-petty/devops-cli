@@ -947,6 +947,3 @@ def test_the_dry_run_of_the_runner_template_shows_job_name_placeholder_and_repo_
     assert '"roadmap.devops-cli/repo": "devops-cli"' in result.output
     assert '"roadmap.devops-cli/repository": "dan-petty/devops-cli"' in result.output
     assert '"app.kubernetes.io/component": "roadmap-implement"' in result.output
-
-
-# ── The stage unit is a Workflow (#6594) ──────────────────────────────────────

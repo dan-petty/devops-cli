@@ -1,4 +1,4 @@
-"""Unit tests for review finding deduplication by (fingerprint, location) and deleted modules (#1151)."""
+"""Unit tests for review finding deduplication by (fingerprint, location) (#1151)."""
 
 from __future__ import annotations
 
