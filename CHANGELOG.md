@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.451.9](https://github.com/dan-petty/devops-cli/compare/v0.451.8...v0.451.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* name the setting when a service URL has no host ([#12127](https://github.com/dan-petty/devops-cli/issues/12127)) ([399fd82](https://github.com/dan-petty/devops-cli/commit/399fd82c302b35897f88e08b4b32f3282a8f556b))
+
 ## [0.451.8](https://github.com/dan-petty/devops-cli/compare/v0.451.7...v0.451.8) (2026-12-29)
 
 
