@@ -348,10 +348,6 @@ def _inputs() -> StageAgentInput:
     )
 
 
-def test_the_instructions_of_the_agent_match_the_snapshot(snapshot: SnapshotAssertion) -> None:
-    assert load_task_prompt("roadmap_stage_coder.md") == snapshot
-
-
 def test_the_instructions_hold_the_pending_agent_and_person_rules() -> None:
     prompt = load_task_prompt("roadmap_stage_coder.md")
     normalized = " ".join(prompt.split())

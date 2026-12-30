@@ -49,7 +49,7 @@ A function that makes one valid domain object from defaults, named after its [CO
 _Avoid_: factory, fixture, helper
 
 **Snapshot**:
-The stored expected text of an output whose whole text is the contract, such as a command's output, a rendered manifest or a prompt. It is regenerated, never edited by hand.
+The stored expected text of an output whose whole text is the contract, such as a command's output, a rendered manifest or a prompt that code builds. It is regenerated, never edited by hand.
 _Avoid_: golden file, golden
 
 ## Conventions
@@ -58,6 +58,19 @@ Every new test follows these rules. Some of them name a path, fixture or check t
 
 ### Which change gets a test
 
+- Before you write a test, name the fault of the product that makes it fail. If only a correct change makes it fail, do not write the test, and delete such a test when you find one (owner rule of 2026-12-30, #12148). Do not update its number or its sentence.
+
+  | Write no test of | Use this |
+  | :--- | :--- |
+  | A sentence, a heading or a word of a document, a docstring, or a prompt that no program reads | `uv run devops docs check` and the hook `rumdl-check`. For a prompt, a run of the job on a real case |
+  | A removed name that must stay absent: a command, an option, a module, a constant, a setting or a metric | `! git grep -n <name> src/ tests/`, one time, as the proof of the change |
+  | A constant, a default or an enum member that is compared with its own literal | A test of the code that uses the value |
+  | The declaration of a metric: its name, unit, description or label names | A test that the code records the value |
+  | A count, a list or a table that is a copy | Delete the copy |
+  | The source text or the syntax tree of a Python file | A rule of `ruff` or `ast-grep` |
+  | A builder or a helper that only tests use | The tests that call it |
+
+- These tests look the same but find a fault, so they stay: a limit of security or of permission; a part of a prompt that code reads back in the reply; a name that an outside system reads, such as an HTTP header, a label of GitHub or a metric that an alert rule reads; a value that an old record holds; a command that refuses an old option with a message of its own; the contract suite of a fake; and the negative control of a scan, which proves that the scan can fail.
 - A test checks the source code of the project. No test asserts a value of a manifest or of a config file: a version, a tag, a digest, a model name, a limit, a mode, a key, a port, an interval or the content of a table. An update of such a value, often by Renovate, must need no test change (#6060). The schema and policy tools of CI check the form of these files: kube-linter and kubeconform on the `kubectl kustomize` render of `k8s/devops` (the hooks `kube-linter` and `kubeconform`), `trivy config` through `devops scan`, `actionlint` and `zizmor` for the workflows, `renovate-config-validator` for the Renovate config (the job `Workflows` of `.github/workflows/ci.yml`), and `promtool` for the alert rules. A test of code that reads such a file gives the code a file that the test writes. A test that agrees code with a committed file reads the file only as the code does at run time, and asserts no value of it.
 - A new test does not read a committed manifest or config file (owner rule of 2026-11-16). No check enforces it any more: the `test-tree` row and its count file went with the gate directory (#8041), so review holds the rule.
 - A behavior that spans components, such as the Service and GitHub, a Job in the cluster, the gateway and a provider, or a command and its subprocesses, is measured by an integration or an end-to-end test at the real edge, or at a fake of the edge that keeps its contract ([ADR 0056](adr/0056-tests-double-edges-and-ratchet-programs.md)). It is not measured by unit tests that build the flow again from mocks.
@@ -131,7 +144,7 @@ Every new test follows these rules. Some of them name a path, fixture or check t
 ### Test data
 
 - A test builds a domain object with a builder: one per glossary term, named after it (`make_finding`, `make_verdict`, `make_item`, `make_candidate`), in `tests/support/builders.py`. A builder is a plain function that builds a valid object through the real constructor or parser, with its validation, from valid defaults, and takes keyword-only overrides; a model's builder refuses a key that is no field of the model with `TypeError` naming it, so a typo or an alias fails rather than being dropped.
-- An output whose whole text is the contract, such as a command's output, a rendered manifest or a prompt, is checked against a snapshot that syrupy stores. Any other expected value is a literal written in the test. A Pydantic model is snapshotted through `model_dump()` or syrupy's Amber Pydantic plugin.
+- An output whose whole text is the contract, such as a command's output, a rendered manifest or a prompt that code builds, is checked against a snapshot that syrupy stores. A snapshot of a prompt file that no code changes is a copy, so do not write one. Any other expected value is a literal written in the test. A Pydantic model is snapshotted through `model_dump()` or syrupy's Amber Pydantic plugin.
 - A snapshot is regenerated, never edited by hand, with `uv run pytest <test-file> --snapshot-update`, and the commit says why it changed. Syrupy locks the amber snapshot file by itself when pytest-xdist distributes work.
 
 ### Retrieval gold set and benchmark corpus

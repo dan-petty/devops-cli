@@ -29,6 +29,8 @@ rules:
     - >-
       Write each scenario of the source code so that a test under tests/ can assert it offline. Tests double only process edges and never reach a network, a cluster or a real scanner. A scenario of a manifest, a workflow or a config file names a validator command or a live check as its proof, such as `uv run devops k8s lint k8s/devops`, `uv run devops k8s validate <path>`, `uv run pre-commit run actionlint --hook-stage manual --all-files` and `uv run pre-commit run zizmor --hook-stage manual --all-files` or a live check such as `uv run devops k8s searxng-check`, and never a test that reads the file: no test asserts a value of a manifest or a config file.
     - >-
+      Write no scenario for a test that finds no fault of the product (docs/TESTING.md, "Which change gets a test"): a name that must stay absent, a sentence of a document or of a prompt, a constant or a metric that the code declares, a copied count, or the source text of a file. A removal is a REMOVED requirement with its Reason and its Migration, and no other requirement or scenario states the absence. A change of a document needs no delta: its proof is `uv run devops docs check` or `uv run pre-commit run rumdl-check --all-files`.
+    - >-
       Never add a requirement for compatibility with the old behavior.
   design:
     - >-
