@@ -36,7 +36,7 @@ For each entry, after the strip:
 3. The endpoint fails `validate_http_url` → refused.
 4. The endpoint holds a query or a fragment, as `urllib.parse.urlsplit(endpoint).query` or `.fragment` shows → refused. A URL with a query or a fragment cannot be told apart from the comma separator, so one of its parts has already become a separate entry.
 
-The message of each rule names the position of the entry and no other text of it. Two new messages go in `AIErrorMessages` (`src/devops_cli/lang/en/errors.py:27`), for example `--models entry {position} is not a model name with an http or https endpoint.` and `--models entry {position} has a query or a fragment in its endpoint.` The entry position is the position after the comma split, which is the position that the parser refused.
+The message of each rule names the position of the entry and no other text of it. Two new messages go in `AIErrorMessages` (`src/devops_cli/lang/en/errors.py:27`), for example `--models entry {position} is not a model name with an http or https endpoint.` and `--models entry {position} has a query or a fragment in its endpoint.` The entry position is the position after the comma split, which is the position that the parser refused. The refusal is a `ValidationError` of the option `models`, which is a `ValueError`: a bare `ValueError` fails the repository rule `no-bare-builtin-raise`, and `ValidationError` is a subclass of `ValueError`.
 
 ### One shared URL helper `validate_http_url`
 

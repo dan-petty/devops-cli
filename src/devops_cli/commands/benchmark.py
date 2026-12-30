@@ -71,6 +71,18 @@ def _validate_corpus_choice(document: Path | None, code: Path | None) -> None:
         raise ValidationError(ERRORS.ai.benchmark_corpus_conflict, field="code")
 
 
+def _parse_model_list(models: str | None, default_model: str | None) -> list[str]:
+    """Parse `--models` and refuse an unsafe entry as a validation error of the option (#12161).
+
+    The parser raises a `ValueError` for an entry that can carry a part of a URL password. The
+    option owns the message, so the error names `models` and no part of the refused entry.
+    """
+    try:
+        return parse_model_list(models, default_model)
+    except ValueError as exc:
+        raise ValidationError(str(exc), field="models") from exc
+
+
 def _parse_server_list(servers: str | None) -> list[str] | None:
     """Parse comma-separated Ollama server URLs, each checked as `ai.ollama_urls` checks a URL.
 
@@ -79,27 +91,23 @@ def _parse_server_list(servers: str | None) -> list[str] | None:
     """
     if not servers:
         return None
-    from pydantic import TypeAdapter
-    from pydantic import ValidationError as PydanticValidationError
-
     from devops_cli.ai.benchmark.labels import server_label
-    from devops_cli.config.settings import HttpUrlStr
+    from devops_cli.http.urls import validate_http_url
 
-    url_type = TypeAdapter(HttpUrlStr)
     server_list: list[str] = []
     for position, raw in enumerate(servers.split(","), 1):
         entry = raw.strip()
         if not entry:
             continue
-        try:
-            server_list.append(url_type.validate_python(entry))
-        except PydanticValidationError as exc:
+        checked = validate_http_url(entry)
+        if checked is None:
             raise ValidationError(
                 ERRORS.ai.benchmark_server_url.format(
                     position=position, server=server_label(entry)
                 ),
                 field="servers",
-            ) from exc
+            )
+        server_list.append(checked)
     return server_list or None
 
 
@@ -227,6 +235,7 @@ def run_benchmark(
     from devops_cli.exceptions import ConfigurationError
 
     settings = load_settings()
+    model_list = _parse_model_list(models, settings.ai.model)
     effective_ai_cfg = settings.ai
     if provider:
         effective_ai_cfg = settings.ai.model_copy(update={"provider": provider})
@@ -241,7 +250,6 @@ def run_benchmark(
             print_error(f"Configuration error: {exc.message} ({exc.key})", prefix=False)
             raise typer.Exit(1) from exc
 
-    model_list = parse_model_list(models, settings.ai.model)
     safe_concurrency = max(1, min(concurrency, 32))
 
     kind = benchmark_type.strip().lower()

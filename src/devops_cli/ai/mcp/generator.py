@@ -696,11 +696,12 @@ def _check_model_endpoints(path: tuple[str, ...], kwargs: dict[str, Any]) -> Non
     """
     if path != ("ai", "benchmark") or not (models := kwargs.get("models")):
         return
-    from devops_cli.ai.benchmark.model_spec import parse_model_list, parse_model_spec
+    from devops_cli.ai.benchmark.model_spec import parse_model_spec
     from devops_cli.exceptions import ValidationError
     from devops_cli.lang import ERRORS
 
-    if any(parse_model_spec(entry)[1] is not None for entry in parse_model_list(str(models))):
+    entries = [entry.strip() for entry in str(models).split(",") if entry.strip()]
+    if any(parse_model_spec(entry)[1] is not None for entry in entries):
         raise ValidationError(ERRORS.mcp.model_names_endpoint, field="models")
 
 

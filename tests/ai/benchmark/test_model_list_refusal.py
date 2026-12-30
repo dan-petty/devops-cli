@@ -1,0 +1,140 @@
+"""Tests that `--models` refuses an entry that can leak a URL password (#12161)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from devops_cli.ai.benchmark.labels import model_label
+from devops_cli.ai.benchmark.model_spec import parse_model_list
+
+if TYPE_CHECKING:
+    from tests.support.fakes.http import WebFake
+
+_SCHEME = "https://"
+_HOST = "example.com"
+_PORT = 11434
+# Unique text per test, so that an assertion on it proves that the message holds no entry text.
+_WORD = "SYNTHETIC12161WORD"
+
+
+def _http_url(userinfo: str = "", path: str = "") -> str:
+    """An HTTP URL from parts, so that no source line holds a full URL with a password."""
+    authority = f"{userinfo}@{_HOST}:{_PORT}" if userinfo else f"{_HOST}:{_PORT}"
+    return f"{_SCHEME}{authority}{path}"
+
+
+def _refused_message(value: str) -> str:
+    """The message of the ValueError that `parse_model_list` raises for `value`."""
+    with pytest.raises(ValueError, match="--models entry") as exc_info:
+        parse_model_list(value)
+    return str(exc_info.value)
+
+
+def test_a_model_endpoint_with_no_scheme_is_refused() -> None:
+    """An entry whose endpoint has a host and a port but no scheme is refused."""
+    message = _refused_message(f"m1, m2@{_WORD}.example.com:{_PORT}")
+    assert ("entry 2" in message, _WORD in message) == (True, False)
+
+
+def test_a_model_endpoint_with_an_ftp_scheme_is_refused() -> None:
+    """An entry whose endpoint is not an HTTP or HTTPS URL is refused."""
+    message = _refused_message(f"m@ftp://{_WORD}.example.com:2121")
+    assert ("entry 1" in message, _WORD in message) == (True, False)
+
+
+def test_a_model_endpoint_with_no_host_is_refused() -> None:
+    """An entry whose endpoint has a scheme and a user part but no host is refused."""
+    message = _refused_message(f"m@{_SCHEME}bob:{_WORD}@")
+    assert ("entry 1" in message, _WORD in message) == (True, False)
+
+
+def test_a_model_endpoint_with_a_query_is_refused() -> None:
+    """An entry whose endpoint holds a query string is refused."""
+    message = _refused_message(f"m@{_http_url(path=f'?q={_WORD}')}")
+    assert ("entry 1" in message, _WORD in message, "query" in message) == (True, False, True)
+
+
+def test_a_model_endpoint_with_a_fragment_is_refused() -> None:
+    """An entry whose endpoint holds a fragment is refused."""
+    message = _refused_message(f"m@{_http_url(path=f'/p#{_WORD}')}")
+    assert ("entry 1" in message, _WORD in message, "fragment" in message) == (True, False, True)
+
+
+def test_a_model_entry_that_is_a_plain_url_is_refused() -> None:
+    """An entry that is a URL with no `model@` prefix is refused and names no user name."""
+    message = _refused_message(_http_url(userinfo=f"bob:{_WORD}"))
+    assert ("entry 1" in message, "bob" in message, _WORD in message) == (True, False, False)
+
+
+def test_a_model_endpoint_whose_password_holds_commas_is_refused() -> None:
+    """A comma inside a URL password makes extra entries, and the refusal names no entry text."""
+    value = f"m1, m@{_http_url(userinfo='bob:AAA')},{_WORD},{_WORD}@{_HOST}:1"
+    message = _refused_message(value)
+    assert ("entry 4" in message, "m1" in message, _HOST in message, "bob" in message) == (
+        True,
+        False,
+        False,
+        False,
+    )
+
+
+def test_plain_model_names_are_accepted_in_their_order() -> None:
+    """`parse_model_list` keeps plain model names in the order of the list."""
+    assert parse_model_list("m1, m2, m3") == ["m1", "m2", "m3"]
+
+
+def test_a_model_entry_with_an_http_endpoint_is_accepted() -> None:
+    """`parse_model_list` accepts `model@http://host:port` and labels it by host and port."""
+    entry = f"m@{_http_url()}"
+    assert (parse_model_list(entry), model_label(entry)) == ([entry], f"m@{_HOST}:{_PORT}")
+
+
+def test_a_model_endpoint_password_with_an_encoded_comma_is_accepted() -> None:
+    """A `%2C` in the userinfo password keeps the entry and its label (*not* a leaked password)."""
+    entry = f"m@{_http_url(userinfo='bob:S3%2CR')}"
+    assert (parse_model_list(entry), model_label(entry)) == ([entry], f"m@{_HOST}:{_PORT}")
+
+
+def test_a_model_name_that_ends_in_at_is_accepted() -> None:
+    """A model name with no endpoint text keeps its name only."""
+    assert (parse_model_list("m@"), model_label("m@")) == (["m@"], "m")
+
+
+def test_the_benchmark_command_refuses_a_model_entry_before_a_request(
+    cli: Any, web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One refused model entry stops the command with exit code 1 and sends no request."""
+    models = f"m1@, m2@{_WORD}.example.com:{_PORT}"
+    with caplog.at_level("DEBUG"):
+        result = cli("ai", "benchmark", "--models", models)
+
+    assert (
+        result.exit_code,
+        "models" in result.output,
+        "entry 2" in result.output,
+        web.sent,
+        _WORD in result.output + caplog.text,
+    ) == (1, True, True, [], False)
+
+
+def test_one_url_helper_checks_a_model_endpoint_and_a_server_url(
+    monkeypatch: pytest.MonkeyPatch, cli: Any
+) -> None:
+    """`--servers` and `--models` call the same URL helper, once for each URL."""
+    from devops_cli.http import urls
+
+    calls: list[str] = []
+    real = urls.validate_http_url
+
+    def counting(value: str) -> str | None:
+        calls.append(value)
+        return real(value)
+
+    monkeypatch.setattr(urls, "validate_http_url", counting)
+    server = _http_url()
+    assert parse_model_list(f"m@{server}") == [f"m@{server}"]
+    cli("ai", "benchmark", "--servers", server, "--models", "m", "--dry-run")
+
+    assert calls == [server, server]
