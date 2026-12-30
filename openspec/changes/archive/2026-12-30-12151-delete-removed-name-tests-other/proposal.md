@@ -10,6 +10,7 @@ The owner asked on 2026-12-30 to delete the tests that find no fault. The rule i
 - 52 tests change. They lose the part that finds no fault and keep their check of the behavior.
 - 13 of these 125 tests are not on the list of #12151. Five of them go: three compared `CONST_ROADMAP_REFINE_RULES_SINCE` with a past date, one compared two job tables with a copy, and one is now a part of the test of the six quality limits. The other eight lose asserts, and `design.md` names them.
 - The test of the manifests of the router keeps one assert: the grace of the pod is the grace that the code states. Its other asserts were copies of manifest values, which no test asserts (#6060).
+- The test of the labels of the items gauge, which #12149 changed, now compares whole words. The word "repository" passed for the label `repo`.
 - The description of the metric `devops_cli_roadmap_row_seconds` no longer holds a copy of the number of rows.
 - The constants and the functions that only these tests used go with them.
 - The specs lose each requirement and each scenario that asked for such a check. A requirement that also holds behavior stays, with a scenario of that behavior.
@@ -43,7 +44,7 @@ None.
 - Click refuses each unknown command by itself: `devops scan fix` *(example)* prints `No such command 'fix'` and exits 2. So a test of one deleted command finds no fault.
 - An import of a deleted module fails at once, and `mypy --strict src` reports it. So a test of one deleted module finds no fault.
 - 5 tests that were on the list stay, because each one finds a fault. `design.md` names them.
-- 30 other tests of the list compare sentences or metric declarations. The change of #12149 deletes 29 of them and trims one.
+- The change of #12149 deletes 29 other tests of the list and trims one more.
 - The run of the whole suite in CI and the comparison of the coverage with `main` prove that the deletion lost no check of the source code.
 
 ## Existing Tool Considered

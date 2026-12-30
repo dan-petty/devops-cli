@@ -715,7 +715,8 @@ def test_wait_refs_ignores_cross_repo_pr_link_and_resolves_qualified_repo_refs()
 
 def test_the_prompts_and_the_documents_name_each_part_that_code_reads() -> None:
     """The code looks for the name of the criterion in the reply, for the keys of `CannotBuild` and
-    for the marker in a comment that an agent writes from the document (#8455)."""
+    for the marker in a comment that an agent writes from the document (#8455). `docs/roadmap/refine.md`
+    gives the version of the rules, so a change of the constant also changes that document."""
     reply_prompt = load_task_prompt("roadmap_refine_reply.md")
     proposal_prompt = load_task_prompt("roadmap_refine_proposal.md")
     refine_doc = Path("docs/roadmap/refine.md").read_text(encoding="utf-8")
