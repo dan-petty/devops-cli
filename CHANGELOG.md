@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.5](https://github.com/dan-petty/devops-cli/compare/v0.456.4...v0.456.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ai:** redact the error text of a failed peer ([#12199](https://github.com/dan-petty/devops-cli/issues/12199)) ([c5a8b1c](https://github.com/dan-petty/devops-cli/commit/c5a8b1cafbc9af7ca6087e2f69f713799dd108d3))
+* **release:** show the project review link on a release ([#12206](https://github.com/dan-petty/devops-cli/issues/12206)) ([854ac75](https://github.com/dan-petty/devops-cli/commit/854ac7505040fe96bd02c2f79cad528c6f777035))
+
 ## [0.456.4](https://github.com/dan-petty/devops-cli/compare/v0.456.3...v0.456.4) (2026-12-30)
 
 
