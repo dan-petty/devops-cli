@@ -754,6 +754,26 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "a Prometheus read with no answer fails the incident step before its Job deadline (#10320)",
     ),
+    "CONST_ROADMAP_RELEASE_CHECK_WINDOW_MINUTES": (
+        "other",
+        "how long a release runs before its live check reads it (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_DUE_MINUTES": (
+        "other",
+        "how long a release stays due, so each release gets 2 runs of the live check (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_DEPLOYMENTS": (
+        "kept",
+        "one page of deployments holds each deployment of the last 90 minutes (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_TAGS": (
+        "kept",
+        "one page of tags holds each release of the last day (#12179)",
+    ),
+    "CONST_ROADMAP_RELEASE_CHECK_PROMETHEUS_TIMEOUT_SECONDS": (
+        "kept",
+        "a Prometheus read with no answer fails the live check before its Job deadline (#12179)",
+    ),
     "CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS": (
         "kept",
         "ends a consolidate run before the 900 s MCP tool limit (#4856)",

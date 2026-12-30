@@ -1,0 +1,33 @@
+# Lets the pods of CronJob roadmap-release-check read Loki in namespace logging on TCP 3100 and
+# Prometheus in namespace monitoring on TCP 9090 (#12179). This policy adds to
+# `devops-default-perimeter-egress`, which also selects the pods. The ingress policies of the two
+# namespaces in dan-petty/homelab admit the pod label `app.kubernetes.io/name: roadmap-release-check`
+# of namespace devops on these ports.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-release-check-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: roadmap-release-check
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: logging
+      ports:
+        - protocol: TCP
+          port: 3100
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090

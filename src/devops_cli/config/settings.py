@@ -252,6 +252,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_PROJECT_REVIEW_MIN_EVENTS,
     DEFAULT_ROADMAP_PROJECT_REVIEW_REVERT_ON_MAIN,
     DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES,
+    DEFAULT_ROADMAP_RELEASE_CHECK_MODE,
     DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS,
     DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN,
     DEFAULT_ROADMAP_RESOLVE_LIMIT,
@@ -3001,6 +3002,31 @@ class RoadmapGradeCheckConfig(BaseModel):
     )
 
 
+class RoadmapReleaseCheckConfig(BaseModel):
+    """What the step `release-check` does (#12179)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of `devops roadmap step release-check` (`off`, `plan`, or `on`). "
+            "`off` sends no request; `plan` checks the release that went live and logs the result; "
+            "`on` adds one line to a GitHub release that passes and opens an issue for one that "
+            "does not when `--confirm` is passed. `on` needs `max_error_lines`"
+        ),
+        default=DEFAULT_ROADMAP_RELEASE_CHECK_MODE,
+    )
+    max_error_lines: Annotated[int | None, Variable()] = Field(
+        description=(
+            "The most log lines of level error or higher that namespace `devops` may write in the "
+            "30 minutes after a release goes live. Unset, the check gives the count and does not "
+            "judge it, so no release passes. Set it from a week of measured values"
+        ),
+        default=None,
+        ge=0,
+    )
+
+
 class RoadmapPremiseConfig(BaseModel):
     """What the triage step `premise` does (#5508)."""
 
@@ -3139,6 +3165,7 @@ class RoadmapConfig(BaseModel):
     finding_issues: RoadmapFindingIssuesConfig = Field(default_factory=RoadmapFindingIssuesConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     premise: RoadmapPremiseConfig = Field(default_factory=RoadmapPremiseConfig)
+    release_check: RoadmapReleaseCheckConfig = Field(default_factory=RoadmapReleaseCheckConfig)
     review: RoadmapReviewConfig = Field(default_factory=RoadmapReviewConfig)
     project_review: RoadmapProjectReviewConfig = Field(default_factory=RoadmapProjectReviewConfig)
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)

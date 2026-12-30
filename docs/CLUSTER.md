@@ -234,7 +234,7 @@ kubectl -n devops rollout restart deployment/roadmap-service
 
 A change that removes, renames or tightens a setting that `k8s/devops/configmap.yaml` or `devops-cli-config-overrides` names says in its OpenSpec proposal and in a comment on its pull request how the ConfigMaps change first: update any cluster override patch in `dan-petty/homelab` when needed, then let the image roll. `deploy-stack` loads its rendering into `Settings` before it applies it, and `tests/k8s/test_k8s_configmap.py` loads both `k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml` into `Settings`.
 
-Then do these checks, and do them again every 15 minutes for the first 2 hours. If a check fails, do the stop switch. If an alert of the rule group `roadmap-service` or `roadmap-service-webhooks` fires, do what its row in Alerts says. Select each series that the Service sends with `job="roadmap-service"`, and each series of its rows with the job of the pod that sends it, `job="roadmap-sweep"` or `job="roadmap-metrics"`, as the alert rules do (#11126).
+Then do these checks, and do them again every 15 minutes for the first 2 hours. CronJob `roadmap-release-check` reads the restarts, the scrape, the logs and the alerts of each release after 30 minutes ([Live check of a release](#live-check-of-a-release)). If a check fails, do the stop switch. If an alert of the rule group `roadmap-service` or `roadmap-service-webhooks` fires, do what its row in Alerts says. Select each series that the Service sends with `job="roadmap-service"`, and each series of its rows with the job of the pod that sends it, `job="roadmap-sweep"` or `job="roadmap-metrics"`, as the alert rules do (#11126).
 
 1. The pod runs: `kubectl -n devops get pod -l app.kubernetes.io/name=roadmap-service` shows two pods `Running`, with no restart and no `OOMKilled`. During a release a third pod runs: `kubectl -n devops get pods -l app.kubernetes.io/name=roadmap-service -w` shows the new pod `Ready` before an old pod stops.
 2. Prometheus scrapes the pod: `up{job="roadmap-service"}` is 1.
@@ -349,6 +349,32 @@ CronJob `roadmap-incident` (`k8s/devops/cronjob-roadmap-incident.yaml`, #9469) r
 - **One comment for each episode.** A page of a class whose incident issue is open writes one event comment for each episode of the class. The episode of an alert is its Alertmanager `startsAt`, and the comment names it. For a red required check, the Service row `incident` uses the head commit of `main`. A repeat of one episode writes no comment. An alert that fires again after its end writes one new comment, so GitHub notifies the assignee.
 - **The report.** A failed read exits 1, so the Job ends `Failed` and `KubeJobFailed` fires. `kube_cronjob_status_last_successful_time{cronjob="roadmap-incident"}` gives the end of the last run that ended well. The pod writes one JSON line with the mode, the signals and the issues. A number is an issue of the first repository, and `owner/name#<number>` is an issue of `roadmap.incident.issue_repo`.
 - **A run now.** `kubectl -n devops create job --from=cronjob/roadmap-incident roadmap-incident-manual` starts one Job, and `kubectl -n devops logs job/roadmap-incident-manual` reads its JSON line.
+
+## Live check of a release
+
+CronJob `roadmap-release-check` (`k8s/devops/cronjob-roadmap-release-check.yaml`, #12179) runs `devops roadmap step release-check --confirm` at minutes 13 and 43 of each hour. When a release has run for 30 minutes, the step reads what those 30 minutes left in Prometheus and in Loki, and gives the release one result. It is the scheduled part of the [go-live check](#go-live-check) (REL-10 of the [production readiness guideline](guidelines/production-readiness.md)). It blocks, reverts and deploys nothing.
+
+- **The release.** Argo CD writes a GitHub deployment of environment `devops` for each deploy, and its commit is the commit of the release tag. The step takes the newest deployment whose 30 minutes ended in the last 60 minutes, so each release gets 2 runs. Each run reads the same 30 minutes, not the time of the run.
+- **The checks.** Each one passes, fails, or has no data:
+
+  | Check | Passes when |
+  | :--- | :--- |
+  | Images of the release | Each Service and MCP server container runs an image with the tag of the release |
+  | Restarts | No container of the release restarted |
+  | Service metrics endpoint | `up{job="roadmap-service"}` is 1 |
+  | Metrics of the new version | `target_info` of the Service has the version of the release |
+  | Scheduled sweeps | Each repository of `service.repos` got a complete sweep after the deploy |
+  | New alerts | No alert of namespace `devops` or of the product rules started to fire. The always-firing `Watchdog` shows that Prometheus evaluates its rules |
+  | Logs of the Service | Loki has lines of the Service from the last 15 minutes of the window |
+  | Error lines | Namespace `devops` wrote at most `roadmap.release_check.max_error_lines` lines of level error or higher |
+
+- **The result.** `passed` needs each check to pass. A failed check gives `failed`. A check with no data gives `no_data`, which is no pass. `replaced` says that a newer release came within the 30 minutes, and `idle` that no release is due.
+- **The writes.** In mode `on`, a release that passes gets one line in its GitHub release. A release that fails or has no data gets one issue in `roadmap.incident.issue_repo`, which names the release and each check. A later run finds the line or the issue, open or closed, and writes nothing.
+- **The mode.** `roadmap.release_check.mode` starts in `plan`: the step prints its result as one JSON line and writes nothing to GitHub. Mode `on` needs `roadmap.release_check.max_error_lines`, and the step stops with an error without it. Read a week of the counts before you set the limit.
+- **The way back.** The steps are in `k8s/README.md` of dan-petty/homelab (Go back to the last good devops-cli release). A person or an agent does them; the check starts none.
+- **Access.** `networkpolicy-roadmap-release-check.yaml` opens Loki on TCP 3100 and Prometheus on TCP 9090, next to the default perimeter of the namespace. The ingress policies of namespaces `logging` and `monitoring` in dan-petty/homelab must admit the pod label `app.kubernetes.io/name: roadmap-release-check`. The pod takes one key of Secret `devops-cli`, the private key of the App, and mounts no ServiceAccount token.
+- **The report.** A failed read exits 1, so the Job ends `Failed` and `KubeJobFailed` fires. A release that does not pass is no error of the step, and exits 0.
+- **A run now.** `kubectl -n devops create job --from=cronjob/roadmap-release-check release-check-manual` starts one Job, and `kubectl -n devops logs job/release-check-manual` reads its JSON line.
 
 ## Infra drift
 

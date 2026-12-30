@@ -42,6 +42,7 @@ _SCOPED_ROW = {
     "roadmap step intake": "intake",
     "roadmap step outcome-fit": "outcome_fit",
     "roadmap step pages-health": "pages_health",
+    "roadmap step release-check": "release_check",
     "roadmap step task": "task",
     "roadmap step usage-errors": "usage_errors",
     "roadmap sweep": "sweep",

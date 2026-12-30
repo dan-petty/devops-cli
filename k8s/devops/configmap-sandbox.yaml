@@ -349,6 +349,10 @@ data:
       # Scheduled usage-errors finding reconciler (#8887): starts in `plan`.
       usage_errors:
         mode: plan
+      # CronJob roadmap-release-check marks each release after 30 minutes live (#12179). It starts in
+      # `plan`. Mode `on` needs `max_error_lines`: set it from a week of measured values.
+      release_check:
+        mode: plan
       # CronJob roadmap-incident polls Alertmanager in namespace monitoring on port 9093, outside the
       # rounds of the Service (#5477, #9469).
       incident:
