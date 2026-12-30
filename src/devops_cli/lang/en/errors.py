@@ -31,6 +31,10 @@ class AIErrorMessages:
     benchmark_model_endpoint_query: str = (
         "--models entry {position} has a query or a fragment in its endpoint."
     )
+    benchmark_default_model: str = "ai.model is not a model name with an http or https endpoint."
+    benchmark_default_model_endpoint_query: str = (
+        "ai.model has a query or a fragment in its endpoint."
+    )
     benchmark_no_code_queries: str = (
         "No code chunk under '{path}' has a symbol name to query by, so the benchmark has "
         "nothing to retrieve: point --code at a directory of source files."
