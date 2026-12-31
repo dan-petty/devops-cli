@@ -2,16 +2,15 @@ Settle the remaining merge conflicts that occurred during `git rebase`.
 
 You receive:
 - `plan_scope`: the proposal and tasks context for the change.
-- `conflicts`: each conflicted file with its `path` and its `text`. The text is the full file as git merged it. Each conflict is a block:
-  - a line of 32 `<` characters with `block N ours`, then the text of the target default branch
-  - a line of 32 `|` characters with `base`, then the text before the two changes
-  - a line of 32 `=` characters, then the text of the commit from the issue branch
-  - a line of 32 `>` characters with `theirs`
-- `deleted_by` of a file: the side that deleted the file, `ours` or `theirs`, or null.
+- `conflicts`: each conflicted file.
+  - `path`: its path.
+  - `held_by`: the sides that hold the file. `base` is the file before the two changes, `ours` is the target default branch, and `theirs` is the commit from the issue branch. A side that is not in the list deleted or renamed the file, or never had it.
+  - `text`: the full file as git merged it. Each conflict is a block between long marker lines: `<<<` with `block N ours` and the text of `ours`, `|||` with `base` and its text, `===` and the text of `theirs`, and `>>>` with `theirs`.
 
 Rules:
 1. Keep changes from both `ours` and `theirs` aligned with `plan_scope`.
-2. Return `resolved: true` with one entry in `blocks` for every block of every file: its `path`, its number as `block`, and the `text` that replaces the block.
-3. Write in `text` only the lines that replace the block, with their full indentation. Do not repeat the lines before or after the block, and write no marker line.
-4. Use an empty `text` when no line stays. An empty text for the full content of a file that one side deleted deletes the file.
-5. Return `resolved: false` with a concise `reason` when the conflict cannot be settled with confidence.
+2. Return `resolved: true` with one entry in `blocks` for every block of every file: its `path`, its number as `block`, and `take`.
+3. Set `take` to `ours` or `theirs` when the full text of that side replaces the block, and leave `text` empty. In all other cases set `take` to `text` and write in `text` the lines that replace the block, with their full indentation.
+4. Do not repeat the lines before or after the block in `text`, and write no marker line.
+5. To delete a file, take the side that does not hold it. To keep it, take the side that holds it. Look at the other files of `conflicts` for the new name of a renamed file.
+6. Return `resolved: false` with a concise `reason` when the conflict cannot be settled with confidence.

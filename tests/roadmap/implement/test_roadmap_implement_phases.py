@@ -36,8 +36,8 @@ from devops_cli.roadmap.implement import implement_phases as phases
 from devops_cli.roadmap.implement.implement import ImplementTarget
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.phases import agent as agent_phase
+from devops_cli.roadmap.phases.conflict_blocks import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, ImplementStep
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.model import ModelFake

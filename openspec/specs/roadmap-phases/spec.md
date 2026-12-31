@@ -97,7 +97,7 @@ The agent phase SHALL write each patch with `git diff --binary --full-index --no
 - **THEN** `publish_patch` gives the lease back and pushes nothing
 
 ### Requirement: One shared model conflict step settles remaining stops
-The shared rebase helper SHALL run generated-document and lockfile rules first. For each other unmerged path it SHALL give the model conflict resolver the text that `git merge-file --zdiff3` writes from the index stages, with a number at each conflict block, and the change `plan_scope`, without GitHub credentials in the environment. The resolver SHALL give back the text of each block, and the helper SHALL keep the text outside the blocks as git merged it.
+The shared rebase helper SHALL run generated-document and lockfile rules first. For each other unmerged path it SHALL give the model conflict resolver the text that `git merge-file` writes from the index stages, with a number at each conflict block, the sides that hold the file and the change `plan_scope`, without GitHub credentials in the environment. The resolver SHALL give back one side or a text for each block, and the helper SHALL keep each byte outside the blocks as git merged it.
 
 #### Scenario: Model receives conflict inputs and resolves rebase
 - **WHEN** a test creates a source-file conflict in a temporary repository and runs the agent phase with a fake model
@@ -112,8 +112,16 @@ The shared rebase helper SHALL run generated-document and lockfile rules first. 
 - **THEN** the model gets the reason one time, and a second such reply leaves the stop unsettled
 
 #### Scenario: A file that one side deleted
-- **WHEN** one side deleted the file and the model gives an empty text for its block
-- **THEN** the helper deletes the file, and any other text keeps the file with that text
+- **WHEN** one side deleted the file and the model takes that side
+- **THEN** the helper deletes the file, and the other side keeps the file with the text of that side
+
+#### Scenario: A conflict that is not in the text
+- **WHEN** git reports a conflict of a file whose text merges with no conflict, such as a file that one side renamed and the other side deleted
+- **THEN** the request holds the full file as one block, and the file ends with the side that the model takes
+
+#### Scenario: Line ends and bytes outside the blocks
+- **WHEN** a file has CRLF line ends, bytes that are no UTF-8 text or no newline at its end
+- **THEN** those bytes stay, and the text of the reply gets the line ends of the file
 
 #### Scenario: Generated files use rules before the model
 - **WHEN** a rebase stops on a generated document and `uv.lock`

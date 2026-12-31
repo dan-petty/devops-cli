@@ -7,6 +7,7 @@ import os
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 import httpx2
 import pytest
@@ -16,10 +17,12 @@ from pydantic_ai.exceptions import IncompleteToolCall, ModelHTTPError
 from devops_cli.ai import pydantic_ai_bridge
 from devops_cli.config.commands import BIN_UV
 from devops_cli.config.settings import Settings
-from devops_cli.roadmap.phases.rebase import (
+from devops_cli.roadmap.phases.conflict_blocks import (
     ConflictedFile,
     ConflictResolution,
     ResolvedBlock,
+)
+from devops_cli.roadmap.phases.rebase import (
     rebase_in_progress,
     rebase_onto,
     rebase_or_abort,
@@ -34,6 +37,8 @@ from tests.support.llm_stream_fakes import serve_llm
 pytestmark = pytest.mark.live("git")
 
 OP = "test.rebase"
+# The content of each file by its name. None deletes the file.
+type Files = dict[str, bytes | None]
 
 
 def _init_repo(tmp_path: Path, files: dict[str, str], *, issue: int = 1) -> Path:
@@ -311,7 +316,7 @@ def test_two_conflicts_of_a_file_each_get_their_own_text(tmp_path: Path) -> None
         pytest.param(_reply((1, "x\n"), (1, "y\n")), "two times", id="twice"),
         pytest.param(_reply((1, "x\n"), name="../up.md"), "Block 1 of `../up.md`", id="path"),
         pytest.param(_reply((1, "<<<<<<< HEAD\nx\n")), "conflict marker", id="marker"),
-        pytest.param(_reply((1, f"x\n{'=' * 32}\ny\n")), "conflict marker", id="separator"),
+        pytest.param(_reply((1, f"x\n{'=' * 41}\ny\n")), "conflict marker", id="separator"),
     ],
 )
 def test_a_reply_that_does_not_fit_goes_back_one_time_with_the_reason(
@@ -327,6 +332,7 @@ def test_a_reply_that_does_not_fit_goes_back_one_time_with_the_reason(
 
     assert (stopped.conflict, twice_bad.call_count) == (True, 2)
     assert "No rule and no model settled the conflict" in stopped.reason
+    assert reason in stopped.reason
     assert run_git(repo, "rev-parse", "HEAD") == start
 
     corrected = ModelFake()
@@ -338,28 +344,227 @@ def test_a_reply_that_does_not_fit_goes_back_one_time_with_the_reason(
     assert (repo / "docs/guide.md").read_text(encoding="utf-8") == "main and branch\n"
 
 
+def _take(side: Literal["ours", "theirs"], *names: str) -> ConflictResolution:
+    """A reply that takes `side` for the one block of each file of `names`."""
+    return ConflictResolution(
+        resolved=True, blocks=tuple(ResolvedBlock(path=name, block=1, take=side) for name in names)
+    )
+
+
 @pytest.mark.parametrize(
-    ("main", "branch", "deleted_by"),
+    ("main", "branch", "held_by"),
     [
-        pytest.param(None, "branch\n", "ours", id="deleted-on-main"),
-        pytest.param("main\n", None, "theirs", id="deleted-on-the-branch"),
+        pytest.param(None, "branch\n", ["base", "theirs"], id="deleted-on-main"),
+        pytest.param("main\n", None, ["base", "ours"], id="deleted-on-the-branch"),
     ],
 )
-@pytest.mark.parametrize("kept", ["", "kept\n"])
+@pytest.mark.parametrize("side", ["ours", "theirs"])
 def test_a_file_that_one_side_deleted_is_deleted_or_kept(
-    tmp_path: Path, main: str | None, branch: str | None, deleted_by: str, kept: str
+    tmp_path: Path,
+    main: str | None,
+    branch: str | None,
+    held_by: list[str],
+    side: Literal["ours", "theirs"],
 ) -> None:
-    """The model learns which side deleted the file. An empty text deletes it."""
+    """The model learns which sides hold the file, and takes one of them with no text."""
     repo, onto = _conflict(tmp_path, base="base\n", main=main, branch=branch)
     fake = ModelFake()
-    fake.answer(_reply((1, kept)))
+    fake.answer(_take(side, "docs/guide.md"))
 
     ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
 
     guide = repo / "docs/guide.md"
-    assert ended.error is None
-    assert json.loads(fake.sent[0].prompt)["conflicts"][0]["deleted_by"] == deleted_by
-    assert (guide.read_text(encoding="utf-8") if guide.exists() else "") == kept
+    assert (ended.error, ended.reason) == (None, "")
+    assert json.loads(fake.sent[0].prompt)["conflicts"][0]["held_by"] == held_by
+    kept = guide.read_text(encoding="utf-8") if guide.exists() else None
+    assert kept == {"ours": main, "theirs": branch}[side]
+
+
+def _sides(tmp_path: Path, base: Files, main: Files, branch: Files) -> tuple[Path, str]:
+    """A checkout of a branch, and the commit of `main` that it conflicts with. A value of None
+    deletes the file."""
+    repo = _init_repo(tmp_path, {}, issue=5)
+
+    def commit(files: Files, message: str) -> None:
+        for name, content in files.items():
+            if content is None:
+                (repo / name).unlink()
+                continue
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_bytes(content)
+        run_git(repo, "add", "-A")
+        run_git(repo, "commit", "-q", "-m", message)
+
+    commit(base, "chore: files")
+    run_git(repo, "checkout", "-q", "-b", "feat/5-sample")
+    commit(branch, "feat: change")
+    run_git(repo, "checkout", "-q", "main")
+    commit(main, "main: change")
+    onto = run_git(repo, "rev-parse", "HEAD")
+    run_git(repo, "checkout", "-q", "feat/5-sample")
+    return repo, onto
+
+
+_TEXT = b"".join(b"Line %d.\n" % number for number in range(20))
+
+
+@pytest.mark.parametrize(
+    ("base", "main", "branch", "asked", "side", "result"),
+    [
+        pytest.param(
+            {"d/one.txt": _TEXT, "d/two.txt": b"2\n" + _TEXT, "s.txt": b"s\n"},
+            {
+                **{"d/one.txt": None, "d/two.txt": None, "s.txt": b"main\n"},
+                **{"e/one.txt": _TEXT, "e/two.txt": b"2\n" + _TEXT},
+            },
+            {"d/new.txt": b"new\n", "s.txt": b"branch\n"},
+            ["e/new.txt", "s.txt"],
+            "theirs",
+            {"e/new.txt": b"new\n", "s.txt": b"branch\n", "d/new.txt": None},
+            id="new-file-in-a-renamed-folder",
+        ),
+        pytest.param(
+            {"a.txt": _TEXT},
+            {"a.txt": None, "b.txt": _TEXT},
+            {"a.txt": None},
+            ["b.txt"],
+            "ours",
+            {"b.txt": _TEXT},
+            id="renamed-on-main-and-deleted",
+        ),
+        pytest.param(
+            {"empty.py": b""},
+            {"empty.py": None},
+            {"empty.py": b"X = 1\n"},
+            ["empty.py"],
+            "theirs",
+            {"empty.py": b"X = 1\n"},
+            id="empty-file-deleted-on-main",
+        ),
+        pytest.param(
+            {"a.txt": _TEXT},
+            {"a.txt": None},
+            {"a.txt": b""},
+            ["a.txt"],
+            "theirs",
+            {"a.txt": b""},
+            id="emptied-and-kept",
+        ),
+    ],
+)
+def test_a_conflict_that_is_not_in_the_text_is_one_block_with_the_file(
+    tmp_path: Path,
+    base: Files,
+    main: Files,
+    branch: Files,
+    asked: list[str],
+    side: Literal["ours", "theirs"],
+    result: Files,
+) -> None:
+    """git merges the text of such a file with no conflict, and the model decides about the file."""
+    repo, onto = _sides(tmp_path, base, main, branch)
+    fake = ModelFake()
+    fake.answer(_take(side, *asked))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert (ended.error, ended.reason) == (None, "")
+    assert [file["path"] for file in json.loads(fake.sent[0].prompt)["conflicts"]] == asked
+    found = {
+        name: (repo / name).read_bytes() if (repo / name).exists() else None for name in result
+    }
+    assert found == result
+
+
+@pytest.mark.parametrize(
+    ("base", "main", "branch", "reply", "result"),
+    [
+        pytest.param(
+            b"a\r\n" + _TEXT.replace(b"\n", b"\r\n"),
+            b"main\r\n" + _TEXT.replace(b"\n", b"\r\n"),
+            b"branch\r\n" + _TEXT.replace(b"\n", b"\r\n"),
+            "both\n",
+            b"both\r\n" + _TEXT.replace(b"\n", b"\r\n"),
+            id="crlf",
+        ),
+        pytest.param(
+            b"a\n" + _TEXT + b"caf\xe9\rx\n",
+            b"main\n" + _TEXT + b"caf\xe9\rx\n",
+            b"branch\n" + _TEXT + b"caf\xe9\rx\n",
+            "both",
+            b"both\n" + _TEXT + b"caf\xe9\rx\n",
+            id="no-utf-8",
+        ),
+        pytest.param(b"1.0", b"1.1", b"1.2", "1.3\n", b"1.3", id="no-newline-at-the-end"),
+        pytest.param(b"1.0", b"1.1", b"1.2\n", "1.3", b"1.3\n", id="a-newline-on-one-side"),
+        pytest.param(
+            b"a\n",
+            b"main\n",
+            b"branch\n",
+            f"Title\n{'=' * 32}\n",
+            f"Title\n{'=' * 32}\n".encode(),
+            id="a-title-with-a-line",
+        ),
+    ],
+)
+def test_the_bytes_outside_the_blocks_and_the_line_ends_stay(
+    tmp_path: Path, base: bytes, main: bytes, branch: bytes, reply: str, result: bytes
+) -> None:
+    """The step writes the bytes that git merged, and the text of the reply gets the line ends of
+    the file."""
+    name = "docs/guide.md"
+    repo, onto = _sides(tmp_path, {name: base}, {name: main}, {name: branch})
+    fake = ModelFake()
+    fake.answer(_reply((1, reply)))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert (ended.error, ended.reason) == (None, "")
+    assert (repo / name).read_bytes() == result
+
+
+def test_the_request_shows_the_same_conflict_as_the_rebase(tmp_path: Path) -> None:
+    """The rebase uses the histogram diff. The myers diff merges these three texts with no
+    conflict, and then the step has no block for a file that git left in conflict."""
+    name = "src/app.py"
+    f40, f0 = "def f40():\n    x = 1\n    y = 2\n", "def f0():\n    x = 1\n    y = 2\n"
+    f95, end = "def f95():\n", "    x = 1\n    return x\n\n"
+    back = "    return x\n\n"
+    base = f40 + back + f0 + back + f95 + end
+    main = f40 + "def f60():\n" + end + back + f0 + "def f86():\n" + end + back
+    main += f95 + "def f1():\n" + end + end
+    branch = f40 + back + f0 + "    return x\n    y = 16\n" + f95 + end
+    repo, onto = _sides(
+        tmp_path, {name: base.encode()}, {name: main.encode()}, {name: branch.encode()}
+    )
+    fake = ModelFake()
+    fake.answer(_take("ours", name))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert (ended.error, ended.reason) == (None, "")
+    text = json.loads(fake.sent[0].prompt)["conflicts"][0]["text"]
+    assert text.startswith(f40)
+    assert (repo / name).read_text(encoding="utf-8") == main
+
+
+def test_a_file_of_a_rule_that_main_deleted_goes_with_a_source_conflict(tmp_path: Path) -> None:
+    """git cannot add a path that the rule deleted, so the step adds only the files that stay."""
+    page, source = "docs/CLI_REFERENCE.md", "src/app.py"
+    repo, onto = _sides(
+        tmp_path,
+        {page: b"base\n", source: b"base\n"},
+        {page: None, source: b"main\n"},
+        {page: b"branch\n", source: b"branch\n"},
+    )
+    fake = ModelFake()
+    fake.answer(_reply((1, "both\n"), name=source))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert (ended.error, ended.reason, ended.taken) == (None, "", (page,))
+    assert not (repo / page).exists()
+    assert (repo / source).read_bytes() == b"both\n"
 
 
 def test_a_binary_conflict_stops_with_the_reason_of_git_and_no_model_call(tmp_path: Path) -> None:
@@ -441,8 +646,6 @@ def test_the_conflict_resolver_waits_for_the_request_limit_of_the_gateway(
     model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)
 
     with Agent.using_sleep(clock.sleep_async):
-        resolution = resolve_stop_with_model(
-            model, [ConflictedFile(path="src/app.py", text="")], ""
-        )
+        resolution = resolve_stop_with_model(model, [ConflictedFile(path="src/app.py")], "")
 
     assert (resolution.resolved, len(sent), clock.waits) == (True, 2, [60.0])
