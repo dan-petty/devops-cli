@@ -165,7 +165,7 @@ devops pr monitor [OPTIONS] <number>
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `--require-reviews` / `--no-require-reviews` | `boolean` | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
 | `--allow-draft` | `boolean` | - | Report a draft pull request as ready; GitHub still refuses to merge one. |
-| `--format`, `-f` | `choice (table|json|yaml|markdown)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (table\|json\|yaml\|markdown)` | `table` | Output format type (json, table, yaml, yml). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -221,7 +221,7 @@ devops pr describe [OPTIONS] <issue>
 | `--why` | `string` | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `--attribution` | `string` | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
-| `--format`, `-f` | `choice (plain|json)` | `plain` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (plain\|json)` | `plain` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -486,7 +486,7 @@ devops pr hardening-report [OPTIONS]
 | `--fail-on-missing` | `boolean` | - | Exit with non-zero exit code if hardening is missing on any audited defect pull request. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--limit`, `-n` | `integer` | `100` | Maximum number of merged PRs to inspect |
-| `--format`, `-f` | `choice (table|json)` | `table` | Output format (table, json) |
+| `--format`, `-f` | `choice (table\|json)` | `table` | Output format (table, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -596,7 +596,7 @@ devops pr threads list [OPTIONS] <number>
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--unresolved-only`, `-u` | `boolean` | - | Filter to display only unresolved review discussion threads. |
-| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (table\|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops pr threads reply`

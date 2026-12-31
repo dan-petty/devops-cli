@@ -140,7 +140,7 @@ devops grafana dashboards lint [OPTIONS] <paths>
 | :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--live` | `boolean` | - | Read the label names of each devops_cli_ metric from Prometheus and report each `=` or `=~` matcher on a label that the metric does not have. Needs prometheus.url. Sends no request under --dry-run. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

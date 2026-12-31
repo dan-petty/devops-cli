@@ -968,3 +968,108 @@ def test_docs_generate_json_writes_stdout_and_never_docs_dir(
     assert res_dir.exit_code == 0, res_dir.output
     assert (tmp_path / "cli_schema.json").is_file()
     assert not (REPO_ROOT / "docs" / "cli_schema.json").exists()
+
+
+def _table_body_rows(markdown: str) -> list[list[str]]:
+    """Return the body rows of every table in the markdown, as lists of cell text."""
+    from markdown_it import MarkdownIt
+
+    tokens = MarkdownIt("gfm-like").enable("table").parse(markdown)
+    rows: list[list[str]] = []
+    current: list[str] | None = None
+    in_body = False
+    for token in tokens:
+        if token.type == "tbody_open":
+            in_body = True
+        elif token.type == "tbody_close":
+            in_body = False
+        elif in_body and token.type == "tr_open":
+            current = []
+        elif in_body and token.type == "tr_close":
+            if current is not None:
+                rows.append(current)
+            current = None
+        elif in_body and token.type == "inline" and current is not None:
+            current.append(token.content)
+    return rows
+
+
+def test_the_option_row_of_a_choice_parameter_holds_four_cells() -> None:
+    """The argument table and the option table escape the bars of a choice list type cell, so a
+    GFM parser finds four cells with the full description in the last one."""
+    description = "Output format type (json, table, yaml, yml)."
+    type_name = "choice (json|table|yaml|yml)"
+    argument = ParamDoc(
+        name="format",
+        kind="argument",
+        type_name=type_name,
+        default="table",
+        description=description,
+    )
+    option = ParamDoc(
+        name="format",
+        kind="option",
+        flags=["--format", "-f"],
+        type_name=type_name,
+        default="table",
+        description=description,
+    )
+
+    lines: list[str] = []
+    DocGenerator._append_params_tables([argument, option], lines)
+    rows = _table_body_rows("\n".join(lines))
+
+    assert len(rows) == 2
+    for row in rows:
+        assert len(row) == 4
+        assert row[1].strip("`") == type_name
+        assert row[3] == description
+
+
+def _rows_over_heading_cells(markdown: str) -> list[tuple[str, int, int]]:
+    """Return `(row, cells, heading_cells)` for each table row with more cells than its heading."""
+    import re
+
+    separator = re.compile(r"^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
+    lines = markdown.splitlines()
+    faults: list[tuple[str, int, int]] = []
+    heading_cells: int | None = None
+    for index, line in enumerate(lines):
+        if separator.match(line) and index > 0 and lines[index - 1].startswith("|"):
+            heading_cells = len(re.split(r"(?<!\\)\|", lines[index - 1].strip().strip("|")))
+            continue
+        if heading_cells is None:
+            continue
+        if not line.startswith("|"):
+            heading_cells = None
+            continue
+        cells = len(re.split(r"(?<!\\)\|", line.strip().strip("|")))
+        if cells > heading_cells:
+            faults.append((line, cells, heading_cells))
+    return faults
+
+
+def test_no_generated_command_page_row_holds_more_cells_than_its_heading(tmp_path: Path) -> None:
+    """No table row of a generated command page holds more cells than its heading, and the scan
+    reports an unescaped choice-list type cell."""
+    gen = DocGenerator(tmp_path)
+    docs = gen.generate_all_docs(tmp_path)
+    gen.write_all_docs(tmp_path, docs=docs)
+
+    faults: list[tuple[str, str, int, int]] = []
+    for page, content in docs.items():
+        if not page.startswith("commands/"):
+            continue
+        for row, cells, heading_cells in _rows_over_heading_cells(content):
+            faults.append((page, row, cells, heading_cells))
+    assert faults == []
+
+    fixture = (
+        "# Sample\n\n"
+        "| Option / Flag | Type | Default | Description |\n"
+        "| :--- | :--- | :--- | :--- |\n"
+        "| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format. |\n"
+    )
+    fixture_faults = _rows_over_heading_cells(fixture)
+    assert len(fixture_faults) == 1
+    assert "choice (json|table|yaml|yml)" in fixture_faults[0][0]

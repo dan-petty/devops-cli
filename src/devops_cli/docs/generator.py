@@ -740,7 +740,7 @@ class DocGenerator:
                     "| :--- | :--- | :--- | :--- |",
                     *(
                         f"| {f'`{a.flags[0]}`' if a.flags else f'`{a.name}`'} | "
-                        f"`{a.type_name}` | {'Yes' if a.required else 'No'} | "
+                        f"{_cell(f'`{a.type_name}`')} | {'Yes' if a.required else 'No'} | "
                         f"{_cell(a.description or '-')} |"
                         for a in args
                     ),
@@ -756,8 +756,8 @@ class DocGenerator:
                     "| Option / Flag | Type | Default | Description |",
                     "| :--- | :--- | :--- | :--- |",
                     *(
-                        f"| {_option_flags_cell(o)} | `{o.type_name}` | "
-                        f"{f'`{o.default}`' if o.default is not None else '-'} | "
+                        f"| {_option_flags_cell(o)} | {_cell(f'`{o.type_name}`')} | "
+                        f"{_cell(f'`{o.default}`') if o.default is not None else '-'} | "
                         f"{_cell(o.description or '-')}{f' *(Env: `{o.envvar}`)*' if o.envvar else ''} |"
                         for o in opts
                     ),
