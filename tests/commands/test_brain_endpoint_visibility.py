@@ -25,7 +25,7 @@ from devops_cli.config.constants import CONST_EXIT_NO_INPUT
 from devops_cli.core.repo import reset_repo_caches
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
-from devops_cli.roadmap import brain_service
+from devops_cli.roadmap import brain_durable, brain_service
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_index import BrainEntry, BrainIndex, Related
 from devops_cli.roadmap.brain_store import entries_key, pending_key, rev_key
@@ -110,6 +110,10 @@ def seed(roadmap_state_valkey: Any) -> Callable[..., None]:
         store = roadmap_state_valkey.client
         store.execute("HSET", entries_key(scope), identifier, json.dumps(entry))
         store.execute("HINCRBY", rev_key(), scope, 1)
+        # A worker thread of an earlier test can read the store before this write and cache the
+        # empty scope. The entries cache keeps a stale revision for 30 s, so clear it after the
+        # write.
+        brain_durable.reset_entries_cache()
 
     return write
 
