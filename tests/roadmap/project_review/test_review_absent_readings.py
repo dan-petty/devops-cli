@@ -298,10 +298,36 @@ def test_an_intervention_with_no_result_is_no_sign_of_quality(
 ) -> None:
     """The quality line is "OK" only when each intervention has a result, and it counts the others."""
     effects = [{"item": f"#{n}", "verdict": verdict} for n, verdict in enumerate(verdicts)]
-    review = _review(self_improvement=SelfImprovementReview(effects=effects))
+    grades = [{"job": "implement", "grade": 90, "verdict": "90", "attempts": 40}]
+    review = _review(self_improvement=SelfImprovementReview(grades=grades, effects=effects))
     line = _highlight(render_review_page(review), "Evals &amp; quality")
     assert state in line
     assert text in line
+
+
+@pytest.mark.parametrize(
+    ("grades", "state", "text"),
+    [
+        (
+            [{"job": "plan", "grade": None, "verdict": "too few"}],
+            "status-unknown",
+            "No job had enough attempts for a grade",
+        ),
+        ([], "status-unknown", "There is no reading of the job grades"),
+        ([{"job": "judge", "grade": None, "verdict": "<60"}], "status-warn", "judge &lt;60"),
+    ],
+)
+def test_a_better_intervention_does_not_hide_the_grades(
+    grades: list[dict[str, Any]], state: str, text: str
+) -> None:
+    """A grade can change the state, so one better intervention gives no "OK" when no job has a
+    grade or when a job is below 60."""
+    effects = [{"item": "#1", "verdict": "better"}]
+    review = _review(self_improvement=SelfImprovementReview(grades=grades, effects=effects))
+    line = _highlight(render_review_page(review), "Evals &amp; quality")
+    assert state in line
+    assert text in line
+    assert "1 better, 0 worse (1 total)" in line
 
 
 def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:

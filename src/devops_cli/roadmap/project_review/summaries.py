@@ -333,14 +333,14 @@ def _count_effects(effects: Sequence[Mapping[str, Any]]) -> tuple[int, int, int]
 
 
 def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
-    parts: list[str] = []
-    status = NOT_KNOWN
     grade_text = _format_grade_changes(si)
-    if grade_text:
-        parts.append(grade_text)
-        status = "Warn" if any(map(_below_lowest_band, si.grades)) else "OK"
-    elif si.grades:
-        parts.append("No job had enough attempts for a grade")
+    no_grade = (
+        "No job had enough attempts for a grade"
+        if si.grades
+        else "There is no reading of the job grades"
+    )
+    parts = [grade_text or no_grade]
+    worse = no_result = 0
     if si.effects:
         better, worse, no_result = _count_effects(si.effects)
         rest = f", {no_result} with no result" if no_result else ""
@@ -348,12 +348,10 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
             f"evaluated interventions: {better} better, {worse} worse{rest} "
             f"({len(si.effects)} total)"
         )
-        if worse or status == "Warn":
-            status = "Warn"
-        else:
-            status = ok_only_if_read("OK", not no_result)
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
+    warns = worse > 0 or any(map(_below_lowest_band, si.grades))
+    status = "Warn" if warns else ok_only_if_read("OK", grade_text is not None and not no_result)
     return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
 
 
