@@ -71,7 +71,6 @@ _BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 _SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
-_MD_IMAGE_RE: Final = re.compile(r'src="([^"]+)"')
 # A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
 # `-->` is no comment and stays (#12263).
 _HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -375,16 +374,8 @@ def _relative_href(from_key: str, to_key: str) -> str:
 
 
 def _rewrite_internal_md_links(
-    body_html: str,
-    *,
-    page_md: str,
-    page_key: str,
-    md_to_key: Mapping[str, str],
-    repo_root: Path,
+    body_html: str, *, page_md: str, page_key: str, md_to_key: Mapping[str, str]
 ) -> str:
-    """Change each relative `href` to a page of the site and each relative `src` of a picture that
-    is a file of the repository to an address from the page key (#12263)."""
-
     def _sub(match: re.Match[str]) -> str:
         raw_href = match.group(1)
         parts = urlsplit(raw_href)
@@ -404,20 +395,25 @@ def _rewrite_internal_md_links(
         frag = f"#{parts.fragment}" if parts.fragment else ""
         return f'href="{rel}{frag}"'
 
-    def _sub_src(match: re.Match[str]) -> str:
-        raw_src = match.group(1)
-        parts = urlsplit(raw_src)
-        if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
-            return match.group(0)
-        resolved = posixpath.normpath(
-            posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
-        )
-        if not (repo_root / resolved).is_file():
-            return match.group(0)
-        return f'src="{_relative_href(page_key, resolved)}"'
+    return _MD_LINK_RE.sub(_sub, body_html)
 
-    rewritten = _MD_LINK_RE.sub(_sub, body_html)
-    return _MD_IMAGE_RE.sub(_sub_src, rewritten)
+
+def _address_images(
+    tokens: Sequence[Token], *, page_md: str, page_key: str, repo_root: Path
+) -> None:
+    """Give each image that is a file of the repository its address from the page key (#12263).
+
+    The address goes into the token, so the renderer escapes it as each other attribute."""
+    for token in tokens:
+        for image in token.children or ():
+            parts = urlsplit(str(image.attrs.get("src", "")))
+            if image.type != "image" or parts.scheme or parts.netloc or not parts.path:
+                continue
+            file = posixpath.normpath(
+                posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
+            )
+            if not file.startswith(("/", "../")) and (repo_root / file).is_file():
+                image.attrs["src"] = quote(_relative_href(page_key, file))
 
 
 def _expand_nav_mapping(
@@ -1102,15 +1098,12 @@ def _render_page_article(
     page key."""
     env: dict[str, Any] = {"page": rel_md, "page_key": page_key}
     tokens = renderer.parse(text, env)
+    _address_images(tokens, page_md=rel_md, page_key=page_key, repo_root=repo_root)
     rendered_html = renderer.renderer.render(tokens, renderer.options, env)
     rendered_html, first_h1 = _inject_heading_ids(rendered_html)
     rendered_html = _name_scroll_boxes(rendered_html)
     rendered_html = _rewrite_internal_md_links(
-        rendered_html,
-        page_md=rel_md,
-        page_key=page_key,
-        md_to_key=md_to_key,
-        repo_root=repo_root,
+        rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
     )
     pictures = tuple(token.meta[_PICTURE_PAIR] for token in tokens if token.type == _PICTURE_PAIR)
     return rendered_html, first_h1, pictures
