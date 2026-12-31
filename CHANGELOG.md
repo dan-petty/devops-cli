@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.9](https://github.com/dan-petty/devops-cli/compare/v0.456.8...v0.456.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* **roadmap:** retry a sweep that a short GitHub outage failed ([#12220](https://github.com/dan-petty/devops-cli/issues/12220)) ([e0bd0bc](https://github.com/dan-petty/devops-cli/commit/e0bd0bc6a4872efd0e0fcb331189adb381084b85))
+
 ## [0.456.8](https://github.com/dan-petty/devops-cli/compare/v0.456.7...v0.456.8) (2026-12-30)
 
 
