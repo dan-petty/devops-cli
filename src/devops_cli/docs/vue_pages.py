@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import html
 import json
-import mimetypes
 import os
 import posixpath
 import re
@@ -59,6 +58,9 @@ from devops_cli.roadmap.project_review.assets import (
 )
 
 _UNPUBLISHED_DOCS: Final = frozenset({"agent"})
+# The picture files that a site can hold. An SVG file can run a script at its own address.
+_PICTURE_SUFFIXES: Final = frozenset({".avif", ".jpeg", ".jpg", ".png", ".webp"})
+_BUG_FORM: Final = Path(".github/ISSUE_TEMPLATE/bug_report.yml")
 _HEADING_RE: Final = re.compile(r"<h([1-6])>(.*?)</h\1>", re.DOTALL)
 _TAG_RE: Final = re.compile(r"<[^>]+>")
 # A raw HTML tag starts with the name of an element, as the HTML block and inline rules of
@@ -198,6 +200,31 @@ def _pages_address(repo_url: str) -> str:
     return str(httpx2.URL(scheme="https", host=host, path=path))
 
 
+def _site_address(settings: Mapping[str, Any], repo_url: str) -> str:
+    """The address of the home page of the site with a `/` at its end, or an empty text."""
+    address = str(settings.get("site_url") or _pages_address(repo_url))
+    if not address:
+        return ""
+    parts = urlsplit(address)
+    if not (parts.scheme and parts.netloc):
+        raise DocsSiteError(MESSAGES.docs.site_address_defect.format(address=address))
+    return f"{address.rstrip('/')}/"
+
+
+def _report_address(repo_root: Path, repo_url: str) -> str:
+    """The address that opens a new issue of the repository, up to the text that it fills in, or an
+    empty text for no repository. A repository with forms can refuse a blank issue. GitHub fills a
+    field of a form by its `id`, so the text goes to the first text area of the bug form."""
+    if not repo_url:
+        return ""
+    form = repo_root / _BUG_FORM
+    parsed = yaml.safe_load(form.read_text(encoding="utf-8")) if form.is_file() else None
+    fields = (parsed.get("body") or []) if isinstance(parsed, Mapping) else []
+    areas = [item["id"] for item in fields if item.get("type") == "textarea" and "id" in item]
+    query = f"template={form.name}&{areas[0]}" if areas else "body"
+    return f"{repo_url}/issues/new?{query}="
+
+
 def _event_repository_description() -> str:
     """The description of the repository in the event file that GitHub Actions writes for each run,
     or an empty text outside a run (#11908)."""
@@ -224,10 +251,10 @@ def _infer_repo_metadata(
             resolved_url = _normalize_repo_url(origin_res.stdout)
     resolved_url = _normalize_repo_url(resolved_url) if resolved_url else ""
 
-    site_url = str(zensical.get("site_url") or _pages_address(resolved_url))
+    site_url = _site_address(zensical, resolved_url)
     preview = _LinkPreview(
         description=str(zensical.get("site_description") or _event_repository_description()),
-        site_url=f"{site_url.rstrip('/')}/" if site_url else "",
+        site_url=site_url,
         image=str((zensical.get("extra") or {}).get("og_image") or ""),
     )
 
@@ -557,7 +584,9 @@ def _render_menu_html(*, site_title: str, repo_url: str, home_href: str, search_
     )
 
 
-def _render_footer_html(*, repo_url: str, build: BuildData, page_address: str) -> str:
+def _render_footer_html(
+    *, repo_url: str, report_url: str, build: BuildData, page_address: str
+) -> str:
     """The build data, a link to report a mistake on the page `page_address` (rule P7 of
     docs/DESIGN.md), and an 88x31 button to the repository."""
     commit_html = (
@@ -574,11 +603,11 @@ def _render_footer_html(*, repo_url: str, build: BuildData, page_address: str) -
         if repo_url
         else ""
     )
-    report_url = f"{repo_url}/issues/new?body={quote(f'Page: {page_address}', safe='')}"
+    report_href = html.escape(f"{report_url}{quote(f'Page: {page_address}', safe='')}")
     report_html = (
-        f'          <p><a class="docs-site__report" href="{html.escape(report_url)}" '
+        f'          <p><a class="docs-site__report" href="{report_href}" '
         'target="_blank" rel="noopener noreferrer">Report a mistake</a></p>\n'
-        if repo_url and page_address
+        if report_url and page_address
         else ""
     )
     return (
@@ -658,6 +687,7 @@ def _render_page_html(
     *,
     site_title: str,
     repo_url: str,
+    report_url: str,
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
@@ -667,13 +697,16 @@ def _render_page_html(
         # GitHub Pages gives this one page for a missing address of each depth, so its links start at
         # the root of the host. The missing address is a text that the reader entered, so the page
         # has no link that holds it.
-        root_prefix = urlsplit(preview.site_url).path or "/"
+        root_prefix = f"/{urlsplit(preview.site_url).path.lstrip('/')}"
         main_html = _render_not_found_html(site_title=site_title, home_href=root_prefix)
         page_address = ""
     else:
         root_prefix = "../" * len([seg for seg in page.url_key.split("/") if seg])
         main_html = _render_document_html(page)
         page_address = preview.address(page.url_key)
+    footer_html = _render_footer_html(
+        repo_url=repo_url, report_url=report_url, build=build, page_address=page_address
+    )
     css_href = html.escape(f"{root_prefix}assets/{UI_CSS_REL_PATH}")
     design_href = html.escape(f"{root_prefix}assets/{DESIGN_CSS_REL_PATH}")
     fonts_href = html.escape(f"{root_prefix}assets/{FONTS_CSS_REL_PATH}")
@@ -728,7 +761,7 @@ def _render_page_html(
         f"{nav_html}"
         f'      <main id="{_MAIN_ID}" class="docs-site__main">\n'
         f"{main_html}"
-        f"{_render_footer_html(repo_url=repo_url, build=build, page_address=page_address)}"
+        f"{footer_html}"
         "      </main>\n"
         "    </div>\n"
         "  </div>\n"
@@ -754,6 +787,7 @@ def _write_site_outputs(
     *,
     site_title: str,
     repo_url: str,
+    report_url: str,
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
@@ -787,6 +821,7 @@ def _write_site_outputs(
         _render_page_html,
         site_title=site_title,
         repo_url=repo_url,
+        report_url=report_url,
         preview=preview,
         build=build,
         nav_tree=nav_tree,
@@ -914,17 +949,18 @@ def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
 def _docs_image(repo_root: Path, page: str, address: str) -> str | None:
     """The repository path of the image of `docs/` that `address` names on the document `page`, or
     None when it is not a relative path of an image that the site can hold."""
-    if urlsplit(address).path != address or address.startswith("/"):
+    if address.startswith("/"):
         return None
-    docs = (repo_root / "docs").resolve()
-    file = (repo_root / posixpath.dirname(page) / unquote(address)).resolve()
-    if not file.is_file() or not file.is_relative_to(docs):
+    named = repo_root / posixpath.dirname(page) / unquote(address)
+    if not named.is_file():
         return None
-    if file.relative_to(docs).parts[0] in _UNPUBLISHED_DOCS:
+    root = repo_root.resolve()
+    file = named.resolve()
+    if not file.is_relative_to(root / "docs") or file.suffix.lower() not in _PICTURE_SUFFIXES:
         return None
-    if not (mimetypes.guess_type(file.name)[0] or "").startswith("image/"):
+    if file.relative_to(root / "docs").parts[0] in _UNPUBLISHED_DOCS:
         return None
-    return file.relative_to(repo_root.resolve()).as_posix()
+    return file.relative_to(root).as_posix()
 
 
 def _render_picture_pair(
@@ -1115,6 +1151,7 @@ def build_vue_docs_site(
         pages_by_md,
         site_title=resolved_title,
         repo_url=resolved_url,
+        report_url=_report_address(repo_root, resolved_url),
         preview=preview,
         build=build,
         nav_tree=nav_tree,

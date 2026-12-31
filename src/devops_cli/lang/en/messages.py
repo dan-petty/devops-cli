@@ -1510,6 +1510,10 @@ class DocsMessages:
         "✓ Built {pages} pages into {site_dir} (version {version}, commit {commit}). "
         "{links} links to repository files go to GitHub."
     )
+    site_address_defect: str = (
+        "The site_url {address} in zensical.toml is no full address. Give the scheme and the host, "
+        "such as https://example.com/demo/."
+    )
     site_outside_nav: str = "The nav lists no link to the page {page}. Add it to .nav.yml."
     site_without_build_commit: str = "The page {page} does not hold the build commit."
     site_raw_html: str = (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -96,6 +97,7 @@ _PAIR: Final[str] = picture_pair(_LIGHT, _DARK)
         pytest.param(_PAIR + "<script>x()</script>\n", id="tag-on-the-next-line"),
         pytest.param(picture_pair(f"https://example.com/{_LIGHT}", _DARK), id="other-host"),
         pytest.param(picture_pair(f"//example.com/{_LIGHT}", _DARK), id="no-scheme"),
+        pytest.param(picture_pair("//[x", _DARK), id="malformed-address"),
         pytest.param(picture_pair("javascript:x()", _DARK), id="script-address"),
         pytest.param(picture_pair(_LIGHT, f"/{_DARK}"), id="root-of-the-host"),
         pytest.param(picture_pair(_LIGHT, "docs/assets/none.png"), id="no-file"),
@@ -104,6 +106,9 @@ _PAIR: Final[str] = picture_pair(_LIGHT, _DARK)
         pytest.param(picture_pair(_LIGHT, "docs/agent/note.png"), id="folder-with-no-pages"),
         pytest.param(picture_pair(_LIGHT, "docs/link.png"), id="link-out-of-docs"),
         pytest.param(picture_pair(_LIGHT, "docs/data.txt"), id="no-image"),
+        pytest.param(picture_pair(_LIGHT, "docs/script.svg"), id="image-that-can-run-a-script"),
+        pytest.param(picture_pair(_LIGHT, "docs/dark.png.gz"), id="packed-image"),
+        pytest.param(picture_pair(_LIGHT, "docs/%00.png"), id="no-file-name"),
     ],
 )
 def test_each_other_block_stays_a_raw_html_defect(
@@ -119,6 +124,8 @@ def test_each_other_block_stays_a_raw_html_defect(
             "root.png": "private",
             "docs/agent/note.png": "private",
             "docs/data.txt": "private",
+            "docs/script.svg": "<svg><script>x()</script></svg>",
+            "docs/dark.png.gz": "private",
         },
     )
     write_files(tmp_path, {"outside.png": "private"})
@@ -136,6 +143,36 @@ def test_each_other_block_stays_a_raw_html_defect(
         False,
     )
     assert not (site / "docs").exists()
+
+
+def test_a_path_from_the_root_of_the_computer_gives_no_picture(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The path names a picture of `docs/` on this computer only, and GitHub cannot show it."""
+    repo = tmp_path / "demo"
+    block = picture_pair(f"{repo}/{_LIGHT}", _DARK)
+    _repository(repo, process_fake, {"README.md": f"# Demo\n\n{block}"})
+
+    with pytest.raises(DocsSiteError, match=r"README\.md:3"):
+        build_vue_docs_site(repo, output_dir=tmp_path / "site", strict=True, built_at=_BUILT_AT)
+
+
+def test_a_docs_folder_that_is_a_link_out_of_the_repository_gives_no_picture(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The strict build names the line of the block, and it does not stop with another error."""
+    repo = tmp_path / "demo"
+    write_files(tmp_path, {"outside/assets/a.png": "private"})
+    _repository(
+        repo,
+        process_fake,
+        {"README.md": f"# Demo\n\n{picture_pair('docs/assets/a.png', 'docs/assets/a.png')}"},
+    )
+    shutil.rmtree(repo / "docs")
+    (repo / "docs").symlink_to(tmp_path / "outside")
+
+    with pytest.raises(DocsSiteError, match=r"README\.md:3"):
+        build_vue_docs_site(repo, output_dir=tmp_path / "site", strict=True, built_at=_BUILT_AT)
 
 
 def _preview_image(page: Path) -> dict[str, str]:

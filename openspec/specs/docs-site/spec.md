@@ -81,7 +81,7 @@ The home page that `devops docs site build --renderer vue` builds SHALL start it
 #### Scenario: The Zensical stage leaves out a named document
 
 - **WHEN** `stage_site()` runs on a repository whose project file sets `[docs] unpublished = ["CONTEXT.md", "SECURITY.md"]` and that holds no `SECURITY.md`
-- **THEN** the stage holds the 6 other root documents, and the link of `README.md` to `CONTEXT.md` goes to the file on GitHub at the build commit
+- **THEN** the stage holds the 5 other root documents, and the link of `README.md` to `CONTEXT.md` goes to the file on GitHub at the build commit
 
 #### Scenario: The navigation file of a Vue site lists a document that is left out
 
@@ -465,7 +465,7 @@ Three hooks SHALL read each Mermaid block that starts with `flowchart` in the Ma
 
 ### Requirement: The Vue site shows a picture pair in the theme of the page
 
-The Vue renderer SHALL read the `<picture>` block of rule D3 of `docs/DESIGN.md` in its exact form: four lines, a dark source, and an image with `src`, `width`, `height` and `alt`. Each of the two paths SHALL be a relative path of an image file in `docs/`, and not in `docs/agent/`. The site SHALL hold the two files, and the page SHALL show the picture of its theme, with no script. A block of another form SHALL stay a raw HTML tag. No raw HTML of a page SHALL go to the site.
+The Vue renderer SHALL read the `<picture>` block of rule D3 of `docs/DESIGN.md` in its exact form: four lines between empty lines, a dark source, and an image with `src`, `width`, `height` and `alt`. Each path SHALL be a relative path of a PNG, WebP, AVIF or JPEG file in `docs/`, and not in `docs/agent/`. The site SHALL hold the two files, and the page SHALL show the picture of its theme with no script. Another form SHALL stay a raw HTML tag. No raw HTML of a page SHALL go to the site.
 
 #### Scenario: A home page and a page of docs hold the block
 
@@ -503,12 +503,17 @@ The Vue renderer SHALL read the `<picture>` block of rule D3 of `docs/DESIGN.md`
 
 ### Requirement: Each page of the Vue site has a link to report a mistake
 
-The footer of each page that `devops docs site build --renderer vue` builds SHALL have the link `Report a mistake`. It SHALL open a new issue of the repository with the absolute address of the page in its body. The 404 page SHALL have no such link, because its address is a text of the reader. A site with no repository address SHALL have no such link.
+The footer of each page of the Vue site SHALL have the link `Report a mistake`. It SHALL open a new issue of the repository with the absolute address of the page: in the first text area with an `id` of `.github/ISSUE_TEMPLATE/bug_report.yml`, or in the body when there is no such field. The 404 page SHALL have no such link, because its address is a text of the reader. A site with no repository address or no site address SHALL have no such link.
 
 #### Scenario: A page with a character that ends a query parameter
 
 - **WHEN** `site_url` is `https://example.com/demo/`, and the build makes the page of `docs/a & b.md` in a repository on GitHub
 - **THEN** the link of the page goes to `issues/new` of the repository, and its parameter `body` is `Page: https://example.com/demo/docs/a%20%26%20b/`
+
+#### Scenario: A repository with a bug form
+
+- **WHEN** the first text area of `.github/ISSUE_TEMPLATE/bug_report.yml` has the `id` `description`
+- **THEN** the link has the parameter `template` with the value `bug_report.yml`, and the parameter `description` holds the address of the page
 
 #### Scenario: A repository with no remote
 

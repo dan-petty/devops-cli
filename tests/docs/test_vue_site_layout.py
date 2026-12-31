@@ -10,6 +10,7 @@ where Chrome is absent.
 
 from __future__ import annotations
 
+import base64
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -118,14 +119,13 @@ _DIAGRAMS_JS: Final[str] = """() => {
     };
 }"""
 
-_PICTURE: Final[str] = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="9" height="9"/></svg>'
+# A PNG file of one pixel.
+_PICTURE: Final[bytes] = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
 )
-_PICTURE_FILES: Final[dict[str, str]] = {
-    "README.md": f"# Pictures\n\n{picture_pair('docs/assets/light.svg', 'docs/assets/dark.svg')}",
-    "docs/assets/light.svg": _PICTURE,
-    "docs/assets/dark.svg": _PICTURE,
-}
+_PICTURE_PAGE: Final[str] = (
+    f"# Pictures\n\n{picture_pair('docs/assets/light.png', 'docs/assets/dark.png')}"
+)
 # The names of the pictures that the page shows and that the browser has loaded.
 _PICTURES_JS: Final[str] = """() => [...document.querySelectorAll('.docs-site__prose img')]
     .filter((img) => img.checkVisibility() && img.complete && img.naturalWidth > 0)
@@ -424,7 +424,9 @@ def site_url(tmp_path: Path, process_fake: ProcessFake) -> Iterator[str]:
     pin_mermaid(process_fake, repo, _LIBRARY)
     build_vue_docs_site(repo, output_dir=built / "diagrams", strict=True, built_at=_BUILT_AT)
     repo = tmp_path / "pictures" / "frame-demo"
-    write_files(repo, _PICTURE_FILES)
+    write_files(repo, {"README.md": _PICTURE_PAGE, "docs/assets/.gitkeep": ""})
+    for theme in THEME_MODES:
+        (repo / f"docs/assets/{theme}.png").write_bytes(_PICTURE)
     build_vue_docs_site(repo, output_dir=built / "frame-demo", strict=True, built_at=_BUILT_AT)
     server = _serve(built)
     try:
@@ -820,10 +822,10 @@ def test_a_picture_pair_follows_the_theme_of_the_page_and_loads_one_picture(
     shown = [(chrome_page.evaluate(_PICTURES_JS), list(loaded))]
     for choice, mode in ((other, other), ("system", theme)):
         chrome_page.click(f'[data-theme-choice="{choice}"]')
-        chrome_page.wait_for_function(f"({_PICTURES_JS})()[0] === '{mode}.svg'")
+        chrome_page.wait_for_function(f"({_PICTURES_JS})()[0] === '{mode}.png'")
         shown.append((chrome_page.evaluate(_PICTURES_JS), list(loaded)))
 
-    first, second = f"{theme}.svg", f"{other}.svg"
+    first, second = f"{theme}.png", f"{other}.png"
     assert shown == [
         ([first], [first]),
         ([second], [first, second]),

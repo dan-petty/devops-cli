@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from devops_cli.docs.vue_pages import build_vue_docs_site
+from devops_cli.exceptions.validation import DocsSiteError
 from tests.support.docs_site import SITE_SHA, write_files
 from tests.support.fakes.process import ProcessAnswer
 
@@ -23,10 +24,15 @@ _REPORT_RE: Final[re.Pattern[str]] = re.compile(r'<a [^>]*href="([^"]*)"[^>]*>Re
 
 
 def _build(
-    tmp_path: Path, process_fake: ProcessFake, *, origin: str = "", settings: str = ""
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    *,
+    origin: str = "",
+    settings: str = "",
+    files: dict[str, str] | None = None,
 ) -> Path:
     """The site of a repository with the git remote `origin`, whose `zensical.toml` holds
-    `settings`, with a home page and the page `docs/a & b.md`."""
+    `settings`, with a home page, the page `docs/a & b.md` and `files`."""
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "show" in call.argv,
         ProcessAnswer(stdout=f"{SITE_SHA}\n0123456\n2026-12-30\n"),
@@ -42,6 +48,7 @@ def _build(
             "README.md": "# Demo\n",
             "docs/a & b.md": "# Guide\n",
             "zensical.toml": f"[project]\n{settings}",
+            **(files or {}),
         },
     )
     site = tmp_path / "site"
@@ -58,6 +65,7 @@ def _build(
             "/tools/demo/",
             id="address-of-the-settings",
         ),
+        pytest.param("", 'site_url = "https://example.com//demo/"\n', "/demo/", id="two-slashes"),
         pytest.param("https://github.com/Example/demo.git", "", "/demo/", id="project-site"),
         pytest.param(
             "https://github.com/Example/example.github.io.git", "", "/", id="site-of-the-owner"
@@ -88,6 +96,8 @@ def test_the_404_page_takes_its_files_and_its_links_from_the_root_of_the_site(
         f"{root}search-index.json",
         f"{root}docs/a & b/",
     } <= set(own)
+    button = f"Home page of {Path(origin).stem or 'demo'}</a>"
+    assert re.search(f'href="{re.escape(root)}">.*?{re.escape(button)}', page, re.DOTALL)
 
 
 def _reports(page: Path) -> list[str]:
@@ -117,6 +127,51 @@ def test_each_page_has_a_link_that_opens_an_issue_with_the_address_of_the_page(
         {"body": ["Page: https://example.com/demo/docs/a%20%26%20b/"]},
     ]
     assert _reports(site / "404.html") == []
+
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [
+        pytest.param(
+            "body:\n"
+            "  - {type: markdown, attributes: {value: Thanks}}\n"
+            "  - {type: textarea, id: what-is-wrong, attributes: {label: Problem}}\n"
+            "  - {type: textarea, id: steps, attributes: {label: Steps}}\n",
+            {"template": ["bug_report.yml"], "what-is-wrong": ["Page: https://example.com/demo/"]},
+            id="form-with-a-text-area",
+        ),
+        pytest.param(
+            "body:\n  - {type: textarea, attributes: {label: Problem}}\n",
+            {"body": ["Page: https://example.com/demo/"]},
+            id="text-area-with-no-id",
+        ),
+        pytest.param("", {"body": ["Page: https://example.com/demo/"]}, id="empty-form"),
+    ],
+)
+def test_the_link_fills_the_bug_form_of_the_repository(
+    tmp_path: Path, process_fake: ProcessFake, form: str, expected: dict[str, list[str]]
+) -> None:
+    """GitHub can refuse a blank issue in a repository with forms, and the text of `body` is lost.
+    It fills a field of a form by its `id`."""
+    site = _build(
+        tmp_path,
+        process_fake,
+        origin="https://github.com/example/demo.git",
+        settings='site_url = "https://example.com/demo/"\n',
+        files={".github/ISSUE_TEMPLATE/bug_report.yml": form},
+    )
+
+    assert [parse_qs(urlsplit(link).query) for link in _reports(site / "index.html")] == [expected]
+
+
+@pytest.mark.parametrize("address", ["docs.example.com/demo", "https:/example.com", "/demo/"])
+def test_a_site_address_with_no_host_stops_the_build(
+    tmp_path: Path, process_fake: ProcessFake, address: str
+) -> None:
+    """The links of the 404 page start at this address, and GitHub Pages gives no message for a
+    wrong one."""
+    with pytest.raises(DocsSiteError, match=re.escape(address)):
+        _build(tmp_path, process_fake, settings=f'site_url = "{address}"\n')
 
 
 def test_a_site_with_no_repository_address_has_no_link_to_report_a_mistake(
