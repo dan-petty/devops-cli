@@ -8,15 +8,13 @@ This document defines the comprehensive **Enterprise Software Development Life C
 
 `devops-cli` implements a **Shift-Left, Zero-Trust, Test-First Enterprise SDLC**. All code and infrastructure changes progress through seven rigorously gated lifecycle phases:
 
-```mermaid
-flowchart LR
-    P1[1. Inception & Planning] --> P2[2. TDD Specification]
-    P2 --> P3[3. Implementation & Invariants]
-    P3 --> P4[4. Shift-Left Verification]
-    P4 --> P5[5. Automated Code Review]
-    P5 --> P6[6. PR & Release Choreography]
-    P6 --> P7[7. Observability & DORA]
-```
+1. Inception and planning
+2. TDD specification
+3. Implementation and invariants
+4. Shift-left verification
+5. Automated code review
+6. Pull request and release choreography
+7. Observability and DORA metrics
 
 ### The seven pillars of DevOps CLI engineering
 1. **Test-Driven Specification (TDD as Living Contract)**: Implementation code is never written without pre-existing executable tests establishing functional expectations, interfaces, and boundary conditions.
@@ -88,17 +86,13 @@ Every significant feature, structural refactoring, or tooling upgrade begins wit
 
 ### Phase 2: Test-First behavioral specification (TDD as living contract)
 
-`devops-cli` strictly enforces **Test-Driven Development (TDD)** as an authoritative specification mechanism. Feature or fix implementation code in `src/` must never precede its corresponding tests.
+`devops-cli` strictly enforces **Test-Driven Development (TDD)** as an authoritative specification mechanism. Feature or fix implementation code in `src/` must never precede its corresponding tests. The steps are:
 
-```mermaid
-flowchart TD
-    T1[Author tests/test_feature.py] --> T2[Define Public Interfaces & Types]
-    T2 --> T3[Assert Boundaries, Edge Cases & Errors]
-    T3 --> T4["Run Targeted Test: uv run pytest -n 4 tests/test_feature.py"]
-    T4 --> T5{Test Fails as Expected?}
-    T5 -- "No (Unexpected Pass or Error)" --> T1
-    T5 -- "Yes (Clean Red)" --> T6["Proceed to Phase 3: Implementation"]
-```
+1. Write the test in a file such as `tests/test_<feature>.py`.
+2. Define the public interfaces and types.
+3. Assert the boundaries, the edge cases and the errors.
+4. Run only this test: `uv run pytest -n 4 tests/test_<feature>.py`.
+5. Look at the result. When the test fails as expected (a clean red), go to Phase 3, the implementation. When the test passes, or stops with an error that you did not expect, go back to step 1.
 
 #### Test architecture & standards
 [`docs/TESTING.md`](TESTING.md) holds the test conventions: what a test may double, where a test file goes, how a test is named and what it asserts. [ADR 0056](adr/0056-tests-double-edges-and-ratchet-programs.md) records why tests double only process edges and how live program marks are ratcheted.
@@ -108,16 +102,6 @@ flowchart TD
 ### Phase 3: implementation, zero boilerplate & architectural invariants
 
 Implementation code must satisfy pre-authored tests while adhering to modern Python standards and strict architectural invariants.
-
-```mermaid
-flowchart TD
-    A[Implementation Code in src/] --> B[Cyclomatic Complexity <= 10]
-    A --> C[At Most 4 Nested Blocks]
-    A --> D[Standardized Domain Exceptions]
-    A --> E[Pydantic v2 Models & Strict Types]
-    A --> F[Canonical Location Formatting]
-    A --> G[Zero Inline AI Prompts]
-```
 
 #### Invariant gates & engineering rules
 1. **Complexity (`C901`) and Nesting (`PLR1702`) Caps**:
@@ -140,6 +124,8 @@ flowchart TD
    - **Subprocess Safety & JSON Deserialization**: Always use `run_subprocess(cmd, ...)` (`devops_cli.core.process`) and `extract_json_block(text)` (`devops_cli.core.serialization`) rather than raw `subprocess.run` / `json.loads` procedural blocks.
    - **Declarative Security Scanner Architecture**: Security scanners must inherit from `BaseSecurityScanner` (`devops_cli.security.base`) and register with `ScannerRegistry` (`devops_cli.security.registry`), standardizing execution, fallbacks, and normalized `Finding` translation.
    - **Declarative Dry-Run Execution**: State-mutating CLI commands must declare `--dry-run` (a command previews only if it declares `--dry-run`).
+7. **Pydantic v2 Models and Strict Types**:
+   - Hold structured data in Pydantic v2 models ([ARCHITECTURE.md](../ARCHITECTURE.md#2-end-to-end-pydantic-resource-model-interoperability)), and write types that pass `mypy --strict`.
 
 ---
 
@@ -147,49 +133,27 @@ flowchart TD
 
 Verification occurs continuously in the local environment, shifting defect discovery as far left as possible.
 
-```mermaid
-flowchart TD
-    subgraph PreCommit["Git Pre-Commit Hooks (.pre-commit-config.yaml)"]
-        H1[trailing-whitespace]
-        H2[end-of-file-fixer]
-        H3[detect-private-key]
-        H4[check-merge-conflict]
-        H5[check-yaml / toml / json]
-        H6[ruff check & format]
-        H7["ast-grep scan over src, tests and docs/assets/css/site & test"]
-        H8[openspec gate]
-        H9["gitleaks-domain: no commit names the configured domain"]
-    end
+A change passes three gates in this order: the Git hooks at the commit, the fast static checks of the Git hooks at the push, and the required checks of CI. `make lint` and `make test` run the static checks and the tests by hand. `.pre-commit-config.yaml` holds each static check and its stages. These are the main checks:
 
-    subgraph PrePush["Git Pre-Push Hook (fast static checks)"]
-        P0[branch holds origin/main]
-        P1[ruff check]
-        P2[ruff format --check]
-        P3[actionlint]
-        P4[zizmor]
-        P5["gitleaks-domain: no pushed commit names the configured domain"]
-    end
-
-    subgraph CIQualityGate["Primary Quality Gate (required checks of CI, or make lint and make test by hand)"]
-        G1[python_version]
-        G2[pytest test suite]
-        G3[coverage floor and changed-line coverage]
-        G4[ruff check]
-        G5[ruff format]
-        G6[mypy --strict]
-        G7[uv audit and osv-scanner]
-        G8[bandit SAST security]
-        G9[actionlint workflow check]
-        G9b[zizmor workflow security]
-        G10[docs sync & check]
-        G11[uv_check]
-        G12[lockfile check]
-        G13[outdated packages]
-    end
-
-    PreCommit --> PrePush
-    PrePush --> CIQualityGate
-```
+| Check | Commit | Push | CI |
+| :--- | :--- | :--- | :--- |
+| `trailing-whitespace`, `end-of-file-fixer` | Yes | - | Yes |
+| `detect-private-key`, `check-merge-conflict` | Yes | - | Yes |
+| `check-yaml`, `check-toml`, `check-json` | Yes | - | Yes |
+| `ruff-check` (the security rules `S` too), `ruff-format` | Yes | Yes | Yes |
+| `ast-grep-scan` | Yes | Yes | Yes |
+| `ast-grep-test` | Yes | - | - |
+| `openspec-validate` | Yes | - | Yes |
+| `gitleaks-domain`: no commit names the configured domain | Yes | Yes | Yes |
+| `branch-current`: the branch holds `origin/main` | - | Yes | - |
+| `actionlint`, `zizmor`: the workflows | - | Yes | Yes |
+| `uv-lock-check`: the lock file | - | Yes | Yes |
+| `uv-check`: the types, with ty | - | - | Yes |
+| `uv-audit`, `osv-scanner`: the dependencies | - | - | Yes |
+| `mypy` with `--strict` | - | - | Yes |
+| `docs-check`: the generated documents | - | - | Yes |
+| The test suite (`pytest`) | - | - | Yes |
+| The coverage floor and the coverage of the changed lines | - | - | Yes |
 
 #### Pre-Commit hardening
 The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter git history:
@@ -209,7 +173,7 @@ The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter 
 CI is the authoritative gate ([ADR 0043](adr/0043-required-checks-and-main-ruleset-gate-merges.md)). The required checks of the `main` ruleset, `Static Analysis`, `OpenSpec`, `Tests & Coverage` and `Semantic PR title`, must pass on a pull request before it merges (Phase 6). Each static check is one hook of `.pre-commit-config.yaml`, and the Makefile holds the four targets `install`, `lint`, `test` and `build` (#8041). `Static Analysis` runs `make lint` with `SKIP=openspec-validate,openspec-archived,vale-test` and `make test-bwrap`; `OpenSpec` runs in the devtools image and executes `openspec validate --all --strict`, `openspec validate --archived`, `make test-openspec` (#8137) and the hook `vale-test` (#10264). `Tests & Coverage` runs `make test` in six shards (`make test SHARD=<k> SHARDS=6`) and joins their coverage data, or runs `tests/invariants` alone for a plan-only pull request. A person runs the same commands. The stage `pre-commit` runs the fast checks of the files of a commit, and the stage `pre-push` runs the fast checks of the files of a push, each under coreutils `timeout`, so a push stays under the 120 s limit of the agent shell. The stage `manual` holds the checks that only `make lint` and CI run. The hooks:
 1. `ruff-check` and `ruff-format`: `ruff check --config pyproject.toml` and `ruff format`. Ruff holds the caps of complexity and nesting (`C901`, `PLR1702`), the banned APIs (`TID251`), and the security rules (`S`, plus the explicit preview import rules `S401`-`S403`, `S405`-`S409`, `S411`-`S413`, and `S415`), ignoring `S404` and `S603` as `.bandit` does for B404 and B603, `S105` in `src/devops_cli/lang/en/*.py`, and Bandit's low-severity rules in `tests/**` (#11113).
 2. `mypy`: strict static type analysis with `mypy --strict src`.
-3. `ast-grep-scan` and `ast-grep-test`: the rules of `.ast-grep/` over `src`, `tests`, `docs/assets/css/site` and `web/src`, and the tests of the rules.
+3. `ast-grep-scan`: the rules of `.ast-grep/` over `src`, `tests`, `docs/assets/css/site` and `web/src`. The tests of the rules (`ast-grep-test`) run only at a commit that changes `.ast-grep/` or `sgconfig.yml`.
 4. `deptry`: the dependencies that `src` declares and imports.
 5. `uv-lock-check`, `uv-check`: `uv lock --check` and `uv check`.
 6. `uv-audit` and `osv-scanner`: the Python dependencies with `uv audit`, and with `osv-scanner scan source` the root `package-lock.json` of the Node tools and `web/docs-site/package-lock.json` of the docs site. uv exits 1 for a finding and 2 for a failure to run, and osv-scanner exits 1 for a finding and another non-zero code when it could not run. The devtools repository audits the locks of the tools that its image installs (#4363).
@@ -308,15 +272,19 @@ The `Image Rescan` workflow runs weekly on Monday at 04:45 UTC on a matrix acros
 Code reviews combine tool-anchored automated analysis with human-in-the-loop maintainer oversight.
 
 ```mermaid
-flowchart LR
-    Diff[Git Diff] --> Engine[devops review branch]
-    Engine --> Static[Static Security Scanners]
-    Engine --> Vuln[Dependency Vulnerability Audit]
-    Engine --> Secrets[Secret Scanning]
-    Static & Vuln & Secrets --> Dedupe[Deduplication & Admission Filtering]
-    Dedupe --> Group[Group Model Analysis]
-    Group --> Report[Markdown Findings Report]
+flowchart TD
+    diff["Git diff"] --> branch["devops review branch"]
+    branch --> scanners["Static security scanners"]
+    branch --> dependencies["Vulnerability audit"]
+    branch --> secrets["Secret scanning"]
+    scanners --> admission["Admission of findings"]
+    dependencies --> admission
+    secrets --> admission
+    admission --> group["Group model analysis"]
+    group --> report["Findings report"]
 ```
+
+The vulnerability audit reads the dependencies. The admission step filters the findings, and duplicates become one finding. The report is the Markdown file `review.md`.
 
 #### Scope of a pull request review
 - A pull request review checks two things: the change does what the linked issue states (each acceptance criterion is met and the premise is real), and the code has no smell (a bug, a weak test, dead or copied code, a workaround, a break of a repository standard).
@@ -431,19 +399,13 @@ The SDLC cycle closes with real-time operational telemetry and DORA performance 
 
 ```mermaid
 flowchart TD
-    CLI[DevOps CLI Execution] --> OTel[OpenTelemetry Spans @trace_span]
-    CLI --> Prom[Prometheus Metrics GLOBAL_METRICS]
-    OTel --> Tempo[Tempo Traces]
-    Prom --> Grafana[Grafana Dashboards]
-
-    subgraph DORA[DORA Operational Metrics]
-        M1[Deployment Frequency]
-        M2[Lead Time for Changes]
-        M3[Change Failure Rate]
-        M4[Mean Time to Recovery MTTR]
-    end
-
-    Grafana --> DORA
+    command["devops command"] --> spans["Spans (@trace_span)"]
+    command --> metrics["Metrics (GLOBAL_METRICS)"]
+    spans --> collector["OpenTelemetry Collector"]
+    metrics --> collector
+    collector --> tempo["Tempo traces"]
+    collector --> prometheus["Prometheus"]
+    prometheus --> grafana["Grafana dashboards"]
 ```
 
 #### Distributed tracing & telemetry
@@ -455,7 +417,7 @@ flowchart TD
 
 | Metric | Definition | DevOps CLI Target | Measurement Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Deployment Frequency (DF)** | Rate of successful releases | `release.yml` enables auto-merge on the release pull request on push to `main`, or a person merges it ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) | GitHub Releases tag frequency (`v<version>`) |
+| **Deployment Frequency (DF)** | Rate of successful releases | `release.yml` enables auto-merge on the release pull request on push to `main`, or a person merges it ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) | GitHub Releases tag frequency (`v<version>`), which the Grafana dashboard Project & Engineering Velocity shows |
 | **Lead Time for Changes (LT)** | Time from commit creation to release tag | $< 48$ hours | Git commit timestamp to GitHub Release event |
 | **Change Failure Rate (CFR)** | Percentage of releases requiring a regression fix | $< 5\%$ | Releases that needed a regression fix, divided by all releases |
 | **Mean Time to Recovery (MTTR)** | Time to resolve pipeline or release defects | $< 2$ hours | GitHub issue and critical-fix pull request duration |
