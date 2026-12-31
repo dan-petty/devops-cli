@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.458.0](https://github.com/dan-petty/devops-cli/compare/v0.457.1...v0.458.0) (2026-12-31)
+
+
+### Features
+
+* **security:** let the agent pods look up cluster names only ([#12245](https://github.com/dan-petty/devops-cli/issues/12245)) ([8b75ffa](https://github.com/dan-petty/devops-cli/commit/8b75ffa2af7579e0e714d6ee44d07dbae4cb49c2))
+
+
+### Bug Fixes
+
+* show the cause when a converge step fails ([#12221](https://github.com/dan-petty/devops-cli/issues/12221)) ([35ea89b](https://github.com/dan-petty/devops-cli/commit/35ea89b636e575ecea0aeea3c67c69570d6afe36))
+
 ## [0.457.1](https://github.com/dan-petty/devops-cli/compare/v0.457.0...v0.457.1) (2026-12-31)
 
 
