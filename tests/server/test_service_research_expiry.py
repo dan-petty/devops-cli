@@ -53,12 +53,15 @@ def _urls(qdrant: Any, store: ResearchStore) -> list[str]:
 
 
 class _Run:
-    """A Service that runs `expire` until it ran `runs` times and the probe of the Job creates ran
-    `runs` times: its sleep returns at once for the wait of each, and never for another wait."""
+    """A Service that runs `expire` and the probe of the Job creates until each waits `runs` times:
+    its sleep returns at once for the wait of each of the first `runs` rounds, stops the run when
+    both are in the wait after their last round, and never returns for another wait."""
 
     def __init__(self, expire: Callable[[], object], *, runs: int) -> None:
         self.expiries = 0
         self.probes = 0
+        self.expiry_waits = 0
+        self.probe_waits = 0
         self.sleeps: list[float] = []
         self._expire = expire
         self._runs = runs
@@ -84,13 +87,18 @@ class _Run:
 
     async def _sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
-        if self.expiries >= self._runs and self.probes >= self._runs:
+        if seconds == CONST_SERVICE_RESEARCH_EXPIRY_SECONDS:
+            self.expiry_waits += 1
+            if self.expiry_waits < self._runs:
+                await asyncio.sleep(0)
+                return
+        elif seconds == CONST_SERVICE_JOB_PROBE_SECONDS:
+            self.probe_waits += 1
+            if self.probe_waits < self._runs:
+                await asyncio.sleep(0)
+                return
+        if self.expiry_waits >= self._runs and self.probe_waits >= self._runs:
             self._done.set()
-        elif (seconds == CONST_SERVICE_RESEARCH_EXPIRY_SECONDS and self.expiries < self._runs) or (
-            seconds == CONST_SERVICE_JOB_PROBE_SECONDS and self.probes < self._runs
-        ):
-            await asyncio.sleep(0)
-            return
         await asyncio.Event().wait()
 
     async def go(self) -> None:
