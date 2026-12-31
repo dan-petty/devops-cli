@@ -6,9 +6,9 @@ This page follows that change. Each step is public: [issue #12054](https://githu
 
 ## The problem
 
-When an alert fires, the Service files an issue and an AI agent plans the repair. The agent saw that the alert fired, but it did not see the numbers behind it. So it returned some issues because one reading was missing.
+When an alert fires, devops-cli files an issue and an AI agent plans the repair. The agent saw that the alert fired, but it did not see the numbers behind it. So it returned some issues because one reading was missing.
 
-From December 18 to 28, 127 warning alerts became issues. By then, merged changes of the agent had closed 6 of them. The Service, people and their agents closed nearly all the others in other ways. [Issue #12054](https://github.com/dan-petty/devops-cli/issues/12054) gives this count and asks for the live numbers in the plan.
+From December 18 to 28, 127 warning alerts became issues. By then, merged changes of the agent had closed 6 of them. The agent service, people and their agents closed nearly all the others in other ways. [Issue #12054](https://github.com/dan-petty/devops-cli/issues/12054) gives this count and asks for the live numbers in the plan.
 
 ## What happened
 
