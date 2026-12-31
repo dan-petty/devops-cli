@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.13](https://github.com/dan-petty/devops-cli/compare/v0.460.12...v0.460.13) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.26.0 ([#12337](https://github.com/dan-petty/devops-cli/issues/12337)) ([2710ec3](https://github.com/dan-petty/devops-cli/commit/2710ec3c09931b1aa063075c37a78d64700223ed))
+* **docs:** print a page name with brackets in each build ([#12335](https://github.com/dan-petty/devops-cli/issues/12335)) ([5899fcb](https://github.com/dan-petty/devops-cli/commit/5899fcb12b207acb6676b0071c46f1f2345db036))
+
+## [0.460.12](https://github.com/dan-petty/devops-cli/compare/v0.460.11...v0.460.12) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** escape link addresses and report an invalid host ([#12307](https://github.com/dan-petty/devops-cli/issues/12307)) ([e418c75](https://github.com/dan-petty/devops-cli/commit/e418c756b3901d7d8d9e633f69603e5b8c5612a3))
+
+## [0.460.11](https://github.com/dan-petty/devops-cli/compare/v0.460.10...v0.460.11) (2026-12-31)
+
+
+### Bug Fixes
+
+* **tests:** name the failed part of a brain search in the report ([#12330](https://github.com/dan-petty/devops-cli/issues/12330)) ([b535597](https://github.com/dan-petty/devops-cli/commit/b5355975e336725874fc69335b878a07f234b2b8))
+
 ## [0.460.10](https://github.com/dan-petty/devops-cli/compare/v0.460.9...v0.460.10) (2026-12-31)
 
 

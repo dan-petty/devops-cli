@@ -38,6 +38,7 @@ from devops_cli.docs.site import (
     AGENT_DOCUMENTS,
     BUILD_COMMIT_META,
     BuildData,
+    MalformedLink,
     MissingAnchor,
     RawHtmlTag,
     SiteBuildReport,
@@ -47,6 +48,7 @@ from devops_cli.docs.site import (
     _LinkFinder,
     _published_paths,
     _rewrite_page,
+    _split_destination,
     _write_mermaid,
     built_pages,
     published_root_documents,
@@ -74,7 +76,6 @@ _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 # One whitespace character becomes one hyphen, as GitHub does it. A punctuation character that
 # `_SLUG_STRIP_RE` removes between two spaces leaves two hyphens (#12223).
 _SLUG_SPACE_RE: Final = re.compile(r"\s")
-_MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
 # A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
 # `-->` is no comment and stays (#12263).
 _HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -388,22 +389,27 @@ def _relative_href(from_key: str, to_key: str) -> str:
     return f"{prefix}{to_key}" if to_key else (prefix or "./")
 
 
-def _rewrite_internal_md_links(
-    body_html: str, *, page_md: str, page_key: str, md_to_key: Mapping[str, str]
-) -> str:
-    def _sub(match: re.Match[str]) -> str:
-        raw_href = match.group(1)
-        parts = urlsplit(raw_href)
-        if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
-            return match.group(0)
-        target = _link_target_md(page_md, parts.path, md_to_key)
-        if target is None:
-            return match.group(0)
-        rel = _relative_href(page_key, md_to_key[target])
-        frag = f"#{parts.fragment}" if parts.fragment else ""
-        return f'href="{rel}{frag}"'
+def _address_links(
+    tokens: Sequence[Token], *, page_md: str, page_key: str, md_to_key: Mapping[str, str]
+) -> None:
+    """Give each link that is a page of the site its address from the page key (#12293).
 
-    return _MD_LINK_RE.sub(_sub, body_html)
+    The address goes into the token, so the renderer escapes it as each other attribute. A link
+    with a host that `urlsplit` rejects, a link with a scheme, a link to no page of the site and
+    an absolute path stay as they are."""
+    for token in tokens:
+        for link in token.children or ():
+            parts = _split_destination(str(link.attrs.get("href", "")))
+            if link.type != "link_open" or parts is None:
+                continue
+            if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
+                continue
+            target = _link_target_md(page_md, parts.path, md_to_key)
+            if target is None:
+                continue
+            rel = _relative_href(page_key, md_to_key[target])
+            frag = f"#{parts.fragment}" if parts.fragment else ""
+            link.attrs["href"] = f"{rel}{frag}"
 
 
 def _address_images(
@@ -414,8 +420,10 @@ def _address_images(
     The address goes into the token, so the renderer escapes it as each other attribute."""
     for token in tokens:
         for image in token.children or ():
-            parts = urlsplit(str(image.attrs.get("src", "")))
-            if image.type != "image" or parts.scheme or parts.netloc or not parts.path:
+            parts = _split_destination(str(image.attrs.get("src", "")))
+            if image.type != "image" or parts is None or parts.scheme or parts.netloc:
+                continue
+            if not parts.path:
                 continue
             file = posixpath.normpath(
                 posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
@@ -1119,12 +1127,10 @@ def _render_page_article(
     env: dict[str, Any] = {"page": rel_md, "page_key": page_key}
     tokens = renderer.parse(text, env)
     _address_images(tokens, page_md=rel_md, page_key=page_key, repo_root=repo_root)
+    _address_links(tokens, page_md=rel_md, page_key=page_key, md_to_key=md_to_key)
     rendered_html = renderer.renderer.render(tokens, renderer.options, env)
     rendered_html, first_h1, heading_ids = _inject_heading_ids(rendered_html)
     rendered_html = _name_scroll_boxes(rendered_html)
-    rendered_html = _rewrite_internal_md_links(
-        rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
-    )
     pictures = tuple(token.meta[_PICTURE_PAIR] for token in tokens if token.type == _PICTURE_PAIR)
     return _PageArticle(rendered_html, first_h1, heading_ids, pictures)
 
@@ -1225,7 +1231,9 @@ def _missing_anchor(
 ) -> MissingAnchor | None:
     """The finding for the link destination at byte `start` of `page_md`, or None when it is no
     relative link to an anchor that the target page does not have."""
-    parts = urlsplit(destination.removeprefix("<").removesuffix(">"))
+    parts = _split_destination(destination)
+    if parts is None:
+        return None
     if parts.scheme or parts.netloc or parts.path.startswith("/") or not parts.fragment:
         return None
     target = page_md if not parts.path else _link_target_md(page_md, parts.path, pages_by_md)
@@ -1312,13 +1320,18 @@ def build_vue_docs_site(
         shutil.copy2(repo_root / rel_md, dst)
 
     rewritten_links = 0
+    malformed: list[MalformedLink] = []
+    finder = _LinkFinder()
     if resolved_url:
         published = _published_paths(pages_dir)
         links = _GitHubLinks(resolved_url, build.commit, repo_root, published)
-        finder = _LinkFinder()
-        rewritten_links = sum(
-            _rewrite_page(pages_dir / rel_md, pages_dir, finder, links) for rel_md in md_files
-        )
+    else:
+        links = None
+    rewritten_links = sum(
+        _rewrite_page(pages_dir / rel_md, pages_dir, finder, links, malformed)
+        for rel_md in md_files
+    )
+    malformed_links = list(dict.fromkeys(malformed))
 
     raw_html = _raw_html_tags(pages_dir, md_files, repo_root=repo_root)
     if strict:
@@ -1357,6 +1370,7 @@ def build_vue_docs_site(
         without_build_commit=[],
         raw_html=raw_html,
         missing_anchors=missing_anchors,
+        malformed_links=malformed_links,
     )
     if strict and (defects.outside_nav or defects.without_build_commit):
         raise DocsSiteError(
@@ -1370,6 +1384,7 @@ def build_vue_docs_site(
         site_dir=site_dir,
         pages=len(md_files),
         rewritten_links=rewritten_links,
+        malformed_links=malformed_links,
     )
     return SiteBuildReport(
         build=build,

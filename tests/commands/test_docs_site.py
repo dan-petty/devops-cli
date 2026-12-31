@@ -123,6 +123,29 @@ def test_a_site_build_without_strict_warns_on_a_page_that_no_tab_lists(
     ) == (0, True, True), result.output
 
 
+def test_a_site_build_warns_on_a_bracket_page_that_no_tab_lists(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """The nav warnings print a page name with brackets as the repository holds it (#12333)."""
+    repo = write_site_repository(tmp_path / "repo")
+    _answer_git(process_fake)
+    nav = ["./"]
+    page = "docs/[draft] guide/"
+    process_fake.answer(
+        ["zensical", "build"],
+        ProcessAnswer(side_effect=_zensical_writes({"": nav, page: nav}, stale=frozenset({page}))),
+    )
+
+    result = cli("docs", "site", "build", "--root", str(repo))
+
+    assert (
+        result.exit_code,
+        result.output.count(f"The nav lists no link to the page {page}") == 1,
+        result.output.count(f"The page {page} does not hold the build commit") == 1,
+        "docs/ guide/" not in result.output,
+    ) == (0, True, True, True), result.output
+
+
 def test_a_failed_zensical_build_fails_the_site_build(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
@@ -183,6 +206,76 @@ def test_vue_site_build_warns_on_a_link_to_a_missing_heading_anchor(
         "README.md" in result.output,
         "docs/guide/page.md#missing-heading" in result.output,
         (out / "index.html").is_file(),
+    ) == (0, True, True, True), result.output
+
+
+def test_vue_site_build_names_a_link_with_an_invalid_host_as_the_page_has_it(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """The brackets of the host and of the page name are no markup of the terminal output (#12293)."""
+    repo = write_site_repository(tmp_path / "repo")
+    (repo / "docs" / "[draft] guide.md").write_text(
+        "# Guide\n\nSee the [host](http://[foo:bar]/x.md).\n", encoding="utf-8"
+    )
+    _answer_git(process_fake)
+    out = tmp_path / "vue-site"
+
+    result = cli(
+        "docs", "site", "build", "--renderer", "vue", "--root", str(repo), "--output", str(out)
+    )
+
+    assert (
+        result.exit_code,
+        "The page docs/[draft] guide.md links to http://[foo:bar]/x.md"
+        in " ".join(result.output.split()),
+    ) == (0, True), result.output
+
+
+def test_vue_site_build_warns_on_a_raw_html_tag_in_a_bracket_page(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """The raw-HTML warning prints a page name with brackets as the repository holds it (#12333)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(repo, {"docs/[draft] guide.md": "# Guide\n\n<kbd>x</kbd>\n"})
+    _answer_git(process_fake)
+    out = tmp_path / "vue-site"
+
+    result = cli(
+        "docs", "site", "build", "--renderer", "vue", "--root", str(repo), "--output", str(out)
+    )
+
+    assert (
+        result.exit_code,
+        "docs/[draft] guide.md" in result.output,
+        "docs/ guide.md" not in result.output,
+    ) == (0, True, True), result.output
+
+
+def test_vue_site_build_warns_on_a_missing_anchor_in_a_bracket_page(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """The missing-anchor warning prints a bracket page name and link as the repository holds
+    them (#12333)."""
+    repo = write_site_repository(tmp_path / "repo")
+    write_files(
+        repo,
+        {
+            "docs/[draft] guide.md": "# Guide\n\na\n\nb\n\n[b](guide/page.md#[no])\n",
+            "docs/guide/page.md": "# Guide\n",
+        },
+    )
+    _answer_git(process_fake)
+    out = tmp_path / "vue-site"
+
+    result = cli(
+        "docs", "site", "build", "--renderer", "vue", "--root", str(repo), "--output", str(out)
+    )
+
+    assert (
+        result.exit_code,
+        "docs/[draft] guide.md" in result.output,
+        "guide/page.md#[no]" in result.output,
+        "docs/ guide.md" not in result.output,
     ) == (0, True, True, True), result.output
 
 
