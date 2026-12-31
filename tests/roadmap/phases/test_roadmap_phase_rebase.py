@@ -11,14 +11,15 @@ from pathlib import Path
 import httpx2
 import pytest
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import IncompleteToolCall, ModelHTTPError
 
 from devops_cli.ai import pydantic_ai_bridge
 from devops_cli.config.commands import BIN_UV
 from devops_cli.config.settings import Settings
 from devops_cli.roadmap.phases.rebase import (
+    ConflictedFile,
     ConflictResolution,
-    ConflictSide,
-    ResolvedConflictFile,
+    ResolvedBlock,
     rebase_in_progress,
     rebase_onto,
     rebase_or_abort,
@@ -127,8 +128,9 @@ def test_rules_run_before_model_and_skip_model_for_docs_lock_and_archive(tmp_pat
 def test_mixed_conflict_sends_only_source_file_with_sides_and_plan_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rules settle generated docs before calling the model; the model receives `base`, `ours`,
-    `theirs`, and `plan_scope` for the source file without GitHub tokens in its environment."""
+    """Rules settle generated docs before calling the model; the model receives the source file with
+    `base`, `ours` and `theirs` in a block, and `plan_scope`, without GitHub tokens in its
+    environment."""
     repo = _init_repo(
         tmp_path,
         {
@@ -166,12 +168,7 @@ def test_mixed_conflict_sends_only_source_file_with_sides_and_plan_scope(
         payload = json.dumps(
             ConflictResolution(
                 resolved=True,
-                files=(
-                    ResolvedConflictFile(
-                        path="src/app.py",
-                        content="def val():\n    return 1 + 2\n",
-                    ),
-                ),
+                blocks=(ResolvedBlock(path="src/app.py", block=1, text="    return 1 + 2\n"),),
             ).model_dump()
         )
         return payload
@@ -212,20 +209,22 @@ def test_unsettled_model_conflict_aborts_and_returns_conflict(tmp_path: Path) ->
 
     assert rebased.conflict is True
     assert "src/app.py" in rebased.reason
+    assert "ambiguous source change" in rebased.reason
     assert not rebase_in_progress(repo, operation=OP)
 
 
-def test_rebase_resolution_guards_and_delete_apply(tmp_path: Path) -> None:
-    """Covers archive scope, traversal/marker/release validation, delete resolution, and plan scope (#6640)."""
+def test_the_plan_scope_and_the_checkout_bound_what_the_step_reads_and_writes(
+    tmp_path: Path,
+) -> None:
+    """The plan scope comes also from an archived change, and the step writes no path outside the
+    checkout, in `.git` or through a link (#6640)."""
     from devops_cli.roadmap.phases.rebase import (
-        _apply_resolution,
         _safe_checkout_target,
-        _validated_resolution,
         is_archive_path,
         read_plan_scope,
     )
 
-    repo = _init_repo(tmp_path, {"src/remove.py": "old\n"}, issue=9)
+    repo = _init_repo(tmp_path, {"src/keep.py": "old\n"}, issue=9)
     shutil.rmtree(repo / "openspec" / "changes" / "9-sample")
     archived = repo / "openspec" / "changes" / "archive" / "2026-12-05-9-archived"
     archived.mkdir(parents=True)
@@ -236,54 +235,181 @@ def test_rebase_resolution_guards_and_delete_apply(tmp_path: Path) -> None:
 
     outside = tmp_path / "outside.txt"
     outside.write_text("x", encoding="utf-8")
-    link = repo / "src" / "link.py"
-    link.symlink_to(outside)
+    (repo / "src" / "link.py").symlink_to(outside)
     assert _safe_checkout_target(repo, "../outside.txt") is None
     assert _safe_checkout_target(repo, ".git/config") is None
     assert _safe_checkout_target(repo, "src/link.py") is None
 
-    assert (
-        _validated_resolution(
-            ["src/a.py"],
-            ConflictResolution(
-                resolved=True,
-                files=(ResolvedConflictFile(path="pyproject.toml", content="bad"),),
-            ),
-        )
-        is None
+
+def _conflict(
+    tmp_path: Path, *, base: str, main: str | None, branch: str | None, name: str = "docs/guide.md"
+) -> tuple[Path, str]:
+    """A checkout of a branch that changes `name`, and the commit of `main` that changes it too."""
+    repo = _init_repo(tmp_path, {name: base}, issue=5)
+    run_git(repo, "checkout", "-q", "-b", "feat/5-sample")
+    _commit_side(repo, "feat/5-sample", {name: branch}, "feat: change")
+    onto = _commit_side(repo, "main", {name: main}, "main: change")
+    run_git(repo, "checkout", "-q", "feat/5-sample")
+    return repo, onto
+
+
+def _reply(*blocks: tuple[int, str], name: str = "docs/guide.md") -> ConflictResolution:
+    return ConflictResolution(
+        resolved=True,
+        blocks=tuple(ResolvedBlock(path=name, block=number, text=text) for number, text in blocks),
     )
-    assert (
-        _validated_resolution(
-            ["src/a.py"],
-            ConflictResolution(
-                resolved=True,
-                files=(ResolvedConflictFile(path="src/a.py", content="<<<<<<< HEAD\nx\n"),),
-            ),
-        )
-        is None
+
+
+def test_a_short_conflict_in_a_long_file_needs_only_the_text_of_the_conflict(
+    tmp_path: Path,
+) -> None:
+    """The model gets a file of 5,000 lines one time and gives back one line. The other lines stay,
+    with the changes that git merged by itself, also a line of `=` below a heading (#12292)."""
+    lines = [f"Line {number}.\n" for number in range(1, 5001)]
+    lines[9] = "=======\n"
+    ours, theirs, both = list(lines), list(lines), list(lines)
+    ours[2499], theirs[2499], both[2499] = "Main text.\n", "Branch text.\n", "Both texts.\n"
+    ours[0] = both[0] = "The first line of main.\n"
+    theirs[4999] = both[4999] = "The last line of the branch.\n"
+    repo, onto = _conflict(
+        tmp_path, base="".join(lines), main="".join(ours), branch="".join(theirs)
     )
-    assert (
-        _apply_resolution(
-            repo,
-            ["src/remove.py"],
-            ConflictResolution(
-                resolved=True,
-                files=(ResolvedConflictFile(path="../escape.py", content="x"),),
-            ),
-            operation=OP,
-        )
-        is False
+    fake = ModelFake()
+    fake.answer(_reply((1, "Both texts.")))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert (ended.error, ended.reason) == (None, "")
+    assert (repo / "docs/guide.md").read_text(encoding="utf-8") == "".join(both)
+    assert [call.prompt.count("Line 1234.") for call in fake.sent] == [1]
+    assert "block 1 ours" in fake.sent[0].prompt
+
+
+def test_two_conflicts_of_a_file_each_get_their_own_text(tmp_path: Path) -> None:
+    """Each block has a number, and the order of the reply does not matter."""
+    middle = "".join(f"Line {number}.\n" for number in range(20))
+    repo, onto = _conflict(
+        tmp_path,
+        base=f"a\n{middle}b\n",
+        main=f"a main\n{middle}b main\n",
+        branch=f"a branch\n{middle}b branch\n",
     )
-    assert _apply_resolution(
-        repo,
-        ["src/remove.py"],
-        ConflictResolution(
-            resolved=True,
-            files=(ResolvedConflictFile(path="src/remove.py", content=None),),
+    fake = ModelFake()
+    fake.answer(_reply((2, "second\n"), (1, "first\n")))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert ended.error is None
+    assert (repo / "docs/guide.md").read_text(encoding="utf-8") == f"first\n{middle}second\n"
+
+
+@pytest.mark.parametrize(
+    ("bad", "reason"),
+    [
+        pytest.param(_reply(), "has no text for block 1", id="missing"),
+        pytest.param(_reply((1, "x\n"), (2, "y\n")), "Block 2 of", id="unknown"),
+        pytest.param(_reply((1, "x\n"), (1, "y\n")), "two times", id="twice"),
+        pytest.param(_reply((1, "x\n"), name="../up.md"), "Block 1 of `../up.md`", id="path"),
+        pytest.param(_reply((1, "<<<<<<< HEAD\nx\n")), "conflict marker", id="marker"),
+        pytest.param(_reply((1, f"x\n{'=' * 32}\ny\n")), "conflict marker", id="separator"),
+    ],
+)
+def test_a_reply_that_does_not_fit_goes_back_one_time_with_the_reason(
+    tmp_path: Path, bad: ConflictResolution, reason: str
+) -> None:
+    """The model gets the reason and can correct its reply. A second bad reply ends the step."""
+    repo, onto = _conflict(tmp_path, base="base\n", main="main\n", branch="branch\n")
+    start = run_git(repo, "rev-parse", "HEAD")
+    twice_bad = ModelFake()
+    twice_bad.answer(bad)
+
+    stopped = rebase_or_abort(repo, onto, operation=OP, model=twice_bad, issue=5)
+
+    assert (stopped.conflict, twice_bad.call_count) == (True, 2)
+    assert "No rule and no model settled the conflict" in stopped.reason
+    assert run_git(repo, "rev-parse", "HEAD") == start
+
+    corrected = ModelFake()
+    corrected.answer(bad, _reply((1, "main and branch\n")))
+    settled = rebase_or_abort(repo, onto, operation=OP, model=corrected, issue=5)
+
+    assert (settled.reason, corrected.call_count) == ("", 2)
+    assert reason in str(corrected.sent[1].messages[-1])
+    assert (repo / "docs/guide.md").read_text(encoding="utf-8") == "main and branch\n"
+
+
+@pytest.mark.parametrize(
+    ("main", "branch", "deleted_by"),
+    [
+        pytest.param(None, "branch\n", "ours", id="deleted-on-main"),
+        pytest.param("main\n", None, "theirs", id="deleted-on-the-branch"),
+    ],
+)
+@pytest.mark.parametrize("kept", ["", "kept\n"])
+def test_a_file_that_one_side_deleted_is_deleted_or_kept(
+    tmp_path: Path, main: str | None, branch: str | None, deleted_by: str, kept: str
+) -> None:
+    """The model learns which side deleted the file. An empty text deletes it."""
+    repo, onto = _conflict(tmp_path, base="base\n", main=main, branch=branch)
+    fake = ModelFake()
+    fake.answer(_reply((1, kept)))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    guide = repo / "docs/guide.md"
+    assert ended.error is None
+    assert json.loads(fake.sent[0].prompt)["conflicts"][0]["deleted_by"] == deleted_by
+    assert (guide.read_text(encoding="utf-8") if guide.exists() else "") == kept
+
+
+def test_a_binary_conflict_stops_with_the_reason_of_git_and_no_model_call(tmp_path: Path) -> None:
+    """git merges no binary file, so the step has no block to ask for."""
+    repo, onto = _conflict(tmp_path, base="a\0b\n", main="a\0m\n", branch="a\0c\n")
+    fake = ModelFake()
+
+    rebased = rebase_or_abort(repo, onto, operation=OP, model=fake, issue=5)
+
+    assert (rebased.conflict, fake.call_count) == (True, 0)
+    assert "Cannot merge binary files" in rebased.reason
+
+
+def test_a_conflict_with_no_model_says_so(tmp_path: Path) -> None:
+    """A caller with no model gets the reason with the conflicted file."""
+    repo, onto = _conflict(tmp_path, base="base\n", main="main\n", branch="branch\n")
+
+    rebased = rebase_or_abort(repo, onto, operation=OP, issue=5)
+
+    assert rebased.conflict
+    assert "the step has no model" in rebased.reason
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        pytest.param(
+            IncompleteToolCall("Model token limit (64000) exceeded while generating a tool call"),
+            "Model token limit (64000) exceeded",
+            id="output-limit",
         ),
-        operation=OP,
-    )
-    assert not (repo / "src/remove.py").exists()
+        pytest.param(
+            ModelHTTPError(503, "devops-coder", None),
+            "The conflict resolver's model call failed",
+            id="failed-call",
+        ),
+    ],
+)
+def test_a_failed_model_call_gives_its_cause_as_the_reason(
+    tmp_path: Path, error: Exception, reason: str
+) -> None:
+    """The report of a stop names the output limit or the failed call, not only the conflict."""
+    repo, onto = _conflict(tmp_path, base="base\n", main="main\n", branch="branch\n")
+    fake = ModelFake()
+    fake.answer(error)
+
+    rebased = rebase_or_abort(repo, onto, operation=OP, model=fake, issue=5)
+
+    assert rebased.conflict
+    assert reason in rebased.reason
 
 
 def test_the_conflict_resolver_waits_for_the_request_limit_of_the_gateway(
@@ -315,7 +441,8 @@ def test_the_conflict_resolver_waits_for_the_request_limit_of_the_gateway(
     model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)
 
     with Agent.using_sleep(clock.sleep_async):
-        resolution = resolve_stop_with_model(model, [ConflictSide(path="src/app.py")], "")
+        resolution = resolve_stop_with_model(
+            model, [ConflictedFile(path="src/app.py", text="")], ""
+        )
 
-    assert resolution is not None
     assert (resolution.resolved, len(sent), clock.waits) == (True, 2, [60.0])

@@ -840,7 +840,7 @@ _REPLY_CLASS_NAMES = frozenset(
         "AlternativesReply",
         "AdrConflict",
         "ConflictResolution",
-        "ResolvedConflictFile",
+        "ResolvedBlock",
         "Statement",
     }
 )

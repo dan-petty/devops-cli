@@ -98,9 +98,9 @@ from devops_cli.roadmap.phases.publish import (
     publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import (
+    ConflictedFile,
     ConflictResolution,
     ConflictResolver,
-    ConflictSide,
     holds,
     rebase_or_abort,
     resolve_stop_with_model,
@@ -404,7 +404,7 @@ def _rebase_and_repair(
     if repair.conflict_model is not None:
         loader = repair.conflict_model
 
-        def _resolve(conflicts: Sequence[ConflictSide], scope: str) -> ConflictResolution | None:
+        def _resolve(conflicts: Sequence[ConflictedFile], scope: str) -> ConflictResolution:
             model, window = loader(inputs.item)
             return resolve_stop_with_model(model, conflicts, scope, row=_TASK, window=window)
 

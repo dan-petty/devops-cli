@@ -6,23 +6,26 @@ default branch that `prepare` recorded. At each conflict stop, deterministic rul
 documents, `uv.lock`, and archive paths first with the side of the default branch (stage 2):
 `git checkout --ours`, or `git rm` when deleted there, plus `uv lock` when `uv.lock` conflicts.
 Any remaining unmerged files go to the shared model conflict resolver without GitHub credentials.
+`git merge-file` writes each of them with a block at each conflict, and the model gives back the
+text of the blocks, so a small conflict in a long file needs a short reply (#12292).
 
-A stop that neither the rules nor the model settle ends the rebase with its error, and the rebase
-stays in progress: the caller aborts it and stops with the class `conflict`.
+A stop that neither the rules nor the model settle ends the rebase with its error and the reason,
+and the rebase stays in progress: the caller aborts it and stops with the class `conflict`.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
 import subprocess
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent, capture_run_messages
@@ -45,6 +48,8 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import DevOpsCLIError, GitOperationError, RoadmapImplementError
+from devops_cli.exceptions.ai import ModelRetry
+from devops_cli.git.worktree_inventory import git_message
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import model_call_error, record_run_spend
 from devops_cli.roadmap.clone_git import git
@@ -61,8 +66,15 @@ _GITHUB_CREDENTIAL_ENV_VARS: Final[tuple[str, ...]] = (
     "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
     "DEVOPS_CLI_GITHUB_APP_PRIVATE_KEY",
 )
-_CONFLICT_MARKER_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(?:<<<<<<< |=======\r?$|>>>>>>> )", re.M
+# The length of a marker line of a conflict block. The marker of git has 7 characters, and a Markdown
+# heading or a test of a conflict can hold such a line.
+_MARKER_SIZE: Final[int] = 32
+_BLOCK_START_RE: Final[re.Pattern[str]] = re.compile(rf"^<{{{_MARKER_SIZE}}} (?=ours$)", re.M)
+_BLOCK_RE: Final[re.Pattern[str]] = re.compile(
+    rf"^<{{{_MARKER_SIZE}}} block (\d+) ours\n.*?^>{{{_MARKER_SIZE}}} theirs\n", re.M | re.S
+)
+_MARKER_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    rf"^(?:<{{7,}} |\|{{7,}} |>{{7,}} |={{{_MARKER_SIZE}}}$)", re.M
 )
 
 
@@ -70,31 +82,33 @@ class _StrictModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class ConflictSide(_StrictModel):
-    """The three index sides (`base`, `ours`=`onto`, `theirs`=branch commit) of one conflicted path."""
+class ConflictedFile(_StrictModel):
+    """One conflicted file: its `text` as git merges the three sides, with a numbered block at each
+    conflict (`ours` is `onto`, `base`, and `theirs` is the branch commit), and the side that
+    deleted the file, if one did."""
 
     path: str
-    base: str | None = None
-    ours: str | None = None
-    theirs: str | None = None
+    text: str
+    deleted_by: Literal["ours", "theirs"] | None = None
 
 
-class ResolvedConflictFile(_StrictModel, StructuredReply):
-    """One resolved file returned by the model conflict resolver (`content=None` deletes it)."""
+class ResolvedBlock(_StrictModel, StructuredReply):
+    """The text that replaces one numbered conflict block of the file `path`, markers included."""
 
     path: str
-    content: str | None = None
+    block: int
+    text: str
 
 
 class ConflictResolution(_StrictModel, StructuredReply):
     """Structured answer from the shared model conflict resolver (#6640)."""
 
     resolved: bool = False
-    files: tuple[ResolvedConflictFile, ...] = ()
+    blocks: tuple[ResolvedBlock, ...] = ()
     reason: str = ""
 
 
-ConflictResolver = Callable[[Sequence[ConflictSide], str], ConflictResolution | None]
+ConflictResolver = Callable[[Sequence[ConflictedFile], str], ConflictResolution]
 
 
 def is_archive_path(path: str) -> bool:
@@ -112,16 +126,52 @@ def _without_github_credentials() -> Iterator[None]:
         os.environ.update(saved)
 
 
-def _read_stage_text(path: Path, stage: int, rel: str) -> str | None:
-    """Exact text of index stage `stage` (`1`=base, `2`=ours, `3`=theirs) for `rel`, or None."""
-    proc = run_subprocess(
-        [CONST_GIT_CLI, "-C", str(path), "show", f":{stage}:{rel}"],
+def _conflicted_files(
+    path: Path, names: Sequence[str], *, operation: str
+) -> tuple[ConflictedFile, ...]:
+    """The files `names` of a stopped rebase, each as `git merge-file` merges its three index
+    stages. A side with no stage has no such file, so it counts as an empty text. Raises
+    `GitOperationError` for a file that git cannot merge as text, or that holds no conflict block,
+    such as a file that one side renamed and the other side deleted."""
+    stages: dict[str, dict[str, str]] = {name: {} for name in names}
+    for entry in git(path, "ls-files", "-u", "-z", operation=operation).split("\0"):
+        facts, _, name = entry.partition("\t")
+        if name in stages:
+            _mode, blob, stage = facts.split()
+            stages[name][stage] = blob
+    empty = git(path, "hash-object", "-w", os.devnull, operation=operation)
+    return tuple(
+        _conflicted_file(path, name, found, empty, operation=operation)
+        for name, found in stages.items()
+    )
+
+
+def _conflicted_file(
+    path: Path, name: str, stages: Mapping[str, str], empty: str, *, operation: str
+) -> ConflictedFile:
+    base, ours, theirs = (stages.get(stage, empty) for stage in ("1", "2", "3"))
+    merge = ["merge-file", "-p", "--object-id", "--zdiff3", f"--marker-size={_MARKER_SIZE}"]
+    labels = ["-L", "ours", "-L", "base", "-L", "theirs"]
+    done = run_subprocess(
+        [CONST_GIT_CLI, "-C", str(path), *merge, *labels, ours, base, theirs],
         check=False,
         quiet=True,
     )
-    if proc.returncode != 0:
-        return None
-    return proc.stdout
+    # The exit status is the number of conflicts, 127 at most. A larger one is an error.
+    if not 0 < done.returncode < 128:
+        reason = git_message(done) if done.returncode else MESSAGES.roadmap.conflict_no_block
+        raise GitOperationError(
+            MESSAGES.roadmap.git_failed.format(
+                command=f"merge-file {name}", reason=mask_secrets(reason)
+            ),
+            operation=operation,
+        )
+    number = itertools.count(1)
+    text = _BLOCK_START_RE.sub(lambda start: f"{start[0]}block {next(number)} ", done.stdout)
+    deleted_by: Literal["ours", "theirs"] | None = None
+    if "1" in stages and len(stages) == 2:
+        deleted_by = "theirs" if "2" in stages else "ours"
+    return ConflictedFile(path=name, text=text, deleted_by=deleted_by)
 
 
 def _find_change_dir(path: Path, issue: int | None) -> Path | None:
@@ -159,13 +209,15 @@ def read_plan_scope(path: Path, issue: int | None) -> str:
 
 def resolve_stop_with_model(
     model: Any,
-    conflicts: Sequence[ConflictSide],
+    conflicts: Sequence[ConflictedFile],
     plan_scope: str,
     *,
     row: str = "fix_conflict",
     window: int | None = None,
-) -> ConflictResolution | None:
-    """Call `model` with each conflicted file's sides and `plan_scope` to resolve remaining stops."""
+) -> ConflictResolution:
+    """Ask `model` for the text of each conflict block, with `plan_scope`. A reply whose blocks do
+    not fit the files goes back to the model one time with the reason. A call that gives no usable
+    reply gives an unresolved answer with its cause as the `reason`."""
     instructions = load_task_prompt(_CONFLICT_PROMPT)
     deadline = load_settings().roadmap.implement.request_timeout_seconds
     max_tokens = (window // CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE) if window else None
@@ -182,11 +234,19 @@ def resolve_stop_with_model(
         instructions=instructions,
         model_settings=settings,
         capabilities=gateway_retry_capabilities(model),
+        retries={"output": 1},
     )
+
+    @agent.output_validator
+    def fits(resolution: ConflictResolution) -> ConflictResolution:
+        if resolution.resolved:
+            _fill_blocks(conflicts, resolution)
+        return resolution
+
     payload = json.dumps(
         {
             "plan_scope": plan_scope,
-            "conflicts": [side.model_dump() for side in conflicts],
+            "conflicts": [file.model_dump() for file in conflicts],
         },
         ensure_ascii=False,
     )
@@ -199,9 +259,9 @@ def resolve_stop_with_model(
             error = model_call_error(exc, "The conflict resolver's")
             if isinstance(error, AICredentialsError):
                 raise error from exc
-            return None
-        except UnexpectedModelBehavior:
-            return None
+            return ConflictResolution(reason=str(error))
+        except UnexpectedModelBehavior as exc:
+            return ConflictResolution(reason=exc.message)
         finally:
             record_run_spend(model, messages, time.monotonic() - started, stage=row)
 
@@ -220,54 +280,75 @@ def _safe_checkout_target(path: Path, rel: str) -> Path | None:
     return target
 
 
-def _validated_resolution(
-    expected: Sequence[str], resolution: ConflictResolution
-) -> dict[str, str | None] | None:
-    """Validate `resolution` covers `expected` cleanly with no conflict markers or release paths."""
-    from devops_cli.roadmap.steps.fix_conflict import _RELEASE_PATHS
+def _fill_blocks(
+    conflicts: Sequence[ConflictedFile], resolution: ConflictResolution
+) -> dict[str, str | None]:
+    """The text of each conflicted file with the blocks of the reply in place, or None for a file
+    that one side deleted and that stays empty. The text outside the blocks stays as git merged it.
+    Raises `ModelRetry` when the reply misses a block, gives one two times, names one that does not
+    exist, or keeps a conflict marker."""
+    texts = MESSAGES.roadmap
+    wanted = [(file.path, int(found[1])) for file in conflicts for found in _blocks(file)]
+    given: dict[tuple[str, int], str] = {}
+    for entry in resolution.blocks:
+        key = (entry.path, entry.block)
+        if key not in wanted:
+            raise ModelRetry(
+                texts.conflict_block_unknown.format(block=entry.block, path=entry.path)
+            )
+        if key in given:
+            raise ModelRetry(texts.conflict_block_twice.format(block=entry.block, path=entry.path))
+        if _MARKER_LINE_RE.search(entry.text):
+            raise ModelRetry(texts.conflict_block_marker.format(block=entry.block, path=entry.path))
+        ends = not entry.text or entry.text.endswith("\n")
+        given[key] = entry.text if ends else f"{entry.text}\n"
+    for name, number in wanted:
+        if (name, number) not in given:
+            raise ModelRetry(texts.conflict_block_missing.format(block=number, path=name))
+    filled: dict[str, str | None] = {}
+    for file in conflicts:
+        parts: list[str] = []
+        at = 0
+        for found in _blocks(file):
+            parts += [file.text[at : found.start()], given[file.path, int(found[1])]]
+            at = found.end()
+        text = "".join([*parts, file.text[at:]])
+        filled[file.path] = None if file.deleted_by and not text else text
+    return filled
 
-    if not resolution.resolved:
-        return None
-    expected_set = set(expected)
-    by_path: dict[str, str | None] = {}
-    for entry in resolution.files:
-        if entry.path not in expected_set or entry.path in by_path or entry.path in _RELEASE_PATHS:
-            return None
-        if entry.content is not None and _CONFLICT_MARKER_RE.search(entry.content):
-            return None
-        by_path[entry.path] = entry.content
-    return by_path if set(by_path) == expected_set else None
+
+def _blocks(file: ConflictedFile) -> Iterator[re.Match[str]]:
+    return _BLOCK_RE.finditer(file.text)
 
 
-def _apply_resolution(
-    path: Path, expected: Sequence[str], resolution: ConflictResolution, *, operation: str
-) -> bool:
-    """Validate and apply `resolution` for every path in `expected`, then stage with `git`."""
-    by_path = _validated_resolution(expected, resolution)
-    if by_path is None:
-        return False
-    targets = {rel: _safe_checkout_target(path, rel) for rel in by_path}
-    if any(target is None for target in targets.values()):
-        return False
-
-    to_add: list[str] = []
-    to_rm: list[str] = []
-    for rel, content in by_path.items():
-        target = targets[rel]
+def _write_files(path: Path, files: Mapping[str, str | None], *, operation: str) -> str | None:
+    """Write each file of `files`, or delete it for None, and stage it with `git`. The name of a
+    file that is a link or is not in the checkout, with nothing written, else None."""
+    targets = {name: _safe_checkout_target(path, name) for name in files}
+    for name, target in targets.items():
         if target is None:
-            return False
-        if content is None:
-            to_rm.append(rel)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        to_add.append(rel)
-
+            return name
+    to_add = [name for name, text in files.items() if text is not None]
+    to_rm = [name for name, text in files.items() if text is None]
+    for name in to_add:
+        target, text = targets[name], files[name]
+        if target is not None and text is not None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
     if to_rm:
         git(path, "rm", "-q", "-f", "--", *to_rm, operation=operation)
     if to_add:
         git(path, "add", "--", *to_add, operation=operation)
-    return True
+    return None
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """What `settle_stop` did with a stop: `taken` names the files whose side of the default branch
+    settled a conflict, and `reason` says why the stop is not settled, or is empty."""
+
+    taken: tuple[str, ...] = ()
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -276,13 +357,14 @@ class RebaseEnd:
     holds changes: no rebase is in progress then. `error` is the error of git when it refused to
     start, or of the stop that no rule or model settles, with the rebase still in progress. `stuck`
     says that git refused the `--continue` of a settled stop and left the rebase on the same commit,
-    so `error` is that refusal. `taken` names the files whose side of the default branch settled a
-    conflict."""
+    so `error` is that refusal. `reason` says why no rule and no model settled the stop. `taken`
+    names the files whose side of the default branch settled a conflict."""
 
     started: bool = True
     error: GitOperationError | None = None
     stuck: bool = False
     taken: tuple[str, ...] = ()
+    reason: str = ""
 
 
 def unmerged(path: Path, *, operation: str) -> list[str]:
@@ -325,16 +407,15 @@ def settle_stop(
     resolver: ConflictResolver | None = None,
     row: str = "fix_conflict",
     window: int | None = None,
-) -> tuple[str, ...] | None:
+) -> Settlement:
     """Settle the stop of the rebase: rules run first for generated docs, `uv.lock`, and archive
-    paths; remaining unmerged paths go to the model conflict resolver when provided. Returns the
-    `rule_paths` whose side of the default branch settled, `()` when settled solely by the model,
-    or None when unsettled."""
+    paths; remaining unmerged paths go to the model conflict resolver when provided."""
     from devops_cli.roadmap.steps.fix_conflict import is_lockfile_path
 
+    texts = MESSAGES.roadmap
     stopped = unmerged(path, operation=operation)
     if not stopped:
-        return None
+        return Settlement(reason=texts.conflict_no_file)
     rule_paths = [name for name in stopped if is_rule_path(name)]
     remaining = [name for name in stopped if name not in rule_paths]
 
@@ -353,33 +434,45 @@ def settle_stop(
             git(path, "add", "--", *rule_paths, operation=operation)
         else:
             git(path, "add", "-A", operation=operation)
-            return tuple(rule_paths)
+            return Settlement(taken=tuple(rule_paths))
 
-    if resolver is None and model is None:
-        return None
+    if resolver is None and model is not None:
 
-    active_resolver: ConflictResolver = resolver or (
-        lambda conflicts, scope: resolve_stop_with_model(
-            model, conflicts, scope, row=row, window=window
-        )
-    )
-    sides = tuple(
-        ConflictSide(
-            path=name,
-            base=_read_stage_text(path, 1, name),
-            ours=_read_stage_text(path, 2, name),
-            theirs=_read_stage_text(path, 3, name),
-        )
-        for name in remaining
-    )
+        def resolver(conflicts: Sequence[ConflictedFile], scope: str) -> ConflictResolution:
+            return resolve_stop_with_model(model, conflicts, scope, row=row, window=window)
+
+    reason = _settle_by_blocks(path, remaining, resolver, issue, operation=operation)
+    return Settlement(reason=reason) if reason else Settlement(taken=tuple(rule_paths))
+
+
+def _settle_by_blocks(
+    path: Path,
+    names: Sequence[str],
+    resolver: ConflictResolver | None,
+    issue: int | None,
+    *,
+    operation: str,
+) -> str:
+    """Settle the files `names` with the text that `resolver` gives for each conflict block. Returns
+    the reason when it does not settle them, else an empty text."""
+    from devops_cli.roadmap.steps.fix_conflict import _RELEASE_PATHS
+
+    texts = MESSAGES.roadmap
+    if release := [name for name in names if name in _RELEASE_PATHS]:
+        return texts.conflict_release_file.format(path=release[0])
+    if resolver is None:
+        return texts.conflict_no_model
     plan_scope = read_plan_scope(path, issue)
-    with _without_github_credentials():
-        resolution = active_resolver(sides, plan_scope)
-    if resolution is None or not _apply_resolution(
-        path, remaining, resolution, operation=operation
-    ):
-        return None
-    return tuple(rule_paths)
+    try:
+        conflicts = _conflicted_files(path, names, operation=operation)
+        with _without_github_credentials():
+            resolution = resolver(conflicts, plan_scope)
+        if not resolution.resolved:
+            return resolution.reason or texts.conflict_no_reason
+        refused = _write_files(path, _fill_blocks(conflicts, resolution), operation=operation)
+    except (GitOperationError, ModelRetry) as exc:
+        return str(exc)
+    return "" if refused is None else texts.conflict_file_refused.format(path=refused)
 
 
 def rebase_onto(
@@ -416,9 +509,9 @@ def rebase_onto(
             row=row,
             window=window,
         )
-        if settled is None:
-            return RebaseEnd(error=stopped, taken=tuple(taken))
-        taken.update(dict.fromkeys(settled))
+        if settled.reason:
+            return RebaseEnd(error=stopped, taken=tuple(taken), reason=settled.reason)
+        taken.update(dict.fromkeys(settled.taken))
         at = _rebase_head(path, operation=operation)
         try:
             git(path, "-c", CONST_GIT_NO_EDITOR_CONFIG, "rebase", "--continue", operation=operation)
@@ -526,6 +619,8 @@ def rebase_or_abort(
     files = unmerged(path, operation=operation)[:CONST_ROADMAP_IMPLEMENT_REASON_PATHS]
     _abort(path, operation=operation)
     reason = texts.implement_stop_rebase.format(output=mask_secrets(str(ended.error)))
+    if ended.reason:
+        reason += texts.implement_stop_rebase_unsettled.format(reason=mask_secrets(ended.reason))
     if files:
         named = "\n".join(f"- {mask_secrets(name)}" for name in files)
         reason += texts.implement_stop_rebase_files.format(files=named)
@@ -544,11 +639,12 @@ def holds(path: Path, commit: str, tip: str, *, operation: str) -> bool:
 __all__ = [
     "ConflictResolution",
     "ConflictResolver",
-    "ConflictSide",
+    "ConflictedFile",
     "Generate",
     "RebaseEnd",
     "Rebased",
-    "ResolvedConflictFile",
+    "ResolvedBlock",
+    "Settlement",
     "holds",
     "is_archive_path",
     "read_plan_scope",

@@ -37,7 +37,7 @@ from devops_cli.roadmap.implement.implement import ImplementTarget
 from devops_cli.roadmap.implement.implement_report import RunReport, StopFacts
 from devops_cli.roadmap.phases import agent as agent_phase
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
+from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, ImplementStep
 from tests.support.fakes.github import API, github_json
 from tests.support.fakes.model import ModelFake
@@ -762,7 +762,7 @@ def test_implement_agent_settles_source_conflict_and_stops_on_unsettled(
     resolving.answer(
         ConflictResolution(
             resolved=True,
-            files=(ResolvedConflictFile(path="src/conflict.py", content="VALUE = 3\n"),),
+            blocks=(ResolvedBlock(path="src/conflict.py", block=1, text="VALUE = 3\n"),),
         )
     )
     phases.agent_implement(folders_ok, phases.AgentTools(resolving, WINDOW, install_hooks=False))
