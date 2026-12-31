@@ -64,6 +64,10 @@ _BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 _SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
+_MD_IMAGE_RE: Final = re.compile(r'src="([^"]+)"')
+# A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
+# `-->` is no comment and stays (#12263).
+_HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
 # The design stylesheet of a built site: the token layers, the phosphor layer and the page frame
@@ -288,8 +292,16 @@ def _relative_href(from_key: str, to_key: str) -> str:
 
 
 def _rewrite_internal_md_links(
-    body_html: str, *, page_md: str, page_key: str, md_to_key: Mapping[str, str]
+    body_html: str,
+    *,
+    page_md: str,
+    page_key: str,
+    md_to_key: Mapping[str, str],
+    repo_root: Path,
 ) -> str:
+    """Change each relative `href` to a page of the site and each relative `src` of a picture that
+    is a file of the repository to an address from the page key (#12263)."""
+
     def _sub(match: re.Match[str]) -> str:
         raw_href = match.group(1)
         parts = urlsplit(raw_href)
@@ -309,7 +321,20 @@ def _rewrite_internal_md_links(
         frag = f"#{parts.fragment}" if parts.fragment else ""
         return f'href="{rel}{frag}"'
 
-    return _MD_LINK_RE.sub(_sub, body_html)
+    def _sub_src(match: re.Match[str]) -> str:
+        raw_src = match.group(1)
+        parts = urlsplit(raw_src)
+        if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
+            return match.group(0)
+        resolved = posixpath.normpath(
+            posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
+        )
+        if not (repo_root / resolved).is_file():
+            return match.group(0)
+        return f'src="{_relative_href(page_key, resolved)}"'
+
+    rewritten = _MD_LINK_RE.sub(_sub, body_html)
+    return _MD_IMAGE_RE.sub(_sub_src, rewritten)
 
 
 def _expand_nav_mapping(
@@ -644,6 +669,7 @@ def _write_site_outputs(
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
+    home_page: _DocPage | None = None,
 ) -> None:
     """Copy shared Vue/Hummingbird assets and emit HTML pages, search index, and .nojekyll."""
     with_mermaid = (site_dir / _MERMAID_JS).is_file()
@@ -705,18 +731,10 @@ def _write_site_outputs(
     (site_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     # Guarantee an index.html at site root even if a repo has no README.md.
-    if not (site_dir / "index.html").is_file() and ordered_pages:
-        first_page = ordered_pages[0]
+    if not (site_dir / "index.html").is_file() and home_page is not None:
         (site_dir / "index.html").write_text(
             _render_page_html(
-                _DocPage(
-                    rel_md=first_page.rel_md,
-                    url_key="",
-                    title=site_title,
-                    section="Home",
-                    body_html=first_page.body_html,
-                    excerpt=first_page.excerpt,
-                ),
+                home_page,
                 site_title=site_title,
                 repo_url=repo_url,
                 preview=preview,
@@ -810,8 +828,10 @@ def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
 def _raw_html_tags(pages_dir: Path, md_files: Sequence[str]) -> list[RawHtmlTag]:
     """The raw HTML tags of the pages that the Vue renderer shows as text, in page order.
 
-    The tokenizer is the parser of the renderer with `html: True`, so the tags are those that
-    `html: False` escapes. A tag in a code span or a code block gives no finding (#10979).
+    The tokenizer has the same options as the parser of the renderer, which reads raw HTML with
+    `html: True` and gives no text for a comment. The renderer escapes each tag that is no comment
+    with its two render rules. A tag in a code span or a code block gives no finding (#10979), and
+    a comment gives no finding either (#12263).
     """
     tokenizer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
     findings: list[RawHtmlTag] = []
@@ -833,20 +853,71 @@ def _raise_on_raw_html(raw_html: Sequence[RawHtmlTag]) -> None:
     )
 
 
+def _strip_html_comments(text: str) -> str:
+    """`text` with each HTML comment removed. A `<!--` with no `-->` stays (#12263)."""
+    return _HTML_COMMENT_RE.sub("", text)
+
+
+def _render_html_block(self: Any, tokens: Sequence[Token], idx: int, *_args: Any) -> str:
+    """No text for an HTML comment, and the escaped text in a paragraph for other raw HTML."""
+    text = _strip_html_comments(tokens[idx].content).strip()
+    return f"<p>{html.escape(text)}</p>" if text else ""
+
+
+def _render_html_inline(self: Any, tokens: Sequence[Token], idx: int, *_args: Any) -> str:
+    """No text for an HTML comment, and the escaped text for other raw HTML of a line."""
+    return html.escape(_strip_html_comments(tokens[idx].content))
+
+
+def _markdown_renderer() -> MarkdownIt:
+    """The parser of the renderer: the options of the raw HTML check, so both read a comment the
+    same way, and two render rules that drop an HTML comment and escape each other raw HTML tag
+    (#12263)."""
+    renderer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
+    renderer.add_render_rule("html_block", _render_html_block)
+    renderer.add_render_rule("html_inline", _render_html_inline)
+    return renderer
+
+
+def _render_page_article(
+    text: str,
+    *,
+    rel_md: str,
+    page_key: str,
+    md_to_key: Mapping[str, str],
+    repo_root: Path,
+    renderer: MarkdownIt,
+) -> tuple[str, str]:
+    """The body of one page and its first `h1` title, from the page text and the page key."""
+    rendered_html = renderer.render(text)
+    rendered_html, first_h1 = _inject_heading_ids(rendered_html)
+    rendered_html = _name_scroll_boxes(rendered_html)
+    rendered_html = _rewrite_internal_md_links(
+        rendered_html,
+        page_md=rel_md,
+        page_key=page_key,
+        md_to_key=md_to_key,
+        repo_root=repo_root,
+    )
+    return rendered_html, first_h1
+
+
 def _render_markdown_pages(
-    pages_dir: Path, md_files: Sequence[str], *, site_title: str
+    pages_dir: Path, md_files: Sequence[str], *, site_title: str, repo_root: Path
 ) -> dict[str, _DocPage]:
     md_to_key = {rel_md: _md_to_url_key(rel_md) for rel_md in md_files}
-    renderer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": False})
+    renderer = _markdown_renderer()
     pages_by_md: dict[str, _DocPage] = {}
     for rel_md in md_files:
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
-        rendered_html = renderer.render(src_text)
-        rendered_html, first_h1 = _inject_heading_ids(rendered_html)
-        rendered_html = _name_scroll_boxes(rendered_html)
         page_key = md_to_key[rel_md]
-        rendered_html = _rewrite_internal_md_links(
-            rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
+        rendered_html, first_h1 = _render_page_article(
+            src_text,
+            rel_md=rel_md,
+            page_key=page_key,
+            md_to_key=md_to_key,
+            repo_root=repo_root,
+            renderer=renderer,
         )
         fallback_title = Path(rel_md).stem.replace("_", " ").replace("-", " ").title()
         title = first_h1 or (site_title if page_key == "" else fallback_title)
@@ -865,6 +936,39 @@ def _render_markdown_pages(
             excerpt=plain[:220],
         )
     return pages_by_md
+
+
+def _render_home_page(
+    pages_dir: Path,
+    pages_by_md: Mapping[str, _DocPage],
+    *,
+    site_title: str,
+    repo_root: Path,
+) -> _DocPage | None:
+    """The home page of a repository with no home document: the first page rendered with the empty
+    page key, so each relative address of that page resolves from the root of the site (#12263).
+    `None` when a page holds the empty key."""
+    if any(page.url_key == "" for page in pages_by_md.values()):
+        return None
+    first_page = min(pages_by_md.values(), key=lambda page: page.url_key)
+    md_to_key = {rel_md: page.url_key for rel_md, page in pages_by_md.items()}
+    text = (pages_dir / first_page.rel_md).read_text(encoding="utf-8")
+    body_html, _first_h1 = _render_page_article(
+        text,
+        rel_md=first_page.rel_md,
+        page_key="",
+        md_to_key=md_to_key,
+        repo_root=repo_root,
+        renderer=_markdown_renderer(),
+    )
+    return _DocPage(
+        rel_md=first_page.rel_md,
+        url_key="",
+        title=site_title,
+        section="Home",
+        body_html=body_html,
+        excerpt=first_page.excerpt,
+    )
 
 
 def build_vue_docs_site(
@@ -915,7 +1019,12 @@ def build_vue_docs_site(
         _raise_on_raw_html(raw_html)
 
     _write_mermaid(repo_root, stage_root / _STAGED_LIBRARIES, site_dir)
-    pages_by_md = _render_markdown_pages(pages_dir, md_files, site_title=resolved_title)
+    pages_by_md = _render_markdown_pages(
+        pages_dir, md_files, site_title=resolved_title, repo_root=repo_root
+    )
+    home_page = _render_home_page(
+        pages_dir, pages_by_md, site_title=resolved_title, repo_root=repo_root
+    )
     nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
     _write_site_outputs(
         site_dir,
@@ -925,6 +1034,7 @@ def build_vue_docs_site(
         preview=preview,
         build=build,
         nav_tree=nav_tree,
+        home_page=home_page,
     )
 
     all_built = built_pages(site_dir)
