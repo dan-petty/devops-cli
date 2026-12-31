@@ -4173,12 +4173,14 @@ class RoadmapMessages:
     conflict_no_file: str = "The rebase stopped, and git names no conflicted file."
     conflict_no_model: str = "No rule settles the file, and the step has no model."
     conflict_no_reason: str = "The model gave no reason."
-    conflict_no_block: str = "The three sides of the file give no conflict block."
     conflict_release_file: str = "`{path}` is a file of the release."
     conflict_file_refused: str = "`{path}` is a link or is outside the checkout."
-    # The next four go back to the model as the reason of a second try (#12292).
+    # The next five go back to the model as the reason of a second try (#12292).
     conflict_block_unknown: str = "Block {block} of `{path}` does not exist."
     conflict_block_twice: str = "The reply gives block {block} of `{path}` two times."
+    conflict_block_side_and_text: str = (
+        "The reply takes a side for block {block} of `{path}` and gives a text too."
+    )
     conflict_block_marker: str = "The text of block {block} of `{path}` holds a conflict marker."
     conflict_block_missing: str = "The reply has no text for block {block} of `{path}`."
     implement_stop_program_failed: str = "{command} exited with status {status}.\n{output}"

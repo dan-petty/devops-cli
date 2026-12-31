@@ -81,6 +81,7 @@ from devops_cli.roadmap.implement.implement_pull import DraftKind, failed_log, k
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, run_agent
 from devops_cli.roadmap.phases.checkout import clone_branch
+from devops_cli.roadmap.phases.conflict_blocks import ConflictedFile, ConflictResolution
 from devops_cli.roadmap.phases.files import (
     AgentOutcome,
     AgentSummary,
@@ -98,8 +99,6 @@ from devops_cli.roadmap.phases.publish import (
     publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import (
-    ConflictedFile,
-    ConflictResolution,
     ConflictResolver,
     holds,
     rebase_or_abort,
