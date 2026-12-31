@@ -189,9 +189,10 @@ def test_vue_site_build_warns_on_a_link_to_a_missing_heading_anchor(
 def test_vue_site_build_names_a_link_with_an_invalid_host_as_the_page_has_it(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
-    """The brackets of the host are no markup of the terminal output (#12293)."""
-    repo = write_site_repository(
-        tmp_path / "repo", readme="# Site\n\nSee the [host](http://[foo:bar]/x.md).\n"
+    """The brackets of the host and of the page name are no markup of the terminal output (#12293)."""
+    repo = write_site_repository(tmp_path / "repo")
+    (repo / "docs" / "[draft] guide.md").write_text(
+        "# Guide\n\nSee the [host](http://[foo:bar]/x.md).\n", encoding="utf-8"
     )
     _answer_git(process_fake)
     out = tmp_path / "vue-site"
@@ -202,7 +203,8 @@ def test_vue_site_build_names_a_link_with_an_invalid_host_as_the_page_has_it(
 
     assert (
         result.exit_code,
-        "The page README.md links to http://[foo:bar]/x.md" in " ".join(result.output.split()),
+        "The page docs/[draft] guide.md links to http://[foo:bar]/x.md"
+        in " ".join(result.output.split()),
     ) == (0, True), result.output
 
 

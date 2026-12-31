@@ -20,7 +20,6 @@ from devops_cli.core.cli import new_typer
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
-    escape_text,
     print_error,
     print_info,
     print_success,
@@ -285,7 +284,7 @@ def site_build(
         )
     for link in report.defects.malformed_links:
         print_warning(
-            MESSAGES.docs.site_malformed_link.format(page=link.page, link=escape_text(link.link))
+            MESSAGES.docs.site_malformed_link.format(page=link.page, link=link.link), safe=True
         )
     print_success(
         MESSAGES.docs.site_built.format(
