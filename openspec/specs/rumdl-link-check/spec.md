@@ -13,13 +13,6 @@ Check relative links and heading anchors across hand-written, prompt, generated,
 - **WHEN** `RUNNER_TOOLS` is inspected
 - **THEN** `rumdl` is registered with source `ToolSource.DEVTOOLS`, and its `needed_by` holds `"hook:rumdl-check"` and `"job:docs-audit"`
 
-### Requirement: Custom broken-links helper is removed
-`_broken_links` and its three standalone link tests SHALL be removed from `tests/invariants/test_agents_md.py`.
-
-#### Scenario: Broken-links helper is absent
-- **WHEN** `tests/` and `src/` are searched for `_broken_links`
-- **THEN** no references exist
-
 ### Requirement: Root rumdl configuration enables MD038, MD051, and MD057
 The root `.rumdl.toml` SHALL enable `MD038`, `MD051`, and `MD057` in `[global] enable` and no other rules.
 

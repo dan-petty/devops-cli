@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Execution of review group analysis jobs on `ContextPropagatingThreadPoolExecutor` with trace context propagation, bounded concurrency, job-order error preservation, and removal of the legacy async worker pool.
+Execution of review group analysis jobs on `ContextPropagatingThreadPoolExecutor` with trace context propagation, bounded concurrency, and job-order error preservation.
 
 ## Requirements
 
@@ -30,10 +30,3 @@ At most `capped_concurrency` group jobs SHALL run simultaneously, defaulting to 
 #### Scenario: Two jobs run concurrently at the default gateway cap
 - **WHEN** four groups run through `model_fake` with a `threading.Barrier(2)` answer tracking peak concurrency
 - **THEN** the peak concurrent count is `2` and `report.failed` is `0`
-
-### Requirement: Legacy pool, exports, constants, and parallel pool wording are removed
-`src/devops_cli/ai/review/pool.py`, `ReviewPoolError`, `DEFAULT_REVIEW_CONCURRENCY`, `DEFAULT_REVIEW_RATE_LIMIT`, and `DEFAULT_REVIEW_RATE_CAPACITY` SHALL be removed, `parallel` help strings SHALL not name an async worker pool, and generated docs and snapshots SHALL match.
-
-#### Scenario: Verification checks pass after removal and doc generation
-- **WHEN** `devops docs generate`, `tests/ai/mcp/test_mcp_tool_listing.py`, and `ruff check .` run
-- **THEN** all checks pass with no references to removed symbols or `async worker pool` in help strings
