@@ -728,6 +728,30 @@ def test_a_refused_read_of_the_workflow_runs_files_the_incident(web: WebFake) ->
     assert _required_check_signals(web) == ["red-check:CI gate"]
 
 
+def test_a_workflow_run_reply_with_no_list_files_the_incident(web: WebFake) -> None:
+    """A reply of the workflow-run read with no list of runs files the incident (#12317)."""
+    _setup_github_base(web, required_checks=["CI gate"], check_runs=[_failed_check_with_suite()])
+    _gh_answer(web, "GET", _WORKFLOW_RUNS_PATH, {"workflow_runs": "not-a-list"})
+
+    assert _required_check_signals(web) == ["red-check:CI gate"]
+
+
+@pytest.mark.parametrize(
+    "updated_at",
+    [None, 123, "not-a-date", _now().replace(tzinfo=None).isoformat()],
+)
+def test_a_workflow_run_with_no_usable_end_time_files_the_incident(
+    web: WebFake, updated_at: Any
+) -> None:
+    """A workflow run whose end time is absent, not text, not ISO 8601 or has no time zone
+    gives no grace window, so the incident is filed (#12317)."""
+    run = _workflow_run(run_attempt=1, status="completed", minutes_ago=5)
+    run["updated_at"] = updated_at
+    _setup_check_and_runs(web, runs=[run])
+
+    assert _required_check_signals(web) == ["red-check:CI gate"]
+
+
 def test_refine_input_of_an_incident_holds_failed_child_job_lines(
     web: WebFake, gh_edge: ProcessFake
 ) -> None:
