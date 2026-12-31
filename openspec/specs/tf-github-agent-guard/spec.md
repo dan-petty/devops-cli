@@ -335,7 +335,7 @@ after it, as the reviewed path does.
 
 #### Scenario: The dry run lists the same OpenTofu commands
 
-- **WHEN** a test runs `devops tf converge --dry-run`
+- **WHEN** a test runs `devops tf converge tf/github/dan-petty --dry-run`
 - **THEN** each printed OpenTofu command holds `-no-color` directly after the subcommand of the step
 
 ### Requirement: A failed converge step keeps each OpenTofu error diagnostic
