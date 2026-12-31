@@ -1,0 +1,27 @@
+name: Trivy Databases
+
+# Keeps one copy of the two Trivy databases in the cache of `main`, so the image scans of a pull request
+# (image.yml) download none (#12243). The vulnerability database is valid for 24 hours after its build, so
+# the workflow runs two times a day. It downloads the Java database only when its copy, valid for 3 days,
+# gets old before the next run. The scans of a release and the weekly rescan read no copy.
+on:
+  schedule:
+    # Two times a day at 01:23 and 13:23 UTC.
+    - cron: "23 1,13 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trivy-db:
+    name: Trivy Databases
+    uses: dan-petty/github-workflows/.github/workflows/trivy-db.yml@357f4f52d47d7670773bfbe886056331dd4d3557 # v0.31.0
+    permissions:
+      actions: write # Delete the older copies.
+      contents: read # Check out the script of the reusable workflow.
+    with:
+      java-db: true
