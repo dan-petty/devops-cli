@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 from devops_cli.roadmap.project_review.data import (
+    STAGE_SLO,
     CiCdReview,
     Fact,
     FactStatus,
@@ -20,6 +21,9 @@ from devops_cli.roadmap.project_review.data import (
     SloHistoryDelta,
     SreReview,
 )
+
+# The state of a value with no reading (DESIGN.md F2). A number with no reading is "-".
+NOT_KNOWN: Final[str] = "Not known"
 
 _MINUS: Final[str] = "\u2212"
 _NBSP: Final[str] = "\u00a0"
@@ -121,8 +125,10 @@ def human_label(raw_id: str) -> str:
     return " ".join(words)
 
 
-def format_number(value: float | int, *, decimals: int | None = None) -> str:
+def format_number(value: float | int | None, *, decimals: int | None = None) -> str:
     """Format a number with thousands separators and true minus sign (DESIGN.md T4)."""
+    if value is None:
+        return "-"
     sign = _MINUS if value < 0 else ""
     mag = abs(float(value))
     if decimals is not None:
@@ -132,6 +138,11 @@ def format_number(value: float | int, *, decimals: int | None = None) -> str:
     if mag >= 100:
         return f"{sign}{mag:,.1f}"
     return f"{sign}{mag:,.2f}"
+
+
+def count_phrase(value: int | None, noun: str) -> str:
+    """Give `12 commits` for a sentence, and never a zero for a count with no reading."""
+    return f"{value:,} {noun}" if value is not None else f"an unknown number of {noun}"
 
 
 def format_duration(seconds: float | None) -> str:
@@ -335,35 +346,61 @@ def format_fact_display(fact: Fact) -> tuple[str, bool]:
 
 
 def status_mark_key(raw: str) -> str:
-    """Map review/SLO/fact status words into four of the DESIGN.md T6 mark keys."""
+    """Map review/SLO/fact status words into the DESIGN.md T6 mark keys. A word with no key, such as
+    `low sample`, has no known state."""
     lower = raw.strip().lower()
     if lower in {"ok", "met", "pass", "passed", "success", "completed", "merged"}:
         return "OK"
-    if lower in {"warn", "at risk", "skipped", "expired", "low sample", "cancelled", "opened"}:
+    if lower in {"warn", "at risk", "skipped", "expired", "cancelled", "opened"}:
         return "Warn"
     if lower in {"fail", "failed", "error", "breached", "not met", "worse"}:
         return "Fail"
-    return "Info"
+    return NOT_KNOWN
+
+
+def _success_mark(rate: float | None) -> str:
+    """Give the state of a CI success rate in [0, 1]."""
+    if rate is None:
+        return NOT_KNOWN
+    if rate >= 0.95:
+        return "OK"
+    return "Warn" if rate >= 0.80 else "Fail"
+
+
+def _mark_unread_tiles(tiles: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give the state "Not known" to each tile with no number."""
+    return [{**tile, "status": NOT_KNOWN} if tile["value"] == "-" else tile for tile in tiles]
+
+
+def ok_only_if_read(mark: str, read: bool) -> str:
+    """Refuse the state "OK" while a reading that can change it is missing."""
+    return NOT_KNOWN if mark == "OK" and not read else mark
+
+
+def ok_fact(facts: Mapping[str, Fact], fact_id: str) -> Fact | None:
+    """Give a fact whose source answered. An answer with no row or 0 is a reading also."""
+    fact = facts.get(fact_id)
+    return fact if fact is not None and fact.status is FactStatus.OK else None
 
 
 def _fact_map(data: ReviewData) -> dict[str, Fact]:
     return {fact.id: fact for fact in data.facts}
 
 
-def _int_fact(facts: Mapping[str, Fact], fact_id: str) -> int | None:
-    fact = facts.get(fact_id)
-    if fact is None or fact.status is not FactStatus.OK:
+def int_fact(facts: Mapping[str, Fact], fact_id: str) -> int | None:
+    """Give the count of a fact. A fact with a row for each group has its count in `n`."""
+    fact = ok_fact(facts, fact_id)
+    if fact is None:
         return None
     if isinstance(fact.value, (int, float)) and not isinstance(fact.value, bool):
-        return int(fact.value)
-    if fact.n is not None:
-        return int(fact.n)
-    return None
+        return round(fact.value)
+    return fact.n
 
 
-def _float_fact(facts: Mapping[str, Fact], fact_id: str) -> float | None:
-    fact = facts.get(fact_id)
-    if fact is None or fact.status is not FactStatus.OK:
+def float_fact(facts: Mapping[str, Fact], fact_id: str) -> float | None:
+    """Give the number of a fact with one number."""
+    fact = ok_fact(facts, fact_id)
+    if fact is None:
         return None
     if isinstance(fact.value, (int, float)) and not isinstance(fact.value, bool):
         return float(fact.value)
@@ -376,6 +413,41 @@ def _delta_by_id(history: ReviewHistory | None) -> dict[str, MetricHistoryDelta]
     return {item.fact_id: item for item in history.metric_deltas}
 
 
+def _ci_tiles(ctx: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Give the headline tiles of the CI/CD section. Only the success rate has a verdict."""
+    return _mark_unread_tiles(
+        [
+            {
+                "label": "Completed runs",
+                "value": format_number(ctx["total_runs"]),
+                "status": "Info",
+                "sub": f"{ctx['succeeded']} passed \u00b7 {ctx['failed']} failed \u00b7 "
+                f"{ctx['cancelled']} cancelled",
+            },
+            {
+                "label": "Success rate",
+                "value": ctx["success_rate_text"],
+                "status": ctx["status_mark"],
+                "delta": ctx["rate_delta"],
+                "sub": f"Historical avg: {ctx['hist_success_rate_text']}",
+            },
+            {
+                "label": "Mean duration",
+                "value": ctx["avg_duration_text"],
+                "status": "Info",
+                "delta": ctx["duration_delta"],
+                "sub": f"Historical avg: {ctx['hist_avg_duration_text']}",
+            },
+            {
+                "label": "Median / p95 duration",
+                "value": ctx["median_duration_text"],
+                "status": "Info",
+                "sub": f"p95: {ctx['p95_duration_text']}",
+            },
+        ]
+    )
+
+
 def _fallback_ci_from_fact(facts: Mapping[str, Fact]) -> dict[str, Any]:
     fact = facts.get("github_runs.main_push_runs")
     if fact is None or fact.status is not FactStatus.OK or not isinstance(fact.value, Mapping):
@@ -386,7 +458,7 @@ def _fallback_ci_from_fact(facts: Mapping[str, Fact]) -> dict[str, Any]:
     failed = statuses.get("failure", 0)
     cancelled = statuses.get("cancelled", 0)
     rate = (succeeded / total) if total > 0 else None
-    return {
+    ctx: dict[str, Any] = {
         "has_data": True,
         "from_detail": False,
         "total_runs": total,
@@ -410,11 +482,10 @@ def _fallback_ci_from_fact(facts: Mapping[str, Fact]) -> dict[str, Any]:
         "remaining_workflows": [],
         "daily": [],
         "statuses": statuses,
-        "status_mark": "OK"
-        if (rate is not None and rate >= 0.9)
-        else ("Info" if total == 0 else "Warn"),
+        "status_mark": _success_mark(rate),
         "source_note": "Main-branch push runs from GitHub Actions (run durations require a fresh review run).",
     }
+    return ctx | {"tiles": _ci_tiles(ctx)}
 
 
 def build_ci_cd_context(
@@ -440,7 +511,6 @@ def build_ci_cd_context(
                         {
                             "label": "Runs",
                             "data": list(statuses.values()),
-                            "color": "cat2",
                         }
                     ],
                 }
@@ -452,7 +522,6 @@ def build_ci_cd_context(
             {
                 "has_data": False,
                 "from_detail": True,
-                "status_mark": status_mark_key(ci.status.value),
                 "source_note": ci.reason or f"CI/CD collection {ci.status.value}.",
             },
             [],
@@ -460,14 +529,6 @@ def build_ci_cd_context(
 
     rate_delta = format_delta_pp(ci.success_rate, ci.hist_success_rate)
     dur_delta = format_delta_pct(ci.avg_duration_s, ci.hist_avg_duration_s, lower_is_better=True)
-    mark = "Info"
-    if ci.total_runs > 0 and ci.success_rate is not None:
-        if ci.success_rate >= 0.95:
-            mark = "OK"
-        elif ci.success_rate >= 0.80:
-            mark = "Warn"
-        else:
-            mark = "Fail"
 
     workflow_rows = [
         {
@@ -483,15 +544,7 @@ def build_ci_cd_context(
             "dur_delta": format_delta_pct(
                 wf.avg_duration_s, wf.hist_avg_duration_s, lower_is_better=True
             ),
-            "status_mark": (
-                "OK"
-                if (wf.success_rate is not None and wf.success_rate >= 0.95)
-                else (
-                    "Info"
-                    if wf.runs == 0
-                    else ("Warn" if (wf.success_rate or 0) >= 0.8 else "Fail")
-                )
-            ),
+            "status_mark": _success_mark(wf.success_rate),
         }
         for wf in ci.workflows
     ]
@@ -531,7 +584,6 @@ def build_ci_cd_context(
                             else None
                             for pt in ci.daily
                         ],
-                        "color": "ok",
                         "fill": True,
                     }
                 ],
@@ -566,10 +618,9 @@ def build_ci_cd_context(
                     {
                         "label": "Mean duration",
                         "data": [
-                            round(pt.avg_duration_s, 1) if pt.avg_duration_s is not None else 0
+                            round(pt.avg_duration_s, 1) if pt.avg_duration_s is not None else None
                             for pt in ci.daily
                         ],
-                        "color": "accent",
                     }
                 ],
                 "referenceLines": dur_refs,
@@ -591,17 +642,16 @@ def build_ci_cd_context(
                     {
                         "label": "Current",
                         "data": [
-                            round(wf.avg_duration_s, 1) if wf.avg_duration_s is not None else 0
+                            round(wf.avg_duration_s, 1) if wf.avg_duration_s is not None else None
                             for wf in active_wfs
                         ],
-                        "color": "cat1",
                     },
                     {
                         "label": f"Historical avg ({ci.hist_days}d)",
                         "data": [
                             round(wf.hist_avg_duration_s, 1)
                             if wf.hist_avg_duration_s is not None
-                            else 0
+                            else None
                             for wf in active_wfs
                         ],
                         "color": "neutral",
@@ -616,35 +666,33 @@ def build_ci_cd_context(
         else "No completed runs in the trailing historical window for comparison."
     )
     source_note = f"{base_note} {ci.reason}" if ci.reason else base_note
-    return (
-        {
-            "has_data": True,
-            "from_detail": True,
-            "total_runs": ci.total_runs,
-            "succeeded": ci.succeeded,
-            "failed": ci.failed,
-            "cancelled": ci.cancelled,
-            "success_rate": ci.success_rate,
-            "success_rate_text": format_ratio_pct(ci.success_rate),
-            "avg_duration_text": format_duration(ci.avg_duration_s),
-            "median_duration_text": format_duration(ci.median_duration_s),
-            "p95_duration_text": format_duration(ci.p95_duration_s),
-            "hist_days": ci.hist_days,
-            "hist_total_runs": ci.hist_total_runs,
-            "hist_success_rate": ci.hist_success_rate,
-            "hist_success_rate_text": format_ratio_pct(ci.hist_success_rate),
-            "hist_avg_duration_text": format_duration(ci.hist_avg_duration_s),
-            "rate_delta": rate_delta,
-            "duration_delta": dur_delta,
-            "workflows": workflow_rows,
-            "top_workflows": workflow_rows[:12],
-            "remaining_workflows": workflow_rows[12:],
-            "daily": ci.daily,
-            "status_mark": mark,
-            "source_note": source_note,
-        },
-        charts,
-    )
+    ctx = {
+        "has_data": True,
+        "from_detail": True,
+        "total_runs": ci.total_runs,
+        "succeeded": ci.succeeded,
+        "failed": ci.failed,
+        "cancelled": ci.cancelled,
+        "success_rate": ci.success_rate,
+        "success_rate_text": format_ratio_pct(ci.success_rate),
+        "avg_duration_text": format_duration(ci.avg_duration_s),
+        "median_duration_text": format_duration(ci.median_duration_s),
+        "p95_duration_text": format_duration(ci.p95_duration_s),
+        "hist_days": ci.hist_days,
+        "hist_total_runs": ci.hist_total_runs,
+        "hist_success_rate": ci.hist_success_rate,
+        "hist_success_rate_text": format_ratio_pct(ci.hist_success_rate),
+        "hist_avg_duration_text": format_duration(ci.hist_avg_duration_s),
+        "rate_delta": rate_delta,
+        "duration_delta": dur_delta,
+        "workflows": workflow_rows,
+        "top_workflows": workflow_rows[:12],
+        "remaining_workflows": workflow_rows[12:],
+        "daily": ci.daily,
+        "status_mark": _success_mark(ci.success_rate),
+        "source_note": source_note,
+    }
+    return ctx | {"tiles": _ci_tiles(ctx)}, charts
 
 
 _SLO_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(
@@ -722,9 +770,6 @@ def _build_incident_trigger_charts(
                     {
                         "label": "Budget used (%)",
                         "data": [round(vals[0], 1) for _, vals in ordered_slos],
-                        "colors": [
-                            "fail" if vals[0] >= 100.0 else "warn" for _, vals in ordered_slos
-                        ],
                     }
                 ],
                 "referenceLines": [
@@ -764,7 +809,6 @@ def _build_incident_trigger_charts(
                     {
                         "label": "Firing hours",
                         "data": [round(sum(mins) / 60.0, 1) for _, mins in ordered_alerts],
-                        "color": "fail",
                     }
                 ],
                 "referenceLines": [
@@ -839,13 +883,22 @@ def _readiness_summary(readiness: Sequence[RepoReadiness]) -> list[dict[str, Any
                 not_met.append(f"{fact.id}: {fact.definition}")
         met = counts.get("met", 0)
         unmet = counts.get("not met", 0)
+        partly = counts.get("partly met", 0)
         unread = counts.get("not readable", 0)
-        mark = "OK" if unmet == 0 and met > 0 else ("Fail" if unmet > 0 else "Info")
+        if unmet > 0:
+            mark = "Fail"
+        elif partly > 0:
+            mark = "Warn"
+        elif unread > 0:
+            mark = NOT_KNOWN
+        else:
+            mark = "OK" if met > 0 else "Info"
         rows.append(
             {
                 "repo": entry.repo,
                 "met": met,
                 "not_met": unmet,
+                "partly_met": partly,
                 "not_readable": unread,
                 "total": len(entry.facts),
                 "status_mark": mark,
@@ -853,6 +906,30 @@ def _readiness_summary(readiness: Sequence[RepoReadiness]) -> list[dict[str, Any
             }
         )
     return rows
+
+
+def slos_mark(statuses: Sequence[str]) -> str:
+    """Give the state of all SLOs: the worst known one, and "OK" only when each SLO is met."""
+    if "breached" in statuses:
+        return "Fail"
+    if "at risk" in statuses:
+        return "Warn"
+    return "OK" if set(statuses) == {"met"} else NOT_KNOWN
+
+
+def with_slo_notes(phrase: str, statuses: Sequence[str], *notes: str) -> str:
+    """Add notes in brackets to a phrase that counts the SLOs. The last note counts the SLOs that
+    have too few events for a state."""
+    low = statuses.count("low sample")
+    shown = [*notes, *([f"{low} had too few events"] if low else [])]
+    return f"{phrase} ({'; '.join(shown)})" if shown else phrase
+
+
+def slos_met_phrase(statuses: Sequence[str]) -> str:
+    """Give `2 of 5 SLOs met objective`, with the SLOs that have too few events for a state."""
+    return with_slo_notes(
+        f"{statuses.count('met')} of {len(statuses)} SLOs met objective", statuses
+    )
 
 
 def build_sre_context(
@@ -871,46 +948,61 @@ def build_sre_context(
         met_count = sum(1 for r in sre.slos if r.status == "met")
         at_risk = sum(1 for r in sre.slos if r.status == "at risk")
         breached = sum(1 for r in sre.slos if r.status == "breached")
-        min_budget = min(r.budget_left.value for r in sre.slos)
-        max_burn = max(
-            (r.burn_rate.value for r in sre.slos if r.burn_rate is not None), default=None
-        )
+        # An SLO with too few events has no verdict (DESIGN.md C9).
+        judged = [r for r in sre.slos if r.status != "low sample"]
+        stage_mark = "OK" if sre.stage_sli is not None and sre.stage_sli.value >= 0.99 else "Warn"
+        if any(r.slo == STAGE_SLO and r.status == "low sample" for r in sre.slos):
+            stage_mark = NOT_KNOWN
+        low_sample = len(sre.slos) - len(judged)
+        budgets = [left for r in judged if (left := r.budget_reading) is not None]
+        burns = [r.burn_rate.value for r in judged if r.burn_rate is not None]
+        min_budget = min(budgets, default=None)
+        max_burn = max(burns, default=None)
 
         slo_tiles = [
             {
                 "label": "SLOs met",
                 "value": f"{met_count} / {len(sre.slos)}",
-                "status": "Fail" if breached else ("Warn" if at_risk else "OK"),
-                "sub": f"{breached} breached, {at_risk} at risk"
-                if (breached or at_risk)
-                else "All targets healthy",
+                "status": slos_mark([r.status for r in sre.slos]),
+                "sub": ", ".join(
+                    f"{count} {word}"
+                    for count, word in (
+                        (breached, "breached"),
+                        (at_risk, "at risk"),
+                        (low_sample, "not known (low sample)"),
+                    )
+                    if count
+                )
+                or "All targets healthy",
             },
             {
                 "label": "Lowest error budget left",
                 "value": format_ratio_pct(min_budget),
-                "status": "Fail" if min_budget < 0 else ("Warn" if min_budget <= 0.25 else "OK"),
-                "sub": "Across tracked Sloth SLOs",
+                "status": ok_only_if_read(
+                    "Fail"
+                    if (min_budget or 0) < 0
+                    else ("Warn" if (min_budget or 0) <= 0.25 else "OK"),
+                    len(budgets) == len(sre.slos),
+                ),
+                "sub": f"Across {len(budgets)} of {len(sre.slos)} SLOs",
             },
             {
                 "label": "Peak window burn rate",
                 "value": f"{format_number(max_burn, decimals=2)}\u00d7"
                 if max_burn is not None
                 else "-",
-                "status": "Fail"
-                if (max_burn or 0) >= 6
-                else ("Warn" if (max_burn or 0) > 1 else "OK"),
-                "sub": "1.0\u00d7 is steady budget pace",
+                "status": ok_only_if_read(
+                    "Fail" if (max_burn or 0) >= 6 else ("Warn" if (max_burn or 0) > 1 else "OK"),
+                    len(burns) == len(sre.slos),
+                ),
+                "sub": f"Across {len(burns)} of {len(sre.slos)} SLOs. 1.0\u00d7 is steady budget pace",
             },
             {
                 "label": "Stage SLI",
                 "value": format_ratio_pct(sre.stage_sli.value)
                 if sre.stage_sli is not None
                 else "-",
-                "status": (
-                    "OK"
-                    if sre.stage_sli is not None and sre.stage_sli.value >= 0.99
-                    else ("Info" if sre.stage_sli is None else "Warn")
-                ),
+                "status": stage_mark,
                 "sub": "7-day roadmap stage outcome ratio",
             },
         ]
@@ -927,9 +1019,10 @@ def build_sre_context(
                     "sli": format_ratio_pct(sli_val, decimals=2),
                     "hist_sli": format_ratio_pct(delta.hist_avg_sli, decimals=2) if delta else "-",
                     "sli_delta": format_delta_pp(sli_val, delta.hist_avg_sli if delta else None),
-                    "budget_left": format_ratio_pct(row.budget_left.value),
+                    "budget_left": format_ratio_pct(row.budget_reading),
+                    "budget_left_ratio": row.budget_reading,
                     "budget_delta": format_delta_pp(
-                        row.budget_left.value, delta.hist_avg_budget_left if delta else None
+                        row.budget_reading, delta.hist_avg_budget_left if delta else None
                     ),
                     "burn_rate": (
                         f"{format_number(row.burn_rate.value, decimals=2)}\u00d7"
@@ -965,8 +1058,12 @@ def build_sre_context(
                 "datasets": [
                     {
                         "label": "Current",
-                        "data": [round(row.budget_left.value * 100.0, 1) for row in sre.slos],
-                        "color": "cat1",
+                        "data": [
+                            round(left * 100.0, 1)
+                            if (left := row.budget_reading) is not None
+                            else None
+                            for row in sre.slos
+                        ],
                     },
                     *(
                         [
@@ -994,7 +1091,10 @@ def build_sre_context(
             "id": "chart-sre-readiness",
             "kind": "stacked-horizontal",
             "title": "Production readiness checks by repository",
-            "caption": "Counts of met, not met, and not readable readiness checks per repository.",
+            "caption": (
+                "Counts of met, not met, partly met, and not readable readiness checks per "
+                "repository."
+            ),
             "unit": "checks",
             "valueTitle": "Checks",
             "labels": [str(row["repo"]) for row in readiness_rows],
@@ -1002,12 +1102,17 @@ def build_sre_context(
                 {
                     "label": "Met",
                     "data": [row["met"] for row in readiness_rows],
-                    "color": "ok",
+                    "color": "cat1",
                 },
                 {
                     "label": "Not met",
                     "data": [row["not_met"] for row in readiness_rows],
-                    "color": "fail",
+                    "color": "cat2",
+                },
+                {
+                    "label": "Partly met",
+                    "data": [row["partly_met"] for row in readiness_rows],
+                    "color": "cat3",
                 },
                 {
                     "label": "Not readable",
@@ -1053,7 +1158,6 @@ def build_sre_context(
                     {
                         "label": "Events",
                         "data": [row["count"] for row in incident_timeline_tallies],
-                        "color": "warn",
                     }
                 ],
             }
@@ -1081,7 +1185,7 @@ def build_sre_context(
     return (
         {
             "has_data": has_any,
-            "slo_tiles": slo_tiles,
+            "slo_tiles": _mark_unread_tiles(slo_tiles),
             "slo_rows": slo_rows,
             "incident": incident,
             "incident_summary": incident_summary,
@@ -1247,17 +1351,6 @@ def _extract_label_breakdown(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
     return rows
 
 
-def _priority_color(label: str) -> str:
-    low = label.lower()
-    if "p0" in low or "critical" in low:
-        return "fail"
-    if "p1" in low or "high" in low:
-        return "warn"
-    if "p2" in low or "medium" in low:
-        return "cat1"
-    return "neutral"
-
-
 def _role_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
     churn_fact = facts.get("git.churn")
     if (
@@ -1297,12 +1390,12 @@ def _role_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
             {
                 "label": "Lines added",
                 "data": [_as_int(entry.get("added")) for _, entry in role_rows],
-                "color": "ok",
+                "color": "cat1",
             },
             {
                 "label": "Lines deleted",
                 "data": [_as_int(entry.get("deleted")) for _, entry in role_rows],
-                "color": "fail",
+                "color": "cat2",
             },
         ],
     }
@@ -1338,11 +1431,11 @@ def _codebase_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
         "valueTitle": "Lines",
         "labels": ["Hand-written", "Generated"],
         "datasets": [
-            {"label": "Lines added", "data": [max(0, all_add - gen_add), gen_add], "color": "ok"},
+            {"label": "Lines added", "data": [max(0, all_add - gen_add), gen_add], "color": "cat1"},
             {
                 "label": "Lines deleted",
                 "data": [max(0, all_del - gen_del), gen_del],
-                "color": "fail",
+                "color": "cat2",
             },
         ],
     }
@@ -1375,7 +1468,6 @@ def _codebase_hotspots_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None
             {
                 "label": "Commits",
                 "data": [_as_int(row.get("commits")) for row in top_hot],
-                "color": "cat3",
             }
         ],
     }
@@ -1413,7 +1505,6 @@ def _build_codebase_charts(
                     {
                         "label": "Commits",
                         "data": [pair[1] for pair in ordered_types],
-                        "color": "cat1",
                     }
                 ],
             }
@@ -1448,7 +1539,6 @@ def _build_codebase_charts(
                         {
                             "label": "Requirements",
                             "data": [pair[1] for pair in delta_pairs],
-                            "colors": ["ok", "cat1", "fail", "cat4"][: len(delta_pairs)],
                         }
                     ],
                 }
@@ -1479,13 +1569,32 @@ def _build_codebase_charts(
                         {
                             "label": "Releases",
                             "data": [pair[1] for pair in bump_pairs],
-                            "colors": ["cat1", "cat2", "cat4"][: len(bump_pairs)],
                         }
                     ],
                 }
             )
 
     return codebase_charts, commit_types
+
+
+# An entity has one color in each chart (DESIGN.md C7). The commits are the context of the tickets.
+_ENTITY_COLORS: Final[dict[str, str]] = {
+    "listing.issues_closed": "cat1",
+    "listing.pulls_merged": "cat2",
+    "listing.issues_opened": "cat3",
+    "git.commits": "neutral",
+}
+
+
+def _ticket_datasets(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "label": human_label(fact_id),
+            "data": [row[fact_id.removeprefix("listing.")] for row in rows],
+            "color": _ENTITY_COLORS[fact_id],
+        }
+        for fact_id in ("listing.issues_closed", "listing.pulls_merged", "listing.issues_opened")
+    ]
 
 
 def _build_ticket_mix_charts(
@@ -1508,23 +1617,7 @@ def _build_ticket_mix_charts(
                 "unit": "items",
                 "valueTitle": "Items",
                 "labels": [str(r["label"]).removeprefix("type/") for r in type_rows],
-                "datasets": [
-                    {
-                        "label": "Issues closed",
-                        "data": [r["issues_closed"] for r in type_rows],
-                        "color": "ok",
-                    },
-                    {
-                        "label": "Pull requests merged",
-                        "data": [r["pulls_merged"] for r in type_rows],
-                        "color": "cat1",
-                    },
-                    {
-                        "label": "Issues opened",
-                        "data": [r["issues_opened"] for r in type_rows],
-                        "color": "cat4",
-                    },
-                ],
+                "datasets": _ticket_datasets(type_rows),
             }
         )
 
@@ -1543,7 +1636,6 @@ def _build_ticket_mix_charts(
                     {
                         "label": "Items",
                         "data": [r["total"] for r in prio_rows],
-                        "colors": [_priority_color(str(r["label"])) for r in prio_rows],
                     }
                 ],
             }
@@ -1560,23 +1652,7 @@ def _build_ticket_mix_charts(
                 "unit": "items",
                 "valueTitle": "Items",
                 "labels": [str(r["label"]).removeprefix("scope/") for r in scope_rows],
-                "datasets": [
-                    {
-                        "label": "Issues closed",
-                        "data": [r["issues_closed"] for r in scope_rows],
-                        "color": "ok",
-                    },
-                    {
-                        "label": "Pull requests merged",
-                        "data": [r["pulls_merged"] for r in scope_rows],
-                        "color": "cat1",
-                    },
-                    {
-                        "label": "Issues opened",
-                        "data": [r["issues_opened"] for r in scope_rows],
-                        "color": "cat4",
-                    },
-                ],
+                "datasets": _ticket_datasets(scope_rows),
             }
         )
 
@@ -1591,23 +1667,7 @@ def _build_ticket_mix_charts(
                 "unit": "items",
                 "valueTitle": "Work items",
                 "labels": [str(row["label"]) for row in top_labels],
-                "datasets": [
-                    {
-                        "label": "Issues closed",
-                        "data": [row["issues_closed"] for row in top_labels],
-                        "color": "ok",
-                    },
-                    {
-                        "label": "Pull requests merged",
-                        "data": [row["pulls_merged"] for row in top_labels],
-                        "color": "cat1",
-                    },
-                    {
-                        "label": "Issues opened",
-                        "data": [row["issues_opened"] for row in top_labels],
-                        "color": "cat4",
-                    },
-                ],
+                "datasets": _ticket_datasets(top_labels),
             }
         )
 
@@ -1786,7 +1846,6 @@ def build_alerts_context(
                     {
                         "label": "Series-hours",
                         "data": [round(r["hours"], 1) for r in top_firing],
-                        "color": "warn",
                     }
                 ],
             }
@@ -1808,39 +1867,48 @@ def build_alerts_context(
                     {
                         "label": "Rules",
                         "data": [g[1] for g in top_groups],
-                        "color": "cat5",
                     }
                 ],
             }
         )
 
+    firing_read = ok_fact(facts, "prometheus.alerts_firing_hours") is not None
+    rules_read = ok_fact(facts, "prometheus.alert_rules") is not None
     tiles: list[dict[str, Any]] = []
     if firing_rows or total_rules:
         tiles = [
             {
                 "label": "Distinct alerts fired",
-                "value": format_number(len(firing_rows)),
+                "value": format_number(len(firing_rows) if firing_read else None),
                 "status": "Fail" if len(firing_rows) >= 20 else ("Warn" if firing_rows else "OK"),
-                "sub": f"Top: {firing_rows[0]['name']}" if firing_rows else "No alerts fired",
+                "sub": f"Top: {firing_rows[0]['name']}"
+                if firing_rows
+                else ("No alerts fired" if firing_read else "No reading of the firing hours"),
             },
             {
                 "label": "Total firing duration",
-                "value": f"{format_number(total_firing_hours, decimals=1)}\u00a0h",
+                "value": f"{format_number(total_firing_hours, decimals=1)}\u00a0h"
+                if firing_read
+                else "-",
                 "status": "Warn" if total_firing_hours > 0 else "OK",
                 "sub": "Cumulative series-hours",
             },
             {
                 "label": "Configured alert rules",
-                "value": format_number(total_rules),
+                "value": format_number(total_rules if rules_read else None),
                 "status": "Info",
-                "sub": f"Across {len(rule_groups)} rule groups",
+                "sub": f"Across {len(rule_groups)} rule groups"
+                if rules_read
+                else "No reading of the rules",
             },
         ]
 
     return (
         {
             "has_data": bool(firing_rows or total_rules),
-            "tiles": tiles,
+            "tiles": _mark_unread_tiles(tiles),
+            "firing_read": firing_read,
+            "rules_read": rules_read,
             "firing_rows": [
                 {"name": r["name"], "hours": f"{format_number(r['hours'], decimals=1)}\u00a0h"}
                 for r in firing_rows
@@ -1908,7 +1976,6 @@ def build_metrics_charts(
                     {
                         "label": "% vs historical average",
                         "data": [r["pct_change"] for r in pct_items],
-                        "color": "accent",
                     }
                 ],
                 "referenceLines": [
@@ -1920,13 +1987,10 @@ def build_metrics_charts(
     trend_candidates = [
         item
         for item in history.metric_deltas
-        if item.fact_id
-        in {"git.commits", "listing.pulls_merged", "listing.issues_opened", "listing.issues_closed"}
-        and len(item.series) >= 2
+        if item.fact_id in _ENTITY_COLORS and len(item.series) >= 2
     ]
     if trend_candidates:
-        labels = [pt.window_id for pt in trend_candidates[0].series]
-        palette = ["cat1", "cat2", "cat3", "ok"]
+        labels = [*history.prior_windows, data.window.id]
         charts.append(
             {
                 "id": "chart-activity-trend",
@@ -1939,10 +2003,14 @@ def build_metrics_charts(
                 "datasets": [
                     {
                         "label": human_label(item.fact_id),
-                        "data": [pt.value for pt in item.series],
-                        "color": palette[idx % len(palette)],
+                        "data": [
+                            next((pt.value for pt in item.series if pt.window_id == label), None)
+                            for label in labels
+                        ],
                     }
-                    for idx, item in enumerate(trend_candidates)
+                    # A single series has the text color, which the renderer gives (DESIGN.md C7).
+                    | ({"color": _ENTITY_COLORS[item.fact_id]} if len(trend_candidates) > 1 else {})
+                    for item in trend_candidates
                 ],
             }
         )
@@ -1958,31 +2026,31 @@ def build_kpi_strip(
 ) -> list[dict[str, Any]]:
     """Build top-level executive KPI cards."""
     deltas = _delta_by_id(history)
-    commits = _int_fact(facts, "git.commits")
-    prs = _int_fact(facts, "listing.pulls_merged")
-    issues_opened = _int_fact(facts, "listing.issues_opened")
-    issues_closed = _int_fact(facts, "listing.issues_closed")
-    releases = _int_fact(facts, "github.releases")
+    commits = int_fact(facts, "git.commits")
+    prs = int_fact(facts, "listing.pulls_merged")
+    issues_opened = int_fact(facts, "listing.issues_opened")
+    issues_closed = int_fact(facts, "listing.issues_closed")
+    releases = int_fact(facts, "github.releases")
     if releases is None:
-        releases = _int_fact(facts, "git.releases")
+        releases = int_fact(facts, "git.releases")
 
     commit_delta = deltas.get("git.commits")
     pr_delta = deltas.get("listing.pulls_merged")
-    pr_lead = _float_fact(facts, "listing.lead_time_median")
+    pr_lead = float_fact(facts, "listing.lead_time_median")
 
     kpis: list[dict[str, Any]] = [
         {
             "label": "Commits",
-            "value": format_number(commits) if commits is not None else "-",
+            "value": format_number(commits),
             "delta": format_delta_pct(
                 float(commits) if commits is not None else None,
                 commit_delta.hist_avg if commit_delta else None,
             ),
-            "status": "OK" if (commits or 0) > 0 else "Info",
+            "status": "OK" if commits else "Info",
         },
         {
             "label": "Pull requests merged",
-            "value": format_number(prs) if prs is not None else "-",
+            "value": format_number(prs),
             "delta": (
                 {"text": f"Median {format_number(pr_lead, decimals=0)} min", "tone": "neutral"}
                 if pr_lead is not None
@@ -1991,34 +2059,36 @@ def build_kpi_strip(
                     pr_delta.hist_avg if pr_delta else None,
                 )
             ),
-            "status": "OK" if (prs or 0) > 0 else "Info",
+            "status": "OK" if prs else "Info",
         },
         {
             "label": "Issues closed / opened",
             "value": (
-                f"{format_number(issues_closed or 0)} / {format_number(issues_opened or 0)}"
+                f"{format_number(issues_closed)} / {format_number(issues_opened)}"
                 if (issues_closed is not None or issues_opened is not None)
                 else "-"
             ),
             "delta": {
-                "text": f"{format_number(releases or 0)} releases shipped",
+                "text": f"{format_number(releases)} releases shipped"
+                if releases is not None
+                else "Releases not known",
                 "tone": "neutral",
             },
-            "status": "OK" if (issues_closed or 0) > 0 else "Info",
+            "status": NOT_KNOWN
+            if issues_closed is None or issues_opened is None
+            else ("OK" if issues_closed else "Info"),
         },
         {
             "label": "CI/CD success rate",
             "value": ci_ctx.get("success_rate_text", "-") if ci_ctx.get("has_data") else "-",
             "delta": ci_ctx.get("rate_delta", {"text": "No runs", "tone": "neutral"}),
-            "status": ci_ctx.get("status_mark", "Info"),
+            "status": ci_ctx.get("status_mark", NOT_KNOWN),
         },
         {
             "label": "CI/CD avg duration",
             "value": ci_ctx.get("avg_duration_text", "-") if ci_ctx.get("has_data") else "-",
             "delta": ci_ctx.get("duration_delta", {"text": "No runs", "tone": "neutral"}),
-            "status": "Info"
-            if not ci_ctx.get("from_detail")
-            else ci_ctx.get("status_mark", "Info"),
+            "status": "Info",
         },
     ]
 
@@ -2035,7 +2105,7 @@ def build_kpi_strip(
                     else "First SRE window",
                     "tone": "neutral",
                 },
-                "status": "OK" if met == len(slo_rows) else "Warn",
+                "status": slos_mark([r["status"] for r in slo_rows]),
             }
         )
     else:
@@ -2043,15 +2113,15 @@ def build_kpi_strip(
         kpis.append(
             {
                 "label": "Metric coverage",
-                "value": f"{ok_count} / {len(data.facts)}",
+                "value": f"{ok_count} / {len(data.facts)}" if data.facts else "-",
                 "delta": {
-                    "text": f"{format_ratio_pct(ok_count / len(data.facts) if data.facts else 0)} measured",
+                    "text": f"{format_ratio_pct(ok_count / len(data.facts) if data.facts else None)} measured",
                     "tone": "neutral",
                 },
                 "status": "OK" if ok_count == len(data.facts) else "Info",
             }
         )
-    return kpis
+    return _mark_unread_tiles(kpis)
 
 
 def build_executive_summary(
@@ -2061,17 +2131,18 @@ def build_executive_summary(
     sre_ctx: Mapping[str, Any],
 ) -> str:
     """Compose a concise, human-readable executive lead paragraph from `ReviewData`."""
-    commits = _int_fact(facts, "git.commits") or 0
-    prs = _int_fact(facts, "listing.pulls_merged") or 0
-    issues_closed = _int_fact(facts, "listing.issues_closed") or 0
-    issues_opened = _int_fact(facts, "listing.issues_opened") or 0
-    releases = _int_fact(facts, "github.releases")
+    commits = int_fact(facts, "git.commits")
+    prs = int_fact(facts, "listing.pulls_merged")
+    issues_closed = int_fact(facts, "listing.issues_closed")
+    issues_opened = int_fact(facts, "listing.issues_opened")
+    releases = int_fact(facts, "github.releases")
     if releases is None:
-        releases = _int_fact(facts, "git.releases") or 0
+        releases = int_fact(facts, "git.releases")
 
     parts: list[str] = [
-        f"Recorded {commits:,} commits, {prs:,} merged pull requests, "
-        f"{issues_closed:,} closed issues ({issues_opened:,} opened), and {releases:,} releases."
+        f"Recorded {count_phrase(commits, 'commits')}, {count_phrase(prs, 'merged pull requests')}, "
+        f"{count_phrase(issues_closed, 'closed issues')}, {count_phrase(issues_opened, 'opened issues')} "
+        f"and {count_phrase(releases, 'releases')}."
     ]
     if ci_ctx.get("has_data") and ci_ctx.get("total_runs", 0) > 0:
         ci_line = f"CI/CD completed {ci_ctx['total_runs']:,} runs at {ci_ctx['success_rate_text']} success"
@@ -2080,8 +2151,7 @@ def build_executive_summary(
         parts.append(f"{ci_line}.")
     slo_rows = sre_ctx.get("slo_rows") or []
     if slo_rows:
-        met = sum(1 for r in slo_rows if r["status"] == "met")
-        parts.append(f"SRE tracking reported {met} of {len(slo_rows)} SLOs meeting objective.")
+        parts.append(f"In this window {slos_met_phrase([r['status'] for r in slo_rows])}.")
     ok_count = sum(1 for f in data.facts if f.status is FactStatus.OK)
     err_count = sum(1 for f in data.facts if f.status is FactStatus.ERROR)
     cov = f"{ok_count} of {len(data.facts)} catalog metrics were measured"

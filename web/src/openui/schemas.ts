@@ -1,7 +1,9 @@
 import { z } from "zod/v4";
 
+const StatusMarkSchema = z.enum(["OK", "Warn", "Fail", "Info", "Not known"]);
+
 export const StatusBadgeSchema = z.object({
-  mark: z.enum(["OK", "Warn", "Fail", "Info"]).default("Info"),
+  mark: StatusMarkSchema.default("Info"),
   label: z.string(),
 });
 
@@ -11,7 +13,7 @@ export const KpiTileSchema = z.object({
   sub: z.string().optional(),
   deltaText: z.string().optional(),
   deltaTone: z.enum(["ok", "warn", "fail", "neutral"]).optional(),
-  mark: z.enum(["OK", "Warn", "Fail", "Info"]).optional(),
+  mark: StatusMarkSchema.optional(),
   href: z.string().optional(),
 });
 

@@ -24,8 +24,8 @@ STRIP_MIN_N: Final[int] = 5
 WIDE_CHART_TYPES: Final[frozenset[str]] = frozenset(
     {"time-series", "scatter", "burn-rate", "dot_interval"}
 )
-NO_DOT_VERDICTS: Final[frozenset[str]] = frozenset(
-    {"too few", "removed", "check the measure", "expired", "measure changed"}
+_NO_RESULT_VERDICTS: Final[frozenset[str]] = frozenset(
+    {"too few", "check the measure", "expired", "measure changed"}
 )
 
 _ZERO_REQUIRED_MARKS: Final[frozenset[str]] = frozenset({"bar", "area"})
@@ -141,12 +141,18 @@ def _build_mark_and_encoding(
     }
 
 
+def has_no_result(verdict: str) -> bool:
+    """Tell if an effect has no result: its verdict names a reading that is missing or not usable.
+    A usage error that is gone (`removed`) or still seen is a result with no interval."""
+    return verdict in _NO_RESULT_VERDICTS or verdict.startswith("pending")
+
+
 def _dot_interval_values(rows: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
     """Keep only rows with a finite 95% confidence interval (`no dot` for pending/too few/removed/check)."""
     plotted: list[dict[str, Any]] = []
     for row in rows:
         verdict = str(row.get("verdict", ""))
-        if verdict in NO_DOT_VERDICTS or verdict.startswith(("pending", "still seen")):
+        if has_no_result(verdict) or verdict == "removed" or verdict.startswith("still seen"):
             continue
         val = row.get("value")
         low = row.get("ci_low")

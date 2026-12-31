@@ -36,11 +36,16 @@ declare global {
   }
 }
 
-const DEFAULT_KEYS = ["cat1", "cat2", "cat3", "cat4", "cat5", "cat6"];
+const SERIES_KEYS = ["cat1", "cat2", "cat3"];
 
-function pickColor(palette: ChartPalette, key: string | undefined, idx: number): string {
-  const k = key || DEFAULT_KEYS[idx % DEFAULT_KEYS.length];
-  return palette.colors[k] || palette.colors.accent;
+function pickColor(palette: ChartPalette, key: string): string {
+  return palette.colors[key] || palette.colors.accent;
+}
+
+// The color of a series that names none (DESIGN.md C7): a single series has the text color, and a
+// chart has 3 colored series at most, then "Other".
+function seriesKey(idx: number, count: number): string {
+  return count === 1 ? "fg" : SERIES_KEYS[idx] || "neutral";
 }
 
 function withAlpha(color: string, alpha: number): string {
@@ -141,7 +146,7 @@ function referenceLinesPlugin(palette: ChartPalette) {
 
       for (const { ref, px } of xRefs) {
         if (px < chartArea.left - 1 || px > chartArea.right + 1) continue;
-        const stroke = pickColor(palette, ref.color || "muted", 0);
+        const stroke = pickColor(palette, ref.color || "muted");
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
@@ -179,7 +184,7 @@ function referenceLinesPlugin(palette: ChartPalette) {
         if (!scale) continue;
         const px = scale.getPixelForValue(ref.value);
         if (!Number.isFinite(px) || px < chartArea.top || px > chartArea.bottom) continue;
-        const stroke = pickColor(palette, ref.color || "muted", 0);
+        const stroke = pickColor(palette, ref.color || "muted");
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
@@ -215,6 +220,14 @@ function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
       ctx.save();
       ctx.font = `600 11px ${palette.sans}`;
       ctx.fillStyle = palette.fg;
+      // The halo of a label (DESIGN.md C8) keeps it readable on a bar, which has the same color.
+      ctx.strokeStyle = palette.bg;
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      const drawLabel = (text: string, x: number, y: number) => {
+        ctx.strokeText(text, x, y);
+        ctx.fillText(text, x, y);
+      };
       const values = datasets[0].data || [];
       for (let i = 0; i < meta.data.length; i += 1) {
         const raw = values[i];
@@ -223,14 +236,14 @@ function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
         const bar = meta.data[i];
         if (isHorizontal) {
           const textW = ctx.measureText(text).width;
-          const x = Math.min(chartArea.right - textW - 2, bar.x + 6);
+          const x = Math.min(chart.width - textW - 2, bar.x + 6);
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillText(text, x, bar.y);
+          drawLabel(text, x, bar.y);
         } else {
           ctx.textAlign = "center";
           ctx.textBaseline = "bottom";
-          ctx.fillText(text, bar.x, Math.max(chartArea.top + 12, bar.y - 4));
+          drawLabel(text, bar.x, Math.max(chartArea.top + 12, bar.y - 4));
         }
       }
       ctx.restore();
@@ -250,11 +263,11 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
   const isLine = spec.kind === "line";
   const chartType = isDotInterval ? "scatter" : isHorizontal ? "bar" : spec.kind || "bar";
 
-  const datasets = (spec.datasets || []).map((ds, idx) => {
-    const baseColor = pickColor(palette, ds.color, idx);
+  const datasets = (spec.datasets || []).map((ds, idx, all) => {
+    const baseColor = pickColor(palette, ds.color || seriesKey(idx, all.length));
     if (isDoughnut) {
-      const sliceColors = (ds.data || []).map((_, sIdx) =>
-        pickColor(palette, ds.colors?.[sIdx], sIdx),
+      const sliceColors = (ds.data || []).map((_, sIdx, slices) =>
+        pickColor(palette, ds.colors?.[sIdx] || seriesKey(sIdx, slices.length)),
       );
       return {
         label: ds.label,
@@ -277,9 +290,7 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
         borderWidth: 2,
       };
     }
-    const barColors = ds.colors
-      ? ds.colors.map((c, cIdx) => pickColor(palette, c, cIdx))
-      : baseColor;
+    const barColors = ds.colors ? ds.colors.map((c) => pickColor(palette, c)) : baseColor;
     return {
       label: ds.label,
       data: ds.data,

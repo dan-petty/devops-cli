@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,8 +22,12 @@ from devops_cli.roadmap.project_review.data import (
     Disagreement,
     Fact,
     FactStatus,
+    MetricHistoryDelta,
+    MetricTrendPoint,
     ReviewData,
+    ReviewHistory,
     ReviewWindow,
+    SelfImprovementReview,
     WindowKind,
 )
 from devops_cli.roadmap.project_review.page import page_figures, render_review_page
@@ -363,21 +369,44 @@ def test_page_renders_wide_time_series_nested_mappings_and_non_ok_facts() -> Non
     assert wide_figs[0].canvases == 1
 
 
+def _page_charts(html_text: str) -> dict[str, dict[str, Any]]:
+    found = re.search(
+        r'<script id="review-charts-data" type="application/json">(.*?)</script>',
+        html_text,
+        re.DOTALL,
+    )
+    assert found is not None
+    return {spec["id"]: spec for spec in json.loads(found[1])}
+
+
+def _assert_series_colors(charts: dict[str, dict[str, Any]]) -> None:
+    """A chart has 3 colored series at most, then a neutral one, and no status color
+    (DESIGN.md C7). The renderer gives a color to a series that names none: the text color to a
+    single series, and `cat1` to `cat3` and then `neutral` by position to the others."""
+    assert charts
+    for chart_id, spec in charts.items():
+        series = spec["datasets"]
+        assert not any("colors" in one for one in series), chart_id
+        if len(series) == 1:
+            assert "color" not in series[0], chart_id
+            continue
+        given = ("cat1", "cat2", "cat3", *["neutral"] * len(series))
+        keys = [one.get("color", key) for one, key in zip(series, given, strict=False)]
+        colored = [key for key in keys if key != "neutral"]
+        assert set(colored) <= {"cat1", "cat2", "cat3"}, chart_id
+        assert len(keys) == len(set(keys)), chart_id
+
+
 def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_section_summaries() -> (
     None
 ):
-    """chart-work-by-label must not reuse green, exec summary needs highlight bullets, and every section needs a 1-3 sentence summary (#10101)."""
-    import json
-
+    """No chart reuses a color, exec summary needs highlight bullets, and every section needs a 1-3 sentence summary (#10101)."""
     from devops_cli.roadmap.project_review.data import (
         CiCdReview,
         CiWorkflowStat,
         IncidentImpact,
         IncidentSection,
-        MetricHistoryDelta,
         QueriedNumber,
-        ReviewHistory,
-        SelfImprovementReview,
         SloRow,
         SreReview,
     )
@@ -554,8 +583,8 @@ def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_s
             ],
         ),
         self_improvement=SelfImprovementReview(
-            grades=[{"workflow": "refine", "grade": 86.0}],
-            previous_grades=[{"workflow": "refine", "grade": 78.0}],
+            grades=[{"job": "refine", "grade": 86.0}],
+            previous_grades=[{"job": "refine", "grade": 78.0}],
             effects=[{"item": 9001, "verdict": "better"}, {"item": 9002, "verdict": "worse"}],
             loop_coverage=0.75,
         ),
@@ -577,21 +606,8 @@ def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_s
 
     html_text = render_review_page(data)
 
-    # 1. Distinct colors on chart-work-by-label (Issues opened must be cat4, not cat2/ok).
-    match = re.search(
-        r'<script id="review-charts-data" type="application/json">(.*?)</script>',
-        html_text,
-        re.DOTALL,
-    )
-    assert match is not None
-    charts = {spec["id"]: spec for spec in json.loads(match.group(1))}
-    label_chart = charts["chart-work-by-label"]
-    ds_colors = {ds["label"]: ds["color"] for ds in label_chart["datasets"]}
-    assert ds_colors == {
-        "Issues closed": "ok",
-        "Pull requests merged": "cat1",
-        "Issues opened": "cat4",
-    }
+    # 1. Each series of a chart has a color of its own, and none is a status color.
+    _assert_series_colors(_page_charts(html_text))
 
     # 2. Executive summary highlight bullets covering outages, direction, performance, and evals.
     assert 'class="exec-highlights' in html_text
@@ -600,7 +616,7 @@ def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_s
     assert "Performance:" in html_text
     assert "Evals &amp; quality:" in html_text
     assert "roadmap-service/rounds" in html_text
-    assert "86.0" in html_text or "better" in html_text
+    assert "Workflow eval grades: refine 86.0 (+8.0)" in html_text
 
     # 3. Every visible section (1-4 + measured catalog sections) renders a .section-summary.
     section_summaries = re.findall(r'<p class="section-summary">(.*?)</p>', html_text, re.DOTALL)
@@ -769,7 +785,7 @@ def test_summaries_healthy_and_fallback_branches() -> None:
 def test_section_12_and_readiness_tables_render_as_charts_with_collapsible_tables() -> None:
     """Section 12 subsections and Section 1 readiness render Chart.js graphics above collapsible
     drill-down tables (#10135)."""
-    from devops_cli.roadmap.project_review.data import RepoReadiness, SelfImprovementReview
+    from devops_cli.roadmap.project_review.data import RepoReadiness
 
     now = datetime(2026, 12, 14, 0, 0, tzinfo=UTC)
     window = ReviewWindow(
@@ -973,3 +989,116 @@ def test_section_12_and_readiness_tables_render_as_charts_with_collapsible_table
     assert "Table view (2 rows)" in html_text
     assert "Table view (5 rows)" in html_text
     assert "1 overridden, 2 at default" in html_text
+    _assert_series_colors(_page_charts(html_text))
+
+
+def test_failure_chart_puts_each_class_after_the_third_in_other() -> None:
+    """The failure chart draws the 3 largest classes and "Other", and it loses no failure."""
+    counts = {"parser": 9, "types": 7, "tests": 5, "conflict": 3, "plan_defect": 2}
+    data = _review_data().model_copy(
+        update={
+            "self_improvement": SelfImprovementReview(
+                failure_modes=[
+                    {"job": "stage", "failure_class": name, "count": count}
+                    for name, count in counts.items()
+                ]
+            )
+        }
+    )
+    charts = _page_charts(render_review_page(data))
+    _assert_series_colors(charts)
+    series = charts["chart-si-failure-modes"]["datasets"]
+    assert [(one["label"], one["data"]) for one in series] == [
+        ("parser", [9]),
+        ("types", [7]),
+        ("tests", [5]),
+        ("Other", [5]),
+    ]
+
+
+def test_a_single_failure_class_names_no_color() -> None:
+    """A failure chart with one class leaves the color to the renderer, which gives the text color."""
+    modes = [{"job": "stage", "failure_class": "parser", "count": 9}]
+    data = _review_data().model_copy(
+        update={"self_improvement": SelfImprovementReview(failure_modes=modes)}
+    )
+    charts = _page_charts(render_review_page(data))
+    _assert_series_colors({"failures": charts["chart-si-failure-modes"]})
+
+
+def _trend(*metrics: tuple[str, dict[str, float]]) -> dict[str, Any]:
+    """Draw the trend chart of the weeks W48 to W50 from the readings of each metric."""
+    review = _review_data()
+    current = review.window.id
+    history = ReviewHistory(
+        prior_windows=["2026-W48", "2026-W49"],
+        metric_deltas=[
+            MetricHistoryDelta(
+                fact_id=fact_id,
+                section="activity",
+                unit="count",
+                current=2.0,
+                series=[
+                    MetricTrendPoint(window_id=week or current, value=value)
+                    for week, value in readings.items()
+                ],
+            )
+            for fact_id, readings in metrics
+        ],
+    )
+    page = render_review_page(review.model_copy(update={"history": history}))
+    return _page_charts(page)["chart-activity-trend"]
+
+
+def test_the_trend_chart_draws_each_reading_in_its_week() -> None:
+    """A week with no reading of a metric is a gap in its line. The next value does not move into
+    that week."""
+    chart = _trend(
+        ("git.commits", {"2026-W48": 10.0, "2026-W49": 20.0, "": 30.0}),
+        ("listing.issues_closed", {"2026-W48": 1.0, "": 9.0}),
+    )
+    assert chart["labels"][:2] == ["2026-W48", "2026-W49"]
+    assert [one["data"] for one in chart["datasets"]] == [[10.0, 20.0, 30.0], [1.0, None, 9.0]]
+
+
+def test_a_trend_chart_with_one_metric_names_no_color() -> None:
+    """When only the commits have a reading, the line has the text color of the renderer."""
+    _assert_series_colors({"trend": _trend(("git.commits", {"2026-W48": 10.0, "": 30.0}))})
+
+
+def test_an_entity_keeps_its_color_in_the_trend_and_the_label_charts() -> None:
+    """The trend chart of 4 metrics has no more than 3 colored series, and an entity has the same
+    color as in the chart of the labels."""
+    history = ReviewHistory(
+        prior_windows=["2026-W48"],
+        metric_deltas=[
+            MetricHistoryDelta(
+                fact_id=fact_id,
+                section="activity",
+                unit="count",
+                current=2.0,
+                series=[
+                    MetricTrendPoint(window_id="2026-W48", value=1.0),
+                    MetricTrendPoint(window_id="2026-W49", value=2.0),
+                ],
+            )
+            for fact_id in (
+                "git.commits",
+                "listing.issues_opened",
+                "listing.issues_closed",
+                "listing.pulls_merged",
+            )
+        ],
+    )
+    review = _review_data()
+    row = {"label": "type/fix", "family": "type", "issues_closed": 1, "pulls_merged": 1}
+    labels = review.facts[0].model_copy(update={"id": "listing.work_by_label", "value": [row]})
+    data = review.model_copy(update={"history": history, "facts": [*review.facts, labels]})
+    charts = _page_charts(render_review_page(data))
+    _assert_series_colors(charts)
+    trend, by_label = (
+        {one["label"]: one["color"] for one in charts[chart_id]["datasets"]}
+        for chart_id in ("chart-activity-trend", "chart-work-by-label")
+    )
+    assert len(trend) == 4
+    assert by_label.items() <= trend.items()

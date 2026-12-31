@@ -40,11 +40,15 @@ The console SHALL load the status, severity, and chrome styles from `src/devops_
 - **THEN** `status.ok` is `green`, `status.error` is `bold red`, and `console.highlight` is `False`
 
 ### Requirement: Status mark and word
-The status helper SHALL render each `StatusRole` with one mark and one word: `✓ OK`, `! Warn`, `✗ Fail`, and `i Info`.
+The status helper SHALL render each `StatusRole` with one mark and one word: `✓ OK`, `! Warn`, `✗ Fail`, `i Info` and `? Not known`. A state word that has no role SHALL render as `? Not known`.
 
 #### Scenario: Status rendering
-- **WHEN** a test renders OK, Warn, Fail, and Info through `format_status`
-- **THEN** the rendered text holds `✓ OK`, `! Warn`, `✗ Fail`, and `i Info`
+- **WHEN** a test renders OK, Warn, Fail, Info and Unknown through `format_status`
+- **THEN** the rendered text holds `✓ OK`, `! Warn`, `✗ Fail`, `i Info` and `? Not known`
+
+#### Scenario: A state word with no role
+- **WHEN** `format_status` renders a word that has no role
+- **THEN** the rendered text is `? Not known`
 
 ### Requirement: Single severity map
 Terminal severity rendering SHALL use the single severity map `SEV_COLOR_MAP` in `src/devops_cli/output/formatters/scalars.py` (`CRITICAL` -> `sev.critical`, `HIGH` -> `sev.high`, `MEDIUM` -> `sev.medium`, `LOW` -> `sev.low`, `INFO` -> `sev.info`), and `src/devops_cli/review/report.py`, `src/devops_cli/commands/review.py`, and `src/devops_cli/commands/scan.py` SHALL import and use it.
@@ -72,7 +76,7 @@ With `NO_COLOR=1` set, status output SHALL preserve the marks and words without 
 
 #### Scenario: NO_COLOR snapshot
 - **WHEN** status output renders with `NO_COLOR=1`
-- **THEN** the output keeps the marks and words (`✓ OK`, `! Warn`, `✗ Fail`, `i Info`) and emits no color escape sequence
+- **THEN** the output keeps the marks and words (`✓ OK`, `! Warn`, `✗ Fail`, `i Info`, `? Not known`) and emits no color escape sequence
 
 ### Requirement: Textual theme setting
 `DashboardApp` SHALL register `devops-dark` and `devops-light` from `textual_theme`, default to `devops-dark`, and switch to `devops-light` when `ui.theme` is `"light"`.

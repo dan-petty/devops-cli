@@ -104,6 +104,7 @@ export function resolveChartPalette(): ChartPalette {
     border: read("--color-border-strong"),
     sans: read("--font-family-sans"),
     colors: {
+      fg: read("--color-fg"),
       accent: read("--color-accent"),
       ok: read("--color-status-ok"),
       warn: read("--color-status-warn"),
@@ -115,6 +116,7 @@ export function resolveChartPalette(): ChartPalette {
       cat1: read("--color-data-cat-1"),
       cat2: read("--color-data-cat-2"),
       cat3: read("--color-data-cat-3"),
+      // Only a stored page of an earlier version names these three keys (DESIGN.md C7).
       cat4: read("--color-data-div-1"),
       cat5: read("--color-data-div-9"),
       cat6: read("--color-amber"),
