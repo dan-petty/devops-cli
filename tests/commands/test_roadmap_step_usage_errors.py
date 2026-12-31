@@ -131,6 +131,24 @@ def test_usage_errors_cli_runs_and_writes_json_line(
     assert payload["mode"] == "plan"
 
 
+def test_a_loki_url_with_no_host_is_refused_naming_the_option(cli: Cli, web: WebFake) -> None:
+    """`--loki-url https:/example.org` stops before a request, naming `--loki-url`."""
+    result = cli(
+        "roadmap",
+        "step",
+        "usage-errors",
+        "--repo",
+        "example/project",
+        "--loki-url",
+        "https:/example.org",
+    )
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --loki-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
 @pytest.mark.parametrize(
     ("argv", "expected_snippet"),
     [

@@ -963,6 +963,8 @@ def rollup_cmd(
     ] = False,
 ) -> None:
     """Roll up daily LiteLLM gateway failures by model group and error class into the store."""
+    if prometheus_url is not None:
+        service_base_url(prometheus_url, "--prometheus-url")
     try:
         target_day = resolve_rollup_day(day)
         resolved_model_label = validate_label_name(model_label, option="--model-label")

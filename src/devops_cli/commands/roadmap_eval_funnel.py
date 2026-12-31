@@ -15,6 +15,7 @@ import typer
 
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_JSON
 from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run, render_request_plan
+from devops_cli.http.urls import service_base_url
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import write_stdout
 from devops_cli.output.serialization import emit_serialized
@@ -68,6 +69,8 @@ def funnel_cmd(
         resolve_funnel_repos,
     )
 
+    if loki_url is not None:
+        service_base_url(loki_url, "--loki-url")
     since_dt = parse_since(since)
     repos = resolve_funnel_repos(repo)
     url = resolve_loki_url(loki_url)
