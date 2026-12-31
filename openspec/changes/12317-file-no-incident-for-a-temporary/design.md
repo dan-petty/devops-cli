@@ -27,11 +27,10 @@ So the shared script starts no failed job of a `push` run of `main`. The support
 
 **Non-Goals:**
 
-- Move the pin of the reusable workflow to the release of dan-petty/github-workflows#379. That pin update is a follow-up.
 - Read job logs in the incident step to judge whether the cause is temporary. The reusable workflow does that.
 - Start a workflow attempt from the incident step.
 - Change the incident body, the evidence reads, the episode key, the repeat comment or any Alertmanager or SLO trigger.
-- Change the workflow list, the `gate-jobs` input or the pinned version of the reusable workflow.
+- Change the workflow list or the `gate-jobs` input.
 
 ## Decisions
 
@@ -50,7 +49,7 @@ Change the job condition of `.github/workflows/rerun-transient.yml:33-36` to:
 
 `run_attempt == 1` and `conclusion != 'success'` stay, so GitHub starts one new attempt for each failed run, not another attempt for a run that already got one. The `workflow_run` trigger already fires for a `push` run of `main`: it lists workflows and the type `completed` and no branch filter (`.github/workflows/rerun-transient.yml:15-28`). `head_branch` of a `push` workflow run is the branch that received the push.
 
-The shared script at the pinned commit `357f4f5` leaves each run that is not of a pull request, so no failed job of `main` starts again today. D1 is safe before the shared script changes: the job runs the script, and the script prints its reason and starts nothing. The support for a `push` run of the default branch is dan-petty/github-workflows#379. D1 starts the failed jobs of a `push` run of `main` again when the pin of `.github/workflows/rerun-transient.yml` moves to the release of `dan-petty/github-workflows` that holds #379. That pin move and its post-merge read are a follow-up outside this change.
+The shared script at the pinned commit `357f4f5` leaves each run that is not of a pull request, so no failed job of `main` starts again today. D1 is safe before the shared script changes: the job runs the script, and the script prints its reason and starts nothing. The support for a `push` run of the default branch is dan-petty/github-workflows#379. D1 starts the failed jobs of a `push` run of `main` again when the pin of `.github/workflows/rerun-transient.yml` moves to the release of `dan-petty/github-workflows` that holds #379. That pin move is task 2.2 of this change, and it depends on the release of dan-petty/github-workflows that holds #379. The post-merge read of the rerun workflow is a pending agent check of `tasks.md`.
 
 Update the comment that heads the file (`:3-10`), which names pull requests only, to say that the job covers a pull request run and a `push` run of `main`. The permission list (`:39-43`) stays as it is; the reusable workflow decides what it writes.
 
@@ -104,7 +103,7 @@ Add one bullet under "Incident responder" in `docs/CLUSTER.md`, after "One comme
 - A fault that the reusable workflow does not recognize as temporary leaves `main` red for the 15-minute window before the incident files. Mitigation: the window is one constant, and the incident still files at its end; no fault stays invisible.
 - A first attempt of a run that is cancelled or times out: the incident step files only for `CheckBucket.FAIL`, and a cancelled check lands in `CheckBucket.CANCEL` (`BUCKET_CLASSIFIER_MAP`, `src/devops_cli/github/check_verdict.py:47-68`), so a cancel files no incident.
 - Each run of the incident step with a failed required check makes one more GitHub request (`/actions/runs?head_sha=`). Mitigation: one request for the commit, whatever the count of failed checks, and no request when no required check failed.
-- D1 alone starts no failed job of a `push` run of `main` until the pin moves to the release of dan-petty/github-workflows#379. Until then the change only delays the incident by 15 minutes for a first attempt of `main`. Mitigation: the pin update is a named follow-up, and the incident gate still files at the end of the window.
+- D1 alone starts no failed job of a `push` run of `main` until the pin moves to the release of dan-petty/github-workflows#379. Until then the change only delays the incident by 15 minutes for a first attempt of `main`. Mitigation: the pin update is task 2.2 of this change, and the incident gate still files at the end of the window.
 - The script at the current pin was written for a pull request run, and a `push` run of `main` has no pull request to comment on. dan-petty/github-workflows#379 covers the handling of a `push` run.
 
 ## Open Questions
@@ -113,4 +112,4 @@ Add one bullet under "Incident responder" in `docs/CLUSTER.md`, after "One comme
 
 ## Migration Plan
 
-No migration. The gate reads a new optional field of `PRCheckItem` and a new endpoint the token can already read. A revert of the workflow condition restores the `pull_request` rule, and a red first attempt of `main` then files the incident again after the 15-minute window. D1 takes effect on a `push` run of `main` after the pin update to the release of dan-petty/github-workflows#379.
+No migration. The gate reads a new optional field of `PRCheckItem` and a new endpoint the token can already read. A revert of the workflow condition restores the `pull_request` rule, and a red first attempt of `main` then files the incident again after the 15-minute window. D1 takes effect on a `push` run of `main` after task 2.2 moves the pin to the release of dan-petty/github-workflows that holds #379.
