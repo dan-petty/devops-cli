@@ -1912,7 +1912,9 @@ def test_private_root_dry_run_prints_requests_and_makes_none(
     assert github_api.sent == []
     assert api.writes == []
     assert host.verbs == []
-    assert "tofu plan" in result.output
+    assert "tofu init -no-color" in result.output
+    assert "tofu plan -no-color" in result.output
+    assert "tofu show -no-color" in result.output
     assert "tofu apply" not in result.output
 
     plan_file = tmp_path / "reviewed.tfplan"
@@ -1930,8 +1932,8 @@ def test_private_root_dry_run_prints_requests_and_makes_none(
         ],
     )
     assert result_apply.exit_code == 0, result_apply.output
-    assert "tofu apply" in result_apply.output
-    assert "tofu plan -refresh-only" in result_apply.output
+    assert "tofu apply -no-color" in result_apply.output
+    assert "tofu plan -no-color -refresh-only" in result_apply.output
 
 
 def test_private_root_review_args_reject_incomplete_missing_or_public_root(

@@ -326,12 +326,17 @@ after it, as the reviewed path does.
 
 ### Requirement: Converge passes no color to each OpenTofu step
 
-`_tofu` of `devops tf converge` SHALL pass `-no-color` to OpenTofu directly after the subcommand of the step, for each step that the run starts: `init`, `plan`, `show` and `apply`. OpenTofu v1.13.13 refuses `-no-color` before the subcommand with `Error: Failed to parse command-line options`.
+`_tofu` of `devops tf converge` SHALL pass `-no-color` to OpenTofu directly after the subcommand of the step, for each step that the run starts: `init`, `plan`, `show` and `apply`. OpenTofu v1.13.13 refuses `-no-color` before the subcommand with `Error: Failed to parse command-line options`. The request plan of `plan_converge` SHALL hold the same argument list, so the dry run prints the exact commands that the run starts.
 
 #### Scenario: Each converge step runs OpenTofu with no color
 
 - **WHEN** a test runs `devops tf converge` against a stubbed process edge and records the argument list of each `tofu` call
 - **THEN** each recorded argument list holds `-no-color` directly after the subcommand of the step
+
+#### Scenario: The dry run lists the same OpenTofu commands
+
+- **WHEN** a test runs `devops tf converge --dry-run`
+- **THEN** each printed OpenTofu command holds `-no-color` directly after the subcommand of the step
 
 ### Requirement: A failed converge step keeps each OpenTofu error diagnostic
 

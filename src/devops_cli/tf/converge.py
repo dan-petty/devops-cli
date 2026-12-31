@@ -897,14 +897,19 @@ def _diagnostic_detail(output: str) -> list[str]:
     return [line for line in lines[first:] if line]
 
 
+def _no_color(argv: Sequence[str]) -> tuple[str, ...]:
+    """The command with `-no-color` directly after the subcommand, where OpenTofu takes it."""
+    return (argv[0], argv[1], "-no-color", *argv[2:])
+
+
 def _tofu(
     context: ConvergeContext, step: str, argv: Sequence[str], *, capture: bool = False
 ) -> str:
     """Run one OpenTofu command in the root, with the token and the kube settings, with no color,
-    and stop on a failed exit code. `-no-color` comes after the subcommand, where OpenTofu takes
-    it."""
+    and stop on a failed exit code."""
+    argv = _no_color(argv)
     result = run_subprocess(
-        [argv[0], argv[1], "-no-color", *argv[2:]],
+        argv,
         cwd=context.root,
         env=dict(context.env),
         capture_output=True,
@@ -1257,26 +1262,30 @@ def plan_converge(
         ),
     ]
     init_request = PlannedRequest(
-        "EXEC", "tofu init", tuple(build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
+        "EXEC",
+        "tofu init",
+        _no_color(build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT)),
     )
     if plan_file is not None:
         snapshot_before, snapshot_after = _ruleset_snapshot_requests(base, "the saved plan")
         return [
             *preflight_requests,
             init_request,
-            PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", str(plan_file))),
+            PlannedRequest(
+                "EXEC", "tofu show", _no_color((_BINARY, "show", "-json", str(plan_file)))
+            ),
             *snapshot_before,
             PlannedRequest(
                 "EXEC",
                 "tofu apply",
-                (_BINARY, "apply", str(plan_file)),
+                _no_color((_BINARY, "apply", str(plan_file))),
                 condition="the saved plan SHA-256 matches --reviewed-sha256 and counts pass",
             ),
             snapshot_after,
             PlannedRequest(
                 "EXEC",
                 "tofu plan -refresh-only",
-                (_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-lock=false"),
+                _no_color((_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-lock=false")),
             ),
         ]
     move_requests = [
@@ -1309,9 +1318,9 @@ def plan_converge(
         PlannedRequest(
             "EXEC",
             "tofu plan",
-            tuple(build_tf_plan_cmd(_BINARY, out=plan_target, extra_args=_NO_PROMPT)),
+            _no_color(build_tf_plan_cmd(_BINARY, out=plan_target, extra_args=_NO_PROMPT)),
         ),
-        PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", plan_target)),
+        PlannedRequest("EXEC", "tofu show", _no_color((_BINARY, "show", "-json", plan_target))),
     ]
     if context.requires_plan_review:
         return [*preflight_requests, *move_requests, *plan_and_show]
@@ -1324,13 +1333,13 @@ def plan_converge(
         PlannedRequest(
             "EXEC",
             "tofu apply",
-            (_BINARY, "apply", plan_target),
+            _no_color((_BINARY, "apply", plan_target)),
             condition="the plan holds 0 to add, 0 to destroy, and no change outside the allowed list",
         ),
         snapshot_after,
         PlannedRequest(
             "EXEC",
             "tofu plan -refresh-only",
-            (_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-lock=false"),
+            _no_color((_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-lock=false")),
         ),
     ]
