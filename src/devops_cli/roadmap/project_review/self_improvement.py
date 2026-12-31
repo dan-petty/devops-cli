@@ -18,7 +18,7 @@ from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.http.egress import EgressLevel, configured_level
 from devops_cli.models.prometheus import PrometheusQueryResult
-from devops_cli.roadmap.job_grade import GradeWindow, JobGrade
+from devops_cli.roadmap.job_grade import GradeWindow
 from devops_cli.roadmap.job_grade_report import build_grade_report, plan_grade_queries
 from devops_cli.roadmap.job_result import LINE_PREFIX
 from devops_cli.roadmap.project_review.catalog import ReaderKind, namespaces_value, utc_text
@@ -554,9 +554,7 @@ def _collect_grade_rows(
                     "infra_share": wf.infra_share,
                 }
             )
-            if cur.grade is not JobGrade.TOO_FEW and (
-                not cur.grade.value.isdigit() or int(cur.grade.value) >= _EFFICIENCY_MIN_GRADE
-            ):
+            if cur.grade.value.isdigit() and int(cur.grade.value) >= _EFFICIENCY_MIN_GRADE:
                 efficiency_rows.append(
                     {
                         "job": wf.job,
