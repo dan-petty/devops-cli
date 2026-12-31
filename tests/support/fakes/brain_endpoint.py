@@ -25,6 +25,7 @@ BRAIN_URL: Final = "https://brain.example.com/brain/mcp"
 BRAIN_TOKEN: Final = "brain-" + "c" * 40
 MCP_TOKEN: Final = "other-" + "m" * 40
 _CLIENT_TIMEOUT_SECONDS: Final = 60.0
+_SERVER_BUDGET_SECONDS: Final = 30.0
 
 
 class BrainEndpointFake:
@@ -105,6 +106,9 @@ def brain_endpoint(
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_URL", BRAIN_URL)
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_TOKEN", BRAIN_TOKEN)
     monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", MCP_TOKEN)
+    monkeypatch.setenv(
+        "DEVOPS_CLI_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS", str(_SERVER_BUDGET_SECONDS)
+    )
     monkeypatch.setattr(
         brain_client, "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS", _CLIENT_TIMEOUT_SECONDS
     )
