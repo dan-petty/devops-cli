@@ -1517,7 +1517,9 @@ class DocsMessages:
         "The Vue renderer shows it as text."
     )
     site_raw_html_defects: str = (
-        "The Vue docs site holds raw HTML tags that the renderer shows as text: {findings}."
+        "The Vue docs site holds raw HTML tags that the renderer shows as text: {findings}. "
+        "The one HTML block that it permits is the picture pair of rule D3 in docs/DESIGN.md of "
+        "devops-cli."
     )
 
 

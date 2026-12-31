@@ -157,7 +157,7 @@ def _write_docs_repository(root: Path) -> Path:
     holds a code block and a table."""
     (root / "docs").mkdir(parents=True)
     (root / "README.md").write_text("# Frame Demo\n\nThe first line.\n", encoding="utf-8")
-    (root / "AGENTS.md").write_text("# Agent rules\n", encoding="utf-8")
+    (root / "CONTEXT.md").write_text("# Project terms\n", encoding="utf-8")
     (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
     (root / "docs" / "guide.md").write_text(
         "# Install guide\n\n```bash\nmake install\n```\n\n"
@@ -284,6 +284,7 @@ def test_a_page_with_a_diagram_loads_the_pinned_mermaid_after_the_bundle(
     library = (out_dir / "docs/assets/js/mermaid.min.js").read_text(encoding="utf-8")
     assert library == "mermaid 1.2.3\n"
     assert _scripts(out_dir) == {
+        "404.html": ["/demo/assets/ui/devops-ui.iife.js"],
         "docs/guide/index.html": [
             "../../assets/ui/devops-ui.iife.js",
             "../../docs/assets/js/mermaid.min.js",
@@ -344,8 +345,8 @@ def test_the_home_page_is_the_first_entry_of_the_default_navigation(
     home_html = (out_dir / "index.html").read_text(encoding="utf-8")
     guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
     assert (_nav_hrefs(home_html), _nav_hrefs(guide_html)) == (
-        ["./", "AGENTS/", "CHANGELOG/", "docs/guide/"],
-        ["../../", "../../AGENTS/", "../../CHANGELOG/", "../../docs/guide/"],
+        ["./", "CHANGELOG/", "CONTEXT/", "docs/guide/"],
+        ["../../", "../../CHANGELOG/", "../../CONTEXT/", "../../docs/guide/"],
     )
     assert home_html.count('aria-current="page"') == 1
     assert '<a class="md-nav__link docs-site__nav-link" href="./" aria-current="page">' in home_html
@@ -445,7 +446,8 @@ def test_the_head_names_the_image_of_the_settings(
 def test_the_head_holds_no_empty_tag_without_the_site_settings(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
-    """A repository with no `zensical.toml` gives a page with a title and no empty description."""
+    """A repository with no `zensical.toml` gives a page with a title and no empty description. The
+    address is the one that GitHub Pages gives the repository."""
     _stub_git(process_fake)
     repo = _write_docs_repository(tmp_path / "frame-demo")
     out_dir = tmp_path / "built-site"
@@ -455,6 +457,7 @@ def test_the_head_holds_no_empty_tag_without_the_site_settings(
     assert _link_tags((out_dir / "index.html").read_text(encoding="utf-8")) == {
         "og:type": "website",
         "og:title": "Frame Demo — demo",
+        "og:url": "https://example.github.io/demo/",
         "twitter:card": "summary",
     }
 
@@ -641,7 +644,7 @@ def test_full_repo_with_nav_yml_and_zensical_toml_preserves_nav_and_version(
     report = build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
 
     assert report.build.version == "1.2.3"
-    assert report.built_pages >= 10
+    assert report.built_pages >= 9
     assert report.defects is not None
     assert report.defects.outside_nav == []
     assert report.defects.without_build_commit == []
