@@ -36,7 +36,7 @@ from devops_cli.exceptions.git import GitOperationError
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.phases import checkout as phases_checkout
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
+from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.steps import fix_conflict, fix_conflict_phases
 from devops_cli.roadmap.steps.fix_conflict import (
     FixConflictReport,
@@ -501,7 +501,7 @@ def test_run_fix_conflict_scenarios(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert "model" in rep_plan.reason
     rep_code = run_fix_conflict(store, REPO, num, confirm=True)
     assert rep_code.result == FixConflictResult.STOPPED
-    assert "could not be resolved by Tier 1" in rep_code.reason
+    assert _NOT_SETTLED in rep_code.reason
 
 
 def test_fix_conflict_internal_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -601,7 +601,7 @@ _WRITTEN = (
 _SPEC = "openspec/specs/test-cap/spec.md"
 _DOCS = "docs/CLI_REFERENCE.md"
 _LOCK = "uv.lock"
-_NOT_SETTLED = "Conflict could not be resolved by Tier 1"
+_NOT_SETTLED = "No rule and no model settled the conflict"
 
 
 @dataclass(frozen=True)
@@ -1453,7 +1453,7 @@ def test_a_claim_after_a_stop_of_the_agent_keeps_the_stop(
     assert item is not None
     assert (report.result, report.reason, report.rounds) == (
         FixConflictResult.STOPPED,
-        _NOT_SETTLED,
+        f"{_NOT_SETTLED}: No rule settles the file, and the step has no model.",
         1,
     )
     assert item.job_record.get(FixConflictRecordKey.RESULT) == FixConflictResult.STOPPED.value
@@ -1484,7 +1484,7 @@ def test_model_settles_source_conflict_without_github_token_and_stops_on_unsettl
         return json.dumps(
             ConflictResolution(
                 resolved=True,
-                files=(ResolvedConflictFile(path=source, content="A = 1 + 2\n"),),
+                blocks=(ResolvedBlock(path=source, block=1, text="A = 1 + 2\n"),),
             ).model_dump()
         )
 
@@ -1516,6 +1516,7 @@ def test_model_settles_source_conflict_without_github_token_and_stops_on_unsettl
 
     assert stopped.result is FixConflictResult.STOPPED
     assert stopped.failure == "conflict"
+    assert stopped.reason == f"{_NOT_SETTLED}: ambiguous"
     assert pull_unsettled.pushed() == pull_unsettled.head
 
 

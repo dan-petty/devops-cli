@@ -7,7 +7,7 @@ generated documents, `uv.lock`, and OpenSpec archive paths with the shared rules
 branch (`git checkout --ours`, or `git rm` when that side has no file), and runs `uv lock` again
 for a conflict of `uv.lock`. It runs no generator of the documents: the checks of the pull request
 find a stale document. Other unmerged paths go to the shared model conflict resolver
-(`settle_stop`), and the round stops when the model cannot settle them. Each
+(`settle_stop`), and the round stops with the reason when the model cannot settle them. Each
 round that reaches the agent phase counts in the record, which `prepare` writes before the agent
 runs; one that does not end `resolved`, also on an error, aborts the rebase and gives the clone back
 the judged head. A failed program of tier 1 gives its exit status and the end of its output in the
@@ -86,7 +86,7 @@ _RELEASE_PATHS: Final[frozenset[str]] = frozenset(
         "release-please-config.json",
     }
 )
-NOT_SETTLED: Final[str] = "Conflict could not be resolved by Tier 1"
+NOT_SETTLED: Final[str] = "No rule and no model settled the conflict"
 _RUNNER_NOTE: Final[str] = (
     "Tier 1 runs code of the pull request (`uv lock`), so it runs only with --confirm in a runner "
     "Job."

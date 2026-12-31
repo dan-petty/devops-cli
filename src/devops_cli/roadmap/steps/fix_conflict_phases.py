@@ -79,9 +79,9 @@ from devops_cli.roadmap.phases.publish import (
     publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import (
+    ConflictedFile,
     ConflictResolution,
     ConflictResolver,
-    ConflictSide,
     rebase_in_progress,
     rebase_onto,
     resolve_stop_with_model,
@@ -310,7 +310,7 @@ def _conflict_resolver(
     if model is None and model_loader is None:
         return None
 
-    def resolve(conflicts: Sequence[ConflictSide], scope: str) -> ConflictResolution | None:
+    def resolve(conflicts: Sequence[ConflictedFile], scope: str) -> ConflictResolution:
         active_model, active_window = (
             (model, window) if model is not None else model_loader(item)  # type: ignore[misc]
         )
@@ -356,8 +356,9 @@ def _rebase(
     if not ended.started:
         return _stopped(mask_secrets(str(ended.error)))
     if ended.error is not None:
+        unsettled = f"{fix_conflict.NOT_SETTLED}: {ended.reason}"
         return _stopped(
-            mask_secrets(str(ended.error)) if ended.stuck else fix_conflict.NOT_SETTLED,
+            mask_secrets(str(ended.error) if ended.stuck else unsettled),
             failure=FailureClass.CONFLICT.value,
         )
     return None
