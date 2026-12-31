@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.4](https://github.com/dan-petty/devops-cli/compare/v0.460.3...v0.460.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** give each image of a long paragraph a raw ([#12301](https://github.com/dan-petty/devops-cli/issues/12301)) ([7fa7693](https://github.com/dan-petty/devops-cli/commit/7fa769396534e2462706af028658d9d526bd85ff))
+
 ## [0.460.3](https://github.com/dan-petty/devops-cli/compare/v0.460.2...v0.460.3) (2026-12-31)
 
 
