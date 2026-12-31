@@ -4166,6 +4166,35 @@ class RoadmapMessages:
         "Then comment `implement: retry`."
     )
     implement_comment_check: str = "Failed check: `{name}`.\n\n"
+    renovate_repair_body: str = (
+        "## Problem\n\n"
+        "Renovate pull request #{number}, `{title}`, opened {hours} hours ago. These checks fail on "
+        "its newest commit:\n\n{checks}\n\n"
+        "Nothing repaired them: no new run of the failed jobs and no rebase of Renovate.\n\n"
+        "## Change\n\n"
+        "1. Read the logs of the failed checks ({url}) and find the cause.\n"
+        "2. Open a pull request from the default branch. It holds the new version of the update and "
+        "the change that the checks need.\n"
+        "3. Push nothing to the branch `{branch}`. Renovate replaces the commits of that branch, "
+        "and GitHub merges it with no review.\n\n"
+        "When the new version cannot work yet, hold it back in the Renovate configuration of this "
+        "repository, and give the reason there.\n\n"
+        "## Acceptance\n\n"
+        "- Each check above passes with the new version, or the Renovate configuration holds the "
+        "version back and names the reason.\n"
+        "- After the merge, Renovate closes #{number}.\n\n"
+        "{marker}\n"
+    )
+    renovate_repair_plan: str = (
+        "renovate repair ({repo}), mode plan: would file an issue for {due} and close {ended}."
+    )
+    renovate_repair_filed: str = (
+        "renovate repair ({repo}): filed #{issue} for Renovate pull request #{pull}."
+    )
+    renovate_repair_ended: str = (
+        "The Renovate pull request of this issue is no longer open, and no work on this issue "
+        "started, so nothing is left to repair."
+    )
     watch_stop_comment: str = (
         "{marker}\nStopped at {step}.\n\n{failure}\n\nReason:\n\n{reason}\n\nThe item is "
         "Blocked: the implement Job ended at the draft, and no fix-checks Job takes this case. Fix "

@@ -19,6 +19,7 @@
 | `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | [Split](#the-split-of-a-stalled-item) (#4819) |
 | sweep | All repositories, or one repository for a webhook event | A schedule every 5 minutes; the router, which gives the event to the sweep, so the rows of that event are due (#11132) | `openspec/specs/roadmap-sweep/spec.md` |
 | `watch`, `ready`, `release_comments`, `retitle` and the redelivery | Steps of the sweep | Each sweep | `openspec/specs/roadmap-watch-row/spec.md` |
+| Renovate repair | One Renovate pull request that is still red `roadmap.renovate_repair.wait_hours` after it opened: one issue, with no Job and no model call | The end of each `watch` round that read GitHub with GraphQL | `openspec/specs/roadmap-renovate-repair/spec.md` |
 | implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
 | `fix-checks` | One head and one failed check of a bot pull request | `due_steps` of `watch`: the verdict FAILED, with the class test, lint, types or plan defect, or a green head whose reviews ask for a fix (the check `roadmap review`) | `openspec/specs/roadmap-fix-checks/spec.md` |
 | `fix-conflict` | One base and one head of an open same-repo pull request from a trusted author or a bot | `due_steps` of `watch`: the verdict CONFLICT | `openspec/specs/roadmap-fix-conflict/spec.md` |

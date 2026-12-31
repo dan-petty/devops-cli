@@ -298,6 +298,11 @@ data:
       # `plan` (ending 2026-12-12 18:28 UTC); merge on or after that time sets the mode (#6043).
       fix_conflict:
         mode: "on"
+      # The watch row files one issue for a Renovate pull request that is still red 6 hours after it
+      # opened, at most 1 a day and 2 open for each repository (code defaults). `off` does nothing,
+      # `plan` logs the issue and writes nothing, and `on` files it.
+      renovate_repair:
+        mode: "on"
       # The step review asks two reviewers about each green head of a bot pull request (#5969,
       # #5521). `off` sends no request, `plan` judges and logs the verdict and writes nothing, and
       # `on` posts one COMMENT review for each reviewer, writes the verdict label, and lets only a

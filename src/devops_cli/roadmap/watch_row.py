@@ -133,6 +133,11 @@ from devops_cli.roadmap.phases.publish import plan_workflows
 from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
+from devops_cli.roadmap.renovate_repair import (
+    OpenPullChecks,
+    RenovateRepairRound,
+    run_renovate_repair_round,
+)
 from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
 from devops_cli.roadmap.stage.stage import StageResult
 from devops_cli.roadmap.stage.stage_size import missing_effort
@@ -233,6 +238,7 @@ _OPEN_ROADMAP_PULLS_QUERY: Final[str] = (
         autoMergeRequest {
           mergeMethod
         }
+        createdAt
         headRefOid
         headRefName
         baseRefName
@@ -266,6 +272,7 @@ _OPEN_ROADMAP_PULLS_QUERY: Final[str] = (
                     ... on StatusContext {
                       context
                       state
+                      createdAt
                     }
                   }
                 }
@@ -339,6 +346,7 @@ class WatchRoundResult:
     review_due: tuple[int, ...] = ()
     reviews: ReviewRound = field(default_factory=ReviewRound)
     held_pre_merge: tuple[int, ...] = ()
+    renovate: RenovateRepairRound = field(default_factory=RenovateRepairRound)
 
     def to_json(self) -> str:
         """One structured JSON result line for the watch round."""
@@ -505,6 +513,7 @@ class _WatchContext:
     review_due: list[int] = field(default_factory=list[int])
     review_due_details: dict[int, ReviewDue] = field(default_factory=dict[int, ReviewDue])
     held_pre_merge: list[int] = field(default_factory=list[int])
+    open_pulls: list[OpenPullChecks] | None = None
     total_conflicted: int = 0
     watched_count: int = 0
 
@@ -1551,6 +1560,33 @@ def _hold_pre_merge(
     ctx.held_pre_merge.append(pr_number)
 
 
+def _open_pull_checks(node: Mapping[str, Any]) -> OpenPullChecks:
+    """The facts of one GraphQL pull request node that the Renovate repair round reads."""
+    commit_nodes = (node.get("commits") or {}).get("nodes") or []
+    commit = (commit_nodes[0].get("commit") or {}) if commit_nodes else {}
+    contexts = _latest_contexts(
+        ((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
+    )
+    buckets = [(context, _resolve_context_bucket(context)[0]) for context in contexts]
+    failed = [context for context, bucket in buckets if bucket is CheckBucket.FAIL]
+    ends = [end for run in failed if (end := run.get("completedAt") or run.get("createdAt"))]
+    created = node.get("createdAt")
+    return OpenPullChecks(
+        number=int(node["number"]),
+        title=str(node.get("title") or ""),
+        author=str((node.get("author") or {}).get("login") or ""),
+        head_ref=str(node.get("headRefName") or ""),
+        body=str(node.get("body") or ""),
+        labels=tuple(
+            str(label.get("name") or "") for label in (node.get("labels") or {}).get("nodes") or []
+        ),
+        created_at=datetime.fromisoformat(created) if created else None,
+        failed=tuple(sorted({str(run.get("name") or run.get("context")) for run in failed})),
+        failed_at=max(map(datetime.fromisoformat, ends)) if ends else None,
+        pending=any(bucket is CheckBucket.PENDING for _, bucket in buckets),
+    )
+
+
 def _process_graphql_nodes(
     ctx: _WatchContext, nodes: list[dict[str, Any]], default_branch: str
 ) -> None:
@@ -1836,6 +1872,7 @@ def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str
             use_graphql = False
 
     if use_graphql and graphql_nodes is not None:
+        ctx.open_pulls = [_open_pull_checks(node) for node in graphql_nodes]
         _process_graphql_nodes(ctx, graphql_nodes, default_branch)
     else:
         _process_rest_pulls(ctx, default_branch)
@@ -2020,6 +2057,13 @@ def watch_round(
     fixes = _run_fix_checks(ctx, ledger_path)
     conflicts = _run_conflict_round(ctx, default_branch, ledger_path)
     reviews = _run_review_launcher_round(ctx, ledger_path)
+    # The REST fallback reads no list of every open pull request with its checks, so a round of it
+    # files and closes no repair issue.
+    renovate = (
+        RenovateRepairRound()
+        if ctx.open_pulls is None
+        else run_renovate_repair_round(store, ctx.open_pulls, repo=repo, now=current_time)
+    )
 
     return WatchRoundResult(
         watched=ctx.watched_count,
@@ -2031,4 +2075,5 @@ def watch_round(
         review_due=tuple(ctx.review_due),
         reviews=reviews,
         held_pre_merge=tuple(ctx.held_pre_merge),
+        renovate=renovate,
     )
