@@ -864,6 +864,23 @@ def test_vue_build_excludes_html_comments_and_autolinks(
     assert report.defects.raw_html == []
 
 
+def test_vue_build_reports_a_tag_after_an_html_comment(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A raw HTML tag that follows an HTML comment gives a finding; a comment alone gives none."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path, "# Guide\n\n<!-- note --> <b>bold</b>\n\n<!-- only a comment -->\n"
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
+        ("docs/guide.md", 3, "<b>")
+    ]
+
+
 def test_vue_strict_build_ignores_a_tag_in_code(tmp_path: Path, process_fake: ProcessFake) -> None:
     """A `<div>` in a fenced code block or in backticks is no raw HTML tag of the page."""
     _stub_git(process_fake)

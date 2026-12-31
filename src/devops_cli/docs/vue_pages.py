@@ -69,6 +69,9 @@ _TAG_RE: Final = re.compile(r"<[^>]+>")
 # CommonMark read it. A comment, a processing instruction, a declaration and CDATA are no tag
 # (#10979); the docs generator and the synced-block tools write comments as markers.
 _TAG_START_RE: Final = re.compile(r"^</?[A-Za-z]")
+# An HTML comment of a block token, and the first raw HTML tag of the text that is left (#12296).
+_HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
+_RAW_TAG_RE: Final = re.compile(r"</?[A-Za-z][^>]*>")
 _BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 # One whitespace character becomes one hyphen, as GitHub does it. A punctuation character that
@@ -949,11 +952,17 @@ def _inline_raw_html(page: str, first_line: int, token: Token) -> list[RawHtmlTa
     return findings
 
 
-def _html_block_tag(token: Token) -> str:
-    """The first line of an HTML block token when it starts an HTML tag, else `""`."""
-    lines = token.content.splitlines()
-    first = lines[0].strip() if lines else ""
-    return first if _TAG_START_RE.match(first) else ""
+def _html_block_tag(token: Token) -> tuple[int, str]:
+    """The line offset and the text of the first raw HTML tag of an HTML block token.
+
+    Each HTML comment becomes its newlines only, so the line numbers of the rest keep (#12296).
+    The result is `(0, "")` when the block holds no tag outside its comments.
+    """
+    text = _HTML_COMMENT_RE.sub(lambda match: "\n" * match.group(0).count("\n"), token.content)
+    match = _RAW_TAG_RE.search(text)
+    if match is None:
+        return 0, ""
+    return text.count("\n", 0, match.start()), match.group(0)
 
 
 def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
@@ -961,8 +970,8 @@ def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
     if token.map is None:
         return []
     if token.type == "html_block":
-        tag = _html_block_tag(token)
-        return [RawHtmlTag(page=page, line=token.map[0] + 1, tag=tag)] if tag else []
+        offset, tag = _html_block_tag(token)
+        return [RawHtmlTag(page=page, line=token.map[0] + 1 + offset, tag=tag)] if tag else []
     if token.type == "inline":
         return _inline_raw_html(page, token.map[0] + 1, token)
     return []
