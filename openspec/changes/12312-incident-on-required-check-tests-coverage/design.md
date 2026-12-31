@@ -6,6 +6,10 @@ See `proposal.md` - Why. At plan time, six files name `ghcr.io/dan-petty/devtool
 
 The composite action `.github/actions/devtools-commands/action.yml` reads the digest from the `FROM` line of `.devcontainer/Dockerfile` (`:35`), builds the cache key `devtools-bin-<os>-<arch>-<digest>-<commands>` (`:41`) and restores `$RUNNER_TEMP/devtools-bin` from `actions/cache` (`:44-49`). It runs `docker buildx build --file .devcontainer/Dockerfile --target devtools-bin` only when the cache misses (`:54-64`). The host jobs of `ci.yml` run on GitHub-hosted `ubuntu-26.04` runners (`:49`, `:267`), and neither the action nor the job sets up `docker/setup-buildx-action` or imports a BuildKit cache. The container jobs (`ci.yml:154`, `design-tokens.yml:50`, `pr-checks.yml:39`, `rule-pack.yml:42`) pull the image directly before their steps.
 
+## Issue reconciliation
+
+The issue's proposed design asks to add `--no-cache` to `.github/actions/devtools-commands/action.yml` and to keep the `1.25.2` reference. This plan records that request as rejected and adopts the restore of `1.25.0` instead. The evidence in D2 shows that `--no-cache` cannot make GHCR serve the missing layer blobs, and that a fresh GitHub-hosted runner holds no BuildKit cache to discard. The plan keeps the issue open as the source of the incident evidence and does not build the rejected design.
+
 ## Goals / Non-Goals
 
 **Goals:**

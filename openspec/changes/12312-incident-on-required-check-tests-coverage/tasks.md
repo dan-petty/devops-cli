@@ -7,7 +7,7 @@ Reads: `.devcontainer/Dockerfile:10`, `Dockerfile:16`, `.github/workflows/ci.yml
 
 - [ ] 1.1 In `.devcontainer/Dockerfile`, `Dockerfile`, `.github/workflows/ci.yml`, `.github/workflows/design-tokens.yml`, `.github/workflows/pr-checks.yml` and `.github/workflows/rule-pack.yml`, replace each `ghcr.io/dan-petty/devtools:1.25.2@sha256:366ec26f2b22d26f94dbb205c9d9cd532f4e8ff3c9c576a515945c8a26545a0f` with `ghcr.io/dan-petty/devtools:1.25.0@sha256:d744ccd126a8651bd1a31a857ceec9bad7a865d4d20d2370ad5fdaf32e524497`. Change no other line. Do not edit `.github/actions/devtools-commands/action.yml` and add no `--no-cache`.
   - Verification: `$ git grep -n -E 'ghcr\.io/dan-petty/devtools:[^@ ]+@sha256:[0-9a-f]{64}' -- Dockerfile .devcontainer/Dockerfile .github/workflows` prints six lines, all with `1.25.0@sha256:d744ccd126a8651bd1a31a857ceec9bad7a865d4d20d2370ad5fdaf32e524497`
-  - Verification: `$ ! git grep -n '366ec26f2b22d26f94dbb205c9d9cd532f4e8ff3c9c576a515945c8a26545a0f' -- Dockerfile .devcontainer/Dockerfile .github` exits 0 with no line
+  - Verification: `$ git grep -q '366ec26f2b22d26f94dbb205c9d9cd532f4e8ff3c9c576a515945c8a26545a0f' -- Dockerfile .devcontainer/Dockerfile .github; test $? -eq 1` exits 0 with no line and fails on a git error
 - [ ] 1.2 Check the restored references with the repository validators and the existing pin invariant.
   - Verification: `$ uv run pre-commit run check-yaml --all-files --hook-stage manual`
   - Verification: `$ uv run pre-commit run actionlint --all-files --hook-stage manual`
