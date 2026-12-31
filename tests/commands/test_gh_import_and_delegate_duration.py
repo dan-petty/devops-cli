@@ -1,4 +1,5 @@
-"""Tests for lazy `implement_pull` import in `commands.pr` and `_delegate` import timing (#9222)."""
+"""Tests for the modules that `devops gh` and `devops pr` load at their start, and for the time of
+that load in the command duration."""
 
 from __future__ import annotations
 
@@ -14,38 +15,40 @@ from devops_cli import main as main_mod
 from devops_cli.telemetry.instruments import COMMAND_DURATION
 from tests.support.paths import REPO_ROOT
 
-_HEAVY_MODULE = "devops_cli.roadmap.implement.implement_pull"
+# The load of the implement job and of the model client took most of the time of a call that only
+# sends one request to GitHub (#9222, #12247).
+_HEAVY_MODULES = ("devops_cli.roadmap.implement.implement_pull", "pydantic_ai", "fastmcp")
 
 
-def _import_in_subprocess(module_name: str) -> subprocess.CompletedProcess[str]:
+@pytest.mark.live("python")
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import devops_cli.commands.gh",
+        "import devops_cli.commands.pr",
+        "from devops_cli.github.rate_limiter import count_request; "
+        "count_request('core', 'GET', None, {})",
+    ],
+    ids=["gh", "pr", "request"],
+)
+def test_a_github_command_loads_no_model_client(statement: str) -> None:
+    """A call such as `devops gh pr view` starts and counts its request without the code of the
+    agents."""
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
     code = (
-        f"import sys, {module_name}; "
-        f"assert {_HEAVY_MODULE!r} not in sys.modules, f'loaded {_HEAVY_MODULE}'"
+        f"import sys; {statement}; "
+        f"print(*(name for name in {_HEAVY_MODULES!r} if name in sys.modules))"
     )
-    return subprocess.run(
+    loaded = subprocess.run(
         [sys.executable, "-P", "-c", code],
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,
         timeout=60,
-        check=False,
+        check=True,
     )
-
-
-@pytest.mark.live("python")
-def test_gh_import_skips_implement_pull() -> None:
-    """Importing `devops_cli.commands.gh` does not load `roadmap.implement.implement_pull` (#9222)."""
-    proc = _import_in_subprocess("devops_cli.commands.gh")
-    assert proc.returncode == 0, proc.stderr
-
-
-@pytest.mark.live("python")
-def test_pr_import_skips_implement_pull() -> None:
-    """Importing `devops_cli.commands.pr` does not load `roadmap.implement.implement_pull` (#9222)."""
-    proc = _import_in_subprocess("devops_cli.commands.pr")
-    assert proc.returncode == 0, proc.stderr
+    assert loaded.stdout.split() == []
 
 
 def test_delegate_duration_includes_import(monkeypatch: pytest.MonkeyPatch) -> None:
