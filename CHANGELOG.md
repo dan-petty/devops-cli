@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.458.1](https://github.com/dan-petty/devops-cli/compare/v0.458.0...v0.458.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **roadmap:** check host of two more service URL options ([#12235](https://github.com/dan-petty/devops-cli/issues/12235)) ([8c641ef](https://github.com/dan-petty/devops-cli/commit/8c641ef9523f3aa446a3b25f6b8ed9a7ec3d9bc6))
+
 ## [0.458.0](https://github.com/dan-petty/devops-cli/compare/v0.457.1...v0.458.0) (2026-12-31)
 
 
