@@ -558,10 +558,12 @@ repos:
 
       # The limits of rule D4 for the documents that a site can publish: the root and `docs/`. Each
       # hook prints the flowchart from its first line to the place that breaks the limit.
+      # They do not read an indented fence.
       #
       # The first pattern finds 29 characters after the bracket that opens a box, with and without
       # quotes. pygrep reads bytes, so a character outside ASCII counts as two or more. The pattern
-      # skips the line of a group (`subgraph`), whose name can have 34 characters.
+      # skips the line of a group (`subgraph`), whose name can have 34 characters, and it does not read a
+      # slanted shape such as `[/"text"/]`.
       - id: pygrep-mermaid-box-name
         name: a box of a flowchart has a name of 28 characters or fewer (docs/DESIGN.md, D4)
         entry: '^```mermaid\s+flowchart\b(?:(?!^```).)*?^(?! *subgraph\b)[^\n]*?[\[({](?:"[^"\n]{29}|[^"\[\](){}\n]{29})[^\n]*'
@@ -570,11 +572,12 @@ repos:
         types: [markdown]
         files: ^(docs/|[^/]+$)
         stages: [pre-commit, manual]
-      # A box is an id with a bracket directly after it. The atomic group `(?>` keeps the run time
-      # linear.
+      # A box is an id with a bracket directly after it, at the start of a line or after `>`, `---` or
+      # `&`, with or without an edge label between them. So the line of a group and a label such as
+      # `run(cmd)` are no box. The atomic group `(?>` keeps the run time linear.
       - id: pygrep-mermaid-box-count
         name: a flowchart has 15 boxes or fewer (docs/DESIGN.md, D4)
-        entry: '^```mermaid\s+flowchart\b(?>(?:^ *subgraph\b[^\n]*|(?!^```|^ *subgraph\b).)*?\w[\[({]+["\w]){16}'
+        entry: '^```mermaid\s+flowchart\b(?>(?:(?!^```).)*?(?:^|(?:---|[>&])(?: *\|(?:"[^"\n]*"|[^|"\n])*\|)?)[ \t]*\w[\w.-]*[\[({]){16}'
         language: pygrep
         args: [--multiline]
         types: [markdown]
