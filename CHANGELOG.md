@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.11](https://github.com/dan-petty/devops-cli/compare/v0.460.10...v0.460.11) (2026-12-31)
+
+
+### Bug Fixes
+
+* **tests:** name the failed part of a brain search in the report ([#12330](https://github.com/dan-petty/devops-cli/issues/12330)) ([b535597](https://github.com/dan-petty/devops-cli/commit/b5355975e336725874fc69335b878a07f234b2b8))
+
 ## [0.460.10](https://github.com/dan-petty/devops-cli/compare/v0.460.9...v0.460.10) (2026-12-31)
 
 
