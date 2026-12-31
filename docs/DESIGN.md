@@ -334,6 +334,13 @@ devops design export --check --out assets/css
 
 In Python, `devops_cli.design.phosphor_css()` gives the five files as one text.
 
+The option `--service` selects the stylesheet of one [hosted service](#hosted-service-uis): `argocd` or `gitea`. The command then writes `<service>.css` to the directory and no other file. With `--check`, it compares the bytes of that file only. So the stylesheet can be in a directory with other files.
+
+```bash
+devops design export --service argocd --out <dir>
+devops design export --service argocd --check --out <dir>
+```
+
 ## Chart rules
 
 | Rule | Name | Rule text |
@@ -522,6 +529,8 @@ Each item applies the spec to its target. The rules of a target are in force whe
 ## Hosted service UIs
 
 Inventory of look-and-feel options supported by the upstream releases deployed through cluster ingress (#5186, #8882, #8905; cluster settings tracked in `dan-petty/homelab#294` for Argo CD and `dan-petty/homelab#1031` for Gitea and the start page).
+
+A repository takes the stylesheet of a service with `devops design export --service <service> --out <dir>` and checks its copy with the option `--check` ([Use the CSS in another repository](#use-the-css-in-another-repository)). The export does not write the standalone files `argocd-light.css` and `argocd-dark.css`.
 
 The start page of dan-petty/homelab is a Vue page (`dan-petty/homelab#1491`), so homelab loads no bundle of Homepage. The design base reaches the page through `devops design export`. `dan-petty/homelab#1979` is the item for the styles that dan-petty/homelab holds: the copy of `argocd.css` and the styles of the start page.
 

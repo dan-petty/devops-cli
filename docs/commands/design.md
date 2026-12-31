@@ -8,7 +8,7 @@ Work with the built CSS of the design base. The page is docs/DESIGN.md.
 
 ## `devops design export`
 
-**Write the built CSS of the design base from package data to a directory: the four token files tokens-base.css, tokens-light.css, tokens-dark.css and tokens-dark-explicit.css, and the component stylesheet phosphor.css. Another repository runs the command and copies no variable by hand. The page is docs/DESIGN.md.**
+**Write the built CSS of the design base from package data to a directory: the four token files tokens-base.css, tokens-light.css, tokens-dark.css and tokens-dark-explicit.css, and the component stylesheet phosphor.css, with fonts.css and the font files. With --service, write only the stylesheet of that hosted service. Another repository runs the command and copies no variable by hand. The page is docs/DESIGN.md.**
 
 ```bash
 devops design export [OPTIONS]
@@ -18,7 +18,8 @@ devops design export [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--out` | `path` | - | Directory that gets the five CSS files. The command makes it when absent. |
+| `--out` | `path` | - | Directory that gets the files. The command makes it when absent. |
 | `--check` | `boolean` | - | Write no file. Exit with code 1 and name each file of the directory that is absent or differs from the package data. |
+| `--service` | `choice (argocd\|gitea)` | - | Hosted service whose stylesheet is the one file of the export or of the check, \<service\>.css. Without it, the export has the files of the design base. |
 
 ---
