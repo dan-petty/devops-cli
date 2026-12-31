@@ -468,7 +468,7 @@ def read_state(
         return None
 
     tf_binary = binary or "tofu"
-    cmd = [tf_binary, "show", "-json"]
+    cmd = [tf_binary, "show", "-json", "-no-color"]
     try:
         res = run_subprocess(
             cmd, cwd=directory, env=env, capture_output=True, check=False, local_read=True
@@ -707,7 +707,7 @@ def read_plan_drift(
                 ),
             )
 
-        show_cmd = [tf_binary, "show", "-json", str(plan_file)]
+        show_cmd = [tf_binary, "show", "-json", "-no-color", str(plan_file)]
         try:
             show_res = run_subprocess(
                 show_cmd, cwd=directory, env=env, capture_output=True, check=False
