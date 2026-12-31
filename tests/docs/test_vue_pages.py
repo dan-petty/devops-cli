@@ -864,57 +864,48 @@ def test_vue_build_excludes_html_comments_and_autolinks(
     assert report.defects.raw_html == []
 
 
-def test_vue_build_reports_a_tag_after_an_html_comment(
-    tmp_path: Path, process_fake: ProcessFake
+@pytest.mark.parametrize(
+    ("block", "found"),
+    [
+        pytest.param("<!-- note --> <b>bold</b>", [(3, "<b>")], id="after-a-comment"),
+        pytest.param("<!-- two\nlines --> <b>bold</b>", [(4, "<b>")], id="after-two-lines"),
+        pytest.param("<!-- only a comment -->", [], id="only-a-comment"),
+        pytest.param("<!-- <b>old</b> -->", [], id="tag-in-a-comment"),
+        pytest.param('<p title="<!-- x -->">', [(3, '<p title="<!-- x -->">')], id="attribute"),
+        pytest.param("<div", [(3, "<div")], id="tag-with-no-end"),
+    ],
+)
+def test_vue_build_reports_the_first_tag_of_a_block_outside_its_comments(
+    tmp_path: Path, process_fake: ProcessFake, block: str, found: list[tuple[int, str]]
 ) -> None:
-    """A raw HTML tag that follows an HTML comment gives a finding; a comment alone gives none."""
+    """An HTML comment gives no finding, and a tag after it gives one at its line (#12296)."""
     _stub_git(process_fake)
-    repo = _write_div_repository(
-        tmp_path,
-        "# Guide\n\n<!-- note --> <b>bold</b>\n\n<!-- only a comment -->\n"
-        "\n<!-- <b>old</b> -->\n\n<div\n",
-    )
+    repo = _write_div_repository(tmp_path, f"# Guide\n\n{block}\n\nText.\n")
 
     report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
 
     assert report.defects is not None
-    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
-        ("docs/guide.md", 3, "<b>"),
-        ("docs/guide.md", 9, "<div"),
-    ]
+    assert [(item.line, item.tag) for item in report.defects.raw_html] == found
 
 
-def test_vue_build_ignores_code_span_and_autolink_after_a_comment(
+def test_vue_build_reports_code_and_an_autolink_that_the_page_shows_as_written(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
-    """A code span and an autolink after a comment give no finding."""
+    """The renderer reads no Markdown after a comment at the start of a line, so the reader sees the
+    backticks and the angle brackets (#12263)."""
     _stub_git(process_fake)
-    repo = _write_div_repository(
-        tmp_path,
-        "# Guide\n\n<!-- note --> See `<b>` and <https://example.com>.\n",
-    )
+    lines = "<!-- note --> See `<b>`.\n\n<!-- note --> See <https://example.com>.\n"
+    repo = _write_div_repository(tmp_path, f"# Guide\n\n{lines}")
 
     report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
 
+    page = (tmp_path / "out/docs/guide/index.html").read_text(encoding="utf-8")
+    assert "<p>See `&lt;b&gt;`.</p>" in page
+    assert "<p>See &lt;https://example.com&gt;.</p>" in page
     assert report.defects is not None
-    assert report.defects.raw_html == []
-
-
-def test_vue_build_reports_a_tag_that_holds_a_comment_in_an_attribute(
-    tmp_path: Path, process_fake: ProcessFake
-) -> None:
-    """A comment text inside an attribute of a tag does not remove that tag."""
-    _stub_git(process_fake)
-    repo = _write_div_repository(
-        tmp_path,
-        '# Guide\n\n<div title="<!-- note -->"><b>x</b></div>\n',
-    )
-
-    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
-
-    assert report.defects is not None
-    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
-        ("docs/guide.md", 3, '<div title="<!-- note -->">'),
+    assert [(item.line, item.tag) for item in report.defects.raw_html] == [
+        (3, "<b>"),
+        (5, "<https://example.com>"),
     ]
 
 

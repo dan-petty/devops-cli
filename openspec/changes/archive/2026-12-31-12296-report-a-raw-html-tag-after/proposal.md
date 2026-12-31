@@ -6,9 +6,9 @@ The strict Vue docs build must report each raw HTML tag that the site shows as t
 
 ## What Changes
 
-- The raw HTML check of the Vue site build reads the text of an HTML block token that holds no HTML comment, and it reports the first raw HTML tag of that text at the line of the tag. A tag that follows a comment on the same line now gives a finding.
+- The raw HTML check of the Vue site build reads the text of an HTML block token outside its HTML comments, and it reports the first raw HTML tag of that text at the line of the tag. A tag that follows a comment on the same line now gives a finding.
 - A block that holds only an HTML comment keeps giving no finding.
-- One regression test in `tests/docs/test_vue_pages.py` asserts a finding for `<!-- note --> <b>bold</b>` and no finding for a line that holds only a comment.
+- Tests in `tests/docs/test_vue_pages.py` compare the findings of eight blocks: a tag after a comment of one or two lines, only a comment, a tag in a comment, a comment in an attribute, a tag with no `>`, a code span and an autolink.
 - No document changes: `docs/commands/docs.md` and `docs/SDLC.md` state the rule already, and the change makes the code obey it. No message and no command option changes.
 
 ## Capabilities

@@ -22,17 +22,17 @@
 
 - Change the number of findings of an HTML block from one to one per tag. That change moves the counts of existing warnings and of `tests/docs/test_vue_pages.py:757`, and it belongs to an item of its own.
 - Change the inline path, the renderer, the message `site_raw_html` (`src/devops_cli/lang/en/messages.py:1520`) or a document.
-- Change HTML comments in the rendered page. That work is PR #12270, which is open.
+- Change HTML comments in the rendered page. #12270 did that work.
 
 ## Decisions
 
-### Decision: strip the HTML comments of the block content, then report its first raw HTML tag
+### Decision: read the comments and the tags of the block in source order, then report the first tag
 
 `_html_block_tag` returns the zero-based line offset and the text of the first raw HTML tag of the token, and `_block_raw_html` reports the line `token.map[0] + 1 + offset`.
 
-1. Remove each HTML comment of `token.content` with `re.compile(r"<!--.*?-->", re.DOTALL)`. Each newline of a removed comment becomes one newline, so the line numbering of the rest of the content stays.
-2. Search the remaining text for the first raw HTML tag with `re.compile(r"</?[A-Za-z][^>]*>")`. That is the tag shape of `_TAG_START_RE` with the end of the tag, so `</` and a name come first, and a comma-separated value such as the text of a `<div class="a">` stays whole.
-3. Return `(text.count("\n", 0, match.start()), match.group(0))`, or `(0, "")` for no match.
+1. One pattern finds the comments and the tags of `token.content` in source order: `_HTML_COMMENT_RE` of #12270, or a tag. A tag in a comment is a part of the comment, and a comment in a quoted attribute is a part of the tag.
+2. A tag starts with `<` or `</` and a letter. It ends at its `>` outside quotes or at the end of its line, so a line `<div` with no `>` keeps its finding.
+3. Return the offset and the text of the first tag, or `(0, "")` for no tag.
 
 The proof of the shape of the two cases that decide this design is the tokenizer run of "Context":
 
@@ -51,12 +51,13 @@ The warning `site_raw_html` (`src/devops_cli/lang/en/messages.py:1520`) reads "h
 
 ## Rejected alternatives
 
-- **Use `_strip_html_comments` of PR #12270.** PR #12270 is open and holds no merge, so this change adds no reference to a helper that main does not hold; the change also strips the content for its own token, which the helper of the rendered-page path does not do.
+- **Use `_strip_html_comments` of #12270.** That function removes the newlines of a comment, and the line of the finding needs them.
+- **Give no finding for a code span or an autolink in the block.** The renderer of #12270 shows the text of an HTML block as it is written. The reader sees the backticks and the angle brackets, so the page is wrong and the finding is correct.
 - **Strip only a leading comment of the first line.** A line-wise `re.sub(r"^<!--.*?-->", "", first_line)` reports `<!-- note --> <b>bold</b>` but misses `<!--\nnote\n--> <b>bold</b>`, which the tokenizer reads as one `html_block [0, 3]` token with the tag on the third line. Evidence: the tokenizer run of "Context". The comment removal over the whole content covers both with one line of code.
 - **Report every tag of the block.** It changes the count of `tests/docs/test_vue_pages.py:757` from 2 to 4 findings for two `<div>` blocks, and it changes the warnings of every block that holds a nested tag. The item asks for the tag that follows a comment, so the change keeps one finding for each block, as `_block_raw_html` gives it now.
 - **Keep the whole first line as the tag text.** The message would read "holds the raw HTML tag <b>bold</b>", and the same line with a word before the comment reports the tag `<b>` (`tests/docs/test_vue_pages.py:844`). The tag text is the tag.
 
 ## Risks / Trade-offs
 
-- The tag pattern `</?[A-Za-z][^>]*>` takes text up to the first `>`, so a tag with a `>` in a quoted value is cut at that `>` and the message names the part. The block path never read past the first line before, and the finding still names the page and the line, which is what the check must do.
+- A tag over two lines gives a finding with its first line only. The finding still names the page and the line.
 - A block of a declaration or a CDATA section that holds a tag now gives a finding, because the whole content is read instead of the first line. Such a block is shown as text by the renderer too, so a finding is correct. No document of this checkout holds one (census in the proposal).
