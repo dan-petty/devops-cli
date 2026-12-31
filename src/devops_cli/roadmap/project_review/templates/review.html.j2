@@ -8,6 +8,8 @@
 <span class="status-mark status-fail"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="5,1.5 11,1.5 14.5,5 14.5,11 11,14.5 5,14.5 1.5,11 1.5,5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 6 10 10M10 6 6 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>{{ display }}</span></span>
 {%- elif state == "Info" -%}
 <span class="status-mark status-info"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="11.5" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="4.8" r="0.8" fill="currentColor"/></svg><span>{{ display }}</span></span>
+{%- elif state == "Not known" -%}
+<span class="status-mark status-unknown"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.6 1.8"/></svg><span>{{ display }}</span></span>
 {%- else -%}
 {{ display }}
 {%- endif -%}
@@ -331,7 +333,7 @@
         <details class="coverage-details">
           <summary>
             <strong>Full alert breakdown</strong>
-            <span>— {{ alerts.firing_rows | length }} firing alert{% if alerts.firing_rows | length != 1 %}s{% endif %}, {{ alerts.rule_groups | length }} rule group{% if alerts.rule_groups | length != 1 %}s{% endif %} ({{ alerts.total_rules }} rules)</span>
+            <span>— {% if alerts.firing_read %}{{ alerts.firing_rows | length }} firing alert{% if alerts.firing_rows | length != 1 %}s{% endif %}{% else %}firing alerts not known{% endif %}, {% if alerts.rules_read %}{{ alerts.rule_groups | length }} rule group{% if alerts.rule_groups | length != 1 %}s{% endif %} ({{ alerts.total_rules }} rules){% else %}rules not known{% endif %}</span>
           </summary>
           {% if alerts.firing_rows %}
           <p class="table-caption">Firing alerts ranked by cumulative series-hours.</p>

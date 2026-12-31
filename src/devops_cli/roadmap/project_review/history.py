@@ -87,7 +87,8 @@ def _sre_deltas(
         prior_rows = [pm[row.slo] for pm in prior_maps if row.slo in pm]
         prev = prior_rows[-1] if prior_rows else None
         sli_vals = [pr.sli.value for pr in prior_rows if pr.sli is not None]
-        budget_vals = [pr.budget_left.value for pr in prior_rows]
+        # With no event an SLO has no SLI, and its full budget is no reading.
+        budget_vals = [pr.budget_left.value for pr in prior_rows if pr.sli is not None]
         burn_vals = [pr.burn_rate.value for pr in prior_rows if pr.burn_rate is not None]
         deltas.append(
             SloHistoryDelta(
