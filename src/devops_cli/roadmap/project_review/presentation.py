@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 from devops_cli.roadmap.project_review.data import (
+    STAGE_SLO,
     CiCdReview,
     Fact,
     FactStatus,
@@ -949,6 +950,9 @@ def build_sre_context(
         breached = sum(1 for r in sre.slos if r.status == "breached")
         # An SLO with too few events has no verdict (DESIGN.md C9).
         judged = [r for r in sre.slos if r.status != "low sample"]
+        stage_mark = "OK" if sre.stage_sli is not None and sre.stage_sli.value >= 0.99 else "Warn"
+        if any(r.slo == STAGE_SLO and r.status == "low sample" for r in sre.slos):
+            stage_mark = NOT_KNOWN
         low_sample = len(sre.slos) - len(judged)
         budgets = [left for r in judged if (left := r.budget_reading) is not None]
         burns = [r.burn_rate.value for r in judged if r.burn_rate is not None]
@@ -998,9 +1002,7 @@ def build_sre_context(
                 "value": format_ratio_pct(sre.stage_sli.value)
                 if sre.stage_sli is not None
                 else "-",
-                "status": "OK"
-                if sre.stage_sli is not None and sre.stage_sli.value >= 0.99
-                else "Warn",
+                "status": stage_mark,
                 "sub": "7-day roadmap stage outcome ratio",
             },
         ]

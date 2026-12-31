@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
+from devops_cli.roadmap.job_grade import JobGrade
 from devops_cli.roadmap.project_review.data import (
     Fact,
     FactStatus,
@@ -292,18 +293,27 @@ def _build_performance_highlight(
     return {"label": "Performance", "status": status, "text": " ".join(filter(None, sentences))}
 
 
+def _below_lowest_band(row: Mapping[str, Any]) -> bool:
+    """Tell if a job is graded below the lowest band. This grade has no number."""
+    return row.get("verdict") == JobGrade.COIN_FLIP
+
+
 def _format_grade_changes(si: SelfImprovementReview) -> str | None:
     prev_map = {
         str(r.get("job", "")): r.get("grade") for r in si.previous_grades if isinstance(r, Mapping)
     }
     grade_bits: list[str] = []
     graded = [
-        (row, grade) for row in si.grades if (grade := _as_float(row.get("grade"))) is not None
+        (row, grade)
+        for row in si.grades
+        if (grade := _as_float(row.get("grade"))) is not None or _below_lowest_band(row)
     ]
     for row, grade in graded[:3]:
         job = str(row.get("job") or "-")
         prev = _as_float(prev_map.get(job))
-        if prev is not None:
+        if grade is None:
+            grade_bits.append(f"{job} {JobGrade.COIN_FLIP}")
+        elif prev is not None:
             delta = grade - prev
             sign = "+" if delta >= 0 else ""
             grade_bits.append(f"{job} {grade:.1f} ({sign}{delta:.1f})")
@@ -314,16 +324,19 @@ def _format_grade_changes(si: SelfImprovementReview) -> str | None:
 
 def _count_effects(effects: Sequence[Mapping[str, Any]]) -> tuple[int, int, int]:
     """Count the effects that are better, that are worse and that have no result."""
-    verdicts = [str(effect.get("verdict", "")).lower() for effect in effects]
+    verdicts = [
+        str(effect.get("verdict", "")).lower().removeprefix("associated ") for effect in effects
+    ]
     return verdicts.count("better"), verdicts.count("worse"), sum(map(has_no_result, verdicts))
 
 
 def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
     parts: list[str] = []
-    status = "OK"
+    status = NOT_KNOWN
     grade_text = _format_grade_changes(si)
     if grade_text:
         parts.append(grade_text)
+        status = "OK"
     if si.effects:
         better, worse, no_result = _count_effects(si.effects)
         rest = f", {no_result} with no result" if no_result else ""
@@ -331,11 +344,10 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
             f"evaluated interventions: {better} better, {worse} worse{rest} "
             f"({len(si.effects)} total)"
         )
-        status = "Warn" if worse else ok_only_if_read(status, not no_result)
+        status = "Warn" if worse else ok_only_if_read("OK", not no_result)
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
     if not parts:
-        status = NOT_KNOWN
         parts.append("No job had enough attempts for a grade")
     return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
 
@@ -650,15 +662,20 @@ def _summarize_service(facts: Mapping[str, Fact]) -> str:
     err_runs = float_fact(facts, "prometheus.stage_errors")
     sentences: list[str] = []
     if slo1 is not None or stage_sli is not None:
-        parts = []
-        if slo1 is not None:
-            parts.append(f"service SLO1 at {format_ratio_pct(slo1)}")
-        if stage_sli is not None:
-            parts.append(f"stage SLI at {format_ratio_pct(stage_sli)}")
-        sentences.append("Roadmap service availability measured " + " and ".join(parts) + ".")
-    if ok_runs is not None:
-        err_text = f" against {round(err_runs):,} errors" if err_runs is not None else ""
-        sentences.append(f"Pipeline stages completed {round(ok_runs):,} successful runs{err_text}.")
+        slo1_text, stage_text = (
+            format_ratio_pct(ratio) if ratio is not None else "an unknown value"
+            for ratio in (slo1, stage_sli)
+        )
+        sentences.append(
+            f"Roadmap service availability measured service SLO1 at {slo1_text} and stage SLI at "
+            f"{stage_text}."
+        )
+    if ok_runs is not None or err_runs is not None:
+        ok_text, err_text = (
+            count_phrase(round(runs) if runs is not None else None, noun)
+            for runs, noun in ((ok_runs, "successful runs"), (err_runs, "errors"))
+        )
+        sentences.append(f"Pipeline stages completed {ok_text} against {err_text}.")
     return (
         " ".join(sentences[:3])
         or "Service telemetry metrics were collected from Prometheus for this window."
@@ -767,8 +784,14 @@ def _summarize_self_improvement(data: ReviewData) -> str:
     sentences: list[str] = []
     if si.grades:
         numeric_grades = [g for r in si.grades if (g := _as_float(r.get("grade"))) is not None]
-        if numeric_grades:
-            avg_grade = sum(numeric_grades) / len(numeric_grades)
+        low = sum(map(_below_lowest_band, si.grades))
+        avg_grade = sum(numeric_grades) / len(numeric_grades) if numeric_grades else 0.0
+        if low:
+            rest = f", and the others average {avg_grade:.1f}" if numeric_grades else ""
+            sentences.append(
+                f"Evaluated {len(numeric_grades) + low} workflow grades: {low} below 60{rest}."
+            )
+        elif numeric_grades:
             sentences.append(
                 f"Evaluated {len(numeric_grades)} workflow grades averaging {avg_grade:.1f}."
             )
@@ -805,14 +828,15 @@ def _summarize_dependencies(facts: Mapping[str, Fact]) -> str:
 def _summarize_spend(facts: Mapping[str, Fact]) -> str:
     gw = float_fact(facts, "prometheus.gateway_spend")
     cli = float_fact(facts, "prometheus.cli_spend")
-    parts: list[str] = []
-    if gw is not None:
-        parts.append(f"LLM gateway spend of the repository of ${gw:,.2f}")
-    if cli is not None:
-        parts.append(f"CLI spend of all repositories of ${cli:,.2f}")
-    if parts:
-        return "Recorded " + " and ".join(parts) + " across the review window."
-    return "Spend telemetry was collected from Prometheus for this window."
+    if gw is None and cli is None:
+        return "Spend telemetry was collected from Prometheus for this window."
+    gw_text, cli_text = (
+        f"${usd:,.2f}" if usd is not None else "an unknown amount" for usd in (gw, cli)
+    )
+    return (
+        f"Recorded LLM gateway spend of the repository of {gw_text} and CLI spend of all "
+        f"repositories of {cli_text} across the review window."
+    )
 
 
 def build_section_summary(

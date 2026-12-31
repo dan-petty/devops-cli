@@ -10,6 +10,7 @@ from typing import Any, Final
 
 from devops_cli.design import ThemeMode
 from devops_cli.design.report import report_environment
+from devops_cli.roadmap.job_grade import JobGrade
 from devops_cli.roadmap.project_review.assets import (
     CHART_JS_REL_PATH,
     UI_CSS_REL_PATH,
@@ -543,7 +544,9 @@ def _si_grade_charts(grades: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     for row in grades:
         verdict = str(row.get("verdict") or "").strip().lower()
         grade_val = row.get("grade")
-        if verdict == "too few" or not isinstance(grade_val, (int, float)):
+        if verdict == JobGrade.COIN_FLIP:
+            counts[2] += 1
+        elif verdict == JobGrade.TOO_FEW or not isinstance(grade_val, (int, float)):
             counts[3] += 1
         elif grade_val >= 90:
             counts[0] += 1

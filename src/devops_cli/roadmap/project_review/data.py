@@ -22,6 +22,7 @@ from devops_cli.lang import MESSAGES
 SCHEMA_VERSION: Final = 2
 DATA_FILENAME: Final = "data.json"
 SCHEMA_FILENAME: Final = "data.schema.json"
+STAGE_SLO: Final = "roadmap-service/stage"
 
 
 class WindowKind(StrEnum):

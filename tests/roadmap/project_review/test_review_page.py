@@ -583,8 +583,8 @@ def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_s
             ],
         ),
         self_improvement=SelfImprovementReview(
-            grades=[{"workflow": "refine", "grade": 86.0}],
-            previous_grades=[{"workflow": "refine", "grade": 78.0}],
+            grades=[{"job": "refine", "grade": 86.0}],
+            previous_grades=[{"job": "refine", "grade": 78.0}],
             effects=[{"item": 9001, "verdict": "better"}, {"item": 9002, "verdict": "worse"}],
             loop_coverage=0.75,
         ),
@@ -616,7 +616,7 @@ def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_s
     assert "Performance:" in html_text
     assert "Evals &amp; quality:" in html_text
     assert "roadmap-service/rounds" in html_text
-    assert "86.0" in html_text or "better" in html_text
+    assert "Workflow eval grades: refine 86.0 (+8.0)" in html_text
 
     # 3. Every visible section (1-4 + measured catalog sections) renders a .section-summary.
     section_summaries = re.findall(r'<p class="section-summary">(.*?)</p>', html_text, re.DOTALL)

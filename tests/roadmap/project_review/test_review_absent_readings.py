@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -132,6 +133,17 @@ def _highlight(page: str, label: str) -> str:
     return found[1]
 
 
+def _bars(page: str, chart: str) -> dict[str, dict[str, Any]]:
+    """The values of a chart of the page, by the name of the series and then by the label."""
+    found = re.search(r'<script id="review-charts-data"[^>]*>(.*?)</script>', page, re.DOTALL)
+    assert found is not None
+    spec = next(spec for spec in json.loads(found[1]) if spec["id"] == chart)
+    return {
+        series["label"]: dict(zip(spec["labels"], series["data"], strict=True))
+        for series in spec["datasets"]
+    }
+
+
 def test_no_burn_rate_and_no_ci_run_are_not_known() -> None:
     """The burn-rate tile and the performance line show the dashed circle, and no "OK"."""
     page = render_review_page(
@@ -145,6 +157,15 @@ def test_no_burn_rate_and_no_ci_run_are_not_known() -> None:
         assert "Not known" in part
         assert _DASHED_CIRCLE in part
         assert "OK" not in part
+
+
+_CI_TILES: Final = (
+    "CI/CD success rate",
+    "Success rate",
+    "CI/CD avg duration",
+    "Mean duration",
+    "Completed runs",
+)
 
 
 def test_a_tile_with_no_number_is_not_known() -> None:
@@ -217,15 +238,41 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
     """The quality line of a quiet week has no "OK", and a grade has the name of its job."""
     quiet = {"job": "plan", "grade": None, "verdict": "too few", "attempts": 2}
     graded = {"job": "implement", "grade": 90, "attempts": 40}
-    for grades, state, text in (
-        ([quiet], "status-unknown", "No job had enough attempts for a grade."),
-        ([quiet, graded], "status-ok", "implement 90.0"),
-        ([quiet, quiet, quiet, graded], "status-ok", "implement 90.0"),
+    for grades, coverage, state, text in (
+        ([quiet], None, "status-unknown", "No job had enough attempts for a grade."),
+        ([quiet], 0.5, "status-unknown", "signal-loop coverage 50.0%."),
+        ([quiet, graded], None, "status-ok", "implement 90.0"),
+        ([quiet, quiet, quiet, graded], None, "status-ok", "implement 90.0"),
     ):
-        review = _review(self_improvement=SelfImprovementReview(grades=grades))
+        review = _review(
+            self_improvement=SelfImprovementReview(grades=grades, loop_coverage=coverage)
+        )
         line = _highlight(render_review_page(review), "Evals &amp; quality")
         assert state in line
         assert text in line
+
+
+def test_a_grade_below_the_lowest_band_is_a_grade() -> None:
+    """A job that is graded `<60` has no number. The page names it, and its bar is not in the band
+    of the jobs with too few attempts."""
+    low = {"job": "judge", "grade": None, "verdict": "<60", "attempts": 361, "successes": 210}
+    high = {"job": "implement", "grade": 90, "verdict": "90", "attempts": 40, "successes": 38}
+    improvement = SelfImprovementReview(
+        grades=[low, high], previous_grades=[{"job": "implement", "grade": 80}]
+    )
+    page = render_review_page(_review(self_improvement=improvement))
+
+    line = _highlight(page, "Evals &amp; quality")
+    assert "Workflow eval grades: judge &lt;60, implement 90.0 (+10.0)" in line
+    assert "Evaluated 2 workflow grades: 1 below 60, and the others average 90.0." in html.unescape(
+        page
+    )
+    assert _bars(page, "chart-si-grade-mix")["Jobs"] == {
+        "Grade >= 90": 1,
+        "Grade 60-89": 0,
+        "Grade < 60": 1,
+        "Too few attempts": 0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -236,6 +283,8 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
         (["expired"], "status-unknown", "0 better, 0 worse, 1 with no result (1 total)"),
         (["pending until 2027-01-04"], "status-unknown", "1 with no result (1 total)"),
         (["worse", "measure changed"], "status-warn", "1 worse, 1 with no result (2 total)"),
+        (["associated better"], "status-ok", "1 better, 0 worse (1 total)"),
+        (["associated worse"], "status-warn", "0 better, 1 worse (1 total)"),
     ],
 )
 def test_an_intervention_with_no_result_is_no_sign_of_quality(
@@ -284,6 +333,25 @@ def test_an_slo_with_too_few_events_has_no_verdict() -> None:
     alone = _tiles(render_review_page(_review(sre=SreReview(slos=[_FEW_EVENTS]))))
     for label in ("Lowest error budget left", "Peak window burn rate"):
         assert (alone[label][0], _state(alone[label][1])) == ("-", "Not known"), label
+
+
+@pytest.mark.parametrize(
+    ("status", "ratio", "mark"),
+    [
+        ("met", 1.0, "OK"),
+        ("breached", 0.5, "Warn"),
+        ("low sample", 1.0, "Not known"),
+        ("low sample", 0.5, "Not known"),
+    ],
+)
+def test_the_stage_tile_has_no_verdict_with_too_few_events(
+    status: str, ratio: float, mark: str
+) -> None:
+    """The tile "Stage SLI" shows the ratio of 3 events, and no "OK" or "Warn" for it."""
+    stage = _slo("roadmap-service/stage", events=3, status=status, burn=None)
+    sre = SreReview(slos=[stage], stage_sli=QueriedNumber(value=ratio, query="q"))
+    value, state = _tiles(render_review_page(_review(sre=sre)))["Stage SLI"]
+    assert (value, _state(state)) == (f"{ratio:.1%}", mark)
 
 
 def test_a_breached_slo_does_not_hide_the_slos_with_too_few_events() -> None:
@@ -414,6 +482,20 @@ def test_a_throttled_container_is_a_warning_with_no_ci_run() -> None:
             "merged an unknown number of dependency updates",
             " 0 ",
         ),
+        (
+            "service",
+            [_fact("prometheus.service_slo1", 0.98), _fact("prometheus.stage_errors", 3)],
+            "service SLO1 at 98.0% and stage SLI at an unknown value. "
+            "Pipeline stages completed an unknown number of successful runs against 3 errors.",
+            "%.",
+        ),
+        (
+            "spend",
+            [_fact("prometheus.cli_spend", 5.0)],
+            "LLM gateway spend of the repository of an unknown amount and CLI spend of all "
+            "repositories of $5.00",
+            "$0",
+        ),
     ],
 )
 def test_a_section_summary_names_what_has_no_reading(
@@ -452,14 +534,14 @@ def test_metric_summary_counts_the_metrics_that_moved() -> None:
 
 
 @pytest.mark.parametrize(
-    ("second", "mark", "phrase"),
+    ("second", "mark", "phrase", "partly"),
     [
-        ("not readable", "Not known", "passed 1 of 2 checks (1 not known)"),
-        ("partly met", "Warn", "passed 1 of 2 checks (1 partly met)"),
+        ("not readable", "Not known", "passed 1 of 2 checks (1 not known)", 0),
+        ("partly met", "Warn", "passed 1 of 2 checks (1 partly met)", 1),
     ],
 )
 def test_a_repository_is_ok_only_when_each_check_is_met(
-    second: str, mark: str, phrase: str
+    second: str, mark: str, phrase: str, partly: int
 ) -> None:
     """One check with no reading, or one that is partly met, prevents "OK", and the page counts it."""
     facts = [_fact("OWN-1", {"state": "met"}), _fact("OWN-2", {"state": second})]
@@ -470,6 +552,32 @@ def test_a_repository_is_ok_only_when_each_check_is_met(
     assert mark in row
     assert "OK" not in row
     assert phrase in page
+    assert list(_bars(page, "chart-sre-readiness")["Partly met"].values()) == [partly]
+
+
+def test_the_success_rate_has_the_state_of_the_ci_runs() -> None:
+    """The state of the success rate is on its own tiles. A duration has no verdict."""
+    half = CiCdReview(
+        status=FactStatus.OK, total_runs=20, succeeded=10, success_rate=0.5, avg_duration_s=60.0
+    )
+    tiles = _tiles(render_review_page(_review(ci_cd=half)))
+    assert {label: _state(mark) for label, (_, mark) in tiles.items() if label in _CI_TILES} == {
+        "CI/CD success rate": "Fail",
+        "Success rate": "Fail",
+        "CI/CD avg duration": "Info",
+        "Mean duration": "Info",
+        "Completed runs": "Info",
+    }
+
+
+def test_the_fallback_rate_has_the_limit_of_the_detailed_rate() -> None:
+    """The runs on `main` are "OK" from 95 %, as the runs of the detailed source."""
+    for succeeded, state in ((95, "OK"), (94, "Warn")):
+        runs = _fact(
+            "github_runs.main_push_runs", {"success": succeeded, "failure": 100 - succeeded}, n=100
+        )
+        value, mark = _tiles(render_review_page(_review(runs)))["CI/CD success rate"]
+        assert (value, _state(mark)) == (f"{succeeded}.0%", state)
 
 
 def test_a_ci_run_with_no_duration_draws_no_bar() -> None:
