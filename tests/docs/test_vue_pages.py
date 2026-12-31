@@ -968,6 +968,94 @@ def test_strict_build_checks_a_link_to_a_heading_of_a_folder_page(
     assert report.defects.missing_anchors == []
 
 
+def test_strict_build_checks_a_folder_link_without_a_trailing_slash(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A folder link without a trailing slash names the `README.md` of that folder, so an absent
+    anchor fails the strict Vue build (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "folder-anchors-no-slash"
+    (repo / "docs" / "guide").mkdir(parents=True)
+    (repo / "docs" / "guide" / "README.md").write_text(
+        "# Guide\n\n## Zero-trust security\n\nText.\n", encoding="utf-8"
+    )
+    (repo / "README.md").write_text(
+        "# Anchors\n\nSee the [missing](docs/guide#missing-heading).\n", encoding="utf-8"
+    )
+
+    with pytest.raises(DocsSiteError) as failing:
+        build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    message = str(failing.value)
+    assert ("README.md" in message, "docs/guide#missing-heading" in message) == (True, True)
+
+    (repo / "README.md").write_text(
+        "# Anchors\n\nSee the [heading](docs/guide#zero-trust-security).\n", encoding="utf-8"
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
+def test_strict_build_checks_a_root_folder_link(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """A link to the root folder from a nested page names `README.md`, so an absent anchor fails
+    the strict Vue build (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "root-folder-anchors"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "page.md").write_text(
+        "# Page\n\nSee the [missing](../#missing-heading).\n", encoding="utf-8"
+    )
+    (repo / "README.md").write_text("# Anchors\n\nText.\n", encoding="utf-8")
+
+    with pytest.raises(DocsSiteError) as failing:
+        build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    message = str(failing.value)
+    assert ("docs/page.md" in message, "../#missing-heading" in message) == (True, True)
+
+    (repo / "docs" / "page.md").write_text(
+        "# Page\n\nSee the [heading](../#anchors).\n", encoding="utf-8"
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
+def test_strict_build_checks_a_reference_style_link(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A reference-style link definition is a link, so an absent anchor fails the strict Vue build
+    (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "reference-anchors"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "guide.md").write_text("# Guide\n\nText.\n", encoding="utf-8")
+    (repo / "README.md").write_text(
+        "# Anchors\n\nSee the [guide][g].\n\n[g]: docs/guide.md#missing-heading\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DocsSiteError) as failing:
+        build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    message = str(failing.value)
+    assert ("README.md" in message, "docs/guide.md#missing-heading" in message) == (True, True)
+
+    (repo / "README.md").write_text(
+        "# Anchors\n\nSee the [guide][g].\n\n[g]: docs/guide.md#guide\n", encoding="utf-8"
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
 def test_the_published_documents_pass_the_strict_build(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:

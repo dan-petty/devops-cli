@@ -883,9 +883,9 @@ def _link_target_md(page_md: str, path: str, published: frozenset[str]) -> str |
     """
     unquoted = unquote(path)
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page_md), unquoted))
-    candidates = [resolved]
-    if unquoted.endswith("/"):
-        candidates += [f"{resolved}/index.md", f"{resolved}/README.md"]
+    base = "" if resolved == "." else resolved
+    prefix = f"{base}/" if base else ""
+    candidates = ([base] if base else []) + [f"{prefix}index.md", f"{prefix}README.md"]
     return next((name for name in candidates if name in published), None)
 
 

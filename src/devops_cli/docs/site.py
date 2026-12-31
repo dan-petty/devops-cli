@@ -85,6 +85,8 @@ _INLINE_NODES: Final = frozenset({"inline", "pipe_table_cell"})
 _DESTINATION_QUERY: Final = (
     "[(inline_link (link_destination) @link) (image (link_destination) @image)]"
 )
+# A reference-style link keeps its destination in the definition block, not in the inline text.
+_BLOCK_DESTINATION_QUERY: Final = "(link_reference_definition (link_destination) @link)"
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _ZENSICAL: Final = "zensical"
 _NPM: Final = "npm"
@@ -480,10 +482,10 @@ class _GitHubLinks:
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return None
         path = posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(parts.path)))
-        folder_page = (
-            f"{path}/index.md" in self._published or f"{path}/README.md" in self._published
-        )
-        if path == ".." or path.startswith("../") or path in self._published or folder_page:
+        folder = "" if path == "." else path
+        prefix = f"{folder}/" if folder else ""
+        folder_page = any(f"{prefix}{name}" in self._published for name in _FOLDER_PAGES)
+        if path == ".." or path.startswith("../") or folder in self._published or folder_page:
             return None
         local = self._root / path
         if not local.exists():
@@ -524,6 +526,9 @@ class _LinkFinder:
         self._block = Parser(Language(tree_sitter_markdown.language()))
         self._inline = Parser(inline)
         self._query = Query(inline, _DESTINATION_QUERY)
+        self._block_query = Query(
+            Language(tree_sitter_markdown.language()), _BLOCK_DESTINATION_QUERY
+        )
 
     def destinations(self, source: bytes) -> list[tuple[int, int, bool]]:
         """The byte range of each link and image destination, and whether it is an image. A link
@@ -535,7 +540,10 @@ class _LinkFinder:
         from tree_sitter import QueryCursor
 
         found: list[tuple[int, int, bool]] = []
-        for span in _inline_nodes(self._block.parse(source).root_node):
+        root = self._block.parse(source).root_node
+        for node in QueryCursor(self._block_query).captures(root).get("link", []):
+            found.append((node.start_byte, node.end_byte, False))
+        for span in _inline_nodes(root):
             offset = span.start_byte
             tree = self._inline.parse(source[offset : span.end_byte])
             for kind, nodes in QueryCursor(self._query).captures(tree.root_node).items():
