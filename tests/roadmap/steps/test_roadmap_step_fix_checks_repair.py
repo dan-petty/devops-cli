@@ -25,8 +25,8 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, ToolStats
+from devops_cli.roadmap.phases.conflict_blocks import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.steps import fix_checks_phases
 from devops_cli.roadmap.steps.fix_checks import FixChecksReport, Repair
 from devops_cli.roadmap.steps.fix_checks_phases import (
@@ -454,7 +454,11 @@ def test_a_source_conflict_is_settled_by_the_conflict_model_and_pushed(
     fake.answer(
         ConflictResolution(
             resolved=True,
-            blocks=(ResolvedBlock(path=SOURCE, block=1, text="    return text.strip().upper()\n"),),
+            blocks=(
+                ResolvedBlock(
+                    path=SOURCE, block=1, take="text", text="    return text.strip().upper()\n"
+                ),
+            ),
         )
     )
     repair = replace(_repair([]), conflict_model=lambda _item: (fake, 32768))

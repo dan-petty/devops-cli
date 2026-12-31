@@ -35,8 +35,8 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.git import GitOperationError
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.phases import checkout as phases_checkout
+from devops_cli.roadmap.phases.conflict_blocks import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedBlock
 from devops_cli.roadmap.steps import fix_conflict, fix_conflict_phases
 from devops_cli.roadmap.steps.fix_conflict import (
     FixConflictReport,
@@ -1484,7 +1484,7 @@ def test_model_settles_source_conflict_without_github_token_and_stops_on_unsettl
         return json.dumps(
             ConflictResolution(
                 resolved=True,
-                blocks=(ResolvedBlock(path=source, block=1, text="A = 1 + 2\n"),),
+                blocks=(ResolvedBlock(path=source, block=1, take="text", text="A = 1 + 2\n"),),
             ).model_dump()
         )
 

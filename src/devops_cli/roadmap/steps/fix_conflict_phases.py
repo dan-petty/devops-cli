@@ -62,6 +62,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.checkout import clone_branch
+from devops_cli.roadmap.phases.conflict_blocks import ConflictedFile, ConflictResolution
 from devops_cli.roadmap.phases.files import (
     AgentOutcome,
     AgentSummary,
@@ -79,8 +80,6 @@ from devops_cli.roadmap.phases.publish import (
     publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import (
-    ConflictedFile,
-    ConflictResolution,
     ConflictResolver,
     rebase_in_progress,
     rebase_onto,
