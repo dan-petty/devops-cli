@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from functools import partial
 from itertools import count
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx2
@@ -75,6 +75,9 @@ _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 # `_SLUG_STRIP_RE` removes between two spaces leaves two hyphens (#12223).
 _SLUG_SPACE_RE: Final = re.compile(r"\s")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
+# A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
+# `-->` is no comment and stays (#12263).
+_HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
 # The design stylesheet of a built site: the token layers, the phosphor layer and the page frame
@@ -394,6 +397,25 @@ def _rewrite_internal_md_links(
         return f'href="{rel}{frag}"'
 
     return _MD_LINK_RE.sub(_sub, body_html)
+
+
+def _address_images(
+    tokens: Sequence[Token], *, page_md: str, page_key: str, repo_root: Path
+) -> None:
+    """Give each image that is a file of the repository its address from the page key (#12263).
+
+    The address goes into the token, so the renderer escapes it as each other attribute."""
+    for token in tokens:
+        for image in token.children or ():
+            parts = urlsplit(str(image.attrs.get("src", "")))
+            if image.type != "image" or parts.scheme or parts.netloc or not parts.path:
+                continue
+            file = posixpath.normpath(
+                posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
+            )
+            if not file.startswith(("/", "../")) and (repo_root / file).is_file():
+                address = parts._replace(path=quote(_relative_href(page_key, file)))
+                image.attrs["src"] = address.geturl()
 
 
 def _expand_nav_mapping(
@@ -792,6 +814,7 @@ def _write_site_outputs(
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
+    home_page: _DocPage | None = None,
 ) -> None:
     """Copy shared Vue/Hummingbird assets and emit HTML pages, the 404 page, search index, and
     .nojekyll."""
@@ -862,10 +885,8 @@ def _write_site_outputs(
     (site_dir / _NOT_FOUND_PAGE).write_text(render(not_found), encoding="utf-8")
 
     # Guarantee an index.html at site root even if a repo has no README.md.
-    if not (site_dir / "index.html").is_file() and ordered_pages:
-        first_page = ordered_pages[0]
-        home = replace(first_page, url_key="", title=site_title, section="Home")
-        (site_dir / "index.html").write_text(render(home), encoding="utf-8")
+    if not (site_dir / "index.html").is_file() and home_page is not None:
+        (site_dir / "index.html").write_text(render(home_page), encoding="utf-8")
 
 
 def _code_span_ranges(text: str) -> list[tuple[int, int]]:
@@ -974,7 +995,7 @@ def _render_picture_pair(
     """One image for each theme. The stylesheet of the site shows the image of the theme of the page,
     and a browser does not load a lazy image that has no box."""
     pair: _PicturePair = tokens[index].meta[_PICTURE_PAIR]
-    page_key = _md_to_url_key(env["page"])
+    page_key = env["page_key"]
     return "".join(
         f'<img class="docs-site__picture docs-site__picture--{theme}" loading="lazy" '
         f'src="{html.escape(quote(_relative_href(page_key, path)))}" '
@@ -983,9 +1004,11 @@ def _render_picture_pair(
     )
 
 
-def _markdown(repo_root: Path, *, raw_html: bool) -> MarkdownIt:
-    """The Markdown parser of the site. It reads the picture pair of rule D3 as a block, and `env`
-    holds the document in `page`. Each other block with a raw HTML tag stays raw HTML."""
+def _markdown(repo_root: Path) -> MarkdownIt:
+    """The Markdown parser of the site, for the pages and for the raw HTML check, so both read a
+    comment the same way (#12263). It reads the picture pair of rule D3 as a block. `env` holds the
+    document in `page` and the key of the page in `page_key`. Two render rules drop an HTML comment
+    and escape each other raw HTML tag."""
 
     def picture_pair(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
         after = start_line + _PICTURE_PAIR_LINES
@@ -1010,9 +1033,11 @@ def _markdown(repo_root: Path, *, raw_html: bool) -> MarkdownIt:
             state.line = after
         return True
 
-    parser = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": raw_html})
+    parser = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
     parser.block.ruler.before("html_block", _PICTURE_PAIR, picture_pair)
     parser.add_render_rule(_PICTURE_PAIR, _render_picture_pair)
+    parser.add_render_rule("html_block", _render_html_block)
+    parser.add_render_rule("html_inline", _render_html_inline)
     return parser
 
 
@@ -1021,10 +1046,12 @@ def _raw_html_tags(
 ) -> list[RawHtmlTag]:
     """The raw HTML tags of the pages that the Vue renderer shows as text, in page order.
 
-    The tokenizer is the parser of the renderer with `html: True`, so the tags are those that
-    `html: False` escapes. A tag in a code span or a code block gives no finding (#10979).
+    The tokenizer has the same options as the parser of the renderer, which reads raw HTML with
+    `html: True` and gives no text for a comment. The renderer escapes each tag that is no comment
+    with its two render rules. A tag in a code span or a code block gives no finding (#10979), and
+    a comment gives no finding either (#12263).
     """
-    tokenizer = _markdown(repo_root, raw_html=True)
+    tokenizer = _markdown(repo_root)
     findings: list[RawHtmlTag] = []
     for rel_md in md_files:
         text = (pages_dir / rel_md).read_text(encoding="utf-8")
@@ -1044,44 +1071,125 @@ def _raise_on_raw_html(raw_html: Sequence[RawHtmlTag]) -> None:
     )
 
 
+def _strip_html_comments(text: str) -> str:
+    """`text` with each HTML comment removed. A `<!--` with no `-->` stays (#12263)."""
+    return _HTML_COMMENT_RE.sub("", text)
+
+
+def _render_html_block(self: Any, tokens: Sequence[Token], idx: int, *_args: Any) -> str:
+    """No text for an HTML comment, and the escaped text in a paragraph for other raw HTML."""
+    text = _strip_html_comments(tokens[idx].content).strip()
+    return f"<p>{html.escape(text)}</p>" if text else ""
+
+
+def _render_html_inline(self: Any, tokens: Sequence[Token], idx: int, *_args: Any) -> str:
+    """No text for an HTML comment, and the escaped text for other raw HTML of a line."""
+    return html.escape(_strip_html_comments(tokens[idx].content))
+
+
+class _PageArticle(NamedTuple):
+    """The body of one page, the text of its first `h1`, its heading ids and its picture pairs."""
+
+    body_html: str
+    first_h1: str
+    heading_ids: frozenset[str]
+    pictures: tuple[_PicturePair, ...]
+
+
+def _render_page_article(
+    text: str,
+    *,
+    rel_md: str,
+    page_key: str,
+    md_to_key: Mapping[str, str],
+    repo_root: Path,
+    renderer: MarkdownIt,
+) -> _PageArticle:
+    """The article of one page, from the page text and the page key."""
+    env: dict[str, Any] = {"page": rel_md, "page_key": page_key}
+    tokens = renderer.parse(text, env)
+    _address_images(tokens, page_md=rel_md, page_key=page_key, repo_root=repo_root)
+    rendered_html = renderer.renderer.render(tokens, renderer.options, env)
+    rendered_html, first_h1, heading_ids = _inject_heading_ids(rendered_html)
+    rendered_html = _name_scroll_boxes(rendered_html)
+    rendered_html = _rewrite_internal_md_links(
+        rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
+    )
+    pictures = tuple(token.meta[_PICTURE_PAIR] for token in tokens if token.type == _PICTURE_PAIR)
+    return _PageArticle(rendered_html, first_h1, heading_ids, pictures)
+
+
 def _render_markdown_pages(
     pages_dir: Path, md_files: Sequence[str], *, repo_root: Path, site_title: str
 ) -> dict[str, _DocPage]:
     md_to_key = {rel_md: _md_to_url_key(rel_md) for rel_md in md_files}
-    renderer = _markdown(repo_root, raw_html=False)
+    renderer = _markdown(repo_root)
     pages_by_md: dict[str, _DocPage] = {}
     for rel_md in md_files:
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
-        env: dict[str, Any] = {"page": rel_md}
-        tokens = renderer.parse(src_text, env)
-        rendered_html = renderer.renderer.render(tokens, renderer.options, env)
-        rendered_html, first_h1, heading_ids = _inject_heading_ids(rendered_html)
-        rendered_html = _name_scroll_boxes(rendered_html)
         page_key = md_to_key[rel_md]
-        rendered_html = _rewrite_internal_md_links(
-            rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
+        article = _render_page_article(
+            src_text,
+            rel_md=rel_md,
+            page_key=page_key,
+            md_to_key=md_to_key,
+            repo_root=repo_root,
+            renderer=renderer,
         )
         fallback_title = Path(rel_md).stem.replace("_", " ").replace("-", " ").title()
-        title = first_h1 or (site_title if page_key == "" else fallback_title)
+        title = article.first_h1 or (site_title if page_key == "" else fallback_title)
         section = (
             "Home"
             if page_key == ""
             else (rel_md.split("/", 1)[0].title() if "/" in rel_md else "Project")
         )
-        plain = " ".join(html.unescape(_TAG_RE.sub(" ", rendered_html)).split())
+        plain = " ".join(html.unescape(_TAG_RE.sub(" ", article.body_html)).split())
         pages_by_md[rel_md] = _DocPage(
             rel_md=rel_md,
             url_key=page_key,
             title=title,
             section=section,
-            body_html=rendered_html,
+            body_html=article.body_html,
             excerpt=plain[:220],
-            heading_ids=heading_ids,
-            pictures=tuple(
-                token.meta[_PICTURE_PAIR] for token in tokens if token.type == _PICTURE_PAIR
-            ),
+            heading_ids=article.heading_ids,
+            pictures=article.pictures,
         )
     return pages_by_md
+
+
+def _render_home_page(
+    pages_dir: Path,
+    pages_by_md: Mapping[str, _DocPage],
+    *,
+    site_title: str,
+    repo_root: Path,
+) -> _DocPage | None:
+    """The home page of a repository with no home document: the first page rendered with the empty
+    page key, so each relative address of that page resolves from the root of the site (#12263).
+    `None` when a page holds the empty key."""
+    if any(page.url_key == "" for page in pages_by_md.values()):
+        return None
+    first_page = min(pages_by_md.values(), key=lambda page: page.url_key)
+    md_to_key = {rel_md: page.url_key for rel_md, page in pages_by_md.items()}
+    text = (pages_dir / first_page.rel_md).read_text(encoding="utf-8")
+    article = _render_page_article(
+        text,
+        rel_md=first_page.rel_md,
+        page_key="",
+        md_to_key=md_to_key,
+        repo_root=repo_root,
+        renderer=_markdown(repo_root),
+    )
+    return _DocPage(
+        rel_md=first_page.rel_md,
+        url_key="",
+        title=site_title,
+        section="Home",
+        body_html=article.body_html,
+        excerpt=first_page.excerpt,
+        heading_ids=article.heading_ids,
+        pictures=article.pictures,
+    )
 
 
 def _link_target_md(page_md: str, path: str, published: Container[str]) -> str | None:
@@ -1213,6 +1321,9 @@ def build_vue_docs_site(
     missing_anchors = _missing_anchors(pages_dir, md_files, pages_by_md)
     if strict:
         _raise_on_missing_anchors(missing_anchors)
+    home_page = _render_home_page(
+        pages_dir, pages_by_md, site_title=resolved_title, repo_root=repo_root
+    )
     _copy_pictures(repo_root, site_dir, pages_by_md)
     preview = _with_home_picture(preview, pages_by_md)
     nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
@@ -1225,6 +1336,7 @@ def build_vue_docs_site(
         preview=preview,
         build=build,
         nav_tree=nav_tree,
+        home_page=home_page,
     )
 
     all_built = built_pages(site_dir)

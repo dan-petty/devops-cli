@@ -8,6 +8,7 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
+from urllib.parse import quote
 
 import pytest
 
@@ -26,15 +27,22 @@ _IMG_RE: Final[re.Pattern[str]] = re.compile(r"<img [^>]*>")
 _ATTRIBUTE_RE: Final[re.Pattern[str]] = re.compile(r'([a-z]+)="([^"]*)"')
 
 
-def _repository(root: Path, process_fake: ProcessFake, files: dict[str, str]) -> Path:
-    """A repository on GitHub with the two pictures in `docs/assets/` and `files`."""
+def _repository(
+    root: Path,
+    process_fake: ProcessFake,
+    files: dict[str, str],
+    *,
+    origin: str = "https://github.com/example/demo.git",
+) -> Path:
+    """A repository on GitHub with the two pictures in `docs/assets/` and `files`. With an empty
+    `origin`, the build has no GitHub address for an image, and each page names the file."""
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "show" in call.argv,
         ProcessAnswer(stdout=f"{SITE_SHA}\n0123456\n2026-12-30\n"),
     )
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "get-url" in call.argv,
-        ProcessAnswer(stdout="https://github.com/example/demo.git\n"),
+        ProcessAnswer(stdout=f"{origin}\n"),
     )
     write_files(root, {_LIGHT: "the light picture", _DARK: "the dark picture", **files})
     return root
@@ -80,6 +88,81 @@ def test_a_page_shows_the_two_pictures_of_the_block_from_the_files_of_the_site(
         "the dark picture",
     ]
     assert "<b>" not in (site / "index.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("name", "address"),
+    [("a#b.png", "a%23b.png"), ('x" onerror="alert(1).png', "x%22%20onerror=%22alert(1).png")],
+    ids=["number-sign", "quote"],
+)
+def test_the_address_of_a_picture_stays_encoded(
+    tmp_path: Path, process_fake: ProcessFake, name: str, address: str
+) -> None:
+    """A file name with a character of a URL or of HTML gives one address and no other attribute, in
+    a picture pair and in a reference image."""
+    pair = picture_pair(f"docs/assets/{address}", _DARK)
+    text = f"# Demo\n\n{pair}\n![p][r]\n\n[r]: docs/assets/{address}\n"
+    repo = _repository(
+        tmp_path / "demo",
+        process_fake,
+        {"README.md": text, f"docs/assets/{name}": "a picture"},
+        origin="",
+    )
+    site = tmp_path / "site"
+
+    build_vue_docs_site(repo, output_dir=site, strict=True, built_at=_BUILT_AT)
+
+    light, _dark, image = _images(site / "index.html")
+    assert [picture["src"] for picture in (light, image)] == [quote(f"docs/assets/{name}")] * 2
+    assert not [picture for picture in (light, image) if "onerror" in picture]
+
+
+def test_the_address_of_a_picture_keeps_its_query_and_its_fragment(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The page key changes only the path of an address."""
+    text = "# Guide\n\n![p](../assets/a.svg?theme=dark&x=1#view)\n"
+    repo = _repository(
+        tmp_path / "demo",
+        process_fake,
+        {"README.md": "# Demo\n", "docs/guide/a.md": text, "docs/assets/a.svg": "a picture"},
+        origin="",
+    )
+    site = tmp_path / "site"
+
+    build_vue_docs_site(repo, output_dir=site, built_at=_BUILT_AT)
+
+    (image,) = _images(site / "docs/guide/a/index.html")
+    assert image["src"] == "../../../docs/assets/a.svg?theme=dark&x=1#view"
+
+
+def test_a_picture_stays_in_the_site_when_the_parent_folder_holds_the_same_path(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A repository inside another one, where the two hold the same picture path."""
+    write_files(tmp_path, {_LIGHT: "the picture of the parent", _DARK: "the picture of the parent"})
+    pair = picture_pair("assets/parts-light.png", "assets/parts-dark.png")
+    repo = _repository(tmp_path / "demo", process_fake, {"docs/a.md": f"# A\n\n{pair}"})
+    site = tmp_path / "site"
+
+    build_vue_docs_site(repo, output_dir=site, strict=True, built_at=_BUILT_AT)
+
+    assert [image["src"] for image in _images(site / "docs/a/index.html")] == [
+        f"../../{path}" for path in (_LIGHT, _DARK)
+    ]
+
+
+def test_the_home_page_of_a_repository_with_no_home_document_shows_the_two_pictures(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The first page is the home page, and the addresses of its pictures start at the site root."""
+    pair = picture_pair("../assets/parts-light.png", "../assets/parts-dark.png")
+    repo = _repository(tmp_path / "demo", process_fake, {"docs/guide/a.md": f"# A\n\n{pair}"})
+    site = tmp_path / "site"
+
+    build_vue_docs_site(repo, output_dir=site, strict=True, built_at=_BUILT_AT)
+
+    assert [image["src"] for image in _images(site / "index.html")] == [_LIGHT, _DARK]
 
 
 _PAIR: Final[str] = picture_pair(_LIGHT, _DARK)
