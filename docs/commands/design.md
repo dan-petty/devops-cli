@@ -20,6 +20,6 @@ devops design export [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--out` | `path` | - | Directory that gets the files. The command makes it when absent. |
 | `--check` | `boolean` | - | Write no file. Exit with code 1 and name each file of the directory that is absent or differs from the package data. |
-| `--service` | `choice (argocd|gitea)` | - | Hosted service whose stylesheet is the one file of the export or of the check, \<service\>.css. Without it, the export has the files of the design base. |
+| `--service` | `choice (argocd\|gitea)` | - | Hosted service whose stylesheet is the one file of the export or of the check, \<service\>.css. Without it, the export has the files of the design base. |
 
 ---
