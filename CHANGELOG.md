@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.5](https://github.com/dan-petty/devops-cli/compare/v0.460.4...v0.460.5) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** keep the comments of a document out of the Vue ([#12270](https://github.com/dan-petty/devops-cli/issues/12270)) ([122e38e](https://github.com/dan-petty/devops-cli/commit/122e38e12124f77ccca1e17c9518ba06ce6fb1bd))
+* **docs:** keep the comments of a document out of the Vue site ([122e38e](https://github.com/dan-petty/devops-cli/commit/122e38e12124f77ccca1e17c9518ba06ce6fb1bd))
+* **roadmap:** settle a merge conflict by blocks, not by files ([#12297](https://github.com/dan-petty/devops-cli/issues/12297)) ([44c8186](https://github.com/dan-petty/devops-cli/commit/44c81868bfdf4ae63a304989bcf541f713201685)), refs [#12292](https://github.com/dan-petty/devops-cli/issues/12292)
+* **tf:** read the drift state and plan with no color codes ([#12291](https://github.com/dan-petty/devops-cli/issues/12291)) ([e0b9af0](https://github.com/dan-petty/devops-cli/commit/e0b9af0a7f1de91093b9506670f1646fb9eb397c)), refs [#12289](https://github.com/dan-petty/devops-cli/issues/12289)
+
 ## [0.460.4](https://github.com/dan-petty/devops-cli/compare/v0.460.3...v0.460.4) (2026-12-31)
 
 
