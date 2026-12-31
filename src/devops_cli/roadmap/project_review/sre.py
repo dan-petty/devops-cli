@@ -25,6 +25,7 @@ from devops_cli.roadmap.incident import (
 )
 from devops_cli.roadmap.project_review.catalog import namespaces_value, utc_text
 from devops_cli.roadmap.project_review.data import (
+    STAGE_SLO,
     AlertSilenceFact,
     CapacityFact,
     FactStatus,
@@ -505,7 +506,7 @@ def _query_stage_row(
 
     bad = max(0.0, total - good)
     row = _build_slo_row(
-        slo="roadmap-service/stage",
+        slo=STAGE_SLO,
         service="roadmap-service",
         name="stage",
         sli_definition="Stage items ending staged or needs_split over valid outcomes.",

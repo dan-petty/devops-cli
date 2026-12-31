@@ -4,11 +4,6 @@ from __future__ import annotations
 
 import httpx2
 
-from devops_cli.ai.client.factory import (
-    build_llm_client,
-    get_llm_client,
-    set_llm_client_override,
-)
 from devops_cli.ai.client.models import (
     MAX_STREAM_BYTES,
     AgentLimitReachedError,
@@ -23,7 +18,12 @@ from devops_cli.ai.client.models import (
     _is_json_error_payload,
     is_reasoning_model,
 )
-from devops_cli.ai.client.network import (
+lazy from devops_cli.ai.client.factory import (
+    build_llm_client,
+    get_llm_client,
+    set_llm_client_override,
+)
+lazy from devops_cli.ai.client.network import (
     acquire_ollama_slot,
     current_request_priority,
     get_ollama_active_leases,
@@ -33,11 +33,11 @@ from devops_cli.ai.client.network import (
     reset_ollama_slots,
     validate_base_url,
 )
-from devops_cli.ai.client.streaming import (
+lazy from devops_cli.ai.client.streaming import (
     StreamingTokenProcessor,
 )
-from devops_cli.ai.client.structured import StructuredOutputMixin
-from devops_cli.ai.client.unified import LLMClient
+lazy from devops_cli.ai.client.structured import StructuredOutputMixin
+lazy from devops_cli.ai.client.unified import LLMClient
 
 __all__ = [
     "MAX_STREAM_BYTES",

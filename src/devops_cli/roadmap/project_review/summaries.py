@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
+from devops_cli.roadmap.job_grade import JobGrade
 from devops_cli.roadmap.project_review.data import (
     Fact,
     FactStatus,
@@ -12,11 +13,21 @@ from devops_cli.roadmap.project_review.data import (
     ReviewHistory,
     SelfImprovementReview,
 )
+from devops_cli.roadmap.project_review.figures import has_no_result
 from devops_cli.roadmap.project_review.presentation import (
+    NOT_KNOWN,
+    count_phrase,
+    float_fact,
     format_duration,
     format_number,
     format_ratio_pct,
     human_label,
+    int_fact,
+    ok_fact,
+    ok_only_if_read,
+    slos_mark,
+    slos_met_phrase,
+    with_slo_notes,
 )
 
 
@@ -32,39 +43,8 @@ def _as_float(val: Any) -> float | None:
     return None
 
 
-def _ok_fact(facts: Mapping[str, Fact], fact_id: str) -> Fact | None:
-    fact = facts.get(fact_id)
-    if fact is None or fact.status is not FactStatus.OK:
-        return None
-    return fact
-
-
-def _num_value(facts: Mapping[str, Fact], fact_id: str) -> float | None:
-    fact = _ok_fact(facts, fact_id)
-    if fact is None:
-        return None
-    val = fact.value
-    if isinstance(val, bool):
-        return None
-    if isinstance(val, (int, float)):
-        return float(val)
-    if isinstance(val, Mapping):
-        nums = [
-            float(v)
-            for v in val.values()
-            if isinstance(v, (int, float)) and not isinstance(v, bool)
-        ]
-        return sum(nums) if nums else None
-    return None
-
-
-def _int_value(facts: Mapping[str, Fact], fact_id: str) -> int | None:
-    num = _num_value(facts, fact_id)
-    return round(num) if num is not None else None
-
-
 def _vector_entries(facts: Mapping[str, Fact], fact_id: str) -> list[Mapping[str, Any]]:
-    fact = _ok_fact(facts, fact_id)
+    fact = ok_fact(facts, fact_id)
     if fact is None or not isinstance(fact.value, list):
         return []
     return [row for row in fact.value if isinstance(row, Mapping)]
@@ -93,36 +73,74 @@ def _pct_shift(current: float, baseline: float | None) -> str | None:
     return f"{sign}{pct:.1f}%"
 
 
-def _slo_outage_sentence(sre_ctx: Mapping[str, Any]) -> tuple[str, bool, bool]:
+# The readings of the state of the cluster, with the name that a sentence gives them.
+_CLUSTER_READINGS: Final[dict[str, str]] = {
+    "prometheus.node_oom_kills": "the OOM kills",
+    "prometheus.working_set_over_limit": "the memory use",
+    "prometheus.cpu_throttling": "the CPU throttling",
+    "prometheus.restarting_containers": "the container restarts",
+    "prometheus.alerts_firing_hours": "the firing alerts",
+}
+
+
+def _unread_sentence(facts: Mapping[str, Fact], *fact_ids: str) -> str:
+    """Name the readings of the cluster that are missing, or give an empty text."""
+    unread = [_CLUSTER_READINGS[one] for one in fact_ids if ok_fact(facts, one) is None]
+    if not unread:
+        return ""
+    *first, last = unread
+    return f"There is no reading of {f'{", ".join(first)} and {last}' if first else last}."
+
+
+def _statuses(slo_rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    return [str(row.get("status")) for row in slo_rows]
+
+
+def _worst(breached: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """The breached SLO with the least error budget. A breached SLO has events, so it has a budget."""
+    return min(breached, key=lambda row: row["budget_left_ratio"])
+
+
+def _slo_outage_sentence(sre_ctx: Mapping[str, Any]) -> tuple[str, str]:
+    """Give the sentence and the state mark of the SLOs and the incident."""
     slo_rows = sre_ctx.get("slo_rows") or []
     breached = [r for r in slo_rows if r.get("status") == "breached"]
     at_risk = [r for r in slo_rows if r.get("status") == "at risk"]
     incident = sre_ctx.get("incident")
+    mark = "Fail" if incident is not None else slos_mark(_statuses(slo_rows))
 
     if not (incident is not None or breached or at_risk):
-        if slo_rows:
+        if not slo_rows:
+            return "No SLO was read in this window, so it is not known if an outage occurred.", mark
+        if mark == "OK":
             return (
                 f"No incidents triggered and all {len(slo_rows)} tracked SLOs met objective.",
-                False,
-                False,
+                mark,
             )
-        return "No SLO incident triggers were recorded in this window.", False, False
+        return f"No incidents triggered. {slos_met_phrase(_statuses(slo_rows))}.", mark
 
     parts: list[str] = []
     if breached:
-        worst = breached[0]
+        worst = _worst(breached)
         parts.append(
-            f"{len(breached)} of {len(slo_rows)} SLOs breached "
-            f"(worst: {worst['slo']} at {worst['budget_left']} error budget left)"
+            with_slo_notes(
+                f"{len(breached)} of {len(slo_rows)} SLOs breached",
+                _statuses(slo_rows),
+                f"worst: {worst['slo']} at {worst['budget_left']} error budget left",
+            )
         )
     elif at_risk:
-        parts.append(f"{len(at_risk)} of {len(slo_rows)} SLOs are at risk")
+        parts.append(
+            with_slo_notes(
+                f"{len(at_risk)} of {len(slo_rows)} SLOs are at risk", _statuses(slo_rows)
+            )
+        )
     elif incident is not None:
         parts.append("an incident postmortem triggered")
     if sre_ctx.get("incident_root_cause"):
         cause = str(sre_ctx["incident_root_cause"]).strip().rstrip(".")
         parts.append(f"primary cause: {cause}")
-    return "; ".join(parts) + ".", bool(breached or incident is not None), bool(at_risk)
+    return "; ".join(parts) + ".", mark
 
 
 def _build_outages_highlight(
@@ -130,11 +148,11 @@ def _build_outages_highlight(
     sre_ctx: Mapping[str, Any],
     alerts_ctx: Mapping[str, Any],
 ) -> dict[str, str]:
-    lead, is_fail, is_at_risk = _slo_outage_sentence(sre_ctx)
+    lead, status = _slo_outage_sentence(sre_ctx)
     sentences = [lead]
 
     firing_rows = alerts_ctx.get("firing_rows") or []
-    oom_kills = _int_value(facts, "prometheus.node_oom_kills") or 0
+    oom_kills = int_fact(facts, "prometheus.node_oom_kills") or 0
     restarts = _vector_entries(facts, "prometheus.restarting_containers")
 
     ops_parts: list[str] = []
@@ -148,9 +166,20 @@ def _build_outages_highlight(
         ops_parts.append(f"{len(restarts)} restarting containers")
     if ops_parts:
         sentences.append("Cluster telemetry flagged " + ", ".join(ops_parts) + ".")
+    sentences.append(
+        _unread_sentence(
+            facts,
+            "prometheus.alerts_firing_hours",
+            "prometheus.node_oom_kills",
+            "prometheus.restarting_containers",
+        )
+    )
 
-    status = "Fail" if is_fail else ("Warn" if (is_at_risk or oom_kills > 0) else "OK")
-    return {"label": "Outages & reliability", "status": status, "text": " ".join(sentences[:2])}
+    if oom_kills > 0 and status != "Fail":
+        status = "Warn"
+    status = ok_only_if_read(status, ok_fact(facts, "prometheus.node_oom_kills") is not None)
+    text = " ".join(filter(None, sentences))
+    return {"label": "Outages & reliability", "status": status, "text": text}
 
 
 def _build_direction_highlight(
@@ -158,17 +187,22 @@ def _build_direction_highlight(
     work_ctx: Mapping[str, Any],
     history: ReviewHistory | None,
 ) -> dict[str, str]:
-    commits = _int_value(facts, "git.commits") or 0
-    prs = _int_value(facts, "listing.pulls_merged") or 0
-    closed = _int_value(facts, "listing.issues_closed") or 0
-    opened = _int_value(facts, "listing.issues_opened") or 0
-    net = closed - opened
+    commits = int_fact(facts, "git.commits")
+    prs = int_fact(facts, "listing.pulls_merged")
+    closed = int_fact(facts, "listing.issues_closed")
+    opened = int_fact(facts, "listing.issues_opened")
 
-    if net > 0:
+    if closed is None or opened is None:
+        status = NOT_KNOWN
+        backlog_phrase = "with no reading of the change of the backlog"
+    elif (net := closed - opened) > 0:
+        status = "OK"
         backlog_phrase = f"burning down the backlog by {net:,} net issues ({closed:,} closed versus {opened:,} opened)"
     elif net < 0:
+        status = "Warn"
         backlog_phrase = f"growing the backlog by {abs(net):,} net issues ({closed:,} closed versus {opened:,} opened)"
     else:
+        status = "OK"
         backlog_phrase = (
             f"keeping issue intake balanced ({closed:,} closed versus {opened:,} opened)"
         )
@@ -182,7 +216,8 @@ def _build_direction_highlight(
             trend_tag = f" ({shift} versus historical avg)"
 
     sentences = [
-        f"Delivery recorded {commits:,} commits{trend_tag} and {prs:,} merged PRs, {backlog_phrase}."
+        f"Delivery recorded {count_phrase(commits, 'commits')}{trend_tag} and "
+        f"{count_phrase(prs, 'merged PRs')}, {backlog_phrase}."
     ]
 
     extras: list[str] = []
@@ -191,7 +226,7 @@ def _build_direction_highlight(
         extras.append(
             f"{release_summary['count']} releases ({release_summary['first_tag']} \u2192 {release_summary['latest_tag']})"
         )
-    req_fact = _ok_fact(facts, "openspec.requirements")
+    req_fact = ok_fact(facts, "openspec.requirements")
     if req_fact is not None and isinstance(req_fact.value, Mapping):
         base_r = req_fact.value.get("base")
         head_r = req_fact.value.get("head")
@@ -204,13 +239,12 @@ def _build_direction_highlight(
     if extras:
         sentences.append("Scope progressed through " + " and ".join(extras) + ".")
 
-    status = "OK" if net >= 0 else "Warn"
     return {"label": "Project direction", "status": status, "text": " ".join(sentences[:2])}
 
 
 def _ci_perf_sentence(ci_ctx: Mapping[str, Any]) -> tuple[str, str]:
     if not (ci_ctx.get("has_data") and ci_ctx.get("total_runs", 0) > 0):
-        return "No CI/CD workflow runs were recorded for baseline comparison.", "OK"
+        return "No CI/CD workflow runs were recorded for baseline comparison.", NOT_KNOWN
 
     ignored = {"", "-", "No baseline", "No runs"}
     ci_text = f"CI/CD ran {ci_ctx['total_runs']:,} jobs at {ci_ctx['success_rate_text']} success"
@@ -223,8 +257,7 @@ def _ci_perf_sentence(ci_ctx: Mapping[str, Any]) -> tuple[str, str]:
         dur_txt = str((ci_ctx.get("duration_delta") or {}).get("text", ""))
         if dur_txt not in ignored:
             ci_text += f" ({dur_txt})"
-    mark = str(ci_ctx.get("status_mark") or "OK")
-    return ci_text + ".", mark if mark in {"Fail", "Warn"} else "OK"
+    return ci_text + ".", str(ci_ctx["status_mark"])
 
 
 def _build_performance_highlight(
@@ -235,65 +268,98 @@ def _build_performance_highlight(
     sentences = [ci_sentence]
 
     perf_bits: list[str] = []
-    pr_lead = _num_value(facts, "listing.lead_time_median")
+    pr_lead = float_fact(facts, "listing.lead_time_median")
     if pr_lead is not None:
         perf_bits.append(f"median PR lead time {format_number(pr_lead, decimals=0)} min")
-    svc_slo = _num_value(facts, "prometheus.service_slo1")
+    svc_slo = float_fact(facts, "prometheus.service_slo1")
     if svc_slo is not None:
         perf_bits.append(f"service SLI {format_ratio_pct(svc_slo)}")
     throttled = _vector_entries(facts, "prometheus.cpu_throttling")
     if throttled:
         perf_bits.append(f"{len(throttled)} CPU-throttled containers or pods")
-        status = "Warn" if status == "OK" else status
+        status = "Fail" if status == "Fail" else "Warn"
     mem_hot = _vector_entries(facts, "prometheus.working_set_over_limit")
     if mem_hot:
         perf_bits.append(f"{len(mem_hot)} containers over 80% memory limit")
-        status = "Warn" if status == "OK" else status
+        status = "Fail" if status == "Fail" else "Warn"
     if perf_bits:
         sentences.append("Runtime & delivery efficiency: " + ", ".join(perf_bits) + ".")
+    unread = _unread_sentence(
+        facts, "prometheus.working_set_over_limit", "prometheus.cpu_throttling"
+    )
+    sentences.append(unread)
 
-    return {"label": "Performance", "status": status, "text": " ".join(sentences[:2])}
+    status = ok_only_if_read(status, not unread)
+    return {"label": "Performance", "status": status, "text": " ".join(filter(None, sentences))}
+
+
+def _below_lowest_band(row: Mapping[str, Any]) -> bool:
+    """Tell if a job is graded below the lowest band. This grade has no number."""
+    return row.get("verdict") == JobGrade.COIN_FLIP
 
 
 def _format_grade_changes(si: SelfImprovementReview) -> str | None:
     prev_map = {
-        str(r.get("workflow", "")): r.get("grade")
-        for r in si.previous_grades
-        if isinstance(r, Mapping)
+        str(r.get("job", "")): r.get("grade") for r in si.previous_grades if isinstance(r, Mapping)
     }
     grade_bits: list[str] = []
-    for row in si.grades[:3]:
-        wf = str(row.get("workflow") or "workflow")
-        grade = row.get("grade")
-        if not isinstance(grade, (int, float)):
-            continue
-        prev = prev_map.get(wf)
-        if isinstance(prev, (int, float)):
-            delta = float(grade) - float(prev)
+    graded = [
+        (row, grade)
+        for row in si.grades
+        if (grade := _as_float(row.get("grade"))) is not None or _below_lowest_band(row)
+    ]
+    for row, grade in graded[:3]:
+        job = str(row.get("job") or "-")
+        prev = _as_float(prev_map.get(job))
+        if grade is None:
+            grade_bits.append(f"{job} {JobGrade.COIN_FLIP}")
+        elif prev is not None:
+            delta = grade - prev
             sign = "+" if delta >= 0 else ""
-            grade_bits.append(f"{wf} {float(grade):.1f} ({sign}{delta:.1f})")
+            grade_bits.append(f"{job} {grade:.1f} ({sign}{delta:.1f})")
         else:
-            grade_bits.append(f"{wf} {float(grade):.1f}")
+            grade_bits.append(f"{job} {grade:.1f}")
     return ("Workflow eval grades: " + ", ".join(grade_bits)) if grade_bits else None
+
+
+def _count_effects(effects: Sequence[Mapping[str, Any]]) -> tuple[int, int, int]:
+    """Count the effects that are better, that are worse and that have no result."""
+    verdicts = [
+        str(effect.get("verdict", "")).lower().removeprefix("associated ") for effect in effects
+    ]
+    return verdicts.count("better"), verdicts.count("worse"), sum(map(has_no_result, verdicts))
 
 
 def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
     parts: list[str] = []
-    status = "OK"
+    status = NOT_KNOWN
     grade_text = _format_grade_changes(si)
     if grade_text:
         parts.append(grade_text)
+        status = "OK"
     if si.effects:
-        better = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "better")
-        worse = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "worse")
+        better, worse, no_result = _count_effects(si.effects)
+        rest = f", {no_result} with no result" if no_result else ""
         parts.append(
-            f"evaluated interventions: {better} better, {worse} worse ({len(si.effects)} total)"
+            f"evaluated interventions: {better} better, {worse} worse{rest} "
+            f"({len(si.effects)} total)"
         )
-        if worse > 0:
-            status = "Warn"
+        status = "Warn" if worse else ok_only_if_read("OK", not no_result)
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
+    if not parts:
+        parts.append("No job had enough attempts for a grade")
     return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
+
+
+def _readiness_phrase(rows: Sequence[Mapping[str, Any]]) -> str:
+    """Give `17 of 728 checks (696 not known)`: a check with no reading is not a failed one."""
+    met, partly, unread, total = (
+        sum(r[key] for r in rows) for key in ("met", "partly_met", "not_readable", "total")
+    )
+    rest = [f"{n:,} {word}" for n, word in ((partly, "partly met"), (unread, "not known")) if n]
+    phrase = f"{met:,} of {total:,} checks"
+    return f"{phrase} ({', '.join(rest)})" if rest else phrase
 
 
 def _build_evals_highlight(
@@ -332,10 +398,7 @@ def _build_evals_highlight(
     if limit_hits > 0:
         bits.append(f"{round(limit_hits):,} tool-cap limit hits")
     if readiness_rows:
-        met = sum(int(r.get("met", 0)) for r in readiness_rows)
-        total = sum(int(r.get("total", 0)) for r in readiness_rows)
-        if total > 0:
-            bits.append(f"repo readiness checks {met}/{total} passing")
+        bits.append(f"repository readiness passed {_readiness_phrase(readiness_rows)}")
     if bits:
         text = (
             "Agentic quality telemetry: "
@@ -343,6 +406,7 @@ def _build_evals_highlight(
             + ". Workflow eval grade history was not attached for this window."
         )
     else:
+        status = NOT_KNOWN
         text = "No self-improvement eval grades or agentic tool telemetry were attached for this window."
     return {"label": "Evals & quality", "status": status, "text": text}
 
@@ -391,17 +455,19 @@ def _summarize_sre_section(sre_ctx: Mapping[str, Any], alerts_ctx: Mapping[str, 
     sentences: list[str] = []
 
     if slo_rows:
-        met = sum(1 for r in slo_rows if r.get("status") == "met")
         breached = [r for r in slo_rows if r.get("status") == "breached"]
         if breached:
+            worst = _worst(breached)
             sentences.append(
-                f"{met} of {len(slo_rows)} SLOs met objective while {len(breached)} breached error budget, "
-                f"led by {breached[0]['slo']} ({breached[0]['budget_left']} budget left)."
+                f"{slos_met_phrase(_statuses(slo_rows))} and {len(breached)} breached error budget, "
+                f"led by {worst['slo']} ({worst['budget_left']} budget left)."
             )
-        else:
+        elif slos_mark(_statuses(slo_rows)) == "OK":
             sentences.append(
                 f"All {len(slo_rows)} tracked SLOs met objective with healthy error budget remaining."
             )
+        else:
+            sentences.append(f"{slos_met_phrase(_statuses(slo_rows))}.")
     else:
         sentences.append("No Sloth SLO evaluations were recorded for this review window.")
 
@@ -410,19 +476,16 @@ def _summarize_sre_section(sre_ctx: Mapping[str, Any], alerts_ctx: Mapping[str, 
             f"Cluster alerting recorded {len(firing_rows)} firing alert rules, led by "
             f"{firing_rows[0]['name']} ({firing_rows[0]['hours']})."
         )
-    elif alerts_ctx.get("total_rules"):
+    elif alerts_ctx.get("total_rules") and alerts_ctx.get("firing_read"):
         sentences.append(
             f"None of the {alerts_ctx['total_rules']:,} configured cluster alert rules fired during this window."
         )
 
     if readiness_rows:
-        met_checks = sum(int(r.get("met", 0)) for r in readiness_rows)
-        total_checks = sum(int(r.get("total", 0)) for r in readiness_rows)
-        if total_checks:
-            sentences.append(
-                f"Repository operational readiness passed {met_checks} of {total_checks} checks "
-                f"across {len(readiness_rows)} repositories."
-            )
+        sentences.append(
+            f"Repository operational readiness passed {_readiness_phrase(readiness_rows)} "
+            f"across {len(readiness_rows)} repositories."
+        )
     return " ".join(sentences[:3])
 
 
@@ -460,18 +523,19 @@ def _summarize_ci_section(data: ReviewData, ci_ctx: Mapping[str, Any]) -> str:
 
 
 def _summarize_work_section(facts: Mapping[str, Fact], work_ctx: Mapping[str, Any]) -> str:
-    commits = _int_value(facts, "git.commits") or 0
-    prs = _int_value(facts, "listing.pulls_merged") or 0
-    closed = _int_value(facts, "listing.issues_closed") or 0
-    opened = _int_value(facts, "listing.issues_opened") or 0
-    net = closed - opened
-    net_text = (
-        f"{abs(net):,} net backlog reduction" if net >= 0 else f"{abs(net):,} net backlog growth"
-    )
+    commits = int_fact(facts, "git.commits")
+    prs = int_fact(facts, "listing.pulls_merged")
+    closed = int_fact(facts, "listing.issues_closed")
+    opened = int_fact(facts, "listing.issues_opened")
+    net_text = ""
+    if closed is not None and opened is not None:
+        net = closed - opened
+        net_text = f" ({abs(net):,} net backlog {'reduction' if net >= 0 else 'growth'})"
 
     sentences = [
-        f"Engineering shipped {commits:,} commits and {prs:,} merged pull requests, closing {closed:,} "
-        f"issues against {opened:,} opened ({net_text})."
+        f"Engineering shipped {count_phrase(commits, 'commits')} and "
+        f"{count_phrase(prs, 'merged pull requests')}, closing {count_phrase(closed, 'issues')} "
+        f"and opening {count_phrase(opened, 'issues')}{net_text}."
     ]
     release_summary = work_ctx.get("release_summary")
     if isinstance(release_summary, Mapping) and release_summary.get("count"):
@@ -497,15 +561,15 @@ def _summarize_metrics_section(
             "This window establishes the local baseline because no prior review windows are stored yet. "
             "Subsequent weekly reviews automatically compare up to 8 trailing windows for directional shifts."
         )
-    up = sum(1 for r in metric_delta_rows if (r.get("delta_pct") or 0) > 0)
-    down = sum(1 for r in metric_delta_rows if (r.get("delta_pct") or 0) < 0)
+    up = sum(1 for r in metric_delta_rows if (r.get("pct_change") or 0) > 0)
+    down = sum(1 for r in metric_delta_rows if (r.get("pct_change") or 0) < 0)
     sentences = [
         f"Compared {len(metric_delta_rows)} numeric metrics against {len(history.prior_windows)} prior "
         f"review windows ({up} rose, {down} declined)."
     ]
-    with_delta = [r for r in metric_delta_rows if isinstance(r.get("delta_pct"), (int, float))]
+    with_delta = [r for r in metric_delta_rows if isinstance(r.get("pct_change"), (int, float))]
     if with_delta:
-        biggest = max(with_delta, key=lambda r: abs(float(r["delta_pct"])))
+        biggest = max(with_delta, key=lambda r: abs(float(r["pct_change"])))
         sentences.append(
             f"The largest shift was {biggest['label']} at {biggest['delta']['text']} "
             f"({biggest['current']} versus {biggest['hist_avg']} historical avg)."
@@ -514,19 +578,19 @@ def _summarize_metrics_section(
 
 
 def _summarize_changes(facts: Mapping[str, Fact]) -> str:
-    commits = _int_value(facts, "git.commits") or 0
+    commits = count_phrase(int_fact(facts, "git.commits"), "commits")
     sentences: list[str] = []
-    ct_fact = _ok_fact(facts, "git.commit_types")
+    ct_fact = ok_fact(facts, "git.commit_types")
     if ct_fact is not None and isinstance(ct_fact.value, Mapping) and ct_fact.value:
         top_types = sorted(
             ((str(k), int(v)) for k, v in ct_fact.value.items() if isinstance(v, (int, float))),
             key=lambda kv: -kv[1],
         )[:3]
         mix = ", ".join(f"{k} ({v:,})" for k, v in top_types)
-        sentences.append(f"Recorded {commits:,} commits led by {mix}.")
+        sentences.append(f"Recorded {commits} led by {mix}.")
     else:
-        sentences.append(f"Recorded {commits:,} commits in the repository during this window.")
-    nc_fact = _ok_fact(facts, "git.net_change")
+        sentences.append(f"Recorded {commits} in the repository during this window.")
+    nc_fact = ok_fact(facts, "git.net_change")
     if nc_fact is not None and isinstance(nc_fact.value, Mapping):
         all_nc = nc_fact.value.get("all")
         if isinstance(all_nc, Mapping):
@@ -536,7 +600,7 @@ def _summarize_changes(facts: Mapping[str, Fact]) -> str:
             sentences.append(
                 f"Net codebase diff touched {files:,} files (+{added:,} / -{deleted:,} lines)."
             )
-    hotspots = _ok_fact(facts, "git.hotspots")
+    hotspots = ok_fact(facts, "git.hotspots")
     if hotspots is not None and isinstance(hotspots.value, list) and hotspots.value:
         first = hotspots.value[0]
         if isinstance(first, Mapping) and first.get("path"):
@@ -547,12 +611,13 @@ def _summarize_changes(facts: Mapping[str, Fact]) -> str:
 
 
 def _summarize_activity(facts: Mapping[str, Fact]) -> str:
-    closed = _int_value(facts, "listing.issues_closed") or 0
-    opened = _int_value(facts, "listing.issues_opened") or 0
-    prs = _int_value(facts, "listing.pulls_merged") or 0
-    lead = _num_value(facts, "listing.lead_time_median")
+    closed = int_fact(facts, "listing.issues_closed")
+    opened = int_fact(facts, "listing.issues_opened")
+    prs = int_fact(facts, "listing.pulls_merged")
+    lead = float_fact(facts, "listing.lead_time_median")
     sentences = [
-        f"GitHub activity logged {prs:,} merged pull requests, {closed:,} closed issues, and {opened:,} opened issues."
+        f"GitHub activity logged {count_phrase(prs, 'merged pull requests')}, "
+        f"{count_phrase(closed, 'closed issues')}, and {count_phrase(opened, 'opened issues')}."
     ]
     if lead is not None:
         sentences.append(
@@ -562,8 +627,8 @@ def _summarize_activity(facts: Mapping[str, Fact]) -> str:
 
 
 def _summarize_openspec(facts: Mapping[str, Fact]) -> str:
-    req_fact = _ok_fact(facts, "openspec.requirements")
-    delta_fact = _ok_fact(facts, "openspec.deltas")
+    req_fact = ok_fact(facts, "openspec.requirements")
+    delta_fact = ok_fact(facts, "openspec.deltas")
     sentences: list[str] = []
     if req_fact is not None and isinstance(req_fact.value, Mapping):
         base_r = req_fact.value.get("base")
@@ -581,7 +646,7 @@ def _summarize_openspec(facts: Mapping[str, Fact]) -> str:
         sentences.append(
             f"Spec deltas applied {added:,} additions, {modified:,} modifications, and {removed:,} removals."
         )
-    unread = _ok_fact(facts, "openspec.unread_changes")
+    unread = ok_fact(facts, "openspec.unread_changes")
     if unread is not None and isinstance(unread.value, list):
         sentences.append(f"{len(unread.value)} OpenSpec changes remained unread.")
     return (
@@ -591,21 +656,26 @@ def _summarize_openspec(facts: Mapping[str, Fact]) -> str:
 
 
 def _summarize_service(facts: Mapping[str, Fact]) -> str:
-    slo1 = _num_value(facts, "prometheus.service_slo1")
-    stage_sli = _num_value(facts, "prometheus.stage_sli")
-    ok_runs = _num_value(facts, "prometheus.stage_successes")
-    err_runs = _num_value(facts, "prometheus.stage_errors")
+    slo1 = float_fact(facts, "prometheus.service_slo1")
+    stage_sli = float_fact(facts, "prometheus.stage_sli")
+    ok_runs = float_fact(facts, "prometheus.stage_successes")
+    err_runs = float_fact(facts, "prometheus.stage_errors")
     sentences: list[str] = []
     if slo1 is not None or stage_sli is not None:
-        parts = []
-        if slo1 is not None:
-            parts.append(f"service SLO1 at {format_ratio_pct(slo1)}")
-        if stage_sli is not None:
-            parts.append(f"stage SLI at {format_ratio_pct(stage_sli)}")
-        sentences.append("Roadmap service availability measured " + " and ".join(parts) + ".")
-    if ok_runs is not None:
-        err_text = f" against {round(err_runs):,} errors" if err_runs is not None else ""
-        sentences.append(f"Pipeline stages completed {round(ok_runs):,} successful runs{err_text}.")
+        slo1_text, stage_text = (
+            format_ratio_pct(ratio) if ratio is not None else "an unknown value"
+            for ratio in (slo1, stage_sli)
+        )
+        sentences.append(
+            f"Roadmap service availability measured service SLO1 at {slo1_text} and stage SLI at "
+            f"{stage_text}."
+        )
+    if ok_runs is not None or err_runs is not None:
+        ok_text, err_text = (
+            count_phrase(round(runs) if runs is not None else None, noun)
+            for runs, noun in ((ok_runs, "successful runs"), (err_runs, "errors"))
+        )
+        sentences.append(f"Pipeline stages completed {ok_text} against {err_text}.")
     return (
         " ".join(sentences[:3])
         or "Service telemetry metrics were collected from Prometheus for this window."
@@ -614,8 +684,8 @@ def _summarize_service(facts: Mapping[str, Fact]) -> str:
 
 def _summarize_alerts(facts: Mapping[str, Fact]) -> str:
     firing = _vector_entries(facts, "prometheus.alerts_firing_hours")
-    notifs = _num_value(facts, "prometheus.notifications")
-    failed = _num_value(facts, "prometheus.notifications_failed")
+    notifs = float_fact(facts, "prometheus.notifications")
+    failed = float_fact(facts, "prometheus.notifications_failed")
     sentences: list[str] = []
     if firing:
         total_h = _sum_vector_values(firing)
@@ -625,24 +695,27 @@ def _summarize_alerts(facts: Mapping[str, Fact]) -> str:
             f"{len(firing)} alert series fired for {format_number(total_h, decimals=1)} cumulative hours, "
             f"led by {top_name}."
         )
+    elif ok_fact(facts, "prometheus.alerts_firing_hours") is None:
+        sentences.append("The firing hours of the alerts are not known.")
     else:
         sentences.append("No firing alert hours were recorded in Prometheus during this window.")
     if notifs is not None:
-        fail_note = (
-            "with zero delivery failures"
-            if (failed or 0.0) == 0.0
-            else f"with {round(failed or 0.0):,} delivery failures"
-        )
-        sentences.append(f"Alertmanager dispatched {round(notifs):,} notifications {fail_note}.")
+        if failed is None:
+            fail_note = ", and the delivery failures are not known"
+        elif failed == 0.0:
+            fail_note = " with zero delivery failures"
+        else:
+            fail_note = f" with {round(failed):,} delivery failures"
+        sentences.append(f"Alertmanager dispatched {round(notifs):,} notifications{fail_note}.")
     return " ".join(sentences[:3])
 
 
 def _summarize_kubernetes(facts: Mapping[str, Fact]) -> str:
-    oom = _int_value(facts, "prometheus.node_oom_kills")
+    oom = int_fact(facts, "prometheus.node_oom_kills")
     throttled = _vector_entries(facts, "prometheus.cpu_throttling")
     mem_hot = _vector_entries(facts, "prometheus.working_set_over_limit")
     restarts = _vector_entries(facts, "prometheus.restarting_containers")
-    pending = _int_value(facts, "prometheus.pending_pods")
+    pending = int_fact(facts, "prometheus.pending_pods")
 
     pressure: list[str] = []
     if oom is not None and oom > 0:
@@ -654,13 +727,23 @@ def _summarize_kubernetes(facts: Mapping[str, Fact]) -> str:
     if restarts:
         pressure.append(f"{len(restarts)} restarting containers")
 
+    unread = _unread_sentence(
+        facts,
+        "prometheus.node_oom_kills",
+        "prometheus.working_set_over_limit",
+        "prometheus.cpu_throttling",
+        "prometheus.restarting_containers",
+    )
+
     sentences: list[str] = []
     if pressure:
         sentences.append("Cluster health telemetry flagged " + ", ".join(pressure) + ".")
-    else:
+    elif not unread:
         sentences.append(
             "Cluster workloads ran with no OOM kills, restarts, or CPU/memory pressure alerts."
         )
+    if unread:
+        sentences.append(unread)
     if pending is not None and pending > 0:
         sentences.append(
             f"Scheduling recorded {pending:,} pending pod events across project namespaces."
@@ -701,16 +784,23 @@ def _summarize_self_improvement(data: ReviewData) -> str:
     sentences: list[str] = []
     if si.grades:
         numeric_grades = [g for r in si.grades if (g := _as_float(r.get("grade"))) is not None]
-        if numeric_grades:
-            avg_grade = sum(numeric_grades) / len(numeric_grades)
+        low = sum(map(_below_lowest_band, si.grades))
+        avg_grade = sum(numeric_grades) / len(numeric_grades) if numeric_grades else 0.0
+        if low:
+            rest = f", and the others average {avg_grade:.1f}" if numeric_grades else ""
+            sentences.append(
+                f"Evaluated {len(numeric_grades) + low} workflow grades: {low} below 60{rest}."
+            )
+        elif numeric_grades:
             sentences.append(
                 f"Evaluated {len(numeric_grades)} workflow grades averaging {avg_grade:.1f}."
             )
     if si.effects:
-        better = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "better")
-        worse = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "worse")
+        better, worse, no_result = _count_effects(si.effects)
+        rest = f", {no_result} with no result" if no_result else ""
         sentences.append(
-            f"Tracked {len(si.effects)} intervention outcomes ({better} better, {worse} worse)."
+            f"Tracked {len(si.effects)} intervention outcomes "
+            f"({better} better, {worse} worse{rest})."
         )
     if si.loop_coverage is not None:
         sentences.append(
@@ -720,13 +810,14 @@ def _summarize_self_improvement(data: ReviewData) -> str:
 
 
 def _summarize_dependencies(facts: Mapping[str, Fact]) -> str:
-    opened = _int_value(facts, "listing.renovate_opened")
-    merged = _int_value(facts, "listing.renovate_merged")
-    oldest_s = _num_value(facts, "prometheus.oldest_pending_update")
+    opened = int_fact(facts, "listing.renovate_opened")
+    merged = int_fact(facts, "listing.renovate_merged")
+    oldest_s = float_fact(facts, "prometheus.oldest_pending_update")
     sentences: list[str] = []
     if opened is not None or merged is not None:
         sentences.append(
-            f"Renovate opened {opened or 0:,} dependency updates and merged {merged or 0:,} in this window."
+            f"Renovate opened {count_phrase(opened, 'dependency updates')} and merged "
+            f"{count_phrase(merged, 'dependency updates')} in this window."
         )
     if oldest_s is not None and oldest_s > 0:
         days = oldest_s / 86400.0
@@ -735,16 +826,17 @@ def _summarize_dependencies(facts: Mapping[str, Fact]) -> str:
 
 
 def _summarize_spend(facts: Mapping[str, Fact]) -> str:
-    gw = _num_value(facts, "prometheus.gateway_spend")
-    cli = _num_value(facts, "prometheus.cli_spend")
-    parts: list[str] = []
-    if gw is not None:
-        parts.append(f"LLM gateway spend of the repository of ${gw:,.2f}")
-    if cli is not None:
-        parts.append(f"CLI spend of all repositories of ${cli:,.2f}")
-    if parts:
-        return "Recorded " + " and ".join(parts) + " across the review window."
-    return "Spend telemetry was collected from Prometheus for this window."
+    gw = float_fact(facts, "prometheus.gateway_spend")
+    cli = float_fact(facts, "prometheus.cli_spend")
+    if gw is None and cli is None:
+        return "Spend telemetry was collected from Prometheus for this window."
+    gw_text, cli_text = (
+        f"${usd:,.2f}" if usd is not None else "an unknown amount" for usd in (gw, cli)
+    )
+    return (
+        f"Recorded LLM gateway spend of the repository of {gw_text} and CLI spend of all "
+        f"repositories of {cli_text} across the review window."
+    )
 
 
 def build_section_summary(

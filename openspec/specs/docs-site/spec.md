@@ -441,7 +441,7 @@ A drawn diagram SHALL keep its own width in a box that scrolls to the side, and 
 
 ### Requirement: A commit refuses a flowchart above the size limits
 
-Three hooks SHALL read each Mermaid block that starts with `flowchart` in the Markdown files of the root and of `docs/`. `pygrep-mermaid-box-name` SHALL fail for a box name of more than 28 characters, `pygrep-mermaid-box-count` for more than 15 boxes, and `pygrep-mermaid-group-count` for more than 6 groups. A box is an id with its name in `[`, `(` or `{` brackets. The hooks SHALL run at a commit and in `make lint`.
+Three hooks SHALL read each Mermaid block that starts with `flowchart`, with its fence in the first column, in Markdown files of the root and `docs/`. `pygrep-mermaid-box-name` SHALL fail for a name of more than 28 characters, `pygrep-mermaid-box-count` for more than 15 boxes, and `pygrep-mermaid-group-count` for more than 6 groups. A box is an id before `[`, `(` or `{`, at the start of a line or after `>`, `---` or `&` and an optional edge label. They SHALL run at a commit and in `make lint`.
 
 #### Scenario: A box name of 29 characters
 
@@ -457,6 +457,11 @@ Three hooks SHALL read each Mermaid block that starts with `flowchart` in the Ma
 
 - **WHEN** `pygrep-mermaid-box-count` runs on a page with a flowchart of 16 boxes, or `pygrep-mermaid-group-count` on one of 7 groups
 - **THEN** the hook exits 1, and it exits 0 for 15 boxes and for 6 groups
+
+#### Scenario: Text that looks like a box
+
+- **WHEN** `pygrep-mermaid-box-count` runs on a page with a flowchart of 15 boxes, a group with a title after them, and labels such as `-->|"run(cmd)"|` and `-- run(cmd) -->`
+- **THEN** the hook exits 0
 
 #### Scenario: A box name with a character outside ASCII
 

@@ -97,15 +97,6 @@ from devops_cli.github.labels import (
     plan_label_list,
     sync_repository_labels,
 )
-from devops_cli.github.metrics import (
-    LabelTaxonomyMetric,
-    MilestoneMetric,
-    ReleaseCadenceMetric,
-    TrafficSummaryMetric,
-    WorkflowRunMetric,
-    collect_project_metrics_report,
-    emit_project_metrics_telemetry,
-)
 from devops_cli.github.milestones import (
     MilestoneProgress,
     calculate_milestone_progress,
@@ -157,6 +148,17 @@ from devops_cli.output.serialization import (
 )
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import GitHubState
+
+# Only `devops gh metrics` uses this module, and it loads the model client (#12247).
+lazy from devops_cli.github.metrics import (
+    LabelTaxonomyMetric,
+    MilestoneMetric,
+    ReleaseCadenceMetric,
+    TrafficSummaryMetric,
+    WorkflowRunMetric,
+    collect_project_metrics_report,
+    emit_project_metrics_telemetry,
+)
 
 logger = logging.getLogger(__name__)
 

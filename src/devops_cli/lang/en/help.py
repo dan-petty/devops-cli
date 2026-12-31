@@ -3120,13 +3120,18 @@ class DesignCommandHelp:
     export: str = (
         "Write the built CSS of the design base from package data to a directory: the four token "
         "files tokens-base.css, tokens-light.css, tokens-dark.css and tokens-dark-explicit.css, "
-        "and the component stylesheet phosphor.css. Another repository runs the command and "
-        "copies no variable by hand. The page is docs/DESIGN.md."
+        "and the component stylesheet phosphor.css, with fonts.css and the font files. With "
+        "--service, write only the stylesheet of that hosted service. Another repository runs the "
+        "command and copies no variable by hand. The page is docs/DESIGN.md."
     )
-    export_out: str = "Directory that gets the five CSS files. The command makes it when absent."
+    export_out: str = "Directory that gets the files. The command makes it when absent."
     export_check: str = (
         "Write no file. Exit with code 1 and name each file of the directory that is absent or "
         "differs from the package data."
+    )
+    export_service: str = (
+        "Hosted service whose stylesheet is the one file of the export or of the check, "
+        "<service>.css. Without it, the export has the files of the design base."
     )
 
 

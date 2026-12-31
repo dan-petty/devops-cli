@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from importlib.resources import files
-from typing import Final, Literal
+from typing import Final, Literal, get_args
 
 from devops_cli.exceptions.validation import ValidationError
 
-type HostedService = Literal["argocd", "gitea"]
+# A plain alias: the help of a Typer option shows its values, and only the name of a `type` alias.
+HostedService = Literal["argocd", "gitea"]
 type HostedThemeMode = Literal["light", "dark", "auto"]
 
-HOSTED_UIS: Final[tuple[HostedService, ...]] = ("argocd", "gitea")
+HOSTED_UIS: Final[tuple[HostedService, ...]] = get_args(HostedService)
 _HOSTED_SERVICE_MODES: Final[dict[HostedService, tuple[HostedThemeMode, ...]]] = {
     "argocd": ("light", "dark", "auto"),
     "gitea": ("auto",),

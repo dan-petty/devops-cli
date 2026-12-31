@@ -57,9 +57,11 @@ def test_status_helper_renders_mark_and_word() -> None:
         format_status(StatusRole.WARN, styled=False),
         format_status(StatusRole.ERROR, styled=False),
         format_status(StatusRole.INFO, styled=False),
-    ) == ("✓ OK", "! Warn", "✗ Fail", "i Info")
+        format_status(StatusRole.UNKNOWN, styled=False),
+    ) == ("✓ OK", "! Warn", "✗ Fail", "i Info", "? Not known")
     assert format_status(StatusRole.OK) == "[status.ok]✓ OK[/status.ok]"
     assert format_status(StatusRole.ERROR) == "[status.error]✗ Fail[/status.error]"
+    assert format_status("a word of no role", styled=False) == "? Not known"
 
 
 def test_single_severity_map_across_all_four_sites() -> None:
@@ -117,9 +119,9 @@ def test_no_color_status_output_keeps_marks_words_without_color_escapes() -> Non
     buf = io.StringIO()
     with patch.dict(os.environ, {"NO_COLOR": "1"}):
         console = get_console(file=buf, force_terminal=True)
-        for role in (StatusRole.OK, StatusRole.WARN, StatusRole.ERROR, StatusRole.INFO):
+        for role in StatusRole:
             console.print(format_status(role))
     rendered = buf.getvalue()
     assert "\x1b[" not in rendered
-    for expected in ("✓ OK", "! Warn", "✗ Fail", "i Info"):
+    for expected in ("✓ OK", "! Warn", "✗ Fail", "i Info", "? Not known"):
         assert expected in rendered

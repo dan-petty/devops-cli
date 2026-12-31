@@ -458,8 +458,9 @@ class DesignMessages:
     export_wrote: str = "Wrote {path}"
     export_would_write: str = "Would write {path}"
     export_current: str = "The {count} CSS files of {path} are the files of the package."
+    export_service_current: str = "{path} is the file of the package."
     export_differs: str = (
-        "{path} is absent or differs from the package data. Run `devops design export --out "
+        "{path} is absent or differs from the package data. Run `devops design export{option} --out "
         "<dir>` to write it again."
     )
     export_not_a_directory: str = "{path} is not a directory. Give --out a directory."

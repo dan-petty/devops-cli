@@ -18,7 +18,7 @@ const markClass = computed(() => {
   if (mark === "OK") return "badge badge-subtle-success";
   if (mark === "Warn") return "badge badge-subtle-warning";
   if (mark === "Fail") return "badge badge-subtle-danger";
-  if (mark === "Info") return "badge badge-subtle-info";
+  if (mark === "Info" || mark === "Not known") return "badge badge-subtle-info";
   return "";
 });
 </script>
