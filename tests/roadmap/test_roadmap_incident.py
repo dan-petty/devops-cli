@@ -621,6 +621,113 @@ def test_an_open_incident_of_a_red_check_reads_no_job(web: WebFake, gh_edge: Pro
     assert gh_argv(gh_edge) == []
 
 
+_WORKFLOW_RUNS_PATH = f"/repos/{_REPO}/actions/runs?head_sha=abc1234&per_page=100"
+
+
+def _failed_check_with_suite(suite_id: int | None = 455) -> dict[str, Any]:
+    """The failed check run `CI gate`, with the check suite `suite_id`, or none."""
+    run: dict[str, Any] = {
+        "id": 9001,
+        "name": "CI gate",
+        "status": "completed",
+        "conclusion": "failure",
+        "html_url": f"https://github.com/{_REPO}/actions/runs/70/job/9001",
+    }
+    if suite_id is not None:
+        run["check_suite"] = {"id": suite_id}
+    return run
+
+
+def _workflow_run(
+    *, run_attempt: int, status: str, minutes_ago: int, suite_id: int = 455
+) -> dict[str, Any]:
+    return {
+        "check_suite_id": suite_id,
+        "run_attempt": run_attempt,
+        "status": status,
+        "updated_at": (_now() - timedelta(minutes=minutes_ago)).isoformat(),
+    }
+
+
+def _setup_check_and_runs(
+    web: WebFake,
+    *,
+    check: dict[str, Any] | None = None,
+    runs: list[dict[str, Any]] | None = None,
+    runs_status: int = 200,
+) -> None:
+    _setup_github_base(
+        web, required_checks=["CI gate"], check_runs=[check or _failed_check_with_suite()]
+    )
+    _gh_answer(web, "GET", _WORKFLOW_RUNS_PATH, {"workflow_runs": runs or []}, status=runs_status)
+
+
+def _required_check_signals(web: WebFake) -> list[str]:
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.incident import evaluate_required_check_triggers
+
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "on", "env_tree_repo": _ENV_REPO})
+    signals = evaluate_required_check_triggers(
+        get_github_session(), _REPO, cfg.triggers, now=_now()
+    )
+    return [signal.class_key for signal in signals]
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        _workflow_run(run_attempt=1, status="completed", minutes_ago=5),
+        _workflow_run(run_attempt=1, status="in_progress", minutes_ago=1),
+        _workflow_run(run_attempt=2, status="in_progress", minutes_ago=1),
+    ],
+)
+def test_a_red_check_of_a_first_attempt_or_an_unfinished_run_files_no_incident(
+    web: WebFake, run: dict[str, Any]
+) -> None:
+    """A red required check of `main` files no incident while its workflow run is not completed,
+    and not when its first attempt completed less than 15 minutes ago (#12317)."""
+    _setup_check_and_runs(web, runs=[run])
+
+    assert _required_check_signals(web) == []
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        _workflow_run(run_attempt=2, status="completed", minutes_ago=5),
+        _workflow_run(run_attempt=1, status="completed", minutes_ago=15),
+    ],
+)
+def test_a_red_check_of_a_second_attempt_or_an_old_first_attempt_files_the_incident(
+    web: WebFake, run: dict[str, Any]
+) -> None:
+    """A red required check of `main` files the incident when its workflow run completed in its
+    second attempt, or when its first attempt ended 15 minutes ago or more (#12317)."""
+    _setup_check_and_runs(web, runs=[run])
+
+    assert _required_check_signals(web) == ["red-check:CI gate"]
+
+
+def test_a_red_check_with_no_check_suite_files_the_incident(web: WebFake) -> None:
+    """A red required check whose check run names no check suite files the incident (#12317)."""
+    _setup_check_and_runs(
+        web,
+        check=_failed_check_with_suite(None),
+        runs=[_workflow_run(run_attempt=1, status="completed", minutes_ago=5)],
+    )
+
+    assert _required_check_signals(web) == ["red-check:CI gate"]
+
+
+def test_a_refused_read_of_the_workflow_runs_files_the_incident(web: WebFake) -> None:
+    """A failed read of the workflow runs of the head commit files the incident with no error
+    (#12317)."""
+    _setup_check_and_runs(web, runs_status=403)
+
+    assert _required_check_signals(web) == ["red-check:CI gate"]
+
+
 def test_refine_input_of_an_incident_holds_failed_child_job_lines(
     web: WebFake, gh_edge: ProcessFake
 ) -> None:

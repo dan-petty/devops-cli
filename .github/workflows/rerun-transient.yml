@@ -1,12 +1,12 @@
 name: Rerun transient
 
-# Runs the failed jobs of a pull request again, one time, when the log of each failed job shows a
-# temporary cause, such as a registry that did not answer. The reusable workflow rerun-transient.yml
-# of dan-petty/github-workflows holds the rule. It leaves a failed test as it is, and it never
-# changes code. The workflow Preview Image is not in the list: it pushes an image. GitHub starts
-# this workflow from the default branch only, so a change of this file has an effect after the
-# merge. The job Tests & Coverage only joins the test shards when a shard failed, so its log holds
-# no cause.
+# Runs the failed jobs of a pull request or of a push run of main again, one time, when the log of
+# each failed job shows a temporary cause, such as a registry that did not answer. The reusable
+# workflow rerun-transient.yml of dan-petty/github-workflows holds the rule. It leaves a failed
+# test as it is, and it never changes code. The workflow Preview Image is not in the list: it
+# pushes an image. GitHub starts this workflow from the default branch only, so a change of this
+# file has an effect after the merge. The job Tests & Coverage only joins the test shards when a
+# shard failed, so its log holds no cause.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] the job runs no code of the pull request
     workflows:
@@ -31,7 +31,9 @@ jobs:
   rerun:
     name: Rerun transient
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+        (github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main')) &&
       github.event.workflow_run.run_attempt == 1 &&
       github.event.workflow_run.conclusion != 'success'
     # yamllint disable-line rule:line-length
