@@ -18,7 +18,7 @@ devops cloudflare status [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output status details in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -47,7 +47,7 @@ devops cloudflare dns-records list [OPTIONS]
 | `--type`, `-t` | `string` | - | Filter by DNS record type (e.g. CNAME, A, TXT) |
 | `--name`, `-n` | `string` | - | Filter by record hostname |
 | `--zone-id`, `-z` | `string` | - | Override Cloudflare Zone ID |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output DNS records in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -68,7 +68,7 @@ devops cloudflare dns-records sync [OPTIONS]
 | `--subdomains`, `-s` | `string` | - | Comma-separated subdomains to route to tunnel |
 | `--zone-id`, `-z` | `string` | - | Override Cloudflare Zone ID |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output reconciliation summary in JSON format |
 
 ### `devops cloudflare dns-records delete`
@@ -93,7 +93,7 @@ devops cloudflare dns-records delete [OPTIONS] <targets>
 | `--force` | `boolean` | - | Force deletion of records not marked as 'Managed by devops-cli' |
 | `--zone-id`, `-z` | `string` | - | Override Cloudflare Zone ID |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output deletion results in JSON format |
 
 ---
@@ -128,7 +128,7 @@ devops cloudflare tunnel configurations get [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--tunnel-id`, `-t` | `string` | - | Cloudflare Tunnel ID or name |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output tunnel ingress routes in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -150,7 +150,7 @@ devops cloudflare tunnel configurations sync [OPTIONS]
 | `--subdomains`, `-s` | `string` | - | Comma-separated subdomains to route to service |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output updated tunnel configuration in JSON format |
 
 ---
@@ -184,7 +184,7 @@ devops cloudflare access apps list [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output access applications in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -205,7 +205,7 @@ devops cloudflare access apps sync [OPTIONS]
 | `--bypass-ips`, `-b` | `string` | - | Comma-separated public IP addresses or CIDRs to bypass Access authentication (e.g. homelab public IP) |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output Access sync summary in JSON format |
 
 #### `devops cloudflare access apps policies`
@@ -235,7 +235,7 @@ devops cloudflare access apps policies list [OPTIONS] <app_id>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output policies in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

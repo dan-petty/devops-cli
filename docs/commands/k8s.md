@@ -136,7 +136,7 @@ devops k8s logs [OPTIONS] <pod> <query_arg>
 | `--since` | `string` | `1h` | Time range for LogQL query |
 | `--loki-url` | `string` | - | Loki service endpoint; overrides `loki.url` and the `grafana.url` datasource proxy route (`/api/datasources/proxy/uid/<uid>`). |
 | `--metrics` | `boolean` | - | Run an instant LogQL metric query via Loki instead of fetching log streams. |
-| `--format` | `choice (text|json)` | `text` | Output format (text, json) |
+| `--format` | `choice (text\|json)` | `text` | Output format (text, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -300,7 +300,7 @@ devops k8s run-job [OPTIONS] <args>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
-| `--template` | `choice (default|runner)` | `default` | The CronJob whose template makes the Job: default is CronJob devops-cli, and runner is CronJob devops-cli-runner, the pod of the implement job (it sets roadmap.implement.in_runner). |
+| `--template` | `choice (default\|runner)` | `default` | The CronJob whose template makes the Job: default is CronJob devops-cli, and runner is CronJob devops-cli-runner, the pod of the implement job (it sets roadmap.implement.in_runner). |
 | `--repo` | `string` | - | owner/name of the one repository the runner Job may use. The Job's GitHub token names only that repository. Required with --template runner, and used with no other template. The Job carries a label of the repository, and the command creates no Job while another Job with the same label has not ended. |
 | `--wait` / `--no-wait` | `boolean` | `True` | Follow the Job's log and exit with its exit code; --no-wait prints the Job's name. |
 | `--start-timeout` | `float` | `120.0` | Seconds to wait for each followed container of the Job to start. |
@@ -351,7 +351,7 @@ devops k8s service-url [OPTIONS] <service>
 | `--tls` | `boolean` | - | The service speaks HTTPS behind the proxy. |
 | `--fetch` | `boolean` | - | Fetch the address and print the JSON response instead of the address. |
 | `--context`, `-c` | `string` | - | Target context name to switch to. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -580,7 +580,7 @@ devops k8s catalog [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--check` | `boolean` | - | Compare the generated Markdown catalog against CATALOG.md without writing it, and exit 1 when it is missing or out of date, or when an Application of a service does not have the labels roadmap.devops-cli/owner and roadmap.devops-cli/repo. |
-| `--format` | `choice (markdown|json)` | `markdown` | Output format for `devops k8s catalog`: markdown or json. |
+| `--format` | `choice (markdown\|json)` | `markdown` | Output format for `devops k8s catalog`: markdown or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -673,7 +673,7 @@ devops k8s mcp-server-check [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--local-port` | `integer` | `18001` | Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds. |
-| `--target` | `choice (planning|brain)` | `planning` | The endpoint to check: planning (the default) for Service mcp-server, or brain for Service brain-mcp, which lists its 7 brain tools. |
+| `--target` | `choice (planning\|brain)` | `planning` | The endpoint to check: planning (the default) for Service mcp-server, or brain for Service brain-mcp, which lists its 7 brain tools. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -724,7 +724,7 @@ devops k8s valkey-roadmap-check [OPTIONS]
 | `--installation` | `string` | `check` | GitHub App installation id used for the shared window and sentinel check. |
 | `--init-sentinel` | `boolean` | - | Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store, then read it again. Use it only after the owner names the write (docs/CLUSTER.md, valkey-roadmap). |
 | `--in-cluster` | `boolean` | - | Run the rows of the store here, with the user and the password of roadmap.state, in place of the perimeter probe and the check Job. The Job of CronJob valkey-roadmap-check sets this option, and a person does not. |
-| `--only` | `choice (perimeter|sentinel|acl|appendonly|clock-skew|shared-window)` | - | Run only this row: perimeter, sentinel, acl, appendonly, clock-skew or shared-window. Repeat the option for more rows. With no option, each row runs. |
+| `--only` | `choice (perimeter\|sentinel\|acl\|appendonly\|clock-skew\|shared-window)` | - | Run only this row: perimeter, sentinel, acl, appendonly, clock-skew or shared-window. Repeat the option for more rows. With no option, each row runs. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -832,7 +832,7 @@ devops k8s validate [OPTIONS] <manifest_path>
 | `--strict` / `--no-strict` | `boolean` | `True` | Disallow additional undeclared properties. |
 | `--schema-location` | `string` | - | Schema location of kubeconform: a URL, a path or `default`. Repeat the option to give more than one location. The default location stays in use, and comes first unless you give `default` in another place. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -858,7 +858,7 @@ devops k8s validate-policy [OPTIONS] <manifest_path>
 | `--policy`, `-p` | `path` | - | Path to Kyverno policy or OPA rule file. |
 | `--engine`, `-e` | `string` | `kyverno` | Policy evaluation engine (kyverno, opa). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -936,7 +936,7 @@ devops k8s chaos [OPTIONS] <experiment>
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--duration` | `integer` | `30` | Reconciliation monitoring window in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -998,7 +998,7 @@ devops k8s security-stream [OPTIONS]
 | `--follow`, `-f` / `--no-follow` | `boolean` | - | Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once. |
 | `--simulate` | `boolean` | - | Generate simulated kernel eBPF security anomalies for testing. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--output`, `-o` | `path` | - | Export discovered alerts to JSON file |
 
@@ -1019,7 +1019,7 @@ devops k8s gpu-matrix [OPTIONS]
 | `--gpus`, `-g` | `integer` | - | Filter by GPU count (1, 2, 3, 4). |
 | `--vram`, `-v` | `integer` | - | Filter by VRAM per GPU in GiB (16, 24, 32). |
 | `--backend`, `-b` | `string` | - | Filter by inference backend (e.g. ollama). |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table, json, yaml. |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format: table, json, yaml. |
 | `--aliases`, `-a` | `boolean` | - | Include Kubernetes model service aliases mapping. |
 
 ---
@@ -1039,7 +1039,7 @@ devops k8s doctor [OPTIONS]
 | `--namespace`, `-n` | `string` | - | Target specific Kubernetes namespace (default: all namespaces). |
 | `--context` | `string` | - | Target Kubernetes cluster context (default: resolved context). |
 | `--tail`, `-t` | `integer` | `20` | Number of container log lines to tail per flagged container. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table, json, or yaml. |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format: table, json, or yaml. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--stack` | `string` | - | Check one stack end to end in place of the cluster rules: gitea. The gitea checks read Applications gitea and gitea-manifests, the volume of claim gitea-shared-storage, the Pod Security of namespace gitea and the host of Ingress or HTTPRoute gitea-ingress. Through that host, they check the sign-in page, the refusal of an anonymous API read, the token challenge of the registry, and the clone URL of a temporary private repository, which they make as gitea_admin with keyring gitea_admin_password and then delete. Last, they check that the pod reaches no address outside the cluster. Exits 2 when a check fails. |
 

@@ -46,7 +46,7 @@ devops gh rate-limit [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (table\|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -101,9 +101,9 @@ devops gh app-token [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--app` | `choice (renovate|service)` | - | The GitHub App whose settings give the token. |
+| `--app` | `choice (renovate\|service)` | - | The GitHub App whose settings give the token. |
 | `--write` | `path` | - | The file that gets the token. The command replaces it, and the new file has mode 0600. |
-| `--row` | `choice (implement|stage|refine|alternatives|intake|sweep|metrics|brain|resolve|group|split|watch|fix-checks|fix-conflict|review|infra-plan|infra-apply|docs-audit|task)` | - | Service row whose token permission set to request (--app service only; default: read-only). |
+| `--row` | `choice (implement\|stage\|refine\|alternatives\|intake\|sweep\|metrics\|brain\|resolve\|group\|split\|watch\|fix-checks\|fix-conflict\|review\|infra-plan\|infra-apply\|docs-audit\|task)` | - | Service row whose token permission set to request (--app service only; default: read-only). |
 | `--repo`, `-R` | `string` | - | Repository as owner/name to scope the token to (--app service only; default: all repositories). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -159,7 +159,7 @@ devops gh metrics [OPTIONS]
 | `--ci-limit` | `integer` | `50` | Number of recent CI workflow runs to inspect |
 | `--milestone`, `-m` | `string` | - | Filter metrics to a specific milestone |
 | `--repo`, `-R` | `string` | - | Target repository |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit structured JSON metrics report |
 | `--emit-telemetry` | `boolean` | - | Emit project and velocity metrics over OpenTelemetry to Prometheus |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -388,7 +388,7 @@ devops gh project workflows list [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--project-number`, `-n` | `integer` | - | GitHub Projects v2 board number |
 | `--repo`, `-R` | `string` | - | Target repository |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -597,7 +597,7 @@ devops gh issue close [OPTIONS] <number>
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--reason`, `-r` | `choice (completed|not planned|duplicate)` | `completed` | Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'. |
+| `--reason`, `-r` | `choice (completed\|not planned\|duplicate)` | `completed` | Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'. |
 | `--duplicate-of` | `string` | - | Issue number of the original in the same repository when --reason duplicate is used. |
 | `--comment`, `-c` | `string` | - | Optional closing comment text passed to gh issue close -c. |
 | `--confirm` | `boolean` | - | Confirm a duplicate close write to GitHub. |
@@ -964,7 +964,7 @@ devops gh pr monitor [OPTIONS] <number>
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `--require-reviews` / `--no-require-reviews` | `boolean` | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
 | `--allow-draft` | `boolean` | - | Report a draft pull request as ready; GitHub still refuses to merge one. |
-| `--format`, `-f` | `choice (table|json|yaml|markdown)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (table\|json\|yaml\|markdown)` | `table` | Output format type (json, table, yaml, yml). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1016,7 +1016,7 @@ devops gh pr describe [OPTIONS] <issue>
 | `--why` | `string` | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `--attribution` | `string` | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
-| `--format`, `-f` | `choice (plain|json)` | `plain` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (plain\|json)` | `plain` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh pr create`
@@ -1263,7 +1263,7 @@ devops gh pr hardening-report [OPTIONS]
 | `--fail-on-missing` | `boolean` | - | Exit with non-zero exit code if hardening is missing on any audited defect pull request. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--limit`, `-n` | `integer` | `100` | Maximum number of merged PRs to inspect |
-| `--format`, `-f` | `choice (table|json)` | `table` | Output format (table, json) |
+| `--format`, `-f` | `choice (table\|json)` | `table` | Output format (table, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh pr review-record`
@@ -1365,7 +1365,7 @@ devops gh pr threads list [OPTIONS] <number>
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--unresolved-only`, `-u` | `boolean` | - | Filter to display only unresolved review discussion threads. |
-| `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (table\|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 #### `devops gh pr threads reply`

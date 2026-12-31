@@ -123,7 +123,7 @@ devops tf output [OPTIONS] <directory>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--raw`, `-r` | `boolean` | - | Output raw string without formatting or shell escapes. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -298,7 +298,7 @@ devops tf graph [OPTIONS] <directory>
 | :--- | :--- | :--- | :--- |
 | `--resource`, `-r` | `string` | - | Resource address to compute blast radius for, e.g. aws_vpc.main. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
 
@@ -338,7 +338,7 @@ devops tf drift [OPTIONS] <directory>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
 
@@ -355,7 +355,7 @@ devops tf drift-stacks [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
 
@@ -439,7 +439,7 @@ devops tf lint [OPTIONS] <directory>
 | `--config`, `-c` | `path` | - | Path to .tflint.hcl config file. |
 | `--dry-run` | `boolean` | - | Simulate TFLint execution. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
 
@@ -472,7 +472,7 @@ devops tf cost breakdown [OPTIONS] <directory>
 | `--mock` | `boolean` | - | Use deterministic mock cost output |
 | `--max-monthly-cost` | `float` | - | Maximum allowable monthly cost budget threshold |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops tf cost diff`
@@ -497,7 +497,7 @@ devops tf cost diff [OPTIONS] <directory>
 | `--mock` | `boolean` | - | Use deterministic mock cost output |
 | `--max-monthly-cost` | `float` | - | Maximum allowable monthly cost budget threshold |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

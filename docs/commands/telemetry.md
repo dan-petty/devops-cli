@@ -54,7 +54,7 @@ devops telemetry logfire [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -95,7 +95,7 @@ devops telemetry profile [OPTIONS] <command>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--trace-id`, `-t` | `string` | - | Trace ID to read from Tempo and show, instead of running a command. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -125,12 +125,12 @@ devops telemetry usage-errors [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--since` | `string` | `7d` | Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp. |
 | `--until` | `string` | - | End of window as an ISO-8601 UTC timestamp (default: now). |
-| `--caller` | `choice (all|agent|person|ci|mcp|service)` | `all` | Filter records by caller: agent, person, service, ci, mcp, or all. |
-| `--source` | `choice (ledger|loki)` | `ledger` | Read records from the local JSONL ledger or Loki. |
+| `--caller` | `choice (all\|agent\|person\|ci\|mcp\|service)` | `all` | Filter records by caller: agent, person, service, ci, mcp, or all. |
+| `--source` | `choice (ledger\|loki)` | `ledger` | Read records from the local JSONL ledger or Loki. |
 | `--limit` | `integer` | `30` | Maximum number of ranked groups to print. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---

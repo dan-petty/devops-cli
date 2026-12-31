@@ -184,7 +184,7 @@ devops repos onboard [OPTIONS] <repo>
 | `--confirm` | `boolean` | - | Write each difference, open the template pull request and connect the Service. |
 | `--scope` | `string` | - | A Conventional Commit scope of the repository, for its scope/* label. Give it once for each scope. An answer: it applies before .copier-answers.yml exists. |
 | `--release-flow` / `--no-release-flow` | `boolean` | - | Give the repository the release flow of release-please, or not. The default: yes. A repository that can have no environment gets none, also with this flag (D2). An answer. |
-| `--release-type` | `choice (simple|python|node)` | - | The release type of release-please. An answer. |
+| `--release-type` | `choice (simple\|python\|node)` | - | The release type of release-please. An answer. |
 | `--template-ref` | `string` | - | The tag of the template repository to render. The default: _commit of .copier-answers.yml, else the latest release. |
 | `--release-key-file` | `path` | - | A PEM file that holds the private key of the release App. The default: the credential github.release_app_private_key. |
 | `--rotate-release-key` | `boolean` | - | Seal the release key again when the environment holds it. |
@@ -217,7 +217,7 @@ devops repos worktrees status [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
 ### `devops repos worktrees add`
@@ -259,7 +259,7 @@ devops repos worktrees add [OPTIONS] <issue>
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
 | `--reclaim` / `--no-reclaim` | `boolean` | `True` | First remove the worktrees of merged pull requests, as prune --confirm does. --no-reclaim skips this. |
 | `--dry-run`, `-n` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
 ### `devops repos worktrees prune`
@@ -290,7 +290,7 @@ devops repos worktrees prune [OPTIONS]
 | `--confirm` | `boolean` | - | Remove the worktrees. Without it, prune only lists what it would remove. |
 | `--dry-run`, `-n` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--scratch-max-age` | `string` | - | Remove `.data/agent/scratch` entries older than this duration (e.g. 7d, 14d, 24h). |
-| `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
 ---

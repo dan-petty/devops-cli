@@ -24,7 +24,7 @@ devops roadmap intake [OPTIONS]
 | `--title` | `string` | - | Title of a candidate that is not an issue yet; intake files it, and names a possible duplicate for an agent to close. Needs --body-file. |
 | `--body-file` | `path` | - | File holding the new candidate's body. Needs --title. |
 | `--source` | `string` | - | Link the new candidate came from, such as the item it splits or the review that found it; the filed body ends with it. Intake never names the issue that this link names, or a sub-issue of that issue, as a possible duplicate of the candidate. |
-| `--filed-by` | `choice (agent|person)` | `agent` | Who files the new candidate: an agent's is labeled source/agent; a person's is not. |
+| `--filed-by` | `choice (agent\|person)` | `agent` | Who files the new candidate: an agent's is labeled source/agent; a person's is not. |
 | `--limit` | `integer` | - | Decide at most this many candidates, the oldest first, and leave the rest for a later run. Without it, intake decides every candidate. It keeps no record of what it decided; the intake that devops roadmap run and the Service run keeps one, so a candidate it left undecided waits behind the fresh ones. |
 | `--full` | `boolean` | - | Read the whole issue listing and replace the snapshot of it under the data directory. Without it, a run reads only the open issues and the issues changed since the snapshot. |
 | `--dry-run` | `boolean` | - | Make no request, to GitHub or a model: print the requests a run makes, in order, with placeholders for values a read gives. |
@@ -69,7 +69,7 @@ devops roadmap refine [OPTIONS]
 | `--limit` | `integer` | `7` | Maximum number of items to refine in this run (default 7). |
 | `--dry-run` | `boolean` | - | Make no request and change no git ref: print what refine would plan and run, with placeholders. |
 | `--confirm` | `boolean` | - | Refine the items and write the proposed designs to GitHub. Without it, refine prints its plan only. |
-| `--phase` | `choice (prepare|agent|read|judge|publish)` | - | Run one phase of the --job-item unit on the run folder of --work, in this order: prepare, agent, read, judge and publish. agent and judge ask the model, and refuse to start when the environment holds the GitHub App key or a GitHub token. Only publish writes the result. It needs --confirm. |
+| `--phase` | `choice (prepare\|agent\|read\|judge\|publish)` | - | Run one phase of the --job-item unit on the run folder of --work, in this order: prepare, agent, read, judge and publish. agent and judge ask the model, and refuse to start when the environment holds the GitHub App key or a GitHub token. Only publish writes the result. It needs --confirm. |
 | `--work` | `path` | - | The run folder of a phase: state/, work/, out/ and verdict/. |
 
 ---
@@ -94,7 +94,7 @@ devops roadmap alternatives [OPTIONS]
 | `--plan` | `boolean` | - | Run the checks and print them, and write nothing. This is the default. |
 | `--confirm` | `boolean` | - | Write each check to GitHub: its comment, its body block and its job record. |
 | `--source` | `path` | - | Path to a clone of the repository. The check reads the files of its deployed paths (roadmap.alternatives.inventory_paths) for the tools that the repository uses. Without it, the check reads the SBOM only. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
 | `--work` | `path` | - | The run folder of a phase: state/, work/ and out/. |
 
 ---
@@ -118,7 +118,7 @@ devops roadmap resolve [OPTIONS]
 | `--plan` | `boolean` | - | Read GitHub, classify and answer open questions, and print the answers without writing any comment or record mark. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
 | `--work` | `path` | - | The run folder of a phase: state/, work/ and out/. |
 
 ---
@@ -183,7 +183,7 @@ devops roadmap stage [OPTIONS]
 | `--source` | `path` | - | Path to a clone of the repository at its default branch, for the phase prepare. Without it, the job clones the repository into its own model clone, updates it, and uses it. |
 | `--job-item` | `integer` | - | The one issue that this number names. The phase ends with the exit code of the Job (0 result, 1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). The pod of a Job from the Service runs it. Details: docs/roadmap/stage.md. |
 | `--confirm` | `boolean` | - | Make the writes in git and on GitHub. The stage Job runs only with it. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
 | `--work` | `path` | - | The run folder of a phase: state/, work/ and out/. |
 
 ---
@@ -266,7 +266,7 @@ devops roadmap implement [OPTIONS]
 | `--why` | `boolean` | - | Also list the open items that the filter does not name, each with the family it misses, under 'Matched no filter'. Without it, the plan does not list them. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--wait` / `--no-wait` | `boolean` | `True` | Outside a runner: follow the Job's log and exit with its exit code. --no-wait prints the Job's name. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the run, with --confirm and --item: prepare (the claim, the clone and the Status, with no code of the pull request), agent (the agent run, with no GitHub call), or publish (the patch, the draft and the record). |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the run, with --confirm and --item: prepare (the claim, the clone and the Status, with no code of the pull request), agent (the agent run, with no GitHub call), or publish (the patch, the draft and the record). |
 | `--work` | `path` | - | Run folder of a phase: state/, work/ and out/. |
 
 ---
@@ -334,7 +334,7 @@ devops roadmap inbox [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--kind` | `choice (plan|implement|release|blocked|refine|split|alternatives|task|failed|stage_retry|duplicate_flag|draft|claim|stalled|labels|queue|stale_change|digest|agent|person|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. The class stalled lists the items that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run reads the label events of each open item and the Jobs of the cluster. |
+| `--kind` | `choice (plan\|implement\|release\|blocked\|refine\|split\|alternatives\|task\|failed\|stage_retry\|duplicate_flag\|draft\|claim\|stalled\|labels\|queue\|stale_change\|digest\|agent\|person\|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. The class stalled lists the items that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run reads the label events of each open item and the Jobs of the cluster. |
 | `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
 
 ---
@@ -352,7 +352,7 @@ devops roadmap registries [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--path` | `path` | - | The checkout whose tests folder the audit reads (default: the repository root of the current folder). |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
@@ -536,7 +536,7 @@ devops roadmap claim [OPTIONS] <item>
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--as` | `choice (agent|human)` | - | Who claims the item: agent or human. |
+| `--as` | `choice (agent\|human)` | - | Who claims the item: agent or human. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, in order, with placeholders for values a read gives. |
 | `--confirm` | `boolean` | - | Make the write to GitHub: set the owner label. |
@@ -590,7 +590,7 @@ devops roadmap brain daily [OPTIONS]
 | `--all-scopes` | `boolean` | - | Run the daily step for each repository of service.repos, the proposals step for the owner scope, and one review of the entries of all scopes. |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap brain repair`
@@ -608,7 +608,7 @@ devops roadmap brain repair [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 
 ### `devops roadmap brain consolidate`
 
@@ -625,7 +625,7 @@ devops roadmap brain consolidate [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 
 ### `devops roadmap brain evaluate`
 
@@ -642,7 +642,7 @@ devops roadmap brain evaluate [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 
 ### `devops roadmap brain weekly`
 
@@ -659,7 +659,7 @@ devops roadmap brain weekly [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap brain aggregate`
@@ -677,7 +677,7 @@ devops roadmap brain aggregate [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap brain improve`
@@ -695,7 +695,7 @@ devops roadmap brain improve [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap brain purge`
@@ -719,7 +719,7 @@ devops roadmap brain purge [OPTIONS] <entry_id>
 | `--reason` | `string` | - | Reason recorded with the purge tombstone (for example privacy). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 
 ### `devops roadmap brain restore-entries`
 
@@ -736,7 +736,7 @@ devops roadmap brain restore-entries [OPTIONS]
 | `--from` | `string` | - | Loopback URL of the snapshot Valkey server. |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
-| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--format` | `choice (table\|json)` | `table` | Output format (table or json). |
 
 ---
 
@@ -794,13 +794,13 @@ devops roadmap eval grades [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: all repositories. |
-| `--window` | `choice (6h|24h|7d)` | `7d` | The window of the grade. The policy grade uses 7d; the trend columns always show 24h and 6h. |
+| `--window` | `choice (6h\|24h\|7d)` | `7d` | The window of the grade. The policy grade uses 7d; the trend columns always show 24h and 6h. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
 | `--prometheus-url` | `string` | - | Prometheus base URL for recorded 28-day baseline limits and efficiency signals. Without it, the prometheus.url setting. |
 | `--by-model` | `boolean` | - | Also report one row for each workflow, served model, and route, with input-token percentiles and tier recommendations. |
-| `--by` | `choice (effort|branch_runs)` | - | Split workflow rows by the item attribute `effort`, or the row of refine by the setting `branch_runs`. |
+| `--by` | `choice (effort\|branch_runs)` | - | Split workflow rows by the item attribute `effort`, or the row of refine by the setting `branch_runs`. |
 | `--since-version` | `string` | - | Compare attempts after the first result line of version V with the 7 days before its merge, and print one aggregate grade from V onward. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Send no request: print the LogQL queries that a run sends. |
 
@@ -1113,7 +1113,7 @@ devops roadmap step docs-audit [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the checks on the clone, with no GitHub call) or publish (the finding issues). Without it, one process runs the three. |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the checks on the clone, with no GitHub call) or publish (the finding issues). Without it, one process runs the three. |
 | `--work` | `path` | - | The run folder of a phase: work/ for the clone and out/ for the groups of the checks. |
 | `--dry-run` | `boolean` | - | Make no request, clone nothing, and write nothing. |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
@@ -1135,7 +1135,7 @@ devops roadmap step fix-checks [OPTIONS]
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
 | `--check` | `string` | - | Name of the failed check to repair (default: the first failed check). A check that does not fail on the head gives skipped. |
 | `--confirm` | `boolean` | - | Repair and push in a runner Job. Without it, the step prints its plan and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the repair, with --confirm: prepare (the GitHub reads, the claim and the clone, with no agent code), agent (the fixers, with no GitHub call), or publish (the patch as one commit, the push with a lease and the GitHub writes). Without --confirm, no --phase or prepare runs the plan, and agent and publish do nothing. |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the repair, with --confirm: prepare (the GitHub reads, the claim and the clone, with no agent code), agent (the fixers, with no GitHub call), or publish (the patch as one commit, the push with a lease and the GitHub writes). Without --confirm, no --phase or prepare runs the plan, and agent and publish do nothing. |
 | `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
@@ -1155,7 +1155,7 @@ devops roadmap step fix-conflict [OPTIONS]
 | `--pull`, `-p` | `integer` | - | The pull request number to settle merge conflicts for. |
 | `--head` | `string` | - | Expected head SHA of the pull request. Refuses to run if remote head moved. |
 | `--confirm` | `boolean` | - | Settle and push in a runner Job. Without it, the step prints its plan and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase, tier 1 and the model conflict step, with no GitHub call), or publish (the push with a lease and the record). Without --confirm, no --phase or prepare prints the plan, and agent and publish do nothing. |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase, tier 1 and the model conflict step, with no GitHub call), or publish (the push with a lease and the record). Without --confirm, no --phase or prepare prints the plan, and agent and publish do nothing. |
 | `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no external requests: display planned actions. |
 
@@ -1231,7 +1231,7 @@ devops roadmap step infra-apply [OPTIONS]
 | `--pull`, `-p` | `integer` | - | Number of the merged pull request to apply. |
 | `--commit` | `string` | - | Merge commit SHA of the pull request to apply. |
 | `--playbook` | `string` | `site.yaml` | Playbook to apply (default: site.yaml). |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone and the check of the commit, with no code of the clone), agent (the plan and the apply on the clone, with no GitHub call) or publish (the comment, the failure issue and the result line). Without it, one process runs the plan and the apply on the configured checkout. |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of a runner Job, with --work: prepare (the clone and the check of the commit, with no code of the clone), agent (the plan and the apply on the clone, with no GitHub call) or publish (the comment, the failure issue and the result line). Without it, one process runs the plan and the apply on the configured checkout. |
 | `--work` | `path` | - | The run folder of a phase: work/ for the clone and the commit, out/ for the plan and the apply report. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
@@ -1251,7 +1251,7 @@ devops roadmap step infra-plan [OPTIONS]
 | `--pull`, `-p` | `integer` | - | Number of the pull request to plan. |
 | `--head` | `string` | - | Commit SHA of the pull request head. |
 | `--playbook` | `string` | `site.yaml` | The playbook, as a path from the repo root, such as ansible/playbooks/site.yaml. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the plan on the clone, with no GitHub call) or publish (the marked comment). Without it, one process runs the plan on the configured checkout. |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the plan on the clone, with no GitHub call) or publish (the marked comment). Without it, one process runs the plan on the configured checkout. |
 | `--work` | `path` | - | The run folder of a phase: work/ for the clone and the commit, out/ for the plan. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
@@ -1428,7 +1428,7 @@ devops roadmap step review [OPTIONS]
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
 | `--source` | `path` | - | Clone of the repository that a discard deletes the branch from (default: the clone model-clone of the data folder). |
 | `--confirm` | `boolean` | - | Write the verdict and take its next action in a runner Job, in the mode on of roadmap.review.mode. Without it, the step prints the verdict and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the review: prepare (GitHub reads, clone, and review input), agent (model judge with no App key), or publish (label, review comment, and next action). |
+| `--phase` | `choice (prepare\|agent\|publish)` | - | The phase of the review: prepare (GitHub reads, clone, and review input), agent (model judge with no App key), or publish (label, review comment, and next action). |
 | `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the review input, and out/ for the verdict. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 

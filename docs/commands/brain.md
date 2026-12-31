@@ -121,7 +121,7 @@ devops brain add [OPTIONS]
 | `--private-source` | `boolean` | - | Mark the text as one of a private repository, so the entry never becomes public. A workstation with `roadmap.brain.url` sets it for each repository that is not public. |
 | `--origin-key` | `string` | `` | The stable name of a note. A later text with the same name, harness and repository updates the same entry, also with another title. |
 | `--owner-scope` | `boolean` | - | Write the entry for all repositories of the owner. It arrives as private. |
-| `--harness` | `choice (claude-code|kilo)` | - | The agent harness that wrote the note. |
+| `--harness` | `choice (claude-code\|kilo)` | - | The agent harness that wrote the note. |
 | `--adapter` | `choice (memory)` | - | The adapter that sends the note. The note then arrives as private. |
 | `--valid-from` | `string` | `` | The ISO 8601 time since which the text is true. |
 | `--review-by` | `string` | `` | The ISO 8601 time of the next review. |
@@ -180,7 +180,7 @@ devops brain feedback [OPTIONS] <entry_id>
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--op` | `choice (stale|wrong|confirm|tombstone)` | - | The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain. |
+| `--op` | `choice (stale\|wrong\|confirm\|tombstone)` | - | The mark: stale, wrong, confirm or tombstone. Confirm and tombstone work for an entry of the same client. Tombstone says that you deleted the note, so its entry leaves the brain. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--owner-scope` | `boolean` | - | Mark an entry of the owner scope, which `brain add --owner-scope` writes. Without this option the mark is for an entry of the repository. |
 | `--schema` | `integer` | `1` | The schema of the record. A client that is newer than the server sets it to the `max_schema` of the server. Leave it out. |
@@ -239,7 +239,7 @@ devops brain gate [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--stdin` | `boolean` | - | Read the text to check from standard input. |
-| `--origin` | `choice (workstation|job|curator)` | `workstation` | Origin class of the entry: workstation, job, or curator. |
+| `--origin` | `choice (workstation\|job\|curator)` | `workstation` | Origin class of the entry: workstation, job, or curator. |
 | `--private-source` | `boolean` | - | Mark the source repository as private. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 

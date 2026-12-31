@@ -307,7 +307,7 @@ devops review score [OPTIONS] <sessions>
 | :--- | :--- | :--- | :--- |
 | `--labels` | `path` | - | Label file: the labelled inputs, the row map of each mapped session and the labels, such as tests/fixtures/review_labels/labels.json. |
 | `--materialise-golden` | `path` | - | Write the label file's golden set into this directory as a git repository with one fixed commit, for a path review, and list the defects no tool can express. Takes no sessions. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -419,7 +419,7 @@ devops review corpus score [OPTIONS] <corpus_dir>
 | :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Review session to score (repeatable; default: the latest review of the corpus). The sessions must have run the same review prompts. |
 | `--runs`, `-n` | `integer` | - | Score the latest N reviews of the corpus together as one arm: how many runs found each injection, and each figure's mean and range across the runs. Refused with --session. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -445,7 +445,7 @@ devops review samples list [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
+| `--category`, `-c` | `choice (python\|typescript-javascript\|go\|rust\|java\|csharp-dotnet\|c-cpp\|terraform\|kubernetes-helm\|dockerfile\|shell\|documentation)` | - | Only samples of this category (repeatable). |
 
 ### `devops review samples fetch`
 
@@ -465,7 +465,7 @@ devops review samples fetch [OPTIONS] <names>
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
+| `--category`, `-c` | `choice (python\|typescript-javascript\|go\|rust\|java\|csharp-dotnet\|c-cpp\|terraform\|kubernetes-helm\|dockerfile\|shell\|documentation)` | - | Only samples of this category (repeatable). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops review samples validate`
@@ -486,7 +486,7 @@ devops review samples validate [OPTIONS] <names>
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
+| `--category`, `-c` | `choice (python\|typescript-javascript\|go\|rust\|java\|csharp-dotnet\|c-cpp\|terraform\|kubernetes-helm\|dockerfile\|shell\|documentation)` | - | Only samples of this category (repeatable). |
 | `--review` | `boolean` | - | Also review each category's synthetic defect corpus and score it (calls the configured LLM). |
 | `--seed` | `integer` | `1` | Seed choosing each file's defect; the same seed and files give the same corpus. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -513,7 +513,7 @@ devops review templates list [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format: table or json. |
 
 ### `devops review templates sweep`
 
@@ -528,10 +528,10 @@ devops review templates sweep [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--template`, `-t` | `string` | - | Specific defect template(s) to check (default: all registered templates). |
-| `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
+| `--category`, `-c` | `choice (python\|typescript-javascript\|go\|rust\|java\|csharp-dotnet\|c-cpp\|terraform\|kubernetes-helm\|dockerfile\|shell\|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
 | `--save` / `--no-save` | `boolean` | `True` | Save sweep results into the evaluation run store (default: true). |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops review templates check`
@@ -547,10 +547,10 @@ devops review templates check [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--template`, `-t` | `string` | - | Specific defect template(s) to check (default: all registered templates). |
-| `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
+| `--category`, `-c` | `choice (python\|typescript-javascript\|go\|rust\|java\|csharp-dotnet\|c-cpp\|terraform\|kubernetes-helm\|dockerfile\|shell\|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
 | `--save` / `--no-save` | `boolean` | `True` | Save sweep results into the evaluation run store (default: true). |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -577,7 +577,7 @@ devops review rules test [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--rules-dir` | `path` | - | Rule pack directory containing `<rule>.yaml`, `<rule>.test.yaml`, and `rules.lock`. |
 | `--check` | `boolean` | - | Verify that `rules.lock` matches the tested rules, without writing it. |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops review rules fetch`
 
