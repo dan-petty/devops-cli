@@ -114,7 +114,6 @@ def test_the_stage_holds_the_site_pages_at_their_repository_paths(tmp_path: Path
     ) == (
         [
             ".nav.yml",
-            "AGENTS.md",
             "ARCHITECTURE.md",
             "CHANGELOG.md",
             "CONTEXT.md",
@@ -126,7 +125,7 @@ def test_the_stage_holds_the_site_pages_at_their_repository_paths(tmp_path: Path
             "docs/assets/css/tokens-light.css",
             "docs/guide/page.md",
         ],
-        10,
+        9,
     )
 
 

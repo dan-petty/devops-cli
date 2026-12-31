@@ -20,7 +20,6 @@ on:
       - "SECURITY.md"
       - "RELEASE_CYCLE.md"
       - "CONTEXT.md"
-      - "AGENTS.md"
       - ".nav.yml"
       - "zensical.toml"
       - "overrides/**"

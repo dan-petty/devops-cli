@@ -9,16 +9,19 @@ import posixpath
 import re
 import shutil
 import tomllib
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import quote, unquote, urlsplit
 
+import httpx2
 import yaml
 from markdown_it import MarkdownIt
+from markdown_it.rules_block import StateBlock
 from markdown_it.token import Token
 
 from devops_cli.config.constants import (
@@ -32,6 +35,7 @@ from devops_cli.design.export import FONT_CSS_FILE, FONT_DIR, FONT_FILES, export
 from devops_cli.docs.site import (
     _MERMAID_JS,
     _STAGED_LIBRARIES,
+    AGENT_DOCUMENTS,
     BUILD_COMMIT_META,
     BuildData,
     RawHtmlTag,
@@ -54,6 +58,9 @@ from devops_cli.roadmap.project_review.assets import (
 )
 
 _UNPUBLISHED_DOCS: Final = frozenset({"agent"})
+# The picture files that a site can hold. An SVG file can run a script at its own address.
+_PICTURE_SUFFIXES: Final = frozenset({".avif", ".jpeg", ".jpg", ".png", ".webp"})
+_BUG_FORM: Final = Path(".github/ISSUE_TEMPLATE/bug_report.yml")
 _HEADING_RE: Final = re.compile(r"<h([1-6])>(.*?)</h\1>", re.DOTALL)
 _TAG_RE: Final = re.compile(r"<[^>]+>")
 # A raw HTML tag starts with the name of an element, as the HTML block and inline rules of
@@ -116,6 +123,37 @@ _MAIN_ID: Final = "docs-site.main"
 # The renderer and the check of the raw HTML tags read a page with the same options, except `html`.
 # `alerts` makes a callout of a GitHub alert such as `> [!TIP]` (#11280).
 _MARKDOWN_OPTIONS: Final = {"linkify": False, "typographer": False, "alerts": True}
+# The one form of raw HTML that a page can hold: the picture pair of rule D3 of docs/DESIGN.md
+# (#12139). GitHub reads the same four lines.
+_PICTURE_PAIR_RE: Final = re.compile(
+    r"<picture>\n"
+    r' *<source media="\(prefers-color-scheme: dark\)" srcset="(?P<dark>[^"\s,]+)">\n'
+    r' *<img src="(?P<light>[^"\s]+)" width="(?P<width>\d+)" height="(?P<height>\d+)"'
+    r' alt="(?P<alt>[^"\n]+)">\n'
+    r" *</picture> *"
+)
+_PICTURE_PAIR_LINES: Final = 4
+_PICTURE_PAIR: Final = "picture_pair"
+# The page that GitHub Pages gives for each address that the site does not hold (#12142).
+_NOT_FOUND_PAGE: Final = "404.html"
+_NOT_FOUND_TITLE: Final = "404: no such page"
+# An empty base with a dashed outline (rule D8 of docs/DESIGN.md): the page is not there.
+_NOT_FOUND_ART: Final = (
+    '<svg class="phosphor-hero__art docs-site__empty" viewBox="0 0 160 100" aria-hidden="true">'
+    '<path stroke-dasharray="6 5" d="M80 6 154 43 80 80 6 43Z"/>'
+    '<path stroke-dasharray="6 5" d="M6 43V57L80 94 154 57V43"/></svg>'
+)
+
+
+@dataclass(frozen=True)
+class _PicturePair:
+    """The picture of each theme, as a repository path, with the size and the text of both."""
+
+    light: str
+    dark: str
+    width: str
+    height: str
+    alt: str
 
 
 @dataclass(frozen=True)
@@ -126,18 +164,25 @@ class _DocPage:
     section: str
     body_html: str
     excerpt: str
+    pictures: tuple[_PicturePair, ...] = ()
 
 
 @dataclass(frozen=True)
 class _LinkPreview:
     """The settings of `zensical.toml` that a search engine and a link preview show: the text
     `site_description`, the address `site_url` and the absolute URL `extra.og_image`. In GitHub
-    Actions, the description of the repository replaces an absent `site_description`. Each other
-    setting that is absent is an empty text."""
+    Actions, the description of the repository replaces an absent `site_description`. The address
+    that GitHub Pages gives the repository replaces an absent `site_url`, and the light picture of
+    the home page replaces an absent image. Each other value that is absent is an empty text."""
 
     description: str
     site_url: str
     image: str
+    image_alt: str = ""
+
+    def address(self, url_key: str) -> str:
+        """The absolute address of a page or a file of the site, or an empty text."""
+        return f"{self.site_url}{quote(url_key)}" if self.site_url else ""
 
 
 def _normalize_repo_url(raw: str) -> str:
@@ -145,6 +190,43 @@ def _normalize_repo_url(raw: str) -> str:
     if text.startswith("git@github.com:"):
         text = "https://github.com/" + text.removeprefix("git@github.com:")
     return text.removesuffix(".git").rstrip("/")
+
+
+def _pages_address(repo_url: str) -> str:
+    """The address that GitHub Pages gives the site of a repository that has no custom domain, or an
+    empty text for a repository of another host."""
+    parts = urlsplit(repo_url)
+    owner, _, name = parts.path.strip("/").partition("/")
+    if parts.netloc != "github.com" or not name:
+        return ""
+    host = f"{owner.lower()}.github.io"
+    path = "/" if name.lower() == host else f"/{name}/"
+    return str(httpx2.URL(scheme="https", host=host, path=path))
+
+
+def _site_address(settings: Mapping[str, Any], repo_url: str) -> str:
+    """The address of the home page of the site with a `/` at its end, or an empty text."""
+    address = str(settings.get("site_url") or _pages_address(repo_url))
+    if not address:
+        return ""
+    parts = urlsplit(address)
+    if not (parts.scheme and parts.netloc):
+        raise DocsSiteError(MESSAGES.docs.site_address_defect.format(address=address))
+    return f"{address.rstrip('/')}/"
+
+
+def _report_address(repo_root: Path, repo_url: str) -> str:
+    """The address that opens a new issue of the repository, up to the text that it fills in, or an
+    empty text for no repository. A repository with forms can refuse a blank issue. GitHub fills a
+    field of a form by its `id`, so the text goes to the first text area of the bug form."""
+    if not repo_url:
+        return ""
+    form = repo_root / _BUG_FORM
+    parsed = yaml.safe_load(form.read_text(encoding="utf-8")) if form.is_file() else None
+    fields = (parsed.get("body") or []) if isinstance(parsed, Mapping) else []
+    areas = [item["id"] for item in fields if item.get("type") == "textarea" and "id" in item]
+    query = f"template={form.name}&{areas[0]}" if areas else "body"
+    return f"{repo_url}/issues/new?{query}="
 
 
 def _event_repository_description() -> str:
@@ -166,18 +248,19 @@ def _infer_repo_metadata(
         raw = tomllib.loads(zensical_path.read_text(encoding="utf-8"))
         zensical = dict(raw.get("project", raw))
 
-    preview = _LinkPreview(
-        description=str(zensical.get("site_description") or _event_repository_description()),
-        site_url=str(zensical.get("site_url") or ""),
-        image=str((zensical.get("extra") or {}).get("og_image") or ""),
-    )
-
     resolved_url = (repo_url or str(zensical.get("repo_url") or "")).strip()
     if not resolved_url:
         origin_res = run_subprocess(list(_GIT_ORIGIN), cwd=repo_root, local_read=True, quiet=True)
         if origin_res.returncode == 0 and origin_res.stdout.strip():
             resolved_url = _normalize_repo_url(origin_res.stdout)
     resolved_url = _normalize_repo_url(resolved_url) if resolved_url else ""
+
+    site_url = _site_address(zensical, resolved_url)
+    preview = _LinkPreview(
+        description=str(zensical.get("site_description") or _event_repository_description()),
+        site_url=site_url,
+        image=str((zensical.get("extra") or {}).get("og_image") or ""),
+    )
 
     resolved_title = (site_title or str(zensical.get("site_name") or "")).strip()
     if not resolved_title:
@@ -227,7 +310,7 @@ def _discover_markdown_files(repo_root: Path) -> list[str]:
         for path in sorted(docs_dir.rglob("*.md")):
             rel = path.relative_to(repo_root).as_posix()
             parts = path.relative_to(docs_dir).parts
-            if parts and parts[0] in _UNPUBLISHED_DOCS:
+            if parts[0] in _UNPUBLISHED_DOCS or path.name in AGENT_DOCUMENTS:
                 continue
             found.append(rel)
     return sorted(set(found))
@@ -440,7 +523,9 @@ def _collect_nav_keys(nodes: Sequence[Mapping[str, Any]]) -> set[str]:
     return keys
 
 
-def _render_nav_html(nodes: Sequence[Mapping[str, Any]], *, current_key: str) -> str:
+def _render_nav_html(
+    nodes: Sequence[Mapping[str, Any]], *, current_key: str, root_prefix: str
+) -> str:
     parts: list[str] = ["<ul>"]
     for node in nodes:
         label = html.escape(str(node.get("label") or ""))
@@ -451,11 +536,13 @@ def _render_nav_html(nodes: Sequence[Mapping[str, Any]], *, current_key: str) ->
                 f'rel="noopener noreferrer">{label} ↗</a></li>'
             )
         elif "children" in node:
-            sub = _render_nav_html(node["children"], current_key=current_key)
+            sub = _render_nav_html(
+                node["children"], current_key=current_key, root_prefix=root_prefix
+            )
             parts.append(f'<li><p class="docs-site__nav-group">{label}</p>{sub}</li>')
         elif "url_key" in node:
             target = str(node["url_key"])
-            href = html.escape(_relative_href(current_key, target))
+            href = html.escape(f"{root_prefix}{target}" or "./")
             aria = ' aria-current="page"' if target == current_key else ""
             parts.append(
                 f'<li><a class="md-nav__link docs-site__nav-link" href="{href}"{aria}>'
@@ -522,8 +609,11 @@ def _render_menu_html(*, site_title: str, repo_url: str, home_href: str, search_
     )
 
 
-def _render_footer_html(*, repo_url: str, build: BuildData) -> str:
-    """The build data, and an 88x31 button to the repository."""
+def _render_footer_html(
+    *, repo_url: str, report_url: str, build: BuildData, page_address: str
+) -> str:
+    """The build data, a link to report a mistake on the page `page_address` (rule P7 of
+    docs/DESIGN.md), and an 88x31 button to the repository."""
     commit_html = (
         f'<a href="{html.escape(build.commit_url)}" target="_blank" rel="noopener noreferrer">'
         f"<code>{html.escape(build.short_commit)}</code></a>"
@@ -538,10 +628,18 @@ def _render_footer_html(*, repo_url: str, build: BuildData) -> str:
         if repo_url
         else ""
     )
+    report_href = html.escape(f"{report_url}{quote(f'Page: {page_address}', safe='')}")
+    report_html = (
+        f'          <p><a class="docs-site__report" href="{report_href}" '
+        'target="_blank" rel="noopener noreferrer">Report a mistake</a></p>\n'
+        if report_url and page_address
+        else ""
+    )
     return (
         '        <footer class="docs-site__footer">\n'
         f"          <p>Version <code>{html.escape(build.version)}</code>&nbsp;· Commit {commit_html} "
         f"({html.escape(build.commit_date)})&nbsp;· Built {html.escape(build.built_at)}</p>\n"
+        f"{report_html}"
         f"{source_button}"
         "        </footer>\n"
     )
@@ -560,14 +658,14 @@ def _full_title(title: str, site_title: str) -> str:
 
 def _render_preview_tags(*, full_title: str, url_key: str, preview: _LinkPreview) -> str:
     """The description of a page and its Open Graph tags. A tag with no value is left out."""
-    page_url = f"{preview.site_url.rstrip('/')}/{quote(url_key)}" if preview.site_url else ""
     tags = (
         ("name", "description", preview.description),
         ("property", "og:type", "website"),
         ("property", "og:title", full_title),
         ("property", "og:description", preview.description),
-        ("property", "og:url", page_url),
+        ("property", "og:url", preview.address(url_key)),
         ("property", "og:image", preview.image),
+        ("property", "og:image:alt", preview.image_alt),
         ("name", "twitter:card", "summary_large_image" if preview.image else "summary"),
     )
     return "".join(
@@ -577,18 +675,63 @@ def _render_preview_tags(*, full_title: str, url_key: str, preview: _LinkPreview
     )
 
 
+def _render_document_html(page: _DocPage) -> str:
+    """The main part of a page: the section rule with the path of the document, and its text."""
+    return (
+        '        <header class="phosphor-rule">\n'
+        '          <p class="phosphor-rule__kicker" aria-hidden="true">'
+        f'<span class="phosphor-rule__prompt">$</span> cat {html.escape(page.rel_md)}</p>\n'
+        "        </header>\n"
+        '        <article class="docs-site__prose">\n'
+        f"          {page.body_html}\n"
+        "        </article>\n"
+    )
+
+
+def _render_not_found_html(*, site_title: str, home_href: str) -> str:
+    """The main part of the 404 page, in the frame of the phosphor layer."""
+    return (
+        '        <div class="phosphor-not-found">\n'
+        '          <div class="phosphor-rule"><p class="phosphor-rule__kicker" aria-hidden="true">'
+        '<span class="phosphor-rule__prompt">$</span> cat page.md</p></div>\n'
+        '          <div class="phosphor-screen">\n'
+        f"            {_NOT_FOUND_ART}\n"
+        f"            <h1>{_NOT_FOUND_TITLE}</h1>\n"
+        "            <p>The site has no page at this address. Go to the home page and start "
+        "there.</p>\n"
+        f'            <p><a class="phosphor-button" href="{html.escape(home_href)}">'
+        '<span class="phosphor-button__prompt" aria-hidden="true">$</span> '
+        f"Home page of {html.escape(site_title)}</a></p>\n"
+        "          </div>\n"
+        "        </div>\n"
+    )
+
+
 def _render_page_html(
     page: _DocPage,
     *,
     site_title: str,
     repo_url: str,
+    report_url: str,
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
     with_mermaid: bool,
 ) -> str:
-    depth = len([seg for seg in page.url_key.split("/") if seg])
-    root_prefix = "../" * depth
+    if page.url_key == _NOT_FOUND_PAGE:
+        # GitHub Pages gives this one page for a missing address of each depth, so its links start at
+        # the root of the host. The missing address is a text that the reader entered, so the page
+        # has no link that holds it.
+        root_prefix = f"/{urlsplit(preview.site_url).path.lstrip('/')}"
+        main_html = _render_not_found_html(site_title=site_title, home_href=root_prefix)
+        page_address = ""
+    else:
+        root_prefix = "../" * len([seg for seg in page.url_key.split("/") if seg])
+        main_html = _render_document_html(page)
+        page_address = preview.address(page.url_key)
+    footer_html = _render_footer_html(
+        repo_url=repo_url, report_url=report_url, build=build, page_address=page_address
+    )
     css_href = html.escape(f"{root_prefix}assets/{UI_CSS_REL_PATH}")
     design_href = html.escape(f"{root_prefix}assets/{DESIGN_CSS_REL_PATH}")
     fonts_href = html.escape(f"{root_prefix}assets/{FONTS_CSS_REL_PATH}")
@@ -607,7 +750,7 @@ def _render_page_html(
     )
     nav_html = (
         '      <nav class="docs-site__nav" aria-label="Documentation navigation">\n'
-        f"{_render_nav_html(nav_tree, current_key=page.url_key)}\n"
+        f"{_render_nav_html(nav_tree, current_key=page.url_key, root_prefix=root_prefix)}\n"
         "      </nav>\n"
         if with_navigation
         else ""
@@ -642,14 +785,8 @@ def _render_page_html(
         '    <div class="docs-site__grid">\n'
         f"{nav_html}"
         f'      <main id="{_MAIN_ID}" class="docs-site__main">\n'
-        '        <header class="phosphor-rule">\n'
-        '          <p class="phosphor-rule__kicker" aria-hidden="true">'
-        f'<span class="phosphor-rule__prompt">$</span> cat {html.escape(page.rel_md)}</p>\n'
-        "        </header>\n"
-        '        <article class="docs-site__prose">\n'
-        f"          {page.body_html}\n"
-        "        </article>\n"
-        f"{_render_footer_html(repo_url=repo_url, build=build)}"
+        f"{main_html}"
+        f"{footer_html}"
         "      </main>\n"
         "    </div>\n"
         "  </div>\n"
@@ -660,18 +797,29 @@ def _render_page_html(
     )
 
 
+def _copy_pictures(repo_root: Path, site_dir: Path, pages: Mapping[str, _DocPage]) -> None:
+    """Copy the files of each picture pair to their repository paths in the site."""
+    pairs = {pair for page in pages.values() for pair in page.pictures}
+    for path in {path for pair in pairs for path in (pair.light, pair.dark)}:
+        target = site_dir / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / path, target)
+
+
 def _write_site_outputs(
     site_dir: Path,
     pages_by_md: Mapping[str, _DocPage],
     *,
     site_title: str,
     repo_url: str,
+    report_url: str,
     preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
     home_page: _DocPage | None = None,
 ) -> None:
-    """Copy shared Vue/Hummingbird assets and emit HTML pages, search index, and .nojekyll."""
+    """Copy shared Vue/Hummingbird assets and emit HTML pages, the 404 page, search index, and
+    .nojekyll."""
     with_mermaid = (site_dir / _MERMAID_JS).is_file()
     for asset in shared_assets():
         if asset.rel_key in {UI_CSS_REL_PATH, UI_JS_REL_PATH}:
@@ -695,6 +843,16 @@ def _write_site_outputs(
     icon_svg.parent.mkdir(parents=True, exist_ok=True)
     icon_svg.write_text(_ICON_SVG, encoding="utf-8")
 
+    render = partial(
+        _render_page_html,
+        site_title=site_title,
+        repo_url=repo_url,
+        report_url=report_url,
+        preview=preview,
+        build=build,
+        nav_tree=nav_tree,
+        with_mermaid=with_mermaid,
+    )
     search_entries: list[dict[str, str]] = []
     ordered_pages = sorted(pages_by_md.values(), key=lambda p: p.url_key)
     for page in ordered_pages:
@@ -704,18 +862,7 @@ def _write_site_outputs(
             else site_dir / page.url_key / "index.html"
         )
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(
-            _render_page_html(
-                page,
-                site_title=site_title,
-                repo_url=repo_url,
-                preview=preview,
-                build=build,
-                nav_tree=nav_tree,
-                with_mermaid=with_mermaid,
-            ),
-            encoding="utf-8",
-        )
+        out_file.write_text(render(page), encoding="utf-8")
         search_entries.append(
             {
                 "title": page.title,
@@ -729,21 +876,19 @@ def _write_site_outputs(
         json.dumps(search_entries, separators=(",", ":")) + "\n", encoding="utf-8"
     )
     (site_dir / ".nojekyll").write_text("", encoding="utf-8")
+    not_found = _DocPage(
+        rel_md="",
+        url_key=_NOT_FOUND_PAGE,
+        title=_NOT_FOUND_TITLE,
+        section="",
+        body_html="",
+        excerpt="",
+    )
+    (site_dir / _NOT_FOUND_PAGE).write_text(render(not_found), encoding="utf-8")
 
     # Guarantee an index.html at site root even if a repo has no README.md.
     if not (site_dir / "index.html").is_file() and home_page is not None:
-        (site_dir / "index.html").write_text(
-            _render_page_html(
-                home_page,
-                site_title=site_title,
-                repo_url=repo_url,
-                preview=preview,
-                build=build,
-                nav_tree=nav_tree,
-                with_mermaid=with_mermaid,
-            ),
-            encoding="utf-8",
-        )
+        (site_dir / "index.html").write_text(render(home_page), encoding="utf-8")
 
 
 def _code_span_ranges(text: str) -> list[tuple[int, int]]:
@@ -825,7 +970,82 @@ def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
     return []
 
 
-def _raw_html_tags(pages_dir: Path, md_files: Sequence[str]) -> list[RawHtmlTag]:
+def _docs_image(repo_root: Path, page: str, address: str) -> str | None:
+    """The repository path of the image of `docs/` that `address` names on the document `page`, or
+    None when it is not a relative path of an image that the site can hold."""
+    if address.startswith("/"):
+        return None
+    named = repo_root / posixpath.dirname(page) / unquote(address)
+    if not named.is_file():
+        return None
+    root = repo_root.resolve()
+    file = named.resolve()
+    if not file.is_relative_to(root / "docs") or file.suffix.lower() not in _PICTURE_SUFFIXES:
+        return None
+    if file.relative_to(root / "docs").parts[0] in _UNPUBLISHED_DOCS:
+        return None
+    return file.relative_to(root).as_posix()
+
+
+def _render_picture_pair(
+    _renderer: object,
+    tokens: Sequence[Token],
+    index: int,
+    _options: object,
+    env: MutableMapping[str, Any],
+) -> str:
+    """One image for each theme. The stylesheet of the site shows the image of the theme of the page,
+    and a browser does not load a lazy image that has no box."""
+    pair: _PicturePair = tokens[index].meta[_PICTURE_PAIR]
+    page_key = env["page_key"]
+    return "".join(
+        f'<img class="docs-site__picture docs-site__picture--{theme}" loading="lazy" '
+        f'src="{html.escape(quote(_relative_href(page_key, path)))}" '
+        f'width="{pair.width}" height="{pair.height}" alt="{html.escape(pair.alt)}">\n'
+        for theme, path in (("light", pair.light), ("dark", pair.dark))
+    )
+
+
+def _markdown(repo_root: Path) -> MarkdownIt:
+    """The Markdown parser of the site, for the pages and for the raw HTML check, so both read a
+    comment the same way (#12263). It reads the picture pair of rule D3 as a block. `env` holds the
+    document in `page` and the key of the page in `page_key`. Two render rules drop an HTML comment
+    and escape each other raw HTML tag."""
+
+    def picture_pair(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+        after = start_line + _PICTURE_PAIR_LINES
+        if after > end_line or (after < end_line and not state.isEmpty(after)):
+            return False
+        match = _PICTURE_PAIR_RE.fullmatch(
+            state.getLines(start_line, after, state.blkIndent, False).lstrip(" ")
+        )
+        if match is None:
+            return False
+        light = _docs_image(repo_root, state.env["page"], match["light"])
+        dark = _docs_image(repo_root, state.env["page"], match["dark"])
+        if light is None or dark is None:
+            return False
+        if not silent:
+            token = state.push(_PICTURE_PAIR, "", 0)
+            token.map = [start_line, after]
+            alt = html.unescape(match["alt"])
+            token.meta = {
+                _PICTURE_PAIR: _PicturePair(light, dark, match["width"], match["height"], alt)
+            }
+            state.line = after
+        return True
+
+    parser = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
+    parser.block.ruler.before("html_block", _PICTURE_PAIR, picture_pair)
+    parser.add_render_rule(_PICTURE_PAIR, _render_picture_pair)
+    parser.add_render_rule("html_block", _render_html_block)
+    parser.add_render_rule("html_inline", _render_html_inline)
+    return parser
+
+
+def _raw_html_tags(
+    pages_dir: Path, md_files: Sequence[str], *, repo_root: Path
+) -> list[RawHtmlTag]:
     """The raw HTML tags of the pages that the Vue renderer shows as text, in page order.
 
     The tokenizer has the same options as the parser of the renderer, which reads raw HTML with
@@ -833,11 +1053,11 @@ def _raw_html_tags(pages_dir: Path, md_files: Sequence[str]) -> list[RawHtmlTag]
     with its two render rules. A tag in a code span or a code block gives no finding (#10979), and
     a comment gives no finding either (#12263).
     """
-    tokenizer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
+    tokenizer = _markdown(repo_root)
     findings: list[RawHtmlTag] = []
     for rel_md in md_files:
         text = (pages_dir / rel_md).read_text(encoding="utf-8")
-        for token in tokenizer.parse(text):
+        for token in tokenizer.parse(text, {"page": rel_md}):
             findings.extend(_block_raw_html(rel_md, token))
     return findings
 
@@ -869,16 +1089,6 @@ def _render_html_inline(self: Any, tokens: Sequence[Token], idx: int, *_args: An
     return html.escape(_strip_html_comments(tokens[idx].content))
 
 
-def _markdown_renderer() -> MarkdownIt:
-    """The parser of the renderer: the options of the raw HTML check, so both read a comment the
-    same way, and two render rules that drop an HTML comment and escape each other raw HTML tag
-    (#12263)."""
-    renderer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
-    renderer.add_render_rule("html_block", _render_html_block)
-    renderer.add_render_rule("html_inline", _render_html_inline)
-    return renderer
-
-
 def _render_page_article(
     text: str,
     *,
@@ -887,9 +1097,12 @@ def _render_page_article(
     md_to_key: Mapping[str, str],
     repo_root: Path,
     renderer: MarkdownIt,
-) -> tuple[str, str]:
-    """The body of one page and its first `h1` title, from the page text and the page key."""
-    rendered_html = renderer.render(text)
+) -> tuple[str, str, tuple[_PicturePair, ...]]:
+    """The body of one page, its first `h1` title and its picture pairs, from the page text and the
+    page key."""
+    env: dict[str, Any] = {"page": rel_md, "page_key": page_key}
+    tokens = renderer.parse(text, env)
+    rendered_html = renderer.renderer.render(tokens, renderer.options, env)
     rendered_html, first_h1 = _inject_heading_ids(rendered_html)
     rendered_html = _name_scroll_boxes(rendered_html)
     rendered_html = _rewrite_internal_md_links(
@@ -899,19 +1112,20 @@ def _render_page_article(
         md_to_key=md_to_key,
         repo_root=repo_root,
     )
-    return rendered_html, first_h1
+    pictures = tuple(token.meta[_PICTURE_PAIR] for token in tokens if token.type == _PICTURE_PAIR)
+    return rendered_html, first_h1, pictures
 
 
 def _render_markdown_pages(
-    pages_dir: Path, md_files: Sequence[str], *, site_title: str, repo_root: Path
+    pages_dir: Path, md_files: Sequence[str], *, repo_root: Path, site_title: str
 ) -> dict[str, _DocPage]:
     md_to_key = {rel_md: _md_to_url_key(rel_md) for rel_md in md_files}
-    renderer = _markdown_renderer()
+    renderer = _markdown(repo_root)
     pages_by_md: dict[str, _DocPage] = {}
     for rel_md in md_files:
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
         page_key = md_to_key[rel_md]
-        rendered_html, first_h1 = _render_page_article(
+        rendered_html, first_h1, pictures = _render_page_article(
             src_text,
             rel_md=rel_md,
             page_key=page_key,
@@ -934,6 +1148,7 @@ def _render_markdown_pages(
             section=section,
             body_html=rendered_html,
             excerpt=plain[:220],
+            pictures=pictures,
         )
     return pages_by_md
 
@@ -953,13 +1168,13 @@ def _render_home_page(
     first_page = min(pages_by_md.values(), key=lambda page: page.url_key)
     md_to_key = {rel_md: page.url_key for rel_md, page in pages_by_md.items()}
     text = (pages_dir / first_page.rel_md).read_text(encoding="utf-8")
-    body_html, _first_h1 = _render_page_article(
+    body_html, _first_h1, pictures = _render_page_article(
         text,
         rel_md=first_page.rel_md,
         page_key="",
         md_to_key=md_to_key,
         repo_root=repo_root,
-        renderer=_markdown_renderer(),
+        renderer=_markdown(repo_root),
     )
     return _DocPage(
         rel_md=first_page.rel_md,
@@ -968,7 +1183,18 @@ def _render_home_page(
         section="Home",
         body_html=body_html,
         excerpt=first_page.excerpt,
+        pictures=pictures,
     )
+
+
+def _with_home_picture(preview: _LinkPreview, pages: Mapping[str, _DocPage]) -> _LinkPreview:
+    """`preview` with the light picture of the home page as its image, when the settings name no
+    image."""
+    pictures = [pair for page in pages.values() if page.url_key == "" for pair in page.pictures]
+    if preview.image or not preview.site_url or not pictures:
+        return preview
+    first = pictures[0]
+    return replace(preview, image=preview.address(first.light), image_alt=first.alt)
 
 
 def build_vue_docs_site(
@@ -1014,23 +1240,26 @@ def build_vue_docs_site(
             _rewrite_page(pages_dir / rel_md, pages_dir, finder, links) for rel_md in md_files
         )
 
-    raw_html = _raw_html_tags(pages_dir, md_files)
+    raw_html = _raw_html_tags(pages_dir, md_files, repo_root=repo_root)
     if strict:
         _raise_on_raw_html(raw_html)
 
     _write_mermaid(repo_root, stage_root / _STAGED_LIBRARIES, site_dir)
     pages_by_md = _render_markdown_pages(
-        pages_dir, md_files, site_title=resolved_title, repo_root=repo_root
+        pages_dir, md_files, repo_root=repo_root, site_title=resolved_title
     )
     home_page = _render_home_page(
         pages_dir, pages_by_md, site_title=resolved_title, repo_root=repo_root
     )
+    _copy_pictures(repo_root, site_dir, pages_by_md)
+    preview = _with_home_picture(preview, pages_by_md)
     nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
     _write_site_outputs(
         site_dir,
         pages_by_md,
         site_title=resolved_title,
         repo_url=resolved_url,
+        report_url=_report_address(repo_root, resolved_url),
         preview=preview,
         build=build,
         nav_tree=nav_tree,

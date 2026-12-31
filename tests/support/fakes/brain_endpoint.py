@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 BRAIN_URL: Final = "https://brain.example.com/brain/mcp"
 BRAIN_TOKEN: Final = "brain-" + "c" * 40
 MCP_TOKEN: Final = "other-" + "m" * 40
+_CLIENT_TIMEOUT_SECONDS: Final = 60.0
 
 
 class BrainEndpointFake:
@@ -99,9 +100,13 @@ def brain_endpoint(
     from starlette.testclient import TestClient
 
     from devops_cli.ai.mcp.remote import build_http_app
+    from devops_cli.roadmap import brain_client
 
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_URL", BRAIN_URL)
     monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_TOKEN", BRAIN_TOKEN)
     monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", MCP_TOKEN)
+    monkeypatch.setattr(
+        brain_client, "DEFAULT_ROADMAP_BRAIN_CLIENT_TIMEOUT_SECONDS", _CLIENT_TIMEOUT_SECONDS
+    )
     with TestClient(build_http_app(BRAIN_TOKEN, role="brain")) as app:
         yield BrainEndpointFake(web, mcp_dispatcher, app)

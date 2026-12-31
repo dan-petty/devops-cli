@@ -383,6 +383,28 @@ body.docs-site {
   max-width: 100%;
   height: auto;
 }
+/*
+ * The picture pair (rule D3): the page shows the picture of its theme, as the token CSS selects the
+ * theme. The other picture has no box, so a browser does not load it.
+ */
+.docs-site__picture {
+  margin: 0 0 var(--space-4);
+}
+.docs-site__picture--dark,
+:root[data-theme="dark"] .docs-site__picture--light {
+  display: none;
+}
+:root[data-theme="dark"] .docs-site__picture--dark {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .docs-site__picture--light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .docs-site__picture--dark {
+    display: block;
+  }
+}
 /* The images of one paragraph, such as badges, stand in a row. The UI bundle makes each a block. */
 .docs-site__prose p img {
   display: inline-block;
@@ -502,7 +524,14 @@ body.docs-site {
   white-space: nowrap;
 }
 
-/* ---------- Footer: the build data ---------- */
+/* ---------- 404 page: the drawing in the panel ---------- */
+
+.docs-site__empty {
+  width: var(--size-margin);
+  margin-bottom: var(--space-6);
+}
+
+/* ---------- Footer: the build data and the link to report a mistake ---------- */
 
 .docs-site__footer {
   display: flex;
@@ -530,6 +559,11 @@ body.docs-site {
 }
 .docs-site__footer a {
   color: var(--color-accent);
+}
+.docs-site__footer a.docs-site__report {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-target);
 }
 .docs-site__footer a.phosphor-button-88x31 {
   color: var(--color-fg);

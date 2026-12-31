@@ -8,6 +8,13 @@ This document shows how `devops-cli` is built: its parts, how data moves between
 
 `devops-cli` is a command-line tool with separate modules for infrastructure work and for code review. A person and an AI agent use the same core.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/parts-dark.png">
+  <img src="docs/assets/parts-light.png" width="1200" height="630" alt="The devops command and the MCP server for AI agents reach the same command delegator, which calls the five parts that do the work">
+</picture>
+
+_Figure 1-1. The parts of `devops-cli`. A line goes from the caller to the part that it calls. The picture is a drawing of the flowchart below it._
+
 ```mermaid
 flowchart TD
     subgraph interfaces["User and agent interfaces"]

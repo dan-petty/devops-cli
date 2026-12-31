@@ -14,7 +14,7 @@ declare global {
 }
 
 interface Diagram {
-  name: string;
+  number: number;
   /** The code block of the page that holds the source. */
   block: HTMLElement;
   /** The scroll box that gets the drawing. */
@@ -60,8 +60,30 @@ function themeVariables(
   };
 }
 
+/**
+ * The Mermaid fences of the page. The name of a drawing holds its number and the nearest heading
+ * before it, so it tells what the drawing shows (rule D12 of docs/DESIGN.md, #12142).
+ */
+function findDiagrams(): Diagram[] {
+  const diagrams: Diagram[] = [];
+  let heading = "";
+  for (const node of document.querySelectorAll<HTMLElement>(
+    ".docs-site__prose :is(h1, h2, h3, h4, h5, h6, code.language-mermaid)",
+  )) {
+    if (node.localName !== "code") {
+      heading = `: ${(node.textContent ?? "").trim()}`;
+      continue;
+    }
+    const number = diagrams.length + 1;
+    const name = `Diagram ${number}${heading}`;
+    const view = element("div", { tabindex: "0", role: "region", "aria-label": name });
+    diagrams.push({ number, block: node.parentElement as HTMLElement, view });
+  }
+  return diagrams;
+}
+
 /** Put the drawing in the place of the code block, and the code block in a closed box after it. */
-function show({ name, block, view }: Diagram, svg: string): void {
+function show({ number, block, view }: Diagram, svg: string): void {
   view.innerHTML = svg;
   const drawing = view.querySelector("svg");
   // Mermaid makes the drawing as wide as its box. With its own width, its text does not shrink.
@@ -70,7 +92,7 @@ function show({ name, block, view }: Diagram, svg: string): void {
   const frame = element("figure", { class: "docs-site__diagram" });
   const source = element("details", {});
   const summary = element("summary", {});
-  summary.textContent = `Source of ${name.toLowerCase()}`;
+  summary.textContent = `Source of diagram ${number}`;
   block.replaceWith(frame);
   source.append(summary, block);
   frame.append(view, source);
@@ -84,12 +106,7 @@ function show({ name, block, view }: Diagram, svg: string): void {
 export function hydrateDiagrams(): void {
   const library = document.getElementById("docs-site-mermaid");
   if (!library) return;
-  const blocks = document.querySelectorAll<HTMLElement>("code.language-mermaid");
-  const diagrams = Array.from(blocks, (code, index): Diagram => {
-    const name = `Diagram ${index + 1}`;
-    const view = element("div", { tabindex: "0", role: "region", "aria-label": name });
-    return { name, block: code.parentElement as HTMLElement, view };
-  });
+  const diagrams = findDiagrams();
 
   let drawn: boolean | null = null;
   const draw = async () => {
@@ -110,15 +127,15 @@ export function hydrateDiagrams(): void {
       fontFamily: palette.sans,
       themeVariables: themeVariables(palette, dark),
     });
-    for (const [index, diagram] of diagrams.entries()) {
-      const id = `docs-site-diagram-${index + 1}-${dark ? "dark" : "light"}`;
+    for (const diagram of diagrams) {
+      const id = `docs-site-diagram-${diagram.number}-${dark ? "dark" : "light"}`;
       try {
         const { svg } = await mermaid.render(id, diagram.block.textContent ?? "");
         // The theme changed during the drawing, and that change draws each diagram again.
         if (dark !== drawn) return;
         show(diagram, svg);
       } catch (err) {
-        console.error(`Failed to draw ${diagram.name.toLowerCase()}:`, err);
+        console.error(`Failed to draw diagram ${diagram.number}:`, err);
       }
     }
   };
