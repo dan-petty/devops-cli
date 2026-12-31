@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.2](https://github.com/dan-petty/devops-cli/compare/v0.460.1...v0.460.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** give a heading of the docs site the id that ([#12234](https://github.com/dan-petty/devops-cli/issues/12234)) ([5dcc805](https://github.com/dan-petty/devops-cli/commit/5dcc8055caefac0b92e6b838a2d048b760adb59e))
+* **telemetry:** remove or send 2 metrics that no code sends ([#12287](https://github.com/dan-petty/devops-cli/issues/12287)) ([8b13273](https://github.com/dan-petty/devops-cli/commit/8b132731a58608ad4b2cca045442d34c005d011a))
+
 ## [0.460.1](https://github.com/dan-petty/devops-cli/compare/v0.460.0...v0.460.1) (2026-12-31)
 
 
