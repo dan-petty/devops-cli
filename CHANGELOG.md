@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.6](https://github.com/dan-petty/devops-cli/compare/v0.460.5...v0.460.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** report a raw HTML tag after a comment on one ([#12302](https://github.com/dan-petty/devops-cli/issues/12302)) ([e0271e6](https://github.com/dan-petty/devops-cli/commit/e0271e69ea14756f5e421e86f70eb34b2831f423))
+
 ## [0.460.5](https://github.com/dan-petty/devops-cli/compare/v0.460.4...v0.460.5) (2026-12-31)
 
 
