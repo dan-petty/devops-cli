@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.457.0](https://github.com/dan-petty/devops-cli/compare/v0.456.10...v0.457.0) (2026-12-31)
+
+
+### Features
+
+* **roadmap:** file an issue for a Renovate update that stays red ([#12237](https://github.com/dan-petty/devops-cli/issues/12237)) ([3e2bee4](https://github.com/dan-petty/devops-cli/commit/3e2bee4e3a324dc5ae65977980c30ef8b0577a3b))
+
 ## [0.456.10](https://github.com/dan-petty/devops-cli/compare/v0.456.9...v0.456.10) (2026-12-31)
 
 
