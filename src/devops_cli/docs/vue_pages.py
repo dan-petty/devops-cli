@@ -78,6 +78,13 @@ _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
 # A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
 # `-->` is no comment and stays (#12263).
 _HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
+# The comments and the raw HTML tags of an HTML block, in source order (#12296). A tag can stop at
+# the end of its line with no `>`, and a comment in an attribute is a part of its tag.
+_BLOCK_HTML_RE: Final = re.compile(
+    rf"{_HTML_COMMENT_RE.pattern}"
+    r"|(?P<tag></?[A-Za-z](?:[^>\"'\n]|\"[^\"\n]*\"|'[^'\n]*')*>?)",
+    re.DOTALL,
+)
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
 # The design stylesheet of a built site: the token layers, the phosphor layer and the page frame
@@ -949,11 +956,14 @@ def _inline_raw_html(page: str, first_line: int, token: Token) -> list[RawHtmlTa
     return findings
 
 
-def _html_block_tag(token: Token) -> str:
-    """The first line of an HTML block token when it starts an HTML tag, else `""`."""
-    lines = token.content.splitlines()
-    first = lines[0].strip() if lines else ""
-    return first if _TAG_START_RE.match(first) else ""
+def _html_block_tag(token: Token) -> tuple[int, str]:
+    """The line offset and the text of the first raw HTML tag outside the comments of an HTML block,
+    else `(0, "")`. The renderer shows such a block as it is written (#12263), so a tag in backticks
+    and an autolink are text on the page too (#12296)."""
+    for match in _BLOCK_HTML_RE.finditer(token.content):
+        if tag := match["tag"]:
+            return token.content.count("\n", 0, match.start()), tag
+    return 0, ""
 
 
 def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
@@ -961,8 +971,8 @@ def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
     if token.map is None:
         return []
     if token.type == "html_block":
-        tag = _html_block_tag(token)
-        return [RawHtmlTag(page=page, line=token.map[0] + 1, tag=tag)] if tag else []
+        offset, tag = _html_block_tag(token)
+        return [RawHtmlTag(page=page, line=token.map[0] + 1 + offset, tag=tag)] if tag else []
     if token.type == "inline":
         return _inline_raw_html(page, token.map[0] + 1, token)
     return []
