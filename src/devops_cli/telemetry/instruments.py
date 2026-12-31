@@ -742,22 +742,6 @@ ROADMAP_PERSON_CAUSE_INFLOW_TOTAL = Instrument(
     "cause: premise_reject, owner_question, supervise_cap, watch_cycles, refine_wait or "
     "intake_duplicate. One repository adds at most 6 series",
 )
-ROADMAP_PERSON_CAUSE_OUTFLOW_TOTAL = Instrument(
-    "devops_cli_roadmap_person_cause_outflow_total",
-    InstrumentKind.COUNTER,
-    "1",
-    "Items that a typed person cause closed or released, one count for each item, by repo and "
-    "cause: premise_reject, owner_question, supervise_cap, watch_cycles, refine_wait or "
-    "intake_duplicate. One repository adds at most 6 series",
-)
-ROADMAP_PERSON_CAUSE_AGE = Instrument(
-    "devops_cli_roadmap_person_cause_age_seconds",
-    InstrumentKind.GAUGE,
-    "s",
-    "Age of the oldest open roadmap item that a typed person cause holds, by repo and cause: "
-    "premise_reject, owner_question, supervise_cap, watch_cycles, refine_wait or "
-    "intake_duplicate. Zero when no open item is in the pair. One repository adds at most 6 series",
-)
 ROADMAP_ROW_SECONDS = Instrument(
     "devops_cli_roadmap_row_seconds",
     InstrumentKind.HISTOGRAM,
@@ -1484,8 +1468,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_CLAIMS,
     ROADMAP_INBOX_ITEMS,
     ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
-    ROADMAP_PERSON_CAUSE_OUTFLOW_TOTAL,
-    ROADMAP_PERSON_CAUSE_AGE,
     ROADMAP_ROW_SECONDS,
     ROADMAP_P0_INFLOW_TOTAL,
     ROADMAP_RETITLE_FAULTS_TOTAL,
@@ -1798,9 +1780,7 @@ __all__ = [
     "ROADMAP_P0_INFLOW_TOTAL",
     "ROADMAP_PAGE_FETCHES_TOTAL",
     "ROADMAP_PARKED_ITEMS",
-    "ROADMAP_PERSON_CAUSE_AGE",
     "ROADMAP_PERSON_CAUSE_INFLOW_TOTAL",
-    "ROADMAP_PERSON_CAUSE_OUTFLOW_TOTAL",
     "ROADMAP_RECORD_LOST_EDIT_TOTAL",
     "ROADMAP_RECORD_REPAIRS_TOTAL",
     "ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL",
