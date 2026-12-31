@@ -250,7 +250,7 @@ Each template of a WorkflowTemplate whose pod runs under RuntimeClass `gvisor` S
 - **THEN** each pod has a CPU quota and a memory limit, and both units end Succeeded
 
 ### Requirement: The patch of an Argo pod under gVisor has one fixed form
-Each `podSpecPatch` that applies to a template under RuntimeClass `gvisor`, and that sets the class or names containers, SHALL have one fixed form: the class, then only the container `supervisor` with its `resources`. So a patch cannot add a container without limits or take a limit away.
+Each `podSpecPatch` that applies to a template under RuntimeClass `gvisor`, and that sets the class or names containers, SHALL have one fixed form: the class, then at most `dnsPolicy: None` with a `dnsConfig` that holds only `nameservers`, then only the container `supervisor` with its `resources`. So a patch cannot add a container without limits or take a limit away.
 
 #### Scenario: The patch gives `supervisor` no limit
 - **WHEN** the `podSpecPatch` that sets the class gives `supervisor` no CPU limit, no memory limit or a limit of 0

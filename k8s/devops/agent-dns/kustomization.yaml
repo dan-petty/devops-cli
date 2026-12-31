@@ -1,0 +1,19 @@
+# The name server of the agent pods, which answers cluster names only (#12244, ADR 0084). The hash in
+# the name of the ConfigMap makes each change of the Corefile a rollout.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- address.yaml
+- deployment.yaml
+- networkpolicy.yaml
+- pdb.yaml
+- service.yaml
+configMapGenerator:
+- name: agent-dns
+  namespace: devops
+  files:
+  - Corefile
+  options:
+    labels:
+      app.kubernetes.io/name: agent-dns
+      app.kubernetes.io/part-of: devops-cli-stack

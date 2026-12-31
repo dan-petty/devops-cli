@@ -32,18 +32,19 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # Every pod of the namespace but the Renovate, valkey-roadmap, browser-relay and agent-egress
-  # pods, and the agent pods (label `agent-egress-client`). Renovate runs commands that a repository
-  # names, so it must reach neither the gateway nor the cache Valkey. The pod of valkey-roadmap
-  # (label `valkey`) only answers its clients, so it gets no egress of a job (#7294). The
-  # browser-relay pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace
+  # Every pod of the namespace but the Renovate, valkey-roadmap, browser-relay, agent-egress and
+  # agent-dns pods, and the agent pods (label `agent-egress-client`). Renovate runs commands that a
+  # repository names, so it must reach neither the gateway nor the cache Valkey. The pod of
+  # valkey-roadmap (label `valkey`) only answers its clients, so it gets no egress of a job (#7294).
+  # The browser-relay pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace
   # research (`browser-check-client`, #5348). A model writes the commands of the agent pods of
   # roadmap-implement and roadmap-stage, so they reach public hosts only through the proxy
   # agent-egress, and the proxy reaches no cluster service except the Prometheus read route of the
-  # stage job (#11328, #12054). NetworkPolicies add their rules, so this policy must not select a
+  # stage job (#11328, #12054). They look up names at agent-dns only, which reaches CoreDNS and
+  # nothing else (#12244). NetworkPolicies add their rules, so this policy must not select a
   # pod with rules of its own (#6065). Each of them has its own policies
-  # (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/, networkpolicy-research.yaml
-  # and agent-egress/networkpolicy.yaml).
+  # (renovate/networkpolicy.yaml, the Valkey base of valkey-roadmap/, networkpolicy-research.yaml,
+  # agent-egress/networkpolicy.yaml and agent-dns/networkpolicy.yaml).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
@@ -53,6 +54,7 @@ spec:
           - valkey
           - browser-relay
           - agent-egress
+          - agent-dns
       - key: agent-egress-client
         operator: DoesNotExist
   policyTypes:

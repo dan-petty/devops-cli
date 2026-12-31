@@ -24,16 +24,17 @@ spec:
   policyTypes:
     - Egress
   egress:
-    # 1. CoreDNS lookups
+    # 1. Lookups of cluster names, at the name server of ../agent-dns only (#12244). The proxy looks
+    #    up the public hosts. A NetworkPolicy names the port of the pod, not that of the Service.
     - to:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              app.kubernetes.io/name: agent-dns
       ports:
         - protocol: UDP
-          port: 53
+          port: 5353
         - protocol: TCP
-          port: 53
+          port: 5353
     # 2. The forward proxy: public hosts on 3128, and the Prometheus read route of the stage job on
     #    9090 (#12054).
     - to:

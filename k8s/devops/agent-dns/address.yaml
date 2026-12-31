@@ -1,0 +1,16 @@
+# The address of Service agent-dns. The two agent WorkflowTemplates read it as their parameter
+# `agent-dns`, because the name server of a pod is an address and never a name. 192.0.2.53 is a
+# documentation address (RFC 5737), and no cluster admits it for a Service. So the environment
+# repository patches this value and `clusterIP` of service.yaml to one free address of its Service
+# range (k8s/README.md, Homelab Values at Deploy Time). Argo reads a parameter only from a ConfigMap
+# with the label `configmap-type`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-dns-address
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+    workflows.argoproj.io/configmap-type: Parameter
+data:
+  address: 192.0.2.53
