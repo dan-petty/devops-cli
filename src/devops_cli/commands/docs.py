@@ -267,20 +267,22 @@ def site_build(
     if report.defects is None:
         return
     for page in report.defects.outside_nav:
-        print_warning(MESSAGES.docs.site_outside_nav.format(page=page))
+        print_warning(MESSAGES.docs.site_outside_nav.format(page=page), safe=True)
     for page in report.defects.without_build_commit:
-        print_warning(MESSAGES.docs.site_without_build_commit.format(page=page))
+        print_warning(MESSAGES.docs.site_without_build_commit.format(page=page), safe=True)
     for finding in report.defects.raw_html:
         print_warning(
             MESSAGES.docs.site_raw_html.format(
                 page=finding.page, line=finding.line, tag=finding.tag
-            )
+            ),
+            safe=True,
         )
     for anchor in report.defects.missing_anchors:
         print_warning(
             MESSAGES.docs.site_missing_anchor.format(
                 page=anchor.page, line=anchor.line, link=anchor.link
-            )
+            ),
+            safe=True,
         )
     for link in report.defects.malformed_links:
         print_warning(
