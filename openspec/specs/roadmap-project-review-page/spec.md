@@ -265,3 +265,14 @@ A chart of the review page SHALL have at most 3 colored series and one neutral s
 #### Scenario: One entity in two charts
 - **WHEN** a review has the trend chart and the chart of the work by label
 - **THEN** the closed issues have the same color in the two charts
+
+### Requirement: The quality line warns for a job below 60
+The line "Evals & quality" of the review page SHALL have the state "Warn" when a job has the grade `<60`, and it SHALL name such a job before each other job. When no job of the window has a grade, the line SHALL say that no job had enough attempts for a grade.
+
+#### Scenario: The fourth job is below 60
+- **WHEN** the grades of a week are 90, 90, 90 and `<60`
+- **THEN** the line has the state "Warn", and the first job that it names is the one with `<60`
+
+#### Scenario: Each job has too few attempts
+- **WHEN** each job has the grade "too few", and the week has a signal-loop coverage
+- **THEN** the line has the state "Not known" and says that no job had enough attempts for a grade

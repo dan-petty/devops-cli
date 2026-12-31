@@ -308,6 +308,8 @@ def _format_grade_changes(si: SelfImprovementReview) -> str | None:
         for row in si.grades
         if (grade := _as_float(row.get("grade"))) is not None or _below_lowest_band(row)
     ]
+    # The jobs below the lowest band come first, because the line has room for 3 jobs.
+    graded.sort(key=lambda item: item[1] is not None)
     for row, grade in graded[:3]:
         job = str(row.get("job") or "-")
         prev = _as_float(prev_map.get(job))
@@ -336,7 +338,9 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
     grade_text = _format_grade_changes(si)
     if grade_text:
         parts.append(grade_text)
-        status = "OK"
+        status = "Warn" if any(map(_below_lowest_band, si.grades)) else "OK"
+    elif si.grades:
+        parts.append("No job had enough attempts for a grade")
     if si.effects:
         better, worse, no_result = _count_effects(si.effects)
         rest = f", {no_result} with no result" if no_result else ""
@@ -344,11 +348,12 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
             f"evaluated interventions: {better} better, {worse} worse{rest} "
             f"({len(si.effects)} total)"
         )
-        status = "Warn" if worse else ok_only_if_read("OK", not no_result)
+        if worse or status == "Warn":
+            status = "Warn"
+        else:
+            status = ok_only_if_read("OK", not no_result)
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
-    if not parts:
-        parts.append("No job had enough attempts for a grade")
     return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
 
 

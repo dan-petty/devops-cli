@@ -240,7 +240,12 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
     graded = {"job": "implement", "grade": 90, "attempts": 40}
     for grades, coverage, state, text in (
         ([quiet], None, "status-unknown", "No job had enough attempts for a grade."),
-        ([quiet], 0.5, "status-unknown", "signal-loop coverage 50.0%."),
+        (
+            [quiet],
+            0.5,
+            "status-unknown",
+            "No job had enough attempts for a grade; signal-loop coverage 50.0%.",
+        ),
         ([quiet, graded], None, "status-ok", "implement 90.0"),
         ([quiet, quiet, quiet, graded], None, "status-ok", "implement 90.0"),
     ):
@@ -252,23 +257,24 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
         assert text in line
 
 
-def test_a_grade_below_the_lowest_band_is_a_grade() -> None:
-    """A job that is graded `<60` has no number. The page names it, and its bar is not in the band
-    of the jobs with too few attempts."""
+def test_a_grade_below_the_lowest_band_is_a_warning() -> None:
+    """A job that is graded `<60` has no number. The quality line names it first and warns, and its
+    bar is not in the band of the jobs with too few attempts."""
     low = {"job": "judge", "grade": None, "verdict": "<60", "attempts": 361, "successes": 210}
     high = {"job": "implement", "grade": 90, "verdict": "90", "attempts": 40, "successes": 38}
     improvement = SelfImprovementReview(
-        grades=[low, high], previous_grades=[{"job": "implement", "grade": 80}]
+        grades=[high, high, high, low], previous_grades=[{"job": "implement", "grade": 80}]
     )
     page = render_review_page(_review(self_improvement=improvement))
 
     line = _highlight(page, "Evals &amp; quality")
+    assert "status-warn" in line
     assert "Workflow eval grades: judge &lt;60, implement 90.0 (+10.0)" in line
-    assert "Evaluated 2 workflow grades: 1 below 60, and the others average 90.0." in html.unescape(
+    assert "Evaluated 4 workflow grades: 1 below 60, and the others average 90.0." in html.unescape(
         page
     )
     assert _bars(page, "chart-si-grade-mix")["Jobs"] == {
-        "Grade >= 90": 1,
+        "Grade >= 90": 3,
         "Grade 60-89": 0,
         "Grade < 60": 1,
         "Too few attempts": 0,
