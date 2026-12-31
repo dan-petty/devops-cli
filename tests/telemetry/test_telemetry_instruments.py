@@ -8,6 +8,7 @@ now deltas that the collector adds up.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import re
@@ -69,6 +70,8 @@ from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 # The product dashboards of devops-cli (#5292).
 DASHBOARDS = REPO_ROOT / "k8s" / "devops" / "dashboards"
+SRC_ROOT = REPO_ROOT / "src" / "devops_cli"
+INSTRUMENTS_MODULE = SRC_ROOT / "telemetry" / "instruments.py"
 SERIES_NAME = re.compile(r"\bdevops_cli_[a-z0-9_]+")
 REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
     ("table", "INSTRUMENTS", "src/devops_cli/telemetry/instruments.py"),
@@ -230,6 +233,39 @@ def test_a_counter_name_ends_in_total_and_no_other_name_does() -> None:
         if (instrument.kind is InstrumentKind.COUNTER) != instrument.name.endswith("_total")
     ]
     assert misnamed == []
+
+
+def _sender_identifiers() -> set[str]:
+    """The identifiers that the source modules outside the instruments module name."""
+    identifiers: set[str] = set()
+    for path in sorted(SRC_ROOT.rglob("*.py")):
+        if path == INSTRUMENTS_MODULE:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                identifiers.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                identifiers.add(node.attr)
+    return identifiers
+
+
+def test_each_declared_instrument_is_named_by_a_sender() -> None:
+    """Every metric of `INSTRUMENTS` is named by code under `src/devops_cli`, so the telemetry
+    page lists no metric that no code sends (#12165)."""
+    identifiers = _sender_identifiers()
+    constants = {
+        name: value
+        for name, value in vars(instruments_module).items()
+        if isinstance(value, instruments_module.Instrument)
+    }
+    orphaned = sorted(
+        instrument.name
+        for instrument in INSTRUMENTS
+        if not any(value is instrument and name in identifiers for name, value in constants.items())
+    )
+
+    assert orphaned == []
 
 
 def test_all_dashboards_referencing_devops_cli_metrics_name_sent_series() -> None:
