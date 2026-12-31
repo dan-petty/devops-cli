@@ -2,7 +2,7 @@
 
 ### Requirement: The Vue site shows a picture pair in the theme of the page
 
-The Vue renderer SHALL read the `<picture>` block of rule D3 of `docs/DESIGN.md` in its exact form: four lines between empty lines, a dark source, and an image with `src`, `width`, `height` and `alt`. Each path SHALL be a relative path of a PNG, WebP, AVIF or JPEG file in `docs/`, and not in `docs/agent/`. The site SHALL hold the two files, and the page SHALL show the picture of its theme with no script. Another form SHALL stay a raw HTML tag. No raw HTML of a page SHALL go to the site.
+The Vue renderer SHALL read the `<picture>` block of rule D3 of `docs/DESIGN.md` in one form: a block of four lines before an empty line or the page end, with a dark source and an image with `src`, `width`, `height` and `alt`. Each path SHALL be a relative path of a PNG, WebP, AVIF or JPEG file in `docs/`, not in `docs/agent/`. The site SHALL hold both files, and the page SHALL show the picture of its theme with no script. Another form SHALL stay raw HTML. No raw HTML SHALL go to the site.
 
 #### Scenario: A home page and a page of docs hold the block
 
