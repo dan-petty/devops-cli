@@ -1,0 +1,46 @@
+name: Rerun transient
+
+# Runs the failed jobs of a pull request again, one time, when the log of each failed job shows a
+# temporary cause, such as a registry that did not answer. The reusable workflow rerun-transient.yml
+# of dan-petty/github-workflows holds the rule. It leaves a failed test as it is, and it never
+# changes code. The workflow Preview Image is not in the list: it pushes an image. GitHub starts
+# this workflow from the default branch only, so a change of this file has an effect after the
+# merge. The job Tests & Coverage only joins the test shards when a shard failed, so its log holds
+# no cause.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] the job runs no code of the pull request
+    workflows:
+      - CI Quality Gate
+      - Design Tokens
+      - Docs Site Build
+      - Fail-to-Pass Test Replay
+      - Image
+      - Image Pins
+      - PR Checks
+      - Private-data guard
+      - Rule Pack Tests
+    types:
+      - completed
+
+permissions: {}
+
+# The job reads and writes no cache.
+cache-mode: none
+
+jobs:
+  rerun:
+    name: Rerun transient
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion != 'success'
+    # yamllint disable-line rule:line-length
+    uses: dan-petty/github-workflows/.github/workflows/rerun-transient.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
+    permissions:
+      actions: write # Read the logs of the run, and start its failed jobs again.
+      checks: read # Read the annotations of a job that has no log.
+      contents: read # Check out the script of the workflow.
+      pull-requests: write # Write the comment on the pull request.
+    with:
+      run-id: ${{ github.event.workflow_run.id }}
+      gate-jobs: Tests & Coverage
