@@ -358,6 +358,13 @@ When a review asks for a fix, the phase `agent` SHALL give each statement, with 
 - **WHEN** the reviewer of the issue and one run of the reviewer of defects ask for a fix of a delivery
 - **THEN** one confirm run gets the statements of both, and only the ones that it does not call false or small stay
 
+### Requirement: The confirm run gets a claim as the statement that it does not hold
+A claim of the search or of the premise run says what must be true for the plan to be right. The phase SHALL give each such claim to the confirm run with the words `This does not hold:` before it, so the answer `false` means that the claim is right.
+
+#### Scenario: A claim of the search
+- **WHEN** the search gives one blocking claim that does not hold
+- **THEN** the request of the confirm run holds `This does not hold:` and the text of the claim after it
+
 ### Requirement: A review names the statements that the confirm run decided
 A review that keeps needs fix SHALL name only the statements that stay, each one at a file of the diff with its place and its effect. It SHALL keep the reason of the reviewer when a statement of the reviewer stays. A review that becomes mergeable SHALL name the statements that were not confirmed, each one with the answer false or small. A review names at most 10 statements.
 

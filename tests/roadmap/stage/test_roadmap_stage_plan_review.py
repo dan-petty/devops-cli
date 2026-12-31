@@ -1,7 +1,8 @@
-"""The check of a plan in the agent phase of the stage Job (#12055).
+"""The check of a plan in the agent phase of the stage Job (#12055, #12087).
 
-After the stage agent ends, the phase runs the search and the confirm run of the step `review` on
-the plan. The stage agent gets the confirmed defects one time, before `publish` reads the plan.
+After the stage agent ends, the phase runs the premise run, the search and the confirm run of
+`review_confirm` on the plan. The stage agent gets the confirmed defects one time, before `publish`
+reads the plan.
 """
 
 from __future__ import annotations
@@ -28,12 +29,15 @@ from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.stage.stage_job import StageJobExit
 from devops_cli.roadmap.stage.stage_job_phases import (
     StageEnd,
     StageOutcome,
     prepare_stage_job,
+    publish_stage_job,
     run_stage_agent,
 )
+from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_identity import fail_the_github_lookup
 from tests.support.model_script import ModelScript, say, tool_call
@@ -55,6 +59,7 @@ DEFECT = {
     "effect": EFFECT,
     "blocking": True,
 }
+NO_FAILURE = "The job reads the whole thread, so it drops no comment."
 HOLDS = {**DEFECT, "holds": True, "effect": "", "blocking": False}
 VERDICT = "**Premise verdict:**"
 NO_VERDICT = MESSAGES.roadmap.stage_plan_no_verdict
@@ -73,6 +78,29 @@ def _search(*claims: dict[str, Any]) -> str:
     return json.dumps({"claims": filled, "verdict": "needs_fix", "reason": "Read."})
 
 
+def _premise(occurs: str = "yes") -> str:
+    """The reply of the premise run."""
+    place = "src/devops_cli/sample.py:2"
+    return json.dumps(
+        {
+            "entry": "The job `comment` with a thread of two comments.",
+            "started_by": ".github/workflows/comment.yml:7",
+            "path": [{"place": place, "does": "It keeps each comment."}],
+            "inputs": [
+                {
+                    "value": "The last comment.",
+                    "made_at": place,
+                    "gives": "Each comment of the thread.",
+                    "made": occurs == "yes",
+                }
+            ],
+            "occurs": occurs,
+            "decides": place,
+            "reason": NO_FAILURE,
+        }
+    )
+
+
 def _confirm(fact: str = "true", severity: str = "blocking") -> str:
     answer = {"id": "s1", "place": DEFECT["place"], "fact": fact, "severity": severity}
     return json.dumps({"checked": [{**answer, "why": "The file says so."}]})
@@ -86,6 +114,8 @@ class _Run:
     author: ModelScript
     reader: Script
     outcome: StageOutcome
+    store: InMemoryRoadmapStore
+    item: int
 
     @property
     def patch(self) -> str:
@@ -104,12 +134,13 @@ def phase(stage_repo: StageRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
     )
     store = InMemoryRoadmapStore(repo=STAGE_REPO)
+    item = seed_stageable(store)
     folders = RunFolders(tmp_path / "run").make()
     prepared = prepare_stage_job(
         store,
         folders,
         repo=STAGE_REPO,
-        item=seed_stageable(store),
+        item=item,
         source=stage_repo.clone,
         now=datetime.now(UTC),
     )
@@ -117,16 +148,20 @@ def phase(stage_repo: StageRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     design = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME / DESIGN
     proposal = design.with_name("proposal.md")
 
+    def decide(verdict: str) -> None:
+        proposal.write_text(f"# Proposal\n\n## Feasibility\n\n{verdict}\n", encoding="utf-8")
+
     def run(
         *read: Any,
         plans: tuple[str, ...] = ("First.", "Second."),
         author: tuple[Any, ...] = (say("done"),),
         left: timedelta | None = None,
         premise: str | None = "holds",
+        occurs: str = "yes",
+        repaired_premise: str | None = None,
         body: str | None = None,
     ) -> _Run:
-        verdict = "The code holds the fault." if premise is None else f"{VERDICT} {premise}"
-        proposal.write_text(f"# Proposal\n\n## Feasibility\n\n{verdict}\n", encoding="utf-8")
+        decide("The code holds the fault." if premise is None else f"{VERDICT} {premise}")
         if body is not None:
             _change_input(folders, body=body)
         if left is not None:
@@ -136,12 +171,17 @@ def phase(stage_repo: StageRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
             return lambda: _write(design, text)
 
         effects = {number: write(text) for number, text in enumerate(plans, start=1)}
-        script, reader = ModelScript(*author, effects=effects), Script(*read)
+        if repaired_premise is not None:
+            effects[2] = lambda: decide(f"{VERDICT} {repaired_premise}")
+        script, reader = (
+            ModelScript(*author, effects=effects),
+            Script(_premise(occurs), *read),
+        )
         monkeypatch.setattr(factory, "_client_override", reader.model())
         fail_the_github_lookup(monkeypatch)
         outcome = run_stage_agent(folders, model=script.model())
         assert outcome is not None
-        return _Run(folders, script, reader, outcome)
+        return _Run(folders, script, reader, outcome, store, item)
 
     return run
 
@@ -178,7 +218,7 @@ def test_the_agent_gets_the_confirmed_defects_once_and_publish_gets_the_repaired
     assert len(run.author.seen) == 2
     assert EFFECT not in _text(run.author.seen[0])
     assert EFFECT in _text(run.author.seen[1])
-    assert len(run.reader.seen) == 2
+    assert len(run.reader.seen) == 3
     assert _result(capsys) == "repaired defects=1"
 
 
@@ -195,10 +235,11 @@ def test_the_repair_goes_on_with_the_messages_of_the_first_run_and_the_outcome_c
 def test_the_check_reads_the_plan_and_the_files_of_the_base(phase: Phase) -> None:
     run = phase(call("read_file", path=DESIGN), call("read_file", path="AGENTS.md"), _search())
 
-    assert "First." in _text(run.reader.seen[0])
-    assert "drops the last comment of a thread" in _text(run.reader.seen[0])
-    assert "First." in str(run.reader.seen[1][-1])
-    assert "No file" not in str(run.reader.seen[2][-1])
+    for first_request in (run.reader.seen[0], run.reader.seen[1]):
+        assert "First." in _text(first_request)
+        assert "drops the last comment of a thread" in _text(first_request)
+    assert "First." in str(run.reader.seen[2][-1])
+    assert "No file" not in str(run.reader.seen[3][-1])
 
 
 @pytest.mark.parametrize(
@@ -217,6 +258,53 @@ def test_a_plan_with_no_confirmed_defect_gets_no_repair(
 
     assert len(run.author.seen) == 1
     assert "First." in run.patch
+    assert _result(capsys) == "clean defects=0"
+
+
+def test_a_plan_whose_failure_cannot_occur_returns_the_item_with_no_plan_pull_request(
+    phase: Phase, capsys: pytest.CaptureFixture[str], github_api: GitHubApiFake
+) -> None:
+    """The code of #11864 was complete before a person found that no real run reached the failure
+    of #11854 (#12087)."""
+    run = phase(_search(), _confirm(), occurs="no", repaired_premise=f"false. {NO_FAILURE}")
+
+    task = _text(run.author.seen[1]).removeprefix(_text(run.author.seen[0]))
+    assert NO_FAILURE in task
+    assert _result(capsys) == "repaired defects=1"
+
+    ended = publish_stage_job(
+        run.store, run.folders, repo=STAGE_REPO, item=run.item, now=datetime.now(UTC)
+    )
+
+    item = run.store.item(run.item)
+    assert item is not None
+    comments = "\n".join(comment.body for comment in run.store.comments_on(run.item))
+    assert (ended.exit_code, item.status) == (StageJobExit.RESULT, "New")
+    assert NO_FAILURE in comments
+    assert [
+        r.url.path for r in github_api.sent if r.method == "POST" and "pulls" in r.url.path
+    ] == []
+
+
+@pytest.mark.parametrize("occurs", ["yes", "not_a_failure", "unknown"])
+def test_only_a_failure_that_cannot_occur_is_a_defect_of_the_premise(
+    phase: Phase, capsys: pytest.CaptureFixture[str], occurs: str
+) -> None:
+    run = phase(_search(), occurs=occurs)
+
+    assert (len(run.reader.seen), len(run.author.seen)) == (2, 1)
+    assert _result(capsys) == "clean defects=0"
+
+
+def test_a_premise_that_the_confirm_run_finds_true_gets_no_repair(
+    phase: Phase, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = phase(_search(), _confirm("false", "none"), occurs="no")
+
+    assert "This does not hold: The failure of the issue occurs in a real run." in _text(
+        run.reader.seen[2]
+    )
+    assert len(run.author.seen) == 1
     assert _result(capsys) == "clean defects=0"
 
 
@@ -285,8 +373,8 @@ def test_the_check_reads_no_edit_of_the_agent_outside_the_change_folder(
 
     run = phase(call("read_file", path="AGENTS.md"), _search())
 
-    assert "No file" not in str(run.reader.seen[1][-1])
-    assert "An edit of the agent." not in str(run.reader.seen[1][-1])
+    assert "No file" not in str(run.reader.seen[2][-1])
+    assert "An edit of the agent." not in str(run.reader.seen[2][-1])
 
 
 def test_a_repair_that_changes_nothing_keeps_the_plan_and_the_end_of_the_first_run(
@@ -312,7 +400,7 @@ def test_the_outcome_counts_the_agent_alone_and_the_log_counts_the_check(
     run = phase(call("read_file", path=DESIGN), _search(DEFECT), _confirm())
 
     assert (run.outcome.requests, run.outcome.models) == (2, 1)
-    assert " model_calls=3 " in capsys.readouterr().out
+    assert " model_calls=4 " in capsys.readouterr().out
 
 
 def test_a_committed_plan_file_that_an_ignore_rule_matches_stays_in_the_patch(

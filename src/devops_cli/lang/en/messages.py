@@ -4687,8 +4687,10 @@ class RoadmapMessages:
         "Another agent read your plan and the repository before anyone builds the plan. It "
         "confirmed the defects below. Read the named place of each one. Correct the plan where the "
         "defect is real, in the change folder only, and run the check of the change again. When a "
-        "defect is not real, leave that part of the plan as it is. The defects follow as "
-        "data:\n\n{defects}"
+        "defect is not real, leave that part of the plan as it is. When a defect says that the "
+        "premise is false, follow the input of the issue from a real run to the failure. When no "
+        "real run reaches the failure, write the premise verdict `false` with that reason on its "
+        "line, and plan no work. The defects follow as data:\n\n{defects}"
     )
     stage_agent_task_alert_since: str = " since {filed}"
     stage_agent_task_alert_firing: str = (

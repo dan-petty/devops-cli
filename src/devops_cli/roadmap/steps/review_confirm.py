@@ -1,5 +1,5 @@
-"""The runs with read tools of a review: the search of a plan, the reviewer of defects of a
-delivery, and the confirm run of both.
+"""The runs with read tools of a review: the search and the premise run of a plan, the reviewer of
+defects of a delivery, and the confirm run.
 
 A diff shows a part of the code only, so a reviewer that reads the diff alone cannot check what it
 says about the rest. The runs of this module read the clone at the head of the pull request with
@@ -9,6 +9,9 @@ says about the rest. The runs of this module read the clone at the head of the p
   and say the opposite after the change, and for callers that break and that the plan does not name.
   Its blocking claims that do not hold go into the review for defects. The agent phase of the stage
   Job makes this search and the confirm run on a plan before its pull request opens (#12055).
+- The premise run (`roadmap_review_premise.md`), for a plan in the stage Job only, follows the input
+  of the issue from a real run to the failure that the issue describes. When no real run reaches
+  the failure, the confirm run gets that as one more claim (#12087).
 - The reviewer of defects of a delivery (`roadmap_review_delivery.md`) reads the code that the diff
   does not show, and reports each defect. It makes two runs, and neither sees the other, because
   two runs find more of the defects than one (#12052, #12053).
@@ -69,7 +72,8 @@ from devops_cli.roadmap.steps.review_judge import review_request
 
 _TASK: Final[str] = "review_defects"
 _MOST_CLAIMS: Final[int] = 30
-_MOST_STATEMENTS: Final[int] = len(Reviewer) * EVIDENCE_LINES + _MOST_CLAIMS
+# The claim about the premise comes on top of those of the search.
+_MOST_STATEMENTS: Final[int] = len(Reviewer) * EVIDENCE_LINES + _MOST_CLAIMS + 1
 # The runs of the reviewer of defects of a delivery. In the trial on 23 heads with 16 known blocking
 # defects, one run found 4.0 of them, two runs 5.3 and three runs 6.0.
 _DEFECT_RUNS: Final[int] = 2
@@ -95,6 +99,56 @@ class Claim(StructuredReply):
     blocking: bool = Field(
         description="True when the built plan would not do what the issue asks, would break something that works, or could not be built or proven"
     )
+
+
+class PathStep(StructuredReply):
+    """One step of the way from the start of a real run to the failure."""
+
+    place: str = Field(max_length=200, description="The file and line that you read")
+    does: str = Field(
+        max_length=300,
+        description="What the code there does with the input, and what it leaves out",
+    )
+
+
+class NeededValue(StructuredReply):
+    """One value that the failing code needs. The reply names the code that makes it, because a run
+    that wrote the path alone did not see that no code makes the value (#12087)."""
+
+    value: str = Field(
+        max_length=200,
+        description="The file, finding, record or state that the failing code gets",
+    )
+    made_at: str = Field(
+        max_length=200,
+        description="The file and line of the code that makes it in a real run, not of the code that passes it on",
+    )
+    gives: str = Field(
+        max_length=400,
+        description="What that code gives for the input of the issue, and what it leaves out",
+    )
+    made: bool = Field(
+        description="True when that code makes this value for the input of the issue"
+    )
+
+
+class PremiseReply(StructuredReply):
+    """The reply of the premise run. The step reads the last three fields only. The other ones make
+    the run read the path before it answers."""
+
+    entry: str = Field(
+        max_length=300,
+        description="The command, schedule, job step or request that starts a real run, and its input",
+    )
+    started_by: str = Field(
+        max_length=300,
+        description="The file and line that starts it with this input, or that nothing does",
+    )
+    path: list[PathStep] = Field(min_length=1, max_length=20)
+    inputs: list[NeededValue] = Field(min_length=1, max_length=8)
+    occurs: Literal["yes", "no", "not_a_failure", "unknown"]
+    decides: str = Field(max_length=300, description="The file and line that decides the answer")
+    reason: str = Field(max_length=370)
 
 
 class ClaimReview(StructuredReply):
@@ -190,7 +244,8 @@ def _statements(
             found.append((reviewer, False, "", reply.reason, "", shown))
     for claim in claims:
         shown = SettledEvidence(path=_diff_file(claim.place, files), note=_claim_note(claim))
-        found.append((Reviewer.DEFECTS, True, claim.place, claim.claim, claim.effect, shown))
+        statement = f"This does not hold: {claim.claim}"
+        found.append((Reviewer.DEFECTS, True, claim.place, statement, claim.effect, shown))
     return [_Statement(f"s{number}", *each) for number, each in enumerate(found, start=1)]
 
 
@@ -341,11 +396,41 @@ def _confirmed(
     }
 
 
+def premise_claims(case: ReviewCase, *, source: Path, head: str) -> list[Claim]:
+    """The claim that the failure of the issue occurs, when the premise run finds that no real run
+    reaches it. The run reads commit `head` of the clone at `source`."""
+    reply = _run(
+        "roadmap_review_premise.md",
+        review_request(case, task_window(_TASK)),
+        PremiseReply,
+        _read_tools(source, head),
+        case.pull,
+        name="review_premise",
+    )
+    if reply.occurs != "no":
+        return []
+    return [
+        Claim(
+            claim="The failure of the issue occurs in a real run.",
+            place=reply.decides,
+            holds=False,
+            effect=f"The premise is false: {reply.reason}",
+            blocking=True,
+        )
+    ]
+
+
 def settled_replies(
-    case: ReviewCase, replies: Mapping[Reviewer, ReviewReply], *, source: Path, head: str
+    case: ReviewCase,
+    replies: Mapping[Reviewer, ReviewReply],
+    *,
+    source: Path,
+    head: str,
+    premise: Sequence[Claim] = (),
 ) -> dict[Reviewer, ReviewReply | SettledReply]:
     """The replies of the two reviewers of a plan after the search and the confirm run, which read
-    commit `head` of the clone at `source`."""
+    commit `head` of the clone at `source`. The confirm run gets the claims `premise` before those
+    of the search."""
     tools = _read_tools(source, head)
     search = _run(
         "roadmap_review_search.md",
@@ -355,7 +440,7 @@ def settled_replies(
         case.pull,
         name="review_search",
     )
-    claims = [each for each in search.claims if each.blocking and not each.holds]
+    claims = [*premise, *(each for each in search.claims if each.blocking and not each.holds)]
     return _confirmed(case, replies, claims, tools, "roadmap_review_confirm.md")
 
 
@@ -407,4 +492,4 @@ def delivery_replies(
     return _confirmed(case, replies, (), tools, "roadmap_review_confirm_delivery.md")
 
 
-__all__ = ["delivery_replies", "settled_replies"]
+__all__ = ["delivery_replies", "premise_claims", "settled_replies"]

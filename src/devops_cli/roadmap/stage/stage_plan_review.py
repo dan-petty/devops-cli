@@ -2,13 +2,15 @@
 
 A plan can miss a text of the repository that says the opposite after the change, such as a second
 requirement or a caller. The implement Job then builds the missing part or not, and a review finds
-it some rounds later. So the phase runs the search and the confirm run of the step `review`
-(`review_confirm`) on the plan as soon as the stage agent ends. They read a commit of the clone that
-holds the base and the change folder. The stage agent gets the confirmed defects one
-time, together with the findings of the text of the plan (`text_findings`).
+it some rounds later. A plan can also correct a failure that no real run reaches: the code of #11864
+was complete before a person found that (#12087). So the phase runs the premise run, the search and
+the confirm run of `review_confirm` on the plan as soon as the stage agent ends. They read a commit
+of the clone that holds the base and the change folder. The stage agent gets the confirmed defects
+one time, together with the findings of the text of the plan (`text_findings`). When it writes the
+premise verdict `false`, `publish` returns the item.
 
-In the trial on 37 plans of the Service, the check held 19 plans, and each of them had a real
-defect.
+In the trial of the search on 37 plans of the Service, the check held 19 plans, and each of them had
+a real defect.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.pr_verdict import PullKind
 from devops_cli.roadmap.stage.stage_plan_checks import false_premise
-from devops_cli.roadmap.steps.review_confirm import settled_replies
+from devops_cli.roadmap.steps.review_confirm import premise_claims, settled_replies
 from devops_cli.roadmap.steps.review_facts import ReplyVerdict, ReviewCase, Reviewer, ReviewReply
 
 _OPERATION = "roadmap.stage.plan_review"
@@ -69,7 +71,8 @@ def read_plan(clone: Path, base: str, folder: str) -> WrittenPlan | None:
 def review_plan(
     clone: Path, base: str, folder: str, plan: WrittenPlan, *, item: int, title: str, body: str
 ) -> tuple[str, ...]:
-    """The defects that the search and the confirm run find in `plan` for the item `item`."""
+    """The defects that the premise run, the search and the confirm run find in `plan` for the item
+    `item`."""
     case = ReviewCase(
         kind=PullKind.PLAN,
         # The plan has no pull request yet, so an error text of a run names the item.
@@ -81,7 +84,13 @@ def review_plan(
         files=tuple(plan.files),
     )
     unread = ReviewReply(verdict=ReplyVerdict.MERGEABLE, reason="No reviewer read the plan yet.")
-    settled = settled_replies(case, {Reviewer.DEFECTS: unread}, source=clone, head=plan.commit)
+    settled = settled_replies(
+        case,
+        {Reviewer.DEFECTS: unread},
+        source=clone,
+        head=plan.commit,
+        premise=premise_claims(case, source=clone, head=plan.commit),
+    )
     reply = settled[Reviewer.DEFECTS]
     if reply.verdict is ReplyVerdict.MERGEABLE:
         return ()
