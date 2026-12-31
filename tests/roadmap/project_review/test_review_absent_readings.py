@@ -240,7 +240,12 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
     graded = {"job": "implement", "grade": 90, "attempts": 40}
     for grades, coverage, state, text in (
         ([quiet], None, "status-unknown", "No job had enough attempts for a grade."),
-        ([quiet], 0.5, "status-unknown", "signal-loop coverage 50.0%."),
+        (
+            [quiet],
+            0.5,
+            "status-unknown",
+            "No job had enough attempts for a grade; signal-loop coverage 50.0%.",
+        ),
         ([quiet, graded], None, "status-ok", "implement 90.0"),
         ([quiet, quiet, quiet, graded], None, "status-ok", "implement 90.0"),
     ):
@@ -252,23 +257,24 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
         assert text in line
 
 
-def test_a_grade_below_the_lowest_band_is_a_grade() -> None:
-    """A job that is graded `<60` has no number. The page names it, and its bar is not in the band
-    of the jobs with too few attempts."""
+def test_a_grade_below_the_lowest_band_is_a_warning() -> None:
+    """A job that is graded `<60` has no number. The quality line names it first and warns, and its
+    bar is not in the band of the jobs with too few attempts."""
     low = {"job": "judge", "grade": None, "verdict": "<60", "attempts": 361, "successes": 210}
     high = {"job": "implement", "grade": 90, "verdict": "90", "attempts": 40, "successes": 38}
     improvement = SelfImprovementReview(
-        grades=[low, high], previous_grades=[{"job": "implement", "grade": 80}]
+        grades=[high, high, high, low], previous_grades=[{"job": "implement", "grade": 80}]
     )
     page = render_review_page(_review(self_improvement=improvement))
 
     line = _highlight(page, "Evals &amp; quality")
+    assert "status-warn" in line
     assert "Workflow eval grades: judge &lt;60, implement 90.0 (+10.0)" in line
-    assert "Evaluated 2 workflow grades: 1 below 60, and the others average 90.0." in html.unescape(
+    assert "Evaluated 4 workflow grades: 1 below 60, and the others average 90.0." in html.unescape(
         page
     )
     assert _bars(page, "chart-si-grade-mix")["Jobs"] == {
-        "Grade >= 90": 1,
+        "Grade >= 90": 3,
         "Grade 60-89": 0,
         "Grade < 60": 1,
         "Too few attempts": 0,
@@ -292,10 +298,52 @@ def test_an_intervention_with_no_result_is_no_sign_of_quality(
 ) -> None:
     """The quality line is "OK" only when each intervention has a result, and it counts the others."""
     effects = [{"item": f"#{n}", "verdict": verdict} for n, verdict in enumerate(verdicts)]
-    review = _review(self_improvement=SelfImprovementReview(effects=effects))
+    grades = [{"job": "implement", "grade": 90, "verdict": "90", "attempts": 40}]
+    review = _review(self_improvement=SelfImprovementReview(grades=grades, effects=effects))
     line = _highlight(render_review_page(review), "Evals &amp; quality")
     assert state in line
     assert text in line
+
+
+@pytest.mark.parametrize(
+    ("grades", "state", "text"),
+    [
+        (
+            [{"job": "plan", "grade": None, "verdict": "too few"}],
+            "status-unknown",
+            "No job had enough attempts for a grade",
+        ),
+        ([], "status-unknown", "There is no reading of the job grades"),
+        ([{"job": "judge", "grade": None, "verdict": "<60"}], "status-warn", "judge &lt;60"),
+    ],
+)
+def test_a_better_intervention_does_not_hide_the_grades(
+    grades: list[dict[str, Any]], state: str, text: str
+) -> None:
+    """A grade can change the state, so one better intervention gives no "OK" when no job has a
+    grade or when a job is below 60."""
+    effects = [{"item": "#1", "verdict": "better"}]
+    review = _review(self_improvement=SelfImprovementReview(grades=grades, effects=effects))
+    line = _highlight(render_review_page(review), "Evals &amp; quality")
+    assert state in line
+    assert text in line
+    assert "1 better, 0 worse (1 total)" in line
+
+
+@pytest.mark.parametrize(
+    ("succeeded", "state"), [(95, "status-unknown"), (50, "status-warn")], ids=["good", "bad"]
+)
+def test_good_tool_calls_do_not_replace_the_grades(succeeded: int, state: str) -> None:
+    """With no self-improvement data, the tool calls can give a warning and no "OK"."""
+    calls = [
+        {"labels": {"outcome": "ok"}, "value": succeeded},
+        {"labels": {"outcome": "error"}, "value": 100 - succeeded},
+    ]
+    page = render_review_page(_review(_fact("prometheus.tool_calls", calls)))
+    line = _highlight(page, "Evals &amp; quality")
+    assert state in line
+    assert f"succeeded {succeeded}.0% across 100 calls" in line
+    assert "Workflow eval grade history was not attached for this window." in line
 
 
 def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:

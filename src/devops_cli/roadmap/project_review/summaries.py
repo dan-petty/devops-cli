@@ -308,6 +308,8 @@ def _format_grade_changes(si: SelfImprovementReview) -> str | None:
         for row in si.grades
         if (grade := _as_float(row.get("grade"))) is not None or _below_lowest_band(row)
     ]
+    # The jobs below the lowest band come first, because the line has room for 3 jobs.
+    graded.sort(key=lambda item: item[1] is not None)
     for row, grade in graded[:3]:
         job = str(row.get("job") or "-")
         prev = _as_float(prev_map.get(job))
@@ -331,12 +333,14 @@ def _count_effects(effects: Sequence[Mapping[str, Any]]) -> tuple[int, int, int]
 
 
 def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
-    parts: list[str] = []
-    status = NOT_KNOWN
     grade_text = _format_grade_changes(si)
-    if grade_text:
-        parts.append(grade_text)
-        status = "OK"
+    no_grade = (
+        "No job had enough attempts for a grade"
+        if si.grades
+        else "There is no reading of the job grades"
+    )
+    parts = [grade_text or no_grade]
+    worse = no_result = 0
     if si.effects:
         better, worse, no_result = _count_effects(si.effects)
         rest = f", {no_result} with no result" if no_result else ""
@@ -344,11 +348,10 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
             f"evaluated interventions: {better} better, {worse} worse{rest} "
             f"({len(si.effects)} total)"
         )
-        status = "Warn" if worse else ok_only_if_read("OK", not no_result)
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
-    if not parts:
-        parts.append("No job had enough attempts for a grade")
+    warns = worse > 0 or any(map(_below_lowest_band, si.grades))
+    status = "Warn" if warns else ok_only_if_read("OK", grade_text is not None and not no_result)
     return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
 
 
@@ -387,14 +390,16 @@ def _build_evals_highlight(
     readiness_rows = sre_ctx.get("readiness_rows") or []
 
     bits: list[str] = []
-    status = "Info"
+    # No reading of this path replaces the grades of the jobs, so none gives "OK".
+    status = NOT_KNOWN
     if total_calls > 0:
         rate = ok_calls / total_calls
         bits.append(
             f"agentic tool calls of all repositories succeeded {format_ratio_pct(rate)} "
             f"across {round(total_calls):,} calls"
         )
-        status = "OK" if rate >= 0.9 else "Warn"
+        if rate < 0.9:
+            status = "Warn"
     if limit_hits > 0:
         bits.append(f"{round(limit_hits):,} tool-cap limit hits")
     if readiness_rows:
@@ -406,7 +411,6 @@ def _build_evals_highlight(
             + ". Workflow eval grade history was not attached for this window."
         )
     else:
-        status = NOT_KNOWN
         text = "No self-improvement eval grades or agentic tool telemetry were attached for this window."
     return {"label": "Evals & quality", "status": status, "text": text}
 
