@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,8 +14,10 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.design import docs_site_css
+from devops_cli.docs.site import published_root_documents
 from devops_cli.docs.vue_pages import FONTS_HREF, build_vue_docs_site
 from devops_cli.exceptions.tools import SubprocessError
+from devops_cli.exceptions.validation import DocsSiteError
 from tests.support.docs_site import (
     SITE_SHA,
     pin_mermaid,
@@ -22,6 +25,7 @@ from tests.support.docs_site import (
     write_site_repository,
 )
 from tests.support.fakes.process import ProcessAnswer
+from tests.support.paths import REPO_ROOT
 
 if TYPE_CHECKING:
     from tests.support.fakes.process import ProcessFake
@@ -40,6 +44,16 @@ def _external_assets(markup: str) -> list[str]:
 
 _BUILT_AT = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)
 _FONTS_HREF = html.escape(FONTS_HREF)
+# The id that GitHub gives each of these heading texts (#12223).
+_GITHUB_HEADING_IDS = {
+    "Zero-trust security & egress safety principles": (
+        "zero-trust-security--egress-safety-principles"
+    ),
+    "Response & remediation SLA": "response--remediation-sla",
+    "Port forwarding & automated configuration": "port-forwarding--automated-configuration",
+    "⚠ BREAKING CHANGES": "-breaking-changes",
+    "--strict": "--strict",
+}
 
 
 def _stub_git(
@@ -870,6 +884,78 @@ def test_vue_strict_build_passes_clean_pages(tmp_path: Path, process_fake: Proce
 
     assert report.defects is not None
     assert report.defects.raw_html == []
+
+
+def test_heading_ids_match_github(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """Each heading gets the id that GitHub gives it. A punctuation character between two spaces
+    leaves two hyphens, and a hyphen at the start or the end stays (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "heading-ids"
+    repo.mkdir()
+    headings = "".join(f"## {text}\n\nText.\n\n" for text in _GITHUB_HEADING_IDS)
+    (repo / "README.md").write_text(f"# Heading Ids\n\n{headings}", encoding="utf-8")
+
+    build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    page_html = (tmp_path / "out" / "index.html").read_text(encoding="utf-8")
+    rendered = {
+        html.unescape(text): name
+        for name, text in re.findall(r'<h2 id="([^"]*)">(.*?)</h2>', page_html)
+    }
+    assert rendered == _GITHUB_HEADING_IDS
+
+
+def test_strict_build_names_a_link_to_a_missing_heading_anchor(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A relative link to an anchor that the target page does not have fails the strict Vue build
+    and names the source file and the link. A link to the GitHub id of a heading passes (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "anchors"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "guide.md").write_text(
+        "# Guide\n\n## Zero-trust security & egress safety principles\n\nText.\n", encoding="utf-8"
+    )
+    (repo / "README.md").write_text(
+        "# Anchors\n\nSee the [missing](docs/guide.md#missing-heading).\n", encoding="utf-8"
+    )
+
+    with pytest.raises(DocsSiteError) as failing:
+        build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    message = str(failing.value)
+    assert ("README.md" in message, "docs/guide.md#missing-heading" in message) == (True, True)
+
+    (repo / "README.md").write_text(
+        "# Anchors\n\nSee the [heading](docs/guide.md#zero-trust-security--egress-safety-principles).\n",
+        encoding="utf-8",
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
+def test_the_published_documents_pass_the_strict_build(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The published documents of the repository pass the strict Vue build with no absent heading
+    anchor (#12223)."""
+    _stub_git(process_fake, origin="https://github.com/dan-petty/devops-cli.git")
+    repo = tmp_path / "published"
+    repo.mkdir()
+    for name in published_root_documents(REPO_ROOT):
+        shutil.copy2(REPO_ROOT / name, repo / name)
+    shutil.copytree(REPO_ROOT / "docs", repo / "docs", ignore=shutil.ignore_patterns("agent"))
+    for name in ("zensical.toml", "pyproject.toml", ".nav.yml"):
+        shutil.copy2(REPO_ROOT / name, repo / name)
+    pin_mermaid(process_fake, repo)
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
 
 
 def test_shared_ui_css_uses_neutral_code_color_not_pink() -> None:

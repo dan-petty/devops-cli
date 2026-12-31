@@ -4,12 +4,17 @@
 
 ### Requirement: Vue heading ids match GitHub
 
-The Vue docs site builder SHALL give each heading the id that GitHub gives for the same heading text, including a heading with `&` between spaces. Each heading id SHALL equal the id in the GitHub id table of the test.
+The Vue docs site builder SHALL give each heading the id that GitHub gives for the same heading text, including a heading with `&` between spaces and a heading that starts or ends with a hyphen. Each heading id SHALL equal the id in the GitHub id table of the test.
 
 #### Scenario: Heading with an ampersand
 
 - **WHEN** the Vue renderer builds a page with the heading `Zero-trust security & egress safety principles`
 - **THEN** the heading id is `zero-trust-security--egress-safety-principles`
+
+#### Scenario: Heading that starts with a hyphen
+
+- **WHEN** the Vue renderer builds a page with the heading `--strict`
+- **THEN** the heading id is `--strict`
 
 ### Requirement: Strict Vue build rejects an absent heading anchor
 

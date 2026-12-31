@@ -130,15 +130,27 @@ class RawHtmlTag(BaseModel):
     tag: str
 
 
+class MissingAnchor(BaseModel):
+    """A relative link between published pages that names an anchor the target page does not have."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    page: str
+    line: int
+    link: str
+
+
 class SiteDefects(BaseModel):
-    """The built pages that no nav tab lists, the built pages without the build commit, and the
-    raw HTML tags of the pages that the Vue renderer shows as text."""
+    """The built pages that no nav tab lists, the built pages without the build commit, the raw
+    HTML tags of the pages that the Vue renderer shows as text, and the relative links between
+    published pages whose anchor the target page does not have."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     outside_nav: list[str]
     without_build_commit: list[str]
     raw_html: list[RawHtmlTag] = Field(default_factory=list)
+    missing_anchors: list[MissingAnchor] = Field(default_factory=list)
 
 
 class SiteBuildReport(BaseModel):

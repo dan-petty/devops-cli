@@ -34,6 +34,7 @@ from devops_cli.docs.site import (
     _STAGED_LIBRARIES,
     BUILD_COMMIT_META,
     BuildData,
+    MissingAnchor,
     RawHtmlTag,
     SiteBuildReport,
     SiteDefects,
@@ -62,7 +63,9 @@ _TAG_RE: Final = re.compile(r"<[^>]+>")
 _TAG_START_RE: Final = re.compile(r"^</?[A-Za-z]")
 _BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
-_SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
+# One whitespace character becomes one hyphen, as GitHub does it. A punctuation character that
+# `_SLUG_STRIP_RE` removes between two spaces leaves two hyphens (#12223).
+_SLUG_SPACE_RE: Final = re.compile(r"\s")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
@@ -122,6 +125,7 @@ class _DocPage:
     section: str
     body_html: str
     excerpt: str
+    heading_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -243,11 +247,13 @@ def _md_to_url_key(rel_md: str) -> str:
 
 def _slugify(text: str) -> str:
     clean = _SLUG_STRIP_RE.sub("", text.strip().lower())
-    return _SLUG_SPACE_RE.sub("-", clean).strip("-") or "section"
+    return _SLUG_SPACE_RE.sub("-", clean) or "section"
 
 
-def _inject_heading_ids(body_html: str) -> tuple[str, str]:
+def _inject_heading_ids(body_html: str) -> tuple[str, str, frozenset[str]]:
+    """The HTML with an id on each heading, the text of the first level-1 heading, and the ids."""
     seen: dict[str, int] = {}
+    written: set[str] = set()
     first_h1 = ""
 
     def _replace(match: re.Match[str]) -> str:
@@ -260,10 +266,11 @@ def _inject_heading_ids(body_html: str) -> tuple[str, str]:
         count = seen.get(base_slug, 0)
         seen[base_slug] = count + 1
         slug = base_slug if count == 0 else f"{base_slug}-{count}"
+        written.add(slug)
         return f'<h{level} id="{html.escape(slug)}">{inner}</h{level}>'
 
     updated = _HEADING_RE.sub(_replace, body_html)
-    return updated, first_h1
+    return updated, first_h1, frozenset(written)
 
 
 def _name_scroll_boxes(body_html: str) -> str:
@@ -842,7 +849,7 @@ def _render_markdown_pages(
     for rel_md in md_files:
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
         rendered_html = renderer.render(src_text)
-        rendered_html, first_h1 = _inject_heading_ids(rendered_html)
+        rendered_html, first_h1, heading_ids = _inject_heading_ids(rendered_html)
         rendered_html = _name_scroll_boxes(rendered_html)
         page_key = md_to_key[rel_md]
         rendered_html = _rewrite_internal_md_links(
@@ -863,8 +870,75 @@ def _render_markdown_pages(
             section=section,
             body_html=rendered_html,
             excerpt=plain[:220],
+            heading_ids=heading_ids,
         )
     return pages_by_md
+
+
+def _link_target_md(page_md: str, path: str, published: frozenset[str]) -> str | None:
+    """The staged Markdown file of the published page that `path`, relative to `page_md`, names.
+
+    A folder names the page `index.md` or `README.md` of that folder. None means that the site
+    publishes no such page.
+    """
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page_md), unquote(path)))
+    candidates = [resolved]
+    if resolved.endswith("/"):
+        candidates += [f"{resolved}index.md", f"{resolved}README.md"]
+    return next((name for name in candidates if name in published), None)
+
+
+def _missing_anchor(
+    page_md: str,
+    source: bytes,
+    start: int,
+    destination: str,
+    pages_by_md: Mapping[str, _DocPage],
+) -> MissingAnchor | None:
+    """The finding for the link destination at byte `start` of `page_md`, or None when it is no
+    relative link to an anchor that the target page does not have."""
+    parts = urlsplit(destination.removeprefix("<").removesuffix(">"))
+    if parts.scheme or parts.netloc or parts.path.startswith("/") or not parts.fragment:
+        return None
+    target = (
+        page_md if not parts.path else _link_target_md(page_md, parts.path, frozenset(pages_by_md))
+    )
+    if target is None or unquote(parts.fragment) in pages_by_md[target].heading_ids:
+        return None
+    return MissingAnchor(page=page_md, line=source.count(b"\n", 0, start) + 1, link=destination)
+
+
+def _missing_anchors(
+    pages_dir: Path, md_files: Sequence[str], pages_by_md: Mapping[str, _DocPage]
+) -> list[MissingAnchor]:
+    """The relative links between published pages whose anchor the target page does not have.
+
+    `pages_by_md` holds the heading ids that the renderer wrote, so the check reads the ids of
+    the built pages. A link in a code span or a code block is no link (`_LinkFinder`).
+    """
+    finder = _LinkFinder()
+    findings: list[MissingAnchor] = []
+    for rel_md in md_files:
+        source = (pages_dir / rel_md).read_bytes()
+        for start, end, image in finder.destinations(source):
+            if image:
+                continue
+            destination = source[start:end].decode("utf-8")
+            found = _missing_anchor(rel_md, source, start, destination, pages_by_md)
+            if found is not None:
+                findings.append(found)
+    return findings
+
+
+def _raise_on_missing_anchors(missing_anchors: Sequence[MissingAnchor]) -> None:
+    """Raise `DocsSiteError` that names the page, the line and the link of each absent anchor."""
+    if not missing_anchors:
+        return
+    findings = ", ".join(f"{item.page}:{item.line} {item.link}" for item in missing_anchors)
+    raise DocsSiteError(
+        MESSAGES.docs.site_missing_anchor_defects.format(findings=findings),
+        details={"missing_anchors": [item.model_dump() for item in missing_anchors]},
+    )
 
 
 def build_vue_docs_site(
@@ -916,6 +990,9 @@ def build_vue_docs_site(
 
     _write_mermaid(repo_root, stage_root / _STAGED_LIBRARIES, site_dir)
     pages_by_md = _render_markdown_pages(pages_dir, md_files, site_title=resolved_title)
+    missing_anchors = _missing_anchors(pages_dir, md_files, pages_by_md)
+    if strict:
+        _raise_on_missing_anchors(missing_anchors)
     nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
     _write_site_outputs(
         site_dir,
@@ -930,7 +1007,12 @@ def build_vue_docs_site(
     all_built = built_pages(site_dir)
     nav_keys = _collect_nav_keys(nav_tree)
     outside_nav = [p for p in all_built if p not in nav_keys and p != ""]
-    defects = SiteDefects(outside_nav=outside_nav, without_build_commit=[], raw_html=raw_html)
+    defects = SiteDefects(
+        outside_nav=outside_nav,
+        without_build_commit=[],
+        raw_html=raw_html,
+        missing_anchors=missing_anchors,
+    )
     if strict and (defects.outside_nav or defects.without_build_commit):
         raise DocsSiteError(
             f"Built Vue docs site has defects: outside_nav={defects.outside_nav}",

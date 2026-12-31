@@ -23,7 +23,7 @@ See `proposal.md` for the defect and the numbers of links. The Vue renderer buil
 
 ### Decision: Replace each whitespace character with one hyphen
 
-`_SLUG_SPACE_RE` in `src/devops_cli/docs/vue_pages.py:65` changes from `re.compile(r"[\s]+")` to `re.compile(r"\s")`. `_SLUG_STRIP_RE` still removes punctuation such as `&`, so `" & "` leaves two spaces and each space becomes one hyphen. The existing `strip("-")`, duplicate suffix and fallback `section` stay as they are (`src/devops_cli/docs/vue_pages.py:244-266`).
+`_SLUG_SPACE_RE` in `src/devops_cli/docs/vue_pages.py:65` changes from `re.compile(r"[\s]+")` to `re.compile(r"\s")`. `_SLUG_STRIP_RE` still removes punctuation such as `&`, so `" & "` leaves two spaces and each space becomes one hyphen. `strip("-")` leaves `_slugify` also, because GitHub does not remove a hyphen from the start or the end of an id: `⚠ BREAKING CHANGES` gets `-breaking-changes` and `--strict` gets `--strict`. `_slugify` returns `_SLUG_SPACE_RE.sub("-", clean) or "section"`, and `text.strip()` at its start stays. The duplicate suffix and the fallback `section` stay as they are (`src/devops_cli/docs/vue_pages.py:244-266`).
 
 This follows the GitHub rule that removes punctuation and then maps each space to a hyphen. A special replacement of `" & "` is not used because a heading with another removed punctuation mark between spaces has the same fault.
 
