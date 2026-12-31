@@ -524,7 +524,7 @@ class SelfImprovementReview(BaseModel):
     )
     usage_rate_series: list[dict[str, JsonValue]] = Field(
         default_factory=list,
-        description="Daily usage errors per 1k commands and tool error ratios (Figure N-3).",
+        description="Daily usage errors per 1k commands and tool error ratios.",
     )
     usage_ranked: list[dict[str, JsonValue]] = Field(
         default_factory=list, description="Ranked CLI usage errors and proposal candidates (N.4)."

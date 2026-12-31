@@ -28,6 +28,7 @@ from devops_cli.roadmap.project_review.figures import (
     WIDE_CHART_TYPES,
     FigureKind,
     ReviewFigure,
+    dot_interval_rows,
     figure_kind,
 )
 from devops_cli.roadmap.project_review.narrative import statement_parts
@@ -233,43 +234,15 @@ def _grade_figure_rows(si: Any) -> list[dict[str, Any]]:
                         "value": val,
                         "ci_low": g.get("ci_low"),
                         "ci_high": g.get("ci_high"),
-                        "verdict": "previous" if suffix else str(g.get("verdict", "")),
+                        "verdict": str(g.get("verdict", "")),
                         "entity": entity,
                     }
                 )
     return grade_rows
 
 
-def _effect_figure_rows(effects: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    eff_rows: list[dict[str, Any]] = []
-    for row in effects:
-        after_v = row.get("after_value")
-        half_w = row.get("ci95_half_width")
-        has_ci = (
-            isinstance(after_v, (int, float))
-            and not isinstance(after_v, bool)
-            and isinstance(half_w, (int, float))
-            and not isinstance(half_w, bool)
-        )
-        eff_rows.append(
-            {
-                "label": f"#{row.get('item', '')} {row.get('label', '')}".strip(),
-                "value": after_v if after_v is not None else "-",
-                "before": row.get("before_value") if row.get("before_value") is not None else "-",
-                "ci_low": float(after_v) - float(half_w) if has_ci else None,  # type: ignore[arg-type]
-                "ci_high": float(after_v) + float(half_w) if has_ci else None,  # type: ignore[arg-type]
-                "verdict": str(row.get("verdict", "")),
-                "p_value": row.get("p_value") if row.get("p_value") is not None else "-",
-                "q_value": row.get("q_value") if row.get("q_value") is not None else "-",
-                "flags": ", ".join(str(f) for f in (row.get("flags") or ())) or "-",
-                "entity": "roadmap-service",
-            }
-        )
-    return eff_rows
-
-
 def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
-    """Build Figure N-1 (grades), N-2 (`dot_interval` effects), and N-3 (rate series) (#5219)."""
+    """Build the figures of the grades and of the rate series (#5219)."""
     si = data.self_improvement
     if si is None:
         return []
@@ -281,26 +254,11 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
                 fact_id="grades.workflows",
                 section="self_improvement",
                 title="Workflow grades and previous window",
-                caption="Workflow success ratios with 95% intervals.",
+                caption="Workflow success ratios with 95% Wilson intervals.",
                 n=len(grade_rows),
                 window=data.window,
                 unit="ratio",
                 rows=tuple(grade_rows),
-                chart_type="dot_interval",
-            )
-        )
-    if si.effects:
-        eff_rows = _effect_figure_rows(si.effects)
-        figs.append(
-            ReviewFigure(
-                fact_id="loop.effects",
-                section="self_improvement",
-                title="Fix effects with 95% intervals",
-                caption="Before/after effects; rows without intervals keep table rows only.",
-                n=len(eff_rows),
-                window=data.window,
-                unit="effect",
-                rows=tuple(eff_rows),
                 chart_type="dot_interval",
             )
         )
@@ -408,23 +366,8 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
     if is_table:
         return None
     if figure.chart_type == "dot_interval":
-        labels: list[str] = []
-        points: list[dict[str, Any]] = []
-        intervals: list[dict[str, Any]] = []
-        for row in figure.rows:
-            val = row.get("value")
-            low = row.get("ci_low")
-            high = row.get("ci_high")
-            if not (isinstance(val, (int, float)) and not isinstance(val, bool)):
-                continue
-            if not (isinstance(low, (int, float)) and isinstance(high, (int, float))):
-                continue
-            lbl = str(row.get("label", ""))
-            idx = len(labels)
-            labels.append(lbl)
-            points.append({"x": float(val), "y": lbl})
-            intervals.append({"index": idx, "low": float(low), "high": float(high)})
-        if not points:
+        rows = dot_interval_rows(figure.rows)
+        if not rows:
             return None
         return {
             "id": chart_id,
@@ -433,9 +376,9 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
             "caption": figure.caption,
             "unit": figure.unit,
             "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
-            "labels": labels,
-            "datasets": [{"label": figure.title, "data": points}],
-            "intervals": intervals,
+            "labels": [str(row.get("label", "")) for row in rows],
+            "datasets": [{"label": figure.title, "data": [float(row["value"]) for row in rows]}],
+            "intervals": [[float(row["ci_low"]), float(row["ci_high"])] for row in rows],
         }
 
     numeric_rows = [
