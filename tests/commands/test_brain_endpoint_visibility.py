@@ -63,8 +63,8 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def brain_log(caplog: pytest.LogCaptureFixture) -> None:
-    """Show the debug lines of the brain in the report of a test that fails: only such a line names
-    the cause of a part of a search that failed."""
+    """Show the debug lines of the brain in the report of a test that fails: a part of a search that
+    failed gives its cause only there."""
     caplog.set_level(logging.DEBUG, logger="devops_cli.roadmap")
 
 
@@ -155,8 +155,10 @@ def _search(*args: str) -> list[tuple[str, str, str]]:
     """The id, the scope and the visibility of each durable entry and index entry of a search. A
     part of the search that fails gives no record and no error, so the check of the parts is here."""
     found = _brain("search", WORD, *args)
-    assert found["tier"] != "unavailable", "the search has no answer of the endpoint"
-    assert found.get("unavailable", []) == []
+    failed = found.get("unavailable", [])
+    state = f"a part of the search failed: tier={found['tier']}, unavailable={failed}"
+    assert found["tier"] != "unavailable", state
+    assert not failed, state
     return sorted(
         (str(hit.get("id") or f"item:{hit['number']}"), hit["scope"], hit["visibility"])
         for hit in found["records"]
