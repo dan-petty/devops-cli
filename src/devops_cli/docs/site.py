@@ -549,13 +549,36 @@ class _LinkFinder:
             found.append((node.start_byte, node.end_byte, _names_an_image(destination)))
         for span in _inline_nodes(root):
             offset = span.start_byte
-            tree = self._inline.parse(source[offset : span.end_byte])
+            inline = source[offset : span.end_byte]
+            tree = self._inline.parse(inline)
             for kind, nodes in QueryCursor(self._query).captures(tree.root_node).items():
                 found += [
-                    (offset + node.start_byte, offset + node.end_byte, kind == "image")
+                    (
+                        offset + node.start_byte,
+                        offset + node.end_byte,
+                        kind == "image" or _follows_unescaped_bang(inline, node),
+                    )
                     for node in nodes
                 ]
         return sorted(found)
+
+
+def _follows_unescaped_bang(inline: bytes, destination: Any) -> bool:
+    """Whether the `[` of an `inline_link` that holds `destination` follows an unescaped `!`.
+    The grammar reports the first image of a paragraph with nine or more images as a `!` and an
+    `inline_link` (#12294). An odd count of backslashes before the `!` escapes it."""
+    link = destination.parent
+    if link is None or link.type != "inline_link":
+        return False
+    bang = link.start_byte - 1
+    if bang < 0 or inline[bang : bang + 1] != b"!":
+        return False
+    backslashes = 0
+    index = bang - 1
+    while index >= 0 and inline[index : index + 1] == b"\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 0
 
 
 def _names_an_image(destination: str) -> bool:

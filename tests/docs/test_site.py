@@ -97,6 +97,35 @@ def test_a_link_to_a_repository_file_outside_the_site_becomes_a_github_url_at_th
     )
 
 
+@pytest.mark.parametrize("images", [9, 12, 20])
+def test_each_image_of_a_long_paragraph_gets_a_raw_github_address(
+    tmp_path: Path, images: int
+) -> None:
+    """The parser reports the first image of a paragraph with nine or more images as a link
+    (#12294). Each image keeps its `/raw/` address."""
+    readme = "".join(f"![a{index}](src/x.py)\n" for index in range(images))
+    repo = write_site_repository(tmp_path / "repo", readme)
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert (staged.pages_dir / "README.md").read_text(encoding="utf-8") == "".join(
+        f"![a{index}]({RAW}/src/x.py)\n" for index in range(images)
+    )
+
+
+def test_a_link_after_an_escaped_exclamation_mark_gets_a_blob_github_address(
+    tmp_path: Path,
+) -> None:
+    """An escaped exclamation mark is no image syntax (#12294)."""
+    repo = write_site_repository(tmp_path / "repo", "\\![terms](src/x.py)\n")
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert (staged.pages_dir / "README.md").read_text(encoding="utf-8") == (
+        f"\\![terms]({BLOB}/src/x.py)\n"
+    )
+
+
 def test_the_stage_holds_the_site_pages_at_their_repository_paths(tmp_path: Path) -> None:
     """The stage holds `docs/` without the agent records, the root documents that the site
     publishes and the navigation file, each at its path in the repository."""
