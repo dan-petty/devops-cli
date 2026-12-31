@@ -51,10 +51,12 @@ So `devops docs generate` is the whole documentation work, and `uv run devops do
 - **Keep the declarations and the table rows.** Rejected: the acceptance criterion of the issue is
   that each metric of `docs/TELEMETRY.md` is one that code of `src/devops_cli` records, and a query
   for either name returns no data.
-- **Add a guard that scans the source tree for declared instruments with no sender.** Rejected for
-  this pull request: the issue asks for the removal only, and the census needs an allowlist for the
-  names that a sender builds from a variable. The proposal names it as the test that the change
-  leaves out.
+- **Add a guard that scans the source tree for declared instruments with no sender.** The change
+  adds the guard as `test_each_declared_instrument_is_named_by_a_sender` in
+  `tests/telemetry/test_telemetry_instruments.py`, because the `Fail-to-Pass Check` requires a
+  changed test that fails on the base. The scan reads each identifier of the source modules outside
+  `src/devops_cli/telemetry/instruments.py`, so a sender that builds a name from a variable keeps
+  no allowlist.
 
 ## Open questions
 

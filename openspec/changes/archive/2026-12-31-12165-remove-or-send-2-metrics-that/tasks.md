@@ -17,7 +17,7 @@
 
 ## Workflow follow-up
 
-- A census that fails when a name of `INSTRUMENTS` appears in no sender under `src/devops_cli`, with an allowlist for the names that a sender builds from a variable: the item asks for the deletion only, and no open issue names this census yet. File it as a follow-up only if a reader wants the guard.
+- The census test `test_each_declared_instrument_is_named_by_a_sender` in `tests/telemetry/test_telemetry_instruments.py` fails when no code under `src/devops_cli` names an instrument of `INSTRUMENTS`. Verification: `uv run pytest tests/telemetry/test_telemetry_instruments.py -k each_declared_instrument`
 
 - Pending an agent: after the merge, run `uv run devops docs check` and post in one comment on #12165 that it exits 0.
 

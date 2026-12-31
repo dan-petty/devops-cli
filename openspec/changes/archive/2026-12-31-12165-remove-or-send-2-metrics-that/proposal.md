@@ -90,9 +90,8 @@ Internal code the change deletes:
 - Their entries in `INSTRUMENTS` and in `__all__`, and the two rows that they generate in
   `docs/TELEMETRY.md`.
 
-A test that the change leaves out: a scan that asserts that every name of `INSTRUMENTS` appears in a
-sender under `src/devops_cli` would find the same fault again when a new declaration has no sender,
-but the issue asks for the removal only, and the alternatives check of the item found no tool for the
-census. The proof of this change is the document check `uv run devops docs check` and the `git grep`
-commands above. A follow-up item can add the census with its allowlist of the names that a sender
-builds from a variable.
+The change adds one test: `test_each_declared_instrument_is_named_by_a_sender` in
+`tests/telemetry/test_telemetry_instruments.py`. The test scans the source tree under
+`src/devops_cli` for the constant that names each instrument of `INSTRUMENTS`. It fails on the base
+for the two removed metrics and passes on the head. The proof of this change is also the document
+check `uv run devops docs check` and the `git grep` commands above.
