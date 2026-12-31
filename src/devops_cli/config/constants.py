@@ -1599,6 +1599,10 @@ CONST_REVIEW_FILED_FINDING_MARKER: Final[str] = "devops-review-finding"
 CONST_RESEARCH_FINDING_MARKER: Final[str] = "research-finding"
 # The phrase of the marker that an issue filed by `devops roadmap finding-issues` carries (#5153).
 CONST_ROADMAP_FINDING_ISSUE_MARKER: Final[str] = "devops-finding-issue"
+# The hidden marker of an issue that repairs a Renovate update, and the time after a failed check in
+# which the workflow `Rerun transient` runs the failed jobs again.
+CONST_ROADMAP_RENOVATE_REPAIR_MARKER: Final[str] = "devops-roadmap-renovate-repair"
+CONST_ROADMAP_RENOVATE_REPAIR_SETTLE_MINUTES: Final[int] = 60
 CONST_ROADMAP_FINDING_ISSUE_CLOSE_WINDOW_DAYS: Final[int] = 30
 CONST_ROADMAP_FINDING_ISSUE_WEEKLY_DAYS: Final[int] = 7
 # GitHub's `state_reason` of a closed issue that still settles the review finding it carries, so

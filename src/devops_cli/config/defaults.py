@@ -1263,6 +1263,12 @@ DEFAULT_ROADMAP_FIX_CHECKS_MODE: RowMode = "plan"
 # deletes it (#6018): 6 hours, above the cap of 4 hours on the deadline of a running model Job, so
 # a working watch row resumes each fix Job before the limit.
 DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES: int = 360
+# The Renovate repair round of the watch row. Of 40 Renovate pull requests with a failed check from
+# 2026-12-16 to 2026-12-30, 13 were still red 6 hours after they opened, at most 3 in one day.
+DEFAULT_ROADMAP_RENOVATE_REPAIR_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_RENOVATE_REPAIR_WAIT_HOURS: int = 6
+DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_PER_DAY: int = 1
+DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_OPEN: int = 2
 # The soft cap of the rounds of the step fix-checks (#9492): the decision point extends a round
 # while the errors of the failed check fall, and the hard cap of 5 rounds of the code stops it.
 DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS: int = 3

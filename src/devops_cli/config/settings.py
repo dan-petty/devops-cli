@@ -253,6 +253,10 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_PROJECT_REVIEW_REVERT_ON_MAIN,
     DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RELEASE_CHECK_MODE,
+    DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_OPEN,
+    DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_PER_DAY,
+    DEFAULT_ROADMAP_RENOVATE_REPAIR_MODE,
+    DEFAULT_ROADMAP_RENOVATE_REPAIR_WAIT_HOURS,
     DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS,
     DEFAULT_ROADMAP_RESEARCH_MAX_CALLS_PER_RUN,
     DEFAULT_ROADMAP_RESOLVE_LIMIT,
@@ -2491,6 +2495,32 @@ class RoadmapFixChecksConfig(_EvaluateSettingsMixin):
     )
 
 
+class RoadmapRenovateRepairConfig(BaseModel):
+    """What the watch row does with a Renovate pull request whose checks stay red."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description="What the watch row of the Service does with a Renovate pull request that is older than `wait_hours` and whose checks fail. `off` does nothing. `plan` logs the issue that it would file and writes nothing. `on` files one `fix(deps)` issue for the update, which intake places as any other issue, and closes it when the pull request is no longer open and no work on the issue started. The row changes no pull request of Renovate",
+        default=DEFAULT_ROADMAP_RENOVATE_REPAIR_MODE,
+    )
+    wait_hours: Annotated[int, Variable()] = Field(
+        description="The age in hours of a Renovate pull request before its failed checks give an issue. Most failures end earlier, when the failed jobs run again or Renovate rebases the branch",
+        default=DEFAULT_ROADMAP_RENOVATE_REPAIR_WAIT_HOURS,
+        ge=1,
+    )
+    max_per_day: Annotated[int, Variable()] = Field(
+        description="The most issues for Renovate updates that the watch row files in 24 hours for each repository",
+        default=DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_PER_DAY,
+        ge=0,
+    )
+    max_open: Annotated[int, Variable()] = Field(
+        description="The most open issues for Renovate updates that the watch row leaves in each repository",
+        default=DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_OPEN,
+        ge=0,
+    )
+
+
 class RoadmapReviewConfig(_EvaluateSettingsMixin):
     """What the step `review` does and may spend (#5969)."""
 
@@ -3157,6 +3187,9 @@ class RoadmapConfig(BaseModel):
     intake: RoadmapIntakeConfig = Field(default_factory=RoadmapIntakeConfig)
     fix_conflict: RoadmapFixConflictConfig = Field(default_factory=RoadmapFixConflictConfig)
     fix_checks: RoadmapFixChecksConfig = Field(default_factory=RoadmapFixChecksConfig)
+    renovate_repair: RoadmapRenovateRepairConfig = Field(
+        default_factory=RoadmapRenovateRepairConfig
+    )
     open: RoadmapOpenConfig = Field(default_factory=RoadmapOpenConfig)
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)

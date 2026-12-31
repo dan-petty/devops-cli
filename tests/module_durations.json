@@ -1278,7 +1278,6 @@
   "tests/roadmap/test_record_lock.py": 0.7,
   "tests/roadmap/test_registry_audit.py": 8.0,
   "tests/roadmap/test_release_review.py": 0.2,
-  "tests/roadmap/test_renovate_artifacts.py": 0.4,
   "tests/roadmap/test_roadmap_adr.py": 4.4,
   "tests/roadmap/test_roadmap_alternatives.py": 51.4,
   "tests/roadmap/test_roadmap_alternatives_adr_conflict.py": 5.0,
