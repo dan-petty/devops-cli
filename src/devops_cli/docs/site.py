@@ -287,7 +287,8 @@ def stage_site(
     links = _GitHubLinks(str(config["repo_url"]).rstrip("/"), build.commit, repo_root, published)
     page_files = sorted(pages_dir.rglob(f"*{_PAGE_SUFFIX}"))
     finder = _LinkFinder()
-    rewritten = sum(_rewrite_page(page, pages_dir, finder, links) for page in page_files)
+    malformed: list[MalformedLink] = []
+    rewritten = sum(_rewrite_page(page, pages_dir, finder, links, malformed) for page in page_files)
     config_file = stage_dir / _STAGED_CONFIG
     config_file.write_text(
         yaml.safe_dump(_staged_config(config, repo_root, build), sort_keys=False),
@@ -299,7 +300,7 @@ def stage_site(
         site_dir=site_dir,
         pages=len(page_files),
         rewritten_links=rewritten,
-        malformed_links=list(dict.fromkeys(links.malformed)),
+        malformed_links=list(dict.fromkeys(malformed)),
     )
 
 
@@ -507,7 +508,6 @@ class _GitHubLinks:
         self._commit = commit
         self._root = repo_root
         self._published = published
-        self.malformed: list[MalformedLink] = []
 
     def target(self, destination: str, page: str, *, image: bool) -> str | None:
         """The GitHub link for `destination` on `page`, or None to keep the link as it is: a link
@@ -515,7 +515,6 @@ class _GitHubLinks:
         link whose host `urlsplit` rejects."""
         parts = _split_destination(destination)
         if parts is None:
-            self.malformed.append(MalformedLink(page=page, link=destination))
             return None
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return None
@@ -532,14 +531,27 @@ class _GitHubLinks:
         return f"{link}{query}{fragment}"
 
 
-def _rewrite_page(page: Path, pages_dir: Path, finder: _LinkFinder, links: _GitHubLinks) -> int:
-    """Change the links of `page` to repository files outside the site, and count them."""
+def _rewrite_page(
+    page: Path,
+    pages_dir: Path,
+    finder: _LinkFinder,
+    links: _GitHubLinks | None,
+    malformed: list[MalformedLink],
+) -> int:
+    """Change the links of `page` to repository files outside the site, and count them. Record
+    each link whose host `urlsplit` rejects in `malformed`."""
     source = page.read_bytes()
     name = page.relative_to(pages_dir).as_posix()
     chunks: list[bytes] = []
     last = 0
     for start, end, image in finder.destinations(source):
-        target = links.target(source[start:end].decode("utf-8"), name, image=image)
+        destination = source[start:end].decode("utf-8")
+        if _split_destination(destination) is None:
+            malformed.append(MalformedLink(page=name, link=destination))
+            continue
+        if links is None:
+            continue
+        target = links.target(destination, name, image=image)
         if target is None:
             continue
         chunks += [source[last:start], target.encode("utf-8")]

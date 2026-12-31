@@ -1269,3 +1269,24 @@ def test_the_vue_build_keeps_a_link_with_an_invalid_host_and_reports_it(
     assert report.defects.malformed_links == [
         MalformedLink(page="README.md", link="http://[foo:bar]/x.md")
     ]
+
+
+def test_the_vue_build_reports_a_malformed_link_with_no_repository_url(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A repository with no origin URL and no zensical.toml still reports the invalid host
+    (#12293)."""
+    _stub_git(process_fake, origin="")
+    repo = tmp_path / "no-url"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Home\n\n[x](http://[foo:bar]/x.md)\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    report = build_vue_docs_site(repo, output_dir=out, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'href="http://[foo:bar]/x.md"' in page
+    assert report.defects is not None
+    assert report.defects.malformed_links == [
+        MalformedLink(page="README.md", link="http://[foo:bar]/x.md")
+    ]

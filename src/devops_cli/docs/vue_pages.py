@@ -1320,15 +1320,18 @@ def build_vue_docs_site(
         shutil.copy2(repo_root / rel_md, dst)
 
     rewritten_links = 0
-    malformed_links: list[MalformedLink] = []
+    malformed: list[MalformedLink] = []
+    finder = _LinkFinder()
     if resolved_url:
         published = _published_paths(pages_dir)
         links = _GitHubLinks(resolved_url, build.commit, repo_root, published)
-        finder = _LinkFinder()
-        rewritten_links = sum(
-            _rewrite_page(pages_dir / rel_md, pages_dir, finder, links) for rel_md in md_files
-        )
-        malformed_links = list(dict.fromkeys(links.malformed))
+    else:
+        links = None
+    rewritten_links = sum(
+        _rewrite_page(pages_dir / rel_md, pages_dir, finder, links, malformed)
+        for rel_md in md_files
+    )
+    malformed_links = list(dict.fromkeys(malformed))
 
     raw_html = _raw_html_tags(pages_dir, md_files, repo_root=repo_root)
     if strict:
