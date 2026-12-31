@@ -14,6 +14,19 @@
 {{ display }}
 {%- endif -%}
 {%- endmacro -%}
+{%- macro tile_band(tiles, label) -%}
+<div class="slo-band" role="region" aria-label="{{ label }}">
+          {% for tile in tiles %}
+          <div class="slo-tile">
+            <span class="slo-label">{{ tile.label }}</span>
+            <span class="slo-value">{{ tile.value }}</span>
+            {{ status_mark(tile.status) }}
+            {% if tile.delta is defined %}<span class="delta-{{ tile.delta.tone }}">{{ tile.delta.text }}</span>{% endif %}
+            <span class="metric-sub">{{ tile.sub }}</span>
+          </div>
+          {% endfor %}
+        </div>
+{%- endmacro -%}
 <!DOCTYPE html>
 <html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
@@ -165,16 +178,7 @@
         <h2>1. SRE and reliability changes</h2>
         {% if overview_summaries.sre %}<p class="section-summary">{{ overview_summaries.sre }}</p>{% endif %}
         {% if sre.slo_tiles %}
-        <div class="slo-band" role="region" aria-label="SLO summary tiles">
-          {% for tile in sre.slo_tiles %}
-          <div class="slo-tile">
-            <span class="slo-label">{{ tile.label }}</span>
-            <span class="slo-value">{{ tile.value }}</span>
-            {{ status_mark(tile.status) }}
-            <span class="metric-sub">{{ tile.sub }}</span>
-          </div>
-          {% endfor %}
-        </div>
+        {{ tile_band(sre.slo_tiles, "SLO summary tiles") }}
         {% endif %}
 
         {% if sre_charts %}
@@ -304,16 +308,7 @@
         {% if alerts.has_data %}
         <h3>Cluster alerts summary</h3>
         {% if alerts.tiles %}
-        <div class="slo-band" role="region" aria-label="Cluster alert summary tiles">
-          {% for tile in alerts.tiles %}
-          <div class="slo-tile">
-            <span class="slo-label">{{ tile.label }}</span>
-            <span class="slo-value">{{ tile.value }}</span>
-            {{ status_mark(tile.status) }}
-            <span class="metric-sub">{{ tile.sub }}</span>
-          </div>
-          {% endfor %}
-        </div>
+        {{ tile_band(alerts.tiles, "Cluster alert summary tiles") }}
         {% endif %}
         {% if alerts_charts %}
         <div class="chart-grid{% if alerts_charts | length >= 2 %} chart-grid--two{% endif %}">
@@ -405,6 +400,7 @@
                   <th>Repository</th>
                   <th class="num">Met</th>
                   <th class="num">Not met</th>
+                  <th class="num">Partly met</th>
                   <th class="num">Not readable</th>
                   <th>Status</th>
                 </tr>
@@ -427,6 +423,7 @@
                   </td>
                   <td class="num">{{ r.met }}</td>
                   <td class="num">{{ r.not_met }}</td>
+                  <td class="num">{{ r.partly_met }}</td>
                   <td class="num">{{ r.not_readable }}</td>
                   <td>{{ status_mark(r.status_mark) }}</td>
                 </tr>
@@ -443,31 +440,7 @@
         <h2>2. CI/CD success and duration vs. historical average</h2>
         {% if overview_summaries.ci_cd %}<p class="section-summary">{{ overview_summaries.ci_cd }}</p>{% endif %}
         {% if ci_cd.has_data %}
-        <div class="slo-band" role="region" aria-label="CI/CD headline metrics">
-          <div class="slo-tile">
-            <span class="slo-label">Completed runs</span>
-            <span class="slo-value">{{ ci_cd.total_runs }}</span>
-            {{ status_mark(ci_cd.status_mark) }}
-            <span class="metric-sub">{{ ci_cd.succeeded }} passed · {{ ci_cd.failed }} failed · {{ ci_cd.cancelled }} cancelled</span>
-          </div>
-          <div class="slo-tile">
-            <span class="slo-label">Success rate</span>
-            <span class="slo-value">{{ ci_cd.success_rate_text }}</span>
-            <span class="delta-{{ ci_cd.rate_delta.tone }}">{{ ci_cd.rate_delta.text }}</span>
-            <span class="metric-sub">Historical avg: {{ ci_cd.hist_success_rate_text }}</span>
-          </div>
-          <div class="slo-tile">
-            <span class="slo-label">Mean duration</span>
-            <span class="slo-value">{{ ci_cd.avg_duration_text }}</span>
-            <span class="delta-{{ ci_cd.duration_delta.tone }}">{{ ci_cd.duration_delta.text }}</span>
-            <span class="metric-sub">Historical avg: {{ ci_cd.hist_avg_duration_text }}</span>
-          </div>
-          <div class="slo-tile">
-            <span class="slo-label">Median / p95 duration</span>
-            <span class="slo-value">{{ ci_cd.median_duration_text }}</span>
-            <span class="metric-sub">p95: {{ ci_cd.p95_duration_text }}</span>
-          </div>
-        </div>
+        {{ tile_band(ci_cd.tiles, "CI/CD headline metrics") }}
         <p class="report-byline">{{ ci_cd.source_note }}</p>
 
         {% if ci_charts %}

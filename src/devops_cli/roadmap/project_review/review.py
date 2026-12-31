@@ -353,10 +353,8 @@ def _render_sre(sre: SreReview | None) -> list[str]:
         lines.append("SLOs:")
         for row in sre.slos:
             sli_text = f"{row.sli.value:.3f}" if row.sli is not None else "-"
-            lines.append(
-                f"  {row.slo}: {row.status} (sli={sli_text}, "
-                f"budget_used={row.budget_used.value:.1%})"
-            )
+            used_text = f"{row.budget_used.value:.1%}" if row.sli is not None else "-"
+            lines.append(f"  {row.slo}: {row.status} (sli={sli_text}, budget_used={used_text})")
     if sre.incident is not None:
         lines.append(f"Incident: {sre.incident.summary}")
         if sre.incident.timeline:

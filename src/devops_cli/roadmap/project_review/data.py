@@ -174,6 +174,12 @@ class SloRow(BaseModel):
         description="Status word: `met`, `at risk`, `breached`, or `low sample`."
     )
 
+    @property
+    def budget_reading(self) -> float | None:
+        """The budget that is left. With no event the SLO has no SLI, and the full budget that the
+        calculation gives is no reading."""
+        return self.budget_left.value if self.sli is not None else None
+
 
 class IncidentImpact(BaseModel):
     """Measured SLO impact recorded in an incident section (#4714)."""

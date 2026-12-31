@@ -382,7 +382,7 @@ def _page_charts(html_text: str) -> dict[str, dict[str, Any]]:
 def _assert_series_colors(charts: dict[str, dict[str, Any]]) -> None:
     """A chart has 3 colored series at most, then a neutral one, and no status color
     (DESIGN.md C7). The renderer gives a color to a series that names none: the text color to a
-    single series, and `cat1` to `cat3` by position to the others."""
+    single series, and `cat1` to `cat3` and then `neutral` by position to the others."""
     assert charts
     for chart_id, spec in charts.items():
         series = spec["datasets"]
@@ -390,7 +390,8 @@ def _assert_series_colors(charts: dict[str, dict[str, Any]]) -> None:
         if len(series) == 1:
             assert "color" not in series[0], chart_id
             continue
-        keys = [one.get("color", f"cat{slot}") for slot, one in enumerate(series, start=1)]
+        given = ("cat1", "cat2", "cat3", *["neutral"] * len(series))
+        keys = [one.get("color", key) for one, key in zip(series, given, strict=False)]
         colored = [key for key in keys if key != "neutral"]
         assert set(colored) <= {"cat1", "cat2", "cat3"}, chart_id
         assert len(keys) == len(set(keys)), chart_id
@@ -1013,6 +1014,56 @@ def test_failure_chart_puts_each_class_after_the_third_in_other() -> None:
         ("tests", [5]),
         ("Other", [5]),
     ]
+
+
+def test_a_single_failure_class_names_no_color() -> None:
+    """A failure chart with one class leaves the color to the renderer, which gives the text color."""
+    modes = [{"job": "stage", "failure_class": "parser", "count": 9}]
+    data = _review_data().model_copy(
+        update={"self_improvement": SelfImprovementReview(failure_modes=modes)}
+    )
+    charts = _page_charts(render_review_page(data))
+    _assert_series_colors({"failures": charts["chart-si-failure-modes"]})
+
+
+def _trend(*metrics: tuple[str, dict[str, float]]) -> dict[str, Any]:
+    """Draw the trend chart of the weeks W48 to W50 from the readings of each metric."""
+    review = _review_data()
+    current = review.window.id
+    history = ReviewHistory(
+        prior_windows=["2026-W48", "2026-W49"],
+        metric_deltas=[
+            MetricHistoryDelta(
+                fact_id=fact_id,
+                section="activity",
+                unit="count",
+                current=2.0,
+                series=[
+                    MetricTrendPoint(window_id=week or current, value=value)
+                    for week, value in readings.items()
+                ],
+            )
+            for fact_id, readings in metrics
+        ],
+    )
+    page = render_review_page(review.model_copy(update={"history": history}))
+    return _page_charts(page)["chart-activity-trend"]
+
+
+def test_the_trend_chart_draws_each_reading_in_its_week() -> None:
+    """A week with no reading of a metric is a gap in its line. The next value does not move into
+    that week."""
+    chart = _trend(
+        ("git.commits", {"2026-W48": 10.0, "2026-W49": 20.0, "": 30.0}),
+        ("listing.issues_closed", {"2026-W48": 1.0, "": 9.0}),
+    )
+    assert chart["labels"][:2] == ["2026-W48", "2026-W49"]
+    assert [one["data"] for one in chart["datasets"]] == [[10.0, 20.0, 30.0], [1.0, None, 9.0]]
+
+
+def test_a_trend_chart_with_one_metric_names_no_color() -> None:
+    """When only the commits have a reading, the line has the text color of the renderer."""
+    _assert_series_colors({"trend": _trend(("git.commits", {"2026-W48": 10.0, "": 30.0}))})
 
 
 def test_an_entity_keeps_its_color_in_the_trend_and_the_label_charts() -> None:

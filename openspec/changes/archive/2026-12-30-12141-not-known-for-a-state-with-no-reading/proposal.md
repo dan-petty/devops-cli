@@ -6,11 +6,13 @@ The weekly review shows a value with no reading as healthy. On 2026-12-29 the ti
 
 ## What Changes
 
-- Each tile of the review with the value `-` has the state "Not known" with the dashed circle. A summary state is "OK" only when each of its parts has a reading.
+- Each tile of the review with the value `-` has the state "Not known" with the dashed circle. A summary state is "OK" only when the page has each reading that can change it.
 - The executive summary and the section summaries name a value with no reading. They do not count it as 0.
-- An SLO with no event has no error budget. Its full budget is a result of the calculation and not a reading.
+- An SLO with no event has no error budget. Its full budget is a result of the calculation and not a reading. An SLO with too few events has no verdict in the tiles.
+- A readiness check that is partly met has its own count, and its repository is "Warn".
+- The trend chart has a gap for a week with no reading. Before, the next value moved into that week.
 - A CI duration with no reading draws no bar.
-- The metric summary counts the metrics that rose or fell. It read a key that no row has, so it always gave 0.
+- The metric summary counts the metrics that rose or fell, and the grades have the names of their jobs. Both read a key that no row has.
 - `StatusRole` has the role `UNKNOWN`. The terminal prints `? Not known` for it, and for a state word that has no role.
 - A chart has at most 3 colored series and one neutral series. No series has a status color. A chart with one series uses the text color, and the failure chart puts each class after the third one in "Other".
 - The change deletes `_priority_color` and `_SI_FAILURE_COLORS`. It fits one pull request.

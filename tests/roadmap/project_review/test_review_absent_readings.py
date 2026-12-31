@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Final
 
 import pytest
@@ -23,6 +24,7 @@ from devops_cli.roadmap.project_review.data import (
     ReviewData,
     ReviewHistory,
     ReviewWindow,
+    SelfImprovementReview,
     SloRow,
     SreReview,
     WindowKind,
@@ -30,6 +32,7 @@ from devops_cli.roadmap.project_review.data import (
 from devops_cli.roadmap.project_review.history import build_review_history
 from devops_cli.roadmap.project_review.page import render_review_page
 from devops_cli.roadmap.project_review.presentation import build_ci_cd_context
+from devops_cli.roadmap.project_review.review import render_review
 from devops_cli.roadmap.project_review.summaries import build_section_summary
 
 _START: Final = datetime(2026, 12, 7, tzinfo=UTC)
@@ -42,13 +45,15 @@ _TILE: Final = re.compile(
 )
 
 
-def _fact(fact_id: str, value: Any, status: FactStatus = FactStatus.OK) -> Fact:
+def _fact(
+    fact_id: str, value: Any, status: FactStatus = FactStatus.OK, *, n: int | None = None
+) -> Fact:
     return Fact(
         id=fact_id,
         section="kubernetes",
         value=value,
         unit="count",
-        n=None,
+        n=n,
         source="test",
         query="q",
         definition=f"Definition of {fact_id}.",
@@ -75,6 +80,21 @@ def _slo(slo: str, *, events: float, status: Any, burn: float | None) -> SloRow:
         burn_rate=QueriedNumber(value=burn, query="q") if burn is not None else None,
         status=status,
     )
+
+
+_MET: Final = _slo("api/avail", events=100, status="met", burn=0.2)
+_BREACHED: Final = _slo("api/latency", events=100, status="breached", burn=0.2)
+_FEW_EVENTS: Final = _slo("runner/duration", events=3, status="low sample", burn=0.0)
+_GREEN_CI: Final = CiCdReview(
+    status=FactStatus.OK, total_runs=20, succeeded=20, success_rate=1.0, avg_duration_s=60.0
+)
+_CLUSTER: Final = (
+    ("prometheus.node_oom_kills", 0),
+    ("prometheus.working_set_over_limit", []),
+    ("prometheus.cpu_throttling", []),
+    ("prometheus.restarting_containers", []),
+    ("prometheus.alerts_firing_hours", []),
+)
 
 
 def _review(*facts: Fact, **parts: Any) -> ReviewData:
@@ -128,17 +148,83 @@ def test_no_burn_rate_and_no_ci_run_are_not_known() -> None:
 
 
 def test_a_tile_with_no_number_is_not_known() -> None:
-    """No headline tile of a review with no reading holds a zero or "OK"."""
-    tiles = _tiles(render_review_page(_review(_fact("git.commits", None, FactStatus.ERROR))))
+    """No tile of a review with no reading holds a zero or "OK"."""
+    no_run = CiCdReview(status=FactStatus.OK)
+    tiles = _tiles(
+        render_review_page(_review(_fact("git.commits", None, FactStatus.ERROR), ci_cd=no_run))
+    )
     for label in (
         "Commits",
         "Pull requests merged",
         "Issues closed / opened",
         "CI/CD success rate",
         "CI/CD avg duration",
+        "Success rate",
+        "Mean duration",
+        "Median / p95 duration",
     ):
         value, mark = tiles[label]
         assert (value, _state(mark)) == ("-", "Not known"), label
+    value, mark = tiles["Completed runs"]
+    assert (value, _state(mark)) == ("0", "Info")
+
+
+def test_half_a_reading_is_not_ok() -> None:
+    """The tile of the closed and opened issues is not "OK" when only one of them was read."""
+    closed = _fact("listing.issues_closed", {"completed": 3}, n=3)
+    value, mark = _tiles(render_review_page(_review(closed)))["Issues closed / opened"]
+    assert (value, _state(mark)) == ("3 / -", "Not known")
+
+
+@pytest.mark.parametrize(
+    ("missing", "line", "name"),
+    [
+        ("prometheus.node_oom_kills", "Outages &amp; reliability", "the OOM kills"),
+        ("prometheus.working_set_over_limit", "Performance", "the memory use"),
+        ("prometheus.cpu_throttling", "Performance", "the CPU throttling"),
+    ],
+)
+def test_a_healthy_line_needs_the_reading_of_the_cluster(
+    missing: str, line: str, name: str
+) -> None:
+    """A met SLO and a green CI run give no "OK" while a reading that can change it is missing."""
+    parts = {"sre": SreReview(slos=[_MET]), "ci_cd": _GREEN_CI}
+    all_read = [_fact(fact_id, value) for fact_id, value in _CLUSTER]
+    assert "status-ok" in _highlight(render_review_page(_review(*all_read, **parts)), line)
+
+    facts = [
+        _fact(fact_id, value, FactStatus.ERROR if fact_id == missing else FactStatus.OK)
+        for fact_id, value in _CLUSTER
+    ]
+    found = _highlight(render_review_page(_review(*facts, **parts)), line)
+    assert "status-unknown" in found
+    assert f"There is no reading of {name}." in found
+
+
+def test_a_week_with_no_closed_issue_is_a_reading() -> None:
+    """The query of the closed issues gives a row for each reason. A week with no closed issue has
+    no row, and its count is 0."""
+    page = render_review_page(
+        _review(_fact("listing.issues_closed", {}, n=0), _fact("listing.issues_opened", 5))
+    )
+    line = _highlight(page, "Project direction")
+    assert "status-warn" in line
+    assert "0 closed versus 5 opened" in line
+    assert "closing 0 issues and opening 5 issues" in page
+
+
+def test_grades_with_too_few_attempts_are_not_known() -> None:
+    """The quality line of a quiet week has no "OK", and a grade has the name of its job."""
+    quiet = {"job": "plan", "grade": None, "verdict": "too few", "attempts": 2}
+    graded = {"job": "implement", "grade": 90, "attempts": 40}
+    for grades, state, text in (
+        ([quiet], "status-unknown", "No job had enough attempts for a grade."),
+        ([quiet, graded], "status-ok", "implement 90.0"),
+    ):
+        review = _review(self_improvement=SelfImprovementReview(grades=grades))
+        line = _highlight(render_review_page(review), "Evals &amp; quality")
+        assert state in line
+        assert text in line
 
 
 def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:
@@ -151,13 +237,50 @@ def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:
     met_states = [_state(m["mark"]) for m in _TILE.finditer(page) if m["label"] == "SLOs met"]
     assert met_states == ["Not known", "Not known"]
     assert "All targets healthy" not in page
-    assert "1 of 2 SLOs met objective, 1 had too few events" in _highlight(
+    assert "1 of 2 SLOs met objective (1 had too few events)" in _highlight(
         page, "Outages &amp; reliability"
     )
 
     only_idle = _tiles(render_review_page(_review(sre=SreReview(slos=[idle]))))
     value, mark = only_idle["Lowest error budget left"]
     assert (value, _state(mark)) == ("-", "Not known")
+
+
+def test_an_slo_with_too_few_events_has_no_verdict() -> None:
+    """The budget and the burn rate of 3 events are no sign of health, and each sentence that counts
+    the SLOs tells how many have too few events."""
+    page = render_review_page(_review(sre=SreReview(slos=[_FEW_EVENTS, _MET])))
+    tiles = _tiles(page)
+    assert (tiles["Lowest error budget left"][0], tiles["Peak window burn rate"][0]) == (
+        "100.0%",
+        "0.20\u00d7",
+    )
+    for label in ("Lowest error budget left", "Peak window burn rate"):
+        assert _state(tiles[label][1]) == "Not known", label
+    assert "In this window 1 of 2 SLOs met objective (1 had too few events)." in page
+
+    alone = _tiles(render_review_page(_review(sre=SreReview(slos=[_FEW_EVENTS]))))
+    for label in ("Lowest error budget left", "Peak window burn rate"):
+        assert (alone[label][0], _state(alone[label][1])) == ("-", "Not known"), label
+
+
+def test_a_breached_slo_does_not_hide_the_slos_with_too_few_events() -> None:
+    """Both tiles "SLOs met" say "Fail", and the section still counts the SLO with no verdict."""
+    page = render_review_page(_review(sre=SreReview(slos=[_BREACHED, _FEW_EVENTS, _MET])))
+    states = [_state(m["mark"]) for m in _TILE.finditer(page) if m["label"] == "SLOs met"]
+    assert states == ["Fail", "Fail"]
+    assert (
+        "1 of 3 SLOs met objective (1 had too few events) and 1 breached error budget, led by "
+        "api/latency" in page
+    )
+
+
+def test_the_terminal_shows_no_budget_for_an_slo_with_no_event() -> None:
+    """The terminal prints "-" for the used budget when the SLO has no event."""
+    idle = _slo("runner/duration", events=0, status="low sample", burn=None)
+    text = render_review(_review(sre=SreReview(slos=[idle, _MET])), Path("report.html"))
+    assert "runner/duration: low sample (sli=-, budget_used=-)" in text
+    assert "api/avail: met (sli=1.000, budget_used=0.0%)" in text
 
 
 def test_a_window_with_no_event_is_no_part_of_the_average_budget() -> None:
@@ -283,19 +406,25 @@ def test_metric_summary_counts_the_metrics_that_moved() -> None:
     assert "The largest shift was Commits at +50% vs avg" in page
 
 
-def test_a_repository_with_an_unreadable_check_is_not_ok() -> None:
-    """The readiness state of a repository is "Not known" while a check has no reading."""
-    facts = [
-        _fact("OWN-1", {"state": "met"}),
-        _fact("OWN-2", {"state": "not readable"}),
-    ]
+@pytest.mark.parametrize(
+    ("second", "mark", "phrase"),
+    [
+        ("not readable", "Not known", "passed 1 of 2 checks (1 not known)"),
+        ("partly met", "Warn", "passed 1 of 2 checks (1 partly met)"),
+    ],
+)
+def test_a_repository_is_ok_only_when_each_check_is_met(
+    second: str, mark: str, phrase: str
+) -> None:
+    """One check with no reading, or one that is partly met, prevents "OK", and the page counts it."""
+    facts = [_fact("OWN-1", {"state": "met"}), _fact("OWN-2", {"state": second})]
     page = render_review_page(
         _review(readiness=[RepoReadiness(repo="example/project", facts=facts)])
     )
     row = page.split("Repository production readiness checks.")[1].split("</table>")[0]
-    assert "Not known" in row
+    assert mark in row
     assert "OK" not in row
-    assert "passed 1 of 2 checks (1 not known)" in page
+    assert phrase in page
 
 
 def test_a_ci_run_with_no_duration_draws_no_bar() -> None:

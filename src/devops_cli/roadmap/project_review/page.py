@@ -585,8 +585,7 @@ def _si_failure_mode_charts(failure_modes: Sequence[Mapping[str, Any]]) -> list[
     jobs = sorted(by_job, key=lambda j: -sum(by_job[j].values()))[:12]
     top_classes = [cls for cls, _ in class_totals.most_common(3)]
     datasets = [
-        {"label": cls, "data": [by_job[job].get(cls, 0) for job in jobs], "color": f"cat{slot}"}
-        for slot, cls in enumerate(top_classes, start=1)
+        {"label": cls, "data": [by_job[job].get(cls, 0) for job in jobs]} for cls in top_classes
     ]
     if len(class_totals) > len(top_classes):
         datasets.append(
@@ -596,7 +595,6 @@ def _si_failure_mode_charts(failure_modes: Sequence[Mapping[str, Any]]) -> list[
                     sum(count for cls, count in by_job[job].items() if cls not in top_classes)
                     for job in jobs
                 ],
-                "color": "neutral",
             }
         )
     return [
@@ -605,8 +603,8 @@ def _si_failure_mode_charts(failure_modes: Sequence[Mapping[str, Any]]) -> list[
             "kind": "stacked-horizontal",
             "title": "Failures by workflow job and class",
             "caption": (
-                "Non-succeeded job attempts grouped by classified failure mode. The table below "
-                "holds each class."
+                "Non-succeeded job attempts grouped by classified failure mode. The source keeps "
+                "the 3 largest classes of each job."
             ),
             "unit": "failures",
             "valueTitle": "Failures",
