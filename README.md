@@ -10,6 +10,20 @@
 
 SREs and DevOps engineers work across Git, Kubernetes, Argo CD, Grafana and Prometheus, each with its own commands and credentials. `devops-cli` puts these workflows behind one [`devops` command](docs/CLI_REFERENCE.md), for engineers at a terminal and for [AI agents](docs/MCP_TOOLS.md). In its code review, static scanners find the defects and AI models explain them. Credentials stay in the [OS keyring](SECURITY.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/parts-dark.png">
+  <img src="docs/assets/parts-light.png" width="1200" height="630" alt="The devops command and the MCP server for AI agents reach the same command delegator, which calls the five parts that do the work">
+</picture>
+
+_Figure 1. The parts of `devops-cli`. A line goes from the caller to the part that it calls._
+
+1. A person runs the `devops` command. An AI agent uses the same commands through the FastMCP server.
+2. The command delegator loads only the part that the command needs: the documentation generator, the security scanners, the dev container lifecycle, the infrastructure commands or the code review.
+3. The dev container lifecycle uses the infrastructure commands. These commands and the security scanners start other programs through the subprocess runner.
+4. The infrastructure commands and the code review read their secrets from the OS keyring. The code review calls its AI model through the HTTP client.
+
+[Architecture](ARCHITECTURE.md) tells more about each part.
+
 **Status:** alpha. Commands can change between releases until `1.0.0` ([versioning policy](RELEASE_CYCLE.md#versioning-policy)).
 
 Built by [Daniel Petty](https://danielpetty.com), who takes on consulting work in Kubernetes, CI/CD and DevSecOps.

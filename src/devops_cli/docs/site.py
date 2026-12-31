@@ -67,9 +67,11 @@ SITE_ROOT_DOCUMENTS: Final = (
     "SECURITY.md",
     "RELEASE_CYCLE.md",
     "CONTEXT.md",
-    "AGENTS.md",
     "CHANGELOG.md",
 )
+# The instructions for agents are no pages of a site, at the root and in `docs/` (#12142). A link to
+# one of them goes to the file on GitHub.
+AGENT_DOCUMENTS: Final = frozenset({"AGENTS.md", "CLAUDE.md", "GEMINI.md"})
 # The home page of the site. A repository cannot keep it out of its site.
 _HOME_DOCUMENT: Final = "README.md"
 # The folders of `docs/` that the site does not publish: the agent records.
@@ -224,7 +226,7 @@ def _add_project_review_nav(nav_path: Path, project_review_url: str | None) -> N
 
 def unpublished_root_documents(repo_root: Path) -> frozenset[str]:
     """The root documents that the repository keeps out of its site: `docs.unpublished` of its
-    project profile (#10930).
+    project profile (#10930). The key can name an instruction for agents, which no site holds.
 
     Raises:
         DocsSiteError: a name is not a root document of the site, or is the home page.
@@ -232,7 +234,7 @@ def unpublished_root_documents(repo_root: Path) -> frozenset[str]:
     """
     names = resolve_profile(repo_root).profile.docs.unpublished
     allowed = [name for name in SITE_ROOT_DOCUMENTS if name != _HOME_DOCUMENT]
-    refused = [name for name in names if name not in allowed]
+    refused = [name for name in names if name not in allowed and name not in AGENT_DOCUMENTS]
     if refused:
         raise DocsSiteError(
             MESSAGES.docs.site_unpublished_invalid.format(
@@ -376,12 +378,15 @@ def published_root_documents(repo_root: Path) -> tuple[str, ...]:
 
 
 def _copy_pages(repo_root: Path, pages_dir: Path, documents: tuple[str, ...]) -> None:
-    """Copy `docs/` without the unpublished folders, the root documents `documents` and the nav
-    file."""
+    """Copy `docs/` without the unpublished folders and the instructions for agents, the root
+    documents `documents` and the nav file."""
     docs = repo_root / _DOCS_DIR
 
     def unpublished(directory: str, names: list[str]) -> set[str]:
-        return set(names) & _UNPUBLISHED_DOCS if Path(directory) == docs else set()
+        left_out = (
+            _UNPUBLISHED_DOCS | AGENT_DOCUMENTS if Path(directory) == docs else AGENT_DOCUMENTS
+        )
+        return set(names) & left_out
 
     shutil.copytree(docs, pages_dir / _DOCS_DIR, ignore=unpublished)
     for name in (*documents, _NAV_FILE):

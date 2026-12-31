@@ -18,18 +18,18 @@ ledger, and #1151 deleted the persona stage.
 
 ```mermaid
 flowchart TD
-    A["devops review path / branch / pr"] --> B["1. Pre-analysis"]
-    B --> C["2. Payloads: static scanners and their admission, dependencies, network references"]
-    C --> D["3. Group analysis: bounded model analysis of admitted findings"]
-    D --> G["4. Report: findings.json, candidates.json, review.md, profile.json"]
-    G --> H["devops review verify: a person's verdict"]
-    H --> K["Review history"]
-    K --> M["devops review stats, the report's category baseline"]
-    H --> N["devops review export-feedback"]
-    N --> O["feedback_dataset.jsonl"]
-    O --> P["devops ai prompt-eval"]
-    S[".devops/review.toml: suppressions, severity caps"] --> C
-    S --> L["Suppression warnings: branch and PR reviews, devops pr check-readiness"]
+    review["devops review"] --> pre["1. Pre-analysis"]
+    pre --> payloads["2. Payloads"]
+    payloads --> group["3. Group analysis"]
+    group --> report["4. Report"]
+    report --> verify["devops review verify"]
+    verify --> history["Review history"]
+    history --> stats["devops review stats"]
+    verify --> export["review export-feedback"]
+    export --> dataset["feedback_dataset.jsonl"]
+    dataset --> eval["devops ai prompt-eval"]
+    toml[".devops/review.toml"] --> payloads
+    toml --> warnings["Suppression warnings"]
 ```
 
 ### A review

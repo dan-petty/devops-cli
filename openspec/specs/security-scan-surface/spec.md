@@ -13,13 +13,6 @@ The `devops scan report` command SHALL report the same findings when no suppress
 - **WHEN** A test imports `devops_cli.security.pipeline` and runs the report path with a stub scanner that returns one finding and no policy file
 - **THEN** The import succeeds and the report output contains that finding
 
-### Requirement: Documentation drops removed scan features
-The user documentation and the CLI reference SHALL not name `devops scan fix` *(example)* or `--suppress`.
-
-#### Scenario: Documentation scan finds no removed feature
-- **WHEN** Generated CLI and MCP reference docs are built and checked outside `docs/adr/`
-- **THEN** Neither `devops scan fix` *(example)* nor `--suppress` appears
-
 ### Requirement: Warning row lists an entry that ends in 3 days
 `devops scan report` SHALL list each ignore entry that ends within 3 days or has ended, with its finding ID, end date and tracking issue.
 

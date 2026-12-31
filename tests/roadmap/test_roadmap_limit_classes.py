@@ -36,6 +36,23 @@ REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
 
 
 LIMITS: Final[dict[str, tuple[str, str]]] = {
+    # ── Renovate repair ──────────────────────────────────────────────────────────────────
+    "CONST_ROADMAP_RENOVATE_REPAIR_SETTLE_MINUTES": (
+        "other",
+        "the time in which the workflow `Rerun transient` runs the failed jobs again",
+    ),
+    "DEFAULT_ROADMAP_RENOVATE_REPAIR_WAIT_HOURS": (
+        "setting",
+        "the age of a red update that gets an issue, set in `roadmap.renovate_repair`",
+    ),
+    "DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_PER_DAY": (
+        "setting",
+        "the new issues of one day, set in `roadmap.renovate_repair`",
+    ),
+    "DEFAULT_ROADMAP_RENOVATE_REPAIR_MAX_OPEN": (
+        "setting",
+        "the open issues at one time, set in `roadmap.renovate_repair`",
+    ),
     # ── Refine investigation ──────────────────────────────────────────────────────────────
     "DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES": (
         "other",

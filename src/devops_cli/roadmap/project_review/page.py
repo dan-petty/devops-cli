@@ -10,6 +10,7 @@ from typing import Any, Final
 
 from devops_cli.design import ThemeMode
 from devops_cli.design.report import report_environment
+from devops_cli.roadmap.job_grade import JobGrade
 from devops_cli.roadmap.project_review.assets import (
     CHART_JS_REL_PATH,
     UI_CSS_REL_PATH,
@@ -27,6 +28,7 @@ from devops_cli.roadmap.project_review.figures import (
     WIDE_CHART_TYPES,
     FigureKind,
     ReviewFigure,
+    dot_interval_rows,
     figure_kind,
 )
 from devops_cli.roadmap.project_review.narrative import statement_parts
@@ -232,43 +234,15 @@ def _grade_figure_rows(si: Any) -> list[dict[str, Any]]:
                         "value": val,
                         "ci_low": g.get("ci_low"),
                         "ci_high": g.get("ci_high"),
-                        "verdict": "previous" if suffix else str(g.get("verdict", "")),
+                        "verdict": str(g.get("verdict", "")),
                         "entity": entity,
                     }
                 )
     return grade_rows
 
 
-def _effect_figure_rows(effects: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    eff_rows: list[dict[str, Any]] = []
-    for row in effects:
-        after_v = row.get("after_value")
-        half_w = row.get("ci95_half_width")
-        has_ci = (
-            isinstance(after_v, (int, float))
-            and not isinstance(after_v, bool)
-            and isinstance(half_w, (int, float))
-            and not isinstance(half_w, bool)
-        )
-        eff_rows.append(
-            {
-                "label": f"#{row.get('item', '')} {row.get('label', '')}".strip(),
-                "value": after_v if after_v is not None else "-",
-                "before": row.get("before_value") if row.get("before_value") is not None else "-",
-                "ci_low": float(after_v) - float(half_w) if has_ci else None,  # type: ignore[arg-type]
-                "ci_high": float(after_v) + float(half_w) if has_ci else None,  # type: ignore[arg-type]
-                "verdict": str(row.get("verdict", "")),
-                "p_value": row.get("p_value") if row.get("p_value") is not None else "-",
-                "q_value": row.get("q_value") if row.get("q_value") is not None else "-",
-                "flags": ", ".join(str(f) for f in (row.get("flags") or ())) or "-",
-                "entity": "roadmap-service",
-            }
-        )
-    return eff_rows
-
-
 def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
-    """Build Figure N-1 (grades), N-2 (`dot_interval` effects), and N-3 (rate series) (#5219)."""
+    """Build the figures of the grades and of the rate series (#5219)."""
     si = data.self_improvement
     if si is None:
         return []
@@ -280,26 +254,11 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
                 fact_id="grades.workflows",
                 section="self_improvement",
                 title="Workflow grades and previous window",
-                caption="Workflow success ratios with 95% intervals.",
+                caption="Workflow success ratios with 95% Wilson intervals.",
                 n=len(grade_rows),
                 window=data.window,
                 unit="ratio",
                 rows=tuple(grade_rows),
-                chart_type="dot_interval",
-            )
-        )
-    if si.effects:
-        eff_rows = _effect_figure_rows(si.effects)
-        figs.append(
-            ReviewFigure(
-                fact_id="loop.effects",
-                section="self_improvement",
-                title="Fix effects with 95% intervals",
-                caption="Before/after effects; rows without intervals keep table rows only.",
-                n=len(eff_rows),
-                window=data.window,
-                unit="effect",
-                rows=tuple(eff_rows),
                 chart_type="dot_interval",
             )
         )
@@ -407,23 +366,8 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
     if is_table:
         return None
     if figure.chart_type == "dot_interval":
-        labels: list[str] = []
-        points: list[dict[str, Any]] = []
-        intervals: list[dict[str, Any]] = []
-        for row in figure.rows:
-            val = row.get("value")
-            low = row.get("ci_low")
-            high = row.get("ci_high")
-            if not (isinstance(val, (int, float)) and not isinstance(val, bool)):
-                continue
-            if not (isinstance(low, (int, float)) and isinstance(high, (int, float))):
-                continue
-            lbl = str(row.get("label", ""))
-            idx = len(labels)
-            labels.append(lbl)
-            points.append({"x": float(val), "y": lbl})
-            intervals.append({"index": idx, "low": float(low), "high": float(high)})
-        if not points:
+        rows = dot_interval_rows(figure.rows)
+        if not rows:
             return None
         return {
             "id": chart_id,
@@ -432,9 +376,9 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
             "caption": figure.caption,
             "unit": figure.unit,
             "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
-            "labels": labels,
-            "datasets": [{"label": figure.title, "data": points, "color": "cat1"}],
-            "intervals": intervals,
+            "labels": [str(row.get("label", "")) for row in rows],
+            "datasets": [{"label": figure.title, "data": [float(row["value"]) for row in rows]}],
+            "intervals": [[float(row["ci_low"]), float(row["ci_high"])] for row in rows],
         }
 
     numeric_rows = [
@@ -458,7 +402,6 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
                 {
                     "label": figure.title,
                     "data": [float(row["value"]) for row in numeric_rows],
-                    "color": "cat1",
                     "fill": True,
                 }
             ],
@@ -475,7 +418,6 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
             {
                 "label": figure.title,
                 "data": [float(row["value"]) for row in numeric_rows[:15]],
-                "color": "cat1",
             }
         ],
     }
@@ -505,16 +447,6 @@ def _render_figure_context(
     return ctx, spec
 
 
-_SI_FAILURE_COLORS: Final[tuple[str, ...]] = (
-    "cat1",
-    "cat2",
-    "cat3",
-    "cat4",
-    "cat5",
-    "cat6",
-)
-
-
 def _si_grade_charts(grades: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Build job volume/outcome and grade-band charts for Section 12.1 (#10135)."""
     charts: list[dict[str, Any]] = []
@@ -537,7 +469,7 @@ def _si_grade_charts(grades: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
                     {
                         "label": "Succeeded",
                         "data": [int(r.get("successes") or 0) for r in top],
-                        "color": "ok",
+                        "color": "cat1",
                     },
                     {
                         "label": "Non-succeeded",
@@ -545,22 +477,19 @@ def _si_grade_charts(grades: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
                             max(0, int(r.get("attempts") or 0) - int(r.get("successes") or 0))
                             for r in top
                         ],
-                        "color": "fail",
+                        "color": "cat2",
                     },
                 ],
             }
         )
-    bands = [
-        ("Grade >= 90", 0, "ok"),
-        ("Grade 60-89", 0, "warn"),
-        ("Grade < 60", 0, "fail"),
-        ("Too few attempts", 0, "neutral"),
-    ]
+    bands = ["Grade >= 90", "Grade 60-89", "Grade < 60", "Too few attempts"]
     counts = [0, 0, 0, 0]
     for row in grades:
         verdict = str(row.get("verdict") or "").strip().lower()
         grade_val = row.get("grade")
-        if verdict == "too few" or not isinstance(grade_val, (int, float)):
+        if verdict == JobGrade.COIN_FLIP:
+            counts[2] += 1
+        elif verdict == JobGrade.TOO_FEW or not isinstance(grade_val, (int, float)):
             counts[3] += 1
         elif grade_val >= 90:
             counts[0] += 1
@@ -577,14 +506,8 @@ def _si_grade_charts(grades: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
                 "caption": "Distribution of tracked workflow jobs across grade thresholds.",
                 "unit": "jobs",
                 "valueTitle": "Jobs",
-                "labels": [label for label, _, _ in bands],
-                "datasets": [
-                    {
-                        "label": "Jobs",
-                        "data": counts,
-                        "colors": [color for _, _, color in bands],
-                    }
-                ],
+                "labels": bands,
+                "datasets": [{"label": "Jobs", "data": counts}],
             }
         )
     return charts
@@ -606,24 +529,33 @@ def _si_failure_mode_charts(failure_modes: Sequence[Mapping[str, Any]]) -> list[
     if not by_job:
         return []
     jobs = sorted(by_job, key=lambda j: -sum(by_job[j].values()))[:12]
-    classes = [cls for cls, _ in class_totals.most_common(6)]
+    top_classes = [cls for cls, _ in class_totals.most_common(3)]
+    datasets = [
+        {"label": cls, "data": [by_job[job].get(cls, 0) for job in jobs]} for cls in top_classes
+    ]
+    if len(class_totals) > len(top_classes):
+        datasets.append(
+            {
+                "label": "Other",
+                "data": [
+                    sum(count for cls, count in by_job[job].items() if cls not in top_classes)
+                    for job in jobs
+                ],
+            }
+        )
     return [
         {
             "id": "chart-si-failure-modes",
             "kind": "stacked-horizontal",
             "title": "Failures by workflow job and class",
-            "caption": "Non-succeeded job attempts grouped by classified failure mode.",
+            "caption": (
+                "Non-succeeded job attempts grouped by classified failure mode. The source keeps "
+                "the 3 largest classes of each job."
+            ),
             "unit": "failures",
             "valueTitle": "Failures",
             "labels": jobs,
-            "datasets": [
-                {
-                    "label": cls,
-                    "data": [by_job[job].get(cls, 0) for job in jobs],
-                    "color": _SI_FAILURE_COLORS[idx % len(_SI_FAILURE_COLORS)],
-                }
-                for idx, cls in enumerate(classes)
-            ],
+            "datasets": datasets,
         }
     ]
 
@@ -653,7 +585,6 @@ def _si_tool_friction_charts(usage_ranked: Sequence[Mapping[str, Any]]) -> list[
                 {
                     "label": "Calls",
                     "data": [round(val, 2) for _, val in top],
-                    "color": "cat2",
                 }
             ],
         }
@@ -685,7 +616,6 @@ def _si_efficiency_charts(efficiency_rows: Sequence[Mapping[str, Any]]) -> list[
                     {
                         "label": "M tokens / success",
                         "data": [round(val, 2) for _, val in tok_rows],
-                        "color": "cat1",
                     }
                 ],
             }
@@ -712,7 +642,6 @@ def _si_efficiency_charts(efficiency_rows: Sequence[Mapping[str, Any]]) -> list[
                     {
                         "label": "Minutes / success",
                         "data": [round(val, 2) for _, val in sec_rows],
-                        "color": "cat4",
                     }
                 ],
             }
@@ -754,7 +683,6 @@ def _si_config_change_charts(config_changes: Sequence[Mapping[str, Any]]) -> lis
                 {
                     "label": "Commits",
                     "data": [count for _, count in top],
-                    "color": "cat3",
                 }
             ],
         }
@@ -782,7 +710,6 @@ def _si_owner_decision_charts(owner_decisions: Sequence[Mapping[str, Any]]) -> l
                 {
                     "label": "Open decisions",
                     "data": [count for _, count in top],
-                    "color": "cat4",
                 }
             ],
         }
@@ -851,7 +778,7 @@ def _si_config_limit_charts(
                     {
                         "label": "Overridden",
                         "data": [prefix_overridden[p] for p in all_prefixes],
-                        "color": "warn",
+                        "color": "cat2",
                     },
                 ],
             }
@@ -872,7 +799,6 @@ def _si_config_limit_charts(
                     {
                         "label": "Factor",
                         "data": [round(val, 2) for _, val in top_drifted],
-                        "color": "warn",
                     }
                 ],
                 "referenceLines": [

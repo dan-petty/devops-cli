@@ -6,9 +6,11 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+import httpx2
 import pytest
 
 from tests.support.fakes.github import GitHubApiFake
+from tests.support.fakes.http import WebFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -119,3 +121,48 @@ def test_grade_check_cli_dry_run_prints_loki_url_directly(
     assert github_api.requested == []
     assert "http://loki.example.invalid:3100/loki/api/v1/query" in result.output
     assert "api.github.com/loki" not in result.output
+
+
+def test_a_loki_url_with_no_host_is_refused_naming_the_option(cli: Cli, web: WebFake) -> None:
+    """`--loki-url https:/example.org` stops before a request, naming `--loki-url`."""
+    result = cli(
+        "roadmap",
+        "step",
+        "grade-check",
+        "--repo",
+        "example/project",
+        "--loki-url",
+        "https:/example.org",
+    )
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --loki-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
+def test_a_prometheus_url_with_no_host_is_refused_naming_the_option(cli: Cli, web: WebFake) -> None:
+    """`--prometheus-url https:/example.org` stops before a request, naming the option."""
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json={"status": "success", "data": {"resultType": "vector", "result": []}},
+        )
+    )
+
+    result = cli(
+        "roadmap",
+        "step",
+        "grade-check",
+        "--repo",
+        "example/project",
+        "--loki-url",
+        "http://loki.test:3100",
+        "--prometheus-url",
+        "https:/example.org",
+    )
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --prometheus-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output

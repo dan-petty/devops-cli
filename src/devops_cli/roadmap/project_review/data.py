@@ -22,6 +22,7 @@ from devops_cli.lang import MESSAGES
 SCHEMA_VERSION: Final = 2
 DATA_FILENAME: Final = "data.json"
 SCHEMA_FILENAME: Final = "data.schema.json"
+STAGE_SLO: Final = "roadmap-service/stage"
 
 
 class WindowKind(StrEnum):
@@ -173,6 +174,12 @@ class SloRow(BaseModel):
     status: SloStatus = Field(
         description="Status word: `met`, `at risk`, `breached`, or `low sample`."
     )
+
+    @property
+    def budget_reading(self) -> float | None:
+        """The budget that is left. With no event the SLO has no SLI, and the full budget that the
+        calculation gives is no reading."""
+        return self.budget_left.value if self.sli is not None else None
 
 
 class IncidentImpact(BaseModel):
@@ -517,7 +524,7 @@ class SelfImprovementReview(BaseModel):
     )
     usage_rate_series: list[dict[str, JsonValue]] = Field(
         default_factory=list,
-        description="Daily usage errors per 1k commands and tool error ratios (Figure N-3).",
+        description="Daily usage errors per 1k commands and tool error ratios.",
     )
     usage_ranked: list[dict[str, JsonValue]] = Field(
         default_factory=list, description="Ranked CLI usage errors and proposal candidates (N.4)."

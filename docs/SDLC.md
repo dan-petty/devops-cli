@@ -8,15 +8,13 @@ This document defines the comprehensive **Enterprise Software Development Life C
 
 `devops-cli` implements a **Shift-Left, Zero-Trust, Test-First Enterprise SDLC**. All code and infrastructure changes progress through seven rigorously gated lifecycle phases:
 
-```mermaid
-flowchart LR
-    P1[1. Inception & Planning] --> P2[2. TDD Specification]
-    P2 --> P3[3. Implementation & Invariants]
-    P3 --> P4[4. Shift-Left Verification]
-    P4 --> P5[5. Automated Code Review]
-    P5 --> P6[6. PR & Release Choreography]
-    P6 --> P7[7. Observability & DORA]
-```
+1. Inception and planning
+2. TDD specification
+3. Implementation and invariants
+4. Shift-left verification
+5. Automated code review
+6. Pull request and release choreography
+7. Observability and DORA metrics
 
 ### The seven pillars of DevOps CLI engineering
 1. **Test-Driven Specification (TDD as Living Contract)**: Implementation code is never written without pre-existing executable tests establishing functional expectations, interfaces, and boundary conditions.
@@ -88,17 +86,13 @@ Every significant feature, structural refactoring, or tooling upgrade begins wit
 
 ### Phase 2: Test-First behavioral specification (TDD as living contract)
 
-`devops-cli` strictly enforces **Test-Driven Development (TDD)** as an authoritative specification mechanism. Feature or fix implementation code in `src/` must never precede its corresponding tests.
+`devops-cli` strictly enforces **Test-Driven Development (TDD)** as an authoritative specification mechanism. Feature or fix implementation code in `src/` must never precede its corresponding tests. The steps are:
 
-```mermaid
-flowchart TD
-    T1[Author tests/test_feature.py] --> T2[Define Public Interfaces & Types]
-    T2 --> T3[Assert Boundaries, Edge Cases & Errors]
-    T3 --> T4["Run Targeted Test: uv run pytest -n 4 tests/test_feature.py"]
-    T4 --> T5{Test Fails as Expected?}
-    T5 -- "No (Unexpected Pass or Error)" --> T1
-    T5 -- "Yes (Clean Red)" --> T6["Proceed to Phase 3: Implementation"]
-```
+1. Write the test in a file such as `tests/test_<feature>.py`.
+2. Define the public interfaces and types.
+3. Assert the boundaries, the edge cases and the errors.
+4. Run only this test: `uv run pytest -n 4 tests/test_<feature>.py`.
+5. Look at the result. When the test fails as expected (a clean red), go to Phase 3, the implementation. When the test passes, or stops with an error that you did not expect, go back to step 1.
 
 #### Test architecture & standards
 [`docs/TESTING.md`](TESTING.md) holds the test conventions: what a test may double, where a test file goes, how a test is named and what it asserts. [ADR 0056](adr/0056-tests-double-edges-and-ratchet-programs.md) records why tests double only process edges and how live program marks are ratcheted.
@@ -108,16 +102,6 @@ flowchart TD
 ### Phase 3: implementation, zero boilerplate & architectural invariants
 
 Implementation code must satisfy pre-authored tests while adhering to modern Python standards and strict architectural invariants.
-
-```mermaid
-flowchart TD
-    A[Implementation Code in src/] --> B[Cyclomatic Complexity <= 10]
-    A --> C[At Most 4 Nested Blocks]
-    A --> D[Standardized Domain Exceptions]
-    A --> E[Pydantic v2 Models & Strict Types]
-    A --> F[Canonical Location Formatting]
-    A --> G[Zero Inline AI Prompts]
-```
 
 #### Invariant gates & engineering rules
 1. **Complexity (`C901`) and Nesting (`PLR1702`) Caps**:
@@ -140,6 +124,8 @@ flowchart TD
    - **Subprocess Safety & JSON Deserialization**: Always use `run_subprocess(cmd, ...)` (`devops_cli.core.process`) and `extract_json_block(text)` (`devops_cli.core.serialization`) rather than raw `subprocess.run` / `json.loads` procedural blocks.
    - **Declarative Security Scanner Architecture**: Security scanners must inherit from `BaseSecurityScanner` (`devops_cli.security.base`) and register with `ScannerRegistry` (`devops_cli.security.registry`), standardizing execution, fallbacks, and normalized `Finding` translation.
    - **Declarative Dry-Run Execution**: State-mutating CLI commands must declare `--dry-run` (a command previews only if it declares `--dry-run`).
+7. **Pydantic v2 Models and Strict Types**:
+   - Hold structured data in Pydantic v2 models ([ARCHITECTURE.md](../ARCHITECTURE.md#2-end-to-end-pydantic-resource-model-interoperability)), and write types that pass `mypy --strict`.
 
 ---
 
@@ -147,49 +133,27 @@ flowchart TD
 
 Verification occurs continuously in the local environment, shifting defect discovery as far left as possible.
 
-```mermaid
-flowchart TD
-    subgraph PreCommit["Git Pre-Commit Hooks (.pre-commit-config.yaml)"]
-        H1[trailing-whitespace]
-        H2[end-of-file-fixer]
-        H3[detect-private-key]
-        H4[check-merge-conflict]
-        H5[check-yaml / toml / json]
-        H6[ruff check & format]
-        H7["ast-grep scan over src, tests and docs/assets/css/site & test"]
-        H8[openspec gate]
-        H9["gitleaks-domain: no commit names the configured domain"]
-    end
+A change passes three gates in this order: the Git hooks at the commit, the fast static checks of the Git hooks at the push, and the required checks of CI. `make lint` and `make test` run the static checks and the tests by hand. `.pre-commit-config.yaml` holds each static check and its stages. These are the main checks:
 
-    subgraph PrePush["Git Pre-Push Hook (fast static checks)"]
-        P0[branch holds origin/main]
-        P1[ruff check]
-        P2[ruff format --check]
-        P3[actionlint]
-        P4[zizmor]
-        P5["gitleaks-domain: no pushed commit names the configured domain"]
-    end
-
-    subgraph CIQualityGate["Primary Quality Gate (required checks of CI, or make lint and make test by hand)"]
-        G1[python_version]
-        G2[pytest test suite]
-        G3[coverage floor and changed-line coverage]
-        G4[ruff check]
-        G5[ruff format]
-        G6[mypy --strict]
-        G7[uv audit and osv-scanner]
-        G8[bandit SAST security]
-        G9[actionlint workflow check]
-        G9b[zizmor workflow security]
-        G10[docs sync & check]
-        G11[uv_check]
-        G12[lockfile check]
-        G13[outdated packages]
-    end
-
-    PreCommit --> PrePush
-    PrePush --> CIQualityGate
-```
+| Check | Commit | Push | CI |
+| :--- | :--- | :--- | :--- |
+| `trailing-whitespace`, `end-of-file-fixer` | Yes | - | Yes |
+| `detect-private-key`, `check-merge-conflict` | Yes | - | Yes |
+| `check-yaml`, `check-toml`, `check-json` | Yes | - | Yes |
+| `ruff-check` (the security rules `S` too), `ruff-format` | Yes | Yes | Yes |
+| `ast-grep-scan` | Yes | Yes | Yes |
+| `ast-grep-test` | Yes | - | - |
+| `openspec-validate` | Yes | - | Yes |
+| `gitleaks-domain`: no commit names the configured domain | Yes | Yes | Yes |
+| `branch-current`: the branch holds `origin/main` | - | Yes | - |
+| `actionlint`, `zizmor`: the workflows | - | Yes | Yes |
+| `uv-lock-check`: the lock file | - | Yes | Yes |
+| `uv-check`: the types, with ty | - | - | Yes |
+| `uv-audit`, `osv-scanner`: the dependencies | - | - | Yes |
+| `mypy` with `--strict` | - | - | Yes |
+| `docs-check`: the generated documents | - | - | Yes |
+| The test suite (`pytest`) | - | - | Yes |
+| The coverage floor and the coverage of the changed lines | - | - | Yes |
 
 #### Pre-Commit hardening
 The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter git history:
@@ -209,7 +173,7 @@ The `.pre-commit-config.yaml` suite intercepts flawed commits before they enter 
 CI is the authoritative gate ([ADR 0043](adr/0043-required-checks-and-main-ruleset-gate-merges.md)). The required checks of the `main` ruleset, `Static Analysis`, `OpenSpec`, `Tests & Coverage` and `Semantic PR title`, must pass on a pull request before it merges (Phase 6). Each static check is one hook of `.pre-commit-config.yaml`, and the Makefile holds the four targets `install`, `lint`, `test` and `build` (#8041). `Static Analysis` runs `make lint` with `SKIP=openspec-validate,openspec-archived,vale-test` and `make test-bwrap`; `OpenSpec` runs in the devtools image and executes `openspec validate --all --strict`, `openspec validate --archived`, `make test-openspec` (#8137) and the hook `vale-test` (#10264). `Tests & Coverage` runs `make test` in six shards (`make test SHARD=<k> SHARDS=6`) and joins their coverage data, or runs `tests/invariants` alone for a plan-only pull request. A person runs the same commands. The stage `pre-commit` runs the fast checks of the files of a commit, and the stage `pre-push` runs the fast checks of the files of a push, each under coreutils `timeout`, so a push stays under the 120 s limit of the agent shell. The stage `manual` holds the checks that only `make lint` and CI run. The hooks:
 1. `ruff-check` and `ruff-format`: `ruff check --config pyproject.toml` and `ruff format`. Ruff holds the caps of complexity and nesting (`C901`, `PLR1702`), the banned APIs (`TID251`), and the security rules (`S`, plus the explicit preview import rules `S401`-`S403`, `S405`-`S409`, `S411`-`S413`, and `S415`), ignoring `S404` and `S603` as `.bandit` does for B404 and B603, `S105` in `src/devops_cli/lang/en/*.py`, and Bandit's low-severity rules in `tests/**` (#11113).
 2. `mypy`: strict static type analysis with `mypy --strict src`.
-3. `ast-grep-scan` and `ast-grep-test`: the rules of `.ast-grep/` over `src`, `tests`, `docs/assets/css/site` and `web/src`, and the tests of the rules.
+3. `ast-grep-scan`: the rules of `.ast-grep/` over `src`, `tests`, `docs/assets/css/site` and `web/src`. The tests of the rules (`ast-grep-test`) run only at a commit that changes `.ast-grep/` or `sgconfig.yml`.
 4. `deptry`: the dependencies that `src` declares and imports.
 5. `uv-lock-check`, `uv-check`: `uv lock --check` and `uv check`.
 6. `uv-audit` and `osv-scanner`: the Python dependencies with `uv audit`, and with `osv-scanner scan source` the root `package-lock.json` of the Node tools and `web/docs-site/package-lock.json` of the docs site. uv exits 1 for a finding and 2 for a failure to run, and osv-scanner exits 1 for a finding and another non-zero code when it could not run. The devtools repository audits the locks of the tools that its image installs (#4363).
@@ -225,7 +189,7 @@ CI is the authoritative gate ([ADR 0043](adr/0043-required-checks-and-main-rules
 - A check that does not apply to a change does not run for it: scope its trigger, for example with a path filter, as the jobs below do. Do not add an escape, an exemption or a special case to make a check pass.
 - To scope a check that is not required to some paths, give it a workflow of its own with the native `on.pull_request.paths` filter, as `rule-pack.yml`, `docs-site.yml`, `image-pins.yml`, `image.yml` and `design-tokens.yml` do. GitHub then starts no runner for a pull request that changes none of the paths, and the check does not show on it. A filter in a step, such as `dorny/paths-filter` or `git diff`, starts a runner on each push and waits in the queue for it.
 - A check that must hold a merge is a step of a job that the `main` ruleset requires. GitHub auto-merge, which Renovate turns on for each update, waits only for the required checks. A workflow with a path filter cannot make a required check. The check is absent on a pull request that changes none of the paths, and that pull request then cannot merge. The step `Check the Packaged UI Bundle` of `Semantic PR title` is such a step (#11039). It is an exception to the first rule of this list: it runs on each pull request.
-- CI jobs run on a stock GitHub-hosted runner with no host change and no external tool install. Project Python dependencies are the explicit exception (#8930): jobs that check, test, or run `devops-cli` use `.github/actions/setup-toolchain` to run `uv sync --locked` from the pull request's `uv.lock`, because a pull request that changes `uv.lock` must test that lock file rather than a prebuilt image. The workflows allowed under this `setup-toolchain` / `uv sync --locked` exception are `.github/workflows/ci.yml` (`static`, `test-shard`, `test`, `main-tests`, `changed-tests`), `.github/workflows/design-tokens.yml`, `.github/workflows/docs-site.yml`, `.github/workflows/fail-to-pass.yml`, `.github/workflows/image-pins.yml`, `.github/workflows/pages.yml`, `.github/workflows/renovate-artifacts.yml`, `.github/workflows/rule-pack.yml`, `.github/workflows/service-image-test.yml`, and `.github/workflows/test-durations.yml`. The packages of the UI bundle are the second exception (#10939, #11039). The job `Semantic PR title` of `.github/workflows/pr-checks.yml` runs `npm ci --ignore-scripts` from the pull request's `package-lock.json`, and its step `Check the Packaged UI Bundle` builds with these packages. The bundle of git must be the build with that lock file, and the devtools image, in which the job runs (#9839), holds the packages of another lock file. The Python jobs (`Static Analysis` and the test shards) run on the runner host, and only a job that runs a tool of the devtools image runs in the devtools container, as `OpenSpec` does. The devcontainer is the environment of a person, which runs the same commands. A test that needs a capability of the host skips where the host does not have it ([docs/TESTING.md](TESTING.md#hosts-sockets-and-the-shared-container)). A job that runs a tool of the devtools image takes it from that image, which `.devcontainer/Dockerfile` and `Dockerfile` pin by tag and digest. A job on the runner host copies the commands that it names with `.github/actions/devtools-commands`, and the next step of the job puts the directory that the action outputs first on `PATH`. The action writes no environment file: a composite action cannot know the trigger of its caller, so zizmor reports each such write in it (`github-env`). The action restores them from a cache whose key names the digest of the image and the commands, and only on a miss builds the `devtools-bin` stage of `.devcontainer/Dockerfile`, which pulls the whole image. A job that needs a Python or Node tool of the image runs in the image (`container:` with the same tag and digest), as `rule-pack` does for Semgrep, `OpenSpec` does for `openspec`, `Design Tokens` does for `style-dictionary` (#8137), and `Semantic PR title` does for `cz` and `node` (#9839). A container job pulls the whole image on each run. Some jobs cannot run in the image: `Static Analysis` needs the sandbox of the host for the `bwrap` row, the test shards make coverage data that `Tests & Coverage` joins on the host, the Service Image Tests load an image with the Docker Engine, and GitHub ignores a `container` key of the Copilot setup job. Renovate moves each reference of the image in one pull request of the `devtools` group.
+- CI jobs run on a stock GitHub-hosted runner with no host change and no external tool install. Project Python dependencies are the explicit exception (#8930): jobs that check, test, or run `devops-cli` use `.github/actions/setup-toolchain` to run `uv sync --locked` from the pull request's `uv.lock`, because a pull request that changes `uv.lock` must test that lock file rather than a prebuilt image. The workflows allowed under this `setup-toolchain` / `uv sync --locked` exception are `.github/workflows/ci.yml` (`static`, `test-shard`, `test`, `main-tests`, `changed-tests`), `.github/workflows/design-tokens.yml`, `.github/workflows/docs-site.yml`, `.github/workflows/fail-to-pass.yml`, `.github/workflows/image-pins.yml`, `.github/workflows/pages.yml`, `.github/workflows/rule-pack.yml`, `.github/workflows/service-image-test.yml`, and `.github/workflows/test-durations.yml`. The packages of the UI bundle are the second exception (#10939, #11039). The job `Semantic PR title` of `.github/workflows/pr-checks.yml` runs `npm ci --ignore-scripts` from the pull request's `package-lock.json`, and its step `Check the Packaged UI Bundle` builds with these packages. The bundle of git must be the build with that lock file, and the devtools image, in which the job runs (#9839), holds the packages of another lock file. The Python jobs (`Static Analysis` and the test shards) run on the runner host, and only a job that runs a tool of the devtools image runs in the devtools container, as `OpenSpec` does. The devcontainer is the environment of a person, which runs the same commands. A test that needs a capability of the host skips where the host does not have it ([docs/TESTING.md](TESTING.md#hosts-sockets-and-the-shared-container)). A job that runs a tool of the devtools image takes it from that image, which `.devcontainer/Dockerfile` and `Dockerfile` pin by tag and digest. A job on the runner host copies the commands that it names with `.github/actions/devtools-commands`, and the next step of the job puts the directory that the action outputs first on `PATH`. The action writes no environment file: a composite action cannot know the trigger of its caller, so zizmor reports each such write in it (`github-env`). The action restores them from a cache whose key names the digest of the image and the commands, and only on a miss builds the `devtools-bin` stage of `.devcontainer/Dockerfile`, which pulls the whole image. A job that needs a Python or Node tool of the image runs in the image (`container:` with the same tag and digest), as `rule-pack` does for Semgrep, `OpenSpec` does for `openspec`, `Design Tokens` does for `style-dictionary` (#8137), and `Semantic PR title` does for `cz` and `node` (#9839). A container job pulls the whole image on each run. Some jobs cannot run in the image: `Static Analysis` needs the sandbox of the host for the `bwrap` row, the test shards make coverage data that `Tests & Coverage` joins on the host, the Service Image Tests load an image with the Docker Engine, and GitHub ignores a `container` key of the Copilot setup job. Renovate moves each reference of the image in one pull request of the `devtools` group.
 - The workflow `Rerun transient` (`rerun-transient.yml`) runs the failed jobs of a pull request again, one time, when the log of each failed job shows a temporary cause, such as a registry that did not answer. It leaves a failed test as it is, uses no model and never changes code. A new workflow that checks a pull request goes in its list. A workflow that pushes an image or a commit does not.
 - The release pull request starts only the jobs of the checks that the `main` ruleset reads: `Static Analysis`, `OpenSpec`, `Tests on Main` and `Tests & Coverage`, `Semantic PR title` and the CodeQL analysis. It changes `pyproject.toml` and `uv.lock`, which are image inputs, and the release (`publish.yml`) starts and scans each image that it builds before it tags it. So each other job that a push to it starts skips a branch of this repository whose name starts with `release-please--`, and takes no runner (#4637). The branch of a fork with such a name runs these jobs. A new job that no rule of `main` reads gets the same condition.
 
@@ -250,26 +214,28 @@ A pull request is plan-only when every changed file is a file of an active chang
 The job keeps its name and its place. Its steps are skipped, not the job, so the required check `Tests & Coverage` reports success. The rule does not cover `docs/` or the README, because tests read those files.
 
 #### The docs site build (`docs-site.yml`, `docs-site`)
-The docs site is built with [Zensical](https://zensical.org/) (pinned in the `docs` dependency group). `uv run devops docs site build` stages `docs/` (not `docs/agent/`) and the root documents `README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `RELEASE_CYCLE.md`, `CONTEXT.md`, `AGENTS.md` and `CHANGELOG.md` in `.data/site-src/pages/`, at their repository paths. So each relative link that works on github.com works on the site. The stage changes each link to another repository file, such as a file of `src/` or `k8s/`, into a GitHub link at the commit of the build. It writes the version of `pyproject.toml`, the commit, the commit date and the build time into the staged config, and each page shows them in its footer and holds the commit in the `devops-build-commit` meta tag. When `extra_css` of `zensical.toml` names `phosphor.css` in `docs/assets/css/`, the stage writes the stylesheet of the design package to that path, so the repository holds no copy. The stage also installs the npm packages that `web/docs-site/package-lock.json` pins, in `.data/site-src/libraries/`, and copies the browser build of Mermaid (`mermaid.min.js`) into the staged pages. `npm ci` checks the sha512 of each package. `overrides/main.html` loads that file on each page with a diagram, so the theme asks no CDN for it (#11763). The Vue renderer installs the same pins and puts the file at the same path of its site. Only a page with a diagram loads it, after the UI bundle, and the bundle then draws the diagram in the place of its code block (#11807). In a repository with no lockfile in `web/docs-site/` the page shows the source of the diagram. The build of a repository with that lockfile needs `npm` on `PATH`. Zensical builds the site into `.data/site-src/site/`. `zensical.toml` holds the site settings, `.nav.yml` holds the seven nav tabs, and `overrides/` holds the meta tag and the parts of the phosphor page frame: the brand, the section rule with its kicker, the 404 page and the footer. `--serve` builds the site and serves it on `localhost:8000`.
+The docs site is built with [Zensical](https://zensical.org/) (pinned in the `docs` dependency group). `uv run devops docs site build` stages `docs/` (not `docs/agent/`) and the root documents `README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `RELEASE_CYCLE.md`, `CONTEXT.md` and `CHANGELOG.md` in `.data/site-src/pages/`, at their repository paths. So each relative link that works on github.com works on the site. The stage changes each link to another repository file, such as a file of `src/` or `k8s/`, into a GitHub link at the commit of the build. It writes the version of `pyproject.toml`, the commit, the commit date and the build time into the staged config, and each page shows them in its footer and holds the commit in the `devops-build-commit` meta tag. When `extra_css` of `zensical.toml` names `phosphor.css` in `docs/assets/css/`, the stage writes the stylesheet of the design package to that path, so the repository holds no copy. The stage also installs the npm packages that `web/docs-site/package-lock.json` pins, in `.data/site-src/libraries/`, and copies the browser build of Mermaid (`mermaid.min.js`) into the staged pages. `npm ci` checks the sha512 of each package. `overrides/main.html` loads that file on each page with a diagram, so the theme asks no CDN for it (#11763). The Vue renderer installs the same pins and puts the file at the same path of its site. Only a page with a diagram loads it, after the UI bundle, and the bundle then draws the diagram in the place of its code block (#11807). In a repository with no lockfile in `web/docs-site/` the page shows the source of the diagram. The build of a repository with that lockfile needs `npm` on `PATH`. Zensical builds the site into `.data/site-src/site/`. `zensical.toml` holds the site settings, `.nav.yml` holds the seven nav tabs, and `overrides/` holds the meta tag and the parts of the phosphor page frame: the brand, the section rule with its kicker, the 404 page and the footer. `--serve` builds the site and serves it on `localhost:8000`.
 
 A repository keeps a root document out of its site with the key `docs.unpublished` of its project profile, `.devops/project.toml`:
 
 ```toml
 [docs]
-unpublished = ["AGENTS.md", "CHANGELOG.md"]
+unpublished = ["CONTEXT.md", "CHANGELOG.md"]
 ```
 
-The two renderers (`--renderer zensical` and `--renderer vue`) read the key. The site then has no page, no navigation entry and no search entry for the document, the stage does not need its file, and a link to it becomes a GitHub link as for each other file outside the site. The key takes the file name of each root document of the list above but `README.md`, which is the home page. The build refuses each other name before it writes a file. The site of devops-cli names no document.
+The two renderers (`--renderer zensical` and `--renderer vue`) read the key. The site then has no page, no navigation entry and no search entry for the document, the stage does not need its file, and a link to it becomes a GitHub link as for each other file outside the site. The key takes the file name of each root document of the list above but `README.md`, which is the home page. The build refuses each other name before it writes a file. The project file of devops-cli names no document.
+
+The instructions for agents (`AGENTS.md`, `CLAUDE.md` and `GEMINI.md`) are no pages of a site, at the root and in `docs/`, with no setting. A link to one of them goes to the file on GitHub. A project file that names one of them stays valid.
 
 Remove a left-out document from `.nav.yml` also. With the Zensical renderer, a `--strict` build stops when `.nav.yml` lists a document that the site does not hold. The Vue renderer drops the entry. A `.devops/project.toml` that is not valid stops the build of each renderer with a configuration error.
 
 With `--strict`, a link to a missing page or a missing anchor fails the build, and so does a built page that no nav tab lists. The globs of `.nav.yml` add a new page of `docs/commands/`, `docs/roadmap/`, `docs/cheatsheets/` or `docs/adr/` with no edit. Add any other new page of `docs/` to a tab of `.nav.yml`.
 
-A page of `docs/` holds no raw HTML tag. The Vue renderer sets `html: False` and shows each raw HTML tag as text, where Zensical and GitHub render it. `devops docs site build --renderer vue --strict` fails on a raw HTML tag and names the page and the line. Without `--strict`, the build prints one warning for each tag and builds the site.
+A page of `docs/` holds no raw HTML tag, with one exception: the picture pair of [rule D3](DESIGN.md#make-a-picture). The Vue renderer reads the exact block and writes two images of its own from the paths, the size and the alt text. It sets `html: False` and shows each other raw HTML tag as text, where Zensical and GitHub render it. `devops docs site build --renderer vue --strict` fails on a raw HTML tag and names the page and the line. Without `--strict`, the build prints one warning for each tag and builds the site.
 
 The Vue renderer gives each heading the id that GitHub gives it. It removes the punctuation and then makes one hyphen of each space, so a heading with ` & ` keeps two hyphens. Write each link to a heading as it reads on github.com. With `--strict`, `devops docs site build --renderer vue --strict` fails on a relative link to an anchor that the published page does not have, and it names the source file and the link. Without `--strict`, the build prints one warning for each such link and builds the site.
 
-The `Pages` workflow (`pages.yml`) is the one deploy path: the Pages source of the repository is GitHub Actions. It calls the shared workflow `dan-petty/github-workflows/.github/workflows/pages.yml`, which builds the site with `devops docs site build --renderer vue` and deploys it on a push to `main` that changes a site source, `pyproject.toml`, `zensical.toml`, `.nav.yml`, `src/devops_cli/docs/site.py`, `src/devops_cli/docs/vue_pages.py`, `src/devops_cli/roadmap/project_review/assets/ui/**`, `web/docs-site/**` or `pages.yml`, and on a manual run. The Vue renderer reads `docs/**`, the root Markdown documents (`README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `RELEASE_CYCLE.md`, `CONTEXT.md`, `AGENTS.md`, `CHANGELOG.md`), `.nav.yml`, `zensical.toml` (for `repo_url`, `site_name`, `site_url`, `site_description` and the optional `extra.og_image`, the absolute URL of the image of a link preview), the event file of GitHub Actions (for the description of the repository, when `site_description` is absent), `pyproject.toml` (for the version), `devops_cli.design.docs_site_css()`, the shared UI bundle under `src/devops_cli/roadmap/project_review/assets/ui/`, and the npm pins of `web/docs-site/`. Changes to `docs/assets/css/site/`, `overrides/`, or Zensical-only settings in `zensical.toml` do not change the published site. A release changes `CHANGELOG.md` and `pyproject.toml`, so each release builds the site with its new version. The `Docs Site Build` job runs the Zensical renderer (`uv run devops docs site build --strict`) as a pull request check only on a pull request that changes a site source, the build code, `phosphor.css` or `docs-site.css` of the design package, the UI bundle, `web/docs-site/`, `pyproject.toml`, `uv.lock` or `docs-site.yml`, so a broken link or a Zensical update that breaks the build fails before the merge. No workflow publishes the Zensical build. It also checks that the built site has a home page and holds no `.md` file. The release pull request skips the job. Then it runs the layout check `.github/scripts/docs_theme_check.py` with the Google Chrome of the runner image (the Playwright channel `chrome`, no browser install): 4 built pages at 400 px and 1280 px in the light and the dark scheme of the browser, with no sideways scroll, every text pair at 4.5:1 or more, the scheme that the system theme gives, the reading text size and each part of the phosphor page frame ([DESIGN.md](DESIGN.md#rules-for-each-target), row "Docs site"). It reads the HTML of the 404 page for the frame of that page. The last step builds the site of the Vue renderer too and runs the script on it with `--vue`: Google Chrome opens each page with a Mermaid diagram, and the step fails when a diagram is not drawn in the colors of the light scheme, or of the dark scheme after a change (#11807). The `docs` dependency group holds Zensical and axe-playwright-python, and Playwright is a runtime dependency (#4745).
+The `Pages` workflow (`pages.yml`) is the one deploy path: the Pages source of the repository is GitHub Actions. It calls the shared workflow `dan-petty/github-workflows/.github/workflows/pages.yml`, which builds the site with `devops docs site build --renderer vue` and deploys it on a push to `main` that changes a site source, `pyproject.toml`, `zensical.toml`, `.nav.yml`, `src/devops_cli/docs/site.py`, `src/devops_cli/docs/vue_pages.py`, `src/devops_cli/roadmap/project_review/assets/ui/**`, `web/docs-site/**`, `.github/ISSUE_TEMPLATE/bug_report.yml` or `pages.yml`, and on a manual run. The Vue renderer reads `docs/**`, the root Markdown documents (`README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `RELEASE_CYCLE.md`, `CONTEXT.md`, `CHANGELOG.md`), `.nav.yml`, `zensical.toml` (for `repo_url`, `site_name`, `site_url`, `site_description` and the optional `extra.og_image`, the absolute URL of the image of a link preview), the event file of GitHub Actions (for the description of the repository, when `site_description` is absent), `pyproject.toml` (for the version), `.github/ISSUE_TEMPLATE/bug_report.yml` (for the field that the link to report a mistake fills in), `devops_cli.design.docs_site_css()`, the shared UI bundle under `src/devops_cli/roadmap/project_review/assets/ui/`, and the npm pins of `web/docs-site/`. When `site_url` is absent, the address of the site is the one that GitHub Pages gives the repository, `https://<owner>.github.io/<repository>/`, so a site with a domain of its own sets `site_url`. The links of `404.html`, the link to report a mistake and the link preview use this address. When `extra.og_image` is absent, the image of the link preview is the light picture of the first picture pair of the home page. Changes to `docs/assets/css/site/`, `overrides/`, or Zensical-only settings in `zensical.toml` do not change the published site. A release changes `CHANGELOG.md` and `pyproject.toml`, so each release builds the site with its new version. The `Docs Site Build` job runs the Zensical renderer (`uv run devops docs site build --strict`) as a pull request check only on a pull request that changes a site source, the build code, `phosphor.css` or `docs-site.css` of the design package, the UI bundle, `web/docs-site/`, `pyproject.toml`, `uv.lock` or `docs-site.yml`, so a broken link or a Zensical update that breaks the build fails before the merge. No workflow publishes the Zensical build. It also checks that the built site has a home page and holds no `.md` file. The release pull request skips the job. Then it runs the layout check `.github/scripts/docs_theme_check.py` with the Google Chrome of the runner image (the Playwright channel `chrome`, no browser install): 4 built pages at 400 px and 1280 px in the light and the dark scheme of the browser, with no sideways scroll, every text pair at 4.5:1 or more, the scheme that the system theme gives, the reading text size and each part of the phosphor page frame ([DESIGN.md](DESIGN.md#rules-for-each-target), row "Docs site"). It reads the HTML of the 404 page for the frame of that page. The last step builds the site of the Vue renderer too and runs the script on it with `--vue`: Google Chrome opens each page with a Mermaid diagram, and the step fails when a diagram is not drawn in the colors of the light scheme, or of the dark scheme after a change (#11807). The `docs` dependency group holds Zensical and axe-playwright-python, and Playwright is a runtime dependency (#4745).
 
 #### The design tokens (`design-tokens.yml`, `design-tokens`)
 Style Dictionary builds the design tokens of `design/tokens/` into committed files ([DESIGN.md](DESIGN.md#token-pipeline)). The `Design Tokens` job runs in the devtools image (which provides `style-dictionary` on `PATH` with no `npm ci` step, #8137), runs `make design-tokens`, fails when the build changes, adds or removes a file of the two output folders, and runs `tests/design` in one process. The native `on.pull_request.paths` filter starts the workflow only when a pull request changes `design/`, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. The release pull request skips the job. It takes less than 1 minute and is not a required check.
@@ -297,6 +263,9 @@ The `DevContainer Image` job builds the DevContainer image with the two actions 
 #### The pull request image scan (`image.yml`, `devcontainer-image-scan`)
 The `Image` workflow runs on a pull request to `main` when a path in its `on.pull_request.paths` changes and on manual dispatch (`workflow_dispatch`). Each of its jobs skips the release pull request (`release-please--` on this repository). `Service Image` and `Runner Image` build, smoke-test and scan the service, runner and MCP server images (#7330). The job `devcontainer-image-scan` (`DevContainer Image Scan`) builds no image (#7654). It scans `ghcr.io/<repository>/devcontainer:latest` with `.github/actions/image-scan` at exit code 0, and uploads the SARIF report to GitHub Code Scanning under category `trivy-image-devcontainer`. The jobs start for the same pull requests, so every pull request that uploads a Trivy category uploads all four categories of `main`.
 
+#### The copies of the scan databases (`trivy-db.yml`, `trivy-db`)
+The `Trivy Databases` workflow runs two times a day, at 01:23 and 13:23 UTC, and on manual dispatch (`workflow_dispatch`). It calls `trivy-db.yml` of dan-petty/github-workflows, which keeps one copy of the vulnerability database and of the Java database in the Actions cache of `main` (#12243). Each scan of `image.yml` restores the copies, so a pull request downloads no database from a registry. Trivy judges the age of a copy: when it is old or missing, the scan downloads the database, and it fails when no registry answers. So an old database never decides a scan. The scans of a release and the weekly rescan read no copy.
+
 #### The image rescan (`image-rescan.yml`, `rescan`)
 The `Image Rescan` workflow runs weekly on Monday at 04:45 UTC on a matrix across each image that `publish.yml` publishes: `service`, `runner`, `mcp-server`, and `devcontainer` (#6406). A new published image joins the matrix in the same pull request. It scans the `:latest` tag of each image from GitHub Container Registry with `.github/actions/image-scan` at exit code 0, and uploads the SARIF report to GitHub Code Scanning under category `trivy-image-<name>`.
 
@@ -307,15 +276,19 @@ The `Image Rescan` workflow runs weekly on Monday at 04:45 UTC on a matrix acros
 Code reviews combine tool-anchored automated analysis with human-in-the-loop maintainer oversight.
 
 ```mermaid
-flowchart LR
-    Diff[Git Diff] --> Engine[devops review branch]
-    Engine --> Static[Static Security Scanners]
-    Engine --> Vuln[Dependency Vulnerability Audit]
-    Engine --> Secrets[Secret Scanning]
-    Static & Vuln & Secrets --> Dedupe[Deduplication & Admission Filtering]
-    Dedupe --> Group[Group Model Analysis]
-    Group --> Report[Markdown Findings Report]
+flowchart TD
+    diff["Git diff"] --> branch["devops review branch"]
+    branch --> scanners["Static security scanners"]
+    branch --> dependencies["Vulnerability audit"]
+    branch --> secrets["Secret scanning"]
+    scanners --> admission["Admission of findings"]
+    dependencies --> admission
+    secrets --> admission
+    admission --> group["Group model analysis"]
+    group --> report["Findings report"]
 ```
+
+The vulnerability audit reads the dependencies. The admission step filters the findings, and duplicates become one finding. The report is the Markdown file `review.md`.
 
 #### Scope of a pull request review
 - A pull request review checks two things: the change does what the linked issue states (each acceptance criterion is met and the premise is real), and the code has no smell (a bug, a weak test, dead or copied code, a workaround, a break of a repository standard).
@@ -390,6 +363,7 @@ gitGraph
   - Custom regex managers match setup-uv Python minor pins, type checkers, and `^k8s/devops/.+\.ya?ml$`; an OpenSpec bump needs no other edit (#8053), and devcontainer bumps update `devcontainer-lock.json`.
   - Fail-to-Pass Check skips `dan-petty-renovate[bot]`; `Service Image Tests` and `k8s` gates still validate base images, Python updates, and manifests (#6061).
   - When a Renovate pull request fails `renovate/artifacts` on `uv.lock`, do not push to `renovate/*` or downgrade runtime pins on `main`. Follow [Renovate Lockfile Conflict Resolution](ROUTINE_TASKS.md#7-renovate-lockfile-conflict-resolution) to group conflicting packages in `.github/renovate.json` through a dedicated pull request. A package cap alone opens no Renovate pull request.
+  - A Renovate pull request that is still red after 6 hours gets one `fix(deps)` issue from the watch row of the Service, at most 1 a day and 2 open for each repository (`roadmap.renovate_repair`). The issue goes the way of each roadmap item, so an agent delivers the fix from its own branch, and a person merges it. To take an update yourself, name its number in an issue or a pull request, or give it the label `owner/human`.
   - When a Renovate pull request is red because product code must change with the new version, do not push to `renovate/*`. A pushed commit gets no draft stage and no review, and auto-merge can keep the title and body that Renovate set (#9464: the squash commit kept `chore(deps)` and lost the `Closes` lines). Open your own draft pull request from `origin/main` with the pin changes, the code change, a `fix(deps)` title and one `Closes` line. Renovate then has no update left for those pins.
   - The UI bundle is the one exception: when only the bundle or the Chart.js copy is stale, commit the output of `make web-ui` to the `renovate/*` branch ([the UI bundle](#the-ui-bundle-pr-checksyml-semantic-title)). The required check compares each byte of that output, so it needs no review. The title is correct from the start. When a file of `web/` must change also, open your own pull request as above.
 - **GitHub Project Governance, Views & Labeling Standards**:
@@ -429,19 +403,13 @@ The SDLC cycle closes with real-time operational telemetry and DORA performance 
 
 ```mermaid
 flowchart TD
-    CLI[DevOps CLI Execution] --> OTel[OpenTelemetry Spans @trace_span]
-    CLI --> Prom[Prometheus Metrics GLOBAL_METRICS]
-    OTel --> Tempo[Tempo Traces]
-    Prom --> Grafana[Grafana Dashboards]
-
-    subgraph DORA[DORA Operational Metrics]
-        M1[Deployment Frequency]
-        M2[Lead Time for Changes]
-        M3[Change Failure Rate]
-        M4[Mean Time to Recovery MTTR]
-    end
-
-    Grafana --> DORA
+    command["devops command"] --> spans["Spans (@trace_span)"]
+    command --> metrics["Metrics (GLOBAL_METRICS)"]
+    spans --> collector["OpenTelemetry Collector"]
+    metrics --> collector
+    collector --> tempo["Tempo traces"]
+    collector --> prometheus["Prometheus"]
+    prometheus --> grafana["Grafana dashboards"]
 ```
 
 #### Distributed tracing & telemetry
@@ -453,7 +421,7 @@ flowchart TD
 
 | Metric | Definition | DevOps CLI Target | Measurement Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Deployment Frequency (DF)** | Rate of successful releases | `release.yml` enables auto-merge on the release pull request on push to `main`, or a person merges it ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) | GitHub Releases tag frequency (`v<version>`) |
+| **Deployment Frequency (DF)** | Rate of successful releases | `release.yml` enables auto-merge on the release pull request on push to `main`, or a person merges it ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) | GitHub Releases tag frequency (`v<version>`), which the Grafana dashboard Project & Engineering Velocity shows |
 | **Lead Time for Changes (LT)** | Time from commit creation to release tag | $< 48$ hours | Git commit timestamp to GitHub Release event |
 | **Change Failure Rate (CFR)** | Percentage of releases requiring a regression fix | $< 5\%$ | Releases that needed a regression fix, divided by all releases |
 | **Mean Time to Recovery (MTTR)** | Time to resolve pipeline or release defects | $< 2$ hours | GitHub issue and critical-fix pull request duration |

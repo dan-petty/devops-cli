@@ -30,7 +30,6 @@ SITE_ROOT_DOCUMENTS = (
     "SECURITY.md",
     "RELEASE_CYCLE.md",
     "CONTEXT.md",
-    "AGENTS.md",
     "CHANGELOG.md",
 )
 
@@ -63,6 +62,16 @@ def write_site_repository(root: Path, readme: str = "# Site\n", guide: str = "# 
         },
     )
     return root
+
+
+def picture_pair(light: str, dark: str, alt: str = "The parts") -> str:
+    """The block of rule D3 of docs/DESIGN.md, with the text of `alt` as it stands in the file."""
+    return (
+        "<picture>\n"
+        f'  <source media="(prefers-color-scheme: dark)" srcset="{dark}">\n'
+        f'  <img src="{light}" width="1200" height="630" alt="{alt}">\n'
+        "</picture>\n"
+    )
 
 
 def pin_mermaid(process_fake: ProcessFake, repo: Path, library: str = "mermaid 1.2.3\n") -> None:

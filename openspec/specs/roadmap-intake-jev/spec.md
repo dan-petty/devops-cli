@@ -33,11 +33,12 @@ With `roadmap.intake.jev` set to `on`, intake SHALL ask Jev through `build_agent
 - **THEN** `JevIntakeModel.propose` populates `ModelProposal` with the matching level names, type label, and possible duplicate without calling the triage model
 
 ### Requirement: A Jev failure falls back to the triage model
-When the setting is `on` and a Jev request fails, times out, misses an asked answer (`UnexpectedModelBehavior`), or gives a choice or score confidence below 0.60, intake SHALL fall back to the `triage` model, log a warning, and count `fallback`, raising no `KeyError`. A Jev proposal SHALL count `jev` per asked field.
+When the setting is `on` and a Jev request fails, times out, misses an asked answer (`UnexpectedModelBehavior`), or gives a choice or score confidence below 0.60, intake SHALL fall back to the `triage` model and log a warning with the reason, raising no `KeyError`. The result line of the intake job SHALL count the fallback in `fallbacks`.
 
 #### Scenario: Jev is unavailable
 - **WHEN** the gateway answers a Jev request with status 503
-- **THEN** the `triage` model decides the proposal and the fields count `fallback`
+- **THEN** the `triage` model decides the proposal and the log holds a warning with the reason
+- **AND** the result line of the candidate in the intake job has `fallbacks=1` and `first_pass=false`
 
 #### Scenario: Jev is not sure
 - **WHEN** a choice or score answer has a confidence of 0.40
@@ -78,7 +79,7 @@ With `shadow`, intake SHALL use the `triage` model for every label and flag, ask
 
 #### Scenario: Jev fails in shadow
 - **WHEN** the setting is `shadow` and the gateway answers a Jev request with status 503
-- **THEN** the candidate is placed as with `off`, the issue gets no shadow mark, and each asked field counts `jev_error`
+- **THEN** the candidate is placed as with `off`, the issue gets no shadow mark, and the decision record of the candidate has the resolver `fallback`
 
 #### Scenario: A triage reply is unusable
 - **WHEN** the setting is `shadow` and the `triage` model gives no usable reply
@@ -109,20 +110,6 @@ In the mark, the Jev answer of the duplicate field SHALL be the nearest item who
 #### Scenario: A neighbour reaches the bar
 - **WHEN** Jev answers 0.90 for the one nearest item and the `triage` model names the same item
 - **THEN** the duplicate field holds that item number in both answers and the probability 0.90
-
-### Requirement: Shadow mode counts the agreement of Jev
-In mode `shadow`, intake SHALL count each asked field of each candidate with the labels `field` (`type`, `value`, `effort`, `duplicate`) and `outcome` only: `agree` when the Jev answer equals the `triage` answer, `differ` when it does not, and `jev_error` when Jev gave no answer. Mode `shadow` SHALL write at most 15 series.
-
-#### Scenario: Jev agrees on two fields
-- **WHEN** Jev answers the Value and Effort of the `triage` model and another type
-- **THEN** the counter holds `agree` for value and effort and `differ` for type
-
-### Requirement: One counter for the Jev fields of both modes
-Mode `shadow` SHALL count in the counter of mode `on`, `devops_cli_roadmap_intake_jev_fields_total`, and intake SHALL add no second counter for the Jev fields. The counter SHALL have at most 25 series over both modes: 5 fields and 5 outcomes.
-
-#### Scenario: Both modes count in one counter
-- **WHEN** one candidate is planned in mode `shadow` and one in mode `on`
-- **THEN** the shadow points hold only `agree`, `differ` or `jev_error`, the points of mode `on` hold only `jev` or `fallback`, and no other intake Jev metric is exported
 
 ### Requirement: The report of the shadow records
 `devops roadmap eval jev --from-shadow` SHALL join `intake.jev_shadow` marks with current labels and legacy `priority` marks, score `effort` against merged closing-PR changed lines (`changes` sum), record changed files, fit or load Low/Medium/High edges via `effort_signal_edges.json`, state the >=100 closed-item bar before the data, and make no model request or write.
@@ -181,3 +168,10 @@ The `--from-shadow` report SHALL use `get_closing_pull`, `get_pull`, and `get_co
 #### Scenario: No merged pull request or truncated compare counts as no signal
 - **WHEN** a closed item has no closing PR or a truncated compare result
 - **THEN** the item counts as `no_signal` and is excluded from the match share
+
+### Requirement: Shadow mode writes one decision record for each candidate
+In mode `shadow`, intake SHALL write one decision record of the point `intake.proposal` for each candidate whose `triage` reply it accepts. It SHALL count the record one time in `devops_cli_decision_point_total`, with `point="intake.proposal"` and `mode="shadow"`. When Jev answers, the record SHALL have the resolver `model`. When Jev gives no usable answer, or when the cuts are of another model than the model in use, the record SHALL have the resolver `fallback` and no band.
+
+#### Scenario: Jev answers for one candidate
+- **WHEN** the setting is `shadow`, intake accepts the `triage` reply for one candidate, and Jev answers
+- **THEN** the log holds one decision record of the point `intake.proposal`, and the counter holds one count with `point="intake.proposal"`, `resolver="model"` and `mode="shadow"`

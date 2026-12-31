@@ -35,7 +35,7 @@ jobs:
       github.event.workflow_run.run_attempt == 1 &&
       github.event.workflow_run.conclusion != 'success'
     # yamllint disable-line rule:line-length
-    uses: dan-petty/github-workflows/.github/workflows/rerun-transient.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
+    uses: dan-petty/github-workflows/.github/workflows/rerun-transient.yml@357f4f52d47d7670773bfbe886056331dd4d3557 # v0.31.0
     permissions:
       actions: write # Read the logs of the run, and start its failed jobs again.
       checks: read # Read the annotations of a job that has no log.

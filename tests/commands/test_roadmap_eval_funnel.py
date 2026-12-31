@@ -253,3 +253,29 @@ def test_cli_text_report_with_explicit_repo_and_empty_cohorts(
     assert result.exit_code == 0, result.output
     assert _REPO in result.output
     assert "No cohort items" in result.output
+
+
+def test_a_loki_url_with_no_host_is_refused_naming_the_option(
+    cli: Cli,
+    github_api: GitHubApiFake,
+) -> None:
+    """`--loki-url https:/example.org` stops before a request, naming `--loki-url`."""
+    hold_graphql_quota()
+    _serve_items(github_api, [])
+
+    result = cli(
+        "roadmap",
+        "eval",
+        "funnel",
+        "--since",
+        "2026-11-01",
+        "--repo",
+        _REPO,
+        "--loki-url",
+        "https:/example.org",
+    )
+
+    assert (result.exit_code, github_api.requested) == (1, [])
+    assert "Invalid --loki-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output

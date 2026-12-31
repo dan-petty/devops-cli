@@ -34,6 +34,7 @@ _STATUS_SPEC: dict[StatusRole, tuple[str, str, str]] = {
     StatusRole.WARN: ("!", "Warn", "status.warn"),
     StatusRole.ERROR: ("✗", "Fail", "status.error"),
     StatusRole.INFO: ("i", "Info", "status.info"),
+    StatusRole.UNKNOWN: ("?", "Not known", "status.info"),
 }
 
 _STATUS_ALIASES: dict[str, StatusRole] = {
@@ -48,11 +49,12 @@ _STATUS_ALIASES: dict[str, StatusRole] = {
 
 
 def format_status(role: StatusRole | str, *, styled: bool = True) -> str:
-    """Format a status role with its canonical mark and word (`✓ OK`, `! Warn`, `✗ Fail`, `i Info`)."""
+    """Format a status role with its canonical mark and word, such as `✓ OK`. A word of no role has no
+    known state (`? Not known`)."""
     resolved = (
         role
         if isinstance(role, StatusRole)
-        else _STATUS_ALIASES.get(role.strip().lower(), StatusRole.INFO)
+        else _STATUS_ALIASES.get(role.strip().lower(), StatusRole.UNKNOWN)
     )
     mark, word, style = _STATUS_SPEC[resolved]
     label = f"{mark} {word}"

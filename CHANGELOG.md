@@ -2,6 +2,72 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.459.1](https://github.com/dan-petty/devops-cli/compare/v0.459.0...v0.459.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **roadmap:** show the points and intervals of the job grade chart ([#12276](https://github.com/dan-petty/devops-cli/issues/12276)) ([ff8d2bc](https://github.com/dan-petty/devops-cli/commit/ff8d2bc241c27aaa653dfb05b9f538bc28270770)), refs [#12275](https://github.com/dan-petty/devops-cli/issues/12275) [#12279](https://github.com/dan-petty/devops-cli/issues/12279)
+* **roadmap:** warn in the project review for a job graded below 60 ([#12268](https://github.com/dan-petty/devops-cli/issues/12268)) ([1a13ea0](https://github.com/dan-petty/devops-cli/commit/1a13ea0303a64f4e15333a457081a770c1178fe5)), refs [#12265](https://github.com/dan-petty/devops-cli/issues/12265)
+
+## [0.459.0](https://github.com/dan-petty/devops-cli/compare/v0.458.2...v0.459.0) (2026-12-31)
+
+
+### Features
+
+* **design:** export one stylesheet of a hosted service ([#12253](https://github.com/dan-petty/devops-cli/issues/12253)) ([6998a7f](https://github.com/dan-petty/devops-cli/commit/6998a7f5a3c2cbf28e8a0f7bc3c52394bba2e561)), refs [#12143](https://github.com/dan-petty/devops-cli/issues/12143)
+
+
+### Bug Fixes
+
+* **docs:** count only the boxes of a flowchart ([#12256](https://github.com/dan-petty/devops-cli/issues/12256)) ([2108686](https://github.com/dan-petty/devops-cli/commit/2108686e1c446176196600ab6967acf759574da2)), refs [#12254](https://github.com/dan-petty/devops-cli/issues/12254)
+* **roadmap:** show "Not known" for a state with no reading ([#12252](https://github.com/dan-petty/devops-cli/issues/12252)) ([76ba3e7](https://github.com/dan-petty/devops-cli/commit/76ba3e7ebd348aec745ef5cff9090ba3d4388c95)), refs [#12141](https://github.com/dan-petty/devops-cli/issues/12141)
+
+
+### Performance Improvements
+
+* **cli:** start devops gh without the model client ([#12250](https://github.com/dan-petty/devops-cli/issues/12250)) ([30d98a2](https://github.com/dan-petty/devops-cli/commit/30d98a2f2dae3f86e2e61e04c6f02dfc96d91a19)), refs [#12247](https://github.com/dan-petty/devops-cli/issues/12247)
+
+## [0.458.2](https://github.com/dan-petty/devops-cli/compare/v0.458.1...v0.458.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.24.2 ([#12255](https://github.com/dan-petty/devops-cli/issues/12255)) ([02e949e](https://github.com/dan-petty/devops-cli/commit/02e949e8a2d688a18bb5508e71107dd16b75a488))
+
+## [0.458.1](https://github.com/dan-petty/devops-cli/compare/v0.458.0...v0.458.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **roadmap:** check host of two more service URL options ([#12235](https://github.com/dan-petty/devops-cli/issues/12235)) ([8c641ef](https://github.com/dan-petty/devops-cli/commit/8c641ef9523f3aa446a3b25f6b8ed9a7ec3d9bc6))
+
+## [0.458.0](https://github.com/dan-petty/devops-cli/compare/v0.457.1...v0.458.0) (2026-12-31)
+
+
+### Features
+
+* **security:** let the agent pods look up cluster names only ([#12245](https://github.com/dan-petty/devops-cli/issues/12245)) ([8b75ffa](https://github.com/dan-petty/devops-cli/commit/8b75ffa2af7579e0e714d6ee44d07dbae4cb49c2))
+
+
+### Bug Fixes
+
+* show the cause when a converge step fails ([#12221](https://github.com/dan-petty/devops-cli/issues/12221)) ([35ea89b](https://github.com/dan-petty/devops-cli/commit/35ea89b636e575ecea0aeea3c67c69570d6afe36))
+
+## [0.457.1](https://github.com/dan-petty/devops-cli/compare/v0.457.0...v0.457.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.24.0 ([#12239](https://github.com/dan-petty/devops-cli/issues/12239)) ([62540ef](https://github.com/dan-petty/devops-cli/commit/62540efdfc9f7fa85aae810902a5678035483737))
+
+## [0.457.0](https://github.com/dan-petty/devops-cli/compare/v0.456.10...v0.457.0) (2026-12-31)
+
+
+### Features
+
+* **roadmap:** file an issue for a Renovate update that stays red ([#12237](https://github.com/dan-petty/devops-cli/issues/12237)) ([3e2bee4](https://github.com/dan-petty/devops-cli/commit/3e2bee4e3a324dc5ae65977980c30ef8b0577a3b))
+
 ## [0.456.10](https://github.com/dan-petty/devops-cli/compare/v0.456.9...v0.456.10) (2026-12-31)
 
 

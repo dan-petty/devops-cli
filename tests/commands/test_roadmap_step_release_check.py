@@ -288,3 +288,22 @@ def test_a_failed_read_fails_the_step(cli: Cli, web: WebFake) -> None:
     assert result.exit_code == 1
     assert "Could not check the live release" in result.output
     assert cluster.writes() == []
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [("--loki-url", "https:/example.org"), ("--prometheus-url", "https:/example.org")],
+)
+@pytest.mark.usefixtures("check_on")
+def test_a_service_url_with_no_host_is_refused_naming_the_option(
+    cli: Cli, web: WebFake, option: str, value: str
+) -> None:
+    """A `--loki-url` or `--prometheus-url` with no host exits 1 before any request."""
+    _Cluster(web)
+    result = cli("roadmap", "step", "release-check", option, value)
+
+    assert result.exit_code == 1
+    assert f"Invalid {option}" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+    assert web.sent == []

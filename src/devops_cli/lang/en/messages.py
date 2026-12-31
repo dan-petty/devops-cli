@@ -458,8 +458,9 @@ class DesignMessages:
     export_wrote: str = "Wrote {path}"
     export_would_write: str = "Would write {path}"
     export_current: str = "The {count} CSS files of {path} are the files of the package."
+    export_service_current: str = "{path} is the file of the package."
     export_differs: str = (
-        "{path} is absent or differs from the package data. Run `devops design export --out "
+        "{path} is absent or differs from the package data. Run `devops design export{option} --out "
         "<dir>` to write it again."
     )
     export_not_a_directory: str = "{path} is not a directory. Give --out a directory."
@@ -1510,6 +1511,10 @@ class DocsMessages:
         "✓ Built {pages} pages into {site_dir} (version {version}, commit {commit}). "
         "{links} links to repository files go to GitHub."
     )
+    site_address_defect: str = (
+        "The site_url {address} in zensical.toml is no full address. Give the scheme and the host, "
+        "such as https://example.com/demo/."
+    )
     site_outside_nav: str = "The nav lists no link to the page {page}. Add it to .nav.yml."
     site_without_build_commit: str = "The page {page} does not hold the build commit."
     site_raw_html: str = (
@@ -1517,7 +1522,9 @@ class DocsMessages:
         "The Vue renderer shows it as text."
     )
     site_raw_html_defects: str = (
-        "The Vue docs site holds raw HTML tags that the renderer shows as text: {findings}."
+        "The Vue docs site holds raw HTML tags that the renderer shows as text: {findings}. "
+        "The one HTML block that it permits is the picture pair of rule D3 in docs/DESIGN.md of "
+        "devops-cli."
     )
     site_missing_anchor: str = (
         "The page {page} links at line {line} to the anchor {link}, which the target page does not "
@@ -4174,6 +4181,35 @@ class RoadmapMessages:
         "Then comment `implement: retry`."
     )
     implement_comment_check: str = "Failed check: `{name}`.\n\n"
+    renovate_repair_body: str = (
+        "## Problem\n\n"
+        "Renovate pull request #{number}, `{title}`, opened {hours} hours ago. These checks fail on "
+        "its newest commit:\n\n{checks}\n\n"
+        "Nothing repaired them: no new run of the failed jobs and no rebase of Renovate.\n\n"
+        "## Change\n\n"
+        "1. Read the logs of the failed checks ({url}) and find the cause.\n"
+        "2. Open a pull request from the default branch. It holds the new version of the update and "
+        "the change that the checks need.\n"
+        "3. Push nothing to the branch `{branch}`. Renovate replaces the commits of that branch, "
+        "and GitHub merges it with no review.\n\n"
+        "When the new version cannot work yet, hold it back in the Renovate configuration of this "
+        "repository, and give the reason there.\n\n"
+        "## Acceptance\n\n"
+        "- Each check above passes with the new version, or the Renovate configuration holds the "
+        "version back and names the reason.\n"
+        "- After the merge, Renovate closes #{number}.\n\n"
+        "{marker}\n"
+    )
+    renovate_repair_plan: str = (
+        "renovate repair ({repo}), mode plan: would file an issue for {due} and close {ended}."
+    )
+    renovate_repair_filed: str = (
+        "renovate repair ({repo}): filed #{issue} for Renovate pull request #{pull}."
+    )
+    renovate_repair_ended: str = (
+        "The Renovate pull request of this issue is no longer open, and no work on this issue "
+        "started, so nothing is left to repair."
+    )
     watch_stop_comment: str = (
         "{marker}\nStopped at {step}.\n\n{failure}\n\nReason:\n\n{reason}\n\nThe item is "
         "Blocked: the implement Job ended at the draft, and no fix-checks Job takes this case. Fix "

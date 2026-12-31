@@ -71,18 +71,6 @@ The following matrix categorizes all project routine tasks by operational layer,
 
 The Inner Development Loop follows a strict **Test-First Development (TDD)** methodology. Author tests first as living specifications of intended functionality before writing implementation code. Run targeted tests and linters for immediate feedback; do NOT run the full test suite during this inner loop.
 
-```mermaid
-flowchart TD
-    A[Requirement / Feature Goal] --> B[1. Project Planning & Task State Setup]
-    B --> C[2. uv sync Dependencies]
-    C --> D[3. Place Constants & Defaults]
-    D --> E[4. Write Tests First in tests/test_*.py]
-    E --> F[5. Implement Feature Code in src/]
-    F --> G[6. ruff check & format modified files]
-    G --> H[7. mypy target files]
-    H --> I[8. pytest target test file]
-```
-
 #### Step-by-Step order:
 1. **GitHub Project Bootstrap, Issue Grounding & Task State Setup**:
    - **Inspect the Triage Queue**: Read the triage queue with `devops gh issue triage` (or FastMCP `gh_issue_triage`). The labels of each issue hold its state, so this step does not read the project board.

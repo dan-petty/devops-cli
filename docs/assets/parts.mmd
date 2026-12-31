@@ -1,0 +1,33 @@
+flowchart TD
+    subgraph interfaces["User and agent interfaces"]
+        cli["devops command"]
+        agent["AI agent"]
+        mcp["FastMCP server"]
+    end
+
+    dispatcher["Command delegator"]
+    docs["Documentation generator"]
+    scanners["Security scanners"]
+    workstation["Dev container lifecycle"]
+    tools["Infrastructure commands"]
+    review["Code review"]
+    process["Subprocess runner"]
+    secrets["OS keyring"]
+    http["HTTP client"]
+
+    cli --> dispatcher
+    agent --> mcp
+    mcp --> dispatcher
+
+    dispatcher --> docs
+    dispatcher --> scanners
+    dispatcher --> workstation
+    dispatcher --> tools
+    dispatcher --> review
+
+    workstation --> tools
+    scanners --> process
+    tools --> process
+    tools --> secrets
+    review --> secrets
+    review --> http

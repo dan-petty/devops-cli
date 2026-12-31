@@ -254,12 +254,12 @@ def test_expired_40d_window_shows_expired_never_zero_and_reuses_stored_compares(
     assert res.effects[0]["stored"] is True
 
 
-def test_rebuild_renders_section_order_details_no_dots_n8_and_n9(
+def test_rebuild_renders_section_order_details_n8_and_n9(
     tmp_path: Path,
 ) -> None:
     """Offline `rebuild_review` places `self_improvement` between `agentic_jobs` and `dependencies`,
-    renders `<details>` tables, omits dots for `too few`/`pending`/`removed`/`check the measure`,
-    shows N.8 (`check the measure`, `worse`, `devops-study`), and renders N.9 limits & coverage."""
+    renders `<details>` tables, draws the grades of both windows, shows N.8 (`check the measure`,
+    `worse`, `devops-study`), and renders N.9 limits & coverage."""
     window = ReviewWindow(
         kind=WindowKind.WEEK,
         id="2026-W48",
@@ -417,12 +417,11 @@ def test_rebuild_renders_section_order_details_no_dots_n8_and_n9(
     )
 
     figs = page_figures(data)
-    eff_fig = next(f for f in figs if f.fact_id == "loop.effects")
-    eff_spec = figure_spec(eff_fig)
-    assert eff_spec is not None
-    assert spec_problems(eff_spec) == []
-    plotted_labels = [row["label"] for row in eff_spec["data"]["values"]]
-    assert plotted_labels == ["#4852 refine (success)"]
+    grade_spec = figure_spec(next(f for f in figs if f.fact_id == "grades.workflows"))
+    assert grade_spec is not None
+    assert spec_problems(grade_spec) == []
+    plotted_labels = [row["label"] for row in grade_spec["data"]["values"]]
+    assert plotted_labels == ["intake", "intake (prev)"]
 
     data_path = tmp_path / DATA_FILENAME
     data_path.write_text(data.model_dump_json(indent=2), encoding="utf-8")
@@ -445,17 +444,14 @@ def test_rebuild_renders_section_order_details_no_dots_n8_and_n9(
     assert "2026-11-12T12:58:03Z" in html_text
     # Ensure `render_review_page` matches offline cleanly
     assert "Workflow grades and improvements" in render_review_page(data)
-    assert (
-        json.loads((tmp_path / "charts" / "loop.effects.vl.json").read_text(encoding="utf-8"))[
-            "data"
-        ]["values"][0]["verdict"]
-        == "worse"
-    )
+    chart_file = tmp_path / "charts" / "grades.workflows.vl.json"
+    assert json.loads(chart_file.read_text(encoding="utf-8"))["data"] == grade_spec["data"]
+    assert "refine (success)" in html_text
     known_nums = _known_issue_numbers(data)
     assert 4852 in known_nums
     assert 5222 in known_nums
 
-    # Expired section & no-dots chart fallback also render cleanly
+    # An expired section also renders.
     expired_data = data.model_copy(
         update={
             "self_improvement": SelfImprovementReview(

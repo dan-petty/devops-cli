@@ -51,5 +51,4 @@ nav:
       - SECURITY.md
       - RELEASE_CYCLE.md
       - CONTEXT.md
-      - AGENTS.md
   - Releases: CHANGELOG.md

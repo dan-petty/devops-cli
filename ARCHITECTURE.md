@@ -8,45 +8,65 @@ This document shows how `devops-cli` is built: its parts, how data moves between
 
 `devops-cli` is a command-line tool with separate modules for infrastructure work and for code review. A person and an AI agent use the same core.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/parts-dark.png">
+  <img src="docs/assets/parts-light.png" width="1200" height="630" alt="The devops command and the MCP server for AI agents reach the same command delegator, which calls the five parts that do the work">
+</picture>
+
+_Figure 1-1. The parts of `devops-cli`. A line goes from the caller to the part that it calls. The picture is a drawing of the flowchart below it._
+
 ```mermaid
 flowchart TD
-    subgraph UserInterface["User & Agent Interfaces"]
-        CLI["CLI Entrypoint (Typer/Click)"]
-        MCP["FastMCP Server (Stdio / SSE)"]
-        AI_AGENT["AI Reasoning Agents (Pydantic)"]
+    subgraph interfaces["User and agent interfaces"]
+        cli["devops command"]
+        agent["AI agent"]
+        mcp["FastMCP server"]
     end
 
-    subgraph CoreEngine["devops-cli Core Engine"]
-        MAIN["Lazy Command Delegator (main.py)"]
-        PROCESS["Subprocess Runner with Dry-Run"]
-        HTTP_SEC["Secure HTTP Client & SSRF Guard"]
-        KEYRING["OS Keyring Secret Store"]
-        DOCS_GEN["Dynamic Documentation Engine"]
-    end
+    dispatcher["Command delegator"]
+    docs["Documentation generator"]
+    scanners["Security scanners"]
+    workstation["Dev container lifecycle"]
+    tools["Infrastructure commands"]
+    review["Code review"]
+    process["Subprocess runner"]
+    secrets["OS keyring"]
+    http["HTTP client"]
 
-    subgraph Subsystems["Infrastructure & AI Subsystems"]
-        SUB_INFRA["Infra Management (Git, K8s, Docker, SSH, Argo)"]
-        SUB_SECOPS["Static Security Scanners (Trivy, Pluto, Polaris, KubeLinter)"]
-        SUB_AI_REV["Evidence-First Code Review Pipeline"]
-        SUB_DEVCONTAINER["Python DevContainer Lifecycle Engine"]
-    end
+    cli --> dispatcher
+    agent --> mcp
+    mcp --> dispatcher
 
-    CLI --> MAIN
-    MCP --> MAIN
-    AI_AGENT --> MCP
+    dispatcher --> docs
+    dispatcher --> scanners
+    dispatcher --> workstation
+    dispatcher --> tools
+    dispatcher --> review
 
-    MAIN --> SUB_INFRA
-    MAIN --> SUB_SECOPS
-    MAIN --> SUB_AI_REV
-    MAIN --> SUB_DEVCONTAINER
-
-    SUB_AI_REV --> HTTP_SEC
-    SUB_INFRA --> PROCESS
-    SUB_SECOPS --> PROCESS
-    SUB_INFRA --> KEYRING
-    SUB_AI_REV --> KEYRING
-    MAIN --> DOCS_GEN
+    workstation --> tools
+    scanners --> process
+    tools --> process
+    tools --> secrets
+    review --> secrets
+    review --> http
 ```
+
+A line goes from the caller to the part that it calls. The dev container lifecycle, the infrastructure commands, the security scanners and the code review are the infrastructure and AI subsystems. The other parts below the interfaces are the core. The paths of the table are in `src/devops_cli/`.
+
+| Part | What it does | Path |
+| :--- | :--- | :--- |
+| `devops` command | The command line, made with Typer and Click | `entry.py`, `core/cli.py` |
+| AI agent | An AI assistant, an IDE or a Pydantic AI agent that calls the tools of the server | Outside the package, and `roadmap/mcp.py` for the agent of a roadmap job |
+| FastMCP server | Gives the commands to an agent as tools, over stdio, SSE or streamable HTTP (section 3) | `ai/mcp/` |
+| Command delegator | Loads the module of a command only when the command runs | `main.py` |
+| Dev container lifecycle | Sets up the dev container with Python tasks (section 4) | `commands/devcontainer.py`, `devcontainer/` |
+| Documentation generator | Writes the reference documents from the code (`devops docs generate`) | `docs/generator.py` |
+| Code review | Gets its findings from tools, not from models (section 2) | `ai/review/`, `review/` |
+| Infrastructure commands | Work with Git, Kubernetes, Docker, SSH and Argo | `git/`, `k8s/`, `docker/`, `crypto/`, `argo/` |
+| Security scanners | Run static scanners, such as Trivy, Pluto, Polaris and KubeLinter | `security/` |
+| OS keyring | Holds the secrets | `config/os_keyring.py` |
+| Subprocess runner | Starts each external program. In a dry run, it plans each command and starts only one that its caller marks as a read | `core/process.py` |
+| HTTP client | Refuses an address that the egress level of the call does not permit (SSRF guard) | `http/entry.py`, `http/egress.py` |
 
 ---
 
@@ -86,51 +106,33 @@ The personas of `src/devops_cli/ai/personas/` serve AI commands such as `devops 
 
 `devops-cli` exposes its complete infrastructure and review capabilities over the **Model Context Protocol (FastMCP)**, enabling seamless integration with external AI IDEs, autonomous subagents, and Claude/Cursor tools.
 
-```mermaid
-flowchart LR
-    subgraph ExternalAgents["AI Assistants & IDEs"]
-        Cursor["Cursor / Copilot"]
-        Claude["Claude Desktop / CLI"]
-        Subagents["Antigravity / Auto-Agents"]
-    end
+A call of a tool goes through these steps:
 
-    subgraph FastMCPServer["devops-cli FastMCP Server"]
-        Router["Tool Router (Stdio / SSE)"]
-        Bridge["Lazy Loaded Subcommand Bridge"]
-        Registry["Tool Registry (docs/MCP_TOOLS.md)"]
-    end
-
-    ExternalAgents <-->|JSON-RPC| Router
-    Router --> Bridge
-    Bridge --> Registry
-```
+1. An AI client sends a JSON-RPC message to the server. Examples of a client are Cursor, GitHub Copilot, Claude Desktop, the Claude CLI, Antigravity and an autonomous agent.
+2. The FastMCP server (`devops mcp serve`) takes the message over stdio, SSE or streamable HTTP, and finds the tool in its registry. [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) lists the tools of the registry.
+3. For the tool of a `devops` command, the bridge (`src/devops_cli/ai/mcp/dispatcher.py`) runs the command in a child process. The process loads only the module of this command.
+4. The server sends the output of the command back to the client in a JSON-RPC message.
 
 ---
 
 ## 4. native DevContainer lifecycle engine
 
-Replacing fragile bash scripts, `devops devcontainer post-create` and `devops devcontainer post-start` (wrapped together by `devops devcontainer run-lifecycle`) execute cross-platform Python lifecycle tasks:
+Replacing fragile bash scripts, `devops devcontainer post-create` and `devops devcontainer post-start` (wrapped together by `devops devcontainer run-lifecycle`) execute cross-platform Python lifecycle tasks.
 
-```mermaid
-flowchart TD
-    DC_HOOK["DevContainer Lifecycle Trigger"] --> PY_ENGINE["devops devcontainer post-create / post-start"]
+`postCreateCommand` of `.devcontainer/devcontainer.json` starts `post-create`, one time for each new container. Its main tasks are:
 
-    subgraph PostCreateTasks["Post-Create Stage"]
-        T1["Persist Shell History (~/.bash_history)"]
-        T2["Generate Shell Autocompletions"]
-        T3["Scaffold .data Directories & Config"]
-    end
+1. Make the folders of the workspace, such as `.data`, and correct their owner and permissions.
+2. Keep the shell history in `~/.bash_history`.
+3. Add the shell completion of `devops` to `~/.bashrc` and `~/.zshrc`.
+4. Make the folder `~/.gemini/config`, and write the configuration of the FastMCP server for the IDEs and the agents.
 
-    subgraph PostStartTasks["Post-Start Stage"]
-        T4["Fix SSH Key Permissions & Configure Commit Signing"]
-        T5["Apply Git User & Security Defaults"]
-        T6["Validate Kubeconfig & Cluster Context"]
-        T7["Register FastMCP Server Configuration"]
-    end
+`postStartCommand` starts `post-start` at each start of the container. Its main tasks are:
 
-    PY_ENGINE --> PostCreateTasks
-    PY_ENGINE --> PostStartTasks
-```
+1. Set the Git defaults `push.autoSetupRemote` and `init.defaultBranch`.
+2. Correct the permissions of the SSH keys, and set up the signing of commits.
+3. Make `~/.kube/config` when there is none.
+4. Write the configuration of the FastMCP server again.
+5. Select the cluster context that `k8s.context` names.
 
 ---
 

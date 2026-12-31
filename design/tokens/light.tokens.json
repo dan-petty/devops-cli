@@ -703,7 +703,7 @@
         "value": 2.4,
         "unit": "rem"
       },
-      "$description": "Height of a green-bar band."
+      "$description": "Largest height of a green-bar band."
     },
     "band-period": {
       "$value": {

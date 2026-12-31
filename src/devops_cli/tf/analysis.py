@@ -685,6 +685,7 @@ def read_plan_drift(
         plan_cmd = [
             tf_binary,
             "plan",
+            "-no-color",
             "-refresh-only",
             "-detailed-exitcode",
             "-lock=false",

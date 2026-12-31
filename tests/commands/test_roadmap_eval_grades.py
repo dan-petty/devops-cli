@@ -491,3 +491,23 @@ def test_a_loki_url_with_no_host_is_refused_naming_the_option(cli: Cli, web: Web
     assert "Invalid --loki-url" in result.output
     assert "must have http or https scheme and host" in result.output
     assert "UNEXPECTED_ERROR" not in result.output
+
+
+def test_a_prometheus_url_with_no_host_is_refused_naming_the_option(cli: Cli, web: WebFake) -> None:
+    """`--prometheus-url https:/example.org` stops before a request, naming `--prometheus-url`."""
+    serve_grade_replies(web)
+
+    result = cli(
+        "roadmap",
+        "eval",
+        "grades",
+        "--loki-url",
+        LOKI_URL,
+        "--prometheus-url",
+        "https:/example.org",
+    )
+
+    assert (result.exit_code, web.sent) == (1, [])
+    assert "Invalid --prometheus-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output

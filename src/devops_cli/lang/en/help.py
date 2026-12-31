@@ -1336,7 +1336,8 @@ class DocsCommandHelp:
         "Fail on a Zensical warning, such as a link to a missing page or anchor, and on a page "
         "that no nav tab lists. With the Vue renderer, also fail on a raw HTML tag in a page, "
         "which the renderer shows as text, and on a relative link to a heading anchor that the "
-        "published page does not have."
+        "published page does not have. "
+        "The build accepts the picture pair of docs/DESIGN.md (rule D3)."
     )
     site_serve: str = (
         "Build and serve the staged site on localhost:8000. Run the command again after a change "
@@ -1961,12 +1962,6 @@ class RoadmapCommandHelp:
     step_infra_plan: str = (
         "Plan an open infra pull request and post or update its marked comment (#5129)."
     )
-    renovate_artifacts: str = (
-        "Inspect open Renovate pull requests with a failed uv.lock renovate/artifacts check, "
-        "reuse an existing open issue for the conflicting package pair, or file one fix(deps) "
-        "candidate through roadmap intake (#8847)."
-    )
-    renovate_artifacts_dry_run: str = "Read open Renovate pull requests and print selected conflicts without filing or commenting."
     step_infra_plan_pull: str = "Number of the pull request to plan."
     step_infra_plan_head: str = "Commit SHA of the pull request head."
     step_infra_plan_phase: str = (
@@ -3126,13 +3121,18 @@ class DesignCommandHelp:
     export: str = (
         "Write the built CSS of the design base from package data to a directory: the four token "
         "files tokens-base.css, tokens-light.css, tokens-dark.css and tokens-dark-explicit.css, "
-        "and the component stylesheet phosphor.css. Another repository runs the command and "
-        "copies no variable by hand. The page is docs/DESIGN.md."
+        "and the component stylesheet phosphor.css, with fonts.css and the font files. With "
+        "--service, write only the stylesheet of that hosted service. Another repository runs the "
+        "command and copies no variable by hand. The page is docs/DESIGN.md."
     )
-    export_out: str = "Directory that gets the five CSS files. The command makes it when absent."
+    export_out: str = "Directory that gets the files. The command makes it when absent."
     export_check: str = (
         "Write no file. Exit with code 1 and name each file of the directory that is absent or "
         "differs from the package data."
+    )
+    export_service: str = (
+        "Hosted service whose stylesheet is the one file of the export or of the check, "
+        "<service>.css. Without it, the export has the files of the design base."
     )
 
 

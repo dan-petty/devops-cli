@@ -27,6 +27,7 @@ class StatusRole(StrEnum):
     WARN = "warn"
     ERROR = "error"
     INFO = "info"
+    UNKNOWN = "unknown"
 
 
 class TableColumn(BaseModel):

@@ -121,26 +121,26 @@ The loop takes a job from under 80 % success to 80 %, and then to a lower cost. 
 
 ```mermaid
 flowchart TD
-    A["Check: grade, interval, top 3 classes"] --> B{"Under 0.80?"}
-    B -- "yes" --> C["Fix each defect of the measure or the code"]
-    C --> D["Double each limit once, for one trial"]
-    D --> E{"0.80 at the end of the trial?"}
-    E -- "yes" --> A
-    E -- "no" --> F["Try the next value of one setting"]
-    F --> G{"0.80 after the trials?"}
-    G -- "yes" --> A
-    G -- "no" --> H["Divide the job and refine each part"]
-    H --> A
-    B -- "no" --> I{"Holds 80 %?"}
-    I -- "no" --> A
-    I -- "yes" --> J["Lower one limit or one model tier"]
-    J --> K{"Holds 80 % after 3 checks?"}
-    K -- "yes" --> A
-    K -- "no" --> L["Revert the change"]
-    L --> A
+    check["Check the grade"] --> under{"Under 0.80?"}
+    under -->|"no"| holds{"Holds 80 %?"}
+    holds -->|"yes"| lower["Lower one limit or tier"]
+    lower --> still{"Holds 80 % still?"}
+    still -->|"no"| revert["Revert the change"]
+    under -->|"yes"| fix["Fix the measure or the code"]
+    fix --> double["Double each limit once"]
+    double --> trial{"Trial gives 0.80?"}
+    trial -->|"no"| setting["Change one setting"]
+    setting --> trials{"Trials give 0.80?"}
+    trials -->|"no"| divide["Divide the job"]
+    holds -->|"no"| next["Next check"]
+    still -->|"yes"| next
+    revert --> next
+    trial -->|"yes"| next
+    trials -->|"yes"| next
+    divide --> next
 ```
 
-_Figure 1. The tuning loop. Each tuning pass starts at a check._
+_Figure 1. The tuning loop. Each tuning pass starts at a check, and the next check starts the next pass._
 
 1. **Read the grade.** Read p, the interval, the top 3 failure classes and the signals of a broken job and of an infrastructure cut. A class whose action is to raise a limit shows a limit that is too small, such as a used budget, an output cap or a kill for memory.
 2. **Fix the measure first.** A defect of the measure gives a wrong p. An example is a line that counts a skip as a failure. Fix the defect before you change a limit.
