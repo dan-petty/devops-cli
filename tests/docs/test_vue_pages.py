@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,7 +15,7 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.design import docs_site_css
-from devops_cli.docs.site import published_root_documents
+from devops_cli.docs.site import MalformedLink, published_root_documents
 from devops_cli.docs.vue_pages import FONTS_HREF, build_vue_docs_site
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.exceptions.validation import DocsSiteError
@@ -1194,3 +1195,99 @@ def test_a_reference_style_image_leads_to_the_file_and_not_to_its_page(
     base = "https://github.com/example/demo"
     assert f'src="{base}/raw/{SITE_SHA}/src/logo.svg"' in page
     assert f'href="{base}/blob/{SITE_SHA}/src/main.py"' in page
+
+
+class _LinkAttributes(HTMLParser):
+    """The attributes of each `a` element whose text is `text`."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.found: list[dict[str, str | None]] = []
+        self._current: dict[str, str | None] | None = None
+        self._text: list[str] = []
+        self._wanted = text
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self._current = dict(attrs)
+            self._text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._current is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._current is not None:
+            if "".join(self._text).strip() == self._wanted:
+                self.found.append(self._current)
+            self._current = None
+
+
+def test_a_quoted_document_name_gives_one_escaped_href_attribute(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The renderer escapes the page address of a rewritten link, so a quote character in the
+    document name adds no attribute (#12293)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "quoted-name"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / 'x" onclick="alert(1).md').write_text("# Page\n\nText.\n", encoding="utf-8")
+    (repo / "README.md").write_text(
+        "# Home\n\n[x](docs/x%22%20onclick=%22alert%281%29.md)\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+
+    build_vue_docs_site(repo, output_dir=out, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    parser = _LinkAttributes("x")
+    parser.feed(page)
+    assert '<a href="docs/x&quot; onclick=&quot;alert(1)/">' in page
+    assert len(parser.found) == 1
+    assert "onclick" not in parser.found[0]
+    assert parser.found[0]["href"] == 'docs/x" onclick="alert(1)/'
+
+
+def test_the_vue_build_keeps_a_link_with_an_invalid_host_and_reports_it(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """`urlsplit` rejects the host of the link, so the build keeps the link, records one finding
+    with the page and the link, and raises no error (#12293)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "invalid-host"
+    repo.mkdir()
+    (repo / "README.md").write_text(
+        "# Home\n\n[x](http://[foo:bar]/x.md)\n\n[x](http://[foo:bar]/x.md)\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+
+    report = build_vue_docs_site(repo, output_dir=out, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'href="http://[foo:bar]/x.md"' in page
+    assert report.defects is not None
+    assert report.defects.malformed_links == [
+        MalformedLink(page="README.md", link="http://[foo:bar]/x.md")
+    ]
+
+
+@pytest.mark.parametrize("link", ["[x](http://[foo:bar]/x.md)", "<http://[foo:bar]/x.md>"])
+def test_the_vue_build_reports_a_malformed_link_with_no_repository_url(
+    tmp_path: Path, process_fake: ProcessFake, link: str
+) -> None:
+    """A repository with no origin URL and no zensical.toml still reports the invalid host
+    (#12293)."""
+    _stub_git(process_fake, origin="")
+    repo = tmp_path / "no-url"
+    repo.mkdir()
+    (repo / "README.md").write_text(f"# Home\n\nSee {link}.\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    report = build_vue_docs_site(repo, output_dir=out, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'href="http://[foo:bar]/x.md"' in page
+    assert report.defects is not None
+    assert report.defects.malformed_links == [
+        MalformedLink(page="README.md", link="http://[foo:bar]/x.md")
+    ]
