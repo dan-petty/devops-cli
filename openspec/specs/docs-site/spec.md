@@ -431,7 +431,7 @@ A drawn diagram SHALL keep its own width in a box that scrolls to the side, and 
 
 ### Requirement: A commit refuses a flowchart above the size limits
 
-Three hooks SHALL read each Mermaid block that starts with `flowchart`, with its fence in the first column, in the Markdown files of the root and `docs/`. `pygrep-mermaid-box-name` SHALL fail for a name of more than 28 characters, `pygrep-mermaid-box-count` for more than 15 boxes, and `pygrep-mermaid-group-count` for more than 6 groups. A box is an id with `[`, `(` or `{` directly after it, at the start of a line or after an arrow, a label or `&`. They SHALL run at a commit and in `make lint`.
+Three hooks SHALL read each Mermaid block that starts with `flowchart`, with its fence in the first column, in the Markdown files of the root and `docs/`. `pygrep-mermaid-box-name` SHALL fail for a name of more than 28 characters, `pygrep-mermaid-box-count` for more than 15 boxes, and `pygrep-mermaid-group-count` for more than 6 groups. A box is an id directly before `[`, `(` or `{`, at the start of a line or after `>`, `---`, `&` or an edge label. They SHALL run at a commit and in `make lint`.
 
 #### Scenario: A box name of 29 characters
 

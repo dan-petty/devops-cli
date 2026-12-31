@@ -6,7 +6,7 @@ The hook `pygrep-mermaid-box-count` refuses a flowchart that agrees with rule D4
 
 ## What Changes
 
-- The hook counts an id with a bracket only at the start of a line, or after an arrow, a label or `&`. Thus a text in a name or a label and the line of a group are no box. The pattern is shorter than before.
+- The hook counts an id with a bracket only at the start of a line, or after `>`, `---`, `&` or an edge label. Thus the line of a group and a label such as `run(cmd)` are no box.
 - The hook now also counts a slanted shape such as `[/"text"/]`.
 - The requirement states what a box is and where the fence is.
 - The change fits one pull request.
