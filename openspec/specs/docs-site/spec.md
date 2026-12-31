@@ -666,7 +666,7 @@ When a relative link destination follows an escaped exclamation mark, the Zensic
 
 ### Requirement: The raw HTML check reports a tag after an HTML comment
 
-The raw HTML check of the Vue site build SHALL report a raw HTML tag that follows an HTML comment in the same HTML block, and the finding SHALL name the line of the tag. An HTML comment that holds no tag SHALL give no finding.
+The raw HTML check of the Vue site build SHALL report a raw HTML tag that follows an HTML comment in the same HTML block, and the finding SHALL name the line of the tag. An HTML comment SHALL give no finding, also when its text holds a tag.
 
 #### Scenario: A comment and a tag on one line
 

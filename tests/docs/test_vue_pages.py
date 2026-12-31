@@ -870,14 +870,51 @@ def test_vue_build_reports_a_tag_after_an_html_comment(
     """A raw HTML tag that follows an HTML comment gives a finding; a comment alone gives none."""
     _stub_git(process_fake)
     repo = _write_div_repository(
-        tmp_path, "# Guide\n\n<!-- note --> <b>bold</b>\n\n<!-- only a comment -->\n"
+        tmp_path,
+        "# Guide\n\n<!-- note --> <b>bold</b>\n\n<!-- only a comment -->\n"
+        "\n<!-- <b>old</b> -->\n\n<div\n",
     )
 
     report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
 
     assert report.defects is not None
     assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
-        ("docs/guide.md", 3, "<b>")
+        ("docs/guide.md", 3, "<b>"),
+        ("docs/guide.md", 9, "<div"),
+    ]
+
+
+def test_vue_build_ignores_code_span_and_autolink_after_a_comment(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A code span and an autolink after a comment give no finding."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path,
+        "# Guide\n\n<!-- note --> See `<b>` and <https://example.com>.\n",
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.raw_html == []
+
+
+def test_vue_build_reports_a_tag_that_holds_a_comment_in_an_attribute(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A comment text inside an attribute of a tag does not remove that tag."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path,
+        '# Guide\n\n<div title="<!-- note -->"><b>x</b></div>\n',
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
+        ("docs/guide.md", 3, '<div title="<!-- note -->">'),
     ]
 
 

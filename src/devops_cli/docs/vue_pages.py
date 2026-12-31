@@ -69,9 +69,14 @@ _TAG_RE: Final = re.compile(r"<[^>]+>")
 # CommonMark read it. A comment, a processing instruction, a declaration and CDATA are no tag
 # (#10979); the docs generator and the synced-block tools write comments as markers.
 _TAG_START_RE: Final = re.compile(r"^</?[A-Za-z]")
-# An HTML comment of a block token, and the first raw HTML tag of the text that is left (#12296).
-_HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
-_RAW_TAG_RE: Final = re.compile(r"</?[A-Za-z][^>]*>")
+# A raw HTML tag of a block token (#12296). A tag can stop at the end of its line with no `>`.
+_RAW_TAG_RE: Final = re.compile(r"</?[A-Za-z](?:[^>\"'\n]|\"[^\"\n]*\"|'[^'\n]*')*>?")
+# An autolink is no raw HTML tag of the page (#12296).
+_AUTOLINK_RE: Final = re.compile(
+    r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*>"
+    r"|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
+)
 _BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 # One whitespace character becomes one hyphen, as GitHub does it. A punctuation character that
@@ -81,6 +86,11 @@ _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
 # A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
 # `-->` is no comment and stays (#12263).
 _HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
+# The comment and the raw HTML tag of an HTML block token, in source order (#12296). A comment
+# that starts inside the attribute of a tag comes after the tag of that block.
+_BLOCK_HTML_RE: Final = re.compile(
+    rf"(?P<comment>{_HTML_COMMENT_RE.pattern})|(?P<tag>{_RAW_TAG_RE.pattern})", re.DOTALL
+)
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
 # The design stylesheet of a built site: the token layers, the phosphor layer and the page frame
@@ -955,14 +965,20 @@ def _inline_raw_html(page: str, first_line: int, token: Token) -> list[RawHtmlTa
 def _html_block_tag(token: Token) -> tuple[int, str]:
     """The line offset and the text of the first raw HTML tag of an HTML block token.
 
-    Each HTML comment becomes its newlines only, so the line numbers of the rest keep (#12296).
+    A comment, a code span and an autolink give no finding, and the line of the tag keeps (#12296).
     The result is `(0, "")` when the block holds no tag outside its comments.
     """
-    text = _HTML_COMMENT_RE.sub(lambda match: "\n" * match.group(0).count("\n"), token.content)
-    match = _RAW_TAG_RE.search(text)
-    if match is None:
-        return 0, ""
-    return text.count("\n", 0, match.start()), match.group(0)
+    source = token.content
+    blanked = _HTML_COMMENT_RE.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), source)
+    code_ranges = _code_span_ranges(blanked)
+    for match in _BLOCK_HTML_RE.finditer(source):
+        tag = match.group("tag")
+        if tag is None:
+            continue
+        if _in_code_span(match.start(), code_ranges) or _AUTOLINK_RE.fullmatch(tag):
+            continue
+        return source.count("\n", 0, match.start()), tag
+    return 0, ""
 
 
 def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
