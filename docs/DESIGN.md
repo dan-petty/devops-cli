@@ -445,7 +445,7 @@ The last known word of a name selects the icon: "Ansible for nodes" gets a serve
 _Figure 1-1. The parts of the service. A line goes from the caller to the part that it calls._
 ```
 
-GitHub and the docs sites show this block. The Vue renderer reads it only in this form: the four lines as a block of their own, so not directly after a line of a paragraph and with an empty line after them, no other attribute, and two relative paths of PNG, WebP, AVIF or JPEG files in `docs/`. It shows each other raw HTML tag as text, and the strict build fails on it. A page of a docs site shows the picture of its theme, and the theme switch changes the picture (P6). A browser loads the other picture only when the page shows it. The Zensical build shows the picture of the system theme, and its palette toggle does not change the picture.
+GitHub and the docs sites show this block. The Vue renderer reads it only in this form: the four lines as a block of their own, so not directly after a line of a paragraph, with an empty line or the end of the page after them, no other attribute, and two relative paths of PNG, WebP, AVIF or JPEG files in `docs/`. It shows each other raw HTML tag as text, and the strict build fails on it. A page of a docs site shows the picture of its theme, and the theme switch changes the picture (P6). A browser loads the other picture only when the page shows it. The Zensical build shows the picture of the system theme, and its palette toggle does not change the picture.
 
 ### Where a drawing is used
 
