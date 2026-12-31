@@ -1526,6 +1526,14 @@ class DocsMessages:
         "The one HTML block that it permits is the picture pair of rule D3 in docs/DESIGN.md of "
         "devops-cli."
     )
+    site_missing_anchor: str = (
+        "The page {page} links at line {line} to the anchor {link}, which the target page does not "
+        "have."
+    )
+    site_missing_anchor_defects: str = (
+        "The Vue docs site holds links to heading anchors that the target pages do not have: "
+        "{findings}."
+    )
 
 
 @dataclass(frozen=True)

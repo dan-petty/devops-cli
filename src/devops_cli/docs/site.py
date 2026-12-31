@@ -11,6 +11,7 @@ that pins browser libraries in `web/docs-site/` serves Mermaid from its own site
 
 from __future__ import annotations
 
+import mimetypes
 import posixpath
 import shutil
 import tomllib
@@ -87,6 +88,8 @@ _INLINE_NODES: Final = frozenset({"inline", "pipe_table_cell"})
 _DESTINATION_QUERY: Final = (
     "[(inline_link (link_destination) @link) (image (link_destination) @image)]"
 )
+# A reference-style link keeps its destination in the definition block, not in the inline text.
+_BLOCK_DESTINATION_QUERY: Final = "(link_reference_definition (link_destination) @link)"
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _ZENSICAL: Final = "zensical"
 _NPM: Final = "npm"
@@ -132,15 +135,27 @@ class RawHtmlTag(BaseModel):
     tag: str
 
 
+class MissingAnchor(BaseModel):
+    """A relative link between published pages that names an anchor the target page does not have."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    page: str
+    line: int
+    link: str
+
+
 class SiteDefects(BaseModel):
-    """The built pages that no nav tab lists, the built pages without the build commit, and the
-    raw HTML tags of the pages that the Vue renderer shows as text."""
+    """The built pages that no nav tab lists, the built pages without the build commit, the raw
+    HTML tags of the pages that the Vue renderer shows as text, and the relative links between
+    published pages whose anchor the target page does not have."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     outside_nav: list[str]
     without_build_commit: list[str]
     raw_html: list[RawHtmlTag] = Field(default_factory=list)
+    missing_anchors: list[MissingAnchor] = Field(default_factory=list)
 
 
 class SiteBuildReport(BaseModel):
@@ -514,6 +529,9 @@ class _LinkFinder:
         self._block = Parser(Language(tree_sitter_markdown.language()))
         self._inline = Parser(inline)
         self._query = Query(inline, _DESTINATION_QUERY)
+        self._block_query = Query(
+            Language(tree_sitter_markdown.language()), _BLOCK_DESTINATION_QUERY
+        )
 
     def destinations(self, source: bytes) -> list[tuple[int, int, bool]]:
         """The byte range of each link and image destination, and whether it is an image. A link
@@ -525,7 +543,11 @@ class _LinkFinder:
         from tree_sitter import QueryCursor
 
         found: list[tuple[int, int, bool]] = []
-        for span in _inline_nodes(self._block.parse(source).root_node):
+        root = self._block.parse(source).root_node
+        for node in QueryCursor(self._block_query).captures(root).get("link", []):
+            destination = source[node.start_byte : node.end_byte].decode("utf-8")
+            found.append((node.start_byte, node.end_byte, _names_an_image(destination)))
+        for span in _inline_nodes(root):
             offset = span.start_byte
             tree = self._inline.parse(source[offset : span.end_byte])
             for kind, nodes in QueryCursor(self._query).captures(tree.root_node).items():
@@ -534,6 +556,13 @@ class _LinkFinder:
                     for node in nodes
                 ]
         return sorted(found)
+
+
+def _names_an_image(destination: str) -> bool:
+    """Whether the file name of `destination` is that of an image. A reference definition does not
+    tell if an image or a link uses it."""
+    path = urlsplit(destination.removeprefix("<").removesuffix(">")).path
+    return (mimetypes.guess_type(path)[0] or "").startswith("image/")
 
 
 def _inline_nodes(root: Any) -> Iterator[Any]:

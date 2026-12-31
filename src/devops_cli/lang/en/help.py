@@ -1335,8 +1335,9 @@ class DocsCommandHelp:
     site_strict: str = (
         "Fail on a Zensical warning, such as a link to a missing page or anchor, and on a page "
         "that no nav tab lists. With the Vue renderer, also fail on a raw HTML tag in a page, "
-        "which the renderer shows as text. The picture pair of docs/DESIGN.md (rule D3) is no "
-        "such tag."
+        "which the renderer shows as text, and on a relative link to a heading anchor that the "
+        "published page does not have. "
+        "The build accepts the picture pair of docs/DESIGN.md (rule D3)."
     )
     site_serve: str = (
         "Build and serve the staged site on localhost:8000. Run the command again after a change "
