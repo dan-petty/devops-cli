@@ -12,6 +12,7 @@ working folder.
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -58,6 +59,13 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(root)
     monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["Acme/Widgets", SECRET]))
     brain_service.reset_local_searches()
+
+
+@pytest.fixture(autouse=True)
+def brain_log(caplog: pytest.LogCaptureFixture) -> None:
+    """Show the debug lines of the brain in the report of a test that fails: only such a line names
+    the cause of a part of a search that failed."""
+    caplog.set_level(logging.DEBUG, logger="devops_cli.roadmap")
 
 
 @pytest.fixture
@@ -144,10 +152,14 @@ def _brain(*args: str) -> Any:
 
 
 def _search(*args: str) -> list[tuple[str, str, str]]:
-    """The id, the scope and the visibility of each durable entry and index entry of a search."""
+    """The id, the scope and the visibility of each durable entry and index entry of a search. A
+    part of the search that fails gives no record and no error, so the check of the parts is here."""
+    found = _brain("search", WORD, *args)
+    assert found["tier"] != "unavailable", "the search has no answer of the endpoint"
+    assert found.get("unavailable", []) == []
     return sorted(
         (str(hit.get("id") or f"item:{hit['number']}"), hit["scope"], hit["visibility"])
-        for hit in _brain("search", WORD, *args)["records"]
+        for hit in found["records"]
         if hit["source"] in {"entries", "index"}
     )
 
