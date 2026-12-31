@@ -390,14 +390,16 @@ def _build_evals_highlight(
     readiness_rows = sre_ctx.get("readiness_rows") or []
 
     bits: list[str] = []
-    status = "Info"
+    # No reading of this path replaces the grades of the jobs, so none gives "OK".
+    status = NOT_KNOWN
     if total_calls > 0:
         rate = ok_calls / total_calls
         bits.append(
             f"agentic tool calls of all repositories succeeded {format_ratio_pct(rate)} "
             f"across {round(total_calls):,} calls"
         )
-        status = "OK" if rate >= 0.9 else "Warn"
+        if rate < 0.9:
+            status = "Warn"
     if limit_hits > 0:
         bits.append(f"{round(limit_hits):,} tool-cap limit hits")
     if readiness_rows:
@@ -409,7 +411,6 @@ def _build_evals_highlight(
             + ". Workflow eval grade history was not attached for this window."
         )
     else:
-        status = NOT_KNOWN
         text = "No self-improvement eval grades or agentic tool telemetry were attached for this window."
     return {"label": "Evals & quality", "status": status, "text": text}
 

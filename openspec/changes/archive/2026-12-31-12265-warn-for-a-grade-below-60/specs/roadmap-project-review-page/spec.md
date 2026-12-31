@@ -16,3 +16,7 @@ The line "Evals & quality" of the review page SHALL have the state "Warn" when a
 #### Scenario: The grades have no reading
 - **WHEN** the review has no job grades, and one intervention is better
 - **THEN** the line has the state "Not known" and says that there is no reading of the job grades
+
+#### Scenario: Good tool calls and no self-improvement data
+- **WHEN** the review has no self-improvement data, and 95 % of the tool calls succeeded
+- **THEN** the line has the state "Not known", names the success rate, and says that it has no grade history

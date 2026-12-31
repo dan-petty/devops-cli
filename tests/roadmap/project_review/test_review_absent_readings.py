@@ -330,6 +330,22 @@ def test_a_better_intervention_does_not_hide_the_grades(
     assert "1 better, 0 worse (1 total)" in line
 
 
+@pytest.mark.parametrize(
+    ("succeeded", "state"), [(95, "status-unknown"), (50, "status-warn")], ids=["good", "bad"]
+)
+def test_good_tool_calls_do_not_replace_the_grades(succeeded: int, state: str) -> None:
+    """With no self-improvement data, the tool calls can give a warning and no "OK"."""
+    calls = [
+        {"labels": {"outcome": "ok"}, "value": succeeded},
+        {"labels": {"outcome": "error"}, "value": 100 - succeeded},
+    ]
+    page = render_review_page(_review(_fact("prometheus.tool_calls", calls)))
+    line = _highlight(page, "Evals &amp; quality")
+    assert state in line
+    assert f"succeeded {succeeded}.0% across 100 calls" in line
+    assert "Workflow eval grade history was not attached for this window." in line
+
+
 def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:
     """An SLO with no event has a budget of 100 % by calculation. The page does not show it as a
     healthy budget, and it tells the number of SLOs with too few events."""

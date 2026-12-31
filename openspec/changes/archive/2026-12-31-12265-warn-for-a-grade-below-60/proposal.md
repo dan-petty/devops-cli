@@ -7,7 +7,7 @@ The line "Evals & quality" of the weekly project review says "OK" while a job ha
 ## What Changes
 
 - The line names the jobs below 60 first and has the state "Warn", as for an intervention with the result "worse".
-- When no job has a grade, the line is not "OK". It says if each job had too few attempts or if there is no reading of the grades.
+- When no job has a grade, the line is not "OK". It says if each job had too few attempts or if there is no reading of the grades. A review with no self-improvement data keeps its sentence on the tool calls, and good tool calls alone give no "OK".
 - The change fits one pull request.
 
 ## Capabilities
