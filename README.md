@@ -51,6 +51,8 @@ $ devops review path Dockerfile --no-pre-analysis --no-group-analysis
 - Code review runs its scanners in a sandbox with no network by default ([security policy](SECURITY.md)).
 - A person merges each code change. Dependency updates and releases merge on their own when the checks pass ([details](docs/SDLC.md#machine-merges)).
 
+[One agent-built change, from issue to release](docs/ONE_AGENT_CHANGE.md) shows these checks on a real pull request that the reviews stopped two times.
+
 ## Quick start
 
 ```bash

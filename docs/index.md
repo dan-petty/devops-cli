@@ -14,6 +14,7 @@
 - Roadmap jobs — [the package layout](roadmap/package-layout.md), and one page for each job: [intake](roadmap/intake.md), [refine](roadmap/refine.md), [alternatives](roadmap/alternatives.md), [task](roadmap/task.md), [stage](roadmap/stage.md), [implement](roadmap/implement.md) and [inbox](roadmap/inbox.md). [Onboard a repository](repos/onboard.md) with one command.
 - [Routine Tasks](ROUTINE_TASKS.md) — Operational task matrix, cadences, and engineering methodology.
 - [SDLC Workflow](SDLC.md) — Software development lifecycle and branch governance policies.
+- [One Agent-Built Change](ONE_AGENT_CHANGE.md) — A real change from issue to release, with the two reviews that stopped it.
 - [Testing Guide](TESTING.md) — Testing vocabulary, test doubles, and quality gate standards.
 - [Design Spec](DESIGN.md) — The design tokens, their build, and the palette, type, layout, chart and table rules of each artifact.
 - [AI and RAG Cheatsheet](cheatsheets/ai_and_rag.md) — Managed repository ingestion and semantic search reference.
