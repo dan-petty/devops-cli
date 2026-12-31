@@ -480,7 +480,10 @@ class _GitHubLinks:
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return None
         path = posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(parts.path)))
-        if path == ".." or path.startswith("../") or path in self._published:
+        folder_page = (
+            f"{path}/index.md" in self._published or f"{path}/README.md" in self._published
+        )
+        if path == ".." or path.startswith("../") or path in self._published or folder_page:
             return None
         local = self._root / path
         if not local.exists():

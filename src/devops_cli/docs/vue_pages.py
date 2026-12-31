@@ -881,10 +881,11 @@ def _link_target_md(page_md: str, path: str, published: frozenset[str]) -> str |
     A folder names the page `index.md` or `README.md` of that folder. None means that the site
     publishes no such page.
     """
-    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page_md), unquote(path)))
+    unquoted = unquote(path)
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page_md), unquoted))
     candidates = [resolved]
-    if resolved.endswith("/"):
-        candidates += [f"{resolved}index.md", f"{resolved}README.md"]
+    if unquoted.endswith("/"):
+        candidates += [f"{resolved}/index.md", f"{resolved}/README.md"]
     return next((name for name in candidates if name in published), None)
 
 
