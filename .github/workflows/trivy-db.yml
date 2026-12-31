@@ -19,7 +19,7 @@ concurrency:
 jobs:
   trivy-db:
     name: Trivy Databases
-    uses: dan-petty/github-workflows/.github/workflows/trivy-db.yml@357f4f52d47d7670773bfbe886056331dd4d3557 # v0.31.0
+    uses: dan-petty/github-workflows/.github/workflows/trivy-db.yml@a7085990d401a22fd6f9baf534144a973404b691 # v0.32.0
     permissions:
       actions: write # Delete the older copies.
       contents: read # Check out the script of the reusable workflow.
