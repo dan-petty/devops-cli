@@ -27,15 +27,22 @@ _IMG_RE: Final[re.Pattern[str]] = re.compile(r"<img [^>]*>")
 _ATTRIBUTE_RE: Final[re.Pattern[str]] = re.compile(r'([a-z]+)="([^"]*)"')
 
 
-def _repository(root: Path, process_fake: ProcessFake, files: dict[str, str]) -> Path:
-    """A repository on GitHub with the two pictures in `docs/assets/` and `files`."""
+def _repository(
+    root: Path,
+    process_fake: ProcessFake,
+    files: dict[str, str],
+    *,
+    origin: str = "https://github.com/example/demo.git",
+) -> Path:
+    """A repository on GitHub with the two pictures in `docs/assets/` and `files`. With an empty
+    `origin`, the build has no GitHub address for an image, and each page names the file."""
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "show" in call.argv,
         ProcessAnswer(stdout=f"{SITE_SHA}\n0123456\n2026-12-30\n"),
     )
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "get-url" in call.argv,
-        ProcessAnswer(stdout="https://github.com/example/demo.git\n"),
+        ProcessAnswer(stdout=f"{origin}\n"),
     )
     write_files(root, {_LIGHT: "the light picture", _DARK: "the dark picture", **files})
     return root
@@ -96,7 +103,10 @@ def test_the_address_of_a_picture_stays_encoded(
     pair = picture_pair(f"docs/assets/{address}", _DARK)
     text = f"# Demo\n\n{pair}\n![p][r]\n\n[r]: docs/assets/{address}\n"
     repo = _repository(
-        tmp_path / "demo", process_fake, {"README.md": text, f"docs/assets/{name}": "a picture"}
+        tmp_path / "demo",
+        process_fake,
+        {"README.md": text, f"docs/assets/{name}": "a picture"},
+        origin="",
     )
     site = tmp_path / "site"
 
@@ -105,6 +115,25 @@ def test_the_address_of_a_picture_stays_encoded(
     light, _dark, image = _images(site / "index.html")
     assert [picture["src"] for picture in (light, image)] == [quote(f"docs/assets/{name}")] * 2
     assert not [picture for picture in (light, image) if "onerror" in picture]
+
+
+def test_the_address_of_a_picture_keeps_its_query_and_its_fragment(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The page key changes only the path of an address."""
+    text = "# Guide\n\n![p](../assets/a.svg?theme=dark&x=1#view)\n"
+    repo = _repository(
+        tmp_path / "demo",
+        process_fake,
+        {"README.md": "# Demo\n", "docs/guide/a.md": text, "docs/assets/a.svg": "a picture"},
+        origin="",
+    )
+    site = tmp_path / "site"
+
+    build_vue_docs_site(repo, output_dir=site, built_at=_BUILT_AT)
+
+    (image,) = _images(site / "docs/guide/a/index.html")
+    assert image["src"] == "../../../docs/assets/a.svg?theme=dark&x=1#view"
 
 
 def test_a_picture_stays_in_the_site_when_the_parent_folder_holds_the_same_path(

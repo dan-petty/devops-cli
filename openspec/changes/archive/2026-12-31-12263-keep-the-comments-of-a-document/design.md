@@ -82,9 +82,10 @@ picture is not addressed by the page key at all today: the image rule of the par
 destination of the page text into `src`, and the address of `![p](pic.png)` in `docs/guide/a.md` is
 `pic.png` in both `docs/guide/a/index.html` and the home page, where it points at `<root>/pic.png`.
 
-The rewrite takes a `repo_root` and also looks at a relative `src` of the body. When the path that the
-page directory and the address give is a file of the repository, the address becomes
-`_relative_href(page_key, path)`. With the empty key, `![p](pic.png)` of `docs/guide/a.md` gives
+A new function `_address_images` changes the image token before the render, so the renderer escapes the
+address as each other attribute. When the path that the page directory and the relative `src` give is a
+file of the repository, the path of the address becomes `_relative_href(page_key, path)`, and the query
+and the fragment stay. With the empty key, `![p](pic.png)` of `docs/guide/a.md` gives
 `docs/guide/pic.png`, which is the repository path of the picture, and the address of the page itself
 gives `../../docs/guide/pic.png`, which resolves to the same file.
 

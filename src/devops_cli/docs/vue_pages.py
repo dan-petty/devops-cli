@@ -9,13 +9,13 @@ import posixpath
 import re
 import shutil
 import tomllib
-from collections.abc import Mapping, MutableMapping, Sequence
+from collections.abc import Container, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from itertools import count
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx2
@@ -38,12 +38,14 @@ from devops_cli.docs.site import (
     AGENT_DOCUMENTS,
     BUILD_COMMIT_META,
     BuildData,
+    MissingAnchor,
     RawHtmlTag,
     SiteBuildReport,
     SiteDefects,
     StagedSite,
     _GitHubLinks,
     _LinkFinder,
+    _published_paths,
     _rewrite_page,
     _write_mermaid,
     built_pages,
@@ -69,7 +71,9 @@ _TAG_RE: Final = re.compile(r"<[^>]+>")
 _TAG_START_RE: Final = re.compile(r"^</?[A-Za-z]")
 _BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
-_SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
+# One whitespace character becomes one hyphen, as GitHub does it. A punctuation character that
+# `_SLUG_STRIP_RE` removes between two spaces leaves two hyphens (#12223).
+_SLUG_SPACE_RE: Final = re.compile(r"\s")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
 # A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
 # `-->` is no comment and stays (#12263).
@@ -163,6 +167,7 @@ class _DocPage:
     section: str
     body_html: str
     excerpt: str
+    heading_ids: frozenset[str] = frozenset()
     pictures: tuple[_PicturePair, ...] = ()
 
 
@@ -329,11 +334,13 @@ def _md_to_url_key(rel_md: str) -> str:
 
 def _slugify(text: str) -> str:
     clean = _SLUG_STRIP_RE.sub("", text.strip().lower())
-    return _SLUG_SPACE_RE.sub("-", clean).strip("-") or "section"
+    return _SLUG_SPACE_RE.sub("-", clean) or "section"
 
 
-def _inject_heading_ids(body_html: str) -> tuple[str, str]:
+def _inject_heading_ids(body_html: str) -> tuple[str, str, frozenset[str]]:
+    """The HTML with an id on each heading, the text of the first level-1 heading, and the ids."""
     seen: dict[str, int] = {}
+    written: set[str] = set()
     first_h1 = ""
 
     def _replace(match: re.Match[str]) -> str:
@@ -346,10 +353,11 @@ def _inject_heading_ids(body_html: str) -> tuple[str, str]:
         count = seen.get(base_slug, 0)
         seen[base_slug] = count + 1
         slug = base_slug if count == 0 else f"{base_slug}-{count}"
+        written.add(slug)
         return f'<h{level} id="{html.escape(slug)}">{inner}</h{level}>'
 
     updated = _HEADING_RE.sub(_replace, body_html)
-    return updated, first_h1
+    return updated, first_h1, frozenset(written)
 
 
 def _name_scroll_boxes(body_html: str) -> str:
@@ -381,17 +389,10 @@ def _rewrite_internal_md_links(
         parts = urlsplit(raw_href)
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return match.group(0)
-        resolved = posixpath.normpath(
-            posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
-        )
-        target_key = md_to_key.get(resolved)
-        if target_key is None and resolved.endswith("/"):
-            target_key = md_to_key.get(f"{resolved}index.md") or md_to_key.get(
-                f"{resolved}README.md"
-            )
-        if target_key is None:
+        target = _link_target_md(page_md, parts.path, md_to_key)
+        if target is None:
             return match.group(0)
-        rel = _relative_href(page_key, target_key)
+        rel = _relative_href(page_key, md_to_key[target])
         frag = f"#{parts.fragment}" if parts.fragment else ""
         return f'href="{rel}{frag}"'
 
@@ -413,7 +414,8 @@ def _address_images(
                 posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
             )
             if not file.startswith(("/", "../")) and (repo_root / file).is_file():
-                image.attrs["src"] = quote(_relative_href(page_key, file))
+                address = parts._replace(path=quote(_relative_href(page_key, file)))
+                image.attrs["src"] = address.geturl()
 
 
 def _expand_nav_mapping(
@@ -1085,6 +1087,15 @@ def _render_html_inline(self: Any, tokens: Sequence[Token], idx: int, *_args: An
     return html.escape(_strip_html_comments(tokens[idx].content))
 
 
+class _PageArticle(NamedTuple):
+    """The body of one page, the text of its first `h1`, its heading ids and its picture pairs."""
+
+    body_html: str
+    first_h1: str
+    heading_ids: frozenset[str]
+    pictures: tuple[_PicturePair, ...]
+
+
 def _render_page_article(
     text: str,
     *,
@@ -1093,20 +1104,19 @@ def _render_page_article(
     md_to_key: Mapping[str, str],
     repo_root: Path,
     renderer: MarkdownIt,
-) -> tuple[str, str, tuple[_PicturePair, ...]]:
-    """The body of one page, its first `h1` title and its picture pairs, from the page text and the
-    page key."""
+) -> _PageArticle:
+    """The article of one page, from the page text and the page key."""
     env: dict[str, Any] = {"page": rel_md, "page_key": page_key}
     tokens = renderer.parse(text, env)
     _address_images(tokens, page_md=rel_md, page_key=page_key, repo_root=repo_root)
     rendered_html = renderer.renderer.render(tokens, renderer.options, env)
-    rendered_html, first_h1 = _inject_heading_ids(rendered_html)
+    rendered_html, first_h1, heading_ids = _inject_heading_ids(rendered_html)
     rendered_html = _name_scroll_boxes(rendered_html)
     rendered_html = _rewrite_internal_md_links(
         rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
     )
     pictures = tuple(token.meta[_PICTURE_PAIR] for token in tokens if token.type == _PICTURE_PAIR)
-    return rendered_html, first_h1, pictures
+    return _PageArticle(rendered_html, first_h1, heading_ids, pictures)
 
 
 def _render_markdown_pages(
@@ -1118,7 +1128,7 @@ def _render_markdown_pages(
     for rel_md in md_files:
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
         page_key = md_to_key[rel_md]
-        rendered_html, first_h1, pictures = _render_page_article(
+        article = _render_page_article(
             src_text,
             rel_md=rel_md,
             page_key=page_key,
@@ -1127,21 +1137,22 @@ def _render_markdown_pages(
             renderer=renderer,
         )
         fallback_title = Path(rel_md).stem.replace("_", " ").replace("-", " ").title()
-        title = first_h1 or (site_title if page_key == "" else fallback_title)
+        title = article.first_h1 or (site_title if page_key == "" else fallback_title)
         section = (
             "Home"
             if page_key == ""
             else (rel_md.split("/", 1)[0].title() if "/" in rel_md else "Project")
         )
-        plain = " ".join(html.unescape(_TAG_RE.sub(" ", rendered_html)).split())
+        plain = " ".join(html.unescape(_TAG_RE.sub(" ", article.body_html)).split())
         pages_by_md[rel_md] = _DocPage(
             rel_md=rel_md,
             url_key=page_key,
             title=title,
             section=section,
-            body_html=rendered_html,
+            body_html=article.body_html,
             excerpt=plain[:220],
-            pictures=pictures,
+            heading_ids=article.heading_ids,
+            pictures=article.pictures,
         )
     return pages_by_md
 
@@ -1161,7 +1172,7 @@ def _render_home_page(
     first_page = min(pages_by_md.values(), key=lambda page: page.url_key)
     md_to_key = {rel_md: page.url_key for rel_md, page in pages_by_md.items()}
     text = (pages_dir / first_page.rel_md).read_text(encoding="utf-8")
-    body_html, _first_h1, pictures = _render_page_article(
+    article = _render_page_article(
         text,
         rel_md=first_page.rel_md,
         page_key="",
@@ -1174,9 +1185,75 @@ def _render_home_page(
         url_key="",
         title=site_title,
         section="Home",
-        body_html=body_html,
+        body_html=article.body_html,
         excerpt=first_page.excerpt,
-        pictures=pictures,
+        heading_ids=article.heading_ids,
+        pictures=article.pictures,
+    )
+
+
+def _link_target_md(page_md: str, path: str, published: Container[str]) -> str | None:
+    """The staged Markdown file of the published page that `path`, relative to `page_md`, names.
+
+    A folder names the page `index.md` or `README.md` of that folder. None means that the site
+    publishes no such page.
+    """
+    unquoted = unquote(path)
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page_md), unquoted))
+    base = "" if resolved == "." else resolved
+    prefix = f"{base}/" if base else ""
+    candidates = ([base] if base else []) + [f"{prefix}index.md", f"{prefix}README.md"]
+    return next((name for name in candidates if name in published), None)
+
+
+def _missing_anchor(
+    page_md: str,
+    source: bytes,
+    start: int,
+    destination: str,
+    pages_by_md: Mapping[str, _DocPage],
+) -> MissingAnchor | None:
+    """The finding for the link destination at byte `start` of `page_md`, or None when it is no
+    relative link to an anchor that the target page does not have."""
+    parts = urlsplit(destination.removeprefix("<").removesuffix(">"))
+    if parts.scheme or parts.netloc or parts.path.startswith("/") or not parts.fragment:
+        return None
+    target = page_md if not parts.path else _link_target_md(page_md, parts.path, pages_by_md)
+    if target is None or unquote(parts.fragment) in pages_by_md[target].heading_ids:
+        return None
+    return MissingAnchor(page=page_md, line=source.count(b"\n", 0, start) + 1, link=destination)
+
+
+def _missing_anchors(
+    pages_dir: Path, md_files: Sequence[str], pages_by_md: Mapping[str, _DocPage]
+) -> list[MissingAnchor]:
+    """The relative links between published pages whose anchor the target page does not have.
+
+    `pages_by_md` holds the heading ids that the renderer wrote, so the check reads the ids of
+    the built pages. A link in a code span or a code block is no link (`_LinkFinder`).
+    """
+    finder = _LinkFinder()
+    findings: list[MissingAnchor] = []
+    for rel_md in md_files:
+        source = (pages_dir / rel_md).read_bytes()
+        for start, end, image in finder.destinations(source):
+            if image:
+                continue
+            destination = source[start:end].decode("utf-8")
+            found = _missing_anchor(rel_md, source, start, destination, pages_by_md)
+            if found is not None:
+                findings.append(found)
+    return findings
+
+
+def _raise_on_missing_anchors(missing_anchors: Sequence[MissingAnchor]) -> None:
+    """Raise `DocsSiteError` that names the page, the line and the link of each absent anchor."""
+    if not missing_anchors:
+        return
+    findings = ", ".join(f"{item.page}:{item.line} {item.link}" for item in missing_anchors)
+    raise DocsSiteError(
+        MESSAGES.docs.site_missing_anchor_defects.format(findings=findings),
+        details={"missing_anchors": [item.model_dump() for item in missing_anchors]},
     )
 
 
@@ -1226,7 +1303,7 @@ def build_vue_docs_site(
 
     rewritten_links = 0
     if resolved_url:
-        published = frozenset(md_files)
+        published = _published_paths(pages_dir)
         links = _GitHubLinks(resolved_url, build.commit, repo_root, published)
         finder = _LinkFinder()
         rewritten_links = sum(
@@ -1241,6 +1318,9 @@ def build_vue_docs_site(
     pages_by_md = _render_markdown_pages(
         pages_dir, md_files, repo_root=repo_root, site_title=resolved_title
     )
+    missing_anchors = _missing_anchors(pages_dir, md_files, pages_by_md)
+    if strict:
+        _raise_on_missing_anchors(missing_anchors)
     home_page = _render_home_page(
         pages_dir, pages_by_md, site_title=resolved_title, repo_root=repo_root
     )
@@ -1262,7 +1342,12 @@ def build_vue_docs_site(
     all_built = built_pages(site_dir)
     nav_keys = _collect_nav_keys(nav_tree)
     outside_nav = [p for p in all_built if p not in nav_keys and p != ""]
-    defects = SiteDefects(outside_nav=outside_nav, without_build_commit=[], raw_html=raw_html)
+    defects = SiteDefects(
+        outside_nav=outside_nav,
+        without_build_commit=[],
+        raw_html=raw_html,
+        missing_anchors=missing_anchors,
+    )
     if strict and (defects.outside_nav or defects.without_build_commit):
         raise DocsSiteError(
             f"Built Vue docs site has defects: outside_nav={defects.outside_nav}",

@@ -276,6 +276,12 @@ def site_build(
                 page=finding.page, line=finding.line, tag=finding.tag
             )
         )
+    for anchor in report.defects.missing_anchors:
+        print_warning(
+            MESSAGES.docs.site_missing_anchor.format(
+                page=anchor.page, line=anchor.line, link=anchor.link
+            )
+        )
     print_success(
         MESSAGES.docs.site_built.format(
             pages=report.built_pages,

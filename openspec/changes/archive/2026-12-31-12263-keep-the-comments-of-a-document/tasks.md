@@ -50,10 +50,10 @@
   Keep the title, the section and the excerpt of that home page as they are. `test_the_home_page_links_from_the_site_root`
   passes.
   Verification: `$ uv run pytest -n 4 tests/docs/test_vue_site_home.py`
-- [x] 2.3 Extend `_rewrite_internal_md_links` (`src/devops_cli/docs/vue_pages.py:290`) to take the
-  repository root and to rewrite a relative `src` of the body as well: when the path that the page
-  directory and the address give is a file of the repository, the address becomes
-  `_relative_href(page_key, path)`. Leave an address with a scheme, a host or a leading `/` as it is.
+- [x] 2.3 Add `_address_images` (`src/devops_cli/docs/vue_pages.py`), which changes the relative `src` of
+  each image token before the render: when the path that the page directory and the address give is a
+  file of the repository, the path of the address becomes `_relative_href(page_key, path)`. Leave an
+  address with a scheme, a host or a leading `/` as it is.
   `test_the_home_page_shows_a_relative_picture_from_the_site_root` passes, and the page
   `docs/guide/a/index.html` keeps a picture address that resolves to `docs/guide/pic.png`.
   Verification: `$ uv run pytest -n 4 tests/docs/test_vue_site_home.py`

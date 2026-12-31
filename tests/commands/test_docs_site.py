@@ -162,6 +162,30 @@ def test_vue_strict_site_build_fails_on_a_raw_html_tag(
     assert (result.exit_code, "docs/guide/page.md:3" in result.output) == (1, True), result.output
 
 
+def test_vue_site_build_warns_on_a_link_to_a_missing_heading_anchor(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """Without `--strict`, the Vue build warns on a relative link to an anchor that the target
+    page does not have, names the source file and the link, and builds the site (#12223)."""
+    repo = write_site_repository(
+        tmp_path / "repo",
+        readme="# Site\n\nSee the [missing](docs/guide/page.md#missing-heading).\n",
+    )
+    _answer_git(process_fake)
+    out = tmp_path / "vue-site"
+
+    result = cli(
+        "docs", "site", "build", "--renderer", "vue", "--root", str(repo), "--output", str(out)
+    )
+
+    assert (
+        result.exit_code,
+        "README.md" in result.output,
+        "docs/guide/page.md#missing-heading" in result.output,
+        (out / "index.html").is_file(),
+    ) == (0, True, True, True), result.output
+
+
 def test_site_build_with_serve_serves_the_staged_site(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:
