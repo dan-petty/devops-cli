@@ -451,7 +451,7 @@ def test_rebuild_renders_section_order_details_n8_and_n9(
     assert 4852 in known_nums
     assert 5222 in known_nums
 
-    # Expired section & no-dots chart fallback also render cleanly
+    # An expired section also renders.
     expired_data = data.model_copy(
         update={
             "self_improvement": SelfImprovementReview(

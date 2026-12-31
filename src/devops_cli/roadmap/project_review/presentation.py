@@ -58,6 +58,8 @@ _ACRONYMS: Final[dict[str, str]] = {
 }
 
 _FACT_LABELS: Final[dict[str, str]] = {
+    # Beside "After value", this width reads as its interval, but it is of the change (#12279).
+    "ci95_half_width": "95% interval of the change, half width",
     "git.commits": "Commits",
     "git.commit_types": "Commits by type",
     "git.net_change": "Net code change",

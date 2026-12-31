@@ -12,7 +12,7 @@ The chart "Fix effects with 95% intervals" uses the same code. Its interval is o
 - One function decides which rows have a point, for the page and for the chart file. The rows of the previous window keep their verdict, so it can also leave out their jobs with too few attempts.
 - The tooltip of each horizontal chart of the page is of the row under the pointer. It was of the row with the nearest value.
 - The height of an interval chart follows its number of rows.
-- The chart of the effects goes. Its table "Improvements and their effect" stays.
+- The chart of the effects goes. Its table "Improvements and their effect" stays, and the column of the interval says that it is of the change.
 - The change fits one pull request.
 
 ## Capabilities
