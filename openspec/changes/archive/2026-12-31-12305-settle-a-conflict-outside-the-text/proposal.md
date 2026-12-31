@@ -13,7 +13,7 @@ The model conflict step gives the model numbered blocks (#12292). It stops at ea
 - `git merge-file` uses `--diff-algorithm=histogram`, which is the algorithm of the rebase. The marker lines have 32 characters, or more when a side holds a line of 32 or more equal signs.
 - The report of a stop names the fault of the second reply.
 - The step stages no file of a rule that the default branch deleted. `git add` refused such a path.
-- git reads each file name of the step as plain text. Before, the name `[a].txt` was a pattern that also matched `a.txt`.
+- git reads the name of each file that the step writes or deletes after a reply as plain text. Before, the name `[a].txt` was a pattern that also matched `a.txt`.
 
 Not changed: a file that both sides added with different file modes keeps the mode of the default branch.
 
@@ -39,7 +39,7 @@ None.
 **Premise verdict:** holds
 
 - An independent review reproduced each case of the issue on the head of #12297, which `main` now holds. Each case is a test.
-- The step settled the conflict of #12270 with the model of the Service in one request of 94 s: 9 blocks, 13,907 characters. The merged tree has no conflict marker, and 56 tests of the docs site pass.
+- The step settled the conflict of #12270 with the model of the Service in one request of 125 s: 9 blocks, 13,479 characters. The merged tree has no conflict marker, and the 39 tests of the Vue site pass.
 
 ## Existing Tool Considered
 

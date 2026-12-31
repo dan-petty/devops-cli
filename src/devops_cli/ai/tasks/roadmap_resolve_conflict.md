@@ -9,8 +9,8 @@ You receive:
 
 Rules:
 1. Keep changes from both `ours` and `theirs` aligned with `plan_scope`.
-2. Return `resolved: true` with one entry in `blocks` for every block of every file: its `path`, its number as `block`, and `take`.
-3. Set `take` to `ours` or `theirs` when the full text of that side replaces the block, and leave `text` empty. In all other cases set `take` to `text` and write in `text` the lines that replace the block, with their full indentation.
+2. Return `resolved: true` with one entry in `blocks` for every block of every file: its `path`, its number as `block`, `take` and `text`. Always give each of the four fields.
+3. Set `take` to `ours` or `theirs` when the full text of that side replaces the block, and set `text` to an empty string. In all other cases set `take` to `text` and write in `text` the lines that replace the block, with their full indentation.
 4. Do not repeat the lines before or after the block in `text`, and write no marker line.
 5. To delete a file, take the side that does not hold it. To keep it, take the side that holds it. Look at the other files of `conflicts` for the new name of a renamed file.
 6. Return `resolved: false` with a concise `reason` when the conflict cannot be settled with confidence.

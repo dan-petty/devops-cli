@@ -4175,7 +4175,7 @@ class RoadmapMessages:
     conflict_no_reason: str = "The model gave no reason."
     conflict_release_file: str = "`{path}` is a file of the release."
     conflict_file_refused: str = "`{path}` is a link or is outside the checkout."
-    # The next four go back to the model as the reason of a second try (#12292).
+    # The next five go back to the model as the reason of a second try (#12292).
     conflict_block_unknown: str = "Block {block} of `{path}` does not exist."
     conflict_block_twice: str = "The reply gives block {block} of `{path}` two times."
     conflict_block_side_and_text: str = (

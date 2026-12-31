@@ -624,7 +624,14 @@ def test_a_file_of_a_rule_that_main_deleted_goes_with_a_source_conflict(tmp_path
             {"n/a.txt": None, "n": b"main\n"},
             {"n/a.txt": b"branch\n"},
             "directory in the way of n from HEAD",
-            id="file-against-folder",
+            id="file-of-main-against-folder",
+        ),
+        pytest.param(
+            {"n": b"a\n"},
+            {"n": None, "n/a.txt": b"main\n"},
+            {"n": b"branch\n"},
+            "directory in the way of n from REBASE_HEAD",
+            id="file-of-branch-against-folder",
         ),
     ],
 )

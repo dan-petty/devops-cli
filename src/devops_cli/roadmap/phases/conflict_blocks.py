@@ -142,7 +142,9 @@ def conflicted_files(
 def _refuse_other_types(path: Path, names: frozenset[str], *, operation: str) -> None:
     """Raise `GitOperationError` with the message of git for the first conflict of `names` whose type
     is not in `_SETTLED_TYPES`. `git merge-tree` merges the commit of the stop again and gives, after
-    the names of the conflicted files, the paths, the type and the text of each message."""
+    the names of the conflicted files, the paths, the type and the text of each message. When git
+    moves a file of the branch out of the way, its new name holds the name of the commit, which is
+    different here. So a name that `git merge-tree` does not give belongs to such a conflict."""
     commits = ("--merge-base=REBASE_HEAD^", "HEAD", "REBASE_HEAD")
     merged = _git_text(
         path,
@@ -151,11 +153,14 @@ def _refuse_other_types(path: Path, names: frozenset[str], *, operation: str) ->
         most=1,
         operation=operation,
     )
-    fields = iter(merged.partition("\0\0")[2].split("\0"))
+    given, _, messages = merged.partition("\0\0")
+    moved = not names <= set(given.split("\0"))
+    fields = iter(messages.split("\0"))
     while count := next(fields, ""):
         paths = set(itertools.islice(fields, int(count)))
         kind, text = next(fields), next(fields)
-        if kind.startswith("CONFLICT") and kind not in _SETTLED_TYPES and paths & names:
+        other = kind.startswith("CONFLICT") and kind not in _SETTLED_TYPES
+        if other and (moved or paths & names):
             raise GitOperationError(text.strip(), operation=operation)
 
 
