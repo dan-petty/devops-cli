@@ -731,7 +731,7 @@ wheels = [
 
 [[package]]
 name = "devops-cli"
-version = "0.458.2"
+version = "0.459.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
@@ -898,7 +898,7 @@ requires-dist = [
     { name = "keyring", specifier = "==25.7.0" },
     { name = "kubernetes", specifier = "==37.0.3" },
     { name = "limits", extras = ["valkey"], specifier = "==5.8.0" },
-    { name = "lizard", marker = "extra == 'review'", specifier = "==1.26.2" },
+    { name = "lizard", marker = "extra == 'review'", specifier = "==1.26.3" },
     { name = "logfire", extras = ["httpx"], specifier = "==6.3.0" },
     { name = "loky", specifier = "==3.7.0" },
     { name = "numpy", specifier = "==2.6.0" },
@@ -969,7 +969,7 @@ dev = [
     { name = "diff-cover", specifier = "==12.1.2" },
     { name = "fakeredis", extras = ["valkey"], specifier = "==2.42.1" },
     { name = "hypothesis", specifier = "==6.179.0" },
-    { name = "lizard", specifier = "==1.26.2" },
+    { name = "lizard", specifier = "==1.26.3" },
     { name = "mutmut", specifier = "==3.10.0" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "pre-commit", specifier = "==4.7.0" },
@@ -1999,15 +1999,14 @@ wheels = [
 
 [[package]]
 name = "lizard"
-version = "1.26.2"
+version = "1.26.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pathspec" },
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/eb/b8/6ec0dedb2db677b7457d6503b57883da1056f79714e4c36822053c147f5c/lizard-1.26.2.tar.gz", hash = "sha256:1ad9ea298b72957748e9bd866acabbe96a39341f16b60f3bcba71d8269777cc7", size = 280027, upload-time = "2026-12-18T00:07:28.017Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/92/89/902514b4c0b1f214ae8c52eaadca345d980ae3c524af0fb5e9cdaca438fb/lizard-1.26.3.tar.gz", hash = "sha256:c7f0e18273806235c49d5646512267c1e0c5ecc8b96c9057d345badfec143bc0", size = 359033, upload-time = "2026-12-31T02:20:50.122Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/d7/964eefbc48f7656596f7498d5ab83ece97a402a86967fb65b7c1da5b13b6/lizard-1.26.2-py2.py3-none-any.whl", hash = "sha256:0c479896a9042a016dbc6696532ccb14a4c9331be2378eb8bea5f1d2f0cef182", size = 286420, upload-time = "2026-12-18T00:07:26.577Z" },
+    { url = "https://files.pythonhosted.org/packages/be/76/b91e65f240fce168bf6bdcaeaa1fd79443d8624dee661600d25f708576ee/lizard-1.26.3-py2.py3-none-any.whl", hash = "sha256:70aaf5ea26969ca4c293686977c34049fa08661331792c77f69c30276b14d1bb", size = 369000, upload-time = "2026-12-31T02:20:47.288Z" },
 ]
 
 [[package]]
