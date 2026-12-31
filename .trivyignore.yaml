@@ -18,3 +18,12 @@ misconfigurations:
       - k8s/devops/browser-relay/deployment.yaml
     statement: 'Docker Official Image nginx pinned by tag and digest on docker.io/library; the check trusts only ghcr.io (.trivy/data/ksv0125.yaml) and no change of the manifest moves the registry (#4409, #5348); owner decision 2026-12-12 on #9386: renew to 2027-03-12'
     expired_at: 2027-03-12
+  - id: KSV-0125
+    paths: &agent-dns
+      - k8s/devops/agent-dns/deployment.yaml
+    statement: 'The image of the CoreDNS project, pinned by tag and digest on docker.io; the check trusts only ghcr.io (.trivy/data/ksv0125.yaml) (#12244); owner decision 2026-12-31 on #12245: accept to 2027-03-12'
+    expired_at: 2027-03-12
+  - id: KSV-0022
+    paths: *agent-dns
+    statement: 'The CoreDNS binary has the file capability NET_BIND_SERVICE, and the kernel refuses to start it in a container that cannot have it (#12244); owner decision 2026-12-31 on #12245: accept to 2027-03-12'
+    expired_at: 2027-03-12
