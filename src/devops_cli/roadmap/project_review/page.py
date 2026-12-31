@@ -28,6 +28,7 @@ from devops_cli.roadmap.project_review.figures import (
     WIDE_CHART_TYPES,
     FigureKind,
     ReviewFigure,
+    dot_interval_rows,
     figure_kind,
 )
 from devops_cli.roadmap.project_review.narrative import statement_parts
@@ -408,24 +409,10 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
     if is_table:
         return None
     if figure.chart_type == "dot_interval":
-        labels: list[str] = []
-        points: list[dict[str, Any]] = []
-        intervals: list[dict[str, Any]] = []
-        for row in figure.rows:
-            val = row.get("value")
-            low = row.get("ci_low")
-            high = row.get("ci_high")
-            if not (isinstance(val, (int, float)) and not isinstance(val, bool)):
-                continue
-            if not (isinstance(low, (int, float)) and isinstance(high, (int, float))):
-                continue
-            lbl = str(row.get("label", ""))
-            idx = len(labels)
-            labels.append(lbl)
-            points.append({"x": float(val), "y": lbl})
-            intervals.append({"index": idx, "low": float(low), "high": float(high)})
-        if not points:
+        rows = dot_interval_rows(figure.rows)
+        if not rows:
             return None
+        labels = [str(row.get("label", "")) for row in rows]
         return {
             "id": chart_id,
             "kind": "dot-interval",
@@ -434,8 +421,19 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
             "unit": figure.unit,
             "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
             "labels": labels,
-            "datasets": [{"label": figure.title, "data": points}],
-            "intervals": intervals,
+            "datasets": [
+                {
+                    "label": figure.title,
+                    "data": [
+                        {"x": float(row["value"]), "y": label}
+                        for row, label in zip(rows, labels, strict=True)
+                    ],
+                }
+            ],
+            "intervals": [
+                {"index": index, "low": float(row["ci_low"]), "high": float(row["ci_high"])}
+                for index, row in enumerate(rows)
+            ],
         }
 
     numeric_rows = [

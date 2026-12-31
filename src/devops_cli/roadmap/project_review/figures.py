@@ -147,7 +147,7 @@ def has_no_result(verdict: str) -> bool:
     return verdict in _NO_RESULT_VERDICTS or verdict.startswith("pending")
 
 
-def _dot_interval_values(rows: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
+def dot_interval_rows(rows: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
     """Keep only rows with a finite 95% confidence interval (`no dot` for pending/too few/removed/check)."""
     plotted: list[dict[str, Any]] = []
     for row in rows:
@@ -176,7 +176,7 @@ def _dot_interval_spec(
     roles: Mapping[str, str] | None,
 ) -> dict[str, Any] | None:
     """Build layered Vega-Lite v6 `dot_interval` spec (rule 95% CI + filled point) (#5219)."""
-    values = _dot_interval_values(figure.rows)
+    values = dot_interval_rows(figure.rows)
     if not values:
         return None
     unit = _axis_unit(figure.unit)

@@ -251,6 +251,29 @@ function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
   };
 }
 
+// A dot chart is a horizontal bar chart, so the names have their axis. Each point is in a line
+// dataset with no line, and its interval is a floating bar of 2 px behind the point (DESIGN.md C10).
+function dotIntervalDatasets(spec: ChartSpec, color: string): any[] {
+  const points = (spec.datasets || []).map((ds) => ({
+    type: "line",
+    label: ds.label,
+    data: ds.data,
+    showLine: false,
+    borderColor: color,
+    backgroundColor: color,
+    pointRadius: 4.5,
+    pointHoverRadius: 6,
+  }));
+  const intervals = (spec.intervals || []).map(({ index, low, high }) => ({
+    x: [low, high],
+    y: spec.labels[index],
+  }));
+  return [
+    ...points,
+    { label: "95% interval", data: intervals, backgroundColor: color, barThickness: 2 },
+  ];
+}
+
 export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): any | null {
   const ChartCtor = window.Chart;
   if (!ChartCtor) return null;
@@ -261,9 +284,9 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
   const isHorizontal = spec.kind === "horizontal-bar" || isStacked || isDotInterval;
   const isDoughnut = spec.kind === "doughnut";
   const isLine = spec.kind === "line";
-  const chartType = isDotInterval ? "scatter" : isHorizontal ? "bar" : spec.kind || "bar";
+  const chartType = isHorizontal ? "bar" : spec.kind || "bar";
 
-  const datasets = (spec.datasets || []).map((ds, idx, all) => {
+  const seriesDatasets = (spec.datasets || []).map((ds, idx, all) => {
     const baseColor = pickColor(palette, ds.color || seriesKey(idx, all.length));
     if (isDoughnut) {
       const sliceColors = (ds.data || []).map((_, sIdx, slices) =>
@@ -299,6 +322,9 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
       maxBarThickness: 28,
     };
   });
+  const datasets = isDotInterval
+    ? dotIntervalDatasets(spec, pickColor(palette, "fg"))
+    : seriesDatasets;
 
   const valueAxis = isHorizontal ? "x" : "y";
   const catAxis = isHorizontal ? "y" : "x";
@@ -355,7 +381,7 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
       interaction: { mode: "index", intersect: false },
       plugins: {
         legend: {
-          display: isDoughnut || datasets.length > 1,
+          display: isDoughnut || (datasets.length > 1 && !isDotInterval),
           position: "top",
           labels: {
             color: palette.fg,
@@ -375,6 +401,9 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
             label: (ctx: any) => {
               const raw = isHorizontal ? ctx.parsed?.x : isDoughnut ? ctx.parsed : ctx.parsed?.y;
               const prefix = ctx.dataset?.label ? `${ctx.dataset.label}: ` : "";
+              if (Array.isArray(ctx.raw?.x)) {
+                return `${prefix}${ctx.raw.x.map((v: number) => formatChartValue(v, spec.unit)).join(" to ")}`;
+              }
               return `${prefix}${formatChartValue(raw, spec.unit)}`;
             },
           },
