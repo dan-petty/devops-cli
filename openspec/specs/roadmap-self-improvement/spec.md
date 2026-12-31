@@ -55,7 +55,7 @@ The review data SHALL store the probe error entries in `probe_errors` of `SelfIm
 - **THEN** the HTML holds no `Probe errors` table
 
 ### Requirement: An interval chart draws each point and its interval
-An interval chart of the review page SHALL draw one point and one 95% interval for each row that has a result, in the row of its name. It SHALL draw no mark for a row with too few attempts, with a pending result or with no interval, also for a row of the previous window. The table view SHALL list such a row too, up to its row limit. The tooltip SHALL be of the row under the pointer.
+An interval chart of the review page SHALL draw one point and one 95% interval for each row that has a result, in the row of its name. The interval SHALL be of the value at the point. It SHALL draw no mark for a row with too few attempts or with no interval, also for a row of the previous window. The table view SHALL list such a row too, up to its row limit. The tooltip SHALL be of the row under the pointer.
 
 #### Scenario: Three graded jobs and one job with too few attempts
 - **WHEN** a browser opens a review page with three graded jobs and one job with the verdict "too few"

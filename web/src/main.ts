@@ -39,7 +39,7 @@ function hydrateCharts(): void {
       }
       const wrap = canvas.closest<HTMLElement>(".chart-canvas-wrap");
       if (wrap) {
-        if (["horizontal-bar", "stacked-horizontal", "dot-interval"].includes(spec.kind)) {
+        if (["horizontal-bar", "stacked-horizontal", "dot-interval"].includes(spec.kind ?? "bar")) {
           const rows = Math.max(1, (spec.labels || []).length);
           wrap.style.height = `${Math.max(220, Math.min(460, rows * 32 + 64))}px`;
         } else {

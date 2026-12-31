@@ -1,8 +1,10 @@
-# Proposal: #12275
+# Proposal: #12275, #12279
 
 ## Why
 
 The chart "Workflow grades and previous window" of the weekly project review is an empty frame. The page holds the values, but the vertical axis is a number axis, and the values on it are the names of the jobs. The code does not draw the 95% intervals that the caption names. The page also passes jobs with too few attempts, which the chart file of the same figure leaves out (#12275).
+
+The chart "Fix effects with 95% intervals" uses the same code. Its interval is of the change between before and after, but its point is the value after the fix, so the bar would be wrong. The table "Improvements and their effect" of the same section has each field of an effect (#12279).
 
 ## What Changes
 
@@ -10,6 +12,7 @@ The chart "Workflow grades and previous window" of the weekly project review is 
 - One function decides which rows have a point, for the page and for the chart file. The rows of the previous window keep their verdict, so it can also leave out their jobs with too few attempts.
 - The tooltip of each horizontal chart of the page is of the row under the pointer. It was of the row with the nearest value.
 - The height of an interval chart follows its number of rows.
+- The chart of the effects goes. Its table "Improvements and their effect" stays.
 - The change fits one pull request.
 
 ## Capabilities

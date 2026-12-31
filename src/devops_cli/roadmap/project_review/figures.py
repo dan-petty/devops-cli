@@ -148,12 +148,10 @@ def has_no_result(verdict: str) -> bool:
 
 
 def dot_interval_rows(rows: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
-    """The rows that get a point: each has a result, a value and a 95% interval. A verdict with no
-    result (`has_no_result`), `removed` and `still seen` give no point."""
+    """The rows that get a point: each has a result, a value and a 95% interval."""
     plotted: list[dict[str, Any]] = []
     for row in rows:
-        verdict = str(row.get("verdict", ""))
-        if has_no_result(verdict) or verdict == "removed" or verdict.startswith("still seen"):
+        if has_no_result(str(row.get("verdict", ""))):
             continue
         val = row.get("value")
         low = row.get("ci_low")
