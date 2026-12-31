@@ -140,9 +140,17 @@ def service_base_url(base_url: str, setting_name: str) -> str:
     from devops_cli.exceptions.config import ConfigurationError
 
     clean = (base_url or "").strip().rstrip("/")
-    parts = urllib.parse.urlsplit(clean)
-    scheme = parts.scheme.lower()
-    if scheme not in ("http", "https") or not parts.netloc or not parts.hostname:
+    try:
+        parts = urllib.parse.urlsplit(clean)
+        scheme = parts.scheme.lower()
+        hostname = parts.hostname
+        _ = parts.port
+    except ValueError as exc:
+        raise ConfigurationError(
+            f"Invalid {setting_name} '{base_url}': must have http or https scheme, host and valid port",
+            key=setting_name,
+        ) from exc
+    if scheme not in ("http", "https") or not parts.netloc or not hostname:
         raise ConfigurationError(
             f"Invalid {setting_name} '{base_url}': must have http or https scheme and host",
             key=setting_name,

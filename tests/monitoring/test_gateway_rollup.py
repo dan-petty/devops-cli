@@ -205,6 +205,33 @@ def test_rollup_cli_json_output_returns_written_rows(
     assert len(store_client.calls_for("PutObject")) == 1
 
 
+def test_rollup_cli_refuses_a_prometheus_url_with_no_host(
+    web: WebFake,
+    store_client: InMemoryStoreClient,
+) -> None:
+    """`--prometheus-url https:/example.org` stops before a Prometheus or store request."""
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "ai",
+            "gateway",
+            "rollup",
+            "--day",
+            "2026-10-24",
+            "--prometheus-url",
+            "https:/example.org",
+            "--store-endpoint",
+            STORE_URL,
+        ],
+    )
+
+    assert (result.exit_code, web.sent, store_client.calls) == (1, [], [])
+    assert "Invalid --prometheus-url" in result.output
+    assert "must have http or https scheme and host" in result.output
+    assert "UNEXPECTED_ERROR" not in result.output
+
+
 def test_rollup_cli_table_output_and_error_paths(
     web: WebFake,
     store_client: InMemoryStoreClient,

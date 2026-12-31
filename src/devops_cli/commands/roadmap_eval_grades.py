@@ -118,6 +118,8 @@ def grades_cmd(
 
     if loki_url is not None:
         service_base_url(loki_url, "--loki-url")
+    if prometheus_url is not None:
+        service_base_url(prometheus_url, "--prometheus-url")
     fmt = resolve_format(output_format, json_output=json_output)
     ref = RepoRef(repo) if repo is not None else None
     url = resolve_loki_url(loki_url)
