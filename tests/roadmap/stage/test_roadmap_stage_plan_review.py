@@ -264,8 +264,7 @@ def test_a_plan_with_no_confirmed_defect_gets_no_repair(
 def test_a_plan_whose_failure_cannot_occur_returns_the_item_with_no_plan_pull_request(
     phase: Phase, capsys: pytest.CaptureFixture[str], github_api: GitHubApiFake
 ) -> None:
-    """The code of #11864 was complete before a person found that no real run reached the failure
-    of #11854 (#12087)."""
+    """The plan of #12084 corrected a stall that no run of the Service reaches (#12087)."""
     run = phase(_search(), _confirm(), occurs="no", repaired_premise=f"false. {NO_FAILURE}")
 
     task = _text(run.author.seen[1]).removeprefix(_text(run.author.seen[0]))

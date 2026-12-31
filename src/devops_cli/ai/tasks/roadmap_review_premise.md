@@ -17,6 +17,6 @@ Then answer:
 - `occurs` is `not_a_failure` when the issue asks for a new behavior, a document, a test or a cleanup, and reports no wrong result of a run.
 - `occurs` is `unknown` when you did not read the path to its end.
 
-In `decides`, write the file and line that decides the answer. In `reason`, write what a real run does there, in at most three sentences.
+In `decides`, write the file and line that decides the answer. In `reason`, write what a real run does there, in at most two short sentences.
 
 You have calls for about 60 reads. Keep the last part of your work for the reply, and never write a placeholder.

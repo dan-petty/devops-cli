@@ -359,7 +359,7 @@ When a review asks for a fix, the phase `agent` SHALL give each statement, with 
 - **THEN** one confirm run gets the statements of both, and only the ones that it does not call false or small stay
 
 ### Requirement: The confirm run gets a claim as the statement that it does not hold
-A claim of the search or of the premise run says what must be true for the plan to be right. The phase SHALL give each such claim to the confirm run with the words `This does not hold:` before it, so the answer `false` means that the claim is right.
+The phase SHALL give each claim of the search or of the premise run to the confirm run with the words `This does not hold:` before it. A claim says what must be true for the plan to be right, but the search also writes claims that name the defect. The prompt of the confirm run SHALL tell it to judge the effect of such a claim.
 
 #### Scenario: A claim of the search
 - **WHEN** the search gives one blocking claim that does not hold

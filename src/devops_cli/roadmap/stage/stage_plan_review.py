@@ -2,8 +2,8 @@
 
 A plan can miss a text of the repository that says the opposite after the change, such as a second
 requirement or a caller. The implement Job then builds the missing part or not, and a review finds
-it some rounds later. A plan can also correct a failure that no real run reaches: the code of #11864
-was complete before a person found that (#12087). So the phase runs the premise run, the search and
+it some rounds later. A plan can also correct a failure that no real run reaches, as the plan of
+#12084 did (#12087). So the phase runs the premise run, the search and
 the confirm run of `review_confirm` on the plan as soon as the stage agent ends. They read a commit
 of the clone that holds the base and the change folder. The stage agent gets the confirmed defects
 one time, together with the findings of the text of the plan (`text_findings`). When it writes the

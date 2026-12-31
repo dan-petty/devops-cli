@@ -82,7 +82,7 @@ _PLACE_CHARS: Final[int] = 120
 
 
 class Claim(StructuredReply):
-    """One claim that the search checked."""
+    """One claim that the search or the premise run checked."""
 
     claim: str = Field(
         max_length=300,
@@ -148,7 +148,9 @@ class PremiseReply(StructuredReply):
     inputs: list[NeededValue] = Field(min_length=1, max_length=8)
     occurs: Literal["yes", "no", "not_a_failure", "unknown"]
     decides: str = Field(max_length=300, description="The file and line that decides the answer")
-    reason: str = Field(max_length=370)
+    reason: str = Field(
+        max_length=370, description="What a real run does there, in at most two short sentences"
+    )
 
 
 class ClaimReview(StructuredReply):
@@ -182,7 +184,8 @@ class Checks(StructuredReply):
 @dataclass(frozen=True)
 class _Statement:
     """One statement for the confirm run: the review that it is of, whether it is a claim of the
-    search, what the run gets with its id, and the evidence line that names it in the review."""
+    search or of the premise run, what the run gets with its id, and the evidence line that names it
+    in the review."""
 
     id: str
     reviewer: Reviewer
@@ -367,8 +370,8 @@ def _confirmed(
     tools: InvestigationTools,
     prompt_file: str,
 ) -> dict[Reviewer, ReviewReply | SettledReply]:
-    """`replies` and the `claims` of the search after the confirm run with `prompt_file`. There is
-    no run when no review asks for a fix and the search has no claim."""
+    """`replies` and the `claims` of the search and of the premise run after the confirm run with
+    `prompt_file`. There is no run when no review asks for a fix and there is no claim."""
     statements = _statements(replies, claims, case.files)
     away: dict[str, str] = {}
     if statements:

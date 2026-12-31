@@ -4164,8 +4164,8 @@ CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS: Final[int] = 150
 # model requests. The run stops at these counts, and a stopped review approves no item.
 CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS: Final[int] = 20
 CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS: Final[int] = 30
-# The budget of one run with tools of a review: the search of a plan, a run of the reviewer of
-# defects of a delivery, and the confirm run. The trial on 34 plans had these counts: the median
+# The budget of one run with tools of a review: the premise run and the search of a plan, a run of
+# the reviewer of defects of a delivery, and the confirm run. The trial on 34 plans had these counts: the median
 # search made 47 requests and 85 reads, 16 of 70 searches used all 60 requests, and the median
 # confirm run made 5 requests.
 CONST_ROADMAP_REVIEW_RUN_MAX_REQUESTS: Final[int] = 60
