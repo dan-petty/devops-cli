@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.459.0](https://github.com/dan-petty/devops-cli/compare/v0.458.2...v0.459.0) (2026-12-31)
+
+
+### Features
+
+* **design:** export one stylesheet of a hosted service ([#12253](https://github.com/dan-petty/devops-cli/issues/12253)) ([6998a7f](https://github.com/dan-petty/devops-cli/commit/6998a7f5a3c2cbf28e8a0f7bc3c52394bba2e561)), refs [#12143](https://github.com/dan-petty/devops-cli/issues/12143)
+
+
+### Bug Fixes
+
+* **docs:** count only the boxes of a flowchart ([#12256](https://github.com/dan-petty/devops-cli/issues/12256)) ([2108686](https://github.com/dan-petty/devops-cli/commit/2108686e1c446176196600ab6967acf759574da2)), refs [#12254](https://github.com/dan-petty/devops-cli/issues/12254)
+* **roadmap:** show "Not known" for a state with no reading ([#12252](https://github.com/dan-petty/devops-cli/issues/12252)) ([76ba3e7](https://github.com/dan-petty/devops-cli/commit/76ba3e7ebd348aec745ef5cff9090ba3d4388c95)), refs [#12141](https://github.com/dan-petty/devops-cli/issues/12141)
+
+
+### Performance Improvements
+
+* **cli:** start devops gh without the model client ([#12250](https://github.com/dan-petty/devops-cli/issues/12250)) ([30d98a2](https://github.com/dan-petty/devops-cli/commit/30d98a2f2dae3f86e2e61e04c6f02dfc96d91a19)), refs [#12247](https://github.com/dan-petty/devops-cli/issues/12247)
+
 ## [0.458.2](https://github.com/dan-petty/devops-cli/compare/v0.458.1...v0.458.2) (2026-12-31)
 
 
