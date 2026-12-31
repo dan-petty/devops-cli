@@ -762,7 +762,9 @@ def test_implement_agent_settles_source_conflict_and_stops_on_unsettled(
     resolving.answer(
         ConflictResolution(
             resolved=True,
-            blocks=(ResolvedBlock(path="src/conflict.py", block=1, text="VALUE = 3\n"),),
+            blocks=(
+                ResolvedBlock(path="src/conflict.py", block=1, take="text", text="VALUE = 3\n"),
+            ),
         )
     )
     phases.agent_implement(folders_ok, phases.AgentTools(resolving, WINDOW, install_hooks=False))

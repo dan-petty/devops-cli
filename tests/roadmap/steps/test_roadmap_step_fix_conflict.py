@@ -1484,7 +1484,7 @@ def test_model_settles_source_conflict_without_github_token_and_stops_on_unsettl
         return json.dumps(
             ConflictResolution(
                 resolved=True,
-                blocks=(ResolvedBlock(path=source, block=1, text="A = 1 + 2\n"),),
+                blocks=(ResolvedBlock(path=source, block=1, take="text", text="A = 1 + 2\n"),),
             ).model_dump()
         )
 

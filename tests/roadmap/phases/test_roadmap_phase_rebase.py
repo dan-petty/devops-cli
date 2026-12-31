@@ -7,7 +7,7 @@ import os
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import httpx2
 import pytest
@@ -173,7 +173,11 @@ def test_mixed_conflict_sends_only_source_file_with_sides_and_plan_scope(
         payload = json.dumps(
             ConflictResolution(
                 resolved=True,
-                blocks=(ResolvedBlock(path="src/app.py", block=1, text="    return 1 + 2\n"),),
+                blocks=(
+                    ResolvedBlock(
+                        path="src/app.py", block=1, take="text", text="    return 1 + 2\n"
+                    ),
+                ),
             ).model_dump()
         )
         return payload
@@ -261,8 +265,17 @@ def _conflict(
 def _reply(*blocks: tuple[int, str], name: str = "docs/guide.md") -> ConflictResolution:
     return ConflictResolution(
         resolved=True,
-        blocks=tuple(ResolvedBlock(path=name, block=number, text=text) for number, text in blocks),
+        blocks=tuple(
+            ResolvedBlock(path=name, block=number, take="text", text=text)
+            for number, text in blocks
+        ),
     )
+
+
+def _changed(reply: ConflictResolution, **fields: Any) -> ConflictResolution:
+    """`reply` with other `fields` in each of its blocks."""
+    blocks = tuple(block.model_copy(update=fields) for block in reply.blocks)
+    return reply.model_copy(update={"blocks": blocks})
 
 
 def test_a_short_conflict_in_a_long_file_needs_only_the_text_of_the_conflict(
@@ -316,7 +329,12 @@ def test_two_conflicts_of_a_file_each_get_their_own_text(tmp_path: Path) -> None
         pytest.param(_reply((1, "x\n"), (1, "y\n")), "two times", id="twice"),
         pytest.param(_reply((1, "x\n"), name="../up.md"), "Block 1 of `../up.md`", id="path"),
         pytest.param(_reply((1, "<<<<<<< HEAD\nx\n")), "conflict marker", id="marker"),
-        pytest.param(_reply((1, f"x\n{'=' * 41}\ny\n")), "conflict marker", id="separator"),
+        pytest.param(_reply((1, f"x\n{'=' * 32}\ny\n")), "conflict marker", id="separator"),
+        pytest.param(
+            _changed(_reply((1, "main and branch\n")), take="ours"),
+            "takes a side for block 1",
+            id="side-and-text",
+        ),
     ],
 )
 def test_a_reply_that_does_not_fit_goes_back_one_time_with_the_reason(
@@ -347,7 +365,8 @@ def test_a_reply_that_does_not_fit_goes_back_one_time_with_the_reason(
 def _take(side: Literal["ours", "theirs"], *names: str) -> ConflictResolution:
     """A reply that takes `side` for the one block of each file of `names`."""
     return ConflictResolution(
-        resolved=True, blocks=tuple(ResolvedBlock(path=name, block=1, take=side) for name in names)
+        resolved=True,
+        blocks=tuple(ResolvedBlock(path=name, block=1, take=side, text="") for name in names),
     )
 
 
@@ -388,7 +407,7 @@ def _sides(tmp_path: Path, base: Files, main: Files, branch: Files) -> tuple[Pat
     def commit(files: Files, message: str) -> None:
         for name, content in files.items():
             if content is None:
-                (repo / name).unlink()
+                run_git(repo, "--literal-pathspecs", "rm", "-q", "--", name)
                 continue
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_bytes(content)
@@ -501,9 +520,25 @@ def test_a_conflict_that_is_not_in_the_text_is_one_block_with_the_file(
             b"a\n",
             b"main\n",
             b"branch\n",
-            f"Title\n{'=' * 32}\n",
-            f"Title\n{'=' * 32}\n".encode(),
+            f"Title\n{'=' * 31}\n",
+            f"Title\n{'=' * 31}\n".encode(),
             id="a-title-with-a-line",
+        ),
+        pytest.param(
+            f"T\n{'=' * 32}\nold\n".encode(),
+            f"T\n{'=' * 32}\nmain\n".encode(),
+            f"T\n{'=' * 32}\nbranch\n".encode(),
+            f"{'=' * 32}\nboth\n",
+            f"T\n{'=' * 32}\n{'=' * 32}\nboth\n".encode(),
+            id="a-line-as-long-as-a-marker",
+        ),
+        pytest.param(
+            b"a\n" + _TEXT,
+            b"main\n" + _TEXT,
+            b"branch\r\n" + _TEXT,
+            "both\n",
+            b"both\n" + _TEXT,
+            id="crlf-on-the-branch-only",
         ),
     ],
 )
@@ -565,6 +600,64 @@ def test_a_file_of_a_rule_that_main_deleted_goes_with_a_source_conflict(tmp_path
     assert (ended.error, ended.reason, ended.taken) == (None, "", (page,))
     assert not (repo / page).exists()
     assert (repo / source).read_bytes() == b"both\n"
+
+
+@pytest.mark.parametrize(
+    ("base", "main", "branch", "reason"),
+    [
+        pytest.param(
+            {"a.txt": b"a\n" + _TEXT},
+            {"a.txt": None, "b.txt": b"main\n" + _TEXT},
+            {"a.txt": None, "c.txt": b"branch\n" + _TEXT},
+            "a.txt renamed to b.txt in HEAD and to c.txt in REBASE_HEAD",
+            id="two-new-names",
+        ),
+        pytest.param(
+            {"a.txt": b"a\n" + _TEXT},
+            {"a.txt": None, "b.txt": b"main\n" + _TEXT},
+            {"a.txt": b"branch\n" + _TEXT, "b.txt": b"new\n"},
+            "rename of a.txt -> b.txt has content conflicts AND collides with another path",
+            id="new-name-in-use",
+        ),
+        pytest.param(
+            {"n/a.txt": b"a\n"},
+            {"n/a.txt": None, "n": b"main\n"},
+            {"n/a.txt": b"branch\n"},
+            "directory in the way of n from HEAD",
+            id="file-against-folder",
+        ),
+    ],
+)
+def test_a_conflict_whose_stages_do_not_hold_the_sides_stops_with_the_message_of_git(
+    tmp_path: Path, base: Files, main: Files, branch: Files, reason: str
+) -> None:
+    """git puts a text with its own markers, or a name such as `n~HEAD`, into the stages of these
+    conflicts, so a side of a block would go into the commit with them."""
+    repo, onto = _sides(tmp_path, base, main, branch)
+    fake = ModelFake()
+
+    rebased = rebase_or_abort(repo, onto, operation=OP, model=fake, issue=5)
+
+    assert (rebased.conflict, fake.call_count) == (True, 0)
+    assert reason in rebased.reason
+
+
+def test_a_file_name_is_no_pattern_for_git(tmp_path: Path) -> None:
+    """To delete `[a].txt` leaves the file `a.txt`, which the pattern of git also names."""
+    repo, onto = _sides(
+        tmp_path,
+        {"[a].txt": b"base\n", "a.txt": b"other\n"},
+        {"[a].txt": None},
+        {"[a].txt": b"branch\n"},
+    )
+    fake = ModelFake()
+    fake.answer(_take("ours", "[a].txt"))
+
+    ended = rebase_onto(repo, onto, lambda _argv: None, operation=OP, model=fake, issue=5)
+
+    assert (ended.error, ended.reason) == (None, "")
+    assert not (repo / "[a].txt").exists()
+    assert (repo / "a.txt").read_bytes() == b"other\n"
 
 
 def test_a_binary_conflict_stops_with_the_reason_of_git_and_no_model_call(tmp_path: Path) -> None:

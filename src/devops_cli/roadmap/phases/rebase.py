@@ -213,9 +213,9 @@ def _write_files(path: Path, files: Mapping[str, str | None], *, operation: str)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(text.encode("utf-8", "surrogateescape"))
     if to_rm:
-        git(path, "rm", "-q", "-f", "--", *to_rm, operation=operation)
+        git(path, "--literal-pathspecs", "rm", "-q", "-f", "--", *to_rm, operation=operation)
     if to_add:
-        git(path, "add", "--", *to_add, operation=operation)
+        git(path, "--literal-pathspecs", "add", "--", *to_add, operation=operation)
     return None
 
 

@@ -7,11 +7,15 @@ The model conflict step gives the model numbered blocks (#12292). It stops at ea
 ## What Changes
 
 - A conflict that is not in the text is one block with the full file. The request names the sides that hold the file.
-- For each block the model takes one side or gives back a text. To take a side needs no text, so the reply for a long file stays short.
+- `git merge-tree` names the type of each conflict. The step stops with the message of git at a type whose index stages do not hold the two sides, such as two different new names of one file, or a file and a folder with the same name.
+- For each block the model takes one side or gives back a text. To take a side needs no text, so the reply for a long file stays short. The reply always names both fields, and a side together with a text is a fault.
 - The bytes outside the blocks stay as git merged them, also in a file with CRLF line ends, bytes that are no UTF-8 text or no newline at its end.
-- `git merge-file` uses `--diff-algorithm=histogram`, which is the algorithm of the rebase. The marker lines have 41 characters, because a heading can have a line of 32 equal signs.
+- `git merge-file` uses `--diff-algorithm=histogram`, which is the algorithm of the rebase. The marker lines have 32 characters, or more when a side holds a line of 32 or more equal signs.
 - The report of a stop names the fault of the second reply.
 - The step stages no file of a rule that the default branch deleted. `git add` refused such a path.
+- git reads each file name of the step as plain text. Before, the name `[a].txt` was a pattern that also matched `a.txt`.
+
+Not changed: a file that both sides added with different file modes keeps the mode of the default branch.
 
 ## Capabilities
 

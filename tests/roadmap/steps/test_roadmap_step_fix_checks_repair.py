@@ -454,7 +454,11 @@ def test_a_source_conflict_is_settled_by_the_conflict_model_and_pushed(
     fake.answer(
         ConflictResolution(
             resolved=True,
-            blocks=(ResolvedBlock(path=SOURCE, block=1, text="    return text.strip().upper()\n"),),
+            blocks=(
+                ResolvedBlock(
+                    path=SOURCE, block=1, take="text", text="    return text.strip().upper()\n"
+                ),
+            ),
         )
     )
     repair = replace(_repair([]), conflict_model=lambda _item: (fake, 32768))

@@ -14,7 +14,7 @@ The shared rebase helper SHALL run generated-document and lockfile rules first. 
 - **THEN** the request holds the file one time, and each other line of the file stays as git merged it
 
 #### Scenario: A reply that does not fit the blocks
-- **WHEN** the reply misses a block, names an unknown block, gives a block two times or keeps a conflict marker
+- **WHEN** the reply misses a block, names an unknown block, gives a block two times, gives a side together with a text or keeps a conflict marker
 - **THEN** the model gets the reason one time, and a second such reply leaves the stop unsettled
 
 #### Scenario: A file that one side deleted
@@ -24,6 +24,10 @@ The shared rebase helper SHALL run generated-document and lockfile rules first. 
 #### Scenario: A conflict that is not in the text
 - **WHEN** git reports a conflict of a file whose text merges with no conflict, such as a file that one side renamed and the other side deleted
 - **THEN** the request holds the full file as one block, and the file ends with the side that the model takes
+
+#### Scenario: A conflict whose index stages do not hold the two sides
+- **WHEN** the two sides rename one file to different names, a renamed file meets a new file of the same name, or a file meets a folder of the same name
+- **THEN** the stop stays unsettled with the message of git, and the model gets no request
 
 #### Scenario: Line ends and bytes outside the blocks
 - **WHEN** a file has CRLF line ends, bytes that are no UTF-8 text or no newline at its end
