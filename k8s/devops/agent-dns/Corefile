@@ -1,0 +1,18 @@
+# The names that the agent pods can look up (#12244, ADR 0084). Only a name of the cluster goes to
+# the name server of the cluster, which has the answer itself. No other name leaves this server.
+cluster.local:5353 {
+    errors
+    cache 30
+    forward . /etc/resolv.conf
+}
+# The proxy agent-egress looks up the public hosts, so an agent pod needs no public name. The log
+# holds each name that gets no answer.
+.:5353 {
+    errors
+    log
+    template ANY ANY {
+        rcode NXDOMAIN
+    }
+    health :8080
+    ready :8181
+}

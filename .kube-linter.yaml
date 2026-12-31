@@ -121,9 +121,9 @@ customChecks:
     remediation: >-
       Set limits.cpu and limits.memory, each above 0, on each container, init container and sidecar
       of the template. Write the whole podSpecPatch in the fixed form of
-      `k8s/devops/workflowtemplate-stage.yaml`: the class, then only the container `supervisor` of
-      Argo with its `resources`, and `limits: {cpu: <value>, memory: <value>}` on one line. Put each
-      other field and container in the template. A podSpecPatch of the spec that sets no class and
+      `k8s/devops/workflowtemplate-stage.yaml`: the class, the name server of the pod, then only the
+      container `supervisor` of Argo with its `resources`, and `limits: {cpu: <value>, memory:
+      <value>}` on one line. Put each other field and container in the template. A podSpecPatch of the spec that sets no class and
       names no containers can have each form.
     template: cel-expression
     scope:
@@ -145,7 +145,9 @@ customChecks:
             || [object.spec, t].exists(s, has(s.podSpecPatch)
               && s.podSpecPatch.matches("gvisor|ontainers")
               && !s.podSpecPatch.matches(
-                r"^runtimeClassName: gvisor\ncontainers:\n  - name: supervisor\n    resources:\n"
+                r"^runtimeClassName: gvisor\n"
+                + r"(dnsPolicy: None\ndnsConfig: \{nameservers: \[[^\[\]\n]+\]\}\n)?"
+                + r"containers:\n  - name: supervisor\n    resources:\n"
                 + r"(      requests: \{[^{}\n]+\}\n)?"
                 + r"      limits: \{cpu: [1-9][0-9]*m?, memory: [1-9][0-9]*[MG]i\}\n?$")))
         ) ? "a container of a pod under gVisor has no CPU limit or no memory limit, or the podSpecPatch does not have the fixed form" : ""
@@ -203,14 +205,16 @@ customChecks:
   # and roadmap-stage, as Argo merges them (the template, then `podMetadata`, then its own label
   # `workflows.argoproj.io/workflow`), and applies the selector of each NetworkPolicy to them. It
   # flags each rule with no `to` and each `ipBlock` that is not in an RFC 1918 range, on any port.
-  # The check does not see a policy of the environment repository, which this render does not hold.
+  # It also flags each rule that admits port 53, because the name server of the cluster answers
+  # public names too. The pods look up names on port 5353 of agent-dns, which answers cluster names
+  # only (#12244). The check does not see a policy of the environment repository, which this render does not hold.
   - name: agent-pod-public-egress
     description: >-
       Indicates when a NetworkPolicy that selects an agent pod of the roadmap admits a public
-      address.
+      address or a name server on port 53.
     remediation: >-
       Exclude the label `agent-egress-client` in the podSelector of the policy, or admit only a
-      selector or a private range. A new public host goes into
+      selector or a private range, on named ports without port 53. A new public host goes into
       k8s/devops/agent-egress/config.yaml.
     template: cel-expression
     scope:
@@ -222,6 +226,8 @@ customChecks:
             "^(10\\.[0-9.]+/([89]|[12][0-9]|3[0-2])"
             + "|172\\.(1[6-9]|2[0-9]|3[01])\\.[0-9.]+/(1[2-9]|2[0-9]|3[0-2])"
             + "|192\\.168\\.[0-9.]+/(1[6-9]|2[0-9]|3[0-2]))$"))
+          || !has(rule.ports) || rule.ports.exists(p, !has(p.port) || type(p.port) == string
+            || p.port == 53 || (has(p.endPort) && p.port <= 53 && p.endPort >= 53))
         ) && objects.exists(w, w.kind == "WorkflowTemplate"
           && w.metadata.name in ["roadmap-implement", "roadmap-stage"]
           && w.spec.templates.exists(t,
@@ -244,7 +250,56 @@ customChecks:
                       || (e.operator == "NotIn"
                         && !(labels.filter(m, e.key in m)[0][e.key] in e.values)))
                     : e.operator in ["DoesNotExist", "NotIn"]))))
-        ) ? "an agent pod of the roadmap reaches a public address without the proxy agent-egress" : ""
+        ) ? "an agent pod of the roadmap reaches a public address without the proxy agent-egress, or a name server on port 53" : ""
+  # The pods also need the address of agent-dns as their only name server. Without it, the policy
+  # refuses each lookup, and the unit fails after a long wait (#12244). The address is in three places, so the check compares them: the parameter of the
+  # template reads the ConfigMap, and the ConfigMap equals `clusterIP` of the Service.
+  - name: agent-pod-dns
+    description: >-
+      Indicates when an agent pod of the roadmap does not have Service agent-dns as its only name
+      server.
+    remediation: >-
+      Set `dnsPolicy: None` and the parameter `agent-dns` as the one name server in the podSpecPatch
+      of the template. Read the parameter from key `address` of ConfigMap agent-dns-address, and
+      give that key the `clusterIP` of Service agent-dns.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "WorkflowTemplate" && object.spec.templates.exists(t,
+          has(t.metadata) && has(t.metadata.labels) && "agent-egress-client" in t.metadata.labels
+          && !(has(t.podSpecPatch) && t.podSpecPatch.contains(
+              "\ndnsPolicy: None\ndnsConfig: {nameservers: [\"{{workflow.parameters.agent-dns}}\"]}\n")
+            && object.spec.arguments.parameters.exists(p, p.name == "agent-dns" && has(p.valueFrom)
+              && p.valueFrom.configMapKeyRef.name == "agent-dns-address"
+              && p.valueFrom.configMapKeyRef.key == "address")
+            && objects.exists(m, m.kind == "ConfigMap" && m.metadata.name == "agent-dns-address"
+              && objects.exists(s, s.kind == "Service" && s.metadata.name == "agent-dns"
+                && s.spec.clusterIP == m.data["address"])))
+        ) ? "an agent pod of the roadmap does not have Service agent-dns as its only name server" : ""
+  # The name server of the agent pods forwards cluster names only. The proxy agent-egress looks up the
+  # public hosts, so a second `forward`, or one in the block of all names, has no use (#12244).
+  - name: agent-dns-cluster-names
+    description: >-
+      Indicates when the name server of the agent pods sends a name outside the cluster domain to
+      another name server.
+    remediation: >-
+      Keep one `forward` in the block `cluster.local:5353` of k8s/devops/agent-dns/Corefile, and
+      answer each other name with NXDOMAIN in the block `.:5353`.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "ConfigMap" && has(object.metadata.labels)
+        && "app.kubernetes.io/name" in object.metadata.labels
+        && object.metadata.labels["app.kubernetes.io/name"] == "agent-dns"
+        && !(object.data["Corefile"].matches(
+            r"^(#.*\n)*cluster\.local:5353 \{\n(    [a-z]+( [0-9]+)?\n)*    forward \. /etc/resolv\.conf\n\}\n"
+            + r"(#.*\n)*\.:5353 \{\n(    [a-z]+( :[0-9]+)?\n)*    template ANY ANY \{\n        rcode NXDOMAIN\n    \}\n"
+            + r"(    [a-z]+( :[0-9]+)?\n)*\}\n$"))
+        ? "the name server of the agent pods sends names outside the cluster to another server" : ""
   # The other half: the agent pods have no public egress, so each container that runs a phase needs
   # the address of the proxy, and `NO_PROXY` keeps the cluster services direct (#11328).
   - name: agent-pod-egress-proxy

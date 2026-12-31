@@ -1,0 +1,24 @@
+# The address of the name server of the agent pods (#12244). It is fixed, because the pods name it as
+# an address. It must equal `address` of address.yaml, and the environment patches both.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-dns
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: agent-dns
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  type: ClusterIP
+  clusterIP: 192.0.2.53
+  selector:
+    app.kubernetes.io/name: agent-dns
+  ports:
+    - name: dns-udp
+      port: 53
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP

@@ -41,6 +41,12 @@ spec:
       # Target branch and clone path of the submitting round (#4621).
       - name: branch
       - name: worktree
+      # The address of the name server of the agent pod, which answers cluster names only (#12244).
+      - name: agent-dns
+        valueFrom:
+          configMapKeyRef:
+            name: agent-dns-address
+            key: address
   synchronization:
     mutexes:
       - name: "item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}"
@@ -275,6 +281,8 @@ spec:
       # kubelet sets it when each container has one. So `supervisor` gets limits too (#11984).
       podSpecPatch: |
         runtimeClassName: gvisor
+        dnsPolicy: None
+        dnsConfig: {nameservers: ["{{workflow.parameters.agent-dns}}"]}
         containers:
           - name: supervisor
             resources:
