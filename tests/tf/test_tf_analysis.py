@@ -655,6 +655,7 @@ def test_read_plan_drift_flags_and_saved_plan_checks(tmp_path: Path, process_fak
     result = read_plan_drift(tmp_path)
 
     plan_call = next(c for c in process_fake.calls if "plan" in c.argv)
+    assert plan_call.argv[:3] == ("tofu", "plan", "-no-color")
     assert "-refresh-only" in plan_call.argv
     assert "-detailed-exitcode" in plan_call.argv
     assert "-lock=false" in plan_call.argv
