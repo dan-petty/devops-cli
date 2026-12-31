@@ -2,14 +2,15 @@
 (#10937).
 
 The first tests read `src/devops_cli/design/css/docs-site.css`. The tests with the mark `browser`
-build a site with four pages, a site with one page and a site with diagrams, serve them on the
-loopback interface, and open them at 400 px and 1280 px in the light and the dark scheme. `chrome_page`
-(`tests/support/chrome.py`) opens a page in the Google Chrome of the runner image; the test skips
+build a site with four pages, a site with one page, a site with diagrams and a site with a picture
+pair, serve them on the loopback interface, and open them at 400 px and 1280 px in the light and the
+dark scheme. `chrome_page` (`tests/support/chrome.py`) opens a page in the Google Chrome of the runner image; the test skips
 where Chrome is absent.
 """
 
 from __future__ import annotations
 
+import base64
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -26,7 +27,7 @@ from playwright.sync_api import Browser, Page, Route
 from devops_cli.design import THEME_MODES, ThemeMode, tokens
 from devops_cli.docs.vue_pages import build_vue_docs_site
 from tests.support.design_tokens import package_css, style_rules
-from tests.support.docs_site import SITE_SHA, pin_mermaid, write_files
+from tests.support.docs_site import SITE_SHA, picture_pair, pin_mermaid, write_files
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.waits import POLL_INTERVAL_SECONDS
 
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 _BUILT_AT: Final[datetime] = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)
 _BREAKPOINT_MD: Final[str] = "@media (min-width: 40rem)"
 _BREAKPOINT_LG: Final[str] = "@media (min-width: 75rem)"
+_DARK_SCHEME: Final[str] = "@media (prefers-color-scheme: dark)"
 _VAR = re.compile(r"var\(--([a-z0-9-]+)")
 _CLASS = re.compile(r"\.([a-z][a-z0-9_-]*)")
 # A number with a length unit or a time unit. A percentage, a fraction (`1fr`) and a number with
@@ -95,7 +97,7 @@ _LIBRARY: Final[str] = """window.mermaid = {
 _DIAGRAM_WIDTH: Final[int] = 900
 _DIAGRAM_PAGE: Final[str] = (
     "# Diagrams\n\n```mermaid\nflowchart LR\n    a --> b\n```\n\n"
-    "```mermaid\nbroken\n```\n\n```mermaid\nflowchart TD\n    c --> d\n```\n"
+    "```mermaid\nbroken\n```\n\n## The `second` part\n\n```mermaid\nflowchart TD\n    c --> d\n```\n"
 )
 _DIAGRAMS_JS: Final[str] = """() => {
     const root = document.documentElement;
@@ -114,6 +116,34 @@ _DIAGRAMS_JS: Final[str] = """() => {
             shown: code.checkVisibility(),
         })),
         configs: window.mermaid?.configs ?? [],
+    };
+}"""
+
+# A PNG file of one pixel.
+_PICTURE: Final[bytes] = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+)
+_PICTURE_PAGE: Final[str] = (
+    f"# Pictures\n\n{picture_pair('docs/assets/light.png', 'docs/assets/dark.png')}"
+)
+# The names of the pictures that the page shows and that the browser has loaded.
+_PICTURES_JS: Final[str] = """() => [...document.querySelectorAll('.docs-site__prose img')]
+    .filter((img) => img.checkVisibility() && img.complete && img.naturalWidth > 0)
+    .map((img) => img.src.split('/').at(-1))"""
+# The green-bar bands of a code block: the height of one band, the distance from one band to the
+# next, the line height of the code, and the distance from the first band to the first line.
+_BANDS_JS: Final[str] = """() => {
+    const code = document.querySelector('.docs-site__code code');
+    const panel = getComputedStyle(code.parentElement);
+    const edge = code.parentElement.getBoundingClientRect().top;
+    const pixels = (value) => parseFloat(value.match(/([\\d.]+)px/)[1]);
+    return {
+        band: pixels(panel.backgroundImage.split('linear-gradient').at(-1)),
+        period: pixels(panel.backgroundSize.split(',').at(-1)),
+        line: parseFloat(getComputedStyle(code).lineHeight),
+        offset: code.getBoundingClientRect().top - edge
+            - parseFloat(panel.borderTopWidth) - parseFloat(panel.paddingTop),
+        origin: panel.backgroundOrigin.split(', ').at(-1),
     };
 }"""
 
@@ -262,8 +292,8 @@ def test_the_frame_stylesheet_reads_only_token_variables() -> None:
     ) == ([], False, [])
 
 
-def test_each_media_rule_of_the_frame_stylesheet_is_the_medium_breakpoint() -> None:
-    assert {rule.media for rule in _rules()} == {"", _BREAKPOINT_MD, _BREAKPOINT_LG}
+def test_each_media_rule_of_the_frame_stylesheet_is_a_breakpoint_or_the_dark_scheme() -> None:
+    assert {rule.media for rule in _rules()} == {"", _BREAKPOINT_MD, _BREAKPOINT_LG, _DARK_SCHEME}
 
 
 def test_each_class_of_the_frame_stylesheet_is_a_frame_class_or_a_phosphor_class() -> None:
@@ -348,7 +378,7 @@ def _write_repository(root: Path, *, pages: bool) -> Path:
     )
     if pages:
         (root / "docs").mkdir()
-        (root / "AGENTS.md").write_text("# Agent rules\n\nRules.\n", encoding="utf-8")
+        (root / "CONTEXT.md").write_text("# Project terms\n\nTerms.\n", encoding="utf-8")
         (root / "CHANGELOG.md").write_text("# Changelog\n\nChanges.\n", encoding="utf-8")
         (root / "docs" / "guide.md").write_text(
             "# Install guide\n\nThe steps to install the tool.\n", encoding="utf-8"
@@ -375,7 +405,8 @@ class _QuietHandler(SimpleHTTPRequestHandler):
 @pytest.fixture
 def site_url(tmp_path: Path, process_fake: ProcessFake) -> Iterator[str]:
     """The URL of a directory that holds the site `pages/` with four pages, the site `single/` with
-    one page and the site `diagrams/` with one page of diagrams."""
+    one page, the site `diagrams/` with one page of diagrams and the site `frame-demo/` with a
+    picture pair. The last one has the path that GitHub Pages gives the repository."""
     process_fake.answer(
         lambda call: "git" in call.argv[0] and "show" in call.argv,
         ProcessAnswer(stdout=f"{SITE_SHA}\n0123456\n2026-12-15\n"),
@@ -392,6 +423,11 @@ def site_url(tmp_path: Path, process_fake: ProcessFake) -> Iterator[str]:
     write_files(repo, {"README.md": _DIAGRAM_PAGE})
     pin_mermaid(process_fake, repo, _LIBRARY)
     build_vue_docs_site(repo, output_dir=built / "diagrams", strict=True, built_at=_BUILT_AT)
+    repo = tmp_path / "pictures" / "frame-demo"
+    write_files(repo, {"README.md": _PICTURE_PAGE, "docs/assets/.gitkeep": ""})
+    for theme in THEME_MODES:
+        (repo / f"docs/assets/{theme}.png").write_bytes(_PICTURE)
+    build_vue_docs_site(repo, output_dir=built / "frame-demo", strict=True, built_at=_BUILT_AT)
     server = _serve(built)
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -689,8 +725,8 @@ def test_a_diagram_is_drawn_in_its_own_scroll_box_with_its_source(
     chrome_page: Page, site_url: str, theme: ThemeMode, width: int
 ) -> None:
     """The bundle draws each Mermaid fence in the colors of the tokens (#11807). A diagram keeps its
-    size, so its text does not shrink at 400 px: it scrolls in a box with a name, and the page does
-    not. Its source is in a closed box after it. A diagram that Mermaid refuses stays a code block."""
+    size, so its text does not shrink at 400 px: it scrolls in a box, and the page does not. The
+    name of the box holds the nearest heading before the diagram (#12142). Its source is in a closed box after it. A diagram that Mermaid refuses stays a code block."""
     errors = _watch(chrome_page)
     _open(chrome_page, f"{site_url}/diagrams/", width=width, theme=theme)
 
@@ -701,7 +737,10 @@ def test_a_diagram_is_drawn_in_its_own_scroll_box_with_its_source(
         "scrolls": width == _NARROW,
         "fill": tokens(theme)["color-surface"],
     }
-    assert drawn["views"] == [{"name": "Diagram 1", **view}, {"name": "Diagram 3", **view}]
+    assert drawn["views"] == [
+        {"name": "Diagram 1: Diagrams", **view},
+        {"name": "Diagram 3: The second part", **view},
+    ]
     assert drawn["sideways"] == 0
     assert drawn["sources"] == [
         {
@@ -756,3 +795,88 @@ def test_a_reader_without_scripts_sees_the_source_of_each_diagram(
         context.close()
 
     assert shown == [True, True, True]
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_a_picture_pair_follows_the_theme_of_the_page_and_loads_one_picture(
+    chrome_page: Page, site_url: str, theme: ThemeMode
+) -> None:
+    """The page shows the picture of the color scheme of the system, and a key of the theme switch
+    selects the other picture (#12139). The browser loads that one only when the page shows it."""
+    errors = _watch(chrome_page)
+    loaded: list[str] = []
+    chrome_page.on(
+        "request",
+        lambda request: (
+            loaded.append(request.url.rsplit("/", 1)[-1])
+            if request.resource_type == "image" and "/docs/assets/" in request.url
+            else None
+        ),
+    )
+    other = next(mode for mode in THEME_MODES if mode != theme)
+
+    _open(chrome_page, f"{site_url}/frame-demo/", width=_WIDE, theme=theme)
+    chrome_page.wait_for_function(f"({_PICTURES_JS})().length === 1")
+    shown = [(chrome_page.evaluate(_PICTURES_JS), list(loaded))]
+    for choice, mode in ((other, other), ("system", theme)):
+        chrome_page.click(f'[data-theme-choice="{choice}"]')
+        chrome_page.wait_for_function(f"({_PICTURES_JS})()[0] === '{mode}.png'")
+        shown.append((chrome_page.evaluate(_PICTURES_JS), list(loaded)))
+
+    first, second = f"{theme}.png", f"{other}.png"
+    assert shown == [
+        ([first], [first]),
+        ([second], [first, second]),
+        ([first], [first, second]),
+    ]
+    assert errors == []
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("path", ["none", "docs/guide/none/"], ids=["depth-1", "depth-3"])
+def test_the_404_page_has_its_styles_and_its_home_link_at_each_depth(
+    chrome_page: Page, site_url: str, path: str
+) -> None:
+    """GitHub Pages gives the file `404.html` at the address that the site does not hold, so the
+    page cannot count on its own path (#12142)."""
+    address = f"{site_url}/frame-demo/{path}"
+    not_found = chrome_page.request.get(f"{site_url}/frame-demo/404.html").body()
+    chrome_page.route(
+        address, lambda route: route.fulfill(status=404, content_type="text/html", body=not_found)
+    )
+    failed: list[str] = []
+    chrome_page.on(
+        "response", lambda answer: failed.append(answer.url) if answer.status >= 400 else None
+    )
+
+    measured = _open(chrome_page, address, width=_WIDE, theme="dark")
+
+    assert failed == [address]
+    assert (
+        Color(measured["background"]).convert("srgb").to_string(hex=True)
+        == tokens("dark")["color-bg"]
+    )
+    chrome_page.click(".docs-site__main .phosphor-button")
+    chrome_page.wait_for_url(f"{site_url}/frame-demo/")
+    assert chrome_page.text_content("h1") == "Pictures"
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+def test_a_band_of_a_code_block_is_whole_lines_of_its_text(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """Paper has a line on each edge of a band. A band of another height cuts the text (#12142)."""
+    _watch(chrome_page)
+    _open(chrome_page, f"{site_url}/pages/", width=width, theme="light")
+
+    bands: dict[str, Any] = chrome_page.evaluate(_BANDS_JS)
+
+    lines = bands["band"] / bands["line"]
+    assert lines == pytest.approx(max(round(lines), 1))
+    assert bands["period"] == pytest.approx(2 * bands["band"])
+    assert (bands["origin"], bands["offset"]) == ("content-box", pytest.approx(0))

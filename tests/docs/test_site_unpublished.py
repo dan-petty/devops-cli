@@ -1,5 +1,6 @@
-"""The root documents that a repository keeps out of its docs site with `docs.unpublished` of
-`.devops/project.toml`, in the two renderers (#10930)."""
+"""The documents that the two renderers keep out of a docs site: the root documents that
+`docs.unpublished` of `.devops/project.toml` names (#10930), and the instructions for agents
+(#12142)."""
 
 from __future__ import annotations
 
@@ -46,8 +47,8 @@ def _stub_git(process_fake: ProcessFake) -> None:
 def _vue_repository(root: Path, project_file: str | None) -> Path:
     """A repository with a home page that links to two root documents."""
     files = {
-        "README.md": "# Demo\n\nSee [the agent rules](AGENTS.md#rules) and [the changes](CHANGELOG.md).\n",
-        "AGENTS.md": "# Agent rules\n\n## Rules\n\nUnmistakable agent text.\n",
+        "README.md": "# Demo\n\nSee [the terms](CONTEXT.md#terms) and [the changes](CHANGELOG.md).\n",
+        "CONTEXT.md": "# Project terms\n\n## Terms\n\nUnmistakable terms text.\n",
         "CHANGELOG.md": "# Changelog\n",
         "docs/guide.md": "# Guide\n",
     }
@@ -71,7 +72,7 @@ def test_the_vue_site_holds_no_page_nav_entry_or_search_entry_of_an_unpublished_
     """A document that the profile names is not a page: the strict build passes, the navigation
     and the search index do not list it, and a link to it goes to the file on GitHub."""
     _stub_git(process_fake)
-    repo = _vue_repository(tmp_path / "demo", '[docs]\nunpublished = ["AGENTS.md"]\n')
+    repo = _vue_repository(tmp_path / "demo", '[docs]\nunpublished = ["CONTEXT.md"]\n')
     out_dir = tmp_path / "site"
 
     report = build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
@@ -83,11 +84,11 @@ def test_the_vue_site_holds_no_page_nav_entry_or_search_entry_of_an_unpublished_
         report.built_pages,
         report.defects is not None and report.defects.outside_nav,
         sorted(entry["href"] for entry in search),
-        "Unmistakable agent text" in json.dumps(search),
+        "Unmistakable terms text" in json.dumps(search),
         # The navigation is the one part of the home page that links to the guide.
         'href="docs/guide/"' in home,
-        'href="AGENTS/' in home or "Agent rules" in home,
-        f'href="{_BLOB}/AGENTS.md#rules"' in home,
+        'href="CONTEXT/' in home or "Project terms" in home,
+        f'href="{_BLOB}/CONTEXT.md#terms"' in home,
         'href="CHANGELOG/"' in home,
     ) == (
         [".", "CHANGELOG", "docs/guide"],
@@ -115,7 +116,7 @@ def test_a_repository_that_names_no_document_gets_the_same_vue_site(
     build_vue_docs_site(empty, output_dir=tmp_path / "empty-site", built_at=_BUILT_AT)
 
     plain_files = _site_files(tmp_path / "plain-site")
-    assert "AGENTS/index.html" in plain_files
+    assert "CONTEXT/index.html" in plain_files
     assert plain_files == _site_files(tmp_path / "empty-site")
 
 
@@ -124,9 +125,9 @@ def test_the_zensical_stage_holds_no_unpublished_document(tmp_path: Path) -> Non
     a link to it goes to the file on GitHub."""
     repo = write_site_repository(tmp_path / "repo", "# Site\n\nSee [the terms](CONTEXT.md).\n")
     write_files(
-        repo, {".devops/project.toml": '[docs]\nunpublished = ["CONTEXT.md", "AGENTS.md"]\n'}
+        repo, {".devops/project.toml": '[docs]\nunpublished = ["CONTEXT.md", "SECURITY.md"]\n'}
     )
-    (repo / "AGENTS.md").unlink()
+    (repo / "SECURITY.md").unlink()
 
     staged = stage_site(repo, tmp_path / "stage", _BUILD)
 
@@ -140,7 +141,6 @@ def test_the_zensical_stage_holds_no_unpublished_document(tmp_path: Path) -> Non
             "CONTRIBUTING.md",
             "README.md",
             "RELEASE_CYCLE.md",
-            "SECURITY.md",
         ],
         f"# Site\n\nSee [the terms](https://github.com/example/site/blob/{SITE_SHA}/CONTEXT.md).\n",
     )
@@ -150,8 +150,8 @@ def test_the_zensical_stage_holds_no_unpublished_document(tmp_path: Path) -> Non
     ("names", "refused"),
     [
         pytest.param('["NOTES.md"]', ["NOTES.md"], id="not-a-root-document"),
-        pytest.param('["docs/guide.md", "AGENTS.md"]', ["docs/guide.md"], id="a-page-of-docs"),
-        pytest.param('["README.md", "AGENTS.md"]', ["README.md"], id="the-home-page"),
+        pytest.param('["docs/guide.md", "CONTEXT.md"]', ["docs/guide.md"], id="a-page-of-docs"),
+        pytest.param('["README.md", "CONTEXT.md"]', ["README.md"], id="the-home-page"),
     ],
 )
 def test_a_name_that_the_site_cannot_leave_out_is_refused(
@@ -226,16 +226,80 @@ def test_the_vue_site_drops_a_nav_entry_of_an_unpublished_document(
     and the strict build passes."""
     _stub_git(process_fake)
     repository = _vue_repository(
-        tmp_path / "demo", '[docs]\nunpublished = ["AGENTS.md", "CHANGELOG.md"]\n'
+        tmp_path / "demo", '[docs]\nunpublished = ["CONTEXT.md", "CHANGELOG.md"]\n'
     )
     write_files(
         repository,
         {
-            ".nav.yml": "nav:\n  - Home: README.md\n  - Project:\n      - AGENTS.md\n  - Guide: docs/guide.md\n"
+            ".nav.yml": "nav:\n  - Home: README.md\n  - Project:\n      - CONTEXT.md\n  - Guide: docs/guide.md\n"
         },
     )
 
     build_vue_docs_site(repository, output_dir=tmp_path / "site", built_at=_BUILT_AT, strict=True)
     home = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
 
-    assert ("AGENTS/" in home, ">Project<" in home, "docs/guide/" in home) == (False, False, True)
+    assert ("CONTEXT/" in home, ">Project<" in home, "docs/guide/" in home) == (False, False, True)
+
+
+def _with_agent_documents(repository: Path) -> Path:
+    """`repository` with instructions for agents at the root and in `docs/`, a navigation file that
+    lists one, and a guide that links to two."""
+    write_files(
+        repository,
+        {
+            "AGENTS.md": "# Agent rules\n\n## Rules\n",
+            "CLAUDE.md": "# Agent rules\n",
+            "GEMINI.md": "# Agent rules\n",
+            "docs/guide/AGENTS.md": "# Agent rules\n",
+            "docs/guide/page.md": "[root](../../AGENTS.md#rules) and [folder](AGENTS.md)\n",
+            ".nav.yml": "nav:\n  - Home: README.md\n  - AGENTS.md\n  - docs/guide/page.md\n",
+        },
+    )
+    return repository
+
+
+def test_the_instructions_for_agents_are_no_pages_of_a_vue_site(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A reader of the site gets no page of rules for agents, with no setting. The strict build
+    passes with a navigation file that lists one, and a link goes to the file on GitHub."""
+    _stub_git(process_fake)
+    repo = _with_agent_documents(_vue_repository(tmp_path / "demo", None))
+    out_dir = tmp_path / "site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    guide = (out_dir / "docs/guide/page/index.html").read_text(encoding="utf-8")
+    assert (
+        [name for name in _site_files(out_dir) if "AGENTS" in name or "MINI" in name],
+        "Agent rules" in (out_dir / "search-index.json").read_text(encoding="utf-8"),
+        "Agent rules" in guide,
+        f'href="{_BLOB}/AGENTS.md#rules"' in guide,
+        f'href="{_BLOB}/docs/guide/AGENTS.md"' in guide,
+    ) == ([], False, False, True, True)
+
+
+def test_the_instructions_for_agents_are_not_in_the_zensical_stage(tmp_path: Path) -> None:
+    staged = stage_site(
+        _with_agent_documents(write_site_repository(tmp_path / "repo")), tmp_path / "stage", _BUILD
+    )
+
+    blob = f"https://github.com/example/site/blob/{SITE_SHA}"
+    assert (
+        [path for path in staged.pages_dir.rglob("*.md") if "Agent rules" in path.read_text()],
+        (staged.pages_dir / "docs/guide/page.md").read_text(encoding="utf-8"),
+    ) == ([], f"[root]({blob}/AGENTS.md#rules) and [folder]({blob}/docs/guide/AGENTS.md)\n")
+
+
+def test_a_repository_can_still_name_the_instructions_for_agents(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A project file that left `AGENTS.md` out before #12142 stays valid, and changes nothing."""
+    _stub_git(process_fake)
+    sites = []
+    for name, project_file in (("named", '[docs]\nunpublished = ["AGENTS.md"]\n'), ("plain", None)):
+        repo = _with_agent_documents(_vue_repository(tmp_path / name / "demo", project_file))
+        build_vue_docs_site(repo, output_dir=tmp_path / name / "site", built_at=_BUILT_AT)
+        sites.append(_site_files(tmp_path / name / "site"))
+
+    assert sites[0] == sites[1]

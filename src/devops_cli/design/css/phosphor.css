@@ -203,6 +203,9 @@
 /*
  * The layers, from the top: the tractor-feed holes of the left and the right strip, the feed
  * strips with a perforation line, the bloom of the glass, and the green-bar bands or scan lines.
+ * A green-bar band is one line of the text of the panel (`1lh`), and the first band is behind the
+ * first line, so the bands and the lines stay together. The tokens limit the height of a band to
+ * the scan lines of the glass.
  * The padding holds the feed width in both themes. In the dark theme `color.strip` and
  * `color.hole` are clear, so glass shows no strip and its scan lines go across the full width.
  */
@@ -223,11 +226,8 @@
       var(--color-strip) 0
     ),
     radial-gradient(ellipse at 50% 40%, var(--color-glow-screen), transparent 70%),
-    repeating-linear-gradient(
-      to bottom,
-      var(--color-band) 0 var(--size-band),
-      transparent 0 var(--size-band-period)
-    );
+    linear-gradient(to bottom, var(--color-band) min(var(--size-band), 1lh), transparent 0);
+  background-origin: padding-box, padding-box, padding-box, padding-box, content-box;
   background-position: left top, right top, left top, left top, left top;
   background-repeat: repeat-y, repeat-y, no-repeat, no-repeat, repeat;
   background-size:
@@ -235,7 +235,7 @@
     var(--size-feed) var(--size-feed),
     auto,
     auto,
-    auto;
+    auto min(var(--size-band-period), 2lh);
 }
 
 /* ---------- Card ---------- */

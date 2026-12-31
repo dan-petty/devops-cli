@@ -352,7 +352,7 @@ A button of the login page under the pointer SHALL have `color.bg` on `color.fg`
 - **THEN** the button under the pointer has `color.bg` on `color.fg`, and the focused element has an outline of 2 px or more with 3:1 or more on the panel
 
 ### Requirement: The component stylesheet of the phosphor layer holds no literal value
-`src/devops_cli/design/css/phosphor.css` SHALL hold one class with the prefix `phosphor-` for each component of the table "Components" of `docs/DESIGN.md`, and the hero frame `phosphor-hero`. Each selector SHALL start at a class of the layer. Each declaration SHALL take its lengths, times and colors from token variables. Only a declaration for forced colors SHALL name a system color. Each `@media` rule SHALL be a breakpoint width, the reduced-motion query or the forced-colors query.
+`phosphor.css` SHALL hold one class with the prefix `phosphor-` for each component of the table "Components" of `docs/DESIGN.md`, and the hero frame `phosphor-hero`. Each selector SHALL start at such a class. Each declaration SHALL take its times and colors from token variables, and its lengths from them or from the line height (`lh`). Only a rule for forced colors SHALL name a system color. Each `@media` rule SHALL be a breakpoint width, the reduced-motion query or the forced-colors query.
 
 #### Scenario: The stylesheet holds the 15 components
 - **WHEN** the test compares the blocks of the classes of the stylesheet with the table "Components"
@@ -360,7 +360,7 @@ A button of the login page under the pointer SHALL have `color.bg` on `color.fg`
 
 #### Scenario: The stylesheet reads only variables
 - **WHEN** the test reads each declaration of the stylesheet
-- **THEN** no value holds a number with a length unit or a time unit, no `var()` reads an unknown variable, and the text holds no `color-mix(`
+- **THEN** no value holds a number with a time unit or with a length unit that is not `lh`, no `var()` reads an unknown variable, and the text holds no `color-mix(`
 
 #### Scenario: A system color is only for forced colors
 - **WHEN** the test reads each declaration that names a system color
@@ -514,6 +514,15 @@ A menu of Argo CD SHALL have `color.bg` with a line of `color.border-strong` aro
 #### Scenario: The grounds are measured
 - **WHEN** the test converts the four built colors of the light and of the dark theme to OKLCh
 - **THEN** no chroma is more than 0.02
+
+### Requirement: A green-bar band is one line of the text of its panel
+
+In the light theme, a band of `phosphor-screen` SHALL have the height of one line of the text of the panel, and the gap after it the same height. The first band SHALL start at the first line. `size.band` and `size.band-period` SHALL limit the two heights, so the scan lines of the dark theme keep the height of the tokens.
+
+#### Scenario: Google Chrome draws a code block of a docs site
+
+- **WHEN** Google Chrome opens a page with a code block at 400 px and at 1280 px in the light color scheme
+- **THEN** the height of a band is a whole number of lines of the code, the distance between two bands is two times the height, and the first band starts at the top of the first line
 
 ### Requirement: The export command writes the stylesheet of one hosted service
 `devops design export --service <service> --out <dir>` SHALL write `<service>.css` with the bytes of the package data to the directory, and no other file. The option SHALL take each service of `HOSTED_UIS`. With `--check`, the command SHALL compare that file only.

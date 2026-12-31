@@ -78,7 +78,7 @@ _COMPUTED: Final[str] = """() => {
 _CLASS = re.compile(r"\.(phosphor-[a-z0-9_-]+)")
 _VAR = re.compile(r"var\(--([a-z0-9-]+)")
 # A number with a length unit or a time unit. A percentage, a fraction (`1fr`) and a number with
-# no unit are not sizes of the design.
+# no unit are not sizes of the design. The line height (`1lh`) follows the text, so it is allowed.
 _SIZE_LITERAL = re.compile(
     r"(?<![a-z0-9_-])\d*\.?\d+(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|cm|mm|in|ms|s)\b"
 )
