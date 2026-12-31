@@ -6,7 +6,7 @@ See `proposal.md` for the motivation.
 
 The Vue build renders one page in `_render_page_article` (`src/devops_cli/docs/vue_pages.py:1099`). It parses the Markdown to `markdown-it` tokens, calls `_address_images` (`src/devops_cli/docs/vue_pages.py:402`) on the tokens, renders them, and then calls `_rewrite_internal_md_links` (`src/devops_cli/docs/vue_pages.py:384`) on the rendered HTML. That last step matches `href="..."` with `_MD_LINK_RE` (`src/devops_cli/docs/vue_pages.py:77`) and writes the page address back into the HTML with no escape.
 
-Five call sites read a link destination with `urlsplit`: `_rewrite_internal_md_links` (`src/devops_cli/docs/vue_pages.py:389`), `_address_images` (`src/devops_cli/docs/vue_pages.py:410`), `_GitHubLinks.target` (`src/devops_cli/docs/site.py:487`), `_names_an_image` (`src/devops_cli/docs/site.py:587`) and `_missing_anchor` (`src/devops_cli/docs/vue_pages.py:1218`). Each of them lets `ValueError` out. A probe of this checkout on 2026-12-31 returned `ValueError: Invalid IPv6 URL` from `_rewrite_internal_md_links`, from `_GitHubLinks.target` and from `_names_an_image` for `http://[foo/x.md`.
+Five call sites read a link destination with `urlsplit`: `_rewrite_internal_md_links` (`src/devops_cli/docs/vue_pages.py:389`), `_address_images` (`src/devops_cli/docs/vue_pages.py:410`), `_GitHubLinks.target` (`src/devops_cli/docs/site.py:487`), `_names_an_image` (`src/devops_cli/docs/site.py:587`) and `_missing_anchor` (`src/devops_cli/docs/vue_pages.py:1218`). Each of them lets `ValueError` out. A probe of this checkout on 2026-12-31 returned `ValueError: Invalid IPv6 URL` from `_rewrite_internal_md_links`, from `_GitHubLinks.target` and from `_names_an_image` for `http://[foo:bar]/x.md`.
 
 `SiteDefects` (`src/devops_cli/docs/site.py:148`) holds `raw_html` and `missing_anchors`; `devops docs site build` prints one warning for each of their records (`src/devops_cli/commands/docs.py:273`).
 
@@ -40,9 +40,11 @@ A new `_split_destination(destination: str) -> SplitResult | None` in `src/devop
 
 - `_address_images` keeps an image whose destination it returns `None` for.
 - `_address_links` keeps a link whose destination it returns `None` for.
-- `_GitHubLinks.target` returns `None`, so `_rewrite_page` keeps the destination text.
+- `_GitHubLinks.target` returns `None` and records the finding, so `_rewrite_page` keeps the destination text.
 - `_names_an_image` returns `False`, so a link with a malformed host is a link.
 - `_missing_anchor` returns `None`, so a link with a malformed host is no missing-anchor finding.
+
+`markdown-it` percent-encodes the `[` of `http://[foo/x.md` to `http://%5Bfoo/x.md`, which `urlsplit` accepts. The tests of both renderers use `http://[foo:bar]/x.md`, which `urlsplit` rejects in the raw text and in the token.
 
 ### Decision: one `MalformedLink` record per page and link
 
@@ -56,7 +58,7 @@ class MalformedLink(BaseModel):
 
 with `model_config = ConfigDict(frozen=True, extra="forbid")`, as `MissingAnchor` (`src/devops_cli/docs/site.py:138`). `SiteDefects` gains `malformed_links: list[MalformedLink] = Field(default_factory=list)`.
 
-A small `_MalformedLinks` collector in `src/devops_cli/docs/site.py` holds the findings in an ordered map keyed by `(page, link)`, so one page that holds the same malformed link twice gives one finding. `_GitHubLinks` takes the collector in its constructor; `_rewrite_page` passes the page name; the Vue build passes the collector to `_render_page_article` and to `_missing_anchors`, and builds the findings into `SiteDefects.malformed_links`.
+The finding has one source: `_rewrite_page` (`src/devops_cli/docs/site.py:503`). Both renderers call it, and it reads the raw text of the page, so both give the same page and the same link. `_GitHubLinks` holds the findings in the list `malformed`; the Vue build and the stage collapse it with `dict.fromkeys`, so one page that holds the same malformed link twice gives one finding. `_address_links`, `_address_images`, `_missing_anchor` and `_names_an_image` only keep such a link and record nothing, so the token text and the raw text cannot make two findings for one link.
 
 `StagedSite` gains `malformed_links: list[MalformedLink] = Field(default_factory=list)`, and `build_site` copies `staged.malformed_links` into the `defects` that it returns (`src/devops_cli/docs/site.py:361`).
 
@@ -74,7 +76,8 @@ A small `_MalformedLinks` collector in `src/devops_cli/docs/site.py` holds the f
 ## Risks / Trade-offs
 
 - A token rewrite runs before the heading ids and the scroll boxes are named (`src/devops_cli/docs/vue_pages.py:1113`), so the address is in the HTML before those steps. Neither step reads an `href`.
-- `_MalformedLinks` keys on the raw destination text. Two spellings of one malformed link, such as one with a fragment, give two findings. That is the intent: the finding names the text of the link.
+- `_GitHubLinks.malformed` keys on the raw destination text. Two spellings of one malformed link, such as one with a fragment, give two findings. That is the intent: the finding names the text of the link.
+- The finding of the Vue build needs a repository URL: `_rewrite_page` runs only when the build has an address of the repository. A repository with no origin URL and no `zensical.toml` has no link change and no finding.
 
 ## Open Questions
 

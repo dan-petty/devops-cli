@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,7 +12,9 @@ import yaml
 
 from devops_cli.docs.site import (
     BuildData,
+    MalformedLink,
     SiteDefects,
+    build_site,
     check_built_site,
     read_build_data,
     stage_site,
@@ -28,7 +31,7 @@ from tests.support.docs_site import (
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
-    from tests.support.fakes.process import ProcessFake
+    from tests.support.fakes.process import ProcessCall, ProcessFake
 
 SHA = SITE_SHA
 BLOB = f"https://github.com/example/site/blob/{SHA}"
@@ -416,3 +419,44 @@ def test_a_site_with_no_npm_pins_starts_no_npm(tmp_path: Path, process_fake: Pro
 
     assert process_fake.calls == []
     assert not (staged.pages_dir / "docs/assets/js").exists()
+
+
+def test_the_stage_keeps_a_link_with_an_invalid_host_and_reports_it(tmp_path: Path) -> None:
+    """`urlsplit` rejects the host of the link, so the stage keeps the text, records one finding
+    and raises no error (#12293)."""
+    link = "[x](http://[foo:bar]/x.md)"
+    repo = write_site_repository(tmp_path / "repo", f"# Site\n\n{link}\n\n{link}\n")
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert (
+        (staged.pages_dir / "README.md").read_text(encoding="utf-8"),
+        staged.malformed_links,
+    ) == (
+        f"# Site\n\n{link}\n\n{link}\n",
+        [MalformedLink(page="README.md", link="http://[foo:bar]/x.md")],
+    )
+
+
+def test_the_site_build_reports_the_malformed_link_of_the_stage(
+    tmp_path: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The finding of the stage is a defect of the build that `build_site` returns (#12293)."""
+    repo = write_site_repository(tmp_path / "repo", "# Site\n\n[x](http://[foo:bar]/x.md)\n")
+    monkeypatch.setattr("devops_cli.docs.site.require_binary", lambda *args, **kwargs: tmp_path)
+    process_fake.answer(["git", "show"], ProcessAnswer(stdout=f"{SHA}\n0123456\n2026-11-12\n"))
+
+    def write_built(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        write_files(Path(str(call.cwd)) / "site", {"index.html": built_page(["./"])})
+        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+
+    process_fake.answer(["zensical", "build"], ProcessAnswer(side_effect=write_built))
+
+    report = build_site(
+        repo, strict=False, serve=False, built_at=datetime(2026, 11, 12, tzinfo=UTC)
+    )
+
+    assert report.defects is not None
+    assert report.defects.malformed_links == [
+        MalformedLink(page="README.md", link="http://[foo:bar]/x.md")
+    ]

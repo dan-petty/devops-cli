@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Final
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import SplitResult, quote, unquote, urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -113,6 +113,15 @@ class BuildData(BaseModel):
     built_at: str
 
 
+class MalformedLink(BaseModel):
+    """A link whose host `urlsplit` rejects, which both renderers keep as it is."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    page: str
+    link: str
+
+
 class StagedSite(BaseModel):
     """The stage of one build: the staged config, the pages and the folder of the built site."""
 
@@ -123,6 +132,7 @@ class StagedSite(BaseModel):
     site_dir: Path
     pages: int
     rewritten_links: int
+    malformed_links: list[MalformedLink] = Field(default_factory=list)
 
 
 class RawHtmlTag(BaseModel):
@@ -147,8 +157,9 @@ class MissingAnchor(BaseModel):
 
 class SiteDefects(BaseModel):
     """The built pages that no nav tab lists, the built pages without the build commit, the raw
-    HTML tags of the pages that the Vue renderer shows as text, and the relative links between
-    published pages whose anchor the target page does not have."""
+    HTML tags of the pages that the Vue renderer shows as text, the relative links between
+    published pages whose anchor the target page does not have, and the links with a host that
+    `urlsplit` rejects."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -156,6 +167,7 @@ class SiteDefects(BaseModel):
     without_build_commit: list[str]
     raw_html: list[RawHtmlTag] = Field(default_factory=list)
     missing_anchors: list[MissingAnchor] = Field(default_factory=list)
+    malformed_links: list[MalformedLink] = Field(default_factory=list)
 
 
 class SiteBuildReport(BaseModel):
@@ -287,6 +299,7 @@ def stage_site(
         site_dir=site_dir,
         pages=len(page_files),
         rewritten_links=rewritten,
+        malformed_links=list(dict.fromkeys(links.malformed)),
     )
 
 
@@ -354,7 +367,9 @@ def build_site(
         )
     if serve:
         return SiteBuildReport(build=build, staged=staged)
-    defects = check_built_site(staged.site_dir, build)
+    defects = check_built_site(staged.site_dir, build).model_copy(
+        update={"malformed_links": staged.malformed_links}
+    )
     if strict and (defects.outside_nav or defects.without_build_commit):
         raise DocsSiteError(
             MESSAGES.docs.site_defects.format(
@@ -470,8 +485,20 @@ def _staged_config(config: dict[str, Any], repo_root: Path, build: BuildData) ->
 # ── The link change ───────────────────────────────────────────────────────────
 
 
+def _split_destination(destination: str) -> SplitResult | None:
+    """The parts of the link destination `destination`, or None when `urlsplit` rejects its host.
+
+    A link with an invalid host is no link to rewrite, and no anchor or picture finding (#12293).
+    """
+    try:
+        return urlsplit(destination.removeprefix("<").removesuffix(">"))
+    except ValueError:
+        return None
+
+
 class _GitHubLinks:
-    """The GitHub link of each repository file that the site does not publish."""
+    """The GitHub link of each repository file that the site does not publish, and the links
+    whose host `urlsplit` rejects."""
 
     def __init__(
         self, repo_url: str, commit: str, repo_root: Path, published: frozenset[str]
@@ -480,11 +507,16 @@ class _GitHubLinks:
         self._commit = commit
         self._root = repo_root
         self._published = published
+        self.malformed: list[MalformedLink] = []
 
     def target(self, destination: str, page: str, *, image: bool) -> str | None:
         """The GitHub link for `destination` on `page`, or None to keep the link as it is: a link
-        with a scheme or a host, a link to a page of the site, and a link to no repository file."""
-        parts = urlsplit(destination.removeprefix("<").removesuffix(">"))
+        with a scheme or a host, a link to a page of the site, a link to no repository file, and a
+        link whose host `urlsplit` rejects."""
+        parts = _split_destination(destination)
+        if parts is None:
+            self.malformed.append(MalformedLink(page=page, link=destination))
+            return None
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return None
         path = posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(parts.path)))
@@ -583,9 +615,11 @@ def _follows_unescaped_bang(inline: bytes, destination: Any) -> bool:
 
 def _names_an_image(destination: str) -> bool:
     """Whether the file name of `destination` is that of an image. A reference definition does not
-    tell if an image or a link uses it."""
-    path = urlsplit(destination.removeprefix("<").removesuffix(">")).path
-    return (mimetypes.guess_type(path)[0] or "").startswith("image/")
+    tell if an image or a link uses it. A link whose host `urlsplit` rejects is a link."""
+    parts = _split_destination(destination)
+    if parts is None:
+        return False
+    return (mimetypes.guess_type(parts.path)[0] or "").startswith("image/")
 
 
 def _inline_nodes(root: Any) -> Iterator[Any]:

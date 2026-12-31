@@ -282,6 +282,8 @@ def site_build(
                 page=anchor.page, line=anchor.line, link=anchor.link
             )
         )
+    for link in report.defects.malformed_links:
+        print_warning(MESSAGES.docs.site_malformed_link.format(page=link.page, link=link.link))
     print_success(
         MESSAGES.docs.site_built.format(
             pages=report.built_pages,

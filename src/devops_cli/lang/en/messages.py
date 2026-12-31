@@ -1534,6 +1534,10 @@ class DocsMessages:
         "The Vue docs site holds links to heading anchors that the target pages do not have: "
         "{findings}."
     )
+    site_malformed_link: str = (
+        "The page {page} links to {link}, which has a host that the build cannot read. "
+        "The link stays as it is."
+    )
 
 
 @dataclass(frozen=True)

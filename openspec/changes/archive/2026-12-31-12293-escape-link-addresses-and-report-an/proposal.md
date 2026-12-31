@@ -39,7 +39,7 @@ None.
 **Premise verdict:** holds
 
 - A run in this checkout on 2026-12-31 with Python 3.15.3 and `markdown-it-py` 4.0.0 called `_rewrite_internal_md_links` with the inputs of the issue. Step 1 returned `<a href="x" onclick="alert(1)/">x</a>`. Step 2 raised `ValueError: Invalid IPv6 URL`.
-- The same checkout called `_GitHubLinks.target("http://[foo/x.md", "README.md", image=False)` and `_names_an_image("http://[foo/x.md")`. Both raised `ValueError: Invalid IPv6 URL`, so the Zensical stage stops on the same link.
+- The same checkout called `_GitHubLinks.target("http://[foo:bar]/x.md", "README.md", image=False)` and `_names_an_image("http://[foo:bar]/x.md")`. Both raised `ValueError: Invalid IPv6 URL`, so the Zensical stage stops on the same link.
 - `MarkdownIt("commonmark").render('[x](docs/x%22%20onclick=%22alert%281%29.md)')` wrote the percent-encoded destination, and `MarkdownIt("commonmark").parse('[x](docs/a.md)')` gave one `link_open` token with the attribute `{'href': 'docs/a.md'}`. The token path of `_address_images` (`src/devops_cli/docs/vue_pages.py:402`) is the pattern that the links will use.
 - The change needs no cluster, metric store or provider account. Every proof runs offline against the repository files and the local renderer.
 
