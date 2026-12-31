@@ -330,6 +330,22 @@ The `devops roadmap step grade-check` command SHALL refuse a `--prometheus-url` 
 - **WHEN** a test runs `devops roadmap step grade-check --repo example/project --loki-url http://loki.test:3100 --prometheus-url https:/example.org` with a fake HTTP transport that answers the Loki queries and records each call
 - **THEN** the command exits 1, the output contains `Invalid --prometheus-url` and `must have http or https scheme and host`, the output contains no `UNEXPECTED_ERROR`, and the fake transport records no call
 
+### Requirement: Release-check refuses a Loki URL with no host
+
+The `devops roadmap step release-check` command SHALL refuse a `--loki-url` value that does not have the `http` or `https` scheme and a host before the dry-run plan and before any HTTP request. The command SHALL exit with status 1 and an error that names `--loki-url` and states that the URL must have the `http` or `https` scheme and a host. The output SHALL NOT contain `UNEXPECTED_ERROR`, and the command SHALL send no HTTP request.
+
+#### Scenario: Missing host on release-check --loki-url
+- **WHEN** a test runs `devops roadmap step release-check --loki-url https:/example.org` with a fake HTTP transport that records each call
+- **THEN** the command exits 1, the output contains `Invalid --loki-url` and `must have http or https scheme and host`, the output contains no `UNEXPECTED_ERROR`, and the fake transport records no call
+
+### Requirement: Release-check refuses a Prometheus URL with no host
+
+The `devops roadmap step release-check` command SHALL refuse a `--prometheus-url` value that does not have the `http` or `https` scheme and a host before the dry-run plan and before any HTTP request. The command SHALL exit with status 1 and an error that names `--prometheus-url` and states that the URL must have the `http` or `https` scheme and a host. The output SHALL NOT contain `UNEXPECTED_ERROR`, and the command SHALL send no HTTP request.
+
+#### Scenario: Missing host on release-check --prometheus-url
+- **WHEN** a test runs `devops roadmap step release-check --prometheus-url https:/example.org` with a fake HTTP transport that records each call
+- **THEN** the command exits 1, the output contains `Invalid --prometheus-url` and `must have http or https scheme and host`, the output contains no `UNEXPECTED_ERROR`, and the fake transport records no call
+
 ### Requirement: Outcome-fit refuses a Loki URL with no host
 
 The `devops roadmap step outcome-fit` command SHALL refuse a `--loki-url` value that does not have the `http` or `https` scheme and a host before the dry-run plan and before any HTTP request. The command SHALL exit with status 1 and an error that names `--loki-url` and states that the URL must have the `http` or `https` scheme and a host. The output SHALL NOT contain `UNEXPECTED_ERROR`, and the command SHALL send no HTTP request.

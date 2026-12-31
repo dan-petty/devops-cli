@@ -81,7 +81,7 @@ Kind: behavior. Reads: `src/devops_cli/commands/ai_gateway.py`, `src/devops_cli/
 
 Kind: other. Reads: `src/devops_cli/commands/`. Changes: generated command documentation under `docs/` if any.
 
-- [x] 8.1 Regenerate the command pages because the seven commands gain the URL check, then confirm that no stale page remains. No option name or help text changes, so the generated pages can stay unchanged.
+- [x] 8.1 Regenerate the command pages because the eight commands gain the URL check, then confirm that no stale page remains. No option name or help text changes, so the generated pages can stay unchanged.
   - Verification: `$ uv run devops docs generate`
   - Verification: `$ uv run devops docs check`
 

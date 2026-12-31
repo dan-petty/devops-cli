@@ -14,6 +14,7 @@ import typer
 
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.http.urls import service_base_url
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, write_stdout
 
@@ -38,6 +39,10 @@ def release_check_cmd(
     if dry_run and confirm:
         print_error(MESSAGES.roadmap.plan_modes_exclusive.format(modes="--dry-run and --confirm"))
         raise typer.Exit(1)
+    if loki_url is not None:
+        service_base_url(loki_url, "--loki-url")
+    if prometheus_url is not None:
+        service_base_url(prometheus_url, "--prometheus-url")
 
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.request_plan import render_dry_run

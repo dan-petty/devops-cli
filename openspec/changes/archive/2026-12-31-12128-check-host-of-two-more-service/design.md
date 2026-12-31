@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` - Why. The seven option sites that #12128 names have no host check at their option handling:
+See `proposal.md` - Why. The nine option sites across eight commands that #12128 names have no host check at their option handling:
 
 - `funnel_cmd` takes `--loki-url` at `src/devops_cli/commands/roadmap_eval_funnel.py:51-52`, resolves it at `:73`, and gives it to `funnel_report` at `:77`. `read_loki_funnel_totals` (`src/devops_cli/roadmap/job_funnel.py:882-887`) calls `query_loki_metrics`, which builds `<url>/loki/api/v1/query` at `src/devops_cli/k8s/logql.py:528`; the request catches only `httpx2.HTTPError` at `:538`.
 - `grades_cmd` takes `--prometheus-url` at `src/devops_cli/commands/roadmap_eval_grades.py:87-89` and passes it to `grade_report` at `:153-160`. `grade_report` resolves it at `src/devops_cli/roadmap/job_grade_report.py:2434` and calls `read_prometheus_baselines` at `:2435`; that function constructs `PrometheusClient` at `:1272`, whose request catches only `httpx2.HTTPError` at `src/devops_cli/prometheus/client.py:216`. The sibling `--loki-url` already calls `service_base_url` at `src/devops_cli/commands/roadmap_eval_grades.py:119-120`.
@@ -10,6 +10,7 @@ See `proposal.md` - Why. The seven option sites that #12128 names have no host c
 - `outcome_fit_cmd` takes `--loki-url` at `src/devops_cli/commands/roadmap_step_outcome_fit.py:21-22` and gives it to `run_outcome_fit` at `:54`. `run_outcome_fit` resolves it at `src/devops_cli/roadmap/steps/outcome_fit.py:228` and `fetch_outcome_fit_jobs` (`:149-157`) reads Loki through `fetch_daily_snapshots` and `read_loki_window`.
 - `usage_errors_cmd` takes `--loki-url` at `src/devops_cli/commands/roadmap_step_usage_errors.py:30-31` and gives it to `run_usage_errors` at `:63`. `build_usage_error_report` (`src/devops_cli/telemetry/usage_error_report.py:547`) resolves it and calls `_stream_loki_entries`, which reads `<url>/loki/api/v1/query_range`.
 - `rollup_cmd` takes `--prometheus-url` at `src/devops_cli/commands/ai_gateway.py:948-950`, builds `prom_url` at `:975`, and gives it to `run_gateway_rollup` at `:1022`. `collect_gateway_failures` (`src/devops_cli/ai/gateway_rollup.py:220`) constructs `PrometheusClient`.
+- `release_check_cmd` takes `--loki-url` at `src/devops_cli/commands/roadmap_step_release_check.py:24` and `--prometheus-url` at `:28`, and `_endpoints` (`src/devops_cli/roadmap/steps/release_check.py:190`) gives the two values to the clients unchanged.
 
 `service_base_url(base_url, setting_name)` in `src/devops_cli/http/urls.py:133-152` parses the URL at `:143`, reads the scheme and host at `:144-145`, and raises `ConfigurationError` with `Invalid {setting_name} '<value>': must have http or https scheme and host` when the scheme is not `http` or `https` or there is no host. `ConfigurationError` is at `src/devops_cli/exceptions/config.py:10-27`, has error code `CONFIGURATION_ERROR`, and inherits from `DevOpsCLIError` and `ValueError`. It does not read `parts.port`, and it does not catch the `ValueError` that `urlsplit` raises for an unclosed IPv6 bracket.
 
@@ -19,7 +20,7 @@ The base command `devops roadmap eval funnel` reads GitHub before Loki, and `dev
 
 **Goals:**
 
-- Refuse an invalid service URL option at the option handling of the seven commands named in #12128, before the dry-run plan and before any HTTP or store request.
+- Refuse an invalid service URL option at the option handling of the eight commands named in #12128, before the dry-run plan and before any HTTP or store request.
 - Use `service_base_url` with the option name as the setting name, so the error names the option and exits with status 1.
 - Refuse an invalid port and an unclosed IPv6 bracket in `service_base_url` with `ConfigurationError` that names the setting.
 - Keep the current request path, output and exit status for a URL with the `http` or `https` scheme, a host and a valid port.
@@ -27,12 +28,12 @@ The base command `devops roadmap eval funnel` reads GitHub before Loki, and `dev
 **Non-Goals:**
 
 - Change the request-site `except` clauses in `src/devops_cli/k8s/logql.py`, `src/devops_cli/prometheus/client.py` or any roadmap step module.
-- Add a check to a client or to `resolve_loki_url` that serves callers outside the seven commands.
+- Add a check to a client or to `resolve_loki_url` that serves callers outside the eight commands.
 - Change configuration loading or the URL validation of settings such as `loki.url` and `prometheus.url`.
 
 ## Decisions
 
-### D1: Validate at the option handling of the seven commands
+### D1: Validate at the option handling of the eight commands
 
 At the start of each command, after any existing `--dry-run` with `--confirm` guard and before the dry-run branch, any repository resolution and any request, call `service_base_url(value, option_name)` when the option `is not None`. Discard the return value so the URL text and the request path stay as today.
 
@@ -42,6 +43,7 @@ At the start of each command, after any existing `--dry-run` with `--confirm` gu
 - `outcome_fit_cmd`: `service_base_url(loki_url, "--loki-url")` after the `dry_run and confirm` guard, before `_repositories`.
 - `usage_errors_cmd`: `service_base_url(loki_url, "--loki-url")` after the `dry_run and confirm` guard, before `_repository`.
 - `rollup_cmd`: `service_base_url(prometheus_url, "--prometheus-url")` at the start of the function before `resolve_rollup_day` and `load_settings`.
+- `release_check_cmd`: `service_base_url(loki_url, "--loki-url")` and `service_base_url(prometheus_url, "--prometheus-url")` after the `dry_run and confirm` guard and before the dry-run branch.
 
 Import `service_base_url` from `devops_cli.http.urls` at module level in `roadmap_eval_funnel.py`, `roadmap_step_grade_check.py`, `roadmap_step_outcome_fit.py` and `roadmap_step_usage_errors.py`. It is already imported in `roadmap_eval_grades.py:19` and `ai_gateway.py:65`. Use `is not None` so an explicit empty option is refused instead of falling back to the configured URL.
 
@@ -86,12 +88,13 @@ For each corrected option, the test uses the shared `cli` fixture or the module'
 - `step grade-check --loki-url`: the base gives the invalid URL to the Loki client and ends with `UNEXPECTED_ERROR`; the test fails.
 - `step grade-check --prometheus-url`: with a Loki answer on the fake transport, the base reaches `read_prometheus_daily_baselines` and ends with `UNEXPECTED_ERROR`; the test fails.
 - `step outcome-fit --loki-url`, `step usage-errors --loki-url`, `ai gateway rollup --prometheus-url`: the `UNEXPECTED_ERROR` reproduces directly on the base; each test fails.
+- `step release-check --loki-url` and `--prometheus-url`: the base gives the invalid URL to the Loki or Prometheus client; each test fails.
 - `service_base_url`: the base returns `http://example.com:abc` and `http://example.com:99999` unchanged and raises a bare `ValueError` for `http://[2001:db8::1`; the invalid-port and open-bracket tests fail.
 
 ## Rejected alternatives
 
 - **Add `httpx2.InvalidURL` to each request `except` clause.** At `src/devops_cli/k8s/logql.py:538-539` the handler wraps an error with `service_error("Loki", exc, setting="loki.url")`, which names the setting and not `--loki-url`; at `src/devops_cli/prometheus/client.py:216-217` the handler names `prometheus.url`, not `--prometheus-url`. Repeating the clause at each site also misses the dry-run path and the requirement that one shared check name the option.
-- **Validate inside `query_loki_metrics`, `PrometheusClient`, `resolve_loki_url` or the roadmap step modules.** Those functions serve callers outside the seven commands and do not receive the CLI option name; `resolve_loki_url` at `src/devops_cli/k8s/logql.py:569-572` also returns the configured `loki.url`. Validation there changes other callers and cannot name the option.
+- **Validate inside `query_loki_metrics`, `PrometheusClient`, `resolve_loki_url` or the roadmap step modules.** Those functions serve callers outside the eight commands and do not receive the CLI option name; `resolve_loki_url` at `src/devops_cli/k8s/logql.py:569-572` also returns the configured `loki.url`. Validation there changes other callers and cannot name the option.
 - **Add a separate URL validator or a port regular expression.** `service_base_url` already checks the scheme and host and names the setting at `src/devops_cli/http/urls.py:145-148`. A second parser can disagree with `urlsplit` and duplicates the message; the issue asks for no second check. The extension is about ten lines in the existing helper.
 - **Let `ValueError` propagate from the new port and bracket cases.** The command wrapper maps an unhandled exception to `UNEXPECTED_ERROR` with exit status 1, which is the defect that #12128 removes. Catching `ValueError` and raising `ConfigurationError` gives the required typed input error that names the setting.
 
