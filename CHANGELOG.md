@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.459.1](https://github.com/dan-petty/devops-cli/compare/v0.459.0...v0.459.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **roadmap:** show the points and intervals of the job grade chart ([#12276](https://github.com/dan-petty/devops-cli/issues/12276)) ([ff8d2bc](https://github.com/dan-petty/devops-cli/commit/ff8d2bc241c27aaa653dfb05b9f538bc28270770)), refs [#12275](https://github.com/dan-petty/devops-cli/issues/12275) [#12279](https://github.com/dan-petty/devops-cli/issues/12279)
+* **roadmap:** warn in the project review for a job graded below 60 ([#12268](https://github.com/dan-petty/devops-cli/issues/12268)) ([1a13ea0](https://github.com/dan-petty/devops-cli/commit/1a13ea0303a64f4e15333a457081a770c1178fe5)), refs [#12265](https://github.com/dan-petty/devops-cli/issues/12265)
+
 ## [0.459.0](https://github.com/dan-petty/devops-cli/compare/v0.458.2...v0.459.0) (2026-12-31)
 
 
