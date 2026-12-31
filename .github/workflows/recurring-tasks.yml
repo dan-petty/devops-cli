@@ -43,7 +43,7 @@ jobs:
     needs: period
     if: github.event.schedule == '20 5 * * 1' || inputs.task == 'review-rounds'
     # yamllint disable-line rule:line-length
-    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@3fa57aaf395fa51841d4d974c0136a0037c974ba # v0.29.0
+    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
     permissions:
       contents: read # Check out the text.
       issues: write # Create the item.
@@ -57,7 +57,7 @@ jobs:
     needs: period
     if: github.event.schedule == '20 5 * * 1' || inputs.task == 'repairs-after-review'
     # yamllint disable-line rule:line-length
-    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@3fa57aaf395fa51841d4d974c0136a0037c974ba # v0.29.0
+    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
     permissions:
       contents: read # Check out the text.
       issues: write # Create the item.
@@ -71,7 +71,7 @@ jobs:
     needs: period
     if: github.event.schedule == '40 5 1 * *' || inputs.task == 'models-and-tools'
     # yamllint disable-line rule:line-length
-    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@3fa57aaf395fa51841d4d974c0136a0037c974ba # v0.29.0
+    uses: dan-petty/github-workflows/.github/workflows/issue-from-file.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
     permissions:
       contents: read # Check out the text.
       issues: write # Create the item.
