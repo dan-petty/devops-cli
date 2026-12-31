@@ -6,18 +6,28 @@ See `proposal.md` - Why.
 
 `evaluate_required_check_triggers` (`src/devops_cli/roadmap/incident.py:1037`) reads the head commit of `main`, the required check names of the rules of `main`, and then the check runs of that commit through one `read_check_runs` call (`src/devops_cli/github/check_verdict.py:393`). `_check_run_dict_to_item` turns each REST check run into a `PRCheckItem` (`:205`), and the function appends one `IncidentSignal` for each item with `CheckBucket.FAIL` whose name is required. `_ACTIONS_JOB_RE` finds the Actions job id of a failed check in its `html_url` (`src/devops_cli/roadmap/incident.py:950`).
 
-`.github/workflows/rerun-transient.yml` runs on `workflow_run` of nine workflows with type `completed` (`:15-28`). Its job condition takes a `pull_request` run in its first attempt only (`:33-36`), and then calls the reusable workflow `dan-petty/github-workflows/.github/workflows/rerun-transient.yml@357f4f52d47d7670773bfbe886056331dd4d3557` with `actions: write` (`:38-46`). CronJob `roadmap-incident` runs the incident step every 10 minutes (`docs/CLUSTER.md:337`).
+`.github/workflows/rerun-transient.yml` runs on `workflow_run` of nine workflows with type `completed` (`:15-28`). Its job condition takes a `pull_request` run in its first attempt only (`:33-36`), and then calls the reusable workflow `dan-petty/github-workflows/.github/workflows/rerun-transient.yml@357f4f52d47d7670773bfbe886056331dd4d3557` with `actions: write` (`:38-46`). At that pin, `scripts/rerun-transient.sh` leaves each run that is not of a pull request:
+
+```bash
+[ "$(field .event)" = pull_request ] || leave "it is no run of a pull request."
+[ "$(field .head_repository.full_name)" = "$repository" ] || leave "the pull request comes from a fork."
+pull=$(field '.pull_requests[0].number // empty')
+[ -n "$pull" ] || leave "the pull request is closed."
+```
+
+So the shared script starts no failed job of a `push` run of `main`. The support for a `push` run of the default branch is dan-petty/github-workflows#379. CronJob `roadmap-incident` runs the incident step every 10 minutes (`docs/CLUSTER.md:337`).
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- The rerun workflow starts the failed jobs again for a first-attempt `push` run of `main` whose log shows a temporary cause.
+- The rerun workflow accepts a first-attempt `push` run of `main` whose log shows a temporary cause, and starts its failed jobs again when the pin moves to the release of dan-petty/github-workflows#379.
 - `evaluate_required_check_triggers` files no incident for a red required check whose workflow run GitHub has not completed, or whose first attempt completed less than 15 minutes before the evaluation.
 - Every other red required check files the incident as today, also when the workflow run cannot be read or found.
 
 **Non-Goals:**
 
+- Move the pin of the reusable workflow to the release of dan-petty/github-workflows#379. That pin update is a follow-up.
 - Read job logs in the incident step to judge whether the cause is temporary. The reusable workflow does that.
 - Start a workflow attempt from the incident step.
 - Change the incident body, the evidence reads, the episode key, the repeat comment or any Alertmanager or SLO trigger.
@@ -39,6 +49,8 @@ Change the job condition of `.github/workflows/rerun-transient.yml:33-36` to:
 ```
 
 `run_attempt == 1` and `conclusion != 'success'` stay, so GitHub starts one new attempt for each failed run, not another attempt for a run that already got one. The `workflow_run` trigger already fires for a `push` run of `main`: it lists workflows and the type `completed` and no branch filter (`.github/workflows/rerun-transient.yml:15-28`). `head_branch` of a `push` workflow run is the branch that received the push.
+
+The shared script at the pinned commit `357f4f5` leaves each run that is not of a pull request, so no failed job of `main` starts again today. D1 is safe before the shared script changes: the job runs the script, and the script prints its reason and starts nothing. The support for a `push` run of the default branch is dan-petty/github-workflows#379. D1 starts the failed jobs of a `push` run of `main` again when the pin of `.github/workflows/rerun-transient.yml` moves to the release of `dan-petty/github-workflows` that holds #379. That pin move and its post-merge read are a follow-up outside this change.
 
 Update the comment that heads the file (`:3-10`), which names pull requests only, to say that the job covers a pull request run and a `push` run of `main`. The permission list (`:39-43`) stays as it is; the reusable workflow decides what it writes.
 
@@ -92,13 +104,13 @@ Add one bullet under "Incident responder" in `docs/CLUSTER.md`, after "One comme
 - A fault that the reusable workflow does not recognize as temporary leaves `main` red for the 15-minute window before the incident files. Mitigation: the window is one constant, and the incident still files at its end; no fault stays invisible.
 - A first attempt of a run that is cancelled or times out: the incident step files only for `CheckBucket.FAIL`, and a cancelled check lands in `CheckBucket.CANCEL` (`BUCKET_CLASSIFIER_MAP`, `src/devops_cli/github/check_verdict.py:47-68`), so a cancel files no incident.
 - Each run of the incident step with a failed required check makes one more GitHub request (`/actions/runs?head_sha=`). Mitigation: one request for the commit, whatever the count of failed checks, and no request when no required check failed.
-- The reusable workflow at `v0.31.0` was written for a pull request run. It may write its comment on the pull request of the run, and a `push` run of `main` has none. Mitigation: the attempt has started before the comment, and the incident gate does not depend on the comment. Recorded as an open question.
+- D1 alone starts no failed job of a `push` run of `main` until the pin moves to the release of dan-petty/github-workflows#379. Until then the change only delays the incident by 15 minutes for a first attempt of `main`. Mitigation: the pin update is a named follow-up, and the incident gate still files at the end of the window.
+- The script at the current pin was written for a pull request run, and a `push` run of `main` has no pull request to comment on. dan-petty/github-workflows#379 covers the handling of a `push` run.
 
 ## Open Questions
 
-- Whether the reusable workflow `rerun-transient.yml` at `v0.31.0` of `dan-petty/github-workflows` comments on a run that has no pull request, and whether the job then needs a different permission than `pull-requests: write` (`.github/workflows/rerun-transient.yml:43`). A follow-up edit of the `if` or the permissions answers it, and the incident gate of this change does not depend on it.
 - The name of the query parameter that filters the Actions runs by commit, and the field name of the check suite of a workflow run, come from the documented schemas of the two endpoints and from the two capture commands of D2. This checkout holds no GitHub credential, so the captures are a task of the implement step.
 
 ## Migration Plan
 
-No migration. The gate reads a new optional field of `PRCheckItem` and a new endpoint the token can already read. A revert of the workflow condition restores the `pull_request` rule, and a red first attempt of `main` then files the incident again after the 15-minute window.
+No migration. The gate reads a new optional field of `PRCheckItem` and a new endpoint the token can already read. A revert of the workflow condition restores the `pull_request` rule, and a red first attempt of `main` then files the incident again after the 15-minute window. D1 takes effect on a `push` run of `main` after the pin update to the release of dan-petty/github-workflows#379.
