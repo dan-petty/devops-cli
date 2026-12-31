@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The packaged web UI bundle of git is the build of its sources with the packages of the lock file. A step of a required check proves it on each pull request, and the bundle holds no code of an element that no page holds.
+The packaged web UI bundle of git is the build of its sources with the packages of the lock file. A step of a required check proves it on each pull request.
 
 ## Requirements
 
@@ -66,17 +66,6 @@ When a Renovate pull request updates a package of the bundle and does not hold t
 #### Scenario: Auto-merge stays on
 - **WHEN** `uv run pytest tests/invariants/test_workflow_contracts.py -k renovate` runs
 - **THEN** it passes: no rule of `.github/renovate.json` sets `automerge` or `platformAutomerge` to false.
-
-### Requirement: Dead main.ts blocks removed
-The source of `web/src/main.ts` SHALL contain no block that reads `docs-page-data` and no block that hydrates `devops-openui-slot`. `web/src/` SHALL hold no component `OpenUiExecutiveSlot`, which only these blocks mounted.
-
-#### Scenario: Dead blocks absent
-- **WHEN** `git grep -n -e docs-page-data -e devops-openui-slot -- web/src/main.ts src/devops_cli/roadmap/project_review/assets/ui` runs
-- **THEN** it finds no line.
-
-#### Scenario: Dead component absent
-- **WHEN** `git grep -n OpenUiExecutiveSlot -- web/src src/devops_cli/roadmap/project_review/assets/ui` runs
-- **THEN** it finds no line.
 
 ### Requirement: Renovate branch needs only the build
 A run of `make web-ui` SHALL be the one step that a Renovate update of `chart.js` or of a package of the bundle needs. The commit on the `renovate/*` branch SHALL change only files under `src/devops_cli/roadmap/project_review/assets/`. An update that also needs a change of `web/` SHALL get its own pull request.

@@ -20,13 +20,6 @@ How the package loads a task prompt by name from its `ai/tasks/` folder, and the
 - **WHEN** a caller loads `../personas/devsecops/role.md`
 - **THEN** `TaskPromptNotFoundError` is raised and its message names `role.md`
 
-### Requirement: fill_prompt is removed
-The source MUST NOT hold `fill_prompt` or `PROGRAMS_PLACEHOLDER`.
-
-#### Scenario: Search the source
-- **WHEN** A search runs `git grep -n 'fill_prompt\|PROGRAMS_PLACEHOLDER' src`.
-- **THEN** The search gives no match.
-
 ### Requirement: No new template dependency
 The change MUST NOT add a template dependency, and Jinja2 stays at version 3.1.6.
 

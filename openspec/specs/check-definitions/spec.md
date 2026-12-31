@@ -45,13 +45,6 @@ The jobs `Static Analysis` and `Tests & Coverage` of `.github/workflows/ci.yml` 
 - **WHEN** a person opens the run of `ci.yml` on a pull request
 - **THEN** the `Static Analysis` log shows `pre-commit run --all-files`, `make test-bwrap` and `make test-openspec`, and the test jobs show `make test`
 
-### Requirement: `tests/gate/` is deleted
-The repository SHALL hold no file under `tests/gate/`.
-
-#### Scenario: The directory holds no tracked file
-- **WHEN** a person runs `git ls-files tests/gate`
-- **THEN** the command prints no path
-
 ### Requirement: The Ruff caps stay
 `pyproject.toml` SHALL keep `max-complexity = 10` and `max-nested-blocks = 4`, and the hook `ruff-check` SHALL read `pyproject.toml` only.
 
@@ -124,3 +117,10 @@ The hook `kubeconform` of `.pre-commit-config.yaml` SHALL keep each downloaded s
 #### Scenario: A wrong field
 - **WHEN** a manifest of `k8s/devops` holds a field that its schema does not name
 - **THEN** the hook fails and names the resource and the field
+
+### Requirement: A push, a pull request or a person starts the CI workflow
+The workflow `.github/workflows/ci.yml` SHALL run on a push to `main`, on a pull request into `main` and on a manual run. No other event SHALL start it.
+
+#### Scenario: The events of the last runs
+- **WHEN** a person runs `devops gh run list -w ci.yml -L 200 --json event`
+- **THEN** each event is `push`, `pull_request` or `workflow_dispatch`

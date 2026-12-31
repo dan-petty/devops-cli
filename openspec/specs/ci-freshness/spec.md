@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines `devops telemetry freshness` for parsing Renovate JSON file reports into OTLP dependency freshness gauges, its Grafana dashboard panel, and removal of the legacy CI freshness job.
+Defines `devops telemetry freshness` for parsing Renovate JSON file reports into OTLP dependency freshness gauges, and the Grafana dashboard panel that shows them.
 
 ## Requirements
 
@@ -83,23 +83,9 @@ The generated `docs/CLI_REFERENCE.md` and `docs/commands/telemetry.md` MUST list
 - **WHEN** The command is registered and `uv run devops docs generate` runs, then `uv run devops docs check` runs.
 - **THEN** `docs/CLI_REFERENCE.md` and `docs/commands/telemetry.md` name `devops telemetry freshness` and `--report`, and `devops docs check` passes.
 
-### Requirement: CI freshness job removed
-The CI workflow MUST hold no Dependency Freshness job.
-
-#### Scenario: No freshness job in CI
-- **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` runs on the pull request.
-- **THEN** The command passes, and the workflow run on the pull request lists no `Dependency Freshness` job and no `dependency-freshness` job id.
-
 ### Requirement: Runs without a checkout
 The `devops telemetry freshness` command MUST run in a folder outside any git work tree, because it reads only the report file.
 
 #### Scenario: Report read in a home folder
 - **WHEN** The command runs with `--report` naming a valid Renovate report, and the current directory is outside any git work tree.
 - **THEN** The command exits 0, prints no message about a git work tree, and the test OTLP sink receives the `devops_cli_dependencies_tracked` gauge of the report.
-
-### Requirement: Schedule comment removed
-The CI workflow MUST hold no schedule trigger and no schedule comment.
-
-#### Scenario: Schedule comment after removal
-- **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files`, `uv run pre-commit run zizmor --hook-stage manual --all-files`, and `uv run pre-commit run docs-check --hook-stage manual --all-files` run.
-- **THEN** The command passes, and `ci.yml` holds no schedule comment.

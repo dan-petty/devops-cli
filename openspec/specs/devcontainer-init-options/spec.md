@@ -26,10 +26,3 @@ The generated command reference SHALL show `devcontainer init` with no `--publis
 #### Scenario: Docs row of static analysis
 - **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on the change.
 - **THEN** The hook `docs-check` reports a pass and no stale generated document.
-
-### Requirement: Usage guide shows no removed option
-`docs/DEVCONTAINER_USAGE.md` SHALL NOT show `init --published`.
-
-#### Scenario: Search of the usage guide
-- **WHEN** `rg -n -- '--published' docs/DEVCONTAINER_USAGE.md` runs.
-- **THEN** The command prints no line.
