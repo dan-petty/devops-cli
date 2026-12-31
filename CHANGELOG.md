@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.456.10](https://github.com/dan-petty/devops-cli/compare/v0.456.9...v0.456.10) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** escape the bars in the type cells of the command ([#12225](https://github.com/dan-petty/devops-cli/issues/12225)) ([4e6a1e0](https://github.com/dan-petty/devops-cli/commit/4e6a1e006662549dcbab28dcdd68107fdb44a382))
+* **docs:** escape the bars in the type cells of the command pages ([4e6a1e0](https://github.com/dan-petty/devops-cli/commit/4e6a1e006662549dcbab28dcdd68107fdb44a382))
+
 ## [0.456.9](https://github.com/dan-petty/devops-cli/compare/v0.456.8...v0.456.9) (2026-12-30)
 
 
