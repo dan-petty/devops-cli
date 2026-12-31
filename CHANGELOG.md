@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.1](https://github.com/dan-petty/devops-cli/compare/v0.460.0...v0.460.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **roadmap:** keep a job graded below 60 out of the efficiency ([#12288](https://github.com/dan-petty/devops-cli/issues/12288)) ([4c76306](https://github.com/dan-petty/devops-cli/commit/4c763065a61ecb5dc7f16945d94b951d311fefcf))
+
 ## [0.460.0](https://github.com/dan-petty/devops-cli/compare/v0.459.1...v0.460.0) (2026-12-31)
 
 
