@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.0](https://github.com/dan-petty/devops-cli/compare/v0.459.1...v0.460.0) (2026-12-31)
+
+
+### Features
+
+* **docs:** show a picture pair and a 404 page on the docs sites ([#12261](https://github.com/dan-petty/devops-cli/issues/12261)) ([f31b3df](https://github.com/dan-petty/devops-cli/commit/f31b3df5e51d1192ba473519475d30ee7536ca0e)), refs [#12139](https://github.com/dan-petty/devops-cli/issues/12139) [#12142](https://github.com/dan-petty/devops-cli/issues/12142)
+
+
+### Bug Fixes
+
+* **ci:** incident on required check Tests & Coverage ([#12274](https://github.com/dan-petty/devops-cli/issues/12274)) ([45467b2](https://github.com/dan-petty/devops-cli/commit/45467b251ee484f4af061b23853bbb71184b5a8e))
+
 ## [0.459.1](https://github.com/dan-petty/devops-cli/compare/v0.459.0...v0.459.1) (2026-12-31)
 
 
