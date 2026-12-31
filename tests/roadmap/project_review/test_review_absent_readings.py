@@ -220,11 +220,33 @@ def test_grades_with_too_few_attempts_are_not_known() -> None:
     for grades, state, text in (
         ([quiet], "status-unknown", "No job had enough attempts for a grade."),
         ([quiet, graded], "status-ok", "implement 90.0"),
+        ([quiet, quiet, quiet, graded], "status-ok", "implement 90.0"),
     ):
         review = _review(self_improvement=SelfImprovementReview(grades=grades))
         line = _highlight(render_review_page(review), "Evals &amp; quality")
         assert state in line
         assert text in line
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "state", "text"),
+    [
+        (["better", "removed"], "status-ok", "1 better, 0 worse (2 total)"),
+        (["better", "too few"], "status-unknown", "1 better, 0 worse, 1 with no result (2 total)"),
+        (["expired"], "status-unknown", "0 better, 0 worse, 1 with no result (1 total)"),
+        (["pending until 2027-01-04"], "status-unknown", "1 with no result (1 total)"),
+        (["worse", "measure changed"], "status-warn", "1 worse, 1 with no result (2 total)"),
+    ],
+)
+def test_an_intervention_with_no_result_is_no_sign_of_quality(
+    verdicts: list[str], state: str, text: str
+) -> None:
+    """The quality line is "OK" only when each intervention has a result, and it counts the others."""
+    effects = [{"item": f"#{n}", "verdict": verdict} for n, verdict in enumerate(verdicts)]
+    review = _review(self_improvement=SelfImprovementReview(effects=effects))
+    line = _highlight(render_review_page(review), "Evals &amp; quality")
+    assert state in line
+    assert text in line
 
 
 def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:
@@ -272,6 +294,29 @@ def test_a_breached_slo_does_not_hide_the_slos_with_too_few_events() -> None:
     assert (
         "1 of 3 SLOs met objective (1 had too few events) and 1 breached error budget, led by "
         "api/latency" in page
+    )
+    line = _highlight(page, "Outages &amp; reliability")
+    assert "1 of 3 SLOs breached" in line
+    assert "error budget left; 1 had too few events)" in line
+
+
+def test_the_worst_slo_has_the_least_budget() -> None:
+    """The line and the section name the breached SLO of the tile "Lowest error budget left"."""
+    lowest = _slo("roadmap/stage", events=100, status="breached", burn=2.0).model_copy(
+        update={"budget_left": QueriedNumber(value=-2.5, query="q")}
+    )
+    page = render_review_page(_review(sre=SreReview(slos=[_BREACHED, lowest])))
+    assert _tiles(page)["Lowest error budget left"][0] == "\u2212250.0%"
+    assert "worst: roadmap/stage at \u2212250.0% error budget left" in page
+    assert "led by roadmap/stage (\u2212250.0% budget left)" in page
+
+
+def test_an_slo_at_risk_does_not_hide_the_slos_with_too_few_events() -> None:
+    """The line of the outages counts the SLO with no verdict beside the SLO at risk."""
+    at_risk = _slo("api/errors", events=100, status="at risk", burn=2.0)
+    page = render_review_page(_review(sre=SreReview(slos=[at_risk, _FEW_EVENTS, _MET])))
+    assert "1 of 3 SLOs are at risk (1 had too few events)." in _highlight(
+        page, "Outages &amp; reliability"
     )
 
 

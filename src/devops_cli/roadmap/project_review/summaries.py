@@ -12,6 +12,7 @@ from devops_cli.roadmap.project_review.data import (
     ReviewHistory,
     SelfImprovementReview,
 )
+from devops_cli.roadmap.project_review.figures import has_no_result
 from devops_cli.roadmap.project_review.presentation import (
     NOT_KNOWN,
     count_phrase,
@@ -25,6 +26,7 @@ from devops_cli.roadmap.project_review.presentation import (
     ok_only_if_read,
     slos_mark,
     slos_met_phrase,
+    with_slo_notes,
 )
 
 
@@ -93,6 +95,11 @@ def _statuses(slo_rows: Sequence[Mapping[str, Any]]) -> list[str]:
     return [str(row.get("status")) for row in slo_rows]
 
 
+def _worst(breached: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """The breached SLO with the least error budget. A breached SLO has events, so it has a budget."""
+    return min(breached, key=lambda row: row["budget_left_ratio"])
+
+
 def _slo_outage_sentence(sre_ctx: Mapping[str, Any]) -> tuple[str, str]:
     """Give the sentence and the state mark of the SLOs and the incident."""
     slo_rows = sre_ctx.get("slo_rows") or []
@@ -113,13 +120,20 @@ def _slo_outage_sentence(sre_ctx: Mapping[str, Any]) -> tuple[str, str]:
 
     parts: list[str] = []
     if breached:
-        worst = breached[0]
+        worst = _worst(breached)
         parts.append(
-            f"{len(breached)} of {len(slo_rows)} SLOs breached "
-            f"(worst: {worst['slo']} at {worst['budget_left']} error budget left)"
+            with_slo_notes(
+                f"{len(breached)} of {len(slo_rows)} SLOs breached",
+                _statuses(slo_rows),
+                f"worst: {worst['slo']} at {worst['budget_left']} error budget left",
+            )
         )
     elif at_risk:
-        parts.append(f"{len(at_risk)} of {len(slo_rows)} SLOs are at risk")
+        parts.append(
+            with_slo_notes(
+                f"{len(at_risk)} of {len(slo_rows)} SLOs are at risk", _statuses(slo_rows)
+            )
+        )
     elif incident is not None:
         parts.append("an incident postmortem triggered")
     if sre_ctx.get("incident_root_cause"):
@@ -283,19 +297,25 @@ def _format_grade_changes(si: SelfImprovementReview) -> str | None:
         str(r.get("job", "")): r.get("grade") for r in si.previous_grades if isinstance(r, Mapping)
     }
     grade_bits: list[str] = []
-    for row in si.grades[:3]:
+    graded = [
+        (row, grade) for row in si.grades if (grade := _as_float(row.get("grade"))) is not None
+    ]
+    for row, grade in graded[:3]:
         job = str(row.get("job") or "-")
-        grade = row.get("grade")
-        if not isinstance(grade, (int, float)):
-            continue
-        prev = prev_map.get(job)
-        if isinstance(prev, (int, float)):
-            delta = float(grade) - float(prev)
+        prev = _as_float(prev_map.get(job))
+        if prev is not None:
+            delta = grade - prev
             sign = "+" if delta >= 0 else ""
-            grade_bits.append(f"{job} {float(grade):.1f} ({sign}{delta:.1f})")
+            grade_bits.append(f"{job} {grade:.1f} ({sign}{delta:.1f})")
         else:
-            grade_bits.append(f"{job} {float(grade):.1f}")
+            grade_bits.append(f"{job} {grade:.1f}")
     return ("Workflow eval grades: " + ", ".join(grade_bits)) if grade_bits else None
+
+
+def _count_effects(effects: Sequence[Mapping[str, Any]]) -> tuple[int, int, int]:
+    """Count the effects that are better, that are worse and that have no result."""
+    verdicts = [str(effect.get("verdict", "")).lower() for effect in effects]
+    return verdicts.count("better"), verdicts.count("worse"), sum(map(has_no_result, verdicts))
 
 
 def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
@@ -305,13 +325,13 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
     if grade_text:
         parts.append(grade_text)
     if si.effects:
-        better = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "better")
-        worse = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "worse")
+        better, worse, no_result = _count_effects(si.effects)
+        rest = f", {no_result} with no result" if no_result else ""
         parts.append(
-            f"evaluated interventions: {better} better, {worse} worse ({len(si.effects)} total)"
+            f"evaluated interventions: {better} better, {worse} worse{rest} "
+            f"({len(si.effects)} total)"
         )
-        if worse > 0:
-            status = "Warn"
+        status = "Warn" if worse else ok_only_if_read(status, not no_result)
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
     if not parts:
@@ -425,9 +445,10 @@ def _summarize_sre_section(sre_ctx: Mapping[str, Any], alerts_ctx: Mapping[str, 
     if slo_rows:
         breached = [r for r in slo_rows if r.get("status") == "breached"]
         if breached:
+            worst = _worst(breached)
             sentences.append(
                 f"{slos_met_phrase(_statuses(slo_rows))} and {len(breached)} breached error budget, "
-                f"led by {breached[0]['slo']} ({breached[0]['budget_left']} budget left)."
+                f"led by {worst['slo']} ({worst['budget_left']} budget left)."
             )
         elif slos_mark(_statuses(slo_rows)) == "OK":
             sentences.append(
@@ -752,10 +773,11 @@ def _summarize_self_improvement(data: ReviewData) -> str:
                 f"Evaluated {len(numeric_grades)} workflow grades averaging {avg_grade:.1f}."
             )
     if si.effects:
-        better = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "better")
-        worse = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "worse")
+        better, worse, no_result = _count_effects(si.effects)
+        rest = f", {no_result} with no result" if no_result else ""
         sentences.append(
-            f"Tracked {len(si.effects)} intervention outcomes ({better} better, {worse} worse)."
+            f"Tracked {len(si.effects)} intervention outcomes "
+            f"({better} better, {worse} worse{rest})."
         )
     if si.loop_coverage is not None:
         sentences.append(

@@ -243,6 +243,10 @@ The review page SHALL show a number with no reading as `-` and its state as "Not
 - **WHEN** each SLO is met and the OOM kills have no reading
 - **THEN** the line "Outages & reliability" has the state "Not known" and names the OOM kills
 
+#### Scenario: An intervention with no result
+- **WHEN** one of two interventions is better and the other one has the verdict "too few"
+- **THEN** the line "Evals & quality" has the state "Not known" and counts 1 intervention with no result
+
 #### Scenario: A week with no reading of one metric
 - **WHEN** the trend chart has 3 weeks and one metric has no reading in the second week
 - **THEN** the line of this metric has a gap in the second week, and its last value is in the third week

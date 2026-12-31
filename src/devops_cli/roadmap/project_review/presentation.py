@@ -916,11 +916,19 @@ def slos_mark(statuses: Sequence[str]) -> str:
     return "OK" if set(statuses) == {"met"} else NOT_KNOWN
 
 
+def with_slo_notes(phrase: str, statuses: Sequence[str], *notes: str) -> str:
+    """Add notes in brackets to a phrase that counts the SLOs. The last note counts the SLOs that
+    have too few events for a state."""
+    low = statuses.count("low sample")
+    shown = [*notes, *([f"{low} had too few events"] if low else [])]
+    return f"{phrase} ({'; '.join(shown)})" if shown else phrase
+
+
 def slos_met_phrase(statuses: Sequence[str]) -> str:
     """Give `2 of 5 SLOs met objective`, with the SLOs that have too few events for a state."""
-    phrase = f"{statuses.count('met')} of {len(statuses)} SLOs met objective"
-    low = statuses.count("low sample")
-    return f"{phrase} ({low} had too few events)" if low else phrase
+    return with_slo_notes(
+        f"{statuses.count('met')} of {len(statuses)} SLOs met objective", statuses
+    )
 
 
 def build_sre_context(
@@ -1010,6 +1018,7 @@ def build_sre_context(
                     "hist_sli": format_ratio_pct(delta.hist_avg_sli, decimals=2) if delta else "-",
                     "sli_delta": format_delta_pp(sli_val, delta.hist_avg_sli if delta else None),
                     "budget_left": format_ratio_pct(row.budget_reading),
+                    "budget_left_ratio": row.budget_reading,
                     "budget_delta": format_delta_pp(
                         row.budget_reading, delta.hist_avg_budget_left if delta else None
                     ),
@@ -2077,7 +2086,7 @@ def build_kpi_strip(
             "label": "CI/CD avg duration",
             "value": ci_ctx.get("avg_duration_text", "-") if ci_ctx.get("has_data") else "-",
             "delta": ci_ctx.get("duration_delta", {"text": "No runs", "tone": "neutral"}),
-            "status": ci_ctx.get("status_mark", NOT_KNOWN),
+            "status": "Info",
         },
     ]
 
