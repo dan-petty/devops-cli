@@ -59,6 +59,8 @@ class _Run:
     def __init__(self, expire: Callable[[], object], *, runs: int) -> None:
         self.expiries = 0
         self.probes = 0
+        self.expiry_sleeps = 0
+        self.probe_sleeps = 0
         self.sleeps: list[float] = []
         self._expire = expire
         self._runs = runs
@@ -84,11 +86,18 @@ class _Run:
 
     async def _sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
-        if self.expiries >= self._runs and self.probes >= self._runs:
+        if seconds == CONST_SERVICE_RESEARCH_EXPIRY_SECONDS:
+            self.expiry_sleeps += 1
+            runs_again = self.expiries < self._runs
+        elif seconds == CONST_SERVICE_JOB_PROBE_SECONDS:
+            self.probe_sleeps += 1
+            runs_again = self.probes < self._runs
+        else:
+            runs_again = False
+        # A step logs its error before its sleep, so the stop waits for both final sleeps.
+        if self.expiry_sleeps >= self._runs and self.probe_sleeps >= self._runs:
             self._done.set()
-        elif (seconds == CONST_SERVICE_RESEARCH_EXPIRY_SECONDS and self.expiries < self._runs) or (
-            seconds == CONST_SERVICE_JOB_PROBE_SECONDS and self.probes < self._runs
-        ):
+        if runs_again:
             await asyncio.sleep(0)
             return
         await asyncio.Event().wait()
