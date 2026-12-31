@@ -134,6 +134,16 @@ _PLAN_SHOW_JSON = {
 }
 
 
+def _reads_state(call: Any) -> bool:
+    """Whether the call is `tofu show -json` with no plan file, which reads the state."""
+    return "show" in call.argv and "-json" in call.argv and call.argv[-1].startswith("-")
+
+
+def _reads_plan_file(call: Any) -> bool:
+    """Whether the call is `tofu show -json <plan file>`."""
+    return "show" in call.argv and "-json" in call.argv and not call.argv[-1].startswith("-")
+
+
 @pytest.fixture
 def tf_dir(tmp_path: Path) -> Path:
     """Provide an initialized empty configuration directory (without HCL parsing)."""
@@ -148,11 +158,11 @@ def _stub_tf_show_for_state(process_fake: Any) -> None:
         ProcessAnswer(stdout=_DOT_FIXTURE),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        _reads_state,
         ProcessAnswer(stdout=json.dumps(_SHOW_STATE)),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(_PLAN_SHOW_JSON)),
     )
     process_fake.answer(
@@ -566,11 +576,11 @@ def test_cli_drift_replays_recorded_show_and_plan_with_process_fake(
     )
 
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        _reads_state,
         ProcessAnswer(stdout=show_json),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=saved_plan_json),
     )
     process_fake.answer(
@@ -606,7 +616,7 @@ def test_cli_drift_exits_one_when_tofu_show_writes_no_state(
     """A `tofu show -json` that exits 0 and writes no output in an initialized directory reads no
     state, so the command exits 1 (#9738)."""
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        _reads_state,
         ProcessAnswer(stdout=""),
     )
 
@@ -648,7 +658,7 @@ def test_read_plan_drift_flags_and_saved_plan_checks(tmp_path: Path, process_fak
         ProcessAnswer(returncode=0),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
     )
 
@@ -665,7 +675,7 @@ def test_read_plan_drift_flags_and_saved_plan_checks(tmp_path: Path, process_fak
     plan_file = out_args[0].removeprefix("-out=")
 
     show_call = next(c for c in process_fake.calls if "show" in c.argv)
-    assert show_call.argv == ("tofu", "show", "-json", plan_file)
+    assert show_call.argv == ("tofu", "show", "-json", "-no-color", plan_file)
     assert result == PlanDriftResult(
         drifted=[],
         failed_checks=["check.endpoint", "check.latency"],
@@ -699,7 +709,7 @@ def test_cli_drift_clean_stack_exits_zero(
         "checks": [{"address": {"to_display": "check.ok"}, "status": "pass"}],
     }
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
     )
     process_fake.answer(
@@ -739,7 +749,7 @@ def test_cli_drift_check_failure_or_unknown_exits_one(
     """Failed, error, or unknown saved-plan checks print addresses and exit 1."""
     saved_plan = {"resource_drift": [], "checks": checks}
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
     )
     process_fake.answer(
@@ -765,7 +775,7 @@ def test_cli_drift_plan_error_exits_one(
     result = cli("tf", "drift", str(tf_dir))
     assert result.exit_code == 1
     assert "Error: backend unavailable" in result.output
-    assert not any("show" in c.argv and len(c.argv) > 3 for c in process_fake.calls)
+    assert not any(_reads_plan_file(c) for c in process_fake.calls)
 
 
 def test_cli_drift_failed_check_wins_over_drift(
@@ -777,7 +787,7 @@ def test_cli_drift_failed_check_wins_over_drift(
         "checks": [{"address": {"to_display": "check.health"}, "status": "fail"}],
     }
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(saved_plan)),
     )
     process_fake.answer(
@@ -818,7 +828,7 @@ def test_read_plan_drift_show_error_captures_stderr(tmp_path: Path, process_fake
         ProcessAnswer(returncode=2),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(returncode=1, stderr="corrupt plan file\n"),
     )
 
@@ -837,7 +847,7 @@ def test_cli_drift_show_exit_two_shows_the_plan_error_and_exits_one(
         ProcessAnswer(returncode=2),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(returncode=2, stderr="corrupt plan file\n"),
     )
 
@@ -856,7 +866,7 @@ def test_cli_drift_plan_returncode_two_alone_is_no_drift(
     """Exit 2 from `tofu plan` with no `resource_drift` entry and no output change is no drift.
     The exit code comes from the saved plan, not from the plan exit code alone (#9748)."""
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps({"resource_drift": [], "checks": []})),
     )
     process_fake.answer(
@@ -875,7 +885,7 @@ def test_cli_drift_json_preserves_exit_codes(
     """`--format json` emits the report payload and preserves clean, drift, and error exit codes."""
     # Clean -> exit 0
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps({"resource_drift": [], "checks": []})),
     )
     process_fake.answer(
@@ -892,7 +902,7 @@ def test_cli_drift_json_preserves_exit_codes(
         "checks": [],
     }
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(saved_drift)),
     )
     process_fake.answer(
@@ -1022,13 +1032,13 @@ def test_read_dot_and_plan_graph_error_and_uninit_paths(tmp_path: Path, process_
         ProcessAnswer(returncode=0),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(returncode=1, stderr="show err"),
     )
     assert read_plan_graph(tmp_path) == {}
 
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(side_effect=OSError("show fail")),
     )
     assert read_plan_graph(tmp_path) == {}
@@ -1051,7 +1061,7 @@ def test_cli_graph_and_drift_uninitialized_and_state_error(
 
     (tmp_path / ".terraform").mkdir()
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        _reads_state,
         ProcessAnswer(returncode=1, stderr="no state"),
     )
     res_drift = cli("tf", "drift", str(tmp_path), "--json")
@@ -1076,6 +1086,8 @@ def test_cli_drift_state_read_error_shows_the_tofu_error_and_exits_one(
     assert result.exit_code == 1, result.output
     assert error in result.output
     assert "state unavailable" not in result.output.lower()
+    # OpenTofu writes color codes to a pipe too, unless the option is there (#12289).
+    assert process_fake.calls[-1].argv == ("tofu", "show", "-json", "-no-color")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1146,11 +1158,11 @@ def _answer_drift_run(process_fake: Any, plan: dict[str, Any], *, plan_exit: int
     """A fake `tofu` whose state holds the drift addresses, whose refresh-only plan exits
     `plan_exit` and whose saved plan is `plan`."""
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        _reads_state,
         ProcessAnswer(stdout=json.dumps(_DRIFT_STATE)),
     )
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=json.dumps(plan)),
     )
     process_fake.answer(
@@ -1408,7 +1420,7 @@ def test_read_plan_drift_refuses_a_saved_plan_that_is_no_json_object(
     """The exit code comes from the saved plan. Thus a `tofu show -json` output that is no JSON
     object is a plan error and not a clean stack (#9748)."""
     process_fake.answer(
-        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        _reads_plan_file,
         ProcessAnswer(stdout=stdout),
     )
     process_fake.answer(
