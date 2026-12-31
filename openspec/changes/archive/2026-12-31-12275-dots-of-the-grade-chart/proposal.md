@@ -7,7 +7,9 @@ The chart "Workflow grades and previous window" of the weekly project review is 
 ## What Changes
 
 - The chart is a horizontal bar chart. Each interval is a thin floating bar, and each value is a point on it.
-- One function decides which rows have a point, for the page and for the chart file.
+- One function decides which rows have a point, for the page and for the chart file. The rows of the previous window keep their verdict, so it can also leave out their jobs with too few attempts.
+- The tooltip of each horizontal chart of the page is of the row under the pointer. It was of the row with the nearest value.
+- The height of an interval chart follows its number of rows.
 - The change fits one pull request.
 
 ## Capabilities
@@ -22,7 +24,7 @@ None.
 
 ## Impact
 
-- Changed: `web/src/chartRenderer.ts` and its bundle, `page.py` and `figures.py` of `src/devops_cli/roadmap/project_review/`, and the browser test of the review page.
+- Changed: `web/src/chartRenderer.ts` and `web/src/main.ts` with their bundle, `page.py` and `figures.py` of `src/devops_cli/roadmap/project_review/`, and the tests of the review page.
 - No new dependency, setting, token or network access.
 
 ## Feasibility

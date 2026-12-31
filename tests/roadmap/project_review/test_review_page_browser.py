@@ -137,8 +137,7 @@ def test_mode_switch(browser_page: tuple[Page, str], width: int) -> None:
     assert light_bg != dark_bg
 
 
-# The place of each point and interval of a chart, read back from its pixels: the job of its row,
-# then the value. `null` is a mark outside the chart area.
+# The place of each point and interval that Chart.js drew: the job of its row, then its value. `null` is a mark outside the chart area.
 _MARKS_BY_JOB = """(title) => {
     const chart = Chart.getChart(document.querySelector(`canvas[aria-label="${title}"]`));
     const {chartArea: area, scales: {x, y}} = chart;
@@ -156,6 +155,9 @@ _MARKS_BY_JOB = """(title) => {
 }"""
 
 
+_GRADE_CHART = "Workflow grades and previous window"
+
+
 def test_each_grade_has_a_point_and_an_interval(chrome_page: Page, tmp_path: Path) -> None:
     """The grade chart draws one point and one 95% interval in the row of each graded job, and the
     table view also has the job with too few attempts (#12275)."""
@@ -167,9 +169,8 @@ def test_each_grade_has_a_point_and_an_interval(chrome_page: Page, tmp_path: Pat
     ]
     chrome_page.goto(_sample_page(tmp_path, SelfImprovementReview(grades=grades)))
 
-    title = "Workflow grades and previous window"
-    marks = chrome_page.evaluate(_MARKS_BY_JOB, title)
-    table_rows = chrome_page.locator("figure", has_text=title).locator("tbody tr")
+    marks = chrome_page.evaluate(_MARKS_BY_JOB, _GRADE_CHART)
+    table_rows = chrome_page.locator("figure", has_text=_GRADE_CHART).locator("tbody tr")
 
     assert marks == {
         "stage": {"point": 0.96, "interval": [0.86, 0.99]},
@@ -177,3 +178,33 @@ def test_each_grade_has_a_point_and_an_interval(chrome_page: Page, tmp_path: Pat
         "docs_audit": {"point": 1.0, "interval": [0.95, 1.0]},
     }
     assert table_rows.count() == 4
+
+
+def test_the_tooltip_is_of_the_job_under_the_pointer(chrome_page: Page, tmp_path: Path) -> None:
+    """Of two jobs with the same ratio, the tooltip names the one in the row of the pointer."""
+    grades: list[dict[str, Any]] = [
+        {"job": "retitle", "ratio": 1.0, "ci_low": 0.99, "ci_high": 1.0, "verdict": "90"},
+        {"job": "docs_audit", "ratio": 1.0, "ci_low": 0.95, "ci_high": 1.0, "verdict": "90"},
+    ]
+    chrome_page.goto(_sample_page(tmp_path, SelfImprovementReview(grades=grades)))
+    canvas = chrome_page.locator(f'canvas[aria-label="{_GRADE_CHART}"]')
+    canvas.hover(
+        position=canvas.evaluate(
+            "(el) => { const {x, y} = Chart.getChart(el).scales;"
+            " return {x: x.getPixelForValue(1), y: y.getPixelForValue(1)}; }"
+        )
+    )
+    chrome_page.wait_for_function(
+        "(el) => Chart.getChart(el).tooltip.opacity > 0", arg=canvas.element_handle()
+    )
+
+    tooltip = canvas.evaluate(
+        "(el) => { const {title, body} = Chart.getChart(el).tooltip;"
+        " return [...title, ...body.flatMap((part) => part.lines)]; }"
+    )
+
+    assert tooltip == [
+        "docs_audit",
+        f"{_GRADE_CHART}: 100.0%",
+        "95% interval: 95.0% to 100.0%",
+    ]

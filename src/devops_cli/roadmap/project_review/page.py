@@ -234,7 +234,7 @@ def _grade_figure_rows(si: Any) -> list[dict[str, Any]]:
                         "value": val,
                         "ci_low": g.get("ci_low"),
                         "ci_high": g.get("ci_high"),
-                        "verdict": "previous" if suffix else str(g.get("verdict", "")),
+                        "verdict": str(g.get("verdict", "")),
                         "entity": entity,
                     }
                 )
@@ -282,7 +282,7 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
                 fact_id="grades.workflows",
                 section="self_improvement",
                 title="Workflow grades and previous window",
-                caption="Workflow success ratios with 95% intervals.",
+                caption="Workflow success ratios with 95% Wilson intervals.",
                 n=len(grade_rows),
                 window=data.window,
                 unit="ratio",
@@ -412,7 +412,6 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
         rows = dot_interval_rows(figure.rows)
         if not rows:
             return None
-        labels = [str(row.get("label", "")) for row in rows]
         return {
             "id": chart_id,
             "kind": "dot-interval",
@@ -420,20 +419,9 @@ def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | 
             "caption": figure.caption,
             "unit": figure.unit,
             "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
-            "labels": labels,
-            "datasets": [
-                {
-                    "label": figure.title,
-                    "data": [
-                        {"x": float(row["value"]), "y": label}
-                        for row, label in zip(rows, labels, strict=True)
-                    ],
-                }
-            ],
-            "intervals": [
-                {"index": index, "low": float(row["ci_low"]), "high": float(row["ci_high"])}
-                for index, row in enumerate(rows)
-            ],
+            "labels": [str(row.get("label", "")) for row in rows],
+            "datasets": [{"label": figure.title, "data": [float(row["value"]) for row in rows]}],
+            "intervals": [[float(row["ci_low"]), float(row["ci_high"])] for row in rows],
         }
 
     numeric_rows = [
