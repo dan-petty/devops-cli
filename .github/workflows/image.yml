@@ -6,6 +6,9 @@ name: Image
 # The job `devcontainer-image-scan` scans the published devcontainer image for the same pull
 # requests and only reports, so every pull request that uploads a Trivy SARIF category uploads all
 # four categories of `main` (#7654).
+# Each scan reads the copies of the Trivy databases that trivy-db.yml keeps in the cache of `main`. A copy
+# that is old or missing never decides a scan: Trivy then downloads the database, and the scan fails when
+# it cannot (#12243).
 on:
   pull_request:
     branches: [main]
@@ -50,7 +53,7 @@ jobs:
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
-    uses: dan-petty/github-workflows/.github/workflows/image.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@357f4f52d47d7670773bfbe886056331dd4d3557 # v0.31.0
     permissions:
       contents: read
       security-events: write
@@ -69,7 +72,7 @@ jobs:
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
-    uses: dan-petty/github-workflows/.github/workflows/image.yml@faec858561a28bc76a1945dff5a8e3e78204a1ae # v0.30.0
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@357f4f52d47d7670773bfbe886056331dd4d3557 # v0.31.0
     permissions:
       contents: read
       security-events: write
@@ -81,6 +84,8 @@ jobs:
       smoke-dockerfile: smoke.Dockerfile
       smoke-command: .github/scripts/image-smoke.sh
       report-only-targets: runner
+      # The devtools image, the base of the runner, holds Java archives.
+      java-db: true
       gate-severity: CRITICAL
       timeout-minutes: 18
       build-timeout-minutes: 12
@@ -92,7 +97,7 @@ jobs:
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       packages: read
@@ -111,6 +116,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # No copy has the key latest, so the prefix selects the newest copy. The devcontainer image holds
+      # Java archives, so its scan reads both databases.
+      - name: Restore the Vulnerability Database
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy-daily/db
+          key: trivy-db-latest
+          restore-keys: trivy-db-
+
+      - name: Restore the Java Database
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy-daily/java-db
+          key: trivy-java-db-latest
+          restore-keys: trivy-java-db-
+
       - name: Scan the DevContainer Image
         timeout-minutes: 4
         uses: $/.github/actions/image-scan
@@ -118,3 +143,4 @@ jobs:
           image-ref: ghcr.io/${{ github.repository }}/devcontainer:latest
           category: trivy-image-devcontainer
           exit-code: "0"
+          database-dir: ~/.cache/trivy-daily

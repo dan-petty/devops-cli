@@ -36,6 +36,14 @@ inputs:
       from sarif-file in a job with security-events: write (#6406).
     required: false
     default: "true"
+  database-dir:
+    description: >-
+      The folder of the copies of the Trivy databases, `db` and `java-db`, that the caller restored
+      from the cache. Trivy uses a copy that is still valid. It downloads a database whose copy is old
+      or missing, and the scan fails when it cannot. Empty, the default, uses no copy: a scan of a
+      release always downloads its databases (#12243).
+    required: false
+    default: ""
 
 outputs:
   sarif-file:
@@ -45,6 +53,28 @@ outputs:
 runs:
   using: composite
   steps:
+    # The runner mounts RUNNER_TEMP/_github_home as /github/home, the home of the scan container. The
+    # step moves a copy and does not judge its age: the scan below runs with no --skip-db-update, so Trivy
+    # reads NextUpdate of the copy and downloads a new database when the copy is old.
+    - name: Use the copies of the databases
+      if: ${{ inputs.database-dir != '' }}
+      shell: bash
+      env:
+        CATEGORY: ${{ inputs.category }}
+        DATABASE_DIR: ${{ inputs.database-dir }}
+      run: |
+        source="${DATABASE_DIR/#\~/$HOME}"
+        target="$RUNNER_TEMP/_github_home/.cache/trivy-$CATEGORY"
+        mkdir -p "$target"
+        for database in db java-db; do
+          if [ -f "$source/$database/metadata.json" ] && [ ! -e "$target/$database" ]; then
+            mv "$source/$database" "$target/"
+            echo "The copy of $database: $(cat "$target/$database/metadata.json")"
+          else
+            echo "No copy of $database: Trivy downloads it when the scan needs it."
+          fi
+        done
+
     # The cache directory has the name of the category, so scans that run at the same time in one
     # job do not share it: the file cache of Trivy serves one process (#7236).
     #
