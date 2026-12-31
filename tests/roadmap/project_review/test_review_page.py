@@ -1026,6 +1026,23 @@ def test_a_single_failure_class_names_no_color() -> None:
     _assert_series_colors({"failures": charts["chart-si-failure-modes"]})
 
 
+def test_the_grade_chart_leaves_out_a_job_with_too_few_attempts() -> None:
+    """A job with too few attempts has a ratio and an interval but no grade, so it gets no point:
+    not for this window and not for the previous one."""
+    too_few = {"job": "intake", "ratio": 1.0, "ci_low": 0.57, "ci_high": 1.0, "verdict": "too few"}
+    grade = {"job": "stage", "ratio": 0.96, "ci_low": 0.86, "ci_high": 0.99, "verdict": "90"}
+    review = SelfImprovementReview(grades=[too_few, grade], previous_grades=[too_few, grade])
+    page = render_review_page(_review_data().model_copy(update={"self_improvement": review}))
+    (chart,) = (
+        one
+        for one in _page_charts(page).values()
+        if one["title"] == "Workflow grades and previous window"
+    )
+    assert chart["labels"] == ["stage", "stage (prev)"]
+    assert chart["datasets"][0]["data"] == [0.96, 0.96]
+    assert chart["intervals"] == [[0.86, 0.99], [0.86, 0.99]]
+
+
 def _trend(*metrics: tuple[str, dict[str, float]]) -> dict[str, Any]:
     """Draw the trend chart of the weeks W48 to W50 from the readings of each metric."""
     review = _review_data()
