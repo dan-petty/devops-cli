@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.12](https://github.com/dan-petty/devops-cli/compare/v0.460.11...v0.460.12) (2026-12-31)
+
+
+### Bug Fixes
+
+* **docs:** escape link addresses and report an invalid host ([#12307](https://github.com/dan-petty/devops-cli/issues/12307)) ([e418c75](https://github.com/dan-petty/devops-cli/commit/e418c756b3901d7d8d9e633f69603e5b8c5612a3))
+
 ## [0.460.11](https://github.com/dan-petty/devops-cli/compare/v0.460.10...v0.460.11) (2026-12-31)
 
 
