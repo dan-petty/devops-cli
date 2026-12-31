@@ -86,7 +86,8 @@ _NAV_LINK_CLASS: Final = "md-nav__link"
 # The inline nodes of the block grammar of tree-sitter-markdown: a table cell has no inline child.
 _INLINE_NODES: Final = frozenset({"inline", "pipe_table_cell"})
 _DESTINATION_QUERY: Final = (
-    "[(inline_link (link_destination) @link) (image (link_destination) @image)]"
+    "[(inline_link (link_destination) @link) (image (link_destination) @image)"
+    " (uri_autolink) @link]"
 )
 # A reference-style link keeps its destination in the definition block, not in the inline text.
 _BLOCK_DESTINATION_QUERY: Final = "(link_reference_definition (link_destination) @link)"
@@ -547,7 +548,8 @@ def _rewrite_page(
     for start, end, image in finder.destinations(source):
         destination = source[start:end].decode("utf-8")
         if _split_destination(destination) is None:
-            malformed.append(MalformedLink(page=name, link=destination))
+            address = destination.removeprefix("<").removesuffix(">")
+            malformed.append(MalformedLink(page=name, link=address))
             continue
         if links is None:
             continue

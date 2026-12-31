@@ -18,6 +18,10 @@ When `urlsplit` rejects the host of a link destination, the Vue site build SHALL
 - **WHEN** the Vue site build runs on a repository whose `README.md` holds `[x](http://[foo:bar]/x.md)`
 - **THEN** the build completes, the built home page keeps `http://[foo:bar]/x.md` as the link address, and `SiteDefects.malformed_links` of the report holds one finding with the page `README.md` and the link `http://[foo:bar]/x.md`
 
+#### Scenario: A malformed host between angle brackets in a page of the Vue site
+- **WHEN** the Vue site build runs on a repository whose `README.md` holds the link `<http://[foo:bar]/x.md>`
+- **THEN** `SiteDefects.malformed_links` of the report holds one finding with the page `README.md` and the link `http://[foo:bar]/x.md`
+
 #### Scenario: One page names the same malformed link twice
 - **WHEN** `README.md` holds the link `[x](http://[foo:bar]/x.md)` in two paragraphs
 - **THEN** `SiteDefects.malformed_links` holds one finding for that page and that link
@@ -28,6 +32,10 @@ When `urlsplit` rejects the host of a link destination, the Zensical stage SHALL
 #### Scenario: A malformed IPv6 host in a page of the Zensical stage
 - **WHEN** `stage_site()` runs on a repository whose `README.md` holds `[x](http://[foo:bar]/x.md)`
 - **THEN** the stage completes, the staged `README.md` keeps `http://[foo:bar]/x.md` as the link destination, and `StagedSite.malformed_links` holds one finding with the page `README.md` and the link `http://[foo:bar]/x.md`
+
+#### Scenario: A malformed host between angle brackets in the Zensical stage
+- **WHEN** `stage_site()` runs on a repository whose `README.md` holds the link `<http://[foo:bar]/x.md>`
+- **THEN** `StagedSite.malformed_links` holds one finding with the page `README.md` and the link `http://[foo:bar]/x.md`
 
 #### Scenario: The site build reports the finding of the stage
 - **WHEN** `build_site()` runs on a repository whose `README.md` holds `[x](http://[foo:bar]/x.md)`

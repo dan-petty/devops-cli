@@ -421,10 +421,12 @@ def test_a_site_with_no_npm_pins_starts_no_npm(tmp_path: Path, process_fake: Pro
     assert not (staged.pages_dir / "docs/assets/js").exists()
 
 
-def test_the_stage_keeps_a_link_with_an_invalid_host_and_reports_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("link", ["[x](http://[foo:bar]/x.md)", "<http://[foo:bar]/x.md>"])
+def test_the_stage_keeps_a_link_with_an_invalid_host_and_reports_it(
+    tmp_path: Path, link: str
+) -> None:
     """`urlsplit` rejects the host of the link, so the stage keeps the text, records one finding
     and raises no error (#12293)."""
-    link = "[x](http://[foo:bar]/x.md)"
     repo = write_site_repository(tmp_path / "repo", f"# Site\n\n{link}\n\n{link}\n")
 
     staged = stage_site(repo, tmp_path / "stage", BUILD)
