@@ -21,12 +21,22 @@ _HEAVY_MODULES = ("devops_cli.roadmap.implement.implement_pull", "pydantic_ai", 
 
 
 @pytest.mark.live("python")
-@pytest.mark.parametrize("module_name", ["devops_cli.commands.gh", "devops_cli.commands.pr"])
-def test_a_github_command_loads_no_model_client(module_name: str) -> None:
-    """A call such as `devops gh pr view` starts without the code of the agents."""
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import devops_cli.commands.gh",
+        "import devops_cli.commands.pr",
+        "from devops_cli.github.rate_limiter import count_request; "
+        "count_request('core', 'GET', None, {})",
+    ],
+    ids=["gh", "pr", "request"],
+)
+def test_a_github_command_loads_no_model_client(statement: str) -> None:
+    """A call such as `devops gh pr view` starts and counts its request without the code of the
+    agents."""
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
     code = (
-        f"import sys, {module_name}; "
+        f"import sys; {statement}; "
         f"print(*(name for name in {_HEAVY_MODULES!r} if name in sys.modules))"
     )
     loaded = subprocess.run(
