@@ -9,7 +9,7 @@ import posixpath
 import re
 import shutil
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import count
@@ -41,6 +41,7 @@ from devops_cli.docs.site import (
     StagedSite,
     _GitHubLinks,
     _LinkFinder,
+    _published_paths,
     _rewrite_page,
     _write_mermaid,
     built_pages,
@@ -302,17 +303,10 @@ def _rewrite_internal_md_links(
         parts = urlsplit(raw_href)
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return match.group(0)
-        resolved = posixpath.normpath(
-            posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
-        )
-        target_key = md_to_key.get(resolved)
-        if target_key is None and resolved.endswith("/"):
-            target_key = md_to_key.get(f"{resolved}index.md") or md_to_key.get(
-                f"{resolved}README.md"
-            )
-        if target_key is None:
+        target = _link_target_md(page_md, parts.path, md_to_key)
+        if target is None:
             return match.group(0)
-        rel = _relative_href(page_key, target_key)
+        rel = _relative_href(page_key, md_to_key[target])
         frag = f"#{parts.fragment}" if parts.fragment else ""
         return f'href="{rel}{frag}"'
 
@@ -875,7 +869,7 @@ def _render_markdown_pages(
     return pages_by_md
 
 
-def _link_target_md(page_md: str, path: str, published: frozenset[str]) -> str | None:
+def _link_target_md(page_md: str, path: str, published: Container[str]) -> str | None:
     """The staged Markdown file of the published page that `path`, relative to `page_md`, names.
 
     A folder names the page `index.md` or `README.md` of that folder. None means that the site
@@ -901,9 +895,7 @@ def _missing_anchor(
     parts = urlsplit(destination.removeprefix("<").removesuffix(">"))
     if parts.scheme or parts.netloc or parts.path.startswith("/") or not parts.fragment:
         return None
-    target = (
-        page_md if not parts.path else _link_target_md(page_md, parts.path, frozenset(pages_by_md))
-    )
+    target = page_md if not parts.path else _link_target_md(page_md, parts.path, pages_by_md)
     if target is None or unquote(parts.fragment) in pages_by_md[target].heading_ids:
         return None
     return MissingAnchor(page=page_md, line=source.count(b"\n", 0, start) + 1, link=destination)
@@ -978,7 +970,7 @@ def build_vue_docs_site(
 
     rewritten_links = 0
     if resolved_url:
-        published = frozenset(md_files)
+        published = _published_paths(pages_dir)
         links = _GitHubLinks(resolved_url, build.commit, repo_root, published)
         finder = _LinkFinder()
         rewritten_links = sum(

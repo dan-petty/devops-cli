@@ -11,6 +11,7 @@ that pins browser libraries in `web/docs-site/` serves Mermaid from its own site
 
 from __future__ import annotations
 
+import mimetypes
 import posixpath
 import shutil
 import tomllib
@@ -482,10 +483,7 @@ class _GitHubLinks:
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return None
         path = posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(parts.path)))
-        folder = "" if path == "." else path
-        prefix = f"{folder}/" if folder else ""
-        folder_page = any(f"{prefix}{name}" in self._published for name in _FOLDER_PAGES)
-        if path == ".." or path.startswith("../") or folder in self._published or folder_page:
+        if path == ".." or path.startswith("../") or path in self._published:
             return None
         local = self._root / path
         if not local.exists():
@@ -542,7 +540,8 @@ class _LinkFinder:
         found: list[tuple[int, int, bool]] = []
         root = self._block.parse(source).root_node
         for node in QueryCursor(self._block_query).captures(root).get("link", []):
-            found.append((node.start_byte, node.end_byte, False))
+            destination = source[node.start_byte : node.end_byte].decode("utf-8")
+            found.append((node.start_byte, node.end_byte, _names_an_image(destination)))
         for span in _inline_nodes(root):
             offset = span.start_byte
             tree = self._inline.parse(source[offset : span.end_byte])
@@ -552,6 +551,13 @@ class _LinkFinder:
                     for node in nodes
                 ]
         return sorted(found)
+
+
+def _names_an_image(destination: str) -> bool:
+    """Whether the file name of `destination` is that of an image. A reference definition does not
+    tell if an image or a link uses it."""
+    path = urlsplit(destination.removeprefix("<").removesuffix(">")).path
+    return (mimetypes.guess_type(path)[0] or "").startswith("image/")
 
 
 def _inline_nodes(root: Any) -> Iterator[Any]:

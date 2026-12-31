@@ -1092,3 +1092,57 @@ def test_shared_ui_css_uses_neutral_code_color_not_pink() -> None:
     css = css_path.read_text(encoding="utf-8")
     assert "color-pink-600" not in css
     assert "--code-color:" in css
+
+
+def test_a_folder_link_leads_to_the_built_page_of_the_folder(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A relative link to a folder with a page leads to that page from a nested page, with and
+    without the slash at the end, and a folder with no page leads to GitHub (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "folder-links"
+    (repo / "docs" / "guide").mkdir(parents=True)
+    (repo / "src").mkdir()
+    (repo / "src" / "main.py").write_text("", encoding="utf-8")
+    (repo / "docs" / "guide" / "README.md").write_text("# Guide\n", encoding="utf-8")
+    (repo / "docs" / "page.md").write_text(
+        "# Page\n\n[a](guide/#guide) [b](guide) [c](../) [d](../src/)\n", encoding="utf-8"
+    )
+    (repo / "README.md").write_text("# Home\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    build_vue_docs_site(repo, output_dir=out, strict=True, built_at=_BUILT_AT)
+
+    page = (out / "docs" / "page" / "index.html").read_text(encoding="utf-8")
+    links = [re.search(rf'<a href="([^"]*)">{name}</a>', page) for name in "abcd"]
+    assert [link and link.group(1) for link in links] == [
+        "../../docs/guide/#guide",
+        "../../docs/guide/",
+        "../../",
+        f"https://github.com/example/demo/tree/{SITE_SHA}/src",
+    ]
+    assert (out / "docs" / "guide" / "index.html").is_file()
+
+
+def test_a_reference_style_image_leads_to_the_file_and_not_to_its_page(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The definition of a reference-style image gets the address of the file on GitHub, which a
+    browser can show, and the definition of a link gets the address of its page (#12223)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "reference-image"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "main.py").write_text("", encoding="utf-8")
+    (repo / "src" / "logo.svg").write_text("<svg/>", encoding="utf-8")
+    (repo / "README.md").write_text(
+        "# Home\n\n![logo][l] [code][c]\n\n[l]: src/logo.svg\n[c]: src/main.py\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+
+    build_vue_docs_site(repo, output_dir=out, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    base = "https://github.com/example/demo"
+    assert f'src="{base}/raw/{SITE_SHA}/src/logo.svg"' in page
+    assert f'href="{base}/blob/{SITE_SHA}/src/main.py"' in page
