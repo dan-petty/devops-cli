@@ -573,7 +573,7 @@ The stage prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL direct t
 - **THEN** the agent writes the verdict `false` and names the read, and the plan job returns the item and opens no pull request
 
 ### Requirement: The agent phase checks the plan and repairs it one time
-After the stage agent ends, the agent phase SHALL run the search and the confirm run of `review_confirm` on a commit of the base with the change folder. When the confirm run confirms a blocking defect, the same agent SHALL get the defects one time, with the messages of its run. No second check SHALL follow. A Kilo run, a plan with a false premise, and a run with less than `CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS` of its budget left SHALL have no check.
+After the stage agent ends, the agent phase SHALL run the premise run, the search and the confirm run of `review_confirm` on a commit of the base with the change folder. When the confirm run confirms a blocking defect, the same agent SHALL get the defects one time, with the messages of its run. No second check SHALL follow. A Kilo run, a plan with a false premise, and a run with less than `CONST_ROADMAP_STAGE_PLAN_CHECK_MIN_SECONDS` of its budget left SHALL have no check.
 
 #### Scenario: A plan that misses a caller
 - **WHEN** the check confirms that a caller gives a wrong result with the plan as written
@@ -590,6 +590,21 @@ After the stage agent ends, the agent phase SHALL run the search and the confirm
 #### Scenario: Too little time
 - **WHEN** the plan is written and less than the least time of the check is left
 - **THEN** the phase makes no check, and the patch holds the plan
+
+### Requirement: The premise run asks whether the failure of the issue can occur
+The premise run SHALL follow the input of the issue from the start of a real run to the failure. It SHALL have the prompt `roadmap_review_premise.md`, and the read tools and the budget of the search. Only its answer `no` SHALL give the confirm run one claim, which holds the file and line that decides and the reason. A confirmed claim SHALL go into the one repair, and the task of the repair SHALL ask for the premise verdict `false` when the agent agrees.
+
+#### Scenario: No real run reaches the failure
+- **WHEN** the premise run answers `no`, the confirm run confirms the claim, and the agent writes `Premise verdict: false` with the reason in the repair
+- **THEN** `publish` returns the item to New, the comment holds the reason, and no plan pull request opens
+
+#### Scenario: Another answer
+- **WHEN** the premise run answers `yes`, `not_a_failure` or `unknown`, and the search gives no blocking claim
+- **THEN** the phase makes no confirm run and the agent gets no second run
+
+#### Scenario: The confirm run finds a real run
+- **WHEN** the premise run answers `no` and the confirm run answers false for the claim
+- **THEN** the agent gets no second run, and the patch holds the plan
 
 ### Requirement: A failed plan check holds no plan back
 A check that raises SHALL leave the end of the phase as it is, and the patch SHALL hold the plan. When a repair of defects alone stops, or ends with no check of its edits, the patch SHALL hold the plan that the check read. The phase SHALL write one log line with the result, the count of the defects, the model calls and the cost of the check, and with no text of the model. The outcome SHALL count the stage agent alone.

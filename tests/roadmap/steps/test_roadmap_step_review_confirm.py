@@ -311,6 +311,8 @@ def test_a_confirmed_claim_stops_the_plan_and_the_review_names_its_place_and_eff
     assert claim["place"] in line
     assert claim["effect"] in line
     assert claim["effect"] in script.prompt(1)
+    # A run that read the claim alone answered `false` for a claim that is not true (#12087).
+    assert f"This does not hold: {claim['claim']}" in script.prompt(1)
 
 
 def test_a_long_claim_keeps_its_effect_in_the_review(plan: _Round) -> None:

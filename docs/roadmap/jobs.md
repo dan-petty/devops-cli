@@ -53,7 +53,8 @@ A diff shows a part of the code only, and the diff of a plan shows none. So a re
 
 1. **The search**, for a plan, looks for texts that stay in the repository and say the opposite after the change, and for callers that break and that the plan does not name. Its blocking claims join the statements of the review for defects.
 2. **The reviewer of defects of a delivery** reads the code that the diff does not show, and reports each defect of the change and not only the first one. It makes two runs, and neither sees the other. Its reply has the strongest verdict of the two runs and the places of both. The reviewer of the issue reads the diff only.
-3. **The confirm run**, for a plan and for a delivery, gets each statement of the reviews that ask for a fix. It says whether the files confirm the statement, and whether the defect is blocking or small. The phase makes this run only when there is a statement.
+3. **The premise run**, for a plan in the agent phase of the stage Job only (`roadmap_review_premise.md`, #12087), answers one question: can the failure of the issue occur in a real run? It follows the input of the issue from the command or the job that starts the run to the failure. Its reply names each step, who starts the run, and the code that makes each value that the failing code needs. Only the answer `no` gives a statement.
+4. **The confirm run**, for a plan and for a delivery, gets each statement of the reviews that ask for a fix. The run gets each claim with the words `This does not hold:` before it. Some claims of the search name the defect themselves, so the prompt tells the run to judge the effect of a claim. It says whether the files confirm the statement, and whether the defect is blocking or small. The phase makes this run only when there is a statement.
 
 A review keeps needs fix only for the statements that the confirm run confirms as blocking, and its text names them. When its reply leaves out a statement, the run gets one more turn. The answers of both turns count, and a statement that still has no answer counts as confirmed. A review with no confirmed statement becomes mergeable, and its text names the statements that were not confirmed. The confirm run decides only needs fix: a discard and an issue changed stand. A run that stops, fails or goes over its budget is a failed review. It gives no verdict, and the watch row starts the next review Job (at most three for one head).
 
@@ -63,6 +64,8 @@ Each run has the model of the task `ai.tasks.review_defects` and this budget: 60
 | :--- | :--- | :--- | :--- |
 | Search | 3,100,000 and 6,800,000 | 47 | 375 and 684 |
 | Confirm | 165,000 and 2,194,000 | 5 | 46 and 384 |
+
+One premise run took 36 seconds (median) and 138 seconds at most, in the trial of 34 runs on 14 plans and issues (#12087).
 
 The trial on 23 heads of pull requests with code had this cost:
 
