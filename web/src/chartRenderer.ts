@@ -6,6 +6,7 @@ export interface ChartDatasetSpec {
   color?: string;
   colors?: string[];
   fill?: boolean;
+  dash?: number[];
 }
 
 export interface ChartReferenceLineSpec {
@@ -252,6 +253,57 @@ function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
   };
 }
 
+// A chart with 2 or more lines names each line where it ends (DESIGN.md C7), so the neutral series
+// reads without its color. The title and the axis name a single line. The labels keep the order of
+// the lines and have the text color, and a label moves only as far as the one beside it needs.
+function lineEndLabelsPlugin(palette: ChartPalette) {
+  return {
+    id: "devopsLineEndLabels",
+    afterDatasetsDraw(chart: any) {
+      if (chart.config?.type !== "line" || chart.data.datasets.length < 2) return;
+      const { ctx, chartArea } = chart;
+      if (!chartArea) return;
+      const lineHeight = 13;
+      const margin = 6;
+      const labels: { text: string; x: number; y: number }[] = [];
+      for (const meta of chart.getSortedVisibleDatasetMetas()) {
+        const dataset = chart.data.datasets[meta.index];
+        const values = dataset.data || [];
+        let last = values.length - 1;
+        while (last >= 0 && (values[last] === null || values[last] === undefined)) last -= 1;
+        const point = meta.data?.[last];
+        if (!dataset.label || !point) continue;
+        labels.push({ text: dataset.label, x: point.x + margin, y: point.y });
+      }
+      labels.sort((a, b) => a.y - b.y);
+      let limit = chartArea.top + margin;
+      for (const label of labels) {
+        label.y = Math.max(label.y, limit);
+        limit = label.y + lineHeight;
+      }
+      limit = chartArea.bottom - margin;
+      for (const label of labels.reverse()) {
+        label.y = Math.min(label.y, limit);
+        limit = label.y - lineHeight;
+      }
+      ctx.save();
+      ctx.font = `600 11px ${palette.sans}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      // The halo of a label (DESIGN.md C8) keeps it readable on a line of another series.
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = palette.bg;
+      ctx.fillStyle = palette.fg;
+      for (const label of labels) {
+        ctx.strokeText(label.text, label.x, label.y);
+        ctx.fillText(label.text, label.x, label.y);
+      }
+      ctx.restore();
+    },
+  };
+}
+
 // A dot chart is a horizontal bar chart, so the names have their axis. Each point is in a line
 // dataset with no line, and its interval is a floating bar of 2 px behind the point (DESIGN.md C10).
 function dotIntervalDatasets(spec: ChartSpec, color: string): any[] {
@@ -308,6 +360,7 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
         pointRadius: 3.5,
         pointHoverRadius: 5,
         borderWidth: 2,
+        borderDash: ds.dash ?? [],
       };
     }
     const barColors = ds.colors ? ds.colors.map((c) => pickColor(palette, c)) : baseColor;
@@ -363,12 +416,32 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
 
   const xRefCount = (spec.referenceLines || []).filter((r) => r.axis === "x" && r.label).length;
   const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 14;
-  const rightPad = isHorizontal && datasets.length === 1 ? 56 : 8;
+  // The end labels of 2 or more lines need their room to the right of the last point.
+  const hasEndLabels = isLine && datasets.length > 1;
+  let endLabelPad = 0;
+  if (hasEndLabels) {
+    const measureCtx = canvas.getContext("2d");
+    if (measureCtx) {
+      measureCtx.save();
+      measureCtx.font = `600 11px ${palette.sans}`;
+      endLabelPad = Math.max(
+        0,
+        ...(spec.datasets || []).map((ds) => measureCtx.measureText(ds.label || "").width),
+      );
+      measureCtx.restore();
+    }
+  }
+  const rightPad =
+    isHorizontal && datasets.length === 1 ? 56 : hasEndLabels ? endLabelPad + 12 : 8;
 
   return new ChartCtor(canvas.getContext("2d"), {
     type: chartType,
     data: { labels: spec.labels || [], datasets },
-    plugins: [referenceLinesPlugin(palette), barValueLabelsPlugin(palette, spec.unit)],
+    plugins: [
+      referenceLinesPlugin(palette),
+      barValueLabelsPlugin(palette, spec.unit),
+      lineEndLabelsPlugin(palette),
+    ],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -386,6 +459,9 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
             font: { family: palette.sans, size: 12 },
             boxWidth: 12,
             padding: 12,
+            // A line chart shows a line swatch with the dash of the series (DESIGN.md C7).
+            usePointStyle: isLine,
+            pointStyle: isLine ? "line" : undefined,
           },
         },
         tooltip: {

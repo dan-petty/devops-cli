@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
+from devops_cli.design import SERIES_DASHES
 from devops_cli.roadmap.project_review.data import (
     STAGE_SLO,
     CiCdReview,
@@ -1586,6 +1587,25 @@ _ENTITY_COLORS: Final[dict[str, str]] = {
     "listing.issues_opened": "cat3",
     "git.commits": "neutral",
 }
+# A colored entity keeps the dash pattern of its series in each line chart (DESIGN.md C7). The
+# neutral commits series has no pattern: its direct end label names it.
+_ENTITY_DASHES: Final[dict[str, tuple[int, ...]]] = {
+    "listing.issues_closed": SERIES_DASHES[0],
+    "listing.pulls_merged": SERIES_DASHES[1],
+    "listing.issues_opened": SERIES_DASHES[2],
+}
+
+
+def _trend_series_style(fact_id: str, colored: bool) -> dict[str, Any]:
+    """The color and the dash pattern of a trend line, which a single series does not get
+    (DESIGN.md C7)."""
+    if not colored:
+        return {}
+    style: dict[str, Any] = {"color": _ENTITY_COLORS[fact_id]}
+    dash = _ENTITY_DASHES.get(fact_id)
+    if dash is not None:
+        style["dash"] = list(dash)
+    return style
 
 
 def _ticket_datasets(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -2011,7 +2031,7 @@ def build_metrics_charts(
                         ],
                     }
                     # A single series has the text color, which the renderer gives (DESIGN.md C7).
-                    | ({"color": _ENTITY_COLORS[item.fact_id]} if len(trend_candidates) > 1 else {})
+                    | _trend_series_style(item.fact_id, len(trend_candidates) > 1)
                     for item in trend_candidates
                 ],
             }
