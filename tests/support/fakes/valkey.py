@@ -93,6 +93,10 @@ def valkey_client_on(
     `transactions` gets the commands of each MULTI/EXEC block that the client sends, from `MULTI`
     to `EXEC`, each command as its words. A test reads from it which keys one transaction wrote.
     """
+    # fakeredis makes a database at its first use and takes no lock. Two threads that connect at the
+    # same moment can thus each get their own database 0, and one does not see what the other writes
+    # (#12344). So make it here, before another thread gets the client.
+    _ = server.dbs[0]
     pool = FakeValkey(
         server=server,
         username=username,
