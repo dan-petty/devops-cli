@@ -309,6 +309,8 @@ def page_figures(data: ReviewData, *, catalog: Catalog | None = None) -> list[Re
 
 
 def _format_cell_number(raw: int | float, *, col: str, unit: str) -> str:
+    if col in ("item", "issue"):
+        return f"#{int(raw)}"
     if col == "value":
         if unit == "ratio":
             return format_ratio_pct(float(raw))
@@ -348,16 +350,20 @@ def _clean_table_columns_and_rows(
     for row in rows:
         cells: list[dict[str, Any]] = []
         for col, is_num in zip(raw_cols, numeric_flags, strict=True):
-            raw = row.get(col, "-")
-            if raw is None or raw == "":
-                text = "-"
-            elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                text = _format_cell_number(raw, col=col, unit=unit)
-            else:
-                text = str(raw)
+            text = _table_cell_text(row.get(col, "-"), col=col, unit=unit)
             cells.append({"text": text, "is_num": is_num})
         formatted_rows.append(cells)
     return columns, formatted_rows
+
+
+def _table_cell_text(raw: Any, *, col: str, unit: str) -> str:
+    if raw is None or raw == "":
+        return "-"
+    if isinstance(raw, (list, tuple)):
+        return ", ".join(str(item) for item in raw) or "-"
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return _format_cell_number(raw, col=col, unit=unit)
+    return str(raw)
 
 
 def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | None:
