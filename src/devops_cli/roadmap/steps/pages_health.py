@@ -251,7 +251,7 @@ def _decode_contents_text(payload: Any) -> str:
     return raw_content
 
 
-def _parse_workflow_document(workflow_text: str) -> dict[str, Any] | None:
+def _parse_workflow_document(workflow_text: str) -> dict[Any, Any] | None:
     """The mapping of a workflow file, or `None` when the text is no YAML mapping."""
     try:
         parsed = yaml.safe_load(workflow_text)
@@ -265,7 +265,7 @@ def _permissions_grant_pages_write(block: Any) -> bool:
     return isinstance(block, dict) and str(block.get("pages", "")).strip().lower() == "write"
 
 
-def _grants_pages_write(parsed: dict[str, Any]) -> bool:
+def _grants_pages_write(parsed: dict[Any, Any]) -> bool:
     """Whether the top level or a job of a workflow file grants `pages: write` (#12388). A caller
     workflow must grant that permission to the shared workflow that runs `actions/deploy-pages`."""
     if _permissions_grant_pages_write(parsed.get("permissions")):
@@ -280,7 +280,7 @@ def _grants_pages_write(parsed: dict[str, Any]) -> bool:
     )
 
 
-def _extract_push_paths(parsed: dict[str, Any] | None) -> tuple[str, ...]:
+def _extract_push_paths(parsed: dict[Any, Any] | None) -> tuple[str, ...]:
     if parsed is None:
         return ()
     # PyYAML parses an unquoted `on:` trigger key as boolean `True`.
