@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.1](https://github.com/dan-petty/devops-cli/compare/v0.461.0...v0.461.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.26.1 ([#12347](https://github.com/dan-petty/devops-cli/issues/12347)) ([a890b14](https://github.com/dan-petty/devops-cli/commit/a890b1476617d632a8a26264afe2501f471871a7))
+* **tests:** make the fake Valkey database before threads connect ([#12346](https://github.com/dan-petty/devops-cli/issues/12346)) ([cb668ac](https://github.com/dan-petty/devops-cli/commit/cb668acab9121fed56f0834b1d4db343acaea2ab))
+
 ## [0.461.0](https://github.com/dan-petty/devops-cli/compare/v0.460.14...v0.461.0) (2027-01-01)
 
 

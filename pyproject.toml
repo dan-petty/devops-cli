@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.461.0"
+version = "0.461.1"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -436,7 +436,7 @@ preview-features = ["malware-check", "check-command", "audit-command"]
 # the expiry date: renew or remove the entry on or before that day.
 ignore-until-fixed = [
     # pillow 13.0.0, CVE-2026-137940, severity medium: no released version holds a fix, and 13.0.0
-    # is the newest release (#10969). Expires 2027-01-03.
+    # is the newest release (#10969). Expires 2027-01-05.
     "GHSA-rr9w-vmjp-9cg9",
 ]
 
