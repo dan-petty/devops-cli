@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.13](https://github.com/dan-petty/devops-cli/compare/v0.461.12...v0.461.13) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** let intake wait for the slower model server ([#12394](https://github.com/dan-petty/devops-cli/issues/12394)) ([bb88cc2](https://github.com/dan-petty/devops-cli/commit/bb88cc24222bca6c9a4f574150704f3a483d0931))
+
 ## [0.461.12](https://github.com/dan-petty/devops-cli/compare/v0.461.11...v0.461.12) (2027-01-01)
 
 
