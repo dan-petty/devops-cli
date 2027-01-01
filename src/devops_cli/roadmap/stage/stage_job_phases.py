@@ -114,6 +114,7 @@ from devops_cli.roadmap.phases.files import (
 )
 from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_branch
+from devops_cli.roadmap.plan_files import plan_path_refused
 from devops_cli.roadmap.planned import PlannedChanges, open_plan_creates
 from devops_cli.roadmap.refine.refine import stage_comment_text
 from devops_cli.roadmap.refine.refine_investigation import task_window
@@ -1170,13 +1171,6 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
 
 # ── publish ──────────────────────────────────────────────────────────────────
 
-# The files of a change folder that `publish` allows: the files of a plan.
-_PLAN_FILES: Final[frozenset[str]] = frozenset(
-    {".openspec.yaml", "proposal.md", "design.md", "tasks.md"}
-)
-_SPEC_FILE: Final[re.Pattern[str]] = re.compile(
-    r"specs/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?/spec\.md"
-)
 _TEXT_MODE: Final[str] = "100644"
 _DELETED: Final[str] = "D"
 # The errors of a check that say nothing of the plan: a missing tool, a network or GitHub error.
@@ -1234,11 +1228,8 @@ def _plan_texts(repo: Path, changes: list[_Change], root: str) -> dict[str, str]
     texts = MESSAGES.roadmap
     files: dict[str, str] = {}
     for change in changes:
-        name = change.path.removeprefix(f"{root}/")
-        if name == change.path or not (name in _PLAN_FILES or _SPEC_FILE.fullmatch(name)):
-            raise RoadmapStageError(
-                texts.stage_publish_path_refused.format(path=mask_secrets(change.path), folder=root)
-            )
+        if refused := plan_path_refused(change.path, root):
+            raise RoadmapStageError(refused)
         if change.status == _DELETED:
             continue
         if change.new_mode != _TEXT_MODE:

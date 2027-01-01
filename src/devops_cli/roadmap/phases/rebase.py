@@ -36,7 +36,6 @@ from devops_cli.config.commands import BIN_UV
 from devops_cli.config.constants import (
     CONST_GIT_NO_EDITOR_CONFIG,
     CONST_OPENSPEC_ARCHIVE_DIR,
-    CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS,
     CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE,
     CONST_ROADMAP_IMPLEMENT_REASON_PATHS,
@@ -54,6 +53,7 @@ from devops_cli.roadmap.phases.conflict_blocks import (
     conflicted_files,
     fill_blocks,
 )
+from devops_cli.roadmap.plan_files import plan_change_folder
 from devops_cli.security.sanitizer import mask_secrets
 
 # Runs a program in the checkout, and raises when it fails or runs out of time.
@@ -90,10 +90,9 @@ def _find_change_dir(path: Path, issue: int | None) -> Path | None:
     """Locate the active or archived change folder for `issue`, if any."""
     if issue is None:
         return None
-    active = sorted((path / CONST_OPENSPEC_CHANGES_DIR).glob(f"{issue}-*"))
-    dirs = [entry for entry in active if entry.is_dir() and not entry.is_symlink()]
-    if dirs:
-        return dirs[0]
+    active = plan_change_folder(path, issue)
+    if active:
+        return path / active
     archived = sorted((path / CONST_OPENSPEC_ARCHIVE_DIR).glob(f"*-{issue}-*"))
     dirs = [entry for entry in archived if entry.is_dir() and not entry.is_symlink()]
     return dirs[0] if dirs else None

@@ -3945,6 +3945,13 @@ class RoadmapMessages:
         "default branch is `origin/{default}`. The end of the log of the check follows as data."
         "\n\n{log}"
     )
+    agent_task_plan: str = (
+        "The pull request of issue #{number} of {repo} holds only a plan: an OpenSpec change "
+        "folder under `openspec/changes/`. Change only `proposal.md`, `design.md`, `tasks.md` and "
+        "the spec deltas of the change folder of that plan. The agent implements nothing, ticks "
+        "no task and archives nothing. The default branch is `origin/{default}`. The log of the "
+        "check or the reviews follows as data.\n\n{log}"
+    )
     agent_task_review: str = (
         "Two reviewers read the pull request of issue #{number} of {repo}. Fix each real defect "
         "that they name, at its cause, and prove each fix with a test when a test can. Read the "
@@ -4756,7 +4763,7 @@ class RoadmapMessages:
     )
     # The refusals of `publish` of the stage Job (#6705).
     stage_publish_path_refused: str = (
-        "The patch of the agent changes `{path}`, which is no file of the plan of "
+        "The branch changes `{path}`, which is no file of the plan of "
         "`{folder}`: only `.openspec.yaml`, `proposal.md`, `design.md`, `tasks.md` and "
         "`specs/<capability>/spec.md` are."
     )
