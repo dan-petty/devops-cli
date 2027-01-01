@@ -8,6 +8,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 import httpx2
 import pytest
 from pydantic import ValidationError
@@ -364,6 +365,41 @@ def test_proposal_retry_after_a_slow_failure_ends_inside_the_total_budget(
     assert clock.monotonic() - started < cfg.total_timeout_s
 
 
+def test_proposal_retry_after_a_slow_server_error_gets_the_short_remainder(
+    clock: ClockFake,
+) -> None:
+    """A retryable 503 after 108 s gives the retry at most the 10 s left of `total_timeout_s` (#12389)."""
+
+    @dataclass
+    class _VerySlowFlakyClient:
+        attempts: int = 0
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            self.timeouts.append(timeout)
+            if self.attempts == 1:
+                clock.shift(108.0)
+                raise AIClientError("unavailable", status=503)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _VerySlowFlakyClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.timeouts[0] == 110
+    assert client.timeouts[1] is not None
+    assert client.timeouts[1] <= 10
+
+
 def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> None:
     """Repeated retryable 5xx stops at `max_attempts` and names `propose` and status (#8395)."""
 
@@ -403,10 +439,10 @@ def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
 
     The test uses the default limits of `roadmap.intake`: the call bound of 110 s takes one wait
     of 60 s, and the second call gets only the rest of `total_timeout_s` (#12389)."""
-    # The rate-limit capability reads its deadline from `_now`, so the fake clock must drive it too.
-    from pydantic_ai.capabilities import retry_on_model_errors
-
-    monkeypatch.setattr(retry_on_model_errors, "_now", clock.monotonic)
+    # The rate-limit capability reads its deadline from `anyio.current_time`, so the fake clock
+    # must drive that clock too.
+    loop_time = anyio.current_time
+    monkeypatch.setattr(anyio, "current_time", lambda: loop_time() + sum(clock.waits))
     limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
     sent = serve_llm(
         web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)

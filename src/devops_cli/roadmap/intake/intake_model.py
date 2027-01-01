@@ -345,8 +345,7 @@ class GatewayIntakeModel:
         # A call must end inside the budget of the candidate: after a slow retryable failure the
         # remaining budget is shorter than `call_timeout_s`, and the call gets only that remainder
         # (#12389).
-        remaining = self._budget.seconds - self._budget.elapsed()
-        timeout = min(self._config.call_timeout_s, remaining)
+        timeout = min(self._config.call_timeout_s, self._budget.remaining())
         return self._client.chat_structured(system, prompt, schema, timeout=timeout)
 
     def propose(self, request: ProposalRequest) -> ModelProposal:

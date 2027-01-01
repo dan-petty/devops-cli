@@ -34,6 +34,10 @@ class TimeBudget:
         """The seconds since the start."""
         return clock.monotonic() - self.started
 
+    def remaining(self) -> float:
+        """The seconds left of the budget, and zero when the budget is spent."""
+        return max(self.seconds - self.elapsed(), 0.0)
+
     def spent(self) -> bool:
         """Whether the budget is spent."""
         return self.elapsed() >= self.seconds
