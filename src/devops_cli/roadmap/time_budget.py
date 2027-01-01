@@ -3,8 +3,9 @@
 A step that a Job runs must end before the deadline of the Job, with a margin, so that it writes
 its result line and its comment: when the deadline comes first, Kubernetes stops the pod and the
 attempt leaves nothing. `TimeBudget` holds the seconds of a setting and the clock reading of the
-start. Intake calls `raise_if_spent` before each `chat_structured` propose call (#8760), and the
-error `RoadmapTimeBudgetError` names the setting, its value and the work that does not start.
+start. Intake calls `remaining_or_raise` before each `chat_structured` propose call to get the
+seconds left and to stop once the budget is spent (#8760, #12389). The error
+`RoadmapTimeBudgetError` names the setting, its value and the work that does not start.
 `kill_of` also reads `TimeBudget.spent` to classify SIGTERM (#8522).
 """
 
@@ -42,14 +43,21 @@ class TimeBudget:
         """Whether the budget is spent."""
         return self.elapsed() >= self.seconds
 
-    def raise_if_spent(self, work: str) -> None:
-        """Raise `RoadmapTimeBudgetError` once the budget is spent, so `work` does not start."""
-        if self.spent():
+    def remaining_or_raise(self, work: str) -> float:
+        """The seconds left of the budget; raise `RoadmapTimeBudgetError` once it is spent, so
+        `work` does not start.
+
+        The spent check and the remaining time come from one clock read, so a budget that ends
+        between them cannot give `work` a timeout of zero.
+        """
+        remaining = self.remaining()
+        if remaining <= 0.0:
             raise RoadmapTimeBudgetError(
                 MESSAGES.roadmap.time_budget_spent.format(
                     seconds=self.seconds, setting=self.setting, work=work
                 )
             )
+        return remaining
 
 
 __all__ = ["TimeBudget"]

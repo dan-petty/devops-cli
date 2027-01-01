@@ -400,6 +400,44 @@ def test_proposal_retry_after_a_slow_server_error_gets_the_short_remainder(
     assert client.timeouts[1] <= 10
 
 
+def test_a_budget_that_ends_between_its_reads_does_not_pass_a_zero_timeout(
+    clock: ClockFake,
+) -> None:
+    """A budget that ends while `_call_propose` reads it must not pass timeout 0.0, which
+    `chat_structured` reads as no timeout and replaces with the 3600 s default (#12389)."""
+
+    @dataclass
+    class _RecordingClient:
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.timeouts.append(timeout)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _RecordingClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    readings = 0
+
+    def _end_the_budget_after_the_spent_check() -> None:
+        nonlocal readings
+        readings += 1
+        if readings == 2:
+            clock.shift(cfg.total_timeout_s)
+
+    clock.after_each_reading(_end_the_budget_after_the_spent_check)
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.timeouts == [cfg.call_timeout_s]
+
+
 def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> None:
     """Repeated retryable 5xx stops at `max_attempts` and names `propose` and status (#8395)."""
 
