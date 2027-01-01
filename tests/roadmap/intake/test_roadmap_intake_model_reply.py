@@ -209,11 +209,11 @@ def test_intake_proposal_uses_the_intake_task_model_or_falls_back_to_ai_model(
 
 
 def test_intake_time_limit_defaults() -> None:
-    """`roadmap.intake` defaults hold `call_timeout_s=45`, `max_attempts=2`, `backoff_s=2`, and
-    `total_timeout_s=120`, all positive (#8395)."""
+    """`roadmap.intake` defaults hold `call_timeout_s=110`, `max_attempts=2`, `backoff_s=2`, and
+    `total_timeout_s=120`, all positive (#8395, #12389)."""
     cfg = RoadmapIntakeConfig()
     values = (cfg.call_timeout_s, cfg.max_attempts, cfg.backoff_s, cfg.total_timeout_s)
-    assert values == (45, 2, 2, 120)
+    assert values == (110, 2, 2, 120)
     assert all(value > 0 for value in values)
 
 
@@ -363,13 +363,16 @@ def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
 ) -> None:
     """The wait for the request limit of the gateway stays inside `call_timeout_s`. So a proposal
     under a lasting HTTP 429 ends inside `total_timeout_s`, and its error names the status and not
-    a spent budget (#11247)."""
+    a spent budget (#11247).
+
+    The call bound is set here, because the wait of 60 s must not fit in it: the default bound of
+    110 s takes the wait, and then the budget of `total_timeout_s` ends first (#12389)."""
     limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
     sent = serve_llm(
         web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)
     )
     ai = AIConfig(provider="gateway", gateway_url="http://example.com:4000", model="devops-coder")
-    cfg = RoadmapIntakeConfig()
+    cfg = RoadmapIntakeConfig(call_timeout_s=45, total_timeout_s=120)
     model = GatewayIntakeModel(ai, api_key="sk-test", config=cfg)
     started = clock.monotonic()
 

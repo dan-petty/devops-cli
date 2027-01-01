@@ -938,7 +938,10 @@ DEFAULT_REVIEW_INTAKE_TITLE_CHARS: int = 200
 # poll tick for long, and no row lands on a multiple of 5 minutes.
 DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES: int = 29
 # Call bound, 5xx retry attempts, backoff wait and time budget of one issue for `devops roadmap intake` (#8395).
-DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S: int = 45
+# The call bound is for a call that hangs, and not for a slow answer: the slower local model server
+# needs up to 110 seconds for a complete answer, and the time budget of 120 seconds stays the limit
+# of one issue (#12389).
+DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S: int = 110
 DEFAULT_ROADMAP_INTAKE_MAX_ATTEMPTS: int = 2
 DEFAULT_ROADMAP_INTAKE_BACKOFF_S: int = 2
 DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S: int = 120
