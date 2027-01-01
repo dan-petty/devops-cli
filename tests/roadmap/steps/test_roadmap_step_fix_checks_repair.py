@@ -597,3 +597,131 @@ def test_publish_writes_the_counts_of_the_run_as_the_termination_message(
         "stop_reason": stop_reason,
         "limit": limit,
     }
+
+
+def test_the_task_of_a_plan_draft_implements_nothing(tmp_path: Path) -> None:
+    from devops_cli.lang import MESSAGES
+    from devops_cli.roadmap.implement.implement_pull import DraftKind
+    from devops_cli.roadmap.steps.fix_checks_phases import AgentInput, _task
+
+    inputs = AgentInput(
+        repo=STAGE_REPO,
+        checkout=str(tmp_path),
+        base="0" * 40,
+        item=1,
+        check="roadmap review",
+        log="",
+        comments="review text",
+        kind=DraftKind.STAGE_PLAN,
+    )
+    task = _task(inputs, "main")
+    assert (
+        "holds only a plan" in task,
+        "implements nothing" in task,
+        "ticks no task" in task,
+        "archives nothing" in task,
+        task.endswith("review text"),
+    ) == (True, True, True, True, True)
+
+    delivery = inputs.model_copy(update={"kind": DraftKind.IMPLEMENT})
+    expected = MESSAGES.roadmap.agent_task_review.format(
+        check="roadmap review", number=1, repo=STAGE_REPO, default="main", log=""
+    )
+    assert _task(delivery, "main") == f"{expected}\n\nreview text"
+
+
+def test_prepare_records_the_kind_of_a_plan_draft(draft: Draft, tmp_path: Path) -> None:
+    from devops_cli.roadmap.implement.implement_pull import DraftKind
+    from devops_cli.roadmap.steps.fix_checks_phases import AgentInput
+
+    _repo, store, head = draft
+    item = store.item(1)
+    assert item is not None
+    store.set_marks(item, {ImplementRecordKey.PR: None})
+    folders = RunFolders(tmp_path / "run")
+    prepare_phase(
+        store,
+        get_github_session().client,
+        STAGE_REPO,
+        PULL,
+        head=head,
+        check=None,
+        repair=_repair([]),
+        folders=folders,
+    )
+    inputs = AgentInput.model_validate_json(
+        (folders.work / "input.json").read_text(encoding="utf-8")
+    )
+    assert inputs.kind is DraftKind.STAGE_PLAN
+
+
+def test_a_plan_draft_round_refuses_a_change_outside_the_plan(draft: Draft) -> None:
+    repo, store, head = draft
+    item = store.item(1)
+    assert item is not None
+    store.set_marks(item, {ImplementRecordKey.PR: None})
+
+    report = _run_phases(store, _repair([]))
+
+    assert report.result is FixChecksResult.STOPPED
+    assert SOURCE in report.reason
+    assert repo.origin_git("rev-parse", BRANCH) == head
+
+
+def test_a_plan_draft_round_pushes_a_change_of_the_plan(
+    draft: Draft, github_api_and_gh: tuple[GitHubApiFake, ProcessFake]
+) -> None:
+    repo, store, _old_head = draft
+    api, _programs = github_api_and_gh
+    item = store.item(1)
+    assert item is not None
+    store.set_marks(item, {ImplementRecordKey.PR: None})
+    # A plan draft holds only its change folder. Drop the code of the failed check first.
+    repo.git("switch", "-q", BRANCH)
+    (repo.clone / SOURCE).unlink()
+    run_git(repo.clone, "add", "-A")
+    run_git(
+        repo.clone,
+        "-c",
+        f"user.name={STAGE_NAME}",
+        "-c",
+        "user.email=bot@example.com",
+        "commit",
+        "-q",
+        "-m",
+        "docs(spec): plan",
+    )
+    repo.git("push", "-q", "origin", BRANCH)
+    repo.git("switch", "-q", "main")
+    head = repo.origin_git("rev-parse", BRANCH)
+    api.route("GET", f"/repos/{STAGE_REPO}/pulls/{PULL}", github_json(_status(head)))
+    failed = {**FAIL, "name": "Static Analysis", "html_url": CHECK_LINK}
+    api.route(
+        "GET",
+        f"/repos/{STAGE_REPO}/commits/{head}/check-runs?per_page=100",
+        github_json({"total_count": 1, "check_runs": [failed]}),
+    )
+    plan_note = "openspec/changes/1-the-job-drops-a-comment/proposal.md"
+
+    def work(checkout: Path) -> None:
+        target = checkout / plan_note
+        target.write_text(target.read_text(encoding="utf-8") + "\nRepaired.\n", encoding="utf-8")
+        run_git(checkout, "add", "-A")
+        run_git(
+            checkout,
+            "-c",
+            f"user.name={STAGE_NAME}",
+            "-c",
+            "user.email=bot@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "fix: repair the plan",
+        )
+
+    report = _run_phases(store, _repair([], work=work))
+
+    new_head = repo.origin_git("rev-parse", BRANCH)
+    assert report.result is FixChecksResult.REPAIRED
+    assert repo.origin_git("rev-parse", f"{new_head}~1") == head
+    assert "Repaired." in repo.origin_git("show", f"{new_head}:{plan_note}")

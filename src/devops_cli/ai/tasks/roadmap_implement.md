@@ -11,8 +11,9 @@ The branch holds committed work that does what the task asks. It passes the chec
 3. Do the task:
    - An OpenSpec change: read its folder under `openspec/changes/` (the proposal, the design, the tasks and the spec deltas). Implement all of it.
    - A failed check: read its log. Find the cause and fix it, so that the check passes.
+   - A plan pull request: the task says that the pull request holds only a plan. Repair only the files of its change folder. Implement nothing, tick no task and do not archive the change.
 4. Test your work with the narrowest command of the repository that covers your change, such as one test file, one hook or one build. Use the commands that the documents name, and the `make` targets where they exist. The Job runs in a pod with a fixed memory limit, so do not run the whole test suite or the whole set of hooks. Run a target of the whole suite only when a document of the repository tells you to run it for this task. The checks of the pull request run the whole suite.
-5. For an OpenSpec change, tick each task in `tasks.md` when its work is done. When all the work is done, archive the change with `openspec archive <change> --yes`. When work remains, leave its tasks unticked. A task that needs a service that the pod cannot reach stays unticked: see the Rules.
+5. For an OpenSpec change that you implement, tick each task in `tasks.md` when its work is done. When all the work is done, archive the change with `openspec archive <change> --yes`. When work remains, leave its tasks unticked. A task that needs a service that the pod cannot reach stays unticked: see the Rules.
 6. Commit your work on the current branch. Follow the commit rules of the repository. The git hooks of the repository run when you commit: fix what they report. Never skip a hook.
 
 ## Rules

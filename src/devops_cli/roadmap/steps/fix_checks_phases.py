@@ -105,6 +105,7 @@ from devops_cli.roadmap.phases.rebase import (
     resolve_stop_with_model,
 )
 from devops_cli.roadmap.phases.run_counts import report_run_counts, tallied_run, write_run_counts
+from devops_cli.roadmap.plan_files import plan_change_folder
 from devops_cli.roadmap.steps.fix_checks import (
     FixChecksReport,
     FixRound,
@@ -169,6 +170,7 @@ class FixState(_Model):
     status: dict[str, Any] | None = None
     check: str = ""
     onto: str = Field(default="", pattern=_ONTO)
+    plan_folder: str | None = None
 
 
 @dataclass(frozen=True)
@@ -185,6 +187,7 @@ class JudgedRound:
     check: str
     errors: int
     onto: str = ""
+    plan_folder: str | None = None
 
 
 class AgentInput(_Model):
@@ -201,6 +204,7 @@ class AgentInput(_Model):
     log: str
     comments: str = ""
     ends: AwareDatetime | None = None
+    kind: DraftKind
 
 
 class _ClaimedError(Exception):
@@ -280,6 +284,12 @@ def prepare_round(
             checkout.path, checkout.base, head, operation=_OPERATION
         )
         onto = checkout.base if behind else ""
+        kind = kind_of(facts.item, facts.pull, facts.status.title)
+        plan_folder = (
+            plan_change_folder(checkout.path, facts.item_num)
+            if kind is DraftKind.STAGE_PLAN
+            else None
+        )
         state = FixState(
             repo=facts.repo,
             pull=facts.pull,
@@ -287,6 +297,7 @@ def prepare_round(
             status=facts.status.model_dump(mode="json"),
             check=facts.check,
             onto=onto,
+            plan_folder=plan_folder,
         )
         form = SectionForm()
         comments = form.text(
@@ -303,6 +314,7 @@ def prepare_round(
             log=mask_secrets(facts.log),
             comments=comments,
             ends=ends,
+            kind=kind,
         )
         write_json(folders.work / CONST_ROADMAP_PHASE_INPUT_FILE, inputs)
         return checkout, JudgedRound(
@@ -313,6 +325,7 @@ def prepare_round(
             facts.check,
             facts.errors,
             onto,
+            plan_folder,
         )
 
 
@@ -359,8 +372,13 @@ def prepare_phase(
 
 def _task(inputs: AgentInput, default: str) -> str:
     texts = MESSAGES.roadmap
-    review = inputs.check == REVIEW_FIX_CHECK
-    task = (texts.agent_task_review if review else texts.agent_task_check).format(
+    if inputs.kind is DraftKind.STAGE_PLAN:
+        template = texts.agent_task_plan
+    elif inputs.check == REVIEW_FIX_CHECK:
+        template = texts.agent_task_review
+    else:
+        template = texts.agent_task_check
+    task = template.format(
         check=inputs.check,
         number=inputs.item,
         repo=inputs.repo,
@@ -544,7 +562,9 @@ def _live_round(
     return facts
 
 
-def _target(repair: Repair, facts: FixRound, base: str) -> PublishTarget:
+def _target(
+    repair: Repair, facts: FixRound, base: str, plan_folder: str | None = None
+) -> PublishTarget:
     """The target of the push, from the pull request as GitHub holds it now and from what
     `publish` reads itself: the repository on GitHub, the bot, and the workflow files that the
     merged plan of the item names on the default branch. A plan draft writes no workflow file.
@@ -566,6 +586,7 @@ def _target(repair: Repair, facts: FixRound, base: str) -> PublishTarget:
         author=author,
         email=email,
         workflow_paths=workflows,
+        plan_folder=plan_folder if plan else None,
     )
 
 
@@ -576,6 +597,7 @@ def _push(
     repair: Repair,
     clone_path: Path,
     onto: str,
+    plan_folder: str | None = None,
 ) -> Published | FixChecksReport:
     """The publish of the branch clone with the claim check right before the push: the commit, or
     the report of a round that the claim, a refusal, a move of the head or no commit ends."""
@@ -585,7 +607,7 @@ def _push(
             raise _ClaimedError(report)
 
     try:
-        target = _target(repair, facts, onto or facts.status.head_sha)
+        target = _target(repair, facts, onto or facts.status.head_sha, plan_folder)
         default = facts.status.default_branch or facts.status.base_ref
         with token_permissions_scope(
             publish_token_permissions(workflows=bool(target.workflow_paths))
@@ -643,7 +665,7 @@ def publish_round(
                 end_round(store, facts, result, failure)
             return facts.report(result, _text(outcome.reason), tokens=tokens, failure=failure)
         clone_path = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
-        published = _push(store, client, facts, repair, clone_path, judged.onto)
+        published = _push(store, client, facts, repair, clone_path, judged.onto, judged.plan_folder)
         if isinstance(published, FixChecksReport):
             return published
         review = facts.check == REVIEW_FIX_CHECK
@@ -691,7 +713,9 @@ def _judged_from_state(
     judged = PullStatus.model_validate(state.status)
     if state.check == REVIEW_FIX_CHECK:
         if review_findings(client, repo, pull, judged.head_sha):
-            return JudgedRound(repo, pull, state.item, judged, state.check, 0, state.onto)
+            return JudgedRound(
+                repo, pull, state.item, judged, state.check, 0, state.onto, state.plan_folder
+            )
         return FixChecksReport(
             repo=repo,
             pull=pull,
@@ -714,7 +738,9 @@ def _judged_from_state(
             reason="The check of the state file is no failed check of the judged head",
         )
     errors = count_errors(failed_log(repo, failed[0]))
-    return JudgedRound(repo, pull, state.item, judged, failed[0].name, errors, state.onto)
+    return JudgedRound(
+        repo, pull, state.item, judged, failed[0].name, errors, state.onto, state.plan_folder
+    )
 
 
 def publish_phase(

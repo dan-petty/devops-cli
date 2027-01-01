@@ -52,6 +52,7 @@ from devops_cli.exceptions.roadmap import HeadMovedError, PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.commit_title import fitted_message
+from devops_cli.roadmap.plan_files import plan_path_refused
 from devops_cli.roadmap.plan_read import PlanReadError, group_files
 from devops_cli.roadmap.step_files import document_code_spans, parse_task_groups
 from devops_cli.security.sanitizer import mask_secrets
@@ -82,6 +83,7 @@ class PublishTarget(BaseModel):
     author: str
     email: str
     workflow_paths: tuple[str, ...] = ()
+    plan_folder: str | None = None
 
 
 @dataclass(frozen=True)
@@ -207,10 +209,14 @@ def _diff_changes(repo: Path, base_ref: str, head_ref: str, home: Path) -> list[
     return _parse_raw_changes(listed)
 
 
-def _refusals(changes: Sequence[_Change], workflow_paths: Sequence[str]) -> list[str]:
+def _refusals(
+    changes: Sequence[_Change],
+    workflow_paths: Sequence[str],
+    plan_folder: str | None = None,
+) -> list[str]:
     """Why `publish` refuses `changes`: each new or changed link or gitlink, each change of
-    `.gitmodules`, each path of `.brain/`, and each workflow file that `workflow_paths` does not
-    name."""
+    `.gitmodules`, each path of `.brain/`, each workflow file that `workflow_paths` does not name,
+    and each path outside the plan of `plan_folder` when it names one."""
     named = frozenset(workflow_paths)
     reasons: list[str] = []
     for change in changes:
@@ -225,6 +231,8 @@ def _refusals(changes: Sequence[_Change], workflow_paths: Sequence[str]) -> list
             reasons.append(f"{path} is a file of the project brain and no part of a change")
         if change.path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and change.path not in named:
             reasons.append(f"{path} is a workflow file that the plan does not name")
+        if plan_folder is not None and (refused := plan_path_refused(change.path, plan_folder)):
+            reasons.append(refused)
     return reasons
 
 
@@ -258,7 +266,7 @@ def _commit(repo: Path, target: PublishTarget, patch: Path, message: str) -> lis
     except GitOperationError as exc:
         raise PublishRefusedError(f"git apply refused the patch: {exc}") from exc
     changes = _changes(repo, home)
-    if refused := _refusals(changes, target.workflow_paths):
+    if refused := _refusals(changes, target.workflow_paths, target.plan_folder):
         raise PublishRefusedError("The patch is refused: " + "; ".join(refused))
     if not changes:
         return []
@@ -440,9 +448,9 @@ def publish_branch(
         changes = _diff_changes(repo, default_ref, "HEAD", parent)
         if not changes:
             return None
-        reasons = _refusals(changes, target.workflow_paths) or _history_refusals(
-            repo, default_ref, parent
-        )
+        reasons = _refusals(
+            changes, target.workflow_paths, target.plan_folder
+        ) or _history_refusals(repo, default_ref, parent)
         if reasons:
             raise PublishRefusedError(f"publish refused the branch: {'; '.join(reasons)}")
         paths = tuple(change.path for change in changes)
