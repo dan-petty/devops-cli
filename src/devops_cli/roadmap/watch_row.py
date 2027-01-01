@@ -378,6 +378,14 @@ def _resolve_context_bucket(node: Mapping[str, Any]) -> tuple[CheckBucket, str]:
     return _resolve_bucket(state, conclusion, status)
 
 
+def _readable_contexts(commit: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The nodes of the rollup of a GraphQL `commit` that GitHub shows to the reader. GitHub gives
+    `null` for a commit status, because the token of the App holds no `statuses` permission. The
+    REST read leaves the statuses out too (`read_check_runs`, #12359)."""
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts") or {}
+    return [node for node in contexts.get("nodes") or () if node is not None]
+
+
 def _latest_contexts(contexts_nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The nodes of the rollup with only the latest run of each check name, keeping a passed run
     over a newer skipped run (#5383, #8159). Each event of a pull request starts its checks in a
@@ -1564,9 +1572,7 @@ def _open_pull_checks(node: Mapping[str, Any]) -> OpenPullChecks:
     """The facts of one GraphQL pull request node that the Renovate repair round reads."""
     commit_nodes = (node.get("commits") or {}).get("nodes") or []
     commit = (commit_nodes[0].get("commit") or {}) if commit_nodes else {}
-    contexts = _latest_contexts(
-        ((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
-    )
+    contexts = _latest_contexts(_readable_contexts(commit))
     buckets = [(context, _resolve_context_bucket(context)[0]) for context in contexts]
     failed = [context for context, bucket in buckets if bucket is CheckBucket.FAIL]
     ends = [end for run in failed if (end := run.get("completedAt") or run.get("createdAt"))]
@@ -1633,13 +1639,8 @@ def _process_graphql_nodes(
             )
             continue
 
-        rollup = commit_node.get("statusCheckRollup") if commit_node else None
-        contexts = (rollup.get("contexts") or {}).get("nodes") if rollup else []
-
-        if rollup is None or not contexts:
-            checks: CheckVerdictSummary = CheckVerdictSummary(items=[no_checks_reported()])
-        else:
-            checks = CheckVerdictSummary(items=_parse_contexts(contexts))
+        contexts = _readable_contexts(commit_node or {})
+        checks = CheckVerdictSummary(items=_parse_contexts(contexts) or [no_checks_reported()])
 
         label_nodes = (node.get("labels") or {}).get("nodes") or []
         labels = tuple(str(label.get("name") or "") for label in label_nodes)
