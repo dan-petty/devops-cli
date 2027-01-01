@@ -341,10 +341,11 @@ class GatewayIntakeModel:
             ) from exc
 
     def _call_propose(self, system: str, prompt: str, schema: type[ModelProposal]) -> ModelProposal:
-        self._budget.raise_if_spent("propose")
-        return self._client.chat_structured(
-            system, prompt, schema, timeout=self._config.call_timeout_s
-        )
+        # The time bound of a call is the smaller of `call_timeout_s` and the rest of the budget
+        # of the candidate, read once so a spent budget cannot give a timeout of zero (#12389).
+        # Each model request of the call gets this bound again when a reply fails validation.
+        timeout = min(self._config.call_timeout_s, self._budget.remaining_or_raise("propose"))
+        return self._client.chat_structured(system, prompt, schema, timeout=timeout)
 
     def propose(self, request: ProposalRequest) -> ModelProposal:
         """Ask the `intake` task's model for its proposal.
