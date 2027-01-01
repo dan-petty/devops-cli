@@ -97,18 +97,19 @@ first and drift from it when the legend changes.
 
 `barValueLabelsPlugin` (`web/src/chartRenderer.ts:209-253`) gives the form: a plugin with
 `afterDatasetsDraw`, the font `600 11px ${palette.sans}`, and a halo of 3 px in `palette.bg`.
-`lineEndLabelsPlugin(palette)` follows it. For each visible dataset of a `line` chart it takes the
-last point that has a value (`meta.data[j]` for the last index whose raw data is not null), and
-draws the `label` of the dataset to the right of that point, in the color of the line, with the
-halo. The plugin returns without work for another chart type, and a dataset with no value gets no
-label.
+`lineEndLabelsPlugin(palette)` follows it. For each visible dataset of a `line` chart with 2 or more
+datasets it takes the last point that has a value (`meta.data[j]` for the last index whose raw data
+is not null), and draws the `label` of the dataset to the right of that point, in the text color with
+the halo, because C7 says that text never has a series color. The plugin returns without work for
+another chart type and for a chart with 1 line, which its title and its axis name. A dataset with no
+value gets no label.
 
 The label needs room: `renderChartCanvas` measures the widest dataset label with
-`canvas.getContext("2d")` and adds that width plus a gap to `layout.padding.right` of a line chart,
-as `rightPad` holds the value label of a horizontal bar today
-(`web/src/chartRenderer.ts:366`). Two labels that would share a row move the lower one down by the
-line height; a label that would pass the bottom of the chart area moves up, so it stays inside the
-canvas.
+`canvas.getContext("2d")` and adds that width plus a gap to `layout.padding.right` of a chart with 2
+or more lines, as `rightPad` holds the value label of a horizontal bar today
+(`web/src/chartRenderer.ts:366`). The labels keep the order of the last points. A label that would
+share a row with the one above it moves down only as far as it needs, and the labels that would pass
+the bottom of the chart area move up, so they stay inside the canvas.
 
 Rejected: the plugin `chartjs-plugin-datalabels`. Evidence: it is a new package of the UI bundle,
 which `CONTRIBUTING.md` section 2 pins in `package-lock.json`, it labels each data point of a

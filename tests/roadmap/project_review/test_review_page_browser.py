@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -130,10 +131,17 @@ _END_LABELS = """(title) => {
         );
         labels.push({
             label: dataset.label,
-            draws: draws.map((one) => ({x: one.x, y: one.y, right: one.right})),
+            draws: draws.map((one) => ({y: one.y, right: one.right, color: one.color})),
         });
     }
-    return {width: chart.width, height: chart.height, labels};
+    const context = document.createElement("canvas").getContext("2d");
+    context.fillStyle = chart.options.plugins.legend.labels.color;
+    return {
+        width: chart.width,
+        rightPadding: chart.options.layout.padding.right,
+        textColor: context.fillStyle,
+        labels,
+    };
 }"""
 
 _TEXT_DRAWS_INIT_SCRIPT = """
@@ -145,6 +153,7 @@ CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
         text: String(text),
         x,
         y,
+        color: this.fillStyle,
         right: x + this.measureText(String(text)).width,
     });
     return originalFillText.call(this, text, x, y, ...rest);
@@ -340,7 +349,8 @@ def test_a_trend_chart_with_one_series_is_a_solid_line(chrome_page: Page, tmp_pa
 
 
 def test_each_trend_line_has_its_name_at_the_end(chrome_page: Page, tmp_path: Path) -> None:
-    """The name of each line is drawn to the right of its last point, inside the canvas."""
+    """The name of each line is drawn to the right of its last point, inside the canvas, in the
+    color of the text (DESIGN.md C7)."""
     chrome_page.add_init_script(_TEXT_DRAWS_INIT_SCRIPT)
     chrome_page.goto(_sample_page(tmp_path, history=_trend_history(_TREND_SERIES)))
 
@@ -350,6 +360,53 @@ def test_each_trend_line_has_its_name_at_the_end(chrome_page: Page, tmp_path: Pa
     for one in state["labels"]:
         assert one["draws"], one["label"]
         assert all(draw["right"] <= state["width"] for draw in one["draws"]), one["label"]
+        assert {draw["color"] for draw in one["draws"]} == {state["textColor"]}, one["label"]
+
+
+def test_a_trend_chart_with_one_series_has_no_name_at_the_end(
+    chrome_page: Page, tmp_path: Path
+) -> None:
+    """The title and the axis name a single line, so its plot keeps the full width."""
+    chrome_page.add_init_script(_TEXT_DRAWS_INIT_SCRIPT)
+    chrome_page.goto(
+        _sample_page(tmp_path, history=_trend_history({"git.commits": (10.0, 11.0, 12.0)}))
+    )
+
+    state = chrome_page.evaluate(_END_LABELS, _TREND_CHART)
+
+    assert state["labels"] == [{"label": "Commits", "draws": []}]
+    assert state["rightPadding"] == 8
+
+
+def test_the_names_of_near_lines_keep_the_order_of_the_lines(
+    chrome_page: Page, tmp_path: Path
+) -> None:
+    """The name of the highest of 3 near lines is at the top, and each next name is in the row
+    below it."""
+    chrome_page.add_init_script(_TEXT_DRAWS_INIT_SCRIPT)
+    chrome_page.goto(
+        _sample_page(
+            tmp_path,
+            history=_trend_history(
+                {
+                    "listing.issues_closed": (150.0, 160.0, 168.0),
+                    "listing.pulls_merged": (162.0, 171.0, 174.0),
+                    "listing.issues_opened": (141.0, 150.0, 171.0),
+                }
+            ),
+        )
+    )
+
+    state = chrome_page.evaluate(_END_LABELS, _TREND_CHART)
+
+    heights = {one["label"]: one["draws"][-1]["y"] for one in state["labels"]}
+    assert sorted(heights, key=heights.__getitem__) == [
+        "Pull requests merged",
+        "Issues opened",
+        "Issues closed",
+    ]
+    rows = sorted(heights.values())
+    assert [round(low - high) for high, low in pairwise(rows)] == [13, 13]
 
 
 def test_the_names_of_two_lines_that_end_at_the_same_value_do_not_overlap(

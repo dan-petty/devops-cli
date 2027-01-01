@@ -253,20 +253,39 @@ function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
   };
 }
 
-// A line chart names each line where it ends (DESIGN.md C7), so the neutral series reads without
-// its color. A label that would share a row with an earlier one moves down, and it stays inside the
-// chart area.
+// A chart with 2 or more lines names each line where it ends (DESIGN.md C7), so the neutral series
+// reads without its color. The title and the axis name a single line. The labels keep the order of
+// the lines and have the text color, and a label moves only as far as the one beside it needs.
 function lineEndLabelsPlugin(palette: ChartPalette) {
   return {
     id: "devopsLineEndLabels",
     afterDatasetsDraw(chart: any) {
-      if (chart.config?.type !== "line") return;
+      if (chart.config?.type !== "line" || chart.data.datasets.length < 2) return;
       const { ctx, chartArea } = chart;
       if (!chartArea) return;
       const lineHeight = 13;
       const margin = 6;
-      const placed: number[] = [];
-      const taken = (y: number) => placed.some((py) => Math.abs(py - y) < lineHeight);
+      const labels: { text: string; x: number; y: number }[] = [];
+      for (const meta of chart.getSortedVisibleDatasetMetas()) {
+        const dataset = chart.data.datasets[meta.index];
+        const values = dataset.data || [];
+        let last = values.length - 1;
+        while (last >= 0 && (values[last] === null || values[last] === undefined)) last -= 1;
+        const point = meta.data?.[last];
+        if (!dataset.label || !point) continue;
+        labels.push({ text: dataset.label, x: point.x + margin, y: point.y });
+      }
+      labels.sort((a, b) => a.y - b.y);
+      let limit = chartArea.top + margin;
+      for (const label of labels) {
+        label.y = Math.max(label.y, limit);
+        limit = label.y + lineHeight;
+      }
+      limit = chartArea.bottom - margin;
+      for (const label of labels.reverse()) {
+        label.y = Math.min(label.y, limit);
+        limit = label.y - lineHeight;
+      }
       ctx.save();
       ctx.font = `600 11px ${palette.sans}`;
       ctx.textAlign = "left";
@@ -274,27 +293,11 @@ function lineEndLabelsPlugin(palette: ChartPalette) {
       // The halo of a label (DESIGN.md C8) keeps it readable on a line of another series.
       ctx.lineWidth = 3;
       ctx.lineJoin = "round";
-      for (const meta of chart.getSortedVisibleDatasetMetas()) {
-        const dataset = chart.data.datasets[meta.index];
-        if (!dataset?.label) continue;
-        const values = dataset.data || [];
-        let last = values.length - 1;
-        while (last >= 0 && (values[last] === null || values[last] === undefined)) last -= 1;
-        const point = meta.data?.[last];
-        if (last < 0 || !point) continue;
-        let y = point.y;
-        while (taken(y) && y + lineHeight <= chartArea.bottom - margin) y += lineHeight;
-        if (taken(y)) {
-          y = point.y;
-          while (taken(y) && y - lineHeight >= chartArea.top + margin) y -= lineHeight;
-        }
-        y = Math.max(chartArea.top + margin, Math.min(chartArea.bottom - margin, y));
-        placed.push(y);
-        const x = point.x + margin;
-        ctx.strokeStyle = palette.bg;
-        ctx.fillStyle = dataset.borderColor || palette.fg;
-        ctx.strokeText(dataset.label, x, y);
-        ctx.fillText(dataset.label, x, y);
+      ctx.strokeStyle = palette.bg;
+      ctx.fillStyle = palette.fg;
+      for (const label of labels) {
+        ctx.strokeText(label.text, label.x, label.y);
+        ctx.fillText(label.text, label.x, label.y);
       }
       ctx.restore();
     },
@@ -413,9 +416,10 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
 
   const xRefCount = (spec.referenceLines || []).filter((r) => r.axis === "x" && r.label).length;
   const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 14;
-  // The end labels of a line chart need their room to the right of the last point.
+  // The end labels of 2 or more lines need their room to the right of the last point.
+  const hasEndLabels = isLine && datasets.length > 1;
   let endLabelPad = 0;
-  if (isLine) {
+  if (hasEndLabels) {
     const measureCtx = canvas.getContext("2d");
     if (measureCtx) {
       measureCtx.save();
@@ -428,7 +432,7 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
     }
   }
   const rightPad =
-    isHorizontal && datasets.length === 1 ? 56 : isLine ? endLabelPad + 12 : 8;
+    isHorizontal && datasets.length === 1 ? 56 : hasEndLabels ? endLabelPad + 12 : 8;
 
   return new ChartCtor(canvas.getContext("2d"), {
     type: chartType,

@@ -39,15 +39,24 @@ series, in place of the box swatch of the other chart kinds.
   dataset
 
 ### Requirement: Each line series has its name at the end of its line
-A line chart of the review page SHALL draw the name of each series at the end of its line, in the
-plot, to the right of the last point of the line that has a value, so the name is visible in a
-picture with no color. The label SHALL stay inside the canvas. Two labels that would overlap SHALL
-be placed one below the other, so no label hides another.
+A line chart of the review page with 2 or more series SHALL draw the name of each series in the text
+color at the end of its line, to the right of the last point of the line that has a value, so the
+name is visible in a picture with no color. The label SHALL stay inside the canvas. Labels that would
+overlap SHALL be placed one below the other, in the order of the lines. A line chart with 1 series
+SHALL have no such label.
 
 #### Scenario: Four trend lines in a browser
 - **WHEN** a browser opens a review page whose trend chart has the 4 series
-- **THEN** the name of each series is drawn in the color of its line to the right of its last point,
-  and the end of each label is inside the canvas
+- **THEN** the name of each series is drawn in the text color to the right of its last point, and the
+  end of each label is inside the canvas
+
+#### Scenario: Three lines end near each other
+- **WHEN** the last values of 3 series are 174, 171 and 168
+- **THEN** their names are in this order from top to bottom, with one row for each name
+
+#### Scenario: One line
+- **WHEN** a line chart has 1 series
+- **THEN** no name is drawn at the end of the line, and the plot keeps its full width
 
 #### Scenario: Two lines end with the same value
 - **WHEN** 2 series of a line chart have the same last value
