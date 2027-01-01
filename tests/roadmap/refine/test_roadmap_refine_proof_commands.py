@@ -380,6 +380,43 @@ def test_unrunnable_commands_names_each_command_once_with_its_reason() -> None:
     assert "--hook-stage manual" in lines[1]
 
 
+def test_the_hook_stage_refusal_names_the_stage_of_the_command() -> None:
+    """The refusal names the stage that the command requests, not the stage `pre-commit`."""
+    lines = unrunnable_commands(
+        "`pre-commit run openspec-archived --hook-stage pre-push` passes",
+        hook_stages={"openspec-archived": frozenset({"manual"})},
+    )
+
+    assert len(lines) == 1
+    assert "the hook does not run in the stage pre-push" in lines[0]
+    assert "--hook-stage manual" in lines[0]
+
+
+def test_the_hook_stage_refusal_names_pre_commit_when_the_command_names_no_stage() -> None:
+    """A command with no `--hook-stage` requests the stage `pre-commit`."""
+    lines = unrunnable_commands(
+        "`pre-commit run openspec-archived` passes",
+        hook_stages={"openspec-archived": frozenset({"manual"})},
+    )
+
+    assert len(lines) == 1
+    assert "the hook does not run in the stage pre-commit" in lines[0]
+
+
+def test_the_hook_stage_refusal_names_the_way_out_for_a_stage_that_the_change_adds() -> None:
+    """A change that adds the stage uses another command that proves the criterion."""
+    lines = unrunnable_commands(
+        "`pre-commit run openspec-archived --hook-stage pre-push` passes",
+        hook_stages={"openspec-archived": frozenset({"manual"})},
+    )
+
+    assert len(lines) == 1
+    assert (
+        "if the change adds the stage, use another command that proves the criterion, "
+        "for example the command that CI runs"
+    ) in lines[0]
+
+
 _OLD_RULES = "2026-12-01T00:00:00+00:00"
 
 
