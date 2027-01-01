@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.design import SERIES_DASHES
 from devops_cli.roadmap.project_review.assets import (
     CHART_JS_REL_PATH,
     UI_CSS_REL_PATH,
@@ -1081,6 +1082,29 @@ def test_the_trend_chart_draws_each_reading_in_its_week() -> None:
 def test_a_trend_chart_with_one_metric_names_no_color() -> None:
     """When only the commits have a reading, the line has the text color of the renderer."""
     _assert_series_colors({"trend": _trend(("git.commits", {"2026-W48": 10.0, "": 30.0}))})
+
+
+def test_the_trend_lines_have_the_dash_pattern_of_their_entity() -> None:
+    """Each colored line has the dash pattern of its index in SERIES_DASHES (DESIGN.md C7). The
+    neutral commits line carries no pattern."""
+    chart = _trend(
+        ("listing.issues_closed", {"2026-W48": 1.0, "": 9.0}),
+        ("listing.pulls_merged", {"2026-W48": 2.0, "": 8.0}),
+        ("listing.issues_opened", {"2026-W48": 3.0, "": 7.0}),
+        ("git.commits", {"2026-W48": 10.0, "": 30.0}),
+    )
+    assert [one.get("dash") for one in chart["datasets"]] == [
+        list(SERIES_DASHES[0]),
+        list(SERIES_DASHES[1]),
+        list(SERIES_DASHES[2]),
+        None,
+    ]
+
+
+def test_a_trend_chart_with_one_metric_has_no_dash() -> None:
+    """A single series keeps the solid line of the renderer (DESIGN.md C7)."""
+    chart = _trend(("git.commits", {"2026-W48": 10.0, "": 30.0}))
+    assert "dash" not in chart["datasets"][0]
 
 
 def test_an_entity_keeps_its_color_in_the_trend_and_the_label_charts() -> None:
