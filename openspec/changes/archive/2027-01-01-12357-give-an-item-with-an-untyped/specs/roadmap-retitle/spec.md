@@ -60,11 +60,22 @@ The due-job rules and `devops roadmap explain` SHALL name the `retitle` job as d
 - **THEN** `retitle` is one of the due jobs
 
 ### Requirement: Intake rewrites a missing-type title from labels
-Intake SHALL write a title for a placed open item with the `missing_type` fault, using the `type/*` label for the type and the `scope/*` label for the scope. The label `type/bug` SHALL give `fix` and the label `type/feature` SHALL give `feat`. The summary SHALL be the old title when it has at most `SUMMARY_MAX_CHARS` characters.
+Intake SHALL write a title for a placed open item with the `missing_type` fault, using the `type/*` label for the type and the `scope/*` label for the scope. The labels `type/bug`, `type/feature` and `type/infra` SHALL give `fix`, `feat` and `build`. The summary SHALL be the old title when it has at most `SUMMARY_MAX_CHARS` characters.
 
 #### Scenario: Bug item with a scope and a short title
-- **WHEN** a test runs intake on a placed open item with the `missing_type` fault, label `type/bug`, label `scope/roadmap`, and the title `the effects table shows an issue number as 7,001`
+- **WHEN** a test runs intake on a placed open item with the `missing_type` fault, label `type/bug`, label `scope/roadmap`, and the title `The effects table shows an issue number as 7,001`
 - **THEN** intake sets the title to `fix(roadmap): the effects table shows an issue number as 7,001`
+
+### Requirement: Intake lowercases the first word of a missing-type summary
+When the first word of the old title has one capital letter at its start and at least two letters, intake SHALL write the first letter of the summary in lower case. Intake SHALL keep a word such as `SLO`, `GitHub` or `A11y` as it is.
+
+#### Scenario: A first word with one capital letter
+- **WHEN** a test runs intake on a placed open item with the `missing_type` fault, label `type/bug`, and the title `The effects table is slow`
+- **THEN** intake sets the title to `fix: the effects table is slow`
+
+#### Scenario: A first word with more than one capital letter or a digit
+- **WHEN** a test runs intake on a placed open item with the `missing_type` fault, label `type/bug`, and the title `A11y labels are wrong`
+- **THEN** intake sets the title to `fix: A11y labels are wrong`
 
 ### Requirement: Intake maps a feature label and writes no empty scope
 Intake SHALL map the `type/feature` label to `feat` and SHALL write no scope when the item has no `scope/*` label.

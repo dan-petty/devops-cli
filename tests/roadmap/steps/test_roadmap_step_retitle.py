@@ -21,6 +21,7 @@ from devops_cli.config.constants import (
 from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.steps.retitle import (
     RULE_MISSING_SECTION_PREFIX,
+    RULE_MISSING_TYPE,
     RULE_TITLE_LENGTH,
     RULE_UNLISTED_TYPE,
     reset_forms_reads,
@@ -59,7 +60,8 @@ def _route_issue_form(api: GitHubApiFake, form_yaml: str, filename: str = "bug.y
 
 
 def test_retitle_step_rule_faults_table(caplog: pytest.LogCaptureFixture) -> None:
-    """Table of four items: long summary, unlisted type, missing required section, and valid."""
+    """Table of five items: long summary, unlisted type, untyped title, missing required section,
+    and valid."""
     store = InMemoryRoadmapStore(repo=REPO)
     store.seed_file(
         ".github/ISSUE_TEMPLATE/bug.yml",
@@ -76,6 +78,11 @@ def test_retitle_step_rule_faults_table(caplog: pytest.LogCaptureFixture) -> Non
     num_unlisted = store.seed_issue(
         "security(ssh): rotate key", body=valid_body, fields={ItemField.PRIORITY: "P2-Medium"}
     )
+    num_untyped = store.seed_issue(
+        "The effects table shows an issue number as 7,001",
+        body=valid_body,
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
     num_missing = store.seed_issue(
         "fix(roadmap): short ok",
         body="No template headings here.",
@@ -88,11 +95,14 @@ def test_retitle_step_rule_faults_table(caplog: pytest.LogCaptureFixture) -> Non
     with caplog.at_level(logging.INFO):
         report = run_retitle_step(store, repo=REPO)
 
-    assert len(report.lines) == 4
+    assert len(report.lines) == 5
     assert RULE_TITLE_LENGTH in (store.item(num_long).job_record.get(RetitleRecordKey.FAULT) or "")  # type: ignore[union-attr]
     assert RULE_UNLISTED_TYPE in (
         store.item(num_unlisted).job_record.get(RetitleRecordKey.FAULT) or ""
     )  # type: ignore[union-attr]
+    assert (
+        store.item(num_untyped).job_record.get(RetitleRecordKey.FAULT) == RULE_MISSING_TYPE  # type: ignore[union-attr]
+    )
     missing_fault = store.item(num_missing).job_record.get(RetitleRecordKey.FAULT) or ""  # type: ignore[union-attr]
     assert missing_fault == f"{RULE_MISSING_SECTION_PREFIX}Problem Description"
     assert store.item(num_clear).job_record.get(RetitleRecordKey.FAULT) is None  # type: ignore[union-attr]
@@ -100,7 +110,7 @@ def test_retitle_step_rule_faults_table(caplog: pytest.LogCaptureFixture) -> Non
     lines = [
         line for line in result_lines(caplog) if line.startswith("roadmap job result: job=retitle")
     ]
-    assert len(lines) == 4
+    assert len(lines) == 5
     assert any(f"item=#{num_long}" in line and "result=fault" in line for line in lines)
     assert any(f"item=#{num_clear}" in line and "result=clear" in line for line in lines)
 

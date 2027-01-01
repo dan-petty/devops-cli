@@ -43,19 +43,19 @@ def _is_skipped(item: Item) -> bool:
 
 
 def _needs_retitle(title: str) -> bool:
-    """Whether `title` has an unlisted type, or a Conventional Commit type and a summary over the
-    limit."""
+    """Whether `title` has an unlisted type, no type at all, or a Conventional Commit type and a
+    summary over the limit."""
     if unlisted_type(title) is not None:
         return True
-    return (
-        commit_type(title) is not None and summary_length(commit_summary(title)) > SUMMARY_MAX_CHARS
-    )
+    if commit_type(title) is None:
+        return True
+    return summary_length(commit_summary(title)) > SUMMARY_MAX_CHARS
 
 
 def retitle_items(store: RoadmapStore, item_number: int | None = None) -> list[Item]:
-    """The open Items whose title has an unlisted type, or a Conventional Commit type and a
-    summary over the limit, the lowest number first, without an item whose skip mark holds. With
-    `item_number`, only that item, when it is one of them."""
+    """The open Items whose title has an unlisted type, no type at all, or a Conventional Commit
+    type and a summary over the limit, the lowest number first, without an item whose skip mark
+    holds. With `item_number`, only that item, when it is one of them."""
     found = [
         item
         for item in store.open_items()

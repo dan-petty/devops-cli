@@ -3,18 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS
+from devops_cli.config.constants import (
+    CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS,
+    CONST_ROADMAP_LABELS_PATH,
+)
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_FILTER,
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
 )
 from devops_cli.exceptions import ValidationError
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.intake.intake import apply_intake, plan_intake
+from devops_cli.roadmap.intake.intake_model import (
+    ModelProposal,
+    ProposalRequest,
+    publish_fallback_count,
+)
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.refine.refine import DependencyGraph
 from devops_cli.roadmap.stage.stage import (
@@ -25,6 +35,7 @@ from devops_cli.roadmap.stage.stage import (
     parse_filters,
     select_stageable,
 )
+from devops_cli.roadmap.steps.retitle import run_retitle_step
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
@@ -37,6 +48,7 @@ from devops_cli.roadmap.stores.store import (
 )
 from tests.support.call_counts import calls_of
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.paths import REPO_ROOT
 
 REPO = "example/roadmap"
 BUG = ("type/bug",)
@@ -902,3 +914,59 @@ def test_named_items_reads_the_open_issues_only(
 
     assert numbers == [urgent, later, low]
     assert closed not in numbers
+
+
+class _StubIntakeModel:
+    """An intake model stub whose triage call gives the summary of a long title."""
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0, 0.0] for _ in texts]
+
+    def propose(self, _request: ProposalRequest) -> ModelProposal:
+        publish_fallback_count(0)
+        return ModelProposal(
+            shared_change="",
+            duplicate_of=None,
+            duplicate_reason="unique",
+            related_to=None,
+            related_reason="",
+            type="type/bug",
+            type_reason="bug report",
+            priority="P2-Medium",
+            priority_reason="normal",
+            value="Medium",
+            value_reason="normal",
+            effort="Low",
+            effort_reason="small",
+            title_summary="short summary",
+        )
+
+
+def test_one_sweep_gives_an_untyped_item_a_title_that_the_stage_job_takes(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """After one `retitle` sweep and one intake sweep, an item titled as the reproduction steps
+    has the `fix` type and the job takes it (#12357)."""
+    store.seed_file(
+        CONST_ROADMAP_LABELS_PATH,
+        (REPO_ROOT / CONST_ROADMAP_LABELS_PATH).read_text(encoding="utf-8"),
+    )
+    number = _seed(
+        store,
+        "The effects table shows an issue number as 7,001",
+        body="### Problem Description\n\nThe effects table shows 7,001.",
+    )
+
+    run_retitle_step(store, repo=REPO)
+    plan = plan_intake(
+        store, repo=REPO, model=_StubIntakeModel(), now=datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    )
+    apply_intake(store, plan, repo=REPO)
+    selection = _select(store)
+
+    item = store.item(number)
+    assert item is not None
+    assert item.title == "fix: the effects table shows an issue number as 7,001"
+    assert [target.item.number for target in selection.selected] == [number]
+    assert selection.selected[0].type_ == "fix"
+    assert _reasons(selection).get(number) != "title_type"

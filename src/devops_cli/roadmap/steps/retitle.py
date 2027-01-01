@@ -3,11 +3,13 @@
 Checks open items without a model call or pod:
 1. Summary over `SUMMARY_MAX_CHARS` (`title_length`)
 2. Unlisted commit type (`unlisted_type`, respecting a person's recent title edit per #4620)
-3. Body missing a required section defined in `.github/ISSUE_TEMPLATE/` (`missing_section:<label>`)
+3. Title with no commit type and no word in the position of a type (`missing_type`, not for a
+   parent tracker, #12357)
+4. Body missing a required section defined in `.github/ISSUE_TEMPLATE/` (`missing_section:<label>`)
 
 Writes `retitle.fault` for items with broken rules, clears `retitle.fault` when clean, writes
-`retitle.skipped` on person-edited unlisted titles, and records `RetitleResult` log lines and
-telemetry counters.
+`retitle.skipped` on person-edited titles with a title fault, and records `RetitleResult` log
+lines and telemetry counters.
 """
 
 from __future__ import annotations
@@ -60,6 +62,7 @@ logger = logging.getLogger(__name__)
 
 RULE_TITLE_LENGTH: Final[str] = "title_length"
 RULE_UNLISTED_TYPE: Final[str] = "unlisted_type"
+RULE_MISSING_TYPE: Final[str] = "missing_type"
 RULE_MISSING_SECTION_PREFIX: Final[str] = "missing_section:"
 
 _TEMPLATE_DIR: Final[str] = ".github/ISSUE_TEMPLATE"
@@ -121,8 +124,12 @@ def parse_faults(raw: str | None) -> tuple[str, ...]:
 
 
 def has_title_fault(raw: str | None) -> bool:
-    """True when `retitle.fault` names a title rule (`title_length` or `unlisted_type`)."""
-    return any(part in {RULE_TITLE_LENGTH, RULE_UNLISTED_TYPE} for part in parse_faults(raw))
+    """True when `retitle.fault` names a title rule (`title_length`, `unlisted_type` or
+    `missing_type`)."""
+    return any(
+        part in {RULE_TITLE_LENGTH, RULE_UNLISTED_TYPE, RULE_MISSING_TYPE}
+        for part in parse_faults(raw)
+    )
 
 
 def _required_labels_from_yaml(text: str) -> tuple[str, ...]:
@@ -250,14 +257,15 @@ def _missing_sections(body: str, forms: Sequence[Sequence[str]]) -> tuple[str, .
     return best_missing or ()
 
 
-def _title_faults(title: str) -> list[str]:
+def _title_faults(title: str, *, is_tracker: bool = False) -> list[str]:
     faults: list[str] = []
     unlisted = unlisted_type(title) is not None
+    typed = commit_type(title) is not None
     if unlisted:
         faults.append(RULE_UNLISTED_TYPE)
-    if (commit_type(title) is not None or unlisted) and summary_length(
-        commit_summary(title)
-    ) > SUMMARY_MAX_CHARS:
+    if not typed and not unlisted and not is_tracker:
+        faults.append(RULE_MISSING_TYPE)
+    if (typed or unlisted) and summary_length(commit_summary(title)) > SUMMARY_MAX_CHARS:
         faults.append(RULE_TITLE_LENGTH)
     return faults
 
@@ -277,7 +285,7 @@ def _evaluate_item(
     forms: Sequence[Sequence[str]],
 ) -> RetitleCheckLine:
     digest = skip_hash(item)
-    t_faults = _title_faults(item.title)
+    t_faults = _title_faults(item.title, is_tracker=item.is_tracker)
     if t_faults:
         rename = store.last_title_rename(item.number)
         if rename is not None and rename.by_person:
@@ -386,6 +394,7 @@ def run_retitle_step(
 
 __all__ = [
     "RULE_MISSING_SECTION_PREFIX",
+    "RULE_MISSING_TYPE",
     "RULE_TITLE_LENGTH",
     "RULE_UNLISTED_TYPE",
     "RetitleCheckLine",
