@@ -137,6 +137,7 @@ Start here:
 - [CLI reference](docs/CLI_REFERENCE.md): each command group, with a link to its page. `devops <group> --help` shows the same text.
 - [MCP tools](docs/MCP_TOOLS.md): the tools that the MCP server registers.
 - [Architecture decision records](docs/adr/README.md): each decision, with its rejected alternatives.
+- [Postmortem of a silent outage](docs/postmortems/2026-12-11-silent-service-outage.md): why a critical alert opened no incident for 18 hours, and what changed.
 - [Postmortem of the LLM gateway failures](docs/postmortems/2026-11-05-litellm-gateway-failures.md): the analysis of an SLO breach and of a gap in the telemetry.
 
 Look up a value:
