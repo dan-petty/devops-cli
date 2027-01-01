@@ -26,6 +26,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RELEASE_CHECK_DUE_MINUTES,
     CONST_ROADMAP_RELEASE_CHECK_MARKER,
     CONST_ROADMAP_RELEASE_CHECK_WINDOW_MINUTES,
+    CONST_SERVICE_METRIC_BUDGET_LIMIT,
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
@@ -190,8 +191,10 @@ def live_checks(
             name=texts.release_check_metrics,
             source=CheckSource.PROMETHEUS,
             query=(
-                'count(last_over_time(target_info{job="roadmap-service", '
-                f'service_version="{release.version}"}}{settled}))'
+                f"count(last_over_time({CONST_SERVICE_METRIC_BUDGET_LIMIT}"
+                f'{{job="roadmap-service"}}{settled})'
+                " * on (namespace, pod, container) group_left ()"
+                f" max by (namespace, pod, container) (last_over_time({running}{settled})))"
             ),
             judge=_at_least(1, texts.release_check_metrics_detail),
         ),

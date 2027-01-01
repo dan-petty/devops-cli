@@ -3,15 +3,18 @@ the texts that it writes (#12179)."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 import pytest
 
 from devops_cli.models.prometheus import PrometheusSeries
+from devops_cli.prometheus.promql import validate_promql
 from devops_cli.roadmap.release_check import (
     CheckOutcome,
     CheckResult,
+    CheckSource,
     LiveRelease,
     due_release,
     live_checks,
@@ -19,6 +22,7 @@ from devops_cli.roadmap.release_check import (
     verdict,
     with_pass_line,
 )
+from devops_cli.telemetry.instruments import sent_series
 
 _LIVE: Final[datetime] = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 _RELEASE: Final[LiveRelease] = LiveRelease(tag="v1.2.3", live_at=_LIVE)
@@ -112,6 +116,47 @@ def test_an_absent_series_is_no_data() -> None:
     outcome = _outcome("Metrics of the new version")
 
     assert outcome.result is CheckResult.NO_DATA
+
+
+def _metrics_check_query() -> str:
+    """The query of the check "Metrics of the new version"."""
+    checks = live_checks(_RELEASE, ["octocat/Hello-World"], max_error_lines=10)
+    return next(check.query for check in checks if check.name == "Metrics of the new version")
+
+
+def test_the_metrics_check_reads_a_service_metric() -> None:
+    """The query names a metric that the Service sends on its `/metrics` route. A name that the
+    registry does not hold, such as `target_info`, fails this test (#12417)."""
+    names = set(re.findall(r"\bdevops_cli_[a-z0-9_]+\b", _metrics_check_query()))
+
+    assert names
+    assert names <= sent_series()
+
+
+def test_the_metrics_check_matches_the_image_spec_of_the_release() -> None:
+    """The query takes the release from `image_spec` of `kube_pod_container_info`, joins it on
+    `namespace`, `pod` and `container`, and holds no `service_version` (#12417)."""
+    query = _metrics_check_query()
+    pinned = rf'image_spec=~".+:{re.escape(_RELEASE.tag)}(@.+)?"'.replace("\\", "\\\\")
+
+    assert pinned in query
+    assert "kube_pod_container_info" in query
+    assert "on (namespace, pod, container) group_left ()" in query
+    assert "max by (namespace, pod, container) (last_over_time(kube_pod_container_info" in query
+    assert "service_version" not in query
+
+
+def test_each_prometheus_check_is_valid_promql() -> None:
+    """Each PromQL check of the live release parses (#12417). An unclosed `count(` fails here."""
+    checks = live_checks(_RELEASE, ["octocat/Hello-World"], max_error_lines=10)
+    queries = {
+        check.name: check.query for check in checks if check.source is CheckSource.PROMETHEUS
+    }
+
+    assert queries
+    for name, query in queries.items():
+        result = validate_promql(query)
+        assert result.valid, f"{name}: {result.errors}"
 
 
 @pytest.mark.parametrize(

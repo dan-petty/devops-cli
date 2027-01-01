@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 import httpx2
 import pytest
 
+from devops_cli.config.constants import CONST_SERVICE_METRIC_BUDGET_LIMIT
 from devops_cli.github import rate_limiter
 from tests.support.fakes.github import PacedClock, github_json
 
@@ -167,7 +168,7 @@ def test_a_missing_metric_is_no_data_and_opens_the_issue(cli: Cli, web: WebFake)
     """A release whose version sends no metrics gets the result `no_data`, not a pass
     (#12179)."""
     cluster = _Cluster(web)
-    cluster.values["target_info"] = None
+    cluster.values[CONST_SERVICE_METRIC_BUDGET_LIMIT] = None
 
     payload = _run(cli, "--confirm")
 
