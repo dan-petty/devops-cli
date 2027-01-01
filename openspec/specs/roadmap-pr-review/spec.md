@@ -298,6 +298,17 @@ The step SHALL give the reviewers of a delivery, in `unnamed_criteria`, each acc
 - **WHEN** the issue of a delivery holds two criteria, and a test file of the diff holds the text of the first only
 - **THEN** the case of the reviewers names the second criterion, and no rule gives a verdict
 
+### Requirement: The reviewers get the comments of persons on the issue
+The step SHALL give the two reviewers, in `comments`, the comments that persons with write access wrote on the issue, oldest first, each with its author and its time. It SHALL leave out a comment of another account and a comment of a job of the Service. When the comments have more than 8,000 tokens, the newest comments that fit SHALL stay whole, and each older comment SHALL get one line with its first words. The request for an issue with no such comment SHALL hold no key `comments`.
+
+#### Scenario: A correction on the issue
+- **WHEN** a person with write access corrects the work in a comment on the issue before the review of a head
+- **THEN** the request of each of the two reviewers holds the text of that comment
+
+#### Scenario: A comment of another account
+- **WHEN** an account with no write access writes on the issue
+- **THEN** no request holds the text of that comment
+
 ### Requirement: Review Job deadline stays below the container-waiting alert window
 The review Job SHALL set `spec.activeDeadlineSeconds` to `REVIEW_JOB_DEADLINE_SECONDS`, greater than 0 and at most 3300 seconds, so the Job controller ends the Job before the 3600-second `KubeContainerWaiting` window.
 

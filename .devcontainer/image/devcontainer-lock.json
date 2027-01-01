@@ -1,9 +1,9 @@
 {
   "features": {
-    "ghcr.io/dan-petty/devcontainer-features/podman-in-podman:1.2.0": {
-      "version": "1.2.0",
-      "resolved": "ghcr.io/dan-petty/devcontainer-features/podman-in-podman@sha256:d8297d649c179cfad840ccebf31e8495d2893f71f959636dc71b44b4e834f9a5",
-      "integrity": "sha256:d8297d649c179cfad840ccebf31e8495d2893f71f959636dc71b44b4e834f9a5"
+    "ghcr.io/dan-petty/devcontainer-features/podman-in-podman:1.2.1": {
+      "version": "1.2.1",
+      "resolved": "ghcr.io/dan-petty/devcontainer-features/podman-in-podman@sha256:9eee64748d1d66947838222bd877b3d8ff2a0b0094175fc0bb09f2263d4e0829",
+      "integrity": "sha256:9eee64748d1d66947838222bd877b3d8ff2a0b0094175fc0bb09f2263d4e0829"
     },
     "ghcr.io/devcontainers/features/common-utils:2.7.2": {
       "version": "2.7.2",
