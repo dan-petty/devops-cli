@@ -365,7 +365,7 @@ CronJob `roadmap-release-check` (`k8s/devops/cronjob-roadmap-release-check.yaml`
   | Images of the release | Each Service and MCP server container runs an image with the tag of the release |
   | Restarts | No container of the release restarted |
   | Service metrics endpoint | `up{job="roadmap-service"}` is 1 |
-  | Metrics of the new version | `target_info` of the Service has the version of the release |
+  | Metrics of the new version | A pod of the release sends `devops_cli_service_budget_limit_requests{job="roadmap-service"}`. The query takes the release from `image_spec` of `kube_pod_container_info` through a join on `namespace`, `pod` and `container` |
   | Scheduled sweeps | Each repository of `service.repos` got a complete sweep after the deploy |
   | New alerts | No alert of namespace `devops` or of the product rules started to fire. The always-firing `Watchdog` shows that Prometheus evaluates its rules |
   | Logs of the Service | Loki has lines of the Service from the last 15 minutes of the window |

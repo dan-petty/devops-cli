@@ -8,7 +8,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/release_check.py`,
 `tests/roadmap/test_release_check.py`, `tests/commands/test_roadmap_step_release_check.py`,
 `src/devops_cli/roadmap/release_check.py`.
 
-- [ ] 1.1 Write the failing tests first in `tests/roadmap/test_release_check.py`. Add a test
+- [x] 1.1 Write the failing tests first in `tests/roadmap/test_release_check.py`. Add a test
   `test_the_metrics_check_reads_a_service_metric` that takes the check "Metrics of the new version"
   from `live_checks`, reads the metric name from its `query` with a regular expression over
   `\bdevops_cli_[a-z0-9_]+\b`, and asserts that `sent_series()` of
@@ -25,7 +25,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/release_check.py`,
   tests of `tests/roadmap/test_release_check.py` fail: the query names `target_info`, which
   `sent_series()` does not hold, and it has no `image_spec` match.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_release_check.py tests/commands/test_roadmap_step_release_check.py` (fails before 1.2, passes after)
-- [ ] 1.2 Change the query of the check "Metrics of the new version" in `live_checks` of
+- [x] 1.2 Change the query of the check "Metrics of the new version" in `live_checks` of
   `src/devops_cli/roadmap/release_check.py` to the text in `design.md`: count the pods of the
   release that send `CONST_SERVICE_METRIC_BUDGET_LIMIT` under `job="roadmap-service"`, with
   `last_over_time(...{settled})` on the metric and on
@@ -43,7 +43,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/release_check.py`,
 Kind: documents. Reads: `docs/CLUSTER.md`, `src/devops_cli/roadmap/release_check.py`. Changes:
 `docs/CLUSTER.md`.
 
-- [ ] 2.1 Change the row "Metrics of the new version" of the table in the section "Live check of a
+- [x] 2.1 Change the row "Metrics of the new version" of the table in the section "Live check of a
   release" of `docs/CLUSTER.md` (`docs/CLUSTER.md:368`). Replace the sentence that names
   `target_info` with the behavior: the check reads
   `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of a pod of the release, and
