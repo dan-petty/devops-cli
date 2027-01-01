@@ -497,6 +497,100 @@ def test_slo_table_reports_met_at_risk_and_breached_in_order(web: WebFake, tmp_p
     assert [row.status for row in sre.slos] == ["met", "at risk", "breached"]
 
 
+def test_an_slo_of_a_spec_with_no_series_is_recorded_as_unmeasured(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """Prometheus with no series names each SLO in `unmeasured_slos`, and gives no table row
+    (#12259)."""
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, service="service", name="availability")
+    web.serve(_prom_router(lambda _query, _params: []))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    assert sre.slos == []
+    assert sre.unmeasured_slos == ["service/availability", "roadmap-service/stage"]
+    assert sre.stage_sli is None
+
+
+def test_an_slo_with_both_series_is_measured_and_has_a_row(web: WebFake, tmp_path: Path) -> None:
+    """An error series and a total series with a value give one row and no unmeasured name."""
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, service="service", name="availability")
+    end_ts = END.timestamp()
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "svc_errors_total" in query and "[1h]" not in query:
+            return [({}, [(end_ts, "3")])]
+        if "svc_requests_total" in query and "[1h]" not in query:
+            return [({}, [(end_ts, "5")])]
+        if "devops_cli_roadmap_stage_total" in query:
+            return [({}, [(end_ts, "9" if "staged" in query else "10")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    assert sre.unmeasured_slos == []
+    assert [row.slo for row in sre.slos] == ["service/availability", "roadmap-service/stage"]
+
+
+def test_a_stage_query_with_no_series_is_recorded_as_unmeasured(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """The stage query with no series names `roadmap-service/stage`, and gives no stage row."""
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, service="service", name="availability")
+    end_ts = END.timestamp()
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "svc_errors_total" in query and "[1h]" not in query:
+            return [({}, [(end_ts, "3")])]
+        if "svc_requests_total" in query and "[1h]" not in query:
+            return [({}, [(end_ts, "5")])]
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    assert sre.unmeasured_slos == ["roadmap-service/stage"]
+    assert sre.stage_sli is None
+    assert [row.slo for row in sre.slos] == ["service/availability"]
+
+
 def _assert_all_numbers_have_queries(node: Any, path: str = "sre") -> None:
     if isinstance(node, dict):
         for key, value in node.items():

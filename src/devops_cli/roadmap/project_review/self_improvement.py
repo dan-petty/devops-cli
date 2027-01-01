@@ -946,6 +946,7 @@ def evaluate_self_improvement(
         candidates=candidates,
         before_bins_by_item=stored_before_bins,
         probe_errors=probe.errors,
+        interventions_not_read=snapshot is None,
     )
 
 

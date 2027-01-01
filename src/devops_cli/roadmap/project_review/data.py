@@ -422,6 +422,10 @@ class SreReview(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     slos: list[SloRow] = Field(default_factory=list, description="Evaluated SLO table rows.")
+    unmeasured_slos: list[str] = Field(
+        default_factory=list,
+        description="Name of each SLO whose queries gave no series over the review window.",
+    )
     stage_sli: QueriedNumber | None = Field(
         default=None, description="Stage SLI over the review window."
     )
@@ -560,6 +564,10 @@ class SelfImprovementReview(BaseModel):
     probe_errors: list[dict[str, JsonValue]] = Field(
         default_factory=list,
         description="Error entry of each failed self-improvement probe read (#10908).",
+    )
+    interventions_not_read: bool = Field(
+        default=False,
+        description="True when no listing snapshot existed, so the interventions were not read.",
     )
 
 

@@ -486,8 +486,9 @@ def _query_stage_row(
     span: str,
     window: ReviewWindow,
     triggers: RoadmapIncidentTriggersConfig,
-) -> tuple[SloRow | None, QueriedNumber | None, bool]:
-    """Evaluate 7-day stage SLI from `query_range` good and total counters."""
+) -> tuple[SloRow | None, QueriedNumber | None, bool, str | None]:
+    """Evaluate 7-day stage SLI from `query_range` good and total counters. The fourth value is
+    the name of the stage SLO when a query gives no series (#12259)."""
     good_q = _collapse(_STAGE_GOOD_TEMPLATE.format(repo=repo, window=span))
     total_q = _collapse(_STAGE_TOTAL_TEMPLATE.format(repo=repo, window=span))
     error_q = f"({total_q}) - ({good_q})"
@@ -502,7 +503,7 @@ def _query_stage_row(
     good = _end_value(good_res, repo)
     total = _end_value(total_res, repo)
     if good is None or total is None:
-        return None, None, False
+        return None, None, False, STAGE_SLO
 
     bad = max(0.0, total - good)
     row = _build_slo_row(
@@ -526,7 +527,7 @@ def _query_stage_row(
         total >= triggers.min_events
         and row.budget_used.value * 100.0 >= triggers.budget_used_percent
     )
-    return row, stage_sli, budget_triggered
+    return row, stage_sli, budget_triggered, None
 
 
 def _evaluate_sloth_spec(
@@ -537,8 +538,9 @@ def _evaluate_sloth_spec(
     span: str,
     window: ReviewWindow,
     triggers: RoadmapIncidentTriggersConfig,
-) -> tuple[SloRow | None, list[str]]:
-    """Evaluate one Sloth spec across `window` and its 1 h sub-windows."""
+) -> tuple[SloRow | None, list[str], str | None]:
+    """Evaluate one Sloth spec across `window` and its 1 h sub-windows. The third value is the
+    name of the SLO when an error query or a total query gives no series (#12259)."""
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
     error_q = _render_sloth_query(spec.error_query, span, repo)
     total_q = _render_sloth_query(spec.total_query, span, repo)
@@ -554,7 +556,7 @@ def _evaluate_sloth_spec(
     bad = _end_value(bad_res, repo)
     total = _end_value(total_res, repo)
     if bad is None or total is None:
-        return None, []
+        return None, [], f"{spec.service}/{spec.name}"
 
     bad_1h_res = PrometheusQueryResult.from_range_response(
         client.query_range(error_1h_q, start=start_utc, end=end_utc, step=_ONE_HOUR)
@@ -598,7 +600,7 @@ def _evaluate_sloth_spec(
                 f"{row.slo} used {row.budget_used.value * 100.0:.1f}% of error budget "
                 f"(>= {triggers.budget_used_percent:g}%)"
             )
-    return row, reasons
+    return row, reasons, None
 
 
 def _collect_prometheus_sre(
@@ -613,6 +615,7 @@ def _collect_prometheus_sre(
     namespaces: ProjectNamespaces,
 ) -> tuple[
     list[SloRow],
+    list[str],
     QueriedNumber | None,
     list[GoldenSignalFact],
     list[CapacityFact],
@@ -623,12 +626,13 @@ def _collect_prometheus_sre(
     """Query Prometheus for Sloth SLOs, 7-day stage SLI, golden signals, capacity, and firing `ALERTS` series."""
     label = RepoRef(repo).key
     slo_rows: list[SloRow] = []
+    unmeasured_slos: list[str] = []
     fired_reasons: list[str] = []
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
 
     with PrometheusClient(prometheus_url, EgressLevel.PRIVATE) as client:
         for spec in specs:
-            row, reasons = _evaluate_sloth_spec(
+            row, reasons, unmeasured = _evaluate_sloth_spec(
                 client,
                 spec,
                 repo=label,
@@ -639,8 +643,10 @@ def _collect_prometheus_sre(
             if row is not None:
                 slo_rows.append(row)
                 fired_reasons.extend(reasons)
+            if unmeasured is not None:
+                unmeasured_slos.append(unmeasured)
 
-        stage_row, stage_sli, stage_budget_trigger = _query_stage_row(
+        stage_row, stage_sli, stage_budget_trigger, unmeasured_stage = _query_stage_row(
             client,
             repo=label,
             span=span,
@@ -653,6 +659,8 @@ def _collect_prometheus_sre(
                 fired_reasons.append(
                     f"{stage_row.slo} used {stage_row.budget_used.value * 100.0:.1f}% of error budget"
                 )
+        if unmeasured_stage is not None:
+            unmeasured_slos.append(unmeasured_stage)
 
         golden_signals = collect_golden_signals(
             client, repo=repo, span=span, window=window, namespaces=namespaces
@@ -667,7 +675,16 @@ def _collect_prometheus_sre(
         )
         fired_reasons.extend(alert_triggers)
 
-    return slo_rows, stage_sli, golden_signals, capacity, fired_reasons, alert_events, alert_facts
+    return (
+        slo_rows,
+        unmeasured_slos,
+        stage_sli,
+        golden_signals,
+        capacity,
+        fired_reasons,
+        alert_events,
+        alert_facts,
+    )
 
 
 def _build_incident_section(
@@ -794,6 +811,7 @@ def evaluate_sre(
     specs: list[SloSpec] = load_slo_specs(specs_path) if specs_path.is_dir() else []
 
     slo_rows: list[SloRow] = []
+    unmeasured_slos: list[str] = []
     stage_sli: QueriedNumber | None = None
     golden_signals: list[GoldenSignalFact] = []
     capacity: list[CapacityFact] = []
@@ -806,6 +824,7 @@ def evaluate_sre(
         raw_silences, silences_fact = _read_alertmanager_silences(alertmanager_url)
         (
             slo_rows,
+            unmeasured_slos,
             stage_sli,
             golden_signals,
             capacity,
@@ -858,6 +877,7 @@ def evaluate_sre(
     )
     return SreReview(
         slos=slo_rows,
+        unmeasured_slos=unmeasured_slos,
         stage_sli=stage_sli,
         golden_signals=golden_signals,
         capacity=capacity,
