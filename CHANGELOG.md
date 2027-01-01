@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.10](https://github.com/dan-petty/devops-cli/compare/v0.461.9...v0.461.10) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** reject a partial GraphQL answer in the watch row ([#12379](https://github.com/dan-petty/devops-cli/issues/12379)) ([f6f610f](https://github.com/dan-petty/devops-cli/commit/f6f610f3639b3ea7b7cbe5c37a02af6f64b6f38f))
+
 ## [0.461.9](https://github.com/dan-petty/devops-cli/compare/v0.461.8...v0.461.9) (2027-01-01)
 
 
