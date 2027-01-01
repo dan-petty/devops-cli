@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.2](https://github.com/dan-petty/devops-cli/compare/v0.461.1...v0.461.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **security:** renew the pillow ignore entry to 2027-01-05 ([#12351](https://github.com/dan-petty/devops-cli/issues/12351)) ([4c9eb7a](https://github.com/dan-petty/devops-cli/commit/4c9eb7aed03eb8c55f0bbb2925c008644ae52de6)), refs [#12350](https://github.com/dan-petty/devops-cli/issues/12350)
+
 ## [0.461.1](https://github.com/dan-petty/devops-cli/compare/v0.461.0...v0.461.1) (2027-01-01)
 
 
