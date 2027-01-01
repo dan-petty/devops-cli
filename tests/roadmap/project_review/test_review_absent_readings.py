@@ -414,7 +414,8 @@ def test_an_slo_with_no_series_has_a_row_in_the_slo_table() -> None:
     assert "api/timeout" in table
     assert "Not known" in table
     assert _DASHED_CIRCLE in table
-    assert table.count('<td class="num">-</td>') >= 5
+    numeric = re.findall(r'<td class="num">(.*?)</td>', table, re.DOTALL)
+    assert [re.sub(r"<[^>]+>", "", cell) for cell in numeric] == ["-"] * 7
 
 
 def test_the_terminal_names_an_slo_with_no_series() -> None:
