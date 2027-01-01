@@ -299,7 +299,7 @@ The step SHALL give the reviewers of a delivery, in `unnamed_criteria`, each acc
 - **THEN** the case of the reviewers names the second criterion, and no rule gives a verdict
 
 ### Requirement: The reviewers get the comments of persons on the issue
-The step SHALL give the two reviewers, in `comments`, the comments that persons with write access wrote on the issue, oldest first, each with its author and its time. It SHALL leave out a comment of another account and a comment of a job of the Service. When the comments are too long, the newest comments SHALL stay whole. The request for an issue with no such comment SHALL hold no key `comments`.
+The step SHALL give the two reviewers, in `comments`, the comments that persons with write access wrote on the issue, oldest first, each with its author and its time. It SHALL leave out a comment of another account and a comment of a job of the Service. When the comments have more than 8,000 tokens, the newest comments that fit SHALL stay whole, and each older comment SHALL get one line with its first words. The request for an issue with no such comment SHALL hold no key `comments`.
 
 #### Scenario: A correction on the issue
 - **WHEN** a person with write access corrects the work in a comment on the issue before the review of a head

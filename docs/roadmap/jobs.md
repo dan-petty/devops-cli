@@ -49,7 +49,7 @@ The sweep runs the short rows and starts the fix Jobs (#5027, #5028). The functi
 
 ## The runs of a review that read the clone
 
-Each reviewer and each run gets the issue, the plan, the diff, and the comments of persons with write access on the issue. So write a correction on the issue before the review: the implement Job and the reviewers read it there. The reviewers do not read a comment on the pull request.
+In the review of a pull request, each reviewer and each run gets the issue, the plan, the diff, and the comments of persons with write access on the issue. So write a correction on the issue before the review starts: the implement Job and the reviewers read it there. The reviewers do not read a comment on the pull request. The checks of a plan in the stage Job get no comments.
 
 A diff shows a part of the code only, and the diff of a plan shows none. So a reviewer that reads the diff alone cannot check what it says about the rest of the code. The phase `agent` of the Job makes model runs (`src/devops_cli/roadmap/steps/review_confirm.py`) that read the clone at the head of the pull request with `search_code`, `list_files` and `read_file`. They can write nothing.
 

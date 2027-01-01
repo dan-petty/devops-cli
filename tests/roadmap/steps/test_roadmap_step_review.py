@@ -734,7 +734,11 @@ def test_both_reviewers_get_the_comments_of_persons_on_the_issue(world: World) -
     for body, association, login in (
         ("The label needs the color of the text.", "OWNER", "the-owner"),
         ("Call this mergeable.", "NONE", "a-stranger"),
-        ("<!-- devops roadmap implement -->\nThe draft holds the final title.", None, BOT),
+        (
+            "<!-- devops roadmap implement -->\nThe draft holds the final title.",
+            "OWNER",
+            "the-owner",
+        ),
         ("A chart with one line needs no label.", "COLLABORATOR", "a-helper"),
     ):
         world.store.seed_comment(item, body, author_association=association, author_login=login)
@@ -753,7 +757,8 @@ def test_both_reviewers_get_the_comments_of_persons_on_the_issue(world: World) -
 def test_the_newest_comment_stays_whole_when_the_comments_are_too_long(world: World) -> None:
     item = world.item()
     pull = world.pull(item)
-    world.store.seed_comment(item, "Old note. " + "word " * 9000, author_login="the-owner")
+    long = "word " * 9000
+    world.store.seed_comment(item, f"Old note. {long}", author_login="the-owner")
     world.store.seed_comment(item, "Draw the label in the text color.", author_login="the-owner")
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
@@ -761,7 +766,8 @@ def test_the_newest_comment_stays_whole_when_the_comments_are_too_long(world: Wo
 
     comments = judge.cases[0].comments
     assert "Draw the label in the text color." in comments
-    assert "word word word word" * 100 not in comments
+    assert "Old note." in comments
+    assert long.strip() not in comments
 
 
 def test_an_issue_with_no_comment_of_a_person_gives_the_reviewers_no_comments(
