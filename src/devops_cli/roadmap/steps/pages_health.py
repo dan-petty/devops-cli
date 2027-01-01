@@ -89,7 +89,7 @@ _LYCHEE_REPORT_EXIT_CODES: Final[frozenset[int]] = frozenset({0, 2})
 class _WorkflowInfo:
     name: str
     path: str
-    uses_deploy_pages: bool
+    deploys_pages: bool
     push_paths: tuple[str, ...]
 
 
@@ -251,12 +251,37 @@ def _decode_contents_text(payload: Any) -> str:
     return raw_content
 
 
-def _extract_push_paths(workflow_text: str) -> tuple[str, ...]:
+def _parse_workflow_document(workflow_text: str) -> dict[str, Any] | None:
+    """The mapping of a workflow file, or `None` when the text is no YAML mapping."""
     try:
         parsed = yaml.safe_load(workflow_text)
     except yaml.YAMLError:
-        return ()
-    if not isinstance(parsed, dict):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _permissions_grant_pages_write(block: Any) -> bool:
+    """Whether a `permissions` block grants `pages: write` (#12388)."""
+    return isinstance(block, dict) and str(block.get("pages", "")).strip().lower() == "write"
+
+
+def _grants_pages_write(parsed: dict[str, Any]) -> bool:
+    """Whether the top level or a job of a workflow file grants `pages: write` (#12388). A caller
+    workflow must grant that permission to the shared workflow that runs `actions/deploy-pages`."""
+    if _permissions_grant_pages_write(parsed.get("permissions")):
+        return True
+    jobs = parsed.get("jobs")
+    if not isinstance(jobs, dict):
+        return False
+    return any(
+        _permissions_grant_pages_write(job.get("permissions"))
+        for job in jobs.values()
+        if isinstance(job, dict)
+    )
+
+
+def _extract_push_paths(parsed: dict[str, Any] | None) -> tuple[str, ...]:
+    if parsed is None:
         return ()
     # PyYAML parses an unquoted `on:` trigger key as boolean `True`.
     on_block = parsed.get("on") if "on" in parsed else parsed.get(True)
@@ -312,12 +337,14 @@ def _discover_workflows(
         except GitHubNotFoundError:
             continue
         text = _decode_contents_text(file_payload)
+        parsed = _parse_workflow_document(text)
         workflows.append(
             _WorkflowInfo(
                 name=name,
                 path=path,
-                uses_deploy_pages=_DEPLOY_PAGES_ACTION in text,
-                push_paths=_extract_push_paths(text),
+                deploys_pages=_DEPLOY_PAGES_ACTION in text
+                or (parsed is not None and _grants_pages_write(parsed)),
+                push_paths=_extract_push_paths(parsed),
             )
         )
     return tuple(workflows)
@@ -531,6 +558,7 @@ def _check_workflow_run_failures(
 def _check_stale_deploy(
     repo: str,
     *,
+    build_type: str | None,
     source_branch: str | None,
     source_path: str | None,
     deploy_workflows: Sequence[_WorkflowInfo],
@@ -538,6 +566,10 @@ def _check_stale_deploy(
     session: GitHubSession,
     recorded: list[PlannedRequest],
 ) -> FindingEntry | None:
+    if not deploy_workflows and build_type != _BUILD_TYPE_LEGACY:
+        # The `source` field of the Pages settings has no effect with `build_type: workflow`, so
+        # it is no site history to compare the live build with (#12388).
+        return None
     site_paths = (
         [path for wf in deploy_workflows for path in wf.push_paths]
         if deploy_workflows
@@ -596,6 +628,7 @@ def _check_deploy_health(
     findings.extend(_check_workflow_run_failures(repo, deploy_workflows, session, recorded))
     if stale := _check_stale_deploy(
         repo,
+        build_type=build_type,
         source_branch=source_branch,
         source_path=source_path,
         deploy_workflows=deploy_workflows,
@@ -853,7 +886,7 @@ def _audit_pages_health(
     source_path = source.get("path") if isinstance(source, dict) else None
 
     workflows = _discover_workflows(repo, gh_session, recorded)
-    deploy_workflows = tuple(wf for wf in workflows if wf.uses_deploy_pages)
+    deploy_workflows = tuple(wf for wf in workflows if wf.deploys_pages)
     live_snapshot = _fetch_live_site(html_url, recorded)
 
     groups: list[FindingIssueGroup] = []

@@ -265,6 +265,189 @@ def test_legacy_only_build_reads_pages_builds_and_uses_source_path(
     assert not any("actions/workflows" in t for t in targets)
 
 
+_CALLER_WORKFLOW = (
+    "on:\n  push:\n    paths:\n      - 'site/**'\n"
+    "jobs:\n  deploy:\n    permissions:\n      pages: write\n      id-token: write\n"
+    "    uses: dan-petty/github-workflows/.github/workflows/pages.yml@abc1234\n"
+)
+
+
+def test_caller_workflow_with_a_path_filter_gives_no_stale_finding(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """A caller workflow with `pages: write` counts as a deploy workflow, so the path filter of
+    the workflow selects the site commits and the `source` field of the Pages settings has no
+    effect with `build_type: workflow` (#12388)."""
+    assert pages_health_module is not None
+    _allow_lychee(process_fake)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json(
+            {
+                "status": "built",
+                "html_url": SITE_URL,
+                "build_type": "workflow",
+                "source": {"branch": "main", "path": "/"},
+            }
+        ),
+    )
+    _route_workflows(github_api, {"pages.yml": _CALLER_WORKFLOW})
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/actions/workflows/pages.yml/runs?per_page=1",
+        github_json({"workflow_runs": [{"conclusion": "success", "status": "completed"}]}),
+    )
+    old_iso = (NOW - timedelta(hours=30)).isoformat()
+    main_iso = (NOW - timedelta(hours=1)).isoformat()
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?path=site&per_page=5",
+        github_json([{"sha": "oldsha1", "commit": {"committer": {"date": old_iso}}}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?sha=main&per_page=5",
+        github_json([{"sha": "main111", "commit": {"committer": {"date": main_iso}}}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits/oldsha1",
+        github_json({"sha": "oldsha1", "commit": {"committer": {"date": old_iso}}}),
+    )
+    _route_clean_site(github_api, live_commit="oldsha1")
+
+    result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    assert result.groups == ()
+
+
+def test_caller_workflow_with_a_new_site_commit_gives_a_stale_finding(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """The stale check compares the live build with the newest commit of the path filter of a
+    caller workflow with a top-level `permissions: pages: write` (#12388)."""
+    assert pages_health_module is not None
+    _allow_lychee(process_fake)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json({"status": "built", "html_url": SITE_URL, "build_type": "workflow"}),
+    )
+    _route_workflows(
+        github_api,
+        {
+            "pages.yml": (
+                "permissions:\n  pages: write\non:\n  push:\n    paths:\n      - 'site/**'\n"
+                "jobs:\n  deploy:\n    uses: dan-petty/github-workflows/.github/workflows/"
+                "pages.yml@abc1234\n"
+            )
+        },
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/actions/workflows/pages.yml/runs?per_page=1",
+        github_json({"workflow_runs": [{"conclusion": "success", "status": "completed"}]}),
+    )
+    site_iso = (NOW - timedelta(hours=4)).isoformat()
+    old_iso = (NOW - timedelta(hours=30)).isoformat()
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?path=site&per_page=5",
+        github_json([{"sha": "newsha1", "commit": {"committer": {"date": site_iso}}}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits/oldsha1",
+        github_json({"sha": "oldsha1", "commit": {"committer": {"date": old_iso}}}),
+    )
+    _route_clean_site(github_api, live_commit="oldsha1")
+
+    result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    assert [group.key for group in result.groups] == ["pages:deploy"]
+    assert [finding.rule for finding in result.groups[0].findings] == ["stale-pages-deploy"]
+
+
+def test_a_failed_run_of_a_caller_workflow_gives_a_finding(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """The latest run of a recognised caller workflow gives a `failed-deploy-workflow` finding
+    when it failed (#12388)."""
+    assert pages_health_module is not None
+    _allow_lychee(process_fake)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json({"status": "built", "html_url": SITE_URL, "build_type": "workflow"}),
+    )
+    _route_workflows(github_api, {"pages.yml": _CALLER_WORKFLOW})
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/actions/workflows/pages.yml/runs?per_page=1",
+        github_json({"workflow_runs": [{"conclusion": "failure", "status": "completed"}]}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?path=site&per_page=5",
+        github_json([]),
+    )
+    _route_clean_site(github_api, live_commit="oldsha1")
+
+    result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    assert [group.key for group in result.groups] == ["pages:deploy"]
+    finding = result.groups[0].findings[0]
+    assert (finding.rule, finding.location) == (
+        "failed-deploy-workflow",
+        ".github/workflows/pages.yml",
+    )
+
+
+def test_workflow_build_type_without_a_deploy_workflow_gives_no_stale_finding(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """With `build_type: workflow` and no recognised deploy workflow, the `source` field of the
+    Pages settings selects no commits and gives no stale finding (#12388)."""
+    assert pages_health_module is not None
+    _allow_lychee(process_fake)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json(
+            {
+                "status": "built",
+                "html_url": SITE_URL,
+                "build_type": "workflow",
+                "source": {"branch": "main", "path": "/"},
+            }
+        ),
+    )
+    _route_workflows(github_api, {"ci.yml": "on:\n  push:\njobs:\n  test:\n    runs-on: ubuntu\n"})
+    main_iso = (NOW - timedelta(hours=1)).isoformat()
+    old_iso = (NOW - timedelta(hours=30)).isoformat()
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits?sha=main&per_page=5",
+        github_json([{"sha": "main111", "commit": {"committer": {"date": main_iso}}}]),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits/oldsha1",
+        github_json({"sha": "oldsha1", "commit": {"committer": {"date": old_iso}}}),
+    )
+    _route_clean_site(github_api, live_commit="oldsha1")
+
+    result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    assert result.groups == ()
+    assert not any("/commits" in request.target for request in result.requests)
+
+
 def test_failed_run_and_last_modified_fallback_detect_pages_deploy(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
