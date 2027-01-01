@@ -9,6 +9,7 @@ import posixpath
 import re
 import shutil
 import tomllib
+import unicodedata
 from collections.abc import Container, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -72,10 +73,15 @@ _TAG_RE: Final = re.compile(r"<[^>]+>")
 # (#10979); the docs generator and the synced-block tools write comments as markers.
 _TAG_START_RE: Final = re.compile(r"^</?[A-Za-z]")
 _BACKTICK_RUN_RE: Final = re.compile(r"`+")
-_SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
-# One whitespace character becomes one hyphen, as GitHub does it. A punctuation character that
-# `_SLUG_STRIP_RE` removes between two spaces leaves two hyphens (#12223).
-_SLUG_SPACE_RE: Final = re.compile(r"\s")
+# The Unicode categories that GitHub drops from a heading id (#12299). `github-slugger` 2.0.0
+# drops `No`, `Pd` except `-`, `Pe`, `Pf`, `Pi`, `Po`, `Ps`, each `S*`, `Cc`, `Cf`, `Cn`, `Co` and
+# each `Z*` except the space. Combining marks (`M*`) and `_` stay, and no text is trimmed. So a
+# punctuation character between two spaces leaves two hyphens (#12223).
+_SLUG_DROP_CATEGORIES: Final = frozenset(
+    {"No", "Pd", "Pe", "Pf", "Pi", "Po", "Ps", "Cc", "Cf", "Cn", "Co"}
+)
+# The two characters of the dropped categories that GitHub keeps: the space and the hyphen.
+_SLUG_KEPT_CHARACTERS: Final = frozenset({" ", "-"})
 # A comment of CommonMark: `<!--` with the text up to and including its `-->`. A `<!--` with no
 # `-->` is no comment and stays (#12263).
 _HTML_COMMENT_RE: Final = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -341,8 +347,17 @@ def _md_to_url_key(rel_md: str) -> str:
 
 
 def _slugify(text: str) -> str:
-    clean = _SLUG_STRIP_RE.sub("", text.strip().lower())
-    return _SLUG_SPACE_RE.sub("-", clean) or "section"
+    """The id that GitHub gives the heading text (`github-slugger` 2.0.0, #12299)."""
+    kept = "".join(
+        char for char in text.lower() if char in _SLUG_KEPT_CHARACTERS or _slug_keeps_unlisted(char)
+    )
+    return kept.replace(" ", "-") or "section"
+
+
+def _slug_keeps_unlisted(char: str) -> bool:
+    """Whether GitHub keeps `char` when it is not one of the two kept characters."""
+    category = unicodedata.category(char)
+    return category not in _SLUG_DROP_CATEGORIES and category[0] not in {"S", "Z"}
 
 
 def _inject_heading_ids(body_html: str) -> tuple[str, str, frozenset[str]]:
@@ -354,9 +369,9 @@ def _inject_heading_ids(body_html: str) -> tuple[str, str, frozenset[str]]:
     def _replace(match: re.Match[str]) -> str:
         nonlocal first_h1
         level, inner = match.group(1), match.group(2)
-        plain = html.unescape(_TAG_RE.sub("", inner)).strip()
+        plain = html.unescape(_TAG_RE.sub("", inner))
         if level == "1" and not first_h1:
-            first_h1 = plain
+            first_h1 = plain.strip()
         base_slug = _slugify(plain)
         count = seen.get(base_slug, 0)
         seen[base_slug] = count + 1
@@ -394,9 +409,10 @@ def _address_links(
 ) -> None:
     """Give each link that is a page of the site its address from the page key (#12293).
 
-    The address goes into the token, so the renderer escapes it as each other attribute. A link
-    with a host that `urlsplit` rejects, a link with a scheme, a link to no page of the site and
-    an absolute path stay as they are."""
+    The address goes into the token, so the renderer escapes it as each other attribute. The path
+    is percent-encoded, as `_address_images` writes the address of an image, and the fragment
+    stays as the source writes it (#12299). A link with a host that `urlsplit` rejects, a link
+    with a scheme, a link to no page of the site and an absolute path stay as they are."""
     for token in tokens:
         for link in token.children or ():
             parts = _split_destination(str(link.attrs.get("href", "")))
@@ -409,7 +425,7 @@ def _address_links(
                 continue
             rel = _relative_href(page_key, md_to_key[target])
             frag = f"#{parts.fragment}" if parts.fragment else ""
-            link.attrs["href"] = f"{rel}{frag}"
+            link.attrs["href"] = f"{quote(rel)}{frag}"
 
 
 def _address_images(
@@ -1222,28 +1238,62 @@ def _link_target_md(page_md: str, path: str, published: Container[str]) -> str |
     return next((name for name in candidates if name in published), None)
 
 
+def _parsed_destination(renderer: MarkdownIt, destination: str) -> str:
+    """`destination` as the Markdown parser of the site reads it in one inline link, or
+    `destination` as it stands when the parser gives no link (#12299)."""
+    tokens = renderer.parse(f"[x]({destination})", {})
+    for token in tokens:
+        for child in token.children or ():
+            if child.type == "link_open":
+                href = str(child.attrs.get("href", ""))
+                if href:
+                    return href
+    return destination
+
+
+def _names_heading(destination: str, heading_ids: frozenset[str]) -> bool:
+    """Whether `destination` names an anchor that the target page has, from the destination as
+    the source holds it or as the Markdown parser reads it (#12299)."""
+    parts = _split_destination(destination)
+    return parts is not None and bool(parts.fragment) and unquote(parts.fragment) in heading_ids
+
+
 def _missing_anchor(
     page_md: str,
     source: bytes,
     start: int,
     destination: str,
     pages_by_md: Mapping[str, _DocPage],
+    renderer: MarkdownIt,
 ) -> MissingAnchor | None:
     """The finding for the link destination at byte `start` of `page_md`, or None when it is no
-    relative link to an anchor that the target page does not have."""
+    relative link to an anchor that the target page does not have.
+
+    The check compares the anchor of the address that the Markdown parser gives the link, so a
+    Markdown escape names the heading that it writes (#12299). The finding keeps the link as the
+    source holds it."""
     parts = _split_destination(destination)
     if parts is None:
         return None
     if parts.scheme or parts.netloc or parts.path.startswith("/") or not parts.fragment:
         return None
     target = page_md if not parts.path else _link_target_md(page_md, parts.path, pages_by_md)
-    if target is None or unquote(parts.fragment) in pages_by_md[target].heading_ids:
+    if target is None:
+        return None
+    heading_ids = pages_by_md[target].heading_ids
+    if _names_heading(destination, heading_ids):
+        return None
+    if _names_heading(_parsed_destination(renderer, destination), heading_ids):
         return None
     return MissingAnchor(page=page_md, line=source.count(b"\n", 0, start) + 1, link=destination)
 
 
 def _missing_anchors(
-    pages_dir: Path, md_files: Sequence[str], pages_by_md: Mapping[str, _DocPage]
+    pages_dir: Path,
+    md_files: Sequence[str],
+    pages_by_md: Mapping[str, _DocPage],
+    *,
+    repo_root: Path,
 ) -> list[MissingAnchor]:
     """The relative links between published pages whose anchor the target page does not have.
 
@@ -1251,6 +1301,7 @@ def _missing_anchors(
     the built pages. A link in a code span or a code block is no link (`_LinkFinder`).
     """
     finder = _LinkFinder()
+    renderer = _markdown(repo_root)
     findings: list[MissingAnchor] = []
     for rel_md in md_files:
         source = (pages_dir / rel_md).read_bytes()
@@ -1258,7 +1309,9 @@ def _missing_anchors(
             if image:
                 continue
             destination = source[start:end].decode("utf-8")
-            found = _missing_anchor(rel_md, source, start, destination, pages_by_md)
+            found = _missing_anchor(
+                rel_md, source, start, destination, pages_by_md, renderer=renderer
+            )
             if found is not None:
                 findings.append(found)
     return findings
@@ -1341,7 +1394,7 @@ def build_vue_docs_site(
     pages_by_md = _render_markdown_pages(
         pages_dir, md_files, repo_root=repo_root, site_title=resolved_title
     )
-    missing_anchors = _missing_anchors(pages_dir, md_files, pages_by_md)
+    missing_anchors = _missing_anchors(pages_dir, md_files, pages_by_md, repo_root=repo_root)
     if strict:
         _raise_on_missing_anchors(missing_anchors)
     home_page = _render_home_page(
