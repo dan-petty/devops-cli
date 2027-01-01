@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.460.14](https://github.com/dan-petty/devops-cli/compare/v0.460.13...v0.460.14) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** file no incident for a temporary CI fault ([#12341](https://github.com/dan-petty/devops-cli/issues/12341)) ([984c940](https://github.com/dan-petty/devops-cli/commit/984c9409e824299df45ab00ce32ba7dd6d20cf11))
+
 ## [0.460.13](https://github.com/dan-petty/devops-cli/compare/v0.460.12...v0.460.13) (2026-12-31)
 
 
