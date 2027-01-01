@@ -2518,8 +2518,10 @@ def validate_proposal(
     )
 
     known = store if isinstance(store, KnownItems) else KnownItems.of(store, body)
-    # A dependency that the body names by its quoted title counts as one the proposal names (#4803).
-    named_deps = [dep for dep in proposal.dependencies if dep in known.numbers]
+    # A dependency that a person names in the body counts as one the proposal names: by its number
+    # (#12353) or by its quoted title (#4803). The section of refine is no text of a person.
+    persons_deps = own_blockers(body_dependencies(persons_text, service_repos=()))
+    named_deps = [dep for dep in (*proposal.dependencies, *persons_deps) if dep in known.numbers]
     valid_deps = list(dict.fromkeys([*named_deps, *known.titled.numbers]))
     validated_criteria = _append_post_merge_criteria(
         proposal.acceptance_criteria,
