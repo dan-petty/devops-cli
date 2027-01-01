@@ -797,7 +797,7 @@ def _judge(
         from devops_cli.roadmap.steps.review_judge import GatewayReviewJudge
 
         judge = GatewayReviewJudge()
-    case = read_case(call.repo, call.status, call.item, facts)
+    case = read_case(call.store, call.repo, call.status, call.item, facts)
     try:
         replies = {reviewer: judge.judge(case, reviewer) for reviewer in Reviewer}
     except RoadmapPullReviewLimitError as exc:

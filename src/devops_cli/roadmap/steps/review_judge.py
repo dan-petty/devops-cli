@@ -11,7 +11,8 @@ in the review Job `review_confirm` checks it first against the clone. For a deli
 reviewer of the issue.
 
 The request must fit the window of the task: the diff gets half of it, the plan an eighth and the
-issue a sixteenth, each cut at the end with a note. Before the call the judge counts the tokens of
+issue a sixteenth, each cut at the end with a note. The comments of persons on the issue have a limit
+of their own (`review_facts.read_case`), and a case with none has no key `comments`. Before the call the judge counts the tokens of
 the request and multiplies them by the attempts of the structured reply. A count over
 `roadmap.review.token_budget` raises `RoadmapPullReviewLimitError`, which names the setting, and
 sends no request.
@@ -63,6 +64,8 @@ def review_request(case: ReviewCase, window: int) -> str:
     data["diff"] = _cut(case.diff, window, _DIFF_SHARE)
     data["plan"] = _cut(case.plan, window, _PLAN_SHARE)
     data["issue"] = _cut(case.issue, window, _ISSUE_SHARE)
+    if not case.comments:
+        del data["comments"]
     return json.dumps(data, indent=1)
 
 
