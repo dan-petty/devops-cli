@@ -522,3 +522,17 @@ def test_each_git_call_of_publish_has_its_new_folder_as_home(
     assert home is not None
     assert Path(home).name.startswith("devops-publish-")
     assert {(call.env or {}).get("XDG_CONFIG_HOME") for call in calls} == {home}
+
+
+def test_a_fenced_code_block_names_no_workflow_file_of_a_group() -> None:
+    """A `Reads: ... Changes: ...` line inside a fenced code block of a numbered group is no line
+    of the group and names no workflow file (#12402)."""
+    tasks = (
+        "# Tasks\n\n## 1. The group\n\n"
+        "```text\n"
+        f"Reads: `src/a.py`. Changes: `{WORKFLOW}`.\n"
+        "```\n\n"
+        "- [ ] 1.1 Write the document\n"
+    )
+
+    assert workflow_paths(tasks) == ()
