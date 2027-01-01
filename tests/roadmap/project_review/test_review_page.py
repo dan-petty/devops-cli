@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -32,7 +35,11 @@ from devops_cli.roadmap.project_review.data import (
     SelfImprovementReview,
     WindowKind,
 )
-from devops_cli.roadmap.project_review.page import page_figures, render_review_page
+from devops_cli.roadmap.project_review.page import (
+    _si_config_limit_charts,
+    page_figures,
+    render_review_page,
+)
 
 _HEX_COLOR_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b")
 _ABS_URL_RE = re.compile(r"(?:https?:)?//", re.IGNORECASE)
@@ -1192,3 +1199,85 @@ def test_an_entity_keeps_its_color_in_the_trend_and_the_label_charts() -> None:
     )
     assert len(trend) == 4
     assert by_label.items() <= trend.items()
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_CHILD_TIMEOUT_SECONDS = 120
+_TIED_SUBSYSTEMS = (
+    "roadmap.alternatives",
+    "roadmap.big",
+    "roadmap.finding_issues",
+    "roadmap.fix_checks",
+    "roadmap.fix_conflict",
+    "roadmap.intake",
+    "roadmap.other_a",
+    "roadmap.other_b",
+    "roadmap.other_c",
+    "roadmap.other_d",
+    "roadmap.refine",
+    "roadmap.release",
+    "roadmap.review",
+    "roadmap.stage",
+)
+
+
+def _config_limit_rows(subsystems: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Give each subsystem one checked setting at its default value."""
+    return [
+        {"setting": f"{prefix}.check", "live": 1, "default": 1, "factor": 1.0}
+        for prefix in subsystems
+    ]
+
+
+def _si_config_limit_chart(subsystems: tuple[str, ...]) -> dict[str, Any]:
+    """Return chart-si-config-limits that the page builds from the settings of `subsystems`."""
+    charts, _note = _si_config_limit_charts(_config_limit_rows(subsystems))
+    return next(one for one in charts if one["id"] == "chart-si-config-limits")
+
+
+def test_subsystems_with_the_same_count_are_in_name_order() -> None:
+    """Two subsystems with one setting each appear in ascending name order (#12280)."""
+    chart = _si_config_limit_chart(("roadmap.zulu", "roadmap.alpha"))
+    assert chart["labels"] == ["roadmap.alpha", "roadmap.zulu"]
+
+
+def test_the_12_row_cut_of_tied_subsystems_takes_the_first_names() -> None:
+    """14 subsystems with one setting each give the first 12 names in ascending order (#12280)."""
+    chart = _si_config_limit_chart(_TIED_SUBSYSTEMS)
+    assert chart["labels"] == list(_TIED_SUBSYSTEMS[:12])
+
+
+def _chart_in_child_process(subsystems: tuple[str, ...], seed: str) -> dict[str, Any]:
+    """Draw chart-si-config-limits of `subsystems` in a child process with hash seed `seed`."""
+    script = (
+        "import json\n"
+        "from devops_cli.roadmap.project_review.page import _si_config_limit_charts\n"
+        f"rows = {_config_limit_rows(subsystems)!r}\n"
+        "charts, _note = _si_config_limit_charts(rows)\n"
+        "chart = next(one for one in charts if one['id'] == 'chart-si-config-limits')\n"
+        "print(json.dumps({'labels': chart['labels'], 'datasets': chart['datasets']}))\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-P", "-c", script],
+        cwd=_REPO_ROOT,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(_REPO_ROOT / "src"),
+            "PYTHONHASHSEED": seed,
+        },
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_CHILD_TIMEOUT_SECONDS,
+    )
+    result: dict[str, Any] = json.loads(proc.stdout)
+    return result
+
+
+@pytest.mark.live("python")
+def test_two_hash_seeds_build_the_same_subsystem_chart() -> None:
+    """Two processes with a different PYTHONHASHSEED draw the same tied-subsystem chart (#12280)."""
+    first = _chart_in_child_process(_TIED_SUBSYSTEMS, "1")
+    second = _chart_in_child_process(_TIED_SUBSYSTEMS, "2")
+    assert first == second
+    assert first["labels"] == list(_TIED_SUBSYSTEMS[:12])

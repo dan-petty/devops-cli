@@ -762,7 +762,7 @@ def _si_config_limit_charts(
     note = f"{total} checked settings: {overridden_total} overridden, {at_default} at default."
     all_prefixes = sorted(
         set(prefix_default) | set(prefix_overridden),
-        key=lambda p: -(prefix_default[p] + prefix_overridden[p]),
+        key=lambda p: (-(prefix_default[p] + prefix_overridden[p]), p),
     )[:12]
     charts: list[dict[str, Any]] = []
     if all_prefixes:
