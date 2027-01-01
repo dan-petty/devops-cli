@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.24](https://github.com/dan-petty/devops-cli/compare/v0.461.23...v0.461.24) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ci:** run the tests of the ast-grep rules in make lint ([#12423](https://github.com/dan-petty/devops-cli/issues/12423)) ([30b32be](https://github.com/dan-petty/devops-cli/commit/30b32be72bdcd8a5375dfef2237da6f5acfb6338))
+
 ## [0.461.23](https://github.com/dan-petty/devops-cli/compare/v0.461.22...v0.461.23) (2027-01-01)
 
 
