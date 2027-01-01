@@ -77,7 +77,7 @@ The agent phase SHALL write each patch with `git diff --binary --full-index --no
 - **THEN** `publish_patch` raises `PublishRefusedError` and pushes nothing
 
 #### Scenario: A workflow file that the plan names
-- **WHEN** the patch changes a workflow file that a code span of the merged `tasks.md` names
+- **WHEN** the patch changes a workflow file that the merged `tasks.md` names by the rule of "Workflow files of a plan follow the Changes line"
 - **THEN** the commit holds the change
 
 #### Scenario: A branch that moved

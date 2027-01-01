@@ -52,7 +52,8 @@ from devops_cli.exceptions.roadmap import HeadMovedError, PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.commit_title import fitted_message
-from devops_cli.roadmap.step_files import document_code_spans
+from devops_cli.roadmap.plan_read import PlanReadError, group_files
+from devops_cli.roadmap.step_files import document_code_spans, parse_task_groups
 from devops_cli.security.sanitizer import mask_secrets
 
 _OPERATION = "roadmap.phases.publish"
@@ -92,19 +93,30 @@ class Published:
 
 
 def workflow_paths(tasks: str) -> tuple[str, ...]:
-    """The workflow files that the text `tasks` of a `tasks.md` names: each code span that is a
-    path under the workflows folder, sorted, each once. A code block names none."""
-    paths = (posixpath.normpath(span) for span in document_code_spans(tasks))
+    """The workflow files that the text `tasks` of a `tasks.md` names: the workflow paths of the
+    `Changes:` part of the `Reads: ... Changes: ...` line of each numbered group, sorted, each
+    once. A group with no such line, and a plan with no numbered group, give the workflow paths of
+    its code spans. A code block names none. The hold of the implement job, the watch row and the
+    right of `publish` read this one function."""
+    groups = parse_task_groups(tasks)
+    candidates: list[str] = [] if groups else list(document_code_spans(tasks))
+    for group in groups:
+        try:
+            candidates.extend(group_files(group.text).changes)
+        except PlanReadError:
+            candidates.extend(document_code_spans(group.text))
+    paths = (posixpath.normpath(candidate) for candidate in candidates)
     return tuple(sorted({path for path in paths if path.startswith(CONST_GITHUB_WORKFLOWS_DIR)}))
 
 
 def plan_workflows(repo: str, ref: str, item: int) -> tuple[str, ...]:
     """The workflow files that the plan of `item` names at `ref` of GitHub (`workflow_paths` of its
-    `tasks.md`). `publish` reads them on the default branch, the merged plan, with the App key,
-    where the agent cannot change them (#2695, #6601). The watch row reads them at the head of a
-    plan pull request only to send the item to G1 (#9265): that text gives no permission. A ref
-    with no one active change of the item, or a plan that GitHub cannot give, names none, so the
-    patch writes no workflow file."""
+    `tasks.md`: the `Changes:` part of the line of each numbered group, and the code spans of a
+    group without the line or of a plan with no group). `publish` reads them on the default
+    branch, the merged plan, with the App key, where the agent cannot change them (#2695, #6601).
+    The watch row reads them at the head of a plan pull request only to send the item to G1
+    (#9265): that text gives no permission. A ref with no one active change of the item, or a
+    plan that GitHub cannot give, names none, so the patch writes no workflow file."""
     client = get_github_session().client
     names = [
         name

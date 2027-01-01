@@ -21,6 +21,7 @@ from devops_cli.roadmap.phases.publish import (
     delete_branch,
     plan_workflows,
     publish_patch,
+    workflow_paths,
 )
 from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
@@ -325,6 +326,94 @@ def test_the_plan_names_the_workflow_files_that_publish_may_write(
     assert plan_workflows("example/roadmap", "main", 1) == (WORKFLOW,)
 
 
+def test_a_plan_that_names_a_workflow_file_only_in_reads_gives_none() -> None:
+    """A workflow path in a `Reads:` part, a task sentence or a verification line names no
+    workflow file of the plan (#12402)."""
+    tasks = (
+        "# Tasks\n\n## 1. The first group\n\n"
+        f"Reads: `{WORKFLOW}`. Changes: `src/a.py`.\n\n"
+        f"- [ ] 1.1 Do the work with `{WORKFLOW}`\n"
+        f"  - Verification: `$ uv run pytest {WORKFLOW}`\n\n"
+        "## 2. The second group\n\n"
+        f"Reads: `{WORKFLOW}`. Changes: `CONTEXT.md`.\n\n"
+        f"- [ ] 2.1 Document `{WORKFLOW}`\n"
+    )
+
+    assert workflow_paths(tasks) == ()
+
+
+def test_a_group_that_changes_workflow_files_names_them_sorted() -> None:
+    """A group with the `Reads: ... Changes: ...` line names its workflow paths by the `Changes:`
+    part, with and without the `(new)` mark (#12402)."""
+    tasks = (
+        "# Tasks\n\n## 1. Workflows\n\n"
+        f"Reads: `.github/workflows/r.yml`. Changes: `{WORKFLOW}`, "
+        "`.github/workflows/a.yml` (new).\n\n"
+        "- [ ] 1.1 Update the workflows\n"
+    )
+
+    assert workflow_paths(tasks) == (".github/workflows/a.yml", WORKFLOW)
+
+
+def test_a_group_without_a_line_keeps_its_code_spans() -> None:
+    """A numbered group with no `Reads: ... Changes: ...` line keeps the rule of the code
+    spans (#12402)."""
+    tasks = f"# Tasks\n\n## 1. Workflows\n\n- [ ] 1.1 Change `{WORKFLOW}`\n"
+
+    assert workflow_paths(tasks) == (WORKFLOW,)
+
+
+def test_a_plan_with_no_group_keeps_its_code_spans_and_a_code_block_names_none() -> None:
+    """A plan with no numbered group reads every code span, and a code block names no
+    file (#12402)."""
+    tasks = f"# Tasks\n\n- [ ] Change `{WORKFLOW}`\n\n```text\n`.github/workflows/other.yml`\n```\n"
+
+    assert workflow_paths(tasks) == (WORKFLOW,)
+
+
+def _plan_named_in_reads() -> str:
+    return (
+        "# Tasks\n\n## 1. The group\n\n"
+        f"Reads: `{WORKFLOW}`. Changes: `src/a.py`.\n\n"
+        f"- [ ] 1.1 Read `{WORKFLOW}`\n"
+    )
+
+
+def test_publish_refuses_a_workflow_file_that_the_plan_names_only_in_reads(
+    stage_repo: StageRepo,
+    branch: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The plan names the workflow file only in a `Reads:` part, so `publish` refuses a patch
+    that changes it (#12402)."""
+    tasks = _plan_named_in_reads()
+    client = type(
+        "Client",
+        (),
+        {
+            "folder_names_at": lambda self, *args: ["1-sample"],
+            "get_file_at": lambda self, *args: tasks,
+        },
+    )()
+    monkeypatch.setattr(
+        "devops_cli.roadmap.phases.publish.get_github_session",
+        lambda: type("Session", (), {"client": client})(),
+    )
+    workflows = plan_workflows("example/roadmap", "main", 1)
+    assert workflows == ()
+    patch = _patch(stage_repo, branch, _write(WORKFLOW, "on: push\n"))
+
+    with pytest.raises(PublishRefusedError, match="is a workflow file that the plan does not name"):
+        publish_patch(
+            _target(stage_repo, branch, workflows=workflows),
+            patch,
+            "ci: x",
+            before_push=_none,
+        )
+
+    assert stage_repo.origin_git("rev-parse", BRANCH) == branch
+
+
 def test_a_plan_that_is_only_on_its_branch_names_no_workflow_file_on_the_default_branch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -433,3 +522,48 @@ def test_each_git_call_of_publish_has_its_new_folder_as_home(
     assert home is not None
     assert Path(home).name.startswith("devops-publish-")
     assert {(call.env or {}).get("XDG_CONFIG_HOME") for call in calls} == {home}
+
+
+QUOTED_LINE = f"Reads: `src/a.py`. Changes: `{WORKFLOW}`.\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            f"```text\n{QUOTED_LINE}```\n\n- [ ] 1.1 Write the document\n",
+            id="code-block-alone",
+        ),
+        pytest.param(
+            f"```text\n{QUOTED_LINE}```\n\n"
+            "Reads: `src/a.py`. Changes: `src/b.py`.\n\n- [ ] 1.1 Write the document\n",
+            id="code-block-before-the-group-line",
+        ),
+        pytest.param(
+            f"- [ ] 1.1 Write the document\n\n    ```text\n    {QUOTED_LINE}    ```\n",
+            id="code-block-indented-in-a-task",
+        ),
+        pytest.param(
+            f"~~~text\n{QUOTED_LINE}~~~\n\n- [ ] 1.1 Write the document\n",
+            id="tilde-fence",
+        ),
+    ],
+)
+def test_a_code_block_names_no_workflow_file_of_a_group(body: str) -> None:
+    """A `Reads: ... Changes: ...` line inside a code block of a numbered group is no line of the
+    group and names no workflow file (#12402)."""
+    tasks = f"# Tasks\n\n## 1. The group\n\n{body}"
+
+    assert workflow_paths(tasks) == ()
+
+
+def test_the_line_of_a_group_after_a_code_block_names_its_workflow_file() -> None:
+    """The own line of a group still names its workflow file after a code block (#12402)."""
+    tasks = (
+        "# Tasks\n\n## 1. The group\n\n"
+        f"```text\n{QUOTED_LINE}```\n\n"
+        f"Reads: `src/a.py`. Changes: `{WORKFLOW}`.\n\n"
+        "- [ ] 1.1 Write the document\n"
+    )
+
+    assert workflow_paths(tasks) == (WORKFLOW,)

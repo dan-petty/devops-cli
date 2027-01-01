@@ -311,7 +311,7 @@ With `--confirm`, `devops roadmap step fix-checks` SHALL take `--phase prepare|a
 - **THEN** it starts only git, and gh for the log of the failed run, and its clone holds no token, no credential helper and no extra header
 
 #### Scenario: The workflow files of the plan
-- **WHEN** a code span of the merged `tasks.md` of the item names `.github/workflows/ci.yml`
+- **WHEN** the merged `tasks.md` of the item names `.github/workflows/ci.yml` by the rule of "Workflow files of a plan follow the Changes line"
 - **THEN** `publish` reads that file from the merged plan on the default branch, and lets the patch change it and no other workflow file
 
 #### Scenario: A phase of a repair with no run folder
