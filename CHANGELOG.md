@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.19](https://github.com/dan-petty/devops-cli/compare/v0.461.18...v0.461.19) (2027-01-01)
+
+
+### Bug Fixes
+
+* **docs:** show no front matter as a heading on the site ([#12414](https://github.com/dan-petty/devops-cli/issues/12414)) ([891dd4b](https://github.com/dan-petty/devops-cli/commit/891dd4b42758c1549df98af1a3a655e5aadd30b1))
+
 ## [0.461.18](https://github.com/dan-petty/devops-cli/compare/v0.461.17...v0.461.18) (2027-01-01)
 
 
