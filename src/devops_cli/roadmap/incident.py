@@ -6,7 +6,7 @@ import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cache, partial
 from operator import attrgetter
 from pathlib import Path
@@ -23,8 +23,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS,
     CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS,
     CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
+    CONST_ROADMAP_INCIDENT_TRANSIENT_RERUN_GRACE_MINUTES,
 )
-from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
+from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE, DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubOperationError
@@ -1034,6 +1035,53 @@ def _failed_checks_evidence(
     return "\n\n".join([f"Failed checks of `{head_sha[:7]}`:", entries, *blocks])
 
 
+def _read_workflow_runs_by_suite(
+    session: GitHubSession, repo: str, head_sha: str
+) -> Mapping[int, Mapping[str, Any]]:
+    """The workflow runs of the head commit of `main`, indexed by `check_suite_id`. A read that
+    fails, or a reply with no list, gives an empty index, so each red check files its incident."""
+    try:
+        answer = session.rest(
+            "GET",
+            f"/repos/{repo}/actions/runs?head_sha={head_sha}&per_page={DEFAULT_GH_REST_PER_PAGE}",
+        )
+    except GitHubOperationError as exc:
+        logger.debug("Skipping workflow-run read for %s at %s: %s", repo, head_sha, exc)
+        return {}
+    runs = answer.get("workflow_runs") if isinstance(answer, Mapping) else None
+    if not isinstance(runs, list):
+        return {}
+    return {
+        run["check_suite_id"]: run
+        for run in runs
+        if isinstance(run, Mapping)
+        and isinstance(run.get("check_suite_id"), int)
+        and run["check_suite_id"] > 0
+    }
+
+
+def _is_incident_suppressed(run: Mapping[str, Any] | None, now: datetime) -> bool:
+    """Whether the incident step suppresses the incident of a red required check whose workflow
+    run is `run`. The step suppresses only on evidence of an unfinished run, or of a completed
+    first attempt that ended less than the grace window ago (#12317)."""
+    if run is None:
+        return False
+    if run.get("status") != "completed":
+        return True
+    if run.get("run_attempt") != 1:
+        return False
+    updated = run.get("updated_at")
+    if not isinstance(updated, str):
+        return False
+    try:
+        ended = datetime.fromisoformat(updated)
+    except ValueError:
+        return False
+    if ended.tzinfo is None or now.tzinfo is None:
+        return False
+    return now - ended < timedelta(minutes=CONST_ROADMAP_INCIDENT_TRANSIENT_RERUN_GRACE_MINUTES)
+
+
 def evaluate_required_check_triggers(
     session: GitHubSession,
     repo: str,
@@ -1073,9 +1121,16 @@ def evaluate_required_check_triggers(
     )
     # Each red required check of the commit has the same evidence, so one read serves all.
     evidence = cache(partial(_failed_checks_evidence, session, repo, head_sha, failed))
+    workflow_runs = (
+        _read_workflow_runs_by_suite(session, repo, head_sha)
+        if any(item.name in required for item in failed)
+        else {}
+    )
     signals: list[IncidentSignal] = []
     for item in failed:
-        if item.name in required:
+        if item.name in required and not _is_incident_suppressed(
+            workflow_runs.get(item.check_suite_id), now
+        ):
             safe_name = sanitize_public_text(item.name)
             signals.append(
                 IncidentSignal(

@@ -154,6 +154,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "5 log reads stay below the deadline of the Job (#11588)",
     ),
+    "CONST_ROADMAP_INCIDENT_TRANSIENT_RERUN_GRACE_MINUTES": (
+        "other",
+        "the 15-minute window before an incident files for a red required check of main",
+    ),
     "CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES": ("kept", "the memory of one tool answer"),
     "CONST_ROADMAP_PHASE_PATCH_MAX_BYTES": (
         "guard",

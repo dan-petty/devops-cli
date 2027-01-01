@@ -76,6 +76,7 @@ class PRCheckItem(BaseModel):
     bucket: CheckBucket = CheckBucket.UNREAD
     workflow: str = ""
     link: str = ""
+    check_suite_id: int = 0
 
 
 class CheckVerdictSummary(BaseModel):
@@ -173,6 +174,7 @@ def classify_check_item(
     status: str | None = None,
     workflow: str = "",
     link: str = "",
+    check_suite_id: int = 0,
 ) -> PRCheckItem:
     """Classify check run attributes into a typed PRCheckItem."""
     b_norm = _normalize_token(bucket)
@@ -188,6 +190,7 @@ def classify_check_item(
         bucket=matched_bucket,
         workflow=workflow,
         link=link,
+        check_suite_id=check_suite_id,
     )
 
 
@@ -210,6 +213,7 @@ def _check_run_dict_to_item(cr: dict[str, Any]) -> PRCheckItem:
         status=cr.get("status"),
         workflow=str(cr.get("app", {}).get("name") or ""),
         link=str(cr.get("html_url") or ""),
+        check_suite_id=int(((cr.get("check_suite") or {}).get("id")) or 0),
     )
 
 

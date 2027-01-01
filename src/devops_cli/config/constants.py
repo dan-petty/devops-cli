@@ -5024,6 +5024,10 @@ CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES: Final[int] = 10
 CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS: Final[int] = 500
 CONST_ROADMAP_INCIDENT_FAILED_LOGS: Final[int] = 5
 CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS: Final[float] = 30.0
+# The grace window of a red required check of `main` (#12317): the incident step files no incident
+# while the workflow run is not completed, or while its first attempt ended less than this many
+# minutes ago, so the rerun workflow can start a second attempt.
+CONST_ROADMAP_INCIDENT_TRANSIENT_RERUN_GRACE_MINUTES: Final[int] = 15
 # The live check of a release (#12179). The window is the time that a release runs before the check
 # reads its logs and metrics: longer than the 25 minutes that the first sweep after a deployment can
 # need (alert `RoadmapSweepStalled`), and shorter than the 2 hours between two deployments. A window
