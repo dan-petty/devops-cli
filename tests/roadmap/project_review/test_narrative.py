@@ -154,6 +154,53 @@ def _tool_reply(statements: list[dict[str, Any]], info: AgentInfo) -> ModelRespo
     return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args={"response": statements})])
 
 
+def _data_with_functional_changes(count: int) -> ReviewData:
+    """Return fixture review data with `count` functional change entries."""
+    data = _sample_data()
+    others = [fact for fact in data.facts if fact.id != "functional.change"]
+    if count == 0:
+        fc = _fact(
+            "functional.change", [], section="changes", unit="changes", n=None, source="functional"
+        ).model_copy(update={"status": FactStatus.SKIPPED})
+    else:
+        fc = _fact(
+            "functional.change",
+            [f"feat(scope): functional change {index}" for index in range(count)],
+            section="changes",
+            unit="changes",
+            n=count,
+            source="functional",
+        )
+    return data.model_copy(update={"facts": [fc, *others]})
+
+
+def _visible_text(html_text: str) -> str:
+    """Return the text of the page outside `<script>` blocks."""
+    from html.parser import HTMLParser
+
+    class _Extractor(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self._in_script = False
+            self.parts: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag.lower() == "script":
+                self._in_script = True
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag.lower() == "script":
+                self._in_script = False
+
+        def handle_data(self, data: str) -> None:
+            if not self._in_script:
+                self.parts.append(data)
+
+    extractor = _Extractor()
+    extractor.feed(html_text)
+    return "".join(extractor.parts)
+
+
 def test_valid_statements_render_fact_numbers_label_and_count_model(otlp: FakeCollector) -> None:
     calls: list[str] = []
 
@@ -665,6 +712,37 @@ def test_model_api_errors_fall_back_to_data_only_narrative(
     assert all(p.source == "fallback" for p in narrative.paragraphs)
     assert all("model-written" not in p.text for p in narrative.paragraphs)
     assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "fallback"}, 1.0)]
+
+
+def _fallback_model() -> FunctionModel:
+    def failing_handler(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        raise ModelTimeoutError(model_name="deepseek/deepseek-chat", message="Request timed out.")
+
+    return FunctionModel(failing_handler, model_name="deepseek/deepseek-chat")
+
+
+def test_fallback_narrative_keeps_a_count_of_ten_functional_changes_on_the_page() -> None:
+    """A fallback review with 10 functional changes shows `Recorded 10 functional change entries.`"""
+    data = _data_with_functional_changes(10)
+    narrative = generate_review_narrative(data, model=_fallback_model())
+
+    assert narrative.result == "fallback"
+    page = render_review_page(data.model_copy(update={"narrative": narrative}))
+    visible_text = _visible_text(page)
+    assert "Recorded 10 functional change entries." in visible_text
+
+
+def test_fallback_narrative_omits_the_functional_change_paragraph_for_a_count_of_zero() -> None:
+    """A fallback review with 0 functional changes has no functional change paragraph or section."""
+    data = _data_with_functional_changes(0)
+    narrative = generate_review_narrative(data, model=_fallback_model())
+
+    assert narrative.result == "fallback"
+    assert all(para.kind != "functional_change" for para in narrative.paragraphs)
+    page = render_review_page(data.model_copy(update={"narrative": narrative}))
+    visible_text = _visible_text(page)
+    assert "functional change entries" not in visible_text
+    assert 'aria-label="Functional changes"' not in page
 
 
 def test_a_lasting_rate_limit_ends_the_narrative_inside_its_model_timeout(

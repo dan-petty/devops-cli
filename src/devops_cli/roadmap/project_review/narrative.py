@@ -180,6 +180,18 @@ def _render_statement(stmt: Statement, facts_by_id: Mapping[str, Fact]) -> str:
     return f"{text} {tag}" if tag else text
 
 
+def _functional_change_count(ok_facts: Sequence[Fact]) -> int:
+    """Return the functional change count of the window, or 0 when no `ok` fact holds one."""
+    fact = next((f for f in ok_facts if f.id == "functional.change"), None)
+    if fact is None:
+        return 0
+    if fact.n is not None:
+        return fact.n
+    if isinstance(fact.value, list):
+        return len(fact.value)
+    return 0
+
+
 def _fallback_paragraphs(
     data: ReviewData, calls: Sequence[NarrativeKind]
 ) -> list[NarrativeParagraph]:
@@ -189,8 +201,9 @@ def _fallback_paragraphs(
     paragraphs: list[NarrativeParagraph] = []
     for call_kind in calls:
         if call_kind == "functional_change":
-            fc = next((f for f in ok_facts if f.id == "functional.change"), None)
-            count = _numeric_from_fact(fc) if fc else "0"
+            count = _functional_change_count(ok_facts)
+            if count == 0:
+                continue
             text = f"Recorded {count} functional change entries."
         elif call_kind == "incident" and data.sre and data.sre.incident:
             text = data.sre.incident.summary

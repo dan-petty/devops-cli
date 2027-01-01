@@ -1276,11 +1276,6 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
             result="fallback",
             paragraphs=[
                 NarrativeParagraph(
-                    kind="functional_change",
-                    text="Window 2026-W50 recorded 0 functional change entries.",
-                    source="fallback",
-                ),
-                NarrativeParagraph(
                     kind="lead",
                     text="Window 2026-W50 facts: git.commits=42.",
                     source="fallback",
@@ -1343,7 +1338,6 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
     assert "<td>item</td>" not in html_text
     # Raw semicolon alert/budget prose wall is replaced by concise summary + threshold charts.
     assert "fired for 600 min (>= 30 min)" not in visible_text
-    assert "0 functional change entries" not in visible_text
     assert "2 SLOs exceeded the 50% error-budget threshold" in visible_text
     assert "1 alert crossed the 30-minute threshold across 2 episodes" in visible_text
 
