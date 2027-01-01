@@ -321,6 +321,17 @@ The watch row SHALL keep the passed run of a check name when a newer run of the 
 - **WHEN** the check-run nodes of a head hold a run of Fail-to-Pass Check with conclusion `success` and a newer run of Fail-to-Pass Check with conclusion `skipped`
 - **THEN** `_latest_contexts` returns the node of the passed run and no node of the skipped run.
 
+### Requirement: A commit status that the App cannot read is no check
+GitHub gives `null` in the rollup for a commit status, because the App has no permission for statuses. The `watch` row SHALL leave out such a node, as the REST read does, for a pull request of the roadmap and for each other open pull request.
+
+#### Scenario: A commit status beside check runs
+- **WHEN** the rollup of a pull request of Renovate and the rollup of a green plan draft each hold a passed check run and a `null` node
+- **THEN** the round handles each pull request and marks the plan draft ready
+
+#### Scenario: A commit status with no check run
+- **WHEN** the rollup of a plan draft holds only a `null` node
+- **THEN** the row reads the head as "no checks reported" and does not mark the draft ready
+
 ### Requirement: Keep a passed run on the REST read
 The watch row MUST pass the names of the checks that hold a passed run to `read_check_runs` when it reads the check runs of a head over REST.
 

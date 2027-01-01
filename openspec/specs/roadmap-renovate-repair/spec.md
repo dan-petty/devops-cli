@@ -14,7 +14,7 @@ In mode `on` of `roadmap.renovate_repair.mode`, the row `watch` SHALL file one i
 - **THEN** the row files one issue that names the pull request, its branch and each failed check, and the next round files none
 
 #### Scenario: A failed commit status
-- **WHEN** the newest commit holds the failed commit status `renovate/artifacts`
+- **WHEN** the newest commit holds the failed commit status `renovate/artifacts`, and GitHub shows this status to the App
 - **THEN** the issue names it
 
 #### Scenario: An update that is not due
