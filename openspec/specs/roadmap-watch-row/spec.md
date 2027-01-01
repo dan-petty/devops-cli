@@ -407,7 +407,7 @@ The row SHALL keep one comment marked `<!-- devops roadmap pre_merge -->` that n
 - **THEN** the row reads the gate once and posts one comment
 
 ### Requirement: The watch row sends a plan that names a workflow file to G1
-When `due_jobs` names `implement` for a Staged item head, the watch row SHALL read the `tasks.md` of the plan at the head of the plan pull request and SHALL give `plan_names_workflow` to `due_jobs`. When the plan names a workflow file, the row SHALL mark the green plan draft ready for G1. The row SHALL read no `tasks.md` for a plan that `due_jobs` does not send to `implement`.
+When `due_jobs` names `implement` for a Staged item head, the watch row SHALL read the `tasks.md` of the plan at the head of the plan pull request and SHALL give `plan_names_workflow` to `due_jobs`. When the plan names a workflow file by the rule of "Workflow files of a plan follow the Changes line", the row SHALL mark the green plan draft ready for G1. The row SHALL read no `tasks.md` for a plan that `due_jobs` does not send to `implement`.
 
 #### Scenario: An effort item whose plan names a workflow file
 - **WHEN** a Staged item inside the effort pass has a green bot plan draft whose `tasks.md` at its head names `.github/workflows/example.yml`

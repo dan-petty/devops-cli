@@ -56,9 +56,9 @@ No spec delta and no test cover that text: no program reads it back and no test 
 
 ### D5. Where the rule is stated elsewhere
 
-The four capabilities that say "names a workflow file" name the rule once, in the two new requirements "Workflow files of a plan follow the Changes line" and "A group with no Changes line keeps its code spans" of `roadmap-implement-job/selection`, and point to them. `roadmap-due-jobs` and `github-app-identity` read the fact `plan_names_workflow` and `PublishTarget.workflow_paths`, so their clause names the function that gives the fact (`openspec/specs/github-app-identity/spec.md:214`).
+The six capabilities that say "names a workflow file" name the rule once, in the two new requirements "Workflow files of a plan follow the Changes line" and "A group with no Changes line keeps its code spans" of `roadmap-implement-job/selection`, and point to them. `roadmap-due-jobs` and `github-app-identity` read the fact `plan_names_workflow` and `PublishTarget.workflow_paths`, so their clause names the function that gives the fact (`openspec/specs/github-app-identity/spec.md:214`). `roadmap-phases` and `roadmap-fix-checks` keep one scenario each that says a code span of the merged `tasks.md` names a workflow file; the change modifies each scenario to read by that one rule.
 
-The two documents that explain the hold, `docs/ROADMAP_WORKFLOW.md` (the note on the table, the row of step 3, the list of gates and the bullet of the staged rule) and `docs/roadmap/implement.md` (the paragraph of the job that leaves an item out), state the same rule in one sentence each. `docs/adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md:93` is a dated fact of an ADR record and stays as it is.
+The two documents that explain the hold, `docs/ROADMAP_WORKFLOW.md` (the note on the table, the row of step 3, the list of gates and the bullet of the staged rule) and `docs/roadmap/implement.md` (the paragraph of the job that leaves an item out, and step 3 of the job), state the same rule in one sentence each. `docs/adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md:93` is a dated fact of an ADR record and stays as it is.
 
 ### D6. The tests double only the process edge
 

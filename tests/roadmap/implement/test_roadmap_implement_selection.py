@@ -684,11 +684,35 @@ def test_an_open_plan_pull_request_ready_for_review_names_its_merge_wait(
     }
 
 
-# A plan whose first task changes a workflow file: `publish` writes it only after the merge (#9265).
+# A plan whose first group changes a workflow file: `publish` writes it only after the merge (#9265).
 WORKFLOW_TASKS = TASKS.replace(
-    "- [ ] 1.1 Add `src/devops_cli/shout.py`",
-    "- [ ] 1.1 Add `src/devops_cli/shout.py` and run it in `.github/workflows/example.yml`",
+    "Changes: `src/devops_cli/shout.py` (new), `tests/test_shout.py` (new).",
+    "Changes: `src/devops_cli/shout.py` (new), `tests/test_shout.py` (new), "
+    "`.github/workflows/example.yml`.",
 )
+# A plan that names a workflow file only in the Reads part of its group line and in a task
+# sentence: it gives no `workflows` permission, so `implement` takes the item (#12402).
+WORKFLOW_IN_READS_TASKS = TASKS.replace(
+    "Reads: `CONTEXT.md`. Changes: `src/devops_cli/shout.py` (new), `tests/test_shout.py` (new).",
+    "Reads: `CONTEXT.md`, `.github/workflows/example.yml`. Changes: "
+    "`src/devops_cli/shout.py` (new), `tests/test_shout.py` (new).",
+).replace(
+    "- [ ] 1.1 Add `src/devops_cli/shout.py`",
+    "- [ ] 1.1 Add `src/devops_cli/shout.py` and read `.github/workflows/example.yml`",
+)
+
+
+@pytest.mark.parametrize("staged_tasks", [WORKFLOW_IN_READS_TASKS])
+def test_an_open_plan_that_names_a_workflow_file_only_in_reads_takes_the_branch(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    number = seed_staged(store)
+
+    plan = _plan(store, staged_repo)
+
+    held = store.item(number)
+    assert held is not None
+    assert (plan.selected, plan.left_out) == ((ImplementTarget(held, BRANCH, PULL),), ())
 
 
 @pytest.mark.parametrize("staged_tasks", [WORKFLOW_TASKS])

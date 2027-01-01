@@ -36,6 +36,8 @@ None.
 - `roadmap-watch-row`: the requirement "The watch row sends a plan that names a workflow file to G1" states that the row reads the workflow files by that one rule.
 - `roadmap-due-jobs`: the requirement "A Staged plan that names a workflow file takes the G1 path" states that the fact `plan_names_workflow` follows that one rule.
 - `github-app-identity`: the requirements "Publish token omits workflows write for a plan with no workflow file" and "Publish token asks workflows write for a workflow file" state that the plan names its workflow files by that one rule.
+- `roadmap-phases`: the scenario "A workflow file that the plan names" of the requirement "Publish applies one patch as one commit of the bot" states that the merged `tasks.md` names the workflow file by that one rule.
+- `roadmap-fix-checks`: the scenario "The workflow files of the plan" of the requirement "The repair runs as the phases prepare, agent and publish" states that the merged `tasks.md` names the workflow file by that one rule.
 
 ## Impact
 
