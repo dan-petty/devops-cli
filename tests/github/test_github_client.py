@@ -891,6 +891,28 @@ def test_an_issue_search_is_read_from_every_page(search_quota: GitHubApiFake) ->
     )
 
 
+def test_the_field_of_an_issue_search_sets_its_qualifier(search_quota: GitHubApiFake) -> None:
+    """A search of the comments of the issues sends `in:comments`, and the default stays
+    `in:body` (#12369). One helper reads both searches."""
+    query = f'"{_SEARCHED_PHRASE}" in:comments is:issue repo:{_SEARCHED_REPO}'
+    comments_path = f"/search/issues?{urlencode({'q': query, 'per_page': 100, 'page': 1})}"
+    search_quota.route("GET", _search_page_path(1), _search_answer(range(1, 2), total=1))
+    search_quota.route("GET", comments_path, _search_answer(range(1, 2), total=1))
+
+    body = _client().search_issue_bodies(_SEARCHED_REPO, _SEARCHED_PHRASE)
+    comments = _client().search_issue_bodies(_SEARCHED_REPO, _SEARCHED_PHRASE, field="comments")
+
+    assert (
+        [hit.number for hit in body],
+        [hit.number for hit in comments],
+        search_quota.requested,
+    ) == (
+        [1],
+        [1],
+        [f"GET {API}{_search_page_path(1)}", f"GET {API}{comments_path}"],
+    )
+
+
 def test_an_issue_search_hit_holds_the_logins_of_its_assignees(
     search_quota: GitHubApiFake,
 ) -> None:

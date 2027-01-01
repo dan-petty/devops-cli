@@ -1925,6 +1925,13 @@ class RoadmapStore(Protocol):
     def comments_on(self, number: int) -> list[IssueComment]:
         """Every comment on issue `number`, oldest first."""
 
+    def issues_with_comment_phrase(self, phrase: str) -> frozenset[int]:
+        """The numbers of the issues of the repository, open or closed, whose comment holds
+        `phrase`, from the GitHub issue search of the comments (`in:comments`) in its pages. The
+        search index can name an issue some minutes late, and it can name a comment that holds the
+        words of `phrase` in other text. An answer that GitHub marks incomplete or that holds more
+        results than the search returns raises `GitHubUnreadError` (#12369)."""
+
     def comments_since(self, since: datetime | None) -> Iterator[IssueComment]:
         """The comments of the whole repository, on issues and pull requests, newest first, that
         were changed at or after `since` (every comment when None). A comment that someone edited

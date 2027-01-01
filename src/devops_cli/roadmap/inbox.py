@@ -48,6 +48,7 @@ from typing import Final
 from devops_cli.config.constants import (
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_AGENT_RESULT_MARKER,
+    CONST_ROADMAP_AGENT_RESULT_SEARCH,
     CONST_ROADMAP_AGENT_RETENTION_DAYS,
     CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT,
     CONST_ROADMAP_INBOX_CLAIM_DAYS,
@@ -701,13 +702,25 @@ def _agent_lines(
     *,
     archive_dir: Path | None = None,
 ) -> list[InboxLine]:
-    """Lines for open agent items that hold a list of commands and due post-release bullets in `archive_dir` (#8455, #8935)."""
+    """Lines for open agent items that hold a list of commands and due post-release bullets in
+    `archive_dir` (#8455, #8935).
+
+    The due bullets send one search of the repository's comments for the text of the result marker
+    (`CONST_ROADMAP_AGENT_RESULT_SEARCH`), and an archive with no due bullet sends none (#12369).
+    The search is a text match, so it also returns an issue whose comment names the marker in a
+    sentence: the comments of a returned issue are read, and the line of its plan goes only when a
+    comment holds the whole `CONST_ROADMAP_AGENT_RESULT_MARKER`. An issue that the search did not
+    return keeps its line with no comment read."""
     texts = MESSAGES.roadmap
     lines: list[InboxLine] = []
     if archive_dir is not None and archive_dir.is_dir():
+        entries = _due_plan_agent_entries(archive_dir, now.date())
+        candidates: frozenset[int] = frozenset()
+        if entries:
+            candidates = store.issues_with_comment_phrase(CONST_ROADMAP_AGENT_RESULT_SEARCH)
         seen_results: dict[int, bool] = {}
-        for archived_date, issue, text in _due_plan_agent_entries(archive_dir, now.date()):
-            if _has_agent_result_comment(store, issue, seen_results):
+        for archived_date, issue, text in entries:
+            if issue in candidates and _has_agent_result_comment(store, issue, seen_results):
                 continue
             latest_start = (
                 archived_date + timedelta(days=CONST_ROADMAP_AGENT_RETENTION_DAYS)

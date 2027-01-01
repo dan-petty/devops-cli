@@ -1145,7 +1145,7 @@ def test_agent_inbox_class_lists_open_agent_items_and_due_plan_bullets_with_limi
     lines = _lines(inbox, InboxKind.AGENT)
     expected_latest = ((NOW - timedelta(days=3)).date() + timedelta(days=30)).isoformat()
 
-    assert set(comment_reads) == {due_item, done_item}
+    assert set(comment_reads) == {done_item}
     assert [(line.number, line.item) for line in lines] == [
         (due_item, due_item),
         (open_agent, open_agent),
@@ -1155,6 +1155,121 @@ def test_agent_inbox_class_lists_open_agent_items_and_due_plan_bullets_with_limi
     assert "<!-- devops-roadmap-agent-result -->" in lines[0].clear
     assert "uv run devops roadmap inbox --kind agent" in lines[1].subject
     assert "2026-12-20" in lines[1].subject
+
+
+def _agent_archive(tmp_path: Path, plans: Mapping[int, str]) -> Path:
+    """An archive folder with a plan of each issue of `plans` that holds the text given, all of
+    them archived 3 days before `NOW`."""
+    archive_dir = tmp_path / "archive"
+    due_date = (NOW - timedelta(days=3)).date().isoformat()
+    for issue, text in plans.items():
+        folder = archive_dir / f"{due_date}-{issue}-due"
+        folder.mkdir(parents=True)
+        (folder / "tasks.md").write_text(text, encoding="utf-8")
+    return archive_dir
+
+
+def _read_archive(store: InMemoryRoadmapStore, archive_dir: Path) -> Inbox:
+    return read_inbox(
+        store,
+        repo=REPO,
+        now=NOW,
+        planned_limit=20,
+        draft_days=7,
+        wait_days=7,
+        archive_dir=archive_dir,
+    )
+
+
+def test_three_due_plans_send_one_comment_search_and_read_one_issue(
+    store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """One search of the repository's comments replaces one comment listing for each due plan
+    (#12369)."""
+    first = _item(store, "First due check", state=GitHubState.CLOSED)
+    second = _item(store, "Second due check", state=GitHubState.CLOSED)
+    third = _item(store, "Third due check", state=GitHubState.CLOSED)
+    store.seed_comment(second, "Done.\n<!-- devops-roadmap-agent-result -->\n")
+    archive_dir = _agent_archive(
+        tmp_path,
+        {
+            first: "- Pending an agent: run `devops k8s browser-check`.",
+            second: "- Pending an agent: run `devops prometheus query`.",
+            third: "- Pending an agent: run `devops k8s logs`.",
+        },
+    )
+    searches: list[str] = []
+    comment_reads: list[int] = []
+    orig_search = store.issues_with_comment_phrase
+    orig_comments_on = store.comments_on
+
+    def _counting_search(phrase: str) -> frozenset[int]:
+        searches.append(phrase)
+        return orig_search(phrase)
+
+    def _counting_comments_on(number: int) -> Any:
+        comment_reads.append(number)
+        return orig_comments_on(number)
+
+    store.issues_with_comment_phrase = _counting_search  # type: ignore[method-assign]
+    store.comments_on = _counting_comments_on  # type: ignore[method-assign]
+
+    lines = _lines(_read_archive(store, archive_dir), InboxKind.AGENT)
+
+    assert (searches, comment_reads) == (["devops-roadmap-agent-result"], [second])
+    assert [line.number for line in lines] == [first, third]
+
+
+def test_an_archive_with_no_due_plan_sends_no_comment_search(
+    store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    plan = _item(store, "Plain archived plan", state=GitHubState.CLOSED)
+    archive_dir = _agent_archive(tmp_path, {plan: "- [x] 1.1 Only normal tasks."})
+    searches: list[str] = []
+    orig_search = store.issues_with_comment_phrase
+
+    def _counting_search(phrase: str) -> frozenset[int]:
+        searches.append(phrase)
+        return orig_search(phrase)
+
+    store.issues_with_comment_phrase = _counting_search  # type: ignore[method-assign]
+
+    lines = _lines(_read_archive(store, archive_dir), InboxKind.AGENT)
+
+    assert (searches, lines) == ([], [])
+
+
+def test_a_comment_that_only_names_the_marker_keeps_the_line_of_its_plan(
+    store: InMemoryRoadmapStore,
+    tmp_path: Path,
+) -> None:
+    """The search is a text match, so it returns an issue whose comment names the marker in a
+    sentence: only the whole marker clears the line (#12369)."""
+    done = _item(store, "Reported check", state=GitHubState.CLOSED)
+    named = _item(store, "Named check", state=GitHubState.CLOSED)
+    store.seed_comment(done, "Done.\n<!-- devops-roadmap-agent-result -->\n")
+    store.seed_comment(named, "The agent writes devops-roadmap-agent-result when it ends.\n")
+    archive_dir = _agent_archive(
+        tmp_path,
+        {
+            done: "- Pending an agent: run `devops prometheus query`.",
+            named: "- Pending an agent: run `devops k8s logs`.",
+        },
+    )
+    comment_reads: list[int] = []
+    orig_comments_on = store.comments_on
+
+    def _counting_comments_on(number: int) -> Any:
+        comment_reads.append(number)
+        return orig_comments_on(number)
+
+    store.comments_on = _counting_comments_on  # type: ignore[method-assign]
+
+    lines = _lines(_read_archive(store, archive_dir), InboxKind.AGENT)
+
+    assert (sorted(comment_reads), [line.number for line in lines]) == ([done, named], [named])
 
 
 @pytest.mark.parametrize(

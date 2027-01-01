@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol
 from urllib.parse import quote, urlencode
 
 from pydantic import (
@@ -603,6 +603,14 @@ def _short_search_reason(page: _IssueSearchPage) -> str | None:
     return None
 
 
+class IssueSearchSession(Protocol):
+    """Sends one REST request and gives its answer, as `GitHubSession.rest` does. The search of an
+    issue phrase reads its pages through it, so a caller with a session of its own uses the same
+    walk and the same refusal (#12369)."""
+
+    def rest(self, method: str, path: str, *, accept: str | None = ..., body: Any = ...) -> Any: ...
+
+
 def _refuse_a_short_search(page: _IssueSearchPage, *, path: str) -> None:
     """Raise `GitHubUnreadError` naming `path` when the search's pages cannot hold all of its
     results."""
@@ -614,6 +622,31 @@ def _refuse_a_short_search(page: _IssueSearchPage, *, path: str) -> None:
         f"GitHub's answer to GET {bounded} is not every result: {reason}",
         details={"path": bounded, "total_count": page.total_count},
     )
+
+
+def search_issue_hits(
+    session: IssueSearchSession, repo: str, phrase: str, *, field: str = "body"
+) -> list[IssueSearchHit]:
+    """Every issue of `repo`, open or closed, whose `field` holds `phrase`, from GitHub's issue
+    search: the body by default, or the comments with `field="comments"` (#2419, #12369). Search
+    finds text inside an HTML comment too.
+
+    The pages are read by number, 100 issues a page, while the search has more results. A page that
+    GitHub marks `incomplete_results`, or a search with more results than search returns
+    (`CONST_GITHUB_SEARCH_MAX_RESULTS`), raises `GitHubUnreadError`: a short answer never reads as
+    all of them.
+    """
+    query = f'"{phrase}" in:{field} is:issue repo:{repo}'
+    per_page = DEFAULT_GH_REST_PER_PAGE
+    hits: list[IssueSearchHit] = []
+    for number in range(1, CONST_GITHUB_SEARCH_MAX_RESULTS // per_page + 1):
+        path = f"/search/issues?{urlencode({'q': query, 'per_page': per_page, 'page': number})}"
+        page = _read_as(_IssueSearchPage, session.rest("GET", path), path=path)
+        _refuse_a_short_search(page, path=path)
+        hits.extend(page.items)
+        if len(hits) >= page.total_count or len(page.items) < per_page:
+            break
+    return hits
 
 
 def org_repos_path(org_name: str, *, include_private: bool = True) -> str:
@@ -980,26 +1013,19 @@ class GitHubClient:
             raise
         return [_read_as(CommitPull, item, path=path) for item in listing]
 
-    def search_issue_bodies(self, repo: str, phrase: str) -> list[IssueSearchHit]:
-        """Every issue of `repo`, open or closed, whose body holds `phrase`, from GitHub's issue
-        search. Search finds text inside an HTML comment of a body too (#2419).
+    def search_issue_bodies(
+        self, repo: str, phrase: str, *, field: str = "body"
+    ) -> list[IssueSearchHit]:
+        """Every issue of `repo`, open or closed, whose `field` holds `phrase`, from GitHub's issue
+        search: the body by default, or the comments with `field="comments"` (#2419, #12369).
+        Search finds text inside an HTML comment of a body or of a comment too.
 
         The pages are read by number, 100 issues a page, while the search has more results. A page
         that GitHub marks `incomplete_results`, or a search with more results than search returns
         (`CONST_GITHUB_SEARCH_MAX_RESULTS`), raises `GitHubUnreadError`: a short answer never
         reads as all of them. `GitHubSession.paginate` gives only the items, so it cannot tell.
         """
-        query = f'"{phrase}" in:body is:issue repo:{repo}'
-        per_page = DEFAULT_GH_REST_PER_PAGE
-        hits: list[IssueSearchHit] = []
-        for number in range(1, CONST_GITHUB_SEARCH_MAX_RESULTS // per_page + 1):
-            path = f"/search/issues?{urlencode({'q': query, 'per_page': per_page, 'page': number})}"
-            page = _read_as(_IssueSearchPage, self._session.rest("GET", path), path=path)
-            _refuse_a_short_search(page, path=path)
-            hits.extend(page.items)
-            if len(hits) >= page.total_count or len(page.items) < per_page:
-                break
-        return hits
+        return search_issue_hits(self._session, repo, phrase, field=field)
 
     def get_job_run_times(
         self, repo: str, *, workflow: str, branch: str, job: str, count: int, event: str = "push"

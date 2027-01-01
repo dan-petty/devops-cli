@@ -91,6 +91,7 @@ READS = frozenset(
     {
         "changes_since",
         "comments_on",
+        "issues_with_comment_phrase",
         "newest_issue_number",
         "reference_facts",
         "repository_file",
@@ -351,8 +352,8 @@ class InMemoryRoadmapStore(RoadmapStore):
     def fail_read(self, read: str, error: Exception | None) -> None:
         """Make every call of the store method `read` raise `error`, until `error` is None. The
         reads that can fail are `repository_is_private`, `repository_file`, `changes_since`,
-        `newest_issue_number`, `comments_on`, `search_code`, `search_repositories` and
-        `reference_facts`."""
+        `newest_issue_number`, `comments_on`, `issues_with_comment_phrase`, `search_code`,
+        `search_repositories` and `reference_facts`."""
         if read not in READS:
             raise ValueError(f"{read} is no read that the fake can fail.")
         if error is None:
@@ -966,6 +967,17 @@ class InMemoryRoadmapStore(RoadmapStore):
         if self._drop_left(number):
             raise _not_an_issue(self._roadmap.repo, number, "roadmap.read")
         return list(self._roadmap.comments.get(number, []))
+
+    def issues_with_comment_phrase(self, phrase: str) -> frozenset[int]:
+        """The numbers of the issues whose seeded comment holds `phrase` as a substring, as the
+        text match of GitHub's issue search of the comments does, or the error `fail_read` set
+        (#12369)."""
+        self._readable("issues_with_comment_phrase")
+        return frozenset(
+            number
+            for number, comments in self._roadmap.comments.items()
+            if any(phrase in comment.body for comment in comments)
+        )
 
     def comments_since(self, since: datetime | None) -> Iterator[IssueComment]:
         """The comments of every issue, newest first by creation, changed at or after `since` (all
