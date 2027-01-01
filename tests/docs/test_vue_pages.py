@@ -479,6 +479,39 @@ def test_the_head_holds_no_empty_tag_without_the_site_settings(
 
 
 @pytest.mark.parametrize(
+    ("remote", "is_github"),
+    [
+        pytest.param("git@github.com:example/demo.git", True, id="scp"),
+        pytest.param("ssh://git@github.com/example/demo.git", True, id="ssh-url"),
+        pytest.param("https://github.com/example/demo.git", True, id="https"),
+        pytest.param("https://gitlab.example.com/example/demo", False, id="another-host"),
+    ],
+)
+def test_each_github_remote_form_gives_the_repository_address(
+    tmp_path: Path, process_fake: ProcessFake, remote: str, is_github: bool
+) -> None:
+    """The scp, the `ssh` URL and the `https` forms of a GitHub remote give the same `og:url`, link
+    to report a mistake and link to the repository. A remote of another host gives no link to
+    GitHub Pages (#12285)."""
+    _stub_git(process_fake, origin=remote)
+    repo = tmp_path / "demo"
+    write_files(repo, {"README.md": "# Demo\n\nThe first line.\n"})
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, built_at=_BUILT_AT)
+
+    page_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    if not is_github:
+        assert "og:url" not in _link_tags(page_html)
+        assert "Report a mistake" not in page_html
+        return
+    assert _link_tags(page_html)["og:url"] == "https://example.github.io/demo/"
+    assert 'href="https://github.com/example/demo/issues/new?' in page_html
+    assert 'href="https://github.com/example/demo"' in page_html
+    assert 'href="ssh://' not in page_html
+
+
+@pytest.mark.parametrize(
     ("settings", "event", "expected"),
     [
         pytest.param(

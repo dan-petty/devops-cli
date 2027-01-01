@@ -55,6 +55,7 @@ from devops_cli.docs.site import (
     published_root_documents,
 )
 from devops_cli.exceptions.validation import DocsSiteError
+from devops_cli.k8s.app_sources import normalize_git_url
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.project_review.assets import (
     UI_CSS_REL_PATH,
@@ -204,10 +205,7 @@ class _LinkPreview:
 
 
 def _normalize_repo_url(raw: str) -> str:
-    text = raw.strip()
-    if text.startswith("git@github.com:"):
-        text = "https://github.com/" + text.removeprefix("git@github.com:")
-    return text.removesuffix(".git").rstrip("/")
+    return normalize_git_url(raw)
 
 
 def _pages_address(repo_url: str) -> str:
