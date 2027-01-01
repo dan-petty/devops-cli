@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.4](https://github.com/dan-petty/devops-cli/compare/v0.461.3...v0.461.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.26.2 ([#12363](https://github.com/dan-petty/devops-cli/issues/12363)) ([3223578](https://github.com/dan-petty/devops-cli/commit/32235782a88034beaa4a1b6507f3f5b97b8caf6e))
+* **roadmap:** intake logs a wrong fallback count for a ([#12358](https://github.com/dan-petty/devops-cli/issues/12358)) ([51bd433](https://github.com/dan-petty/devops-cli/commit/51bd433dff58d630dc657aec0117c395305e9f01))
+
 ## [0.461.3](https://github.com/dan-petty/devops-cli/compare/v0.461.2...v0.461.3) (2027-01-01)
 
 
