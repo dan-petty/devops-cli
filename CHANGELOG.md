@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.22](https://github.com/dan-petty/devops-cli/compare/v0.461.21...v0.461.22) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** keep the fix round of a plan inside the plan ([#12418](https://github.com/dan-petty/devops-cli/issues/12418)) ([98693c1](https://github.com/dan-petty/devops-cli/commit/98693c15d2990ba99865e4e2e06477bb6d096025))
+
 ## [0.461.21](https://github.com/dan-petty/devops-cli/compare/v0.461.20...v0.461.21) (2027-01-01)
 
 
