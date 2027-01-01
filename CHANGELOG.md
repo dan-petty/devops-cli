@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.25](https://github.com/dan-petty/devops-cli/compare/v0.461.24...v0.461.25) (2027-01-01)
+
+
+### Bug Fixes
+
+* **monitoring:** make the stalled sweep alert critical ([#12430](https://github.com/dan-petty/devops-cli/issues/12430)) ([0c7c25c](https://github.com/dan-petty/devops-cli/commit/0c7c25c2f25952687635105b566283d38ffc5449))
+
 ## [0.461.24](https://github.com/dan-petty/devops-cli/compare/v0.461.23...v0.461.24) (2027-01-01)
 
 
