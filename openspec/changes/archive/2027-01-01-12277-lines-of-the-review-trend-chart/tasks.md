@@ -2,14 +2,14 @@
 
 ## 1. Dash pattern of each trend line (behavior)
 
-- [ ] 1.1 Add the test of the dash of the trend chart to
+- [x] 1.1 Add the test of the dash of the trend chart to
   `tests/roadmap/project_review/test_review_page.py`: the chart of the closed issues, the merged
   pull requests, the opened issues and the commits gives the datasets the dash `[]`, `[6, 3]` and
   `[8, 3, 2, 3]` of `SERIES_DASHES` and no `dash` to the commits, and a trend chart of the commits
   alone has no `dash`. The test fails on the base, where no dataset has `dash`.
   Verification: `$ uv run --no-sync pytest -n 0 tests/roadmap/project_review/test_review_page.py --no-cov -q`
 
-- [ ] 1.2 Add `_ENTITY_DASHES` beside `_ENTITY_COLORS` in
+- [x] 1.2 Add `_ENTITY_DASHES` beside `_ENTITY_COLORS` in
   `src/devops_cli/roadmap/project_review/presentation.py`, built from `devops_cli.design.SERIES_DASHES`
   for the 3 colored entities and `()` for `git.commits`, and give each trend dataset `dash` under
   the same condition as `color` in `build_metrics_charts`.
@@ -17,7 +17,7 @@
 
 ## 2. Dash, line legend and end labels of the renderer (behavior)
 
-- [ ] 2.1 Add the browser test of the trend chart to
+- [x] 2.1 Add the browser test of the trend chart to
   `tests/roadmap/project_review/test_review_page_browser.py`: give `_sample_page` a `ReviewHistory`
   with the 4 `metric_deltas` of the trend chart, in the form of `_trend` in
   `tests/roadmap/project_review/test_review_page.py`, then assert from the Chart.js instance of the
@@ -30,7 +30,7 @@
   where a line dataset has no dash, the legend item is a box and no end label is drawn.
   Verification: `$ make web-ui && uv run --no-sync pytest -m browser -n 0 --timeout=60 tests/roadmap/project_review/test_review_page_browser.py --no-cov -q`
 
-- [ ] 2.2 In `web/src/chartRenderer.ts` add `dash?: number[]` to `ChartDatasetSpec`, set
+- [x] 2.2 In `web/src/chartRenderer.ts` add `dash?: number[]` to `ChartDatasetSpec`, set
   `borderDash: ds.dash ?? []` on the dataset of a line, set `usePointStyle` and `pointStyle: "line"`
   in the legend labels of a line chart, add the `lineEndLabelsPlugin` that draws the name of each
   line series at the end of its line with the halo, and grow `layout.padding.right` of a line chart
@@ -39,7 +39,7 @@
 
 ## 3. Packaged UI bundle (data)
 
-- [ ] 3.1 Run `npm ci --ignore-scripts` and `make web-ui`, and commit the rebuilt
+- [x] 3.1 Run `npm ci --ignore-scripts` and `make web-ui`, and commit the rebuilt
   `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.iife.js` and
   `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.css` with the sources of the renderer.
   Verification: `$ make web-ui-check`

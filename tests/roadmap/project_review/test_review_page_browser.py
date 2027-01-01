@@ -14,7 +14,10 @@ from devops_cli.roadmap.project_review.data import (
     Collection,
     Fact,
     FactStatus,
+    MetricHistoryDelta,
+    MetricTrendPoint,
     ReviewData,
+    ReviewHistory,
     ReviewWindow,
     SelfImprovementReview,
     WindowKind,
@@ -24,7 +27,11 @@ from devops_cli.roadmap.project_review.page import render_review_page
 pytestmark = [pytest.mark.browser, pytest.mark.live("google-chrome", "node")]
 
 
-def _sample_page(tmp_path: Path, self_improvement: SelfImprovementReview | None = None) -> str:
+def _sample_page(
+    tmp_path: Path,
+    self_improvement: SelfImprovementReview | None = None,
+    history: ReviewHistory | None = None,
+) -> str:
     start = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
     end = start + timedelta(days=7)
     data = ReviewData(
@@ -54,12 +61,95 @@ def _sample_page(tmp_path: Path, self_improvement: SelfImprovementReview | None 
         ],
         disagreements=[],
         self_improvement=self_improvement,
+        history=history,
         collection=Collection(reads={}, seconds=0.1),
     )
     stage_local_assets(tmp_path)
     html_path = tmp_path / "review.html"
     html_path.write_text(render_review_page(data), encoding="utf-8")
     return html_path.resolve().as_uri()
+
+
+_TREND_WEEKS = ("2026-W48", "2026-W49", "last-7d")
+_TREND_CHART = "Delivery volume trend across review windows"
+# The 4 entities of the trend chart, with a rising value in each of the 3 windows.
+_TREND_SERIES = {
+    "listing.issues_closed": (1.0, 2.0, 3.0),
+    "listing.pulls_merged": (2.0, 3.0, 4.0),
+    "listing.issues_opened": (3.0, 4.0, 5.0),
+    "git.commits": (10.0, 11.0, 12.0),
+}
+
+
+def _trend_history(series: dict[str, tuple[float, float, float]]) -> ReviewHistory:
+    """The history of the trend chart over the 2 prior weeks and the current window."""
+    return ReviewHistory(
+        prior_windows=list(_TREND_WEEKS[:2]),
+        metric_deltas=[
+            MetricHistoryDelta(
+                fact_id=fact_id,
+                section="activity",
+                unit="count",
+                current=values[-1],
+                series=[
+                    MetricTrendPoint(window_id=week, value=value)
+                    for week, value in zip(_TREND_WEEKS, values, strict=True)
+                ],
+            )
+            for fact_id, values in series.items()
+        ],
+    )
+
+
+# The dash and the legend of each line dataset, from the Chart.js instance of one chart.
+_TREND_DASHES_AND_LEGEND = """(title) => {
+    const chart = Chart.getChart(document.querySelector(`canvas[aria-label="${title}"]`));
+    return {
+        dashes: chart.data.datasets.map((ds) => ({label: ds.label, dash: ds.borderDash ?? null})),
+        legend: (chart.legend.legendItems || []).map((item) => ({
+            text: item.text,
+            pointStyle: item.pointStyle,
+            lineDash: item.lineDash ?? null,
+        })),
+    };
+}"""
+
+# The text that the canvas drew to the right of the last point of each line.
+_END_LABELS = """(title) => {
+    const canvas = document.querySelector(`canvas[aria-label="${title}"]`);
+    const chart = Chart.getChart(canvas);
+    const labels = [];
+    for (const meta of chart.getSortedVisibleDatasetMetas()) {
+        const dataset = chart.data.datasets[meta.index];
+        const values = dataset.data || [];
+        let last = values.length - 1;
+        while (last >= 0 && (values[last] === null || values[last] === undefined)) last -= 1;
+        const point = meta.data[last];
+        const draws = (window.__textDraws || []).filter(
+            (one) => one.canvas === canvas && one.text === dataset.label && one.x > point.x,
+        );
+        labels.push({
+            label: dataset.label,
+            draws: draws.map((one) => ({x: one.x, y: one.y, right: one.right})),
+        });
+    }
+    return {width: chart.width, height: chart.height, labels};
+}"""
+
+_TEXT_DRAWS_INIT_SCRIPT = """
+window.__textDraws = [];
+const originalFillText = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+    window.__textDraws.push({
+        canvas: this.canvas,
+        text: String(text),
+        x,
+        y,
+        right: x + this.measureText(String(text)).width,
+    });
+    return originalFillText.call(this, text, x, y, ...rest);
+};
+"""
 
 
 @pytest.fixture
@@ -208,3 +298,79 @@ def test_the_tooltip_is_of_the_job_under_the_pointer(chrome_page: Page, tmp_path
         f"{_GRADE_CHART}: 100.0%",
         "95% interval: 95.0% to 100.0%",
     ]
+
+
+def test_the_trend_lines_have_the_dash_of_their_series(chrome_page: Page, tmp_path: Path) -> None:
+    """Each colored line has the dash pattern of SERIES_DASHES, and the neutral commits line is
+    solid (DESIGN.md C7)."""
+    chrome_page.goto(_sample_page(tmp_path, history=_trend_history(_TREND_SERIES)))
+
+    state = chrome_page.evaluate(_TREND_DASHES_AND_LEGEND, _TREND_CHART)
+
+    assert {one["label"]: one["dash"] for one in state["dashes"]} == {
+        "Issues closed": [],
+        "Pull requests merged": [6, 3],
+        "Issues opened": [8, 3, 2, 3],
+        "Commits": [],
+    }
+
+
+def test_the_legend_of_the_trend_chart_shows_the_line_of_each_series(
+    chrome_page: Page, tmp_path: Path
+) -> None:
+    """The legend item of a line chart has the point style `line` and the dash of its dataset."""
+    chrome_page.goto(_sample_page(tmp_path, history=_trend_history(_TREND_SERIES)))
+
+    state = chrome_page.evaluate(_TREND_DASHES_AND_LEGEND, _TREND_CHART)
+
+    dashes = {one["label"]: one["dash"] for one in state["dashes"]}
+    assert {one["text"]: one["lineDash"] for one in state["legend"]} == dashes
+    assert all(one["pointStyle"] == "line" for one in state["legend"])
+
+
+def test_a_trend_chart_with_one_series_is_a_solid_line(chrome_page: Page, tmp_path: Path) -> None:
+    """A chart with 1 series keeps the solid line (DESIGN.md C7)."""
+    chrome_page.goto(
+        _sample_page(tmp_path, history=_trend_history({"git.commits": (10.0, 11.0, 12.0)}))
+    )
+
+    state = chrome_page.evaluate(_TREND_DASHES_AND_LEGEND, _TREND_CHART)
+
+    assert [one["dash"] for one in state["dashes"]] == [[]]
+
+
+def test_each_trend_line_has_its_name_at_the_end(chrome_page: Page, tmp_path: Path) -> None:
+    """The name of each line is drawn to the right of its last point, inside the canvas."""
+    chrome_page.add_init_script(_TEXT_DRAWS_INIT_SCRIPT)
+    chrome_page.goto(_sample_page(tmp_path, history=_trend_history(_TREND_SERIES)))
+
+    state = chrome_page.evaluate(_END_LABELS, _TREND_CHART)
+
+    assert len(state["labels"]) == 4
+    for one in state["labels"]:
+        assert one["draws"], one["label"]
+        assert all(draw["right"] <= state["width"] for draw in one["draws"]), one["label"]
+
+
+def test_the_names_of_two_lines_that_end_at_the_same_value_do_not_overlap(
+    chrome_page: Page, tmp_path: Path
+) -> None:
+    """2 lines whose last value is the same have their names at different heights."""
+    chrome_page.add_init_script(_TEXT_DRAWS_INIT_SCRIPT)
+    chrome_page.goto(
+        _sample_page(
+            tmp_path,
+            history=_trend_history(
+                {
+                    "listing.pulls_merged": (2.0, 3.0, 5.0),
+                    "listing.issues_opened": (3.0, 4.0, 5.0),
+                }
+            ),
+        )
+    )
+
+    state = chrome_page.evaluate(_END_LABELS, _TREND_CHART)
+
+    heights = [one["draws"][-1]["y"] for one in state["labels"]]
+    assert len(heights) == 2
+    assert heights[0] != heights[1]

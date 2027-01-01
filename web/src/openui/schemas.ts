@@ -23,6 +23,7 @@ export const ChartDatasetSchema = z.object({
   color: z.string().optional(),
   colors: z.array(z.string()).optional(),
   fill: z.boolean().optional(),
+  dash: z.array(z.number()).optional(),
 });
 
 export const ChartReferenceLineSchema = z.object({

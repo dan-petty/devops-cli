@@ -6,6 +6,7 @@ export interface ChartDatasetSpec {
   color?: string;
   colors?: string[];
   fill?: boolean;
+  dash?: number[];
 }
 
 export interface ChartReferenceLineSpec {
@@ -252,6 +253,54 @@ function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
   };
 }
 
+// A line chart names each line where it ends (DESIGN.md C7), so the neutral series reads without
+// its color. A label that would share a row with an earlier one moves down, and it stays inside the
+// chart area.
+function lineEndLabelsPlugin(palette: ChartPalette) {
+  return {
+    id: "devopsLineEndLabels",
+    afterDatasetsDraw(chart: any) {
+      if (chart.config?.type !== "line") return;
+      const { ctx, chartArea } = chart;
+      if (!chartArea) return;
+      const lineHeight = 13;
+      const margin = 6;
+      const placed: number[] = [];
+      const taken = (y: number) => placed.some((py) => Math.abs(py - y) < lineHeight);
+      ctx.save();
+      ctx.font = `600 11px ${palette.sans}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      // The halo of a label (DESIGN.md C8) keeps it readable on a line of another series.
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      for (const meta of chart.getSortedVisibleDatasetMetas()) {
+        const dataset = chart.data.datasets[meta.index];
+        if (!dataset?.label) continue;
+        const values = dataset.data || [];
+        let last = values.length - 1;
+        while (last >= 0 && (values[last] === null || values[last] === undefined)) last -= 1;
+        const point = meta.data?.[last];
+        if (last < 0 || !point) continue;
+        let y = point.y;
+        while (taken(y) && y + lineHeight <= chartArea.bottom - margin) y += lineHeight;
+        if (taken(y)) {
+          y = point.y;
+          while (taken(y) && y - lineHeight >= chartArea.top + margin) y -= lineHeight;
+        }
+        y = Math.max(chartArea.top + margin, Math.min(chartArea.bottom - margin, y));
+        placed.push(y);
+        const x = point.x + margin;
+        ctx.strokeStyle = palette.bg;
+        ctx.fillStyle = dataset.borderColor || palette.fg;
+        ctx.strokeText(dataset.label, x, y);
+        ctx.fillText(dataset.label, x, y);
+      }
+      ctx.restore();
+    },
+  };
+}
+
 // A dot chart is a horizontal bar chart, so the names have their axis. Each point is in a line
 // dataset with no line, and its interval is a floating bar of 2 px behind the point (DESIGN.md C10).
 function dotIntervalDatasets(spec: ChartSpec, color: string): any[] {
@@ -308,6 +357,7 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
         pointRadius: 3.5,
         pointHoverRadius: 5,
         borderWidth: 2,
+        borderDash: ds.dash ?? [],
       };
     }
     const barColors = ds.colors ? ds.colors.map((c) => pickColor(palette, c)) : baseColor;
@@ -363,12 +413,31 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
 
   const xRefCount = (spec.referenceLines || []).filter((r) => r.axis === "x" && r.label).length;
   const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 14;
-  const rightPad = isHorizontal && datasets.length === 1 ? 56 : 8;
+  // The end labels of a line chart need their room to the right of the last point.
+  let endLabelPad = 0;
+  if (isLine) {
+    const measureCtx = canvas.getContext("2d");
+    if (measureCtx) {
+      measureCtx.save();
+      measureCtx.font = `600 11px ${palette.sans}`;
+      endLabelPad = Math.max(
+        0,
+        ...(spec.datasets || []).map((ds) => measureCtx.measureText(ds.label || "").width),
+      );
+      measureCtx.restore();
+    }
+  }
+  const rightPad =
+    isHorizontal && datasets.length === 1 ? 56 : isLine ? endLabelPad + 12 : 8;
 
   return new ChartCtor(canvas.getContext("2d"), {
     type: chartType,
     data: { labels: spec.labels || [], datasets },
-    plugins: [referenceLinesPlugin(palette), barValueLabelsPlugin(palette, spec.unit)],
+    plugins: [
+      referenceLinesPlugin(palette),
+      barValueLabelsPlugin(palette, spec.unit),
+      lineEndLabelsPlugin(palette),
+    ],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -386,6 +455,9 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
             font: { family: palette.sans, size: 12 },
             boxWidth: 12,
             padding: 12,
+            // A line chart shows a line swatch with the dash of the series (DESIGN.md C7).
+            usePointStyle: isLine,
+            pointStyle: isLine ? "line" : undefined,
           },
         },
         tooltip: {
