@@ -4,7 +4,7 @@
 
 Kind: documents. Reads: `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`, `docs/DESIGN.md`. Changes: `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`.
 
-- [ ] 1.1 In `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`, in the section "2. Architecture & RAG Pipeline", change line 27 from `C --> D[Vector Index (Qdrant)]` to `C --> D["Vector Index (Qdrant)"]`. Keep the indentation, the label text and every other line of the block unchanged.
+- [x] 1.1 In `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`, in the section "2. Architecture & RAG Pipeline", change line 27 from `C --> D[Vector Index (Qdrant)]` to `C --> D["Vector Index (Qdrant)"]`. Keep the indentation, the label text and every other line of the block unchanged.
   - Verification: `$ uv run devops docs check`
   - Verification: `$ uv run pre-commit run --files src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`
   - Verification: `$ make lint`

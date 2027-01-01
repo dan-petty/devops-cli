@@ -24,7 +24,7 @@ Retrieval-Augmented Generation (RAG) in `devops-cli` indexes codebase documentat
 flowchart TD
     A[Markdown Docs & Python Source] --> B[Text Chunking & Token Sizing]
     B --> C[Vector Embedding qwen3-embedding:0.6b / Ollama]
-    C --> D[Vector Index (Qdrant)]
+    C --> D["Vector Index (Qdrant)"]
     D --> E[Hybrid Query: dense + content text + identifier boost, weighted RRF, access filter]
     E --> F[Top-K Context Chunks]
     F --> G[Query & Chat Prompt]
