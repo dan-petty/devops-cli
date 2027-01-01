@@ -31,6 +31,12 @@ exists, and it SHALL still say that the interventions were not read.
 - **THEN** the line "Evals & quality" has the state "Warn" and says that the interventions were not
   read
 
+#### Scenario: Failed tool calls with no grade and unread interventions
+- **WHEN** a review has no workflow grade, `interventions_not_read` is true, and less than 90 % of the
+  agentic tool calls succeeded
+- **THEN** the line "Evals & quality" has the state "Warn", gives the share of the tool calls that
+  succeeded, and says that the interventions were not read
+
 ### Requirement: A stored review without the unread field loads
 Stored self-improvement data with no `interventions_not_read` field SHALL load with
 `interventions_not_read` equal to false, and the line "Evals & quality" SHALL render without an

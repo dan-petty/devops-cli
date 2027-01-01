@@ -383,7 +383,7 @@ def _build_evals_highlight(
     if (
         si is not None
         and not si.expired
-        and (si.grades or si.effects or si.loop_coverage is not None or si.interventions_not_read)
+        and (si.grades or si.effects or si.loop_coverage is not None)
     ):
         return _evals_from_self_improvement(si)
 
@@ -421,6 +421,8 @@ def _build_evals_highlight(
         )
     else:
         text = "No self-improvement eval grades or agentic tool telemetry were attached for this window."
+    if si is not None and not si.expired and si.interventions_not_read:
+        text += " The interventions were not read."
     return {"label": "Evals & quality", "status": status, "text": text}
 
 

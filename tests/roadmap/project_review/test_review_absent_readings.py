@@ -445,6 +445,23 @@ def test_unread_interventions_are_not_known_and_a_failed_grade_warns(
     assert "interventions were not read" in line
 
 
+def test_bad_tool_calls_still_warn_when_the_interventions_were_not_read() -> None:
+    """With no grade and no listing snapshot, the line keeps the state and the text of the tool
+    calls, and it says that the interventions were not read (#12259)."""
+    calls = [
+        {"labels": {"outcome": "ok"}, "value": 50},
+        {"labels": {"outcome": "error"}, "value": 50},
+    ]
+    review = _review(
+        _fact("prometheus.tool_calls", calls),
+        self_improvement=SelfImprovementReview(interventions_not_read=True),
+    )
+    line = _highlight(render_review_page(review), "Evals &amp; quality")
+    assert "status-warn" in line
+    assert "succeeded 50.0% across 100 calls" in line
+    assert "interventions were not read" in line
+
+
 def test_a_stored_review_without_the_absent_reading_fields_renders(tmp_path: Path) -> None:
     """A stored review of an earlier window loads the two new fields with their default and
     renders (#12259)."""
