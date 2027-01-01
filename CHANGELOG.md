@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.9](https://github.com/dan-petty/devops-cli/compare/v0.461.8...v0.461.9) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** show an SLO with no data in the project review ([#12374](https://github.com/dan-petty/devops-cli/issues/12374)) ([b10bee9](https://github.com/dan-petty/devops-cli/commit/b10bee95e879006e017f2f2bbeeeda679431d445))
+
 ## [0.461.8](https://github.com/dan-petty/devops-cli/compare/v0.461.7...v0.461.8) (2027-01-01)
 
 
