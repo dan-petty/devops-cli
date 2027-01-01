@@ -17,6 +17,6 @@
   },
   "overrides": {
     "cross-spawn": "8.0.0",
-    "tar": "8.2.3"
+    "tar": "8.2.4"
   }
 }
