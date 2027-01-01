@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.18](https://github.com/dan-petty/devops-cli/compare/v0.461.17...v0.461.18) (2027-01-01)
+
+
+### Bug Fixes
+
+* **docs:** parse ssh:// remotes as GitHub repos in docs ([#12407](https://github.com/dan-petty/devops-cli/issues/12407)) ([1647349](https://github.com/dan-petty/devops-cli/commit/164734926a28d8c3166ac0a422e8b86e2be3bd6d))
+
 ## [0.461.17](https://github.com/dan-petty/devops-cli/compare/v0.461.16...v0.461.17) (2027-01-01)
 
 
