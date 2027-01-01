@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.21](https://github.com/dan-petty/devops-cli/compare/v0.461.20...v0.461.21) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** read a Service metric in the live release check ([#12420](https://github.com/dan-petty/devops-cli/issues/12420)) ([0da830d](https://github.com/dan-petty/devops-cli/commit/0da830d063ba7efce8c25da35861952ed490a06d))
+
 ## [0.461.20](https://github.com/dan-petty/devops-cli/compare/v0.461.19...v0.461.20) (2027-01-01)
 
 
