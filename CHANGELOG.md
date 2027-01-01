@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.17](https://github.com/dan-petty/devops-cli/compare/v0.461.16...v0.461.17) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** name the refused stage in the hook check of ([#12405](https://github.com/dan-petty/devops-cli/issues/12405)) ([fbcc956](https://github.com/dan-petty/devops-cli/commit/fbcc9565084212197f4ca64c6f0708a65b28480b))
+
 ## [0.461.16](https://github.com/dan-petty/devops-cli/compare/v0.461.15...v0.461.16) (2027-01-01)
 
 
