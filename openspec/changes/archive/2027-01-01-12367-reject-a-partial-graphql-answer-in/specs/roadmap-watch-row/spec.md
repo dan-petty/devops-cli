@@ -14,7 +14,7 @@ The `watch` row SHALL keep the answer valid and SHALL NOT take the REST read of 
 
 #### Scenario: Only the commit-status permission error
 - **WHEN** the GraphQL fake answers a green plan draft and one error with the type `FORBIDDEN` and a path through `statusCheckRollup`
-- **THEN** the round marks the draft ready from the GraphQL node and sends no REST request for a pull request
+- **THEN** the round marks the draft ready from the GraphQL node, reads no check runs with REST, and writes no warning that names the REST read
 
 ### Requirement: A GraphQL answer with null data uses the REST read
 The `watch` row SHALL take the REST read of the open pull requests in the same round, and SHALL raise no `AttributeError`, when the answer to the open pull request query holds `data: null`.

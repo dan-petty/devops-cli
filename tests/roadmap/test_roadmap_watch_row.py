@@ -194,6 +194,29 @@ def _route_graphql(api: GitHubApiFake, nodes: list[dict[str, Any]]) -> None:
     )
 
 
+def _route_partial_graphql(
+    api: GitHubApiFake,
+    nodes: Sequence[dict[str, Any]] | None,
+    *,
+    errors: Sequence[dict[str, Any]] = (),
+) -> None:
+    """Answer the open pull request query with `nodes` and `errors` together, or with `data: null`
+    when `nodes` is `None` (#12367)."""
+    body: dict[str, Any] = {"errors": list(errors)} if errors else {}
+    if nodes is None:
+        body["data"] = None
+    else:
+        body["data"] = {
+            "repository": {
+                "pullRequests": {
+                    "nodes": list(nodes),
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }
+            }
+        }
+    api.route("POST", "/graphql", github_json(body))
+
+
 def _route_draft(
     api: GitHubApiFake, pull: int, branch: str, *, tasks: tuple[str, str] | None = None
 ) -> None:
@@ -2623,6 +2646,152 @@ def test_a_commit_status_that_the_app_cannot_read_is_no_check(
     res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
 
     assert res.marked_ready == ((pr_num,) if ready else ())
+
+
+def _rest_green_plan_routes(api: GitHubApiFake, pull: int, branch: str) -> None:
+    """Answer the REST reads of the ready path of the plan draft `pull` on `branch`: the pull
+    request, its compare, its comments and its green check runs."""
+    _route_draft(api, pull, branch)
+    api.route(
+        "GET",
+        f"/repos/{REPO}/commits/{HEAD_PASS}/check-runs?per_page=100",
+        github_json(
+            {"check_runs": [{"name": "test", "status": "completed", "conclusion": "success"}]}
+        ),
+    )
+
+
+def test_a_graphql_error_outside_the_commit_status_uses_the_rest_read(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A partial GraphQL answer with an error that is not about a commit status makes the row warn
+    and read the pull requests with REST in the same round (#12367)."""
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        pr_num,
+        HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="FAILURE",
+        contexts=[_PASSED_RUN, None],
+    )
+    _route_partial_graphql(
+        github_api,
+        [node],
+        errors=[
+            {
+                "type": "RESOURCE_LIMITS_EXCEEDED",
+                "message": "This query could not be completed.",
+                "path": ["repository", "pullRequests", "nodes", 0],
+            }
+        ],
+    )
+    _rest_green_plan_routes(github_api, pr_num, branch)
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.watch_row"):
+        result = watch_round(
+            store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+        )
+
+    assert result.marked_ready == (pr_num,)
+    assert [r for r in github_api.sent if r.url.path == "/graphql"]
+    assert [r for r in github_api.sent if r.url.path.endswith(f"/commits/{HEAD_PASS}/check-runs")]
+    assert any("RESOURCE_LIMITS_EXCEEDED" in line for line in caplog.messages)
+
+
+def test_the_missing_commit_status_permission_keeps_the_graphql_read(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A GraphQL answer whose only error is the missing permission for commit statuses stays
+    valid, and the row reads no check runs with REST (#12367)."""
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    node = _graphql_pr_node(
+        pr_num,
+        HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        check_state="FAILURE",
+        contexts=[_PASSED_RUN, None],
+    )
+    _route_partial_graphql(
+        github_api,
+        [node],
+        errors=[
+            {
+                "type": "FORBIDDEN",
+                "message": "Resource not accessible by integration",
+                "path": [
+                    "repository",
+                    "pullRequests",
+                    "nodes",
+                    0,
+                    "commits",
+                    "nodes",
+                    0,
+                    "commit",
+                    "statusCheckRollup",
+                    "contexts",
+                    "nodes",
+                    1,
+                ],
+            }
+        ],
+    )
+    _route_draft(github_api, pr_num, branch)
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.watch_row"):
+        result = watch_round(
+            store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+        )
+
+    assert result.marked_ready == (pr_num,)
+    assert not [r for r in github_api.sent if r.url.path.endswith("/check-runs")]
+    assert not any("falling back to REST" in line for line in caplog.messages)
+
+
+def test_a_graphql_reply_with_null_data_uses_the_rest_read(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A GraphQL answer with `data: null` makes the row warn and use the REST read, and raises no
+    `AttributeError` (#12367)."""
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    _route_partial_graphql(github_api, None)
+    _rest_green_plan_routes(github_api, pr_num, branch)
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.watch_row"):
+        result = watch_round(
+            store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+        )
+
+    assert result.marked_ready == (pr_num,)
+    assert [r for r in github_api.sent if r.url.path == "/graphql"]
+    assert any("falling back to REST" in line for line in caplog.messages)
 
 
 def test_a_defects_record_for_the_head_holds_a_green_plan_draft(
