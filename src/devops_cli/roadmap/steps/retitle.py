@@ -272,10 +272,13 @@ def _title_faults(title: str, *, is_tracker: bool = False) -> list[str]:
 
 def _already_checked_or_skipped(item: Item) -> bool:
     digest = skip_hash(item)
-    return (
-        item.job_record.get(RetitleRecordKey.SKIPPED) == digest
-        or item.job_record.get(RetitleRecordKey.CHECKED) == digest
-    )
+    if item.job_record.get(RetitleRecordKey.SKIPPED) == digest:
+        return True
+    if item.job_record.get(RetitleRecordKey.CHECKED) != digest:
+        return False
+    recorded = set(parse_faults(item.job_record.get(RetitleRecordKey.FAULT)))
+    current = set(_title_faults(item.title, is_tracker=item.is_tracker))
+    return current <= recorded
 
 
 def _evaluate_item(

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
+from devops_cli.roadmap.retitle import skip_hash
 from devops_cli.roadmap.steps.retitle import (
     RULE_MISSING_TYPE,
     RULE_UNLISTED_TYPE,
@@ -105,3 +106,38 @@ def test_due_jobs_name_retitle_for_an_untyped_title() -> None:
     assert item is not None
 
     assert Job.RETITLE in due_jobs(DueSubject(item=item))
+
+
+def test_retitle_step_rechecks_an_item_with_a_checked_mark_and_no_missing_type_fault() -> None:
+    """An item that an earlier check left clear gets `missing_type` in one run, even when it
+    holds a `retitle.checked` mark and another recorded fault (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    clear = store.seed_issue(UNTYPED_TITLE, fields={ItemField.PRIORITY: "P2-Medium"})
+    other = store.seed_issue(UNTYPED_TITLE, fields={ItemField.PRIORITY: "P2-Medium"})
+    for number, fault in ((clear, None), (other, "missing_section:Problem description")):
+        item = store.item(number)
+        assert item is not None
+        marks = {RetitleRecordKey.CHECKED: skip_hash(item)}
+        if fault is not None:
+            marks[RetitleRecordKey.FAULT] = fault
+        store.set_marks(item, marks)
+
+    run_retitle_step(store, repo=REPO)
+
+    assert _fault(store, clear) == RULE_MISSING_TYPE
+    assert _fault(store, other) == RULE_MISSING_TYPE
+
+
+def test_retitle_step_leaves_a_rechecked_item_out_of_the_next_run() -> None:
+    """After a recheck records `missing_type`, the next run evaluates no item (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = store.seed_issue(UNTYPED_TITLE, fields={ItemField.PRIORITY: "P2-Medium"})
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(item, {RetitleRecordKey.CHECKED: skip_hash(item)})
+
+    run_retitle_step(store, repo=REPO)
+    second = run_retitle_step(store, repo=REPO)
+
+    assert _fault(store, number) == RULE_MISSING_TYPE
+    assert second.lines == ()
