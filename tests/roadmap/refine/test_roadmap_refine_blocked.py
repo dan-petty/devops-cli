@@ -354,6 +354,24 @@ def test_an_issue_that_the_body_names_by_its_number_is_a_dependency(
     ) == ([(step, () if closed else (dependency,))], True)
 
 
+def test_the_numbers_of_the_body_follow_the_numbers_of_the_proposal_one_time_each(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """The section names an issue that the proposal names too, and another one two times. The
+    section of refine lists the dependency of the proposal first, and each issue one time
+    (#12353)."""
+    store.seed_visibility(is_private=True)
+    of_the_body, of_both = (seed_item(store, "In Progress", "P1-High") for _ in range(2))
+    body = f"### Dependencies\n\n#{of_the_body}, #{of_both}. Start after #{of_the_body}.\n"
+    number = seed_item(store, "New", "P1-High", body=body)
+    model_fake.answer(blocked_by_issue(of_both))
+
+    refine_round(store, git_repo)
+
+    _, section = extract_section_and_outside(store.read_issue_body(number))
+    assert f"### Dependencies\n#{of_both}, #{of_the_body}\n" in section
+
+
 def test_a_dependency_of_an_earlier_section_of_refine_does_not_stay(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:

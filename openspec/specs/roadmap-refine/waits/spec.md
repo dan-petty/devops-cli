@@ -208,7 +208,7 @@ A round that writes a proposal SHALL record `CONST_ROADMAP_REFINE_RULES_SINCE` a
 - **THEN** the step of A and of B is `person`, each detail names its cycle, no open issue is a blocker of either, and each refine section names the cycle under its Suspected block heading
 
 #### Scenario: Reply removes the last edge
-- **WHEN** a person reply removes the last edge of a cycle, the model proposal names no dependency, and `uv run pytest tests/roadmap/refine/test_roadmap_refine_cycle.py -k reply_removes_edge` runs
+- **WHEN** a person reply removes the last edge of a cycle, no body names this edge, the model proposal names no dependency, and `uv run pytest tests/roadmap/refine/test_roadmap_refine_cycle.py -k reply_removes_edge` runs
 - **THEN** the test asserts that the same round gives the item no `person` cycle step and sets its Status to Ready
 
 ### Requirement: A cycle keeps an item out of Ready and ends its wait
@@ -231,7 +231,7 @@ Refine SHALL NOT set the Status to Ready for an item in a cycle, and a Ready ite
 - **THEN** the test asserts that the round clears the `person` wait of #1 and sets its Status to Ready
 
 ### Requirement: An issue reference under Dependencies names a blocker
-Refine SHALL read each `#N` under the Dependencies heading of the body as a dependency of the proposal, also in a sentence of prose, unless the requirement "A link under Dependencies names no blocker" leaves it out. It SHALL keep this dependency when the proposal of the model leaves it out.
+Refine SHALL read each `#N` under the Dependencies heading of the body as a dependency of the proposal, also in a sentence of prose, unless the requirement "A link under Dependencies names no blocker" leaves it out. It SHALL keep this dependency when the proposal of the model leaves it out. Only an edit of the body or the close of the issue SHALL end this dependency.
 
 #### Scenario: A blocker list item, a line of references and a Merge first line
 - **WHEN** `body_dependencies` reads a body whose Dependencies section holds the list item `- #4989`, the paragraph `#5134, #5135` and the paragraph `Merge first: #5136`

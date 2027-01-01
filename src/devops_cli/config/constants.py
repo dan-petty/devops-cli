@@ -4140,8 +4140,10 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # This one gives a Ready item whose section names a deleted `devops` command its new round (#8932).
 # This one gives each item that waits under the older rules its new round, so a suspected block that
 # names an open issue of another `service.repos` repository records that issue as a blocker (#9123).
-# The version of refine's rules for waits (#8455, #8936, #8934, #8932, #8935).
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC)
+# This one gives each item that failed because its proposal left out a `#N` of the body its new
+# round (#12353).
+# The version of refine's rules for waits (#8455, #8936, #8934, #8932, #8935, #12353).
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC)
 # Bounds the steps of one `agent` route that a person runs in order (#8935).
 CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS: Final[int] = 10
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).

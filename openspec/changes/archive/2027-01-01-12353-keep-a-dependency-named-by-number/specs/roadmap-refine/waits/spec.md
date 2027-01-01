@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: An issue reference under Dependencies names a blocker
-Refine SHALL read each `#N` under the Dependencies heading of the body as a dependency of the proposal, also in a sentence of prose, unless the requirement "A link under Dependencies names no blocker" leaves it out. It SHALL keep this dependency when the proposal of the model leaves it out.
+Refine SHALL read each `#N` under the Dependencies heading of the body as a dependency of the proposal, also in a sentence of prose, unless the requirement "A link under Dependencies names no blocker" leaves it out. It SHALL keep this dependency when the proposal of the model leaves it out. Only an edit of the body or the close of the issue SHALL end this dependency.
 
 #### Scenario: A blocker list item, a line of references and a Merge first line
 - **WHEN** `body_dependencies` reads a body whose Dependencies section holds the list item `- #4989`, the paragraph `#5134, #5135` and the paragraph `Merge first: #5136`
@@ -32,3 +32,14 @@ Refine SHALL read each `#N` under the Dependencies heading of the body as a depe
 #### Scenario: A dependency that only an earlier round named
 - **WHEN** the body has no Dependencies section of a person, the section of refine lists `#N`, and the new proposal names no dependency
 - **THEN** the validated proposal holds no dependency
+
+### Requirement: A dependency cycle gives a person step that names it
+`devops roadmap refine` SHALL decide the cycle step from the open blockers of its new proposal against the round's graph, giving `person` when a dependency leads back, naming the cycle in the detail and under Suspected block, and recording no open blocker.
+
+#### Scenario: Two items in a cycle
+- **WHEN** a refine round reads a store where the record of A names B and the Dependencies section of B names A, and each proposal keeps its dependency
+- **THEN** the step of A and of B is `person`, each detail names its cycle, no open issue is a blocker of either, and each refine section names the cycle under its Suspected block heading
+
+#### Scenario: Reply removes the last edge
+- **WHEN** a person reply removes the last edge of a cycle, no body names this edge, the model proposal names no dependency, and `uv run pytest tests/roadmap/refine/test_roadmap_refine_cycle.py -k reply_removes_edge` runs
+- **THEN** the test asserts that the same round gives the item no `person` cycle step and sets its Status to Ready

@@ -3263,8 +3263,8 @@ class RoadmapMessages:
                 "split in one comment. A reply or a body edit keeps one item."
             ),
             "blocked": (
-                "Next step: the open items close, or a person replies in a comment or edits the "
-                "body."
+                "Next step: the open items close, or a person edits the body. A reply removes only "
+                "a dependency that the body does not name."
             ),
             "date": "Next step: wait until {until}.",
             "alternatives": "Next step: the alternatives check records a verdict.",

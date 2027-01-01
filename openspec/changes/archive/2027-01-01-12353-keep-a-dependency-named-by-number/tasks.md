@@ -8,7 +8,9 @@ Kind: code.
   Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_blocked.py`
 - [x] 1.2 In `validate_proposal`, add the numbers of `body_dependencies` of the text of a person.
   Verification: `$ uv run pytest -n 4 tests/roadmap/refine`
-- [x] 1.3 Write the rule in `docs/roadmap/refine.md` and in the spec.
+- [x] 1.3 Move the version of the rules, and say in the comment of refine what ends the wait.
+  Verification: `$ uv run pytest -n 4 tests/roadmap/refine`
+- [x] 1.4 Write the rule in `docs/roadmap/refine.md` and in the spec.
   Verification: `$ openspec validate --specs --strict`
 
 ## Workflow follow-up
