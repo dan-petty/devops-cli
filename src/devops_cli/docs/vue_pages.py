@@ -24,6 +24,7 @@ import yaml
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock
 from markdown_it.token import Token
+from mdit_py_plugins.front_matter import front_matter_plugin
 
 from devops_cli.config.constants import (
     CONST_DOCS_SITE_CONFIG_FILE,
@@ -1038,7 +1039,8 @@ def _render_picture_pair(
 
 def _markdown(repo_root: Path) -> MarkdownIt:
     """The Markdown parser of the site, for the pages and for the raw HTML check, so both read a
-    comment the same way (#12263). It reads the picture pair of rule D3 as a block. `env` holds the
+    comment the same way (#12263). It reads the picture pair of rule D3 as a block. It hides a YAML
+    front matter block as a hidden token, so each source line stays (#12409). `env` holds the
     document in `page` and the key of the page in `page_key`. Two render rules drop an HTML comment
     and escape each other raw HTML tag."""
 
@@ -1066,6 +1068,7 @@ def _markdown(repo_root: Path) -> MarkdownIt:
         return True
 
     parser = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
+    parser.use(front_matter_plugin)
     parser.block.ruler.before("html_block", _PICTURE_PAIR, picture_pair)
     parser.add_render_rule(_PICTURE_PAIR, _render_picture_pair)
     parser.add_render_rule("html_block", _render_html_block)

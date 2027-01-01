@@ -4,7 +4,7 @@
 
 Kind: behavior. One pull request: the failing tests, the parser rule and the strict repository build.
 
-- [ ] 1.1 Write `tests/docs/test_vue_site_front_matter.py` with the test
+- [x] 1.1 Write `tests/docs/test_vue_site_front_matter.py` with the test
   `test_vue_site_shows_no_text_of_front_matter`, following `tests/docs/test_vue_site_comments.py`: the
   `_stub_git` helper and `write_files` (see `tests/support/docs_site.py`). The repository holds
   `docs/adr/0001-record.md` with the three front matter lines `---`, `status: superseded`, `---`, an
@@ -18,7 +18,7 @@ Kind: behavior. One pull request: the failing tests, the parser rule and the str
   `Second`. The test fails on `main`: today the article of the adr page opens with `<hr` and a
   heading of the metadata.
   - Verification: `$ uv run pytest -n 4 tests/docs/test_vue_site_front_matter.py::test_vue_site_shows_no_text_of_front_matter`
-- [ ] 1.2 Add to the same file the test `test_vue_site_reports_no_tag_of_the_front_matter`. The
+- [x] 1.2 Add to the same file the test `test_vue_site_reports_no_tag_of_the_front_matter`. The
   repository holds `docs/adr/0001-record.md` whose lines are `---`, `title: "Use <b>bold</b> here"`,
   `---`, an empty line and `<b>body</b>` on line 5. Call
   `build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)` and assert
@@ -26,7 +26,7 @@ Kind: behavior. One pull request: the failing tests, the parser rule and the str
   `[(item.page, item.line, item.tag) for item in report.defects.raw_html] == [("docs/adr/0001-record.md", 5, "<b>"), ("docs/adr/0001-record.md", 5, "</b>")]`.
   The test fails on `main`: today the two tags of the metadata line 2 are findings too.
   - Verification: `$ uv run pytest -n 4 tests/docs/test_vue_site_front_matter.py::test_vue_site_reports_no_tag_of_the_front_matter`
-- [ ] 1.3 In `src/devops_cli/docs/vue_pages.py`, import
+- [x] 1.3 In `src/devops_cli/docs/vue_pages.py`, import
   `from mdit_py_plugins.front_matter import front_matter_plugin` in the third-party block after
   `from markdown_it.token import Token`, as `src/devops_cli/roadmap/adr.py:38` does, and call
   `.use(front_matter_plugin)` on the parser of `_markdown` before `_markdown` returns it. Do not
@@ -36,7 +36,7 @@ Kind: behavior. One pull request: the failing tests, the parser rule and the str
   Extend the docstring of `_markdown` with one sentence that states the front matter rule next to the
   picture-pair and comment rules.
   - Verification: `$ uv run pytest -n 4 tests/docs/test_vue_site_front_matter.py tests/docs/test_vue_pages.py tests/docs/test_vue_site_comments.py`
-- [ ] 1.4 Run the strict Vue build over the documents of this repository and confirm the 84 documents
+- [x] 1.4 Run the strict Vue build over the documents of this repository and confirm the 84 documents
   with front matter build with no finding: the command exits 0 and prints a `✓ Built 184 pages` line.
   - Verification: `$ uv run devops docs site build --renderer vue --strict`
 
