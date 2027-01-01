@@ -21,7 +21,7 @@ A refine comment SHALL name the next step and the parts of the refine section th
 
 #### Scenario: An open dependency
 - **WHEN** a round finds an open dependency and no open question
-- **THEN** the comment is `Next step: the open items close, or a person replies in a comment or edits the body. See Dependencies in the section Proposed design of the body.`
+- **THEN** the comment is `Next step: the open items close, or a person edits the body. A reply removes only a dependency that the body does not name. See Dependencies in the section Proposed design of the body.`
 
 ### Requirement: The refine frame names the section
 The owner-question frame of refine SHALL name the parts of the refine section that hold its question in place of the question text. It asks only the first open question, so it SHALL name the first point of `Open questions`. It SHALL keep the options, the recommendation, the evidence and the hidden block with the hash of the question. The frames of stage and implement SHALL keep the question text.
