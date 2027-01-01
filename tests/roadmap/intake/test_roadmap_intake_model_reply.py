@@ -328,6 +328,42 @@ def test_proposal_retries_retryable_5xx_after_backoff_then_succeeds(clock: Clock
     )
 
 
+def test_proposal_retry_after_a_slow_failure_ends_inside_the_total_budget(
+    clock: ClockFake,
+) -> None:
+    """A retryable 5xx after 60 s gives the retry only the rest of `total_timeout_s` (#12389)."""
+
+    @dataclass
+    class _SlowFlakyClient:
+        attempts: int = 0
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            self.timeouts.append(timeout)
+            if self.attempts == 1:
+                clock.shift(60.0)
+                raise AIClientError("unavailable", status=503)
+            clock.shift(1.0)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _SlowFlakyClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    started = clock.monotonic()
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.timeouts == [110, 58.0]
+    assert clock.monotonic() - started < cfg.total_timeout_s
+
+
 def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> None:
     """Repeated retryable 5xx stops at `max_attempts` and names `propose` and status (#8395)."""
 
@@ -359,20 +395,24 @@ def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> 
 
 
 def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
-    web: WebFake, clock: ClockFake
+    web: WebFake, clock: ClockFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The wait for the request limit of the gateway stays inside `call_timeout_s`. So a proposal
     under a lasting HTTP 429 ends inside `total_timeout_s`, and its error names the status and not
     a spent budget (#11247).
 
-    The call bound is set here, because the wait of 60 s must not fit in it: the default bound of
-    110 s takes the wait, and then the budget of `total_timeout_s` ends first (#12389)."""
+    The test uses the default limits of `roadmap.intake`: the call bound of 110 s takes one wait
+    of 60 s, and the second call gets only the rest of `total_timeout_s` (#12389)."""
+    # The rate-limit capability reads its deadline from `_now`, so the fake clock must drive it too.
+    from pydantic_ai.capabilities import retry_on_model_errors
+
+    monkeypatch.setattr(retry_on_model_errors, "_now", clock.monotonic)
     limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
     sent = serve_llm(
         web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)
     )
     ai = AIConfig(provider="gateway", gateway_url="http://example.com:4000", model="devops-coder")
-    cfg = RoadmapIntakeConfig(call_timeout_s=45, total_timeout_s=120)
+    cfg = RoadmapIntakeConfig()
     model = GatewayIntakeModel(ai, api_key="sk-test", config=cfg)
     started = clock.monotonic()
 
@@ -382,7 +422,7 @@ def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
     ):
         model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
 
-    assert len(sent) == cfg.max_attempts
+    assert len(sent) == 3
     assert clock.monotonic() - started < cfg.total_timeout_s
 
 
