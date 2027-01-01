@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from dataclasses import dataclass
@@ -1105,6 +1106,54 @@ def test_a_trend_chart_with_one_metric_has_no_dash() -> None:
     """A single series keeps the solid line of the renderer (DESIGN.md C7)."""
     chart = _trend(("git.commits", {"2026-W48": 10.0, "": 30.0}))
     assert "dash" not in chart["datasets"][0]
+
+
+def _table_row_cells(html_text: str, first_cell: str) -> list[str]:
+    """Return the cell texts of the table row whose first cell is `first_cell`."""
+    for row in re.findall(r"<tr>(.*?)</tr>", html_text, flags=re.DOTALL):
+        cells = [
+            html.unescape(re.sub(r"<[^>]+>", "", cell)).strip()
+            for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, flags=re.DOTALL)
+        ]
+        if cells and cells[0] == first_cell:
+            return cells
+    raise AssertionError(f"no table row starts with {first_cell!r}")
+
+
+def test_an_effect_row_shows_an_issue_reference_and_comma_separated_flags() -> None:
+    """The effects table gives `#7001` for the item and `spike, release` for the flags (#12281)."""
+    review = SelfImprovementReview(
+        effects=[
+            {"item": 7001, "verdict": "better", "flags": ["spike", "release"]},
+        ]
+    )
+    page_text = render_review_page(_review_data().model_copy(update={"self_improvement": review}))
+    cells = _table_row_cells(page_text, "#7001")
+    assert "#7001" in cells
+    assert "spike, release" in cells
+    assert "7,001" not in page_text
+    assert "['spike', 'release']" not in page_text
+
+
+def test_an_invalid_signal_line_shows_an_issue_reference() -> None:
+    """An invalid signal line row shows its issue as `#7001` and not `7,001` (#12281)."""
+    review = SelfImprovementReview(
+        invalid_signal_lines=[
+            {"label": "invalid signal line", "issue": 7001, "line": 3, "raw": "x", "reason": "bad"}
+        ]
+    )
+    page_text = render_review_page(_review_data().model_copy(update={"self_improvement": review}))
+    assert "#7001" in _table_row_cells(page_text, "invalid signal line")
+    assert "7,001" not in page_text
+
+
+def test_an_effect_row_with_no_flags_shows_no_list_text() -> None:
+    """An empty flags list gives `-` in the Flags cell, not `[]` (#12281)."""
+    review = SelfImprovementReview(effects=[{"item": 7002, "verdict": "worse", "flags": []}])
+    page_text = render_review_page(_review_data().model_copy(update={"self_improvement": review}))
+    cells = _table_row_cells(page_text, "#7002")
+    assert "-" in cells
+    assert "[]" not in cells
 
 
 def test_an_entity_keeps_its_color_in_the_trend_and_the_label_charts() -> None:
