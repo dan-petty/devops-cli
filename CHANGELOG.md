@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.20](https://github.com/dan-petty/devops-cli/compare/v0.461.19...v0.461.20) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** hold only a plan that changes a workflow file ([#12411](https://github.com/dan-petty/devops-cli/issues/12411)) ([5da1a01](https://github.com/dan-petty/devops-cli/commit/5da1a011749a1fae768eb12a02f0c4c2b6dc76f4))
+
 ## [0.461.19](https://github.com/dan-petty/devops-cli/compare/v0.461.18...v0.461.19) (2027-01-01)
 
 
