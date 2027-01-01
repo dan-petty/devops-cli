@@ -6,6 +6,7 @@ import html
 import json
 import re
 import shutil
+import unicodedata
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -954,6 +955,69 @@ def test_heading_ids_match_github(tmp_path: Path, process_fake: ProcessFake) -> 
     assert rendered == _GITHUB_HEADING_IDS
 
 
+def test_heading_id_keeps_a_variation_selector(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """An emoji with a variation selector keeps the selector in the heading id, and the strict
+    build accepts the link to it (#12299)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "variation-selector"
+    repo.mkdir()
+    (repo / "README.md").write_text(
+        "# Home\n\n## ⚙️ Installation\n\n[i](#%EF%B8%8F-installation)\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+
+    report = build_vue_docs_site(repo, output_dir=out, strict=True, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'id="\ufe0f-installation"' in page
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
+def test_heading_id_keeps_the_hyphen_of_a_terminal_image(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The space before an image at the end of a heading becomes a hyphen, as it does on GitHub. A
+    heading with no image keeps its id without a hyphen (#12299)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "terminal-image"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "README.md").write_text(
+        "# Home\n\n## Lib ![b](https://example.com/b.svg)\n\n[i](#lib-)\n", encoding="utf-8"
+    )
+    (repo / "docs" / "plain.md").write_text("# Plain\n\n## Lib\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    report = build_vue_docs_site(repo, output_dir=out, strict=True, built_at=_BUILT_AT)
+
+    home = (out / "index.html").read_text(encoding="utf-8")
+    plain = (out / "docs" / "plain" / "index.html").read_text(encoding="utf-8")
+    assert 'id="lib-"' in home
+    assert 'id="lib"' in plain
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
+def test_heading_id_of_devanagari_keeps_combining_marks(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A non-Latin heading keeps its combining marks in the id, as it does on GitHub (#12299)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "devanagari"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Home\n\n## हिन्दी\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    build_vue_docs_site(repo, output_dir=out, strict=True, built_at=_BUILT_AT)
+
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert 'id="हिन्दी"' in page
+    identifier = re.search(r'<h2 id="([^"]*)">', page)
+    assert identifier is not None
+    marks = [char for char in "हिन्दी" if unicodedata.category(char) == "Mn"]
+    assert all(char in identifier.group(1) for char in marks)
+
+
 def test_strict_build_names_a_link_to_a_missing_heading_anchor(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
@@ -1105,6 +1169,25 @@ def test_strict_build_checks_a_reference_style_link(
     assert report.defects.missing_anchors == []
 
 
+def test_strict_build_accepts_an_escaped_character_in_a_heading_link(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The check compares the anchor of the address that the Markdown parser gives the link, so an
+    escaped underscore names the heading of that name (#12299)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "escaped-anchor"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "start.md").write_text(
+        "# Start\n\n[i](guide.md#my\\_heading)\n", encoding="utf-8"
+    )
+    (repo / "docs" / "guide.md").write_text("# Guide\n\n## My_heading\n", encoding="utf-8")
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
+
+
 def test_the_published_documents_pass_the_strict_build(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
@@ -1242,10 +1325,33 @@ def test_a_quoted_document_name_gives_one_escaped_href_attribute(
     page = (out / "index.html").read_text(encoding="utf-8")
     parser = _LinkAttributes("x")
     parser.feed(page)
-    assert '<a href="docs/x&quot; onclick=&quot;alert(1)/">' in page
+    assert '<a href="docs/x%22%20onclick%3D%22alert%281%29/">' in page
     assert len(parser.found) == 1
     assert "onclick" not in parser.found[0]
-    assert parser.found[0]["href"] == 'docs/x" onclick="alert(1)/'
+    assert parser.found[0]["href"] == "docs/x%22%20onclick%3D%22alert%281%29/"
+
+
+def test_built_hrefs_of_a_folder_with_a_hash_keep_the_encoded_segment(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The build percent-encodes the path of each internal link that it rewrites, so the `#` of a
+    folder name stays an encoded segment and a browser opens the folder (#12299)."""
+    _stub_git(process_fake)
+    repo = tmp_path / "hash-folder"
+    (repo / "docs" / "c#").mkdir(parents=True)
+    (repo / "README.md").write_text("# Home\n\n[x](docs/c%23/)\n", encoding="utf-8")
+    (repo / "docs" / "start.md").write_text("# Start\n\n[y](c%23/README.md)\n", encoding="utf-8")
+    (repo / "docs" / "c#" / "README.md").write_text("# Folder\n\nText.\n", encoding="utf-8")
+    out = tmp_path / "out"
+
+    report = build_vue_docs_site(repo, output_dir=out, strict=True, built_at=_BUILT_AT)
+
+    home = (out / "index.html").read_text(encoding="utf-8")
+    start = (out / "docs" / "start" / "index.html").read_text(encoding="utf-8")
+    assert 'href="docs/c%23/"' in home
+    assert 'href="../../docs/c%23/"' in start
+    assert report.defects is not None
+    assert report.defects.missing_anchors == []
 
 
 def test_the_vue_build_keeps_a_link_with_an_invalid_host_and_reports_it(
