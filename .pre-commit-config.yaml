@@ -157,10 +157,13 @@ repos:
 
       - id: ast-grep-test
         name: ast-grep test (rule tests)
+        # The hook also runs in the manual stage, so that `make lint` and `Static Analysis`
+        # run the rule tests (#12226). The default stage would leave CI without them.
         entry: env UV_MALWARE_CHECK=0 uv run --no-sync ast-grep test --skip-snapshot-tests
         language: unsupported
         files: ^(\.ast-grep/|sgconfig\.yml$)
         pass_filenames: false
+        stages: [pre-commit, manual]
 
       # `openspec validate` checks the change folders and the specs (ADR 0062). It runs `openspec`
       # from PATH (provided by the devtools image in `/usr/local/bin`, or `node_modules/.bin` in a
