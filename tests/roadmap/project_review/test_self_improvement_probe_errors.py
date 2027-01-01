@@ -261,3 +261,39 @@ def test_the_section_renders_no_probe_errors_table_with_no_error() -> None:
     html_text = render_review_page(_review_data([]))
 
     assert "Probe errors" not in html_text
+
+
+def _interventions_review(
+    tmp_path: Path, snapshot: ListingSnapshot | None
+) -> SelfImprovementReview:
+    return evaluate_self_improvement(
+        tmp_path,
+        "example/project",
+        WINDOW,
+        _settings(),
+        snapshot=snapshot,
+        prometheus_fn=_prom(),
+        loki_metrics_fn=_loki(),
+        result_lines_fn=lambda *_args, **_kwargs: [],
+        usage_records_fn=lambda *_args, **_kwargs: [],
+        now=END,
+    )
+
+
+def test_no_listing_snapshot_records_that_the_interventions_were_not_read(
+    tmp_path: Path,
+) -> None:
+    """With no snapshot, the empty effect list is a missing reading and not a closed week."""
+    assert _interventions_review(tmp_path, None).interventions_not_read is True
+
+
+def test_a_listing_snapshot_records_that_the_interventions_were_read(tmp_path: Path) -> None:
+    """A snapshot gives the effect list, so the interventions were read."""
+    snapshot = ListingSnapshot(
+        schema_key=LISTING_SCHEMA_KEY,
+        repo="example/project",
+        full_at=START - timedelta(days=7),
+        watermark=END,
+        issues=[],
+    )
+    assert _interventions_review(tmp_path, snapshot).interventions_not_read is False

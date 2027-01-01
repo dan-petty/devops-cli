@@ -33,6 +33,7 @@ from devops_cli.roadmap.project_review.data import (
 from devops_cli.roadmap.project_review.history import build_review_history
 from devops_cli.roadmap.project_review.page import render_review_page
 from devops_cli.roadmap.project_review.presentation import build_ci_cd_context
+from devops_cli.roadmap.project_review.rebuild import _load_review_data
 from devops_cli.roadmap.project_review.review import render_review
 from devops_cli.roadmap.project_review.summaries import build_section_summary
 
@@ -363,6 +364,129 @@ def test_an_slo_with_no_event_does_not_count_as_healthy() -> None:
     only_idle = _tiles(render_review_page(_review(sre=SreReview(slos=[idle]))))
     value, mark = only_idle["Lowest error budget left"]
     assert (value, _state(mark)) == ("-", "Not known")
+
+
+def test_an_slo_with_no_series_counts_as_not_known() -> None:
+    """An SLO with no series is one more SLO of the tile, and it is "Not known" (#12259)."""
+    page = render_review_page(_review(sre=SreReview(slos=[_MET], unmeasured_slos=["api/timeout"])))
+    states = [_state(m["mark"]) for m in _TILE.finditer(page) if m["label"] == "SLOs met"]
+    assert states == ["Not known", "Not known"]
+    assert _tiles(page)["SLOs met"][0] == "1 / 2"
+    assert "1 not known (no reading)" in page
+    assert "All targets healthy" not in page
+    assert "1 of 2 SLOs met objective (1 had no reading)" in _highlight(
+        page, "Outages &amp; reliability"
+    )
+    assert "In this window 1 of 2 SLOs met objective (1 had no reading)." in page
+
+
+def test_a_breached_slo_stays_above_an_slo_with_no_series() -> None:
+    """A breached SLO keeps "Fail", and the section still counts the SLO with no reading."""
+    page = render_review_page(
+        _review(sre=SreReview(slos=[_BREACHED], unmeasured_slos=["api/timeout"]))
+    )
+    states = [_state(m["mark"]) for m in _TILE.finditer(page) if m["label"] == "SLOs met"]
+    assert states == ["Fail", "Fail"]
+    line = _highlight(page, "Outages &amp; reliability")
+    assert "1 of 2 SLOs breached" in line
+    assert "1 had no reading" in line
+
+
+def test_an_at_risk_slo_stays_above_an_slo_with_no_series() -> None:
+    """An SLO at risk keeps "Warn", and the section still counts the SLO with no reading."""
+    at_risk = _slo("api/errors", events=100, status="at risk", burn=2.0)
+    page = render_review_page(
+        _review(sre=SreReview(slos=[at_risk], unmeasured_slos=["api/timeout"]))
+    )
+    states = [_state(m["mark"]) for m in _TILE.finditer(page) if m["label"] == "SLOs met"]
+    assert states == ["Warn", "Warn"]
+    assert "1 of 2 SLOs are at risk (1 had no reading)." in _highlight(
+        page, "Outages &amp; reliability"
+    )
+
+
+def test_an_slo_with_no_series_has_a_row_in_the_slo_table() -> None:
+    """A review with only an SLO with no series shows one row of "-" and the state "Not known"."""
+    page = render_review_page(_review(sre=SreReview(unmeasured_slos=["api/timeout"])))
+    assert _tiles(page)["SLOs met"][0] == "0 / 1"
+    assert _state(_tiles(page)["SLOs met"][1]) == "Not known"
+    table = page.split("Table 1-1. SLO attainment")[1].split("</table>")[0]
+    assert "api/timeout" in table
+    assert "Not known" in table
+    assert _DASHED_CIRCLE in table
+    numeric = re.findall(r'<td class="num">(.*?)</td>', table, re.DOTALL)
+    assert [re.sub(r"<[^>]+>", "", cell) for cell in numeric] == ["-"] * 7
+
+
+def test_the_terminal_names_an_slo_with_no_series() -> None:
+    """The terminal prints one line with the state "Not known" for an SLO with no series."""
+    text = render_review(
+        _review(sre=SreReview(slos=[_MET], unmeasured_slos=["api/timeout"])),
+        Path("report.html"),
+    )
+    assert "api/timeout: Not known (sli=-, budget_used=-)" in text
+
+
+@pytest.mark.parametrize(
+    ("grade", "verdict", "state"),
+    [(90, "90", "status-unknown"), (50, "<60", "status-warn")],
+    ids=["good-grade", "failed-grade"],
+)
+def test_unread_interventions_are_not_known_and_a_failed_grade_warns(
+    grade: int, verdict: str, state: str
+) -> None:
+    """With no listing snapshot, the quality line says that the interventions were not read
+    (#12259). A failed grade keeps "Warn"."""
+    grades = [{"job": "implement", "grade": grade, "verdict": verdict, "attempts": 40}]
+    review = _review(
+        self_improvement=SelfImprovementReview(grades=grades, interventions_not_read=True)
+    )
+    line = _highlight(render_review_page(review), "Evals &amp; quality")
+    assert state in line
+    assert "interventions were not read" in line
+
+
+def test_bad_tool_calls_still_warn_when_the_interventions_were_not_read() -> None:
+    """With no grade and no listing snapshot, the line keeps the state and the text of the tool
+    calls, and it says that the interventions were not read (#12259)."""
+    calls = [
+        {"labels": {"outcome": "ok"}, "value": 50},
+        {"labels": {"outcome": "error"}, "value": 50},
+    ]
+    review = _review(
+        _fact("prometheus.tool_calls", calls),
+        self_improvement=SelfImprovementReview(interventions_not_read=True),
+    )
+    line = _highlight(render_review_page(review), "Evals &amp; quality")
+    assert "status-warn" in line
+    assert "succeeded 50.0% across 100 calls" in line
+    assert "interventions were not read" in line
+
+
+def test_a_stored_review_without_the_absent_reading_fields_renders(tmp_path: Path) -> None:
+    """A stored review of an earlier window loads the two new fields with their default and
+    renders (#12259)."""
+    review = _review(
+        sre=SreReview(slos=[_MET]),
+        self_improvement=SelfImprovementReview(
+            grades=[{"job": "implement", "grade": 90, "verdict": "90", "attempts": 40}]
+        ),
+    )
+    stored = review.model_dump(mode="json")
+    stored["sre"].pop("unmeasured_slos")
+    stored["self_improvement"].pop("interventions_not_read")
+    path = tmp_path / "data.json"
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    loaded = _load_review_data(path)
+
+    assert loaded.sre is not None
+    assert loaded.sre.unmeasured_slos == []
+    assert loaded.self_improvement is not None
+    assert loaded.self_improvement.interventions_not_read is False
+    page = render_review_page(loaded)
+    assert "Table 1-1. SLO attainment" in page
+    assert "Evals &amp; quality" in page
 
 
 def test_an_slo_with_too_few_events_has_no_verdict() -> None:

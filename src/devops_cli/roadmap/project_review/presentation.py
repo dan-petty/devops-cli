@@ -921,10 +921,15 @@ def slos_mark(statuses: Sequence[str]) -> str:
 
 
 def with_slo_notes(phrase: str, statuses: Sequence[str], *notes: str) -> str:
-    """Add notes in brackets to a phrase that counts the SLOs. The last note counts the SLOs that
-    have too few events for a state."""
+    """Add notes in brackets to a phrase that counts the SLOs. The notes after the caller notes
+    count the SLOs that have too few events for a state and the SLOs with no reading."""
     low = statuses.count("low sample")
-    shown = [*notes, *([f"{low} had too few events"] if low else [])]
+    unread = statuses.count(NOT_KNOWN)
+    shown = [
+        *notes,
+        *([f"{low} had too few events"] if low else []),
+        *([f"{unread} had no reading"] if unread else []),
+    ]
     return f"{phrase} ({'; '.join(shown)})" if shown else phrase
 
 
@@ -947,12 +952,16 @@ def build_sre_context(
     slo_rows: list[dict[str, Any]] = []
     slo_tiles: list[dict[str, Any]] = []
 
-    if sre is not None and sre.slos:
+    if sre is not None and (sre.slos or sre.unmeasured_slos):
         met_count = sum(1 for r in sre.slos if r.status == "met")
         at_risk = sum(1 for r in sre.slos if r.status == "at risk")
         breached = sum(1 for r in sre.slos if r.status == "breached")
-        # An SLO with too few events has no verdict (DESIGN.md C9).
+        # An SLO with too few events has no verdict (DESIGN.md C9), and an SLO with no series
+        # has no reading at all (#12259).
         judged = [r for r in sre.slos if r.status != "low sample"]
+        unmeasured = len(sre.unmeasured_slos)
+        slo_total = len(sre.slos) + unmeasured
+        statuses = [r.status for r in sre.slos] + [NOT_KNOWN] * unmeasured
         stage_mark = "OK" if sre.stage_sli is not None and sre.stage_sli.value >= 0.99 else "Warn"
         if any(r.slo == STAGE_SLO and r.status == "low sample" for r in sre.slos):
             stage_mark = NOT_KNOWN
@@ -965,14 +974,15 @@ def build_sre_context(
         slo_tiles = [
             {
                 "label": "SLOs met",
-                "value": f"{met_count} / {len(sre.slos)}",
-                "status": slos_mark([r.status for r in sre.slos]),
+                "value": f"{met_count} / {slo_total}",
+                "status": slos_mark(statuses),
                 "sub": ", ".join(
                     f"{count} {word}"
                     for count, word in (
                         (breached, "breached"),
                         (at_risk, "at risk"),
                         (low_sample, "not known (low sample)"),
+                        (unmeasured, "not known (no reading)"),
                     )
                     if count
                 )
@@ -985,9 +995,9 @@ def build_sre_context(
                     "Fail"
                     if (min_budget or 0) < 0
                     else ("Warn" if (min_budget or 0) <= 0.25 else "OK"),
-                    len(budgets) == len(sre.slos),
+                    len(budgets) == slo_total,
                 ),
-                "sub": f"Across {len(budgets)} of {len(sre.slos)} SLOs",
+                "sub": f"Across {len(budgets)} of {slo_total} SLOs",
             },
             {
                 "label": "Peak window burn rate",
@@ -996,9 +1006,9 @@ def build_sre_context(
                 else "-",
                 "status": ok_only_if_read(
                     "Fail" if (max_burn or 0) >= 6 else ("Warn" if (max_burn or 0) > 1 else "OK"),
-                    len(burns) == len(sre.slos),
+                    len(burns) == slo_total,
                 ),
-                "sub": f"Across {len(burns)} of {len(sre.slos)} SLOs. 1.0\u00d7 is steady budget pace",
+                "sub": f"Across {len(burns)} of {slo_total} SLOs. 1.0\u00d7 is steady budget pace",
             },
             {
                 "label": "Stage SLI",
@@ -1038,54 +1048,81 @@ def build_sre_context(
                 }
             )
 
-        hist_budget_series = [
-            round(delta.hist_avg_budget_left * 100.0, 1)
-            if (delta := delta_map.get(row.slo)) is not None
-            and delta.hist_avg_budget_left is not None
-            else None
-            for row in sre.slos
-        ]
-        charts.append(
-            {
-                "id": "chart-sre-budget",
-                "kind": "horizontal-bar",
-                "title": "Error budget remaining by SLO",
-                "caption": (
-                    "Error budget remaining (%) per SLO"
-                    + (" compared with historical average." if delta_map else ".")
-                ),
-                "unit": "%",
-                "valueTitle": "Error budget remaining (%)",
-                "suggestedMax": 100,
-                "labels": [row.slo for row in sre.slos],
-                "datasets": [
-                    {
-                        "label": "Current",
-                        "data": [
-                            round(left * 100.0, 1)
-                            if (left := row.budget_reading) is not None
-                            else None
-                            for row in sre.slos
-                        ],
-                    },
-                    *(
-                        [
-                            {
-                                "label": "Historical average",
-                                "data": hist_budget_series,
-                                "color": "neutral",
-                            }
-                        ]
-                        if any(val is not None for val in hist_budget_series)
-                        else []
+        for slo in sre.unmeasured_slos:
+            service, _, name = slo.partition("/")
+            slo_rows.append(
+                {
+                    "slo": slo,
+                    "service": service,
+                    "name": name,
+                    "objective": "-",
+                    "sli": "-",
+                    "hist_sli": "-",
+                    "sli_delta": {"text": "-", "tone": "neutral"},
+                    "budget_left": "-",
+                    "budget_left_ratio": None,
+                    "budget_delta": {"text": "-", "tone": "neutral"},
+                    "burn_rate": "-",
+                    "status": NOT_KNOWN,
+                    "status_mark": status_mark_key(NOT_KNOWN),
+                    "events": "-",
+                }
+            )
+
+        if sre.slos:
+            hist_budget_series = [
+                round(delta.hist_avg_budget_left * 100.0, 1)
+                if (delta := delta_map.get(row.slo)) is not None
+                and delta.hist_avg_budget_left is not None
+                else None
+                for row in sre.slos
+            ]
+            charts.append(
+                {
+                    "id": "chart-sre-budget",
+                    "kind": "horizontal-bar",
+                    "title": "Error budget remaining by SLO",
+                    "caption": (
+                        "Error budget remaining (%) per SLO"
+                        + (" compared with historical average." if delta_map else ".")
                     ),
-                ],
-                "referenceLines": [
-                    {"axis": "x", "value": 25, "label": "At-risk threshold (25%)", "color": "warn"},
-                    {"axis": "x", "value": 0, "label": "Exhausted (0%)", "color": "error"},
-                ],
-            }
-        )
+                    "unit": "%",
+                    "valueTitle": "Error budget remaining (%)",
+                    "suggestedMax": 100,
+                    "labels": [row.slo for row in sre.slos],
+                    "datasets": [
+                        {
+                            "label": "Current",
+                            "data": [
+                                round(left * 100.0, 1)
+                                if (left := row.budget_reading) is not None
+                                else None
+                                for row in sre.slos
+                            ],
+                        },
+                        *(
+                            [
+                                {
+                                    "label": "Historical average",
+                                    "data": hist_budget_series,
+                                    "color": "neutral",
+                                }
+                            ]
+                            if any(val is not None for val in hist_budget_series)
+                            else []
+                        ),
+                    ],
+                    "referenceLines": [
+                        {
+                            "axis": "x",
+                            "value": 25,
+                            "label": "At-risk threshold (25%)",
+                            "color": "warn",
+                        },
+                        {"axis": "x", "value": 0, "label": "Exhausted (0%)", "color": "error"},
+                    ],
+                }
+            )
 
     readiness_rows = _readiness_summary(data.readiness)
     readiness_chart: dict[str, Any] | None = None

@@ -340,6 +340,8 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
         else "There is no reading of the job grades"
     )
     parts = [grade_text or no_grade]
+    if si.interventions_not_read:
+        parts.append("interventions were not read")
     worse = no_result = 0
     if si.effects:
         better, worse, no_result = _count_effects(si.effects)
@@ -351,7 +353,14 @@ def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
     if si.loop_coverage is not None:
         parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
     warns = worse > 0 or any(map(_below_lowest_band, si.grades))
-    status = "Warn" if warns else ok_only_if_read("OK", grade_text is not None and not no_result)
+    status = (
+        "Warn"
+        if warns
+        else ok_only_if_read(
+            "OK",
+            grade_text is not None and not no_result and not si.interventions_not_read,
+        )
+    )
     return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
 
 
@@ -412,6 +421,8 @@ def _build_evals_highlight(
         )
     else:
         text = "No self-improvement eval grades or agentic tool telemetry were attached for this window."
+    if si is not None and not si.expired and si.interventions_not_read:
+        text += " The interventions were not read."
     return {"label": "Evals & quality", "status": status, "text": text}
 
 

@@ -593,3 +593,60 @@ def test_commits_and_churn_split_track_github_app_roles() -> None:
         "Generated": {"commits": 1, "files": 1, "added": 10, "deleted": 4},
         "renovate[bot]": {"commits": 1, "files": 1, "added": 5, "deleted": 2},
     }
+
+
+def test_a_review_with_only_unmeasured_slos_keeps_the_sre_part(
+    checkout: Path,
+    tmp_path: Path,
+    web: WebFake,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A review whose SLOs all have no series keeps its SRE data, so the page names each SLO
+    (#12259)."""
+    from devops_cli.roadmap.project_review import review
+    from devops_cli.roadmap.project_review.data import SreReview
+
+    config(prometheus={"url": "http://prometheus.example.com:9090"})
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [{"metric": {"namespace": "devops"}, "value": [1, "1"]}],
+                },
+            },
+        )
+    )
+    monkeypatch.setattr(
+        review,
+        "evaluate_sre",
+        lambda **_kwargs: SreReview(unmeasured_slos=["service/availability"]),
+    )
+    monkeypatch.setattr(review, "evaluate_self_improvement", lambda *_args, **_kwargs: None)
+    path = tmp_path / "catalog.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "sections": [{"id": "service", "title": "Service"}],
+                "readers": {},
+                "facts": [],
+                "disagreements": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    data = run_review(
+        checkout,
+        "example/project",
+        parse_window(version="v1.0.0..v1.1.1", now=NOW),
+        catalog=load_catalog(path),
+        now=NOW,
+    )
+
+    assert data.sre is not None
+    assert data.sre.unmeasured_slos == ["service/availability"]

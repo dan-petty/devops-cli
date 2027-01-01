@@ -52,6 +52,7 @@ from devops_cli.roadmap.project_review.git_read import (
 )
 from devops_cli.roadmap.project_review.history import collect_review_history
 from devops_cli.roadmap.project_review.narrative import generate_review_narrative
+from devops_cli.roadmap.project_review.presentation import NOT_KNOWN
 from devops_cli.roadmap.project_review.readers import Reads
 from devops_cli.roadmap.project_review.readiness import (
     collect_readiness,
@@ -151,6 +152,7 @@ def run_review(
         if sre_eval is not None
         and (
             sre_eval.slos
+            or sre_eval.unmeasured_slos
             or sre_eval.stage_sli is not None
             or sre_eval.golden_signals
             or sre_eval.capacity
@@ -345,16 +347,25 @@ def _shown(fact: Fact) -> str:
     return f"{shown} {fact.unit}"
 
 
+def _render_slo_lines(sre: SreReview) -> list[str]:
+    """One line for each SLO with a reading, and one line of "Not known" for each SLO with no
+    series (#12259)."""
+    if not (sre.slos or sre.unmeasured_slos):
+        return []
+    lines = ["SLOs:"]
+    for row in sre.slos:
+        sli_text = f"{row.sli.value:.3f}" if row.sli is not None else "-"
+        used_text = "-" if row.budget_reading is None else f"{row.budget_used.value:.1%}"
+        lines.append(f"  {row.slo}: {row.status} (sli={sli_text}, budget_used={used_text})")
+    for slo in sre.unmeasured_slos:
+        lines.append(f"  {slo}: {NOT_KNOWN} (sli=-, budget_used=-)")
+    return lines
+
+
 def _render_sre(sre: SreReview | None) -> list[str]:
     if sre is None:
         return []
-    lines: list[str] = []
-    if sre.slos:
-        lines.append("SLOs:")
-        for row in sre.slos:
-            sli_text = f"{row.sli.value:.3f}" if row.sli is not None else "-"
-            used_text = "-" if row.budget_reading is None else f"{row.budget_used.value:.1%}"
-            lines.append(f"  {row.slo}: {row.status} (sli={sli_text}, budget_used={used_text})")
+    lines = _render_slo_lines(sre)
     if sre.incident is not None:
         lines.append(f"Incident: {sre.incident.summary}")
         if sre.incident.timeline:
