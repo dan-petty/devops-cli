@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.11](https://github.com/dan-petty/devops-cli/compare/v0.461.10...v0.461.11) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** give an item with an untyped title a type ([#12377](https://github.com/dan-petty/devops-cli/issues/12377)) ([0893704](https://github.com/dan-petty/devops-cli/commit/08937040c3fca126575c052c94f14482c529c7cb))
+* **roadmap:** read the follow-up results of the inbox with one ([#12383](https://github.com/dan-petty/devops-cli/issues/12383)) ([0d3d97e](https://github.com/dan-petty/devops-cli/commit/0d3d97ef9d325a2de5c8b5cd2248ec4df2513092))
+
 ## [0.461.10](https://github.com/dan-petty/devops-cli/compare/v0.461.9...v0.461.10) (2027-01-01)
 
 
