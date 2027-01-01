@@ -953,10 +953,13 @@ def test_fix_checks_phases_scope_token_permissions(
     original_target = fix_checks_phases._target
 
     def capture_ambient_target(
-        repair_arg: Repair, facts_arg: FixRound, base_arg: str
+        repair_arg: Repair,
+        facts_arg: FixRound,
+        base_arg: str,
+        plan_folder: str | None = None,
     ) -> PublishTarget:
         seen.append(("fix_checks_publish_ambient", active_token_permissions()))
-        return original_target(repair_arg, facts_arg, base_arg)
+        return original_target(repair_arg, facts_arg, base_arg, plan_folder)
 
     monkeypatch.setattr(fix_checks_phases, "_live_round", lambda *_a, **_k: facts)
     monkeypatch.setattr(
