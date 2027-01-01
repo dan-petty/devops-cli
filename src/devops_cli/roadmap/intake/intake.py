@@ -163,6 +163,7 @@ from devops_cli.roadmap.commit_title import (
     commit_summary,
     commit_type,
     corrected_title,
+    unlisted_type,
 )
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.intake.intake_flag import DuplicateFlag, recorded_flag, shares_path
@@ -192,6 +193,7 @@ from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.retitle import skip_hash
 from devops_cli.roadmap.status_sync import StatusFacts, derive_status
 from devops_cli.roadmap.steps.retitle import (
+    RULE_MISSING_TYPE,
     RULE_TITLE_LENGTH,
     has_title_fault,
     parse_faults,
@@ -228,6 +230,7 @@ from devops_cli.roadmap.stores.store import (
     select_candidates as _store_select_candidates,
 )
 from devops_cli.roadmap.title_labels import (
+    commit_type_for_label,
     declared_label_specs,
     title_labels,
 )
@@ -1243,20 +1246,80 @@ def _current_retitle_fault(item: Item) -> str:
     return _subject_retitle_fault(item)
 
 
-def _rewritten_title(current_title: str, raw_summary: str, fault_str: str) -> str | None:
-    """Compute a valid Conventional Commit title from `fault_str` and `raw_summary`, or None."""
+def _candidate_retitle_fault(item: Item | None) -> str:
+    """The `retitle.fault` of a candidate: `missing_type` stays only when its `retitle.checked`
+    mark matches the current item, so a person edit after the mark is not rewritten (#12357)."""
+    fault_str = _subject_retitle_fault(item)
+    if RULE_MISSING_TYPE not in parse_faults(fault_str):
+        return fault_str
+    current = _current_retitle_fault(item) if item is not None else ""
+    if RULE_MISSING_TYPE in parse_faults(current):
+        return fault_str
+    return ",".join(part for part in parse_faults(fault_str) if part != RULE_MISSING_TYPE)
+
+
+def _lowered_first_word(text: str) -> str:
+    """`text` with the first letter of its first word in lower case, when that word has one
+    capital letter at its start and at least two letters (`The`, `Intake`). A word such as `SLO`,
+    `GitHub` or `A11y` stays as it is (#12357)."""
+    word, _, rest = text.partition(" ")
+    if len(word) >= 2 and word.isalpha() and word[0].isupper() and word[1:].islower():
+        return f"{word[0].lower()}{word[1:]}{' ' + rest if rest else ''}"
+    return text
+
+
+def _label_starting(labels: Sequence[str], prefix: str) -> str | None:
+    """The first label of `labels` that starts with `prefix`, or None."""
+    return next((label for label in labels if label.startswith(prefix)), None)
+
+
+def _missing_type_title(current_title: str, raw_summary: str, labels: Sequence[str]) -> str | None:
+    """A title with the type and the scope of the `type/*` and `scope/*` labels of `labels`, or
+    None when a label gives no usable type (#12357). The summary is the old title when it fits,
+    else the cleaned `raw_summary`."""
+    kind = commit_type_for_label(_label_starting(labels, CONST_ROADMAP_TYPE_LABEL_PREFIX))
+    if kind is None:
+        return None
+    scope_label = _label_starting(labels, CONST_ROADMAP_SCOPE_LABEL_PREFIX)
+    scope = scope_label[len(CONST_ROADMAP_SCOPE_LABEL_PREFIX) :].strip() if scope_label else ""
+    old = current_title.strip()
+    if summary_length(old) <= SUMMARY_MAX_CHARS:
+        summary = old
+    else:
+        summary = " ".join(raw_summary.split())
+        if not summary or summary_length(summary) > SUMMARY_MAX_CHARS:
+            return None
+    head = f"{kind}({scope})" if scope else kind
+    return f"{head}: {_lowered_first_word(summary)}"
+
+
+def _rewritten_title(
+    current_title: str,
+    raw_summary: str,
+    fault_str: str,
+    labels: Sequence[str] = (),
+) -> str | None:
+    """Compute a valid Conventional Commit title from `fault_str`, `raw_summary` and the `labels`
+    of the item, or None."""
     if not has_title_fault(fault_str):
         return None
     faults = parse_faults(fault_str)
-    base = corrected_title(current_title) or current_title
-    head = base.partition(":")[0]
-    if RULE_TITLE_LENGTH in faults:
-        clean_summary = " ".join(raw_summary.split())
-        if not clean_summary or summary_length(clean_summary) > SUMMARY_MAX_CHARS:
+    if RULE_MISSING_TYPE in faults:
+        if commit_type(current_title) is not None or unlisted_type(current_title) is not None:
             return None
-        candidate_title = f"{head}: {clean_summary}"
+        candidate_title = _missing_type_title(current_title, raw_summary, labels)
+        if candidate_title is None:
+            return None
     else:
-        candidate_title = base
+        base = corrected_title(current_title) or current_title
+        head = base.partition(":")[0]
+        if RULE_TITLE_LENGTH in faults:
+            clean_summary = " ".join(raw_summary.split())
+            if not clean_summary or summary_length(clean_summary) > SUMMARY_MAX_CHARS:
+                return None
+            candidate_title = f"{head}: {clean_summary}"
+        else:
+            candidate_title = base
     if (
         candidate_title == current_title
         or commit_type(candidate_title) is None
@@ -1577,7 +1640,7 @@ class _IntakePlanner:
         links, nor that issue's sub-issues (#1985, #2265)."""
         with self.run.timing.phase("neighbour", self.run.repo):
             shortlist = self._shortlist(vector, _apart(self.run, subject))
-        fault_str = _subject_retitle_fault(subject.item)
+        fault_str = _candidate_retitle_fault(subject.item)
         request = ProposalRequest(
             title=subject.title,
             body=subject.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
@@ -1612,7 +1675,9 @@ class _IntakePlanner:
             return self._skipped(subject, str(exc), ())
         judgement = self._checked_paths(subject, judgement)
         shadow = _shadow_mark(self.run.model, request, raw, judgement)
-        retitle_title = _rewritten_title(subject.title, raw.title_summary, request.retitle_fault)
+        retitle_title = _rewritten_title(
+            subject.title, raw.title_summary, request.retitle_fault, subject.labels
+        )
         return self._place(subject, proposal, judgement, shadow, retitle_title=retitle_title)
 
     def fix_placed_titles(self, placed_items: Sequence[Item]) -> tuple[TitleFix, ...]:
@@ -1622,21 +1687,27 @@ class _IntakePlanner:
             fault_str = _current_retitle_fault(item)
             if not has_title_fault(fault_str):
                 continue
-            request = ProposalRequest(
-                title=item.title,
-                body=item.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
-                shortlist=(),
-                types=self.run.types,
-                needs_type=False,
-                type_notes=tuple((name, self.run.descriptions[name]) for name in self.run.types),
-                retitle_fault=fault_str,
-            )
-            try:
-                with self.run.timing.phase("model", self.run.repo):
-                    raw = self.run.model.propose(request)
-            except UnusableProposalError:
+            if item.is_tracker and RULE_MISSING_TYPE in parse_faults(fault_str):
                 continue
-            new_title = _rewritten_title(item.title, raw.title_summary, fault_str)
+            new_title = _rewritten_title(item.title, "", fault_str, item.labels)
+            if new_title is None:
+                request = ProposalRequest(
+                    title=item.title,
+                    body=item.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
+                    shortlist=(),
+                    types=self.run.types,
+                    needs_type=False,
+                    type_notes=tuple(
+                        (name, self.run.descriptions[name]) for name in self.run.types
+                    ),
+                    retitle_fault=fault_str,
+                )
+                try:
+                    with self.run.timing.phase("model", self.run.repo):
+                        raw = self.run.model.propose(request)
+                except UnusableProposalError:
+                    continue
+                new_title = _rewritten_title(item.title, raw.title_summary, fault_str, item.labels)
             if new_title is not None:
                 fixes.append(
                     TitleFix(

@@ -10,6 +10,7 @@ from devops_cli.roadmap.intake.intake import apply_intake, plan_intake
 from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
+    UnusableProposalError,
     publish_fallback_count,
 )
 from devops_cli.roadmap.retitle import skip_hash
@@ -178,3 +179,209 @@ def test_intake_rewrites_a_title_that_the_app_set_when_its_fault_mark_is_current
     item = store.item(number)
     assert item is not None
     assert item.title == "fix(roadmap): shorten title cleanly"
+
+
+_UNTYPED_TITLE = "The effects table shows an issue number as 7,001"
+_UNTYPED_LONG_TITLE = (
+    "The effects table shows an issue number as 7,001 and it repeats the last row many times"
+)
+
+
+def _placed_untyped(
+    store: InMemoryRoadmapStore,
+    title: str = _UNTYPED_TITLE,
+    *,
+    labels: tuple[str, ...] = ("type/bug",),
+    sub_issues: int = 0,
+) -> int:
+    """A placed open item whose title has no type and whose `missing_type` fault mark is
+    current (#12357)."""
+    store.seed_file(
+        CONST_ROADMAP_LABELS_PATH,
+        (REPO_ROOT / CONST_ROADMAP_LABELS_PATH).read_text(encoding="utf-8"),
+    )
+    number = store.seed_issue(
+        title,
+        body="### Problem Description\n\nPlaced.",
+        labels=labels,
+        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P2-Medium"},
+        sub_issues=sub_issues,
+        updated_at=NOW - timedelta(hours=1),
+    )
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(
+        item,
+        {RetitleRecordKey.FAULT: "missing_type", RetitleRecordKey.CHECKED: skip_hash(item)},
+    )
+    return number
+
+
+def _title_after_intake(
+    store: InMemoryRoadmapStore, number: int, summary: str = "short summary"
+) -> str:
+    plan = plan_intake(store, repo=REPO, model=_StubIntakeModel(summary), now=NOW)
+    apply_intake(store, plan, repo=REPO)
+    item = store.item(number)
+    assert item is not None
+    return item.title
+
+
+def test_intake_rewrites_a_missing_type_title_from_the_type_and_scope_labels() -> None:
+    """A `type/bug` item with `scope/roadmap` and a short untyped title gets the `fix(roadmap)`
+    head, and the summary starts in lower case (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _placed_untyped(store, labels=("type/bug", "scope/roadmap"))
+
+    assert (
+        _title_after_intake(store, number)
+        == "fix(roadmap): the effects table shows an issue number as 7,001"
+    )
+    item = store.item(number)
+    assert item is not None
+    assert item.job_record.get(RetitleRecordKey.FAULT) is None
+
+
+def test_intake_keeps_a_first_word_with_two_capitals_or_a_digit() -> None:
+    """A first word such as `SLO`, `GitHub` or `A11y` stays as it is (#12357)."""
+    for word in ("SLO", "GitHub", "A11y"):
+        store = InMemoryRoadmapStore(repo=REPO)
+        number = _placed_untyped(store, f"{word} labels are wrong", labels=("type/bug",))
+
+        assert _title_after_intake(store, number) == f"fix: {word} labels are wrong"
+
+
+def test_intake_maps_type_feature_and_writes_no_empty_scope() -> None:
+    """`type/feature` gives `feat`, and an item with no `scope/*` label gets no scope (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _placed_untyped(store, "Add the new report", labels=("type/feature",))
+
+    assert _title_after_intake(store, number) == "feat: add the new report"
+
+
+def test_intake_keeps_a_missing_type_title_with_no_type_label() -> None:
+    """An item with no `type/*` label keeps its title and its fault, and the item beside it with
+    `type/bug` gets a new title (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    unlabeled = _placed_untyped(store, labels=("scope/roadmap",))
+    typed = _placed_untyped(store)
+
+    plan = plan_intake(store, repo=REPO, model=_StubIntakeModel("short summary"), now=NOW)
+    apply_intake(store, plan, repo=REPO)
+
+    kept = store.item(unlabeled)
+    fixed = store.item(typed)
+    assert kept is not None
+    assert fixed is not None
+    assert kept.title == _UNTYPED_TITLE
+    assert kept.job_record.get(RetitleRecordKey.FAULT) == "missing_type"
+    assert fixed.title == "fix: the effects table shows an issue number as 7,001"
+
+
+def test_intake_uses_the_triage_summary_for_a_long_missing_type_title() -> None:
+    """A missing-type title over the limit takes the summary of the triage call (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _placed_untyped(store, _UNTYPED_LONG_TITLE)
+
+    assert _title_after_intake(store, number) == "fix: short summary"
+
+
+class _UnusableIntakeModel(_StubIntakeModel):
+    def __init__(self) -> None:
+        super().__init__("short summary")
+        self.calls = 0
+
+    def propose(self, request: ProposalRequest) -> ModelProposal:
+        self.calls += 1
+        raise UnusableProposalError("the reply is no JSON")
+
+
+def test_intake_rewrites_a_short_missing_type_title_without_a_model_call() -> None:
+    """A short missing_type title is determined by the labels and the old title, so intake does
+    not need a triage reply and an unusable reply does not skip the rewrite (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = _placed_untyped(store, labels=("type/bug", "scope/roadmap"))
+    model = _UnusableIntakeModel()
+
+    plan = plan_intake(store, repo=REPO, model=model, now=NOW)
+    apply_intake(store, plan, repo=REPO)
+
+    item = store.item(number)
+    assert item is not None
+    assert item.title == "fix(roadmap): the effects table shows an issue number as 7,001"
+    assert model.calls == 0
+
+
+def test_intake_keeps_a_typed_title_with_a_stale_missing_type_mark() -> None:
+    """A missing_type mark beside a title that already has a type does not make fix: fix: ..."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    store.seed_file(
+        CONST_ROADMAP_LABELS_PATH,
+        (REPO_ROOT / CONST_ROADMAP_LABELS_PATH).read_text(encoding="utf-8"),
+    )
+    title = "fix(roadmap): a typed title"
+    number = store.seed_issue(
+        title,
+        body="### Problem Description\n\nPlaced.",
+        labels=("type/bug",),
+        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P2-Medium"},
+        updated_at=NOW - timedelta(hours=1),
+    )
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(
+        item,
+        {RetitleRecordKey.FAULT: "missing_type", RetitleRecordKey.CHECKED: skip_hash(item)},
+    )
+
+    assert _title_after_intake(store, number) == title
+
+
+def test_intake_does_not_rewrite_a_candidate_title_after_a_person_edit() -> None:
+    """A candidate whose title a person renamed after a missing_type mark keeps the person
+    title when intake places it (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    store.seed_file(
+        CONST_ROADMAP_LABELS_PATH,
+        (REPO_ROOT / CONST_ROADMAP_LABELS_PATH).read_text(encoding="utf-8"),
+    )
+    number = store.seed_issue(
+        _UNTYPED_TITLE,
+        body="### Problem Description\n\nPlaced.",
+        labels=("type/bug",),
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        updated_at=NOW - timedelta(hours=1),
+    )
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(
+        item,
+        {RetitleRecordKey.FAULT: "missing_type", RetitleRecordKey.CHECKED: skip_hash(item)},
+    )
+    person_title = "fix: a title the person set"
+    store.rename_by_hand(number, person_title)
+
+    plan = plan_intake(store, repo=REPO, model=_StubIntakeModel("short summary"), now=NOW)
+    apply_intake(store, plan, repo=REPO)
+
+    after = store.item(number)
+    assert after is not None
+    assert after.title == person_title
+
+
+def test_intake_keeps_the_title_of_a_parent_tracker_with_a_missing_type_fault() -> None:
+    """A placed parent tracker keeps its untyped title, and the item beside it is rewritten
+    (#12357)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    tracker = _placed_untyped(store, sub_issues=1)
+    typed = _placed_untyped(store)
+
+    plan = plan_intake(store, repo=REPO, model=_StubIntakeModel("short summary"), now=NOW)
+    apply_intake(store, plan, repo=REPO)
+
+    kept = store.item(tracker)
+    fixed = store.item(typed)
+    assert kept is not None
+    assert fixed is not None
+    assert kept.title == _UNTYPED_TITLE
+    assert fixed.title == "fix: the effects table shows an issue number as 7,001"

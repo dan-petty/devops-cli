@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from typing import Final
 
 import yaml
 from pydantic import TypeAdapter
@@ -54,6 +55,30 @@ def declared_label_specs(text: str) -> list[LabelSpec]:
 def declared_label_names(text: str) -> tuple[str, ...]:
     """The names of the labels of `declared_label_specs`, with its errors."""
     return tuple(spec.name for spec in declared_label_specs(text))
+
+
+# The type that a label gives when the table `CONST_ROADMAP_COMMIT_TYPE_LABELS` names more than
+# one type for it. The table order would give `perf` for `type/infra`, because `perf` stands
+# before `build` and `ci`. `release-please-config.json` lists `perf` under "Performance
+# Improvements", so each untyped infrastructure item would become a performance entry of a
+# release. `build` has no release section. The order of the table stays as it is, because other
+# code reads it (#12357).
+_TYPE_FOR_LABEL_CHOICES: Final[dict[str, str]] = {"type/infra": "build"}
+
+
+def commit_type_for_label(label: str | None) -> str | None:
+    """The Conventional Commit type that `label` gives, the inverse of
+    `CONST_ROADMAP_COMMIT_TYPE_LABELS`, or None for an absent or unknown label. A label that the
+    table names for more than one type gives its entry of `_TYPE_FOR_LABEL_CHOICES`, else the
+    first type of the table."""
+    if not label:
+        return None
+    chosen = _TYPE_FOR_LABEL_CHOICES.get(label)
+    if chosen is not None:
+        return chosen
+    return next(
+        (kind for kind, name in CONST_ROADMAP_COMMIT_TYPE_LABELS.items() if name == label), None
+    )
 
 
 def requested_labels(title: str) -> tuple[str | None, str | None]:
