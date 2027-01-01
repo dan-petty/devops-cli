@@ -324,6 +324,55 @@ def test_an_issue_that_the_body_names_by_its_quoted_title_is_a_dependency(
     ) == ([(step, () if closed else (dependency,))], True)
 
 
+# ── A dependency that the body names by its number (#12353) ───────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("closed", "step"), [(False, "blocked"), (True, "ready")], ids=["open", "closed"]
+)
+def test_an_issue_that_the_body_names_by_its_number_is_a_dependency(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake, closed: bool, step: str
+) -> None:
+    """The Dependencies section of the body names an issue as `#N`, and the proposal names no
+    dependency. Refine records the issue in the Dependencies part of its section. An open issue
+    blocks the item, and a closed one holds nothing back. A number that no Item has is left out
+    (#12353)."""
+    store.seed_visibility(is_private=True)
+    dependency = seed_item(store, "In Progress", "P1-High")
+    if closed:
+        store.as_actor("alice").close_by_hand(dependency, CloseReason.COMPLETED)
+    body = f"### Dependencies\n\nStart this item after #{dependency}. It also waits for #9999.\n"
+    number = seed_item(store, "New", "P1-High", body=body)
+    model_fake.answer(READY)
+
+    plan = refine_round(store, git_repo)
+
+    _, section = extract_section_and_outside(store.read_issue_body(number))
+    assert (
+        [(r.next_step, r.blocked_by) for r in plan.refined_items],
+        f"### Dependencies\n#{dependency}\n" in section,
+    ) == ([(step, () if closed else (dependency,))], True)
+
+
+def test_a_dependency_of_an_earlier_section_of_refine_does_not_stay(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
+) -> None:
+    """A dependency that only the model named stands in the section of refine. When a person
+    replies and the new proposal names none, the item is free: that section is no text of a person
+    (#12353)."""
+    store.seed_visibility(is_private=True)
+    blocker = seed_item(store, "In Progress", "P1-High")
+    number = seed_item(store, "New", "P1-High", body="A body with no Dependencies section.")
+    model_fake.answer(blocked_by_issue(blocker))
+    refine_round(store, git_repo)
+    store.as_actor("alice").comment(number, f"This item does not need #{blocker}.")
+    model_fake.answer(READY)
+
+    plan = refine_round(store, git_repo)
+
+    assert [(r.item.number, r.next_step) for r in plan.refined_items] == [(number, "ready")]
+
+
 # ── A blocker of another `service.repos` repository blocks the item (#6519) ────────────────
 
 INFRA = "dan-petty/infra"

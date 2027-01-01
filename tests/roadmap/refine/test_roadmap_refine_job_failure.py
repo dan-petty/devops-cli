@@ -587,7 +587,7 @@ def test_quoted_text_that_is_no_title_and_an_item_with_a_number_ask_for_nothing(
 ) -> None:
     """Quoted text that is no Conventional Commit title names no dependency, and a list item that
     names its issue as `#N` names it by the number, so an old title beside it fails nothing
-    (#4803)."""
+    (#4803). The open issue holds the item back (#12353)."""
     other = store.seed_issue(
         "feat(roadmap): the new title",
         body="Body",
@@ -600,7 +600,7 @@ def test_quoted_text_that_is_no_title_and_an_item_with_a_number_ask_for_nothing(
     plan = _round(store, git_repo, {number: _WHOLE})
 
     assert (plan.refined_items[0].next_step, _record(store, number)["refine.failed_check"]) == (
-        NextStep.READY,
+        NextStep.BLOCKED,
         None,
     )
 

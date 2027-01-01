@@ -231,7 +231,7 @@ Refine SHALL NOT set the Status to Ready for an item in a cycle, and a Ready ite
 - **THEN** the test asserts that the round clears the `person` wait of #1 and sets its Status to Ready
 
 ### Requirement: An issue reference under Dependencies names a blocker
-Refine SHALL read each `#N` under the Dependencies heading of the body as a dependency of the proposal, also in a sentence of prose, unless the requirement "A link under Dependencies names no blocker" leaves it out.
+Refine SHALL read each `#N` under the Dependencies heading of the body as a dependency of the proposal, also in a sentence of prose, unless the requirement "A link under Dependencies names no blocker" leaves it out. It SHALL keep this dependency when the proposal of the model leaves it out.
 
 #### Scenario: A blocker list item, a line of references and a Merge first line
 - **WHEN** `body_dependencies` reads a body whose Dependencies section holds the list item `- #4989`, the paragraph `#5134, #5135` and the paragraph `Merge first: #5136`
@@ -252,6 +252,14 @@ Refine SHALL read each `#N` under the Dependencies heading of the body as a depe
 #### Scenario: The hold line of the freeze
 - **WHEN** `body_dependencies` reads a body whose Dependencies section holds as its first item `- #6521 (hold: incremental work on the stage, implement and fix-checks jobs waits for the re-architecture of #6519)`
 - **THEN** `body_dependencies` returns `[6521]`
+
+#### Scenario: A number that the proposal leaves out
+- **WHEN** the Dependencies section of a person holds `Start this item after #N.`, `#N` is an open item, and the proposal names no dependency
+- **THEN** the item has the next step `blocked` with `#N`, and the refine section lists `#N` under Dependencies
+
+#### Scenario: A dependency that only an earlier round named
+- **WHEN** the body has no Dependencies section of a person, the section of refine lists `#N`, and the new proposal names no dependency
+- **THEN** the validated proposal holds no dependency
 
 ### Requirement: A link under Dependencies names no blocker
 Refine SHALL read no dependency from a block that starts with `None` or `No`, from a `#N` after a link word of its sentence (`Part of`, `Child`, `Tracker`, `Related`, `Source` or an owner decision), from a sentence with a reverse phrase such as `needs this item`, `this item blocks` or `is the parent`, from a block whose issue merges in either order, or from a `#N` in parentheses with other words. A sentence ends at `.`, `;`, `!`, `?` or a line end.
