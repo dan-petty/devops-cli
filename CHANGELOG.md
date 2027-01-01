@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.6](https://github.com/dan-petty/devops-cli/compare/v0.461.5...v0.461.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** lines of the review trend chart differ only in ([#12366](https://github.com/dan-petty/devops-cli/issues/12366)) ([4c3a887](https://github.com/dan-petty/devops-cli/commit/4c3a88763bf033b4f4f43d9943e27989094dd540))
+
 ## [0.461.5](https://github.com/dan-petty/devops-cli/compare/v0.461.4...v0.461.5) (2027-01-01)
 
 
