@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.23](https://github.com/dan-petty/devops-cli/compare/v0.461.22...v0.461.23) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** find the Pages workflow that calls a shared one ([#12422](https://github.com/dan-petty/devops-cli/issues/12422)) ([c1f1321](https://github.com/dan-petty/devops-cli/commit/c1f1321c18e6fe8574a623aaa964ead3576161b2))
+
 ## [0.461.22](https://github.com/dan-petty/devops-cli/compare/v0.461.21...v0.461.22) (2027-01-01)
 
 
