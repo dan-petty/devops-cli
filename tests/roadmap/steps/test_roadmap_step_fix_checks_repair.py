@@ -668,6 +668,36 @@ def test_a_plan_draft_round_refuses_a_change_outside_the_plan(draft: Draft) -> N
     assert repo.origin_git("rev-parse", BRANCH) == head
 
 
+def test_a_plan_draft_round_removes_a_file_outside_the_plan(draft: Draft) -> None:
+    repo, store, head = draft
+    item = store.item(1)
+    assert item is not None
+    store.set_marks(item, {ImplementRecordKey.PR: None})
+
+    def work(checkout: Path) -> None:
+        (checkout / SOURCE).unlink()
+        run_git(checkout, "add", "-A")
+        run_git(
+            checkout,
+            "-c",
+            f"user.name={STAGE_NAME}",
+            "-c",
+            "user.email=bot@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "fix: remove the code",
+        )
+
+    report = _run_phases(store, _repair([], work=work))
+
+    new_head = repo.origin_git("rev-parse", BRANCH)
+    assert report.result is FixChecksResult.REPAIRED
+    assert repo.origin_git("rev-parse", f"{new_head}~1") == head
+    tree = repo.origin_git("ls-tree", "-r", "--name-only", new_head).splitlines()
+    assert SOURCE not in tree
+
+
 def test_a_plan_draft_round_pushes_a_change_of_the_plan(
     draft: Draft, github_api_and_gh: tuple[GitHubApiFake, ProcessFake]
 ) -> None:

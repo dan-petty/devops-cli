@@ -4763,7 +4763,7 @@ class RoadmapMessages:
     )
     # The refusals of `publish` of the stage Job (#6705).
     stage_publish_path_refused: str = (
-        "The patch of the agent changes `{path}`, which is no file of the plan of "
+        "The branch changes `{path}`, which is no file of the plan of "
         "`{folder}`: only `.openspec.yaml`, `proposal.md`, `design.md`, `tasks.md` and "
         "`specs/<capability>/spec.md` are."
     )

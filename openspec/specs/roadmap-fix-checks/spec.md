@@ -539,13 +539,17 @@ carry the log of the failed check or the text of the reviews as data, as the oth
 - **THEN** the task of the agent is the text `agent_task_review` or `agent_task_check` of its check, with the item, the repository, the default branch and the log
 
 ### Requirement: Publish of a plan draft refuses a file outside the plan
-`publish` of a fix round of a plan draft SHALL refuse a patch that changes a file outside the change
-folder of the plan, SHALL push nothing, and SHALL name the file in the reason of the report. The
-report SHALL be `stopped`.
+`publish` of a fix round of a plan draft SHALL refuse a branch that, with the patch, changes a file
+outside the change folder of the plan against the default branch, SHALL push nothing, and SHALL
+name the file in the reason of the report. The report SHALL be `stopped`.
 
 #### Scenario: A plan draft patch that changes code
 - **WHEN** the agent of a plan draft commits a change of `src/devops_cli/shout.py`, a file outside the change folder
 - **THEN** `publish` returns `stopped` with a reason that holds `src/devops_cli/shout.py`, the head branch of the origin holds no new commit, and the record names the result `stopped`
+
+#### Scenario: A plan draft round that removes a file outside the plan
+- **WHEN** the agent of a plan draft commits the deletion of a file outside the change folder
+- **THEN** `publish` returns `repaired`, and the new head of the branch holds no such file
 
 #### Scenario: A plan draft whose clone holds no change folder
 - **WHEN** the clone of `prepare` holds no `openspec/changes/<item>-*` folder, and the agent of the plan draft commits a change of any file
