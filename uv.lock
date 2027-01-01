@@ -514,11 +514,11 @@ wheels = [
 
 [[package]]
 name = "coloraide"
-version = "8.20"
+version = "8.21"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/28/d5/cf2f27c50d29550197352afec2eb6b2f54e0db8c43ae9ca2a2ff0d2104db/coloraide-8.20.tar.gz", hash = "sha256:9aed893491501dba73bdd5f5cf1c4e39b92968a37efd87df42d7d93251224544", size = 748091, upload-time = "2026-12-28T21:34:07.708Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1e/3b/b221d1db56bbf03e862fb227a9d48f1a0d39b128490199c878a6dfdc5830/coloraide-8.21.tar.gz", hash = "sha256:6a311f989ec0bd7a6b707c259b2459f7e5fff5608133bb3065ad88d7bb03c472", size = 771055, upload-time = "2027-01-01T19:24:46.503Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/c7/1c1fa3428c16ff412b6c004a29243a74429262ddf1931f3ecc8dbb998569/coloraide-8.20-py3-none-any.whl", hash = "sha256:5e2a09d4f40a2db6e9a4e72285b76877ec8d3c74f815662c31c75430c57e46fe", size = 403792, upload-time = "2026-12-28T21:34:05.99Z" },
+    { url = "https://files.pythonhosted.org/packages/44/92/42ee392b3085e0be86767ea0ba1f263794095d60bd08df5e11eb711a100f/coloraide-8.21-py3-none-any.whl", hash = "sha256:24248a2a18c76e470e0e3f967b28cb4d0f7e4bc6d8a34b5aa7d570d1792d4310", size = 411238, upload-time = "2027-01-01T19:24:44.946Z" },
 ]
 
 [[package]]
@@ -962,7 +962,7 @@ dev = [
     { name = "ast-grep-cli", specifier = "==0.51.4" },
     { name = "bandit", specifier = "==1.9.4" },
     { name = "cel-python", specifier = "==0.5.0" },
-    { name = "coloraide", specifier = "==8.20" },
+    { name = "coloraide", specifier = "==8.21" },
     { name = "commitizen", specifier = "==4.21.3" },
     { name = "coverage", specifier = "==7.18.1" },
     { name = "deptry", specifier = "==0.25.1" },
