@@ -2390,7 +2390,7 @@ class RoadmapIntakeConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES
     )
     call_timeout_s: Annotated[int, Variable()] = Field(
-        description="Per-call HTTP timeout in seconds for intake proposal requests (#8395)",
+        description="Per-request HTTP timeout in seconds for intake proposal requests (#8395, #12389); a call passes at most the rest of the total budget to each of its model requests",
         default=DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S,
         ge=1,
     )
@@ -2405,7 +2405,7 @@ class RoadmapIntakeConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
     )
     total_timeout_s: Annotated[int, Variable()] = Field(
-        description="Time budget in seconds for the proposal calls of one issue; no call starts after it, and the embedding call does not count (#8395, #11229)",
+        description="Time budget in seconds for the proposal calls of one issue; no call starts after it, and the embedding call does not count (#8395, #11229, #12389)",
         default=DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
         ge=1,
     )

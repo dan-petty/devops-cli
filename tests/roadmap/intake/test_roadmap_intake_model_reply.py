@@ -8,6 +8,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 import httpx2
 import pytest
 from pydantic import ValidationError
@@ -209,11 +210,11 @@ def test_intake_proposal_uses_the_intake_task_model_or_falls_back_to_ai_model(
 
 
 def test_intake_time_limit_defaults() -> None:
-    """`roadmap.intake` defaults hold `call_timeout_s=45`, `max_attempts=2`, `backoff_s=2`, and
-    `total_timeout_s=120`, all positive (#8395)."""
+    """`roadmap.intake` defaults hold `call_timeout_s=110`, `max_attempts=2`, `backoff_s=2`, and
+    `total_timeout_s=120`, all positive (#8395, #12389)."""
     cfg = RoadmapIntakeConfig()
     values = (cfg.call_timeout_s, cfg.max_attempts, cfg.backoff_s, cfg.total_timeout_s)
-    assert values == (45, 2, 2, 120)
+    assert values == (110, 2, 2, 120)
     assert all(value > 0 for value in values)
 
 
@@ -328,6 +329,115 @@ def test_proposal_retries_retryable_5xx_after_backoff_then_succeeds(clock: Clock
     )
 
 
+def test_proposal_retry_after_a_slow_failure_ends_inside_the_total_budget(
+    clock: ClockFake,
+) -> None:
+    """A retryable 5xx after 60 s gives the retry only the rest of `total_timeout_s` (#12389)."""
+
+    @dataclass
+    class _SlowFlakyClient:
+        attempts: int = 0
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            self.timeouts.append(timeout)
+            if self.attempts == 1:
+                clock.shift(60.0)
+                raise AIClientError("unavailable", status=503)
+            clock.shift(1.0)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _SlowFlakyClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    started = clock.monotonic()
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.timeouts == [110, 58.0]
+    assert clock.monotonic() - started < cfg.total_timeout_s
+
+
+def test_proposal_retry_after_a_slow_server_error_gets_the_short_remainder(
+    clock: ClockFake,
+) -> None:
+    """A retryable 503 after 108 s gives the retry at most the 10 s left of `total_timeout_s` (#12389)."""
+
+    @dataclass
+    class _VerySlowFlakyClient:
+        attempts: int = 0
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.attempts += 1
+            self.timeouts.append(timeout)
+            if self.attempts == 1:
+                clock.shift(108.0)
+                raise AIClientError("unavailable", status=503)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _VerySlowFlakyClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.timeouts[0] == 110
+    assert client.timeouts[1] is not None
+    assert client.timeouts[1] <= 10
+
+
+def test_a_budget_that_ends_between_its_reads_does_not_pass_a_zero_timeout(
+    clock: ClockFake,
+) -> None:
+    """A budget that ends while `_call_propose` reads it must not pass timeout 0.0, which
+    `chat_structured` reads as no timeout and replaces with the 3600 s default (#12389)."""
+
+    @dataclass
+    class _RecordingClient:
+        timeouts: list[float | None] = field(default_factory=list)
+
+        def chat_structured(
+            self,
+            system: str,
+            prompt: str,
+            schema: type[ModelProposal],
+            *,
+            timeout: float | None = None,
+        ) -> ModelProposal:
+            self.timeouts.append(timeout)
+            return schema.model_validate(DEFAULT_PROPOSAL)
+
+    cfg = RoadmapIntakeConfig()
+    client = _RecordingClient()
+    model = GatewayIntakeModel(AIConfig(), client=client, config=cfg)
+    readings = 0
+
+    def _end_the_budget_after_the_spent_check() -> None:
+        nonlocal readings
+        readings += 1
+        if readings == 2:
+            clock.shift(cfg.total_timeout_s)
+
+    clock.after_each_reading(_end_the_budget_after_the_spent_check)
+    model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert client.timeouts == [cfg.call_timeout_s]
+
+
 def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> None:
     """Repeated retryable 5xx stops at `max_attempts` and names `propose` and status (#8395)."""
 
@@ -359,11 +469,18 @@ def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> 
 
 
 def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
-    web: WebFake, clock: ClockFake
+    web: WebFake, clock: ClockFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The wait for the request limit of the gateway stays inside `call_timeout_s`. So a proposal
     under a lasting HTTP 429 ends inside `total_timeout_s`, and its error names the status and not
-    a spent budget (#11247)."""
+    a spent budget (#11247).
+
+    The test uses the default limits of `roadmap.intake`: the call bound of 110 s takes one wait
+    of 60 s, and the second call gets only the rest of `total_timeout_s` (#12389)."""
+    # The rate-limit capability reads its deadline from `anyio.current_time`, so the fake clock
+    # must drive that clock too.
+    loop_time = anyio.current_time
+    monkeypatch.setattr(anyio, "current_time", lambda: loop_time() + sum(clock.waits))
     limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
     sent = serve_llm(
         web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)
@@ -379,7 +496,7 @@ def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
     ):
         model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
 
-    assert len(sent) == cfg.max_attempts
+    assert len(sent) == 3
     assert clock.monotonic() - started < cfg.total_timeout_s
 
 

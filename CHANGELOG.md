@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.13](https://github.com/dan-petty/devops-cli/compare/v0.461.12...v0.461.13) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** let intake wait for the slower model server ([#12394](https://github.com/dan-petty/devops-cli/issues/12394)) ([bb88cc2](https://github.com/dan-petty/devops-cli/commit/bb88cc24222bca6c9a4f574150704f3a483d0931))
+
+## [0.461.12](https://github.com/dan-petty/devops-cli/compare/v0.461.11...v0.461.12) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.26.4 ([#12395](https://github.com/dan-petty/devops-cli/issues/12395)) ([5a64d1e](https://github.com/dan-petty/devops-cli/commit/5a64d1e50566b0b15738c82d86a840f9dff449d2))
+
 ## [0.461.11](https://github.com/dan-petty/devops-cli/compare/v0.461.10...v0.461.11) (2027-01-01)
 
 

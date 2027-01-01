@@ -151,7 +151,7 @@ When the gateway answers a model call of an agent run with HTTP 429, the capabil
 
 #### Scenario: A proposal of intake under a lasting limit
 - **WHEN** the gateway answers each call of `GatewayIntakeModel.propose` with HTTP 429 and `retry-after: 60`, with the default limits of `roadmap.intake`
-- **THEN** the gateway got 2 calls, the proposal ends inside `total_timeout_s`, and its error names `propose` and HTTP 429
+- **THEN** the gateway got 3 calls, the proposal ends inside `total_timeout_s`, and its error names `propose` and HTTP 429
 
 #### Scenario: A judge call near the end of the consolidate run
 - **WHEN** 61 s are left before the deadline of the run, and the gateway answers each call with HTTP 429 and `retry-after: 60`
