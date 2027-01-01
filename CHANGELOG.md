@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.16](https://github.com/dan-petty/devops-cli/compare/v0.461.15...v0.461.16) (2027-01-01)
+
+
+### Bug Fixes
+
+* **docs:** accept each heading link that GitHub follows ([#12403](https://github.com/dan-petty/devops-cli/issues/12403)) ([6d0f95d](https://github.com/dan-petty/devops-cli/commit/6d0f95d699d989e90d800aed26024cc76c798ada))
+
 ## [0.461.15](https://github.com/dan-petty/devops-cli/compare/v0.461.14...v0.461.15) (2027-01-01)
 
 
