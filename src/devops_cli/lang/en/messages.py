@@ -3582,7 +3582,9 @@ class RoadmapMessages:
         "`pre-commit run {hook}`: the .pre-commit-config.yaml of this commit holds no hook {hook}."
     )
     refine_command_hook_stage: str = (
-        "`pre-commit run {hook}`: the hook does not run in the stage pre-commit. Add {choices}."
+        "`pre-commit run {hook}`: the hook does not run in the stage {stage}. Add {choices} or, "
+        "if the change adds the stage, use another command that proves the criterion, for example "
+        "the command that CI runs."
     )
     refine_failure_open: str = "Open: {question}"
     refine_failure_dependency: str = (

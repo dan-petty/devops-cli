@@ -233,7 +233,9 @@ def _precommit_findings(text: str, hook_stages: HookStages, exempt_text: str) ->
         stages = hook_stages[hook]
         if stages is not None and stage not in stages:
             choices = " or ".join(f"`--hook-stage {name}`" for name in sorted(stages))
-            lines.append(texts.refine_command_hook_stage.format(hook=hook, choices=choices))
+            lines.append(
+                texts.refine_command_hook_stage.format(hook=hook, stage=stage, choices=choices)
+            )
     return lines
 
 
