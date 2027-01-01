@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.14](https://github.com/dan-petty/devops-cli/compare/v0.461.13...v0.461.14) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update vue to v3.5.49 ([#12364](https://github.com/dan-petty/devops-cli/issues/12364)) ([13e414f](https://github.com/dan-petty/devops-cli/commit/13e414f5220ccece4adea8b01ca703233733f8e3))
+
 ## [0.461.13](https://github.com/dan-petty/devops-cli/compare/v0.461.12...v0.461.13) (2027-01-01)
 
 
