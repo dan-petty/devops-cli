@@ -42,7 +42,9 @@ request. The REST round and the read of the plans that are no more open read the
 first, and write for the item only when the head branch is the recorded branch. When a fix unit
 would be due, the row reads the authors of the head branch in its clone, by the rule of the guard
 of the fix Jobs, and starts no fix Job for a branch with a commit by a person. It then posts one
-comment that says why no fix round runs (#11293).
+comment that says why no fix round runs (#11293). The row reads the open pull requests with REST in
+the same round when the answer to the open pull request query holds an error that is not the
+missing permission for a commit status, or holds `data: null` (#12367).
 """
 
 from __future__ import annotations
@@ -485,6 +487,41 @@ def _find_plan_item(store: RoadmapStore, pull_number: int, head_ref: str | None)
     return None
 
 
+def _is_commit_status_error(error: Any) -> bool:
+    """Whether `error` is the refusal of the missing permission for commit statuses. The App
+    holds no `statuses` permission, so GitHub gives `null` for a commit status and, in some
+    answers, one field error with type `FORBIDDEN` and a `path` through `statusCheckRollup`
+    (#12367). A malformed error matches nothing, so it takes the REST read."""
+    if not isinstance(error, Mapping) or error.get("type") != "FORBIDDEN":
+        return False
+    path = error.get("path")
+    return isinstance(path, list) and "statusCheckRollup" in path
+
+
+def _require_full_answer(reply: Mapping[str, Any]) -> None:
+    """Raise `GitHubOperationError` when one page of the open pull request query is partial: it
+    holds an error that is not the missing permission for commit statuses, or its `data` is no
+    mapping. `_process_poll` then warns and reads the pull requests with REST in the same round
+    (#12367)."""
+    errors = reply.get("errors")
+    listed = errors if isinstance(errors, list) else [errors] if errors else []
+    failed = [error for error in listed if not _is_commit_status_error(error)]
+    if failed:
+        first = failed[0] if isinstance(failed[0], Mapping) else {}
+        raise GitHubOperationError(
+            "partial GraphQL answer of the open pull request query: "
+            f"{len(failed)} error(s), type {first.get('type')}, path {first.get('path')}, "
+            f"message {first.get('message')}",
+            operation=_OPERATION,
+            details={"errors": len(failed)},
+        )
+    if not isinstance(reply.get("data"), Mapping):
+        raise GitHubOperationError(
+            "GraphQL answer of the open pull request query holds no data",
+            operation=_OPERATION,
+        )
+
+
 def _read_open_pulls_graphql(owner: str, name: str) -> list[dict[str, Any]]:
     """Read open pull requests via one or paginated GraphQL queries."""
     client = get_github_session().client
@@ -493,7 +530,8 @@ def _read_open_pulls_graphql(owner: str, name: str) -> list[dict[str, Any]]:
     while True:
         variables = {"owner": owner, "name": name, "cursor": cursor}
         reply = client.graphql(_OPEN_ROADMAP_PULLS_QUERY, variables)
-        repo_data = reply.get("data", {}).get("repository", {})
+        _require_full_answer(reply)
+        repo_data = reply["data"].get("repository", {})
         pr_conn = repo_data.get("pullRequests", {})
         nodes = pr_conn.get("nodes", [])
         if isinstance(nodes, list):
