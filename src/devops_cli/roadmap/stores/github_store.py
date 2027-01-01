@@ -89,6 +89,7 @@ from devops_cli.exceptions.roadmap import (
     RoadmapRecordMarkLostError,
 )
 from devops_cli.github.check_verdict import read_check_runs
+from devops_cli.github.client import search_issue_hits
 from devops_cli.github.error_classifier import (
     classify_gh_failure,
     gh_http_status,
@@ -2172,6 +2173,15 @@ class GitHubRoadmapStore(RoadmapStore):
             for ref in package.external_refs
             if ref.reference_type == _PURL_REFERENCE
         ]
+
+    def issues_with_comment_phrase(self, phrase: str) -> frozenset[int]:
+        """The numbers of the issues of the repository, open or closed, whose comment holds
+        `phrase`, from the GitHub issue search of the comments (`in:comments`): one request for each
+        page of 100 issues, through the session that the search quota paces. A page that GitHub
+        marks incomplete or a search with more results than it returns raises `GitHubUnreadError`
+        (#12369)."""
+        hits = search_issue_hits(self._search_session(), self._repo, phrase, field="comments")
+        return frozenset(hit.number for hit in hits)
 
     def search_code(self, query: str, *, limit: int) -> list[CodeSearchHit]:
         """At most `limit` files that GitHub's code search finds for `query`: one request of

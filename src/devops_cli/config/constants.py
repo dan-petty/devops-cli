@@ -4148,6 +4148,9 @@ CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2027, 1, 1, 0, 0, 0
 CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS: Final[int] = 10
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).
 CONST_ROADMAP_AGENT_RESULT_MARKER: Final[str] = "<!-- devops-roadmap-agent-result -->"
+# The text of the marker without the punctuation of its HTML comment, which GitHub's issue search
+# does not match, so one `in:comments` search finds the issues that hold the marker (#12369).
+CONST_ROADMAP_AGENT_RESULT_SEARCH: Final[str] = "devops-roadmap-agent-result"
 # Retention window in days for post-release agent live checks in `openspec/changes/archive` (#8455).
 CONST_ROADMAP_AGENT_RETENTION_DAYS: Final[int] = 30
 # The budget of one item's investigation (#2398): its model requests and tool calls, the calls

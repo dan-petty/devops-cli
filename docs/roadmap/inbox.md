@@ -29,7 +29,7 @@ The lines come in this order of classes:
 15. The state of the Planned queue, when the count of Planned items is at `roadmap.stage.planned_limit`, class `queue`. The stage job then plans only items with the priority `P0-Critical` or `P1-High`, and a refine round still takes New items. The line has no number and no age.
 16. Active change folders under `openspec/changes/` of the default branch whose issue is not an open item, class `stale_change`. The line names the folder and the issue, and it has no age. It names the read of the issue with `devops gh issue view`, the archive of the change with `devops openspec archive` for an issue that closed as completed, and the delete of the folder in a pull request for any other issue that is not open.
 17. The image digests that Argo CD has not rolled, class `digest` ([below](#the-image-digest)).
-18. Open items with `refine.next_step` set to `agent` (an ordered list of at most 10 commands in `refine.agent_command`, with the line naming each command in order) and due `Pending an agent:` bullets from plans archived in the last 30 days with no `<!-- devops-roadmap-agent-result -->` result comment, class `agent`. The inbox reads comments only for the items of those archived plans that hold a `Pending an agent:` bullet.
+18. Open items with `refine.next_step` set to `agent` (an ordered list of at most 10 commands in `refine.agent_command`, with the line naming each command in order) and due `Pending an agent:` bullets from plans archived in the last 30 days with no `<!-- devops-roadmap-agent-result -->` result comment, class `agent`. The inbox finds the issues that hold that marker with one search of the comments of the repository for `devops-roadmap-agent-result` (`in:comments`). It reads the comments only of the issues that the search returned, because another comment can name the marker in a sentence. A line goes only when a comment holds the whole marker. The search index can hold a new comment some minutes late.
 
 A second list holds open owner questions on items that are not trackers (class `owner`). Each line lists the item number, age, question, and the clear command `devops gh issue comment <number> --repo <owner/name> --body-file <file>`. The command names the repository of the item and reads the answer from a file, so the shell keeps each backtick of the answer as text. It also holds the other open pull requests of people and agents, class `person`. It marks the drafts.
 
@@ -67,6 +67,7 @@ A run sends these requests for each repository:
 | The folders under `openspec/changes/` of the default branch | One |
 | The newest commit that changed `.github/labels.yml` | One, only when the labels differ |
 | The check runs of the head commit of each open draft of a job | One for each draft |
+| The search of the comments of the repository for the agent result marker | One for each 100 issues that the search has, and none when no archived plan of the last 30 days holds a `Pending an agent:` bullet |
 
 `--dry-run` makes no request and lists these reads for each repository.
 

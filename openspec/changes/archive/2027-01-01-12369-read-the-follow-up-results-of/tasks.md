@@ -1,0 +1,48 @@
+# Tasks
+
+## 1. The issue search takes a field and the store searches the comments
+
+Kind: behavior. Reads: `src/devops_cli/github/client.py`, `src/devops_cli/roadmap/stores/store.py`, `src/devops_cli/roadmap/stores/github_store.py`, `tests/github/test_github_client.py`, `tests/roadmap/stores/test_roadmap_github_store_reference_search.py`. Changes: `src/devops_cli/github/client.py`, `src/devops_cli/roadmap/stores/store.py`, `src/devops_cli/roadmap/stores/github_store.py`, `tests/github/test_github_client.py`, `tests/roadmap/stores/test_roadmap_github_store_comment_search.py`.
+
+- [x] 1.1 Add `test_the_field_of_an_issue_search_sets_its_qualifier(search_quota: GitHubApiFake)` to `tests/github/test_github_client.py`, beside the other issue search cases. Build the page-1 path of the phrase in comments as `f"/search/issues?{urlencode({'q': f'\"{_SEARCHED_PHRASE}\" in:comments is:issue repo:{_SEARCHED_REPO}', 'per_page': 100, 'page': 1})}"`, route it and `_search_page_path(1)` with `_search_answer(range(1, 2), total=1)`, call `_client().search_issue_bodies(_SEARCHED_REPO, _SEARCHED_PHRASE)` and `_client().search_issue_bodies(_SEARCHED_REPO, _SEARCHED_PHRASE, field="comments")`, and assert both give `[1]` and that `search_quota.requested` holds the body path first and the comments path second. On the base the `field` keyword raises a `TypeError`.
+  - Verification: `$ uv run pytest -n 4 tests/github/test_github_client.py -k field_of_an_issue_search`
+- [x] 1.2 In `src/devops_cli/github/client.py`, move the page loop of `search_issue_bodies` (`:994-1001`) into a module-level `search_issue_hits(session, repo: str, phrase: str, *, field: str = "body") -> list[IssueSearchHit]` that builds `f'"{phrase}" in:{field} is:issue repo:{repo}'`, pages by number and calls `_refuse_a_short_search` for each page. Type `session` with a Protocol of `rest(method, path)` that both `GitHubSession` and the store's `SearchSession` satisfy. `GitHubClient.search_issue_bodies(self, repo: str, phrase: str, *, field: str = "body")` calls it with `self._session`. Keep the default query, the page cap and the docstrings' claims about the short-answer refusal.
+  - Verification: `$ uv run pytest -n 4 tests/github/test_github_client.py`
+  - Verification: `$ uv run ruff check src/devops_cli/github/client.py tests/github/test_github_client.py`
+  - Verification: `$ uv run mypy src/devops_cli/github/client.py`
+- [x] 1.3 Add `tests/roadmap/stores/test_roadmap_github_store_comment_search.py` on the `github_api` fake and `over_github` of `tests/support/roadmap_github_store.py`, with a `search_quota` fixture that sets the `search` resource as `tests/roadmap/stores/test_roadmap_github_store_reference_search.py` does. Add three cases for `store.issues_with_comment_phrase("devops-roadmap-agent-result")`: one page gives `frozenset({1, 2})` and `search_quota.requested` holds one `GET` of `/search/issues` whose query string equals `urlencode({'q': '"devops-roadmap-agent-result" in:comments is:issue repo:example/agent', 'per_page': 100, 'page': 1})`; a first page of 100 items with `total_count` 101 reads a page 2 and gives 101 numbers; a page with `incomplete_results` true and a page with `total_count` 1001 each raise `GitHubUnreadError` after one request. On the base the store has no such method.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/stores/test_roadmap_github_store_comment_search.py`
+- [x] 1.4 Add `issues_with_comment_phrase(self, phrase: str) -> frozenset[int]` to `RoadmapStore` in `src/devops_cli/roadmap/stores/store.py` beside `comments_on`, with a docstring that states the `in:comments` search of the repository, the page walk and the raise of an incomplete answer. Implement it in `GitHubRoadmapStore` beside `search_code` (`src/devops_cli/roadmap/stores/github_store.py:2176`): call `search_issue_hits(self._search_session(), self._repo, phrase, field="comments")` and return `frozenset(hit.number for hit in hits)`. Add a docstring that names the search quota the session paces.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/stores/test_roadmap_github_store_comment_search.py tests/roadmap/stores/test_roadmap_github_store_reference_search.py tests/roadmap/stores/test_roadmap_store_contract.py`
+  - Verification: `$ uv run ruff check src/devops_cli/roadmap/stores/ tests/roadmap/stores/`
+  - Verification: `$ uv run mypy src/devops_cli/roadmap/stores/store.py src/devops_cli/roadmap/stores/github_store.py`
+
+## 2. The inbox reads the agent result comments with one search
+
+Kind: behavior. Reads: `src/devops_cli/roadmap/inbox.py`, `src/devops_cli/config/constants.py`, `tests/support/fakes/roadmap_store.py`, `tests/roadmap/test_roadmap_inbox.py`. Changes: `src/devops_cli/config/constants.py`, `src/devops_cli/roadmap/inbox.py`, `tests/support/fakes/roadmap_store.py`, `tests/roadmap/test_roadmap_inbox.py`.
+
+- [x] 2.1 Add `CONST_ROADMAP_AGENT_RESULT_SEARCH: Final[str] = "devops-roadmap-agent-result"` to `src/devops_cli/config/constants.py` beside `CONST_ROADMAP_AGENT_RESULT_MARKER` (`:4150`), with a comment that it is the text of the marker without the punctuation of its HTML comment, which GitHub's issue search does not match. Add `issues_with_comment_phrase(self, phrase: str) -> frozenset[int]` to `InMemoryRoadmapStore` in `tests/support/fakes/roadmap_store.py`: call `self._readable("issues_with_comment_phrase")` and return the numbers whose seeded comments hold `phrase` as a substring, so the fake answers the search as GitHub's text match does.
+  - Verification: `$ uv run ruff check src/devops_cli/config/constants.py tests/support/fakes/roadmap_store.py`
+- [x] 2.2 Add three cases to `tests/roadmap/test_roadmap_inbox.py` beside `test_agent_inbox_class_lists_open_agent_items_and_due_plan_bullets_with_limited_comment_reads`, each on a `tmp_path` archive with folders named `<date>-<issue>-<slug>` holding a `tasks.md` with a `Pending an agent:` bullet: three due plans whose one candidate issue holds a comment with `<!-- devops-roadmap-agent-result -->`, with the store's `issues_with_comment_phrase` and `comments_on` wrapped to count the calls, gives one search, one comment read of that candidate only, and a line for each of the other two plans; an archive whose plans hold no `Pending an agent:` bullet sends no search; two due plans whose comments are seeded with `<!-- devops-roadmap-agent-result -->` on one and `The agent writes devops-roadmap-agent-result when it ends.` on the other, both returned by the fake's search, gives comment reads of both and a line for the second only. On the base the first and third fail on the count of comment reads and the second on the search the store does not send.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_inbox.py -k agent`
+- [x] 2.3 Change `_agent_lines` in `src/devops_cli/roadmap/inbox.py`. Read the entries of `_due_plan_agent_entries` into a local list first; when it is empty, send no search. Otherwise send one `store.issues_with_comment_phrase(CONST_ROADMAP_AGENT_RESULT_SEARCH)` and keep the result in a local variable. Skip an entry only when its issue is in that result and `_has_agent_result_comment(store, issue, seen_results)` finds the whole `CONST_ROADMAP_AGENT_RESULT_MARKER` in a comment; keep the `GitHubNotAnIssueError` catch and the cache. Leave the lines of the open `refine.next_step=agent` items, their order and the `counted_only` behavior unchanged. Update the `_agent_lines` docstring to state the one comment search and the two cases of the marker.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_inbox.py`
+  - Verification: `$ uv run ruff check src/devops_cli/roadmap/inbox.py`
+  - Verification: `$ uv run mypy src/devops_cli/roadmap/inbox.py`
+- [x] 2.4 Run the inbox tests with the store tests, so a change of the store contract shows here.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_inbox.py tests/roadmap/test_roadmap_inbox_requests.py tests/roadmap/stores/`
+
+## 3. The inbox document and the spec state the comment search
+
+Kind: other. Reads: `docs/roadmap/inbox.md`, `openspec/specs/roadmap-inbox/spec.md`. Changes: `docs/roadmap/inbox.md`.
+
+- [x] 3.1 Update item 18 of the class list in `docs/roadmap/inbox.md`: the class finds the issues with `<!-- devops-roadmap-agent-result -->` through one search of the repository's comments for `devops-roadmap-agent-result` (`in:comments`), and reads the comments only of the issues that the search returned. Add a row to the request table under "What the inbox reads" for that search: one request for each page of the 100 issues that the search has, and none when no archived plan of the last 30 days holds a `Pending an agent:` bullet. Write the sentences in ASD-STE100.
+  - Verification: `$ uv run devops docs check`
+  - Verification: `$ git grep -n 'in:comments' -- docs/roadmap/inbox.md openspec/changes/12369-read-the-follow-up-results-of/specs/roadmap-inbox/spec.md`
+
+## Workflow follow-up
+
+- Archive the change with `uv run devops openspec archive 12369-read-the-follow-up-results-of` after every task is ticked and the checks pass.
+- Pending an agent: after the merge, run `uv run pytest -n 4 tests/roadmap/test_roadmap_inbox.py -k agent` on the merged commit and post in one comment on #12369 that the `agent` class sends one comment search and reads comments only for the issues that the search returned.
+- Pending an agent: after the merge, run `git grep -n 'in:comments' -- docs/roadmap/inbox.md openspec/specs/roadmap-inbox/spec.md` on the merged commit and post in one comment on #12369 that both files name the comment search.
+- Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
