@@ -171,6 +171,9 @@ serverFiles:
           # maintenance pause runs its rows and sends its success time (#11130). The first sweep after
           # a deployment can need 25 minutes: 10 for the sweep that runs, 5 to the next tick and 10
           # for the new sweep.
+          # It is critical, because the sweeps start the jobs that work on a ticket: a ticket of a
+          # stall would wait for the jobs that stopped. No other alert tells of a store with no
+          # sentinel (#9468) or of a halt (#11126). Each of them stops every sweep.
           - alert: RoadmapSweepStalled
             expr: >-
               group by (repo) (devops_cli_service_triggers_total{job="roadmap-service", repo!="other"})
@@ -178,7 +181,7 @@ serverFiles:
               time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
             for: 25m
             labels:
-              severity: warning
+              severity: critical
             annotations:
               summary: "No reconcile sweep of {{ $labels.repo }} completed for at least 40 minutes"
               description: "CronWorkflow roadmap-sweep recorded no complete sweep of {{ $labels.repo }} for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."

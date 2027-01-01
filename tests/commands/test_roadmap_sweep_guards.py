@@ -219,6 +219,22 @@ def test_a_halt_that_starts_during_a_sweep_stops_the_next_repository(
     assert (result.exit_code, started) == (0, [(FIRST, row) for row in ROWS])
 
 
+# ── A store with no sentinel ──────────────────────────────────────────────────
+
+
+def test_a_sweep_of_a_store_with_no_sentinel_sends_no_success_time(
+    cli: Cli, store: FakeValkey, started: list[tuple[str, str]], otlp: FakeCollector
+) -> None:
+    """The outage of #9468: the store runs and has lost its sentinel. The sweep starts no row and
+    sends no success time, which is what `RoadmapSweepStalled` reads."""
+    store.delete(SENTINEL_KEY)
+
+    result = cli("roadmap", "sweep")
+
+    assert (result.exit_code, started) == (75, [])
+    assert otlp.points(ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP.name) == []
+
+
 # ── The maintenance pause ─────────────────────────────────────────────────────
 
 

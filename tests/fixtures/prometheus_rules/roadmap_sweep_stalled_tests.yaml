@@ -38,7 +38,7 @@ tests:
         alertname: RoadmapSweepStalled
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               repo: example/app
             exp_annotations:
               summary: "No reconcile sweep of example/app completed for at least 40 minutes"
@@ -47,7 +47,7 @@ tests:
         alertname: RoadmapSweepStalled
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               repo: example/app
             exp_annotations:
               summary: "No reconcile sweep of example/app completed for at least 40 minutes"
@@ -72,7 +72,7 @@ tests:
         alertname: RoadmapSweepStalled
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               repo: example/new
             exp_annotations:
               summary: "No reconcile sweep of example/new completed for at least 40 minutes"
@@ -81,7 +81,7 @@ tests:
         alertname: RoadmapSweepStalled
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               repo: example/new
             exp_annotations:
               summary: "No reconcile sweep of example/new completed for at least 40 minutes"
@@ -127,7 +127,7 @@ tests:
         alertname: RoadmapSweepStalled
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               repo: example/app
             exp_annotations:
               summary: "No reconcile sweep of example/app completed for at least 40 minutes"
@@ -158,3 +158,39 @@ tests:
       - eval_time: 90m
         alertname: RoadmapSweepStalled
         exp_alerts: []
+
+  - name: A store with no sentinel stops the sweeps of each repository for 18 hours, as in the outage of #9468
+    interval: 5m
+    input_series:
+      # Each sweep ends with exit 75 and sends no success time after minute 0.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '0 stale'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/tools"}'
+        values: '0 stale'
+      # The Service runs on: it only starts the sweeps.
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x220'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/tools", source="poll"}'
+        values: '0x220'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RoadmapSweepStalled
+        exp_alerts: &outage
+          - exp_labels:
+              severity: critical
+              repo: example/app
+            exp_annotations:
+              summary: "No reconcile sweep of example/app completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/app for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+          - exp_labels:
+              severity: critical
+              repo: example/tools
+            exp_annotations:
+              summary: "No reconcile sweep of example/tools completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/tools for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 1095m
+        alertname: RoadmapSweepStalled
+        exp_alerts: *outage
