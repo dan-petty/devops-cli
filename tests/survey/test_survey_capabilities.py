@@ -7,7 +7,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from devops_cli.roadmap.intake.intake_model import ModelProposal, ProposalRequest
+from devops_cli.roadmap.intake.intake_model import (
+    ModelProposal,
+    ProposalRequest,
+    publish_fallback_count,
+)
 from devops_cli.survey.capabilities import (
     compare_capabilities,
     find_capability_gaps,
@@ -183,6 +187,7 @@ class _FakeIntakeModel:
         return [[1.0] for _ in texts]
 
     def propose(self, request: ProposalRequest) -> ModelProposal:
+        publish_fallback_count(0)
         return ModelProposal.model_validate(
             {
                 "type": "type/feature",

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -38,6 +39,8 @@ from devops_cli.core import clock
 from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.exceptions.roadmap import RoadmapIntakeFallbackCountError
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.intake.priority import PRIORITY_FACT_KEYS
 from devops_cli.roadmap.time_budget import TimeBudget
 
@@ -178,7 +181,36 @@ class IntakeModel(Protocol):
         """One vector per text, in order."""
 
     def propose(self, request: ProposalRequest) -> ModelProposal:
-        """The model's proposal for one candidate; `UnusableProposalError` when it has none."""
+        """The model's proposal for one candidate; `UnusableProposalError` when it has none.
+
+        The call publishes the fallback count of that candidate through
+        `publish_fallback_count`, so a wrapper of the model carries the count to intake with no
+        attribute of its own (#12260).
+        """
+
+
+# The fallback count of the candidate whose proposal the current `propose` call decides. None
+# means that no call published a count yet.
+_CANDIDATE_FALLBACK_COUNT: ContextVar[int | None] = ContextVar("candidate_fallback_count")
+
+
+def publish_fallback_count(count: int) -> None:
+    """Set the fallback count of the candidate that the current `propose` call decides."""
+    _CANDIDATE_FALLBACK_COUNT.set(count)
+
+
+def clear_fallback_count() -> None:
+    """Forget the fallback count of the candidate before a model call of one candidate."""
+    _CANDIDATE_FALLBACK_COUNT.set(None)
+
+
+def candidate_fallback_count() -> int:
+    """The fallback count of the candidate that intake decided, or an explicit error when the
+    model of that candidate published none."""
+    count = _CANDIDATE_FALLBACK_COUNT.get()
+    if count is None:
+        raise RoadmapIntakeFallbackCountError(MESSAGES.roadmap.intake_fallback_count_missing)
+    return count
 
 
 @runtime_checkable
@@ -323,9 +355,11 @@ class GatewayIntakeModel:
         """
         self._budget = self._new_budget()
         try:
-            return self._propose_within_budget(request)
+            proposal = self._propose_within_budget(request)
         finally:
             self._budget = self._new_budget()
+        publish_fallback_count(0)
+        return proposal
 
     def _propose_within_budget(self, request: ProposalRequest) -> ModelProposal:
         system = intake_system_prompt()
@@ -392,6 +426,9 @@ __all__ = [
     "ProposalRequest",
     "UnusableProposalError",
     "build_intake_model",
+    "candidate_fallback_count",
+    "clear_fallback_count",
     "gateway_address",
     "proposal_schema",
+    "publish_fallback_count",
 ]

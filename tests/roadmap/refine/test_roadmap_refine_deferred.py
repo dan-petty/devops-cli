@@ -42,6 +42,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
     UnusableProposalError,
+    publish_fallback_count,
 )
 from devops_cli.roadmap.refine import refine as refine_module
 from devops_cli.roadmap.refine.refine import (
@@ -215,6 +216,7 @@ class _Intake:
         self.shortlists.append([n.number for n in request.shortlist])
         if request.title in self.unusable:
             raise UnusableProposalError("no usable proposal")
+        publish_fallback_count(0)
         return ModelProposal.model_validate(self.fields)
 
 

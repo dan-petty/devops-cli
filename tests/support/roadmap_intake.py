@@ -24,6 +24,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     Neighbour,
     ProposalRequest,
+    publish_fallback_count,
 )
 from devops_cli.roadmap.job_result import record_attempt_ai
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
@@ -104,6 +105,7 @@ class FakeModel:
         duplicate = next((n.number for n in request.shortlist if n.title == original), None)
         shared = {"shared_change": original} if duplicate is not None else {}
         fields = DEFAULT_PROPOSAL | shared | self.proposals.get(request.title, {})
+        publish_fallback_count(0)
         return ModelProposal.model_validate({"duplicate_of": duplicate, **fields})
 
 

@@ -7,7 +7,11 @@ from datetime import UTC, datetime, timedelta
 
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
 from devops_cli.roadmap.intake.intake import apply_intake, plan_intake
-from devops_cli.roadmap.intake.intake_model import ModelProposal, ProposalRequest
+from devops_cli.roadmap.intake.intake_model import (
+    ModelProposal,
+    ProposalRequest,
+    publish_fallback_count,
+)
 from devops_cli.roadmap.retitle import skip_hash
 from devops_cli.roadmap.steps.retitle import run_retitle_step
 from devops_cli.roadmap.stores.store import ItemField, RetitleRecordKey, item_of
@@ -31,6 +35,7 @@ class _StubIntakeModel:
         return [[1.0, 0.0] for _ in texts]
 
     def propose(self, _request: ProposalRequest) -> ModelProposal:
+        publish_fallback_count(0)
         return ModelProposal(
             shared_change="",
             duplicate_of=None,
