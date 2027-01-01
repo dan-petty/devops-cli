@@ -745,6 +745,45 @@ def test_fallback_narrative_omits_the_functional_change_paragraph_for_a_count_of
     assert 'aria-label="Functional changes"' not in page
 
 
+def test_fallback_narrative_counts_a_list_value_when_n_is_null() -> None:
+    """A fallback review counts the rows of a list value when the fact has no `n`."""
+    data = _sample_data()
+    others = [fact for fact in data.facts if fact.id != "functional.change"]
+    fc = _fact(
+        "functional.change",
+        [f"feat(scope): functional change {index}" for index in range(3)],
+        section="changes",
+        unit="changes",
+        n=None,
+        source="functional",
+    )
+    data = data.model_copy(update={"facts": [fc, *others]})
+    narrative = generate_review_narrative(data, model=_fallback_model())
+
+    assert narrative.result == "fallback"
+    page = render_review_page(data.model_copy(update={"narrative": narrative}))
+    assert "Recorded 3 functional change entries." in _visible_text(page)
+
+
+def test_fallback_narrative_omits_the_paragraph_when_the_value_has_no_count() -> None:
+    """A fallback review omits the functional change paragraph when the value has no count."""
+    data = _sample_data()
+    others = [fact for fact in data.facts if fact.id != "functional.change"]
+    fc = _fact(
+        "functional.change",
+        "unexpected",
+        section="changes",
+        unit="changes",
+        n=None,
+        source="functional",
+    )
+    data = data.model_copy(update={"facts": [fc, *others]})
+    narrative = generate_review_narrative(data, model=_fallback_model())
+
+    assert narrative.result == "fallback"
+    assert all(para.kind != "functional_change" for para in narrative.paragraphs)
+
+
 def test_a_lasting_rate_limit_ends_the_narrative_inside_its_model_timeout(
     config: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
