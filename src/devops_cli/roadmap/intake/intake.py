@@ -163,6 +163,7 @@ from devops_cli.roadmap.commit_title import (
     commit_summary,
     commit_type,
     corrected_title,
+    unlisted_type,
 )
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.intake.intake_flag import DuplicateFlag, recorded_flag, shares_path
@@ -1245,6 +1246,18 @@ def _current_retitle_fault(item: Item) -> str:
     return _subject_retitle_fault(item)
 
 
+def _candidate_retitle_fault(item: Item | None) -> str:
+    """The `retitle.fault` of a candidate: `missing_type` stays only when its `retitle.checked`
+    mark matches the current item, so a person edit after the mark is not rewritten (#12357)."""
+    fault_str = _subject_retitle_fault(item)
+    if RULE_MISSING_TYPE not in parse_faults(fault_str):
+        return fault_str
+    current = _current_retitle_fault(item) if item is not None else ""
+    if RULE_MISSING_TYPE in parse_faults(current):
+        return fault_str
+    return ",".join(part for part in parse_faults(fault_str) if part != RULE_MISSING_TYPE)
+
+
 def _lowered_first_word(text: str) -> str:
     """`text` with the first letter of its first word in lower case, when that word has one
     capital letter at its start and at least two letters (`The`, `Intake`). A word such as `SLO`,
@@ -1292,6 +1305,8 @@ def _rewritten_title(
         return None
     faults = parse_faults(fault_str)
     if RULE_MISSING_TYPE in faults:
+        if commit_type(current_title) is not None or unlisted_type(current_title) is not None:
+            return None
         candidate_title = _missing_type_title(current_title, raw_summary, labels)
         if candidate_title is None:
             return None
@@ -1625,7 +1640,7 @@ class _IntakePlanner:
         links, nor that issue's sub-issues (#1985, #2265)."""
         with self.run.timing.phase("neighbour", self.run.repo):
             shortlist = self._shortlist(vector, _apart(self.run, subject))
-        fault_str = _subject_retitle_fault(subject.item)
+        fault_str = _candidate_retitle_fault(subject.item)
         request = ProposalRequest(
             title=subject.title,
             body=subject.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
@@ -1674,21 +1689,25 @@ class _IntakePlanner:
                 continue
             if item.is_tracker and RULE_MISSING_TYPE in parse_faults(fault_str):
                 continue
-            request = ProposalRequest(
-                title=item.title,
-                body=item.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
-                shortlist=(),
-                types=self.run.types,
-                needs_type=False,
-                type_notes=tuple((name, self.run.descriptions[name]) for name in self.run.types),
-                retitle_fault=fault_str,
-            )
-            try:
-                with self.run.timing.phase("model", self.run.repo):
-                    raw = self.run.model.propose(request)
-            except UnusableProposalError:
-                continue
-            new_title = _rewritten_title(item.title, raw.title_summary, fault_str, item.labels)
+            new_title = _rewritten_title(item.title, "", fault_str, item.labels)
+            if new_title is None:
+                request = ProposalRequest(
+                    title=item.title,
+                    body=item.body[:DEFAULT_ROADMAP_INTAKE_TEXT_CHARS],
+                    shortlist=(),
+                    types=self.run.types,
+                    needs_type=False,
+                    type_notes=tuple(
+                        (name, self.run.descriptions[name]) for name in self.run.types
+                    ),
+                    retitle_fault=fault_str,
+                )
+                try:
+                    with self.run.timing.phase("model", self.run.repo):
+                        raw = self.run.model.propose(request)
+                except UnusableProposalError:
+                    continue
+                new_title = _rewritten_title(item.title, raw.title_summary, fault_str, item.labels)
             if new_title is not None:
                 fixes.append(
                     TitleFix(
