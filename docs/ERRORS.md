@@ -143,6 +143,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `RoadmapEditLostError` | `ROADMAP_EDIT_LOST` | `1` | Roadmap | Raised after a write that replaced an edit that someone made during that write (#9783). |
 | `RoadmapImplementError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `devops roadmap implement` refuses to start a step, or cannot read its inputs. |
 | `RoadmapIntakeError` | `ROADMAP_INTAKE_FAILED` | `1` | Roadmap | Raised after an intake round in which the writes failed for one or more candidates. |
+| `RoadmapIntakeFallbackCountError` | `ROADMAP_INTAKE_FALLBACK_COUNT_MISSING` | `1` | Roadmap | Raised when an intake model returns a proposal without a published fallback count. |
 | `RoadmapItemChangedError` | `ROADMAP_ITEM_CHANGED` | `1` | Roadmap | Raised before a job's field write that would revert a change made since it read the Item. |
 | `RoadmapMcpUnavailableError` | `ROADMAP_MCP_UNAVAILABLE` | `1` | Roadmap | Raised when the MCP server is unavailable at job start (#3221). |
 | `RoadmapOpenRefusedError` | `ROADMAP_OPEN_REFUSED` | `1` | Roadmap | Raised when devops roadmap step open refuses to open or update a pull request (#5020). |

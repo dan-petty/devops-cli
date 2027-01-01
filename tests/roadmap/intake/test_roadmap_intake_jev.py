@@ -10,6 +10,7 @@ import httpx2
 import pytest
 
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.roadmap import RoadmapIntakeFallbackCountError
 from devops_cli.roadmap.intake.intake import Outcome
 from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
 from devops_cli.roadmap.intake.intake_model import (
@@ -20,10 +21,11 @@ from devops_cli.roadmap.intake.intake_model import (
     build_intake_model,
 )
 from devops_cli.roadmap.intake.intake_proposal import load_intake_cuts
-from tests.support.roadmap_intake import FakeModel, Roadmap
+from devops_cli.roadmap.intake.intake_requests import SpendMeter
+from tests.support.roadmap_intake import DEFAULT_PROPOSAL, FakeModel, Roadmap
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from typing import Any
 
     from tests.support.fakes.jev import JevFake
@@ -35,6 +37,19 @@ _DUP_THRESHOLD = load_intake_cuts().duplicate_threshold
 
 def _model(jev: JevFake, base: FakeModel | None = None) -> JevIntakeModel:
     return JevIntakeModel(base or FakeModel(topics=("embeddings",)), jev.model)
+
+
+class _SilentModel:
+    """An intake model that answers a proposal and publishes no fallback count."""
+
+    def __init__(self, base: FakeModel) -> None:
+        self._base = base
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        return self._base.embed(texts)
+
+    def propose(self, _request: ProposalRequest) -> ModelProposal:
+        return ModelProposal.model_validate(DEFAULT_PROPOSAL)
 
 
 def test_jev_gives_the_fields_of_a_proposal_and_the_triage_model_is_not_asked(
@@ -352,3 +367,48 @@ def test_intake_exposes_typed_int_enum_rubrics(jev: JevFake) -> None:
     assert questions["effort"]["criteria"] == [
         desc for _name, desc in CONST_ROADMAP_JEV_EFFORT_LEVELS
     ]
+
+
+def test_two_candidates_of_a_round_that_jev_refuses_each_count_one_fallback(
+    roadmap: Roadmap, jev: JevFake
+) -> None:
+    """Each candidate records the fallback of its own decision, not the total of the round."""
+    jev.fail(503)
+    roadmap.issue("Cache embeddings")
+    roadmap.issue("Keep embeddings cached")
+
+    plan = roadmap.plan(_model(jev))
+
+    assert [decision.fallbacks for decision in plan.decisions] == [1, 1]
+
+
+def test_a_candidate_that_jev_answers_after_a_fallback_counts_no_fallback(
+    roadmap: Roadmap, jev: JevFake
+) -> None:
+    jev.fail(503, times=1)
+    roadmap.issue("Cache embeddings")
+    roadmap.issue("Keep embeddings cached")
+
+    plan = roadmap.plan(_model(jev))
+
+    assert [decision.fallbacks for decision in plan.decisions] == [1, 0]
+
+
+def test_the_spend_meter_carries_the_fallback_count_of_a_candidate(
+    roadmap: Roadmap, jev: JevFake
+) -> None:
+    jev.fail(503)
+    roadmap.issue("Cache embeddings")
+
+    (decision,) = roadmap.plan(SpendMeter().model(_model(jev))).decisions
+
+    assert decision.fallbacks == 1
+
+
+def test_a_model_that_publishes_no_fallback_count_raises(roadmap: Roadmap) -> None:
+    roadmap.issue("Cache embeddings")
+
+    with pytest.raises(RoadmapIntakeFallbackCountError) as raised:
+        roadmap.plan(_SilentModel(FakeModel()))
+
+    assert raised.value.error_code == "ROADMAP_INTAKE_FALLBACK_COUNT_MISSING"

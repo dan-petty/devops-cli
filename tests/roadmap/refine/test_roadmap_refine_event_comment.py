@@ -27,7 +27,11 @@ import pytest
 import time_machine
 
 from devops_cli.roadmap.body_hash import extract_section_and_outside
-from devops_cli.roadmap.intake.intake_model import ModelProposal, ProposalRequest
+from devops_cli.roadmap.intake.intake_model import (
+    ModelProposal,
+    ProposalRequest,
+    publish_fallback_count,
+)
 from devops_cli.roadmap.owner_question import frame_hash
 from devops_cli.roadmap.refine import refine
 from devops_cli.roadmap.refine.refine import (
@@ -578,6 +582,7 @@ class _DeferredIntake:
         ]
 
     def propose(self, _request: ProposalRequest) -> ModelProposal:
+        publish_fallback_count(0)
         return ModelProposal(
             shared_change="",
             duplicate_of=None,

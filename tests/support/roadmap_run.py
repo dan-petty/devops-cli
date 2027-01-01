@@ -22,6 +22,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
     UnusableProposalError,
+    publish_fallback_count,
 )
 from devops_cli.roadmap.run import (
     JobOutcome,
@@ -499,6 +500,7 @@ class IntakeModel:
         self.asked.append(request.title)
         if request.title in self.unusable:
             raise UnusableProposalError("no proposal fits")
+        publish_fallback_count(0)
         if request.title in self.proposals:
             return self.proposals[request.title]
         return ModelProposal(

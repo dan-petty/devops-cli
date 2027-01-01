@@ -17,6 +17,7 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
     UnusableProposalError,
+    publish_fallback_count,
 )
 from devops_cli.roadmap.intake.intake_replay import (
     IntakeAnswers,
@@ -60,6 +61,7 @@ class _Model:
         self.requests.append(str(request))
         if isinstance(self._reply, Exception):
             raise self._reply
+        publish_fallback_count(0)
         return ModelProposal(**self._reply)
 
 

@@ -5844,6 +5844,9 @@ class RoadmapMessages:
     intake_jev_fallback: str = (
         "Jev could not decide the proposal, so the triage model decides it: {error}"
     )
+    intake_fallback_count_missing: str = (
+        "The intake model returned a proposal for a candidate without a fallback count."
+    )
     intake_jev_low_confidence: str = (
         "Jev answered the {field} with a confidence of {confidence:.0%}, below the least of "
         "{least:.0%}."

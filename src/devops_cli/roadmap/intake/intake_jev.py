@@ -60,6 +60,7 @@ from devops_cli.roadmap.intake.intake_model import (
     Neighbour,
     ProposalRequest,
     UnusableProposalError,
+    publish_fallback_count,
 )
 from devops_cli.roadmap.intake.intake_proposal import load_intake_cuts
 
@@ -347,7 +348,6 @@ class JevIntakeModel:
         self._least = (
             load_intake_cuts().min_confidence if min_confidence is None else min_confidence
         )
-        self.fallbacks: int = 0
 
     def _fresh_decider(self) -> DecisionModel[Any]:
         """A model for one request, built from the settings through the gateway."""
@@ -392,17 +392,24 @@ class JevIntakeModel:
         return _to_decision_response(request, result.output, details, model_name)
 
     def propose(self, request: ProposalRequest) -> ModelProposal:
-        """The proposal that Jev's answers make, or the base model's when Jev fails."""
+        """The proposal that Jev's answers make, or the base model's when Jev fails.
+
+        It publishes the fallback count of this candidate: 0 for a Jev answer, 1 for the
+        proposal of the `triage` model (#12260).
+        """
         try:
             response = self.answers(request)
-            return proposal_from(request, response, self._least)
+            proposal = proposal_from(request, response, self._least)
         except (*FAILED, JevUnusableError) as exc:
             reason = str(exc)[:300]
             if not self._fall_back:
                 raise UnusableProposalError(reason) from exc
             logger.warning(MESSAGES.roadmap.intake_jev_fallback.format(error=reason))
-            self.fallbacks += 1
-            return self._base.propose(request)
+            proposal = self._base.propose(request)
+            publish_fallback_count(1)
+            return proposal
+        publish_fallback_count(0)
+        return proposal
 
 
 __all__ = [
