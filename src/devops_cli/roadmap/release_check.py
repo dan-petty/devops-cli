@@ -194,7 +194,7 @@ def live_checks(
                 f"count(last_over_time({CONST_SERVICE_METRIC_BUDGET_LIMIT}"
                 f'{{job="roadmap-service"}}{settled})'
                 " * on (namespace, pod, container) group_left ()"
-                f" max by (namespace, pod, container) (last_over_time({running}{settled}))"
+                f" max by (namespace, pod, container) (last_over_time({running}{settled})))"
             ),
             judge=_at_least(1, texts.release_check_metrics_detail),
         ),

@@ -10,9 +10,11 @@ from typing import Any, Final
 import pytest
 
 from devops_cli.models.prometheus import PrometheusSeries
+from devops_cli.prometheus.promql import validate_promql
 from devops_cli.roadmap.release_check import (
     CheckOutcome,
     CheckResult,
+    CheckSource,
     LiveRelease,
     due_release,
     live_checks,
@@ -142,6 +144,19 @@ def test_the_metrics_check_matches_the_image_spec_of_the_release() -> None:
     assert "on (namespace, pod, container) group_left ()" in query
     assert "max by (namespace, pod, container) (last_over_time(kube_pod_container_info" in query
     assert "service_version" not in query
+
+
+def test_each_prometheus_check_is_valid_promql() -> None:
+    """Each PromQL check of the live release parses (#12417). An unclosed `count(` fails here."""
+    checks = live_checks(_RELEASE, ["octocat/Hello-World"], max_error_lines=10)
+    queries = {
+        check.name: check.query for check in checks if check.source is CheckSource.PROMETHEUS
+    }
+
+    assert queries
+    for name, query in queries.items():
+        result = validate_promql(query)
+        assert result.valid, f"{name}: {result.errors}"
 
 
 @pytest.mark.parametrize(
