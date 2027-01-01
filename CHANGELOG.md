@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.0](https://github.com/dan-petty/devops-cli/compare/v0.460.14...v0.461.0) (2027-01-01)
+
+
+### Features
+
+* **roadmap:** check the premise of a plan in the stage Job ([#12340](https://github.com/dan-petty/devops-cli/issues/12340)) ([d84024f](https://github.com/dan-petty/devops-cli/commit/d84024f371052d449c06c5644f7aa8e49b8148d7)), refs [#12087](https://github.com/dan-petty/devops-cli/issues/12087)
+
+
+### Bug Fixes
+
+* **k8s:** give a reviewed draft of the Service 4 fix rounds ([#12343](https://github.com/dan-petty/devops-cli/issues/12343)) ([552ee39](https://github.com/dan-petty/devops-cli/commit/552ee39ae9b226a813a97940e1206e9527205156)), refs [#12342](https://github.com/dan-petty/devops-cli/issues/12342)
+
 ## [0.460.14](https://github.com/dan-petty/devops-cli/compare/v0.460.13...v0.460.14) (2027-01-01)
 
 
