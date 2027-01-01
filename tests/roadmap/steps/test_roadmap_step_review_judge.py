@@ -4,7 +4,7 @@ the cap of new tokens before the call."""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
@@ -57,6 +57,17 @@ def test_the_judge_sends_the_case_as_data_in_one_structured_call() -> None:
         CASE.diff,
         CASE.plan,
     )
+
+
+@pytest.mark.parametrize("comments", ["", "# Comments on the item\n\nUse the text color."])
+def test_the_request_holds_the_comments_only_when_the_issue_has_some(comments: str) -> None:
+    client = FakeClient()
+    judge = GatewayReviewJudge(AIConfig(model="base"), client=client, budget=16_000_000)
+
+    judge.judge(replace(CASE, comments=comments))
+
+    [(_, prompt, _)] = client.calls
+    assert json.loads(prompt).get("comments") == (comments or None)
 
 
 def test_each_reviewer_has_its_own_task_and_a_reasoning_effort(

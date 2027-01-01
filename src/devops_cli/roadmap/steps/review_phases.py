@@ -166,6 +166,7 @@ class ReviewInput(_PhaseModel):
     files: tuple[str, ...]
     related: tuple[tuple[int, tuple[str, ...]], ...] = ()
     unnamed_criteria: tuple[str, ...] = ()
+    comments: str = ""
     checkout: str = ""
 
     @classmethod
@@ -191,6 +192,7 @@ class ReviewInput(_PhaseModel):
             files=case.files,
             related=tuple((rel.number, rel.files) for rel in case.related),
             unnamed_criteria=case.unnamed_criteria,
+            comments=case.comments,
             checkout=checkout,
         )
 
@@ -205,6 +207,7 @@ class ReviewInput(_PhaseModel):
             files=self.files,
             related=tuple(RelatedPull(number, files) for number, files in self.related),
             unnamed_criteria=self.unnamed_criteria,
+            comments=self.comments,
         )
 
 
@@ -436,7 +439,7 @@ def prepare_phase(
         )
         write_json(folders.state / CONST_ROADMAP_PHASE_STATE_FILE, state)
         if outcome is None:
-            case = read_case(repo, status, guarded, facts)
+            case = read_case(store, repo, status, guarded, facts)
             review_input = ReviewInput.from_case(
                 repo, status.head_sha, guarded.number, case, checkout=str(checkout)
             )

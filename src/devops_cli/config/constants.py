@@ -4403,7 +4403,7 @@ CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS: Final[int] = 8000
 # The most tokens of the comments of the item in the inputs of a step (#6167), as much as one
 # packed file. The comments get at most the room that the other inputs leave under the window, so
 # they never take a step over it. The newest comments come whole, the older ones get a line of an
-# index.
+# index. The reviewers of a pull request get as many tokens of the comments of persons (#12373).
 CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS: Final[int] = 8000
 # The index of the comments of an item (#6167): each line names a comment by its number, author
 # and time, and shows the first line of its text, cut to this many characters, as a label.

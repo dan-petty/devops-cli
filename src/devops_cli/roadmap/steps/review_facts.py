@@ -12,7 +12,10 @@ job recorded for the plan (`stage.text_hash`), and no Issue changed verdict answ
 moves it.
 
 `read_case` reads what the model reads: the diff since the merge base, the Markdown files of the
-change folder of the item at the head, and the text of the issue.
+change folder of the item at the head, the text of the issue, and the comments of persons with write
+access on the issue (#12373). A person often corrects the issue or the plan there, and the
+implement job reads that correction too. The comments of the Service do not go to a reviewer: they
+hold the verdicts of earlier reviews.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.config.constants import (
     CONST_OPENSPEC_ARCHIVED_FOLDER_RE,
     CONST_OPENSPEC_CHANGE_FOLDER_RE,
+    CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS,
 )
 from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
@@ -40,6 +44,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import plan_older_than_text
 from devops_cli.roadmap.implement.implement_pull import Answer, ChangeFacts, Draft, DraftKind
+from devops_cli.roadmap.item_comments import SectionForm, fit_comments, held_comments
 from devops_cli.roadmap.pr_verdict import PullKind, pull_kind
 from devops_cli.roadmap.stage.plan_state import plan_comment_of
 from devops_cli.roadmap.stage.stage_change import safe_text
@@ -66,6 +71,11 @@ _CRITERIA_FILES: Final[int] = 40
 # The commits of the base branch that the read of the related work walks back to the merge base.
 _HISTORY_DEPTH: Final[int] = 50
 _PAGE: Final[int] = 100
+# What the request of a reviewer says of the comments on the issue.
+_COMMENTS_NOTE: Final[str] = (
+    "The comments of persons with write access on the issue, oldest first. A later comment "
+    "overrides an earlier one, the text of the issue and the plan."
+)
 
 _GRAPH_QUERY: Final[str] = f"""
 query($owner: String!, $name: String!, $number: Int!, $base: String!) {{
@@ -210,7 +220,8 @@ class SettledReply(BaseModel):
 @dataclass(frozen=True)
 class ReviewCase:
     """What the model reads: the kind and the title of the pull request, the text of the issue,
-    the plan, the diff since the merge base, the files of the diff, and the merged related work."""
+    the plan, the diff since the merge base, the files of the diff, the merged related work, and the
+    comments of persons on the issue, which are empty when it has none."""
 
     kind: PullKind
     pull: int
@@ -221,6 +232,7 @@ class ReviewCase:
     files: tuple[str, ...]
     related: tuple[RelatedPull, ...] = ()
     unnamed_criteria: tuple[str, ...] = ()
+    comments: str = ""
 
 
 # ── The GraphQL read ─────────────────────────────────────────────────────────────────────────
@@ -526,7 +538,16 @@ def read_facts(
     )
 
 
-def read_case(repo: str, status: PullStatus, item: Item, facts: ReviewFacts) -> ReviewCase:
+def _comments(store: RoadmapStore, number: int) -> str:
+    """The comments of persons with write access on the issue, oldest first, as one text."""
+    held = [comment for comment in held_comments(store.comments_on(number)) if comment.by_person]
+    form = SectionForm(note=_COMMENTS_NOTE)
+    return form.text(fit_comments(held, CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS, form))
+
+
+def read_case(
+    store: RoadmapStore, repo: str, status: PullStatus, item: Item, facts: ReviewFacts
+) -> ReviewCase:
     """What the model reads, as the module text says."""
     client = get_github_session().client
     diff = client.get_compare_diff(repo, status.base_ref, status.head_sha)
@@ -550,6 +571,7 @@ def read_case(repo: str, status: PullStatus, item: Item, facts: ReviewFacts) -> 
         files=facts.files,
         related=facts.related,
         unnamed_criteria=facts.unmapped,
+        comments=_comments(store, item.number),
     )
 
 

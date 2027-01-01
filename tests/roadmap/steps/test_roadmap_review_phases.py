@@ -244,7 +244,8 @@ def test_prepare_clones_and_writes_review_input_and_json_line(
     tmp_path: Path,
 ) -> None:
     """Scenario: Prepare fills the work directory."""
-    _item_num, pull = _seed_open_delivery(roadmap_store, github_api)
+    item, pull = _seed_open_delivery(roadmap_store, github_api)
+    roadmap_store.seed_comment(item, "Draw the label in the text color.", author_login="a-person")
     cloned: list[tuple[str, str, int, Path]] = []
 
     def fake_clone(repo: str, status: PullStatus, item: int, work: Path) -> Path:
@@ -269,6 +270,8 @@ def test_prepare_clones_and_writes_review_input_and_json_line(
     assert len(cloned) == 1
     assert input_file.is_file()
     assert state_file.is_file()
+    case = ReviewInput.model_validate_json(input_file.read_text(encoding="utf-8")).to_case()
+    assert "Draw the label in the text color." in case.comments
     payload = json.loads(report.to_json())
     assert payload["job"] == "review"
     assert payload["pull"] == pull
