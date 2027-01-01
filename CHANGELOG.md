@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.5](https://github.com/dan-petty/devops-cli/compare/v0.461.4...v0.461.5) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** let the watch row read a commit status as no check ([#12361](https://github.com/dan-petty/devops-cli/issues/12361)) ([143c074](https://github.com/dan-petty/devops-cli/commit/143c074c67c0f31f59d9fc3d0a73012298affe6b))
+* **roadmap:** review page drops the count of 10 functional ([#12362](https://github.com/dan-petty/devops-cli/issues/12362)) ([d41235e](https://github.com/dan-petty/devops-cli/commit/d41235e23ba1c58c280898edc0c5015cf6d84e34))
+
 ## [0.461.4](https://github.com/dan-petty/devops-cli/compare/v0.461.3...v0.461.4) (2027-01-01)
 
 
