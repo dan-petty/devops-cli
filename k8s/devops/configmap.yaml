@@ -311,10 +311,14 @@ data:
       # goes to the inbox. Runs with read tools check the clone: a search for a plan, two runs of
       # the reviewer of defects for a pull request with code, and a confirm run for both. Each
       # reviewer and each run uses at most `token_budget` tokens. The code gives
-      # the models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`.
+      # the models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`. The code default of
+      # `rounds` is 3, which gives 2 fix rounds. From 2026-12-26 to 2026-12-31, the first review
+      # passed 67 % of 70 pull requests, the second 52 % of 21 and the third 30 % of 10. The third
+      # review stopped 7 items with findings that had small fixes. The value 5 gives 4 fix rounds
+      # (#12342).
       review:
         mode: "on"
-        rounds: 3
+        rounds: 5
         token_budget: 16000000
       # The most model Jobs that run at once in the cluster, for all repositories together: the
       # implement, stage and fix-checks Jobs, with the fix-checks Jobs first (#6017). The owner
