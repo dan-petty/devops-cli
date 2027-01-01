@@ -27,6 +27,8 @@ from devops_cli.roadmap.intake.intake_model import (
     ObservingModel,
     ProposalRequest,
     UnusableProposalError,
+    candidate_fallback_count,
+    publish_fallback_count,
 )
 from devops_cli.roadmap.nearest import nearest
 from devops_cli.roadmap.stores.store import Closure, IssueComment, IssueRecord
@@ -128,10 +130,6 @@ class _Asking:
     model: IntakeModel
     answers: IntakeAnswers = field(default_factory=IntakeAnswers)
 
-    @property
-    def fallbacks(self) -> int:
-        return int(getattr(self.model, "fallbacks", 0))
-
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         vectors = self.model.embed(texts)
         ranked = nearest(vectors[-1], list(enumerate(vectors[:-1])), len(vectors))
@@ -145,6 +143,7 @@ class _Asking:
         except UnusableProposalError as exc:
             self.answers.unusable = str(exc)
             raise
+        self.answers.fallbacks = candidate_fallback_count()
         self.answers.proposal = ModelProposal.model_validate(raw.model_dump())
         return raw
 
@@ -178,6 +177,7 @@ class _Answered:
             raise UnusableProposalError(self.answers.unusable)
         if self.answers.proposal is None:
             raise PhaseOutputError(_NO_REPLY)
+        publish_fallback_count(self.answers.fallbacks)
         return self.answers.proposal
 
     def observe(self, *_: Any) -> str | None:
@@ -194,7 +194,6 @@ def ask_model(
         plan = plan_intake(_Reads(snapshot, None), repo=repo, model=asking, new=candidate)
     except SecurityError:
         return asking.answers, False
-    asking.answers.fallbacks = asking.fallbacks
     asking.answers.tokens = sum(decision.tokens for decision in plan.decisions)
     return asking.answers, all(each.outcome is Outcome.PLACE for each in plan.decisions)
 

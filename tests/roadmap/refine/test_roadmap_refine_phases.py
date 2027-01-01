@@ -23,7 +23,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.git import GitHubNotAnIssueError, GitHubOperationError
 from devops_cli.exceptions.roadmap import PhaseOutputError
-from devops_cli.roadmap.intake.intake_model import ModelProposal
+from devops_cli.roadmap.intake.intake_model import ModelProposal, publish_fallback_count
 from devops_cli.roadmap.phases.names import RefinePhase
 from devops_cli.roadmap.refine import refine, refine_phases, unit_writes
 from devops_cli.roadmap.refine.refine import DeferredPart
@@ -112,6 +112,7 @@ class _IntakeModel:
 
     def propose(self, request: Any) -> ModelProposal:
         self.calls += 1
+        publish_fallback_count(0)
         return ModelProposal(
             type="type/feature",
             type_reason="it adds a capability.",

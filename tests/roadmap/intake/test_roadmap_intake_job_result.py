@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import pytest
 
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.intake.intake import apply_intake
+from devops_cli.roadmap.intake.intake_jev import JevIntakeModel
 from devops_cli.roadmap.job_grade import GradeWindow
 from devops_cli.roadmap.job_grade_report import grade_report
 from devops_cli.server.json_logs import JsonLogFormatter
@@ -16,6 +18,9 @@ from tests.support.fakes.loki import LokiFake
 from tests.support.roadmap_intake import REPO, FakeModel, Roadmap
 from tests.support.roadmap_job_grades import LOKI_URL, SERVICE_STREAM
 from tests.support.roadmap_job_result import result_fields
+
+if TYPE_CHECKING:
+    from tests.support.fakes.jev import JevFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -136,3 +141,42 @@ def test_shared_embedding_batch_splits_tokens_across_candidates(
     odd_plan = roadmap.plan(FakeModel(embed_tokens=101))
     assert [d.tokens for d in odd_plan.decisions] == [51, 50]
     assert sum(d.tokens for d in odd_plan.decisions) == 101
+
+
+def test_each_result_line_counts_only_the_fallbacks_of_its_candidate(
+    roadmap: Roadmap, jev: JevFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two candidates that Jev refuses log one fallback each, and the candidate that Jev
+    answers after them logs none and a first pass (#12260)."""
+    first = roadmap.issue("feat: candidate one")
+    second = roadmap.issue("feat: candidate two")
+    answered = roadmap.issue("feat: candidate three")
+    jev.fail(503, times=2)
+    plan = roadmap.plan(JevIntakeModel(FakeModel(), jev.model))
+
+    with caplog.at_level(logging.INFO):
+        apply_intake(roadmap.store, plan, repo=REPO)
+
+    assert [
+        (row["item"], row["fallbacks"], row["first_pass"]) for row in result_fields(caplog)
+    ] == [
+        (f"#{first}", "1", "false"),
+        (f"#{second}", "1", "false"),
+        (f"#{answered}", "0", "true"),
+    ]
+
+
+def test_a_failed_write_after_a_jev_fallback_logs_one_fallback(
+    roadmap: Roadmap, jev: JevFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    failing = roadmap.issue("feat: write refused")
+    jev.fail(503, times=1)
+    roadmap.store.fail_write(write="set_field", item=failing)
+    plan = roadmap.plan(JevIntakeModel(FakeModel(), jev.model))
+
+    with caplog.at_level(logging.INFO):
+        apply_intake(roadmap.store, plan, repo=REPO)
+
+    assert [
+        (row["item"], row["fallbacks"], row["first_pass"]) for row in result_fields(caplog)
+    ] == [(f"#{failing}", "1", "false")]

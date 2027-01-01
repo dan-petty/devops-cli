@@ -58,6 +58,7 @@ class JevFake:
         self.answered: str = CONST_AI_JEV_MODEL
         self.requests: list[dict[str, Any]] = []
         self.status: int | None = None
+        self.failures_left: int | None = None
         self.error: Exception | None = None
         self.loops: list[asyncio.AbstractEventLoop] = []
         self._held = False
@@ -76,9 +77,11 @@ class JevFake:
             profile=typesafe_model_profile(CONST_AI_JEV_MODEL),
         )
 
-    def fail(self, status: int) -> None:
-        """Answer every request with this HTTP status."""
+    def fail(self, status: int, *, times: int | None = None) -> None:
+        """Answer the next `times` requests with this HTTP status, then answer; every request
+        when `times` is absent."""
         self.status = status
+        self.failures_left = times
 
     def omit(self, *names: str) -> None:
         """Leave these question names out of every reply to simulate partial answers."""
@@ -145,7 +148,9 @@ class JevFake:
     def _reply(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """The status and the JSON of the endpoint's answer to a request body."""
         self.requests.append(body)
-        if self.status is not None:
+        if self.status is not None and (self.failures_left is None or self.failures_left > 0):
+            if self.failures_left is not None:
+                self.failures_left -= 1
             return self.status, {"error": "the fake refuses"}
         answers = {
             name: self._answer(name, q)

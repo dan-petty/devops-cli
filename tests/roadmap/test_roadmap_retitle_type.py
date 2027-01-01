@@ -10,7 +10,11 @@ import pytest
 from devops_cli.config.constants import CONST_ROADMAP_LABELS_PATH
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.intake.intake import NewCandidate, apply_intake, plan_intake
-from devops_cli.roadmap.intake.intake_model import ModelProposal, ProposalRequest
+from devops_cli.roadmap.intake.intake_model import (
+    ModelProposal,
+    ProposalRequest,
+    publish_fallback_count,
+)
 from devops_cli.roadmap.run import MODEL_ROWS, NO_MODEL_ROWS
 from devops_cli.roadmap.steps.retitle import RULE_UNLISTED_TYPE, run_retitle_step
 from devops_cli.roadmap.stores.store import ItemField, RetitleRecordKey
@@ -49,6 +53,7 @@ class _StubModel:
 
     def propose(self, request: ProposalRequest) -> ModelProposal:
         self.requests.append(request)
+        publish_fallback_count(0)
         return ModelProposal(
             shared_change="",
             duplicate_of=None,

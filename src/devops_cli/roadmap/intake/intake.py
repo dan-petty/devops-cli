@@ -174,6 +174,8 @@ from devops_cli.roadmap.intake.intake_model import (
     ObservingModel,
     ProposalRequest,
     UnusableProposalError,
+    candidate_fallback_count,
+    clear_fallback_count,
 )
 from devops_cli.roadmap.intake.intake_requests import Spend, planned_requests
 from devops_cli.roadmap.intake.priority import (
@@ -1600,6 +1602,7 @@ class _IntakePlanner:
         shortlist_entries = {entry.number: entry for entry in shortlist if entry.number is not None}
         try:
             with self.run.timing.phase("model", self.run.repo):
+                clear_fallback_count()
                 raw = self.run.model.propose(request)
             with self.run.timing.phase("parse", self.run.repo):
                 judgement, proposal, subject = _resolve_raw(
@@ -1714,7 +1717,7 @@ class _IntakePlanner:
             parent=parent,
             shadow=shadow,
             flag=self._flag(subject, judgement),
-            fallbacks=getattr(self.run.model, "fallbacks", 0),
+            fallbacks=candidate_fallback_count(),
             retitle_title=retitle_title,
         )
 
@@ -2203,6 +2206,7 @@ def _record_failed_candidate(
         CandidateResult.FAILED,
         filed_num or decision.subject.number,
         failure.failure_class,
+        fallbacks=decision.fallbacks,
         tokens=decision.tokens,
         attempt=attempt,
     )

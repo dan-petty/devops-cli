@@ -429,6 +429,16 @@ class RoadmapIntakeError(DevOpsCLIError):
         )
 
 
+class RoadmapIntakeFallbackCountError(DevOpsCLIError):
+    """Raised when an intake model returns a proposal without a published fallback count.
+
+    Intake raises it instead of recording `fallbacks=0` for a candidate whose own decision
+    published no count (#12260).
+    """
+
+    error_code = "ROADMAP_INTAKE_FALLBACK_COUNT_MISSING"
+
+
 class RoadmapMcpUnavailableError(DevOpsCLIError):
     """Raised when the MCP server is unavailable at job start (#3221)."""
 
