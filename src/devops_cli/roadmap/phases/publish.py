@@ -53,7 +53,7 @@ from devops_cli.git.worktree_inventory import git_message
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.commit_title import fitted_message
 from devops_cli.roadmap.plan_read import PlanReadError, group_files
-from devops_cli.roadmap.step_files import MARKDOWN, document_code_spans, parse_task_groups
+from devops_cli.roadmap.step_files import document_code_spans, parse_task_groups
 from devops_cli.security.sanitizer import mask_secrets
 
 _OPERATION = "roadmap.phases.publish"
@@ -101,11 +101,8 @@ def workflow_paths(tasks: str) -> tuple[str, ...]:
     groups = parse_task_groups(tasks)
     candidates: list[str] = [] if groups else list(document_code_spans(tasks))
     for group in groups:
-        prose = "\n".join(
-            token.content for token in MARKDOWN.parse(group.text) if token.type == "inline"
-        )
         try:
-            candidates.extend(group_files(prose).changes)
+            candidates.extend(group_files(group.text).changes)
         except PlanReadError:
             candidates.extend(document_code_spans(group.text))
     paths = (posixpath.normpath(candidate) for candidate in candidates)

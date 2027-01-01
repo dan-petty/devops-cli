@@ -524,15 +524,46 @@ def test_each_git_call_of_publish_has_its_new_folder_as_home(
     assert {(call.env or {}).get("XDG_CONFIG_HOME") for call in calls} == {home}
 
 
-def test_a_fenced_code_block_names_no_workflow_file_of_a_group() -> None:
-    """A `Reads: ... Changes: ...` line inside a fenced code block of a numbered group is no line
-    of the group and names no workflow file (#12402)."""
+QUOTED_LINE = f"Reads: `src/a.py`. Changes: `{WORKFLOW}`.\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            f"```text\n{QUOTED_LINE}```\n\n- [ ] 1.1 Write the document\n",
+            id="code-block-alone",
+        ),
+        pytest.param(
+            f"```text\n{QUOTED_LINE}```\n\n"
+            "Reads: `src/a.py`. Changes: `src/b.py`.\n\n- [ ] 1.1 Write the document\n",
+            id="code-block-before-the-group-line",
+        ),
+        pytest.param(
+            f"- [ ] 1.1 Write the document\n\n    ```text\n    {QUOTED_LINE}    ```\n",
+            id="code-block-indented-in-a-task",
+        ),
+        pytest.param(
+            f"~~~text\n{QUOTED_LINE}~~~\n\n- [ ] 1.1 Write the document\n",
+            id="tilde-fence",
+        ),
+    ],
+)
+def test_a_code_block_names_no_workflow_file_of_a_group(body: str) -> None:
+    """A `Reads: ... Changes: ...` line inside a code block of a numbered group is no line of the
+    group and names no workflow file (#12402)."""
+    tasks = f"# Tasks\n\n## 1. The group\n\n{body}"
+
+    assert workflow_paths(tasks) == ()
+
+
+def test_the_line_of_a_group_after_a_code_block_names_its_workflow_file() -> None:
+    """The own line of a group still names its workflow file after a code block (#12402)."""
     tasks = (
         "# Tasks\n\n## 1. The group\n\n"
-        "```text\n"
-        f"Reads: `src/a.py`. Changes: `{WORKFLOW}`.\n"
-        "```\n\n"
+        f"```text\n{QUOTED_LINE}```\n\n"
+        f"Reads: `src/a.py`. Changes: `{WORKFLOW}`.\n\n"
         "- [ ] 1.1 Write the document\n"
     )
 
-    assert workflow_paths(tasks) == ()
+    assert workflow_paths(tasks) == (WORKFLOW,)

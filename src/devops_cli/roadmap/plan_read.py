@@ -20,6 +20,7 @@ from devops_cli.config.constants import (
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.step_files import (
+    MARKDOWN,
     parse_task_groups,
 )
 
@@ -70,9 +71,10 @@ def created_paths(tasks_md: str) -> list[str]:
 
 
 def group_files(text: str) -> GroupFiles:
-    """The paths of the `Reads: ... Changes: ...` line in the text of a group. Raises
-    `PlanReadError` when the group has no such line."""
-    match = _READS.search(text)
+    """The paths of the `Reads: ... Changes: ...` line in the text of a group. A code block holds
+    no such line. Raises `PlanReadError` when the group has no such line."""
+    prose = "\n".join(token.content for token in MARKDOWN.parse(text) if token.type == "inline")
+    match = _READS.search(prose)
     if match is None:
         raise PlanReadError(_TASKS, MESSAGES.roadmap.plan_read_bad_tasks)
     reads = (

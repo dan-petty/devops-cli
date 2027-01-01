@@ -144,6 +144,27 @@ Reads: `src/a.py`. Changes: `tests/test_b.py`.
     assert (measured.groups, measured.tasks, measured.paths) == (2, 2, 3)
 
 
+def test_plan_size_ignores_a_reads_line_in_a_code_block() -> None:
+    """A `Reads: ... Changes: ...` line inside a code block is no line of the group, so it adds no
+    path to the size (#12402)."""
+    tasks_md = """# Tasks
+
+## 1. First
+
+Reads: `src/a.py`. Changes: `tests/test_a.py`.
+
+```text
+Reads: `src/x.py`. Changes: `src/y.py`.
+```
+
+- [ ] 1.1 First task
+"""
+
+    measured = plan_size({f"{CHANGE_ROOT}/tasks.md": tasks_md})
+
+    assert (measured.groups, measured.tasks, measured.paths) == (1, 1, 2)
+
+
 def test_size_bucket_and_item_class_values_are_bounded() -> None:
     assert [size_bucket_of(count) for count in (0, 1, 2, 3, 4, 5, 7)] == [
         "none",
