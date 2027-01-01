@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.3](https://github.com/dan-petty/devops-cli/compare/v0.461.2...v0.461.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **roadmap:** keep a dependency that the issue names as #N ([#12355](https://github.com/dan-petty/devops-cli/issues/12355)) ([f50f2c5](https://github.com/dan-petty/devops-cli/commit/f50f2c5a750dc15bf3b2a5a2305f13780cf469f8))
+
 ## [0.461.2](https://github.com/dan-petty/devops-cli/compare/v0.461.1...v0.461.2) (2027-01-01)
 
 
