@@ -109,6 +109,15 @@ def github_api(github_api_and_gh: tuple[GitHubApiFake, ProcessFake]) -> GitHubAp
     return api
 
 
+_PASSED_RUN: dict[str, Any] = {
+    "__typename": "CheckRun",
+    "name": "Tests & Coverage",
+    "status": "COMPLETED",
+    "conclusion": "SUCCESS",
+}
+_FAILED_RUN: dict[str, Any] = {**_PASSED_RUN, "conclusion": "FAILURE"}
+
+
 def _graphql_pr_node(
     number: int,
     head: str,
@@ -123,7 +132,7 @@ def _graphql_pr_node(
     title: str = "feat: test",
     base_ref: str = "main",
     labels: tuple[str, ...] = (),
-    contexts: list[dict[str, Any]] | None = None,
+    contexts: Sequence[dict[str, Any] | None] | None = None,
     head_ref: str | None = None,
     auto_merge: bool = False,
 ) -> dict[str, Any]:
@@ -2573,6 +2582,47 @@ def test_watch_row_marks_ready_bot_plan_draft(
     updated_item = store.item(issue_num)
     assert updated_item is not None
     assert updated_item.job_record.get(StageRecordKey.READY) == str(pr_num)
+
+
+@pytest.mark.parametrize(
+    ("contexts", "ready"),
+    [([_PASSED_RUN, None], True), ([None, _FAILED_RUN], False), ([None], False)],
+    ids=["beside a passed run", "beside a failed run", "alone"],
+)
+def test_a_commit_status_that_the_app_cannot_read_is_no_check(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    contexts: list[dict[str, Any] | None],
+    ready: bool,
+) -> None:
+    """GitHub gives `null` for a commit status, because the App has no permission for statuses.
+    The row judges the pull request by its check runs, and a head with no check run is not green.
+    Such a node on a pull request of Renovate does not stop the round (#12359)."""
+    issue_num = store.seed_issue("Plan Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    branch = f"feat/{issue_num}-test"
+    pr_num = store.seed_pull("plan: my plan", head_ref=branch, draft=True)
+    item = store.item(issue_num)
+    assert item is not None
+    store.set_marks(item, {StageRecordKey.PR: str(pr_num), StageRecordKey.BRANCH: branch})
+    update = _graphql_pr_node(
+        900, HEAD_NEW, author="dan-petty-renovate", contexts=[_PASSED_RUN, None]
+    )
+    plan = _graphql_pr_node(
+        pr_num,
+        HEAD_PASS,
+        head_ref=branch,
+        is_draft=True,
+        author="devops-cli-service[bot]",
+        contexts=contexts,
+    )
+    _route_graphql(github_api, [update, plan])
+    _route_draft(github_api, pr_num, branch)
+
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    assert res.marked_ready == ((pr_num,) if ready else ())
 
 
 def test_a_defects_record_for_the_head_holds_a_green_plan_draft(

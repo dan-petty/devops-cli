@@ -257,7 +257,7 @@ def test_the_title_fits(title: str, summary: str) -> None:
     assert summary_length(written) <= SUMMARY_MAX_CHARS
 
 
-def _node(number: int, *, author: str, contexts: list[dict[str, Any]]) -> dict[str, Any]:
+def _node(number: int, *, author: str, contexts: list[dict[str, Any] | None]) -> dict[str, Any]:
     return {
         "number": number,
         "title": "chore(deps): update httpx2 to v2.18.4",
@@ -315,6 +315,7 @@ ARTIFACTS = {
     [
         ([_run("Lint", "FAILURE", 3), _run("Test", "SUCCESS", 3)], ("Lint",)),
         ([_run("Lint", "FAILURE", 3), ARTIFACTS], ("Lint", "renovate/artifacts")),
+        ([_run("Lint", "FAILURE", 3), None], ("Lint",)),
         ([_run("Lint", "FAILURE", 3), _run("Lint", "SUCCESS", 4)], ()),
         ([_run("Lint", "FAILURE", 11)], ()),
         ([_run("Lint", "FAILURE", 3), RUNNING], ()),
@@ -325,6 +326,7 @@ ARTIFACTS = {
     ids=[
         "failed",
         "commit status",
+        "commit status that the App cannot read",
         "passed on a new run",
         "new failure",
         "running",
@@ -337,7 +339,7 @@ def test_the_watch_row_files_from_its_read(
     store: InMemoryRoadmapStore,
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
     tmp_path: Path,
-    contexts: list[dict[str, Any]],
+    contexts: list[dict[str, Any] | None],
     checks: tuple[str, ...],
 ) -> None:
     connection = {
