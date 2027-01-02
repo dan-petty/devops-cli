@@ -286,6 +286,11 @@ When the model call of an item fails, refine SHALL record `refine.failed_at`, `r
 - **WHEN** a second reply on the same body never validates
 - **THEN** the item waits on a body edit and the three keys are cleared
 
+#### Scenario: A refused or spent provider key
+- **WHEN** the provider refuses the key of the model call of a P2 item, or answers that the account has too few credits
+- **THEN** the job record holds the time, the step and the class `provider` or `spend_limit`, the unit ends with the error of the credentials, and the next round sends no request for the item until 1 hour later
+- **AND** the failure changes no `refine.tries`, no Status, no label and no comment
+
 ### Requirement: A round whose model call worked clears the failed class
 A round whose model call worked SHALL clear `refine.failed_at`, `refine.failed_step` and `refine.failed_class` from the job record, whether the round refined the item or ended in a job failure.
 

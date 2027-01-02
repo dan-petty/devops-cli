@@ -103,8 +103,8 @@ logger = logging.getLogger(__name__)
 
 class ModelFailure(OutputModel):
     """The model call that ended a model phase, without the item: `RefineFailure` with the names of
-    its classes. `credentials` is set when the provider refused the key, which says nothing about
-    the item (#8184)."""
+    its classes. `credentials` is set when the provider refused the key, which ends the unit with
+    the exit code of refused credentials (#8184)."""
 
     error: str = Field(pattern=r"^[A-Za-z_]{1,64}$")
     failure_class: FailureClass
@@ -620,12 +620,11 @@ def publish_refine(store: RoadmapStore, folders: RunFolders, *, repo: str, item:
         failure = next((part.failure for part in outputs if part.failure is not None), None)
         if failure is not None and state.round_ is not None:
             failed.append(failure.for_item(state.round_.item))
+            writer.settle(failed[0])
             if failure.credentials:
-                writer.refuse_key(failed[0])
                 raise AICredentialsError(
                     MESSAGES.roadmap.refine_phase_key_refused.format(error=failure.error)
                 )
-            writer.settle(failed[0])
         elif (result := _result(store, state, decided, judged)) is not None:
             refined.append(result)
             writer.settle(result)

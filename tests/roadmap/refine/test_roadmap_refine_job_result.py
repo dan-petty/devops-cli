@@ -334,11 +334,11 @@ def test_a_round_that_a_refused_key_ends_logs_the_error_line_of_its_item(
 ) -> None:
     """A refused key ends the round at the first model call of its first item. The round logs
     the `error` line of that item with the class of the error, so the result lines show the
-    outage, writes nothing to the item, because a refused key says nothing about it, and raises
-    the error as before (#8184)."""
+    outage, writes only the job record of the item, because a refused key says nothing about its
+    text, and raises the error as before (#8184, #12463)."""
     first, _second = seed_new_items(store, ("P1-High", "P2-Medium"))
     model_fake.route_error(lambda prompt: True, refused)
-    written = list(store.writes)
+    before = len(store.writes)
 
     with caplog.at_level(logging.INFO), pytest.raises(type(refused)) as raised:
         run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
@@ -354,7 +354,7 @@ def test_a_round_that_a_refused_key_ends_logs_the_error_line_of_its_item(
         "class": klass,
         "infra": "true",
     }
-    assert (store.writes, store.comments_on(first)) == (written, [])
+    assert (set(store.writes[before:]), store.comments_on(first)) == ({"set_marks"}, [])
 
 
 def test_a_write_that_fails_logs_the_error_and_the_class_of_the_write(
