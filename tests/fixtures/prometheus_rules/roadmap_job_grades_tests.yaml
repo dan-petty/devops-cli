@@ -492,7 +492,7 @@ tests:
     interval: 1h
     input_series:
       - series: 'up{job="roadmap-service"}'
-        values: '1x100'
+        values: '1x101'
       # One result sample at 20h: more than 3 hours and less than 7 days before the evaluation at 100h.
       - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
         values: '_x20 1 _x79'
@@ -513,7 +513,7 @@ tests:
     interval: 1h
     input_series:
       - series: 'up{job="roadmap-service"}'
-        values: '1x100'
+        values: '1x101'
       # One result sample at 20h: more than 3 hours and less than 7 days before the evaluation at 100h.
       - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
         values: '_x20 1 _x79'
@@ -526,7 +526,7 @@ tests:
     interval: 1h
     input_series:
       - series: 'up{job="roadmap-service"}'
-        values: '1x100'
+        values: '1x101'
       # One result sample at 20h: more than 3 hours and less than 7 days before the evaluation at 100h.
       - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
         values: '_x20 1 _x79'
