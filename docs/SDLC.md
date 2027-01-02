@@ -269,6 +269,9 @@ The `Trivy Databases` workflow runs two times a day, at 01:23 and 13:23 UTC, and
 #### The image rescan (`image-rescan.yml`, `rescan`)
 The `Image Rescan` workflow runs weekly on Monday at 04:45 UTC on a matrix across each image that `publish.yml` publishes: `service`, `runner`, `mcp-server`, and `devcontainer` (#6406). A new published image joins the matrix in the same pull request. It scans the `:latest` tag of each image from GitHub Container Registry with `.github/actions/image-scan` at exit code 0, and uploads the SARIF report to GitHub Code Scanning under category `trivy-image-<name>`.
 
+#### The agent safety check (`agent-safety-check.yml`, `report`)
+The `Agent Safety Check` workflow runs `devops scan agents` on this repository, from the published runner image. It writes the report to the page of the run. [The guide](AGENT_SAFETY_CHECK.md) gives the same file to other repositories, and a test keeps the two equal. So the file names nothing of this repository except the image. It runs on manual dispatch (`workflow_dispatch`), and on a pull request that changes the file. Renovate moves the image in the two files once a month, and that pull request runs the new image. The check is not required.
+
 ---
 
 ### Phase 5: automated code review & peer review governance

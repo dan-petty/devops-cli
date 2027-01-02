@@ -1,0 +1,33 @@
+name: Agent Safety Check
+
+# Reports who can change the files that AI agents obey, and what those agents can do. The report is
+# on the page of the run. Any repository can use this file with no change: the guide is
+# https://github.com/dan-petty/devops-cli/blob/main/docs/AGENT_SAFETY_CHECK.md
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/agent-safety-check.yml"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Agent Safety Check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # The check reads the repository and changes nothing.
+
+    steps:
+      - name: Write the Report to the Page of the Run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/dan-petty/devops-cli/runner:v0.462.1@sha256:2db5a31220ac42e233c91f1bdde52e3ed6563420f29fccb4d631224dc4ed77fb
+        run: |
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --env GH_TOKEN \
+            "$IMAGE" scan agents "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

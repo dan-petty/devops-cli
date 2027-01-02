@@ -15,6 +15,7 @@
 - [Routine Tasks](ROUTINE_TASKS.md) — Operational task matrix, cadences, and engineering methodology.
 - [SDLC Workflow](SDLC.md) — Software development lifecycle and branch governance policies.
 - [One Agent-Built Change](ONE_AGENT_CHANGE.md) — A real change from issue to release, with the two reviews that stopped it.
+- [Check Your Own Repository](AGENT_SAFETY_CHECK.md) — One workflow file that reports who can change what AI agents obey.
 - [Testing Guide](TESTING.md) — Testing vocabulary, test doubles, and quality gate standards.
 - [Design Spec](DESIGN.md) — The design tokens, their build, and the palette, type, layout, chart and table rules of each artifact.
 - [AI and RAG Cheatsheet](cheatsheets/ai_and_rag.md) — Managed repository ingestion and semantic search reference.

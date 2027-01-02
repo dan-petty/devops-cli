@@ -35,6 +35,13 @@
       "depNameTemplate": "python",
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The runner image of the agent safety check, in the workflow and in the guide that gives the same file to other repositories.",
+      "managerFilePatterns": ["/^\\.github/workflows/agent-safety-check\\.yml$/", "/^docs/AGENT_SAFETY_CHECK\\.md$/"],
+      "matchStrings": ["IMAGE: (?<depName>ghcr\\.io/dan-petty/devops-cli/runner):(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -158,6 +165,11 @@
       "matchFileNames": [".github/workflows/pages.yml"],
       "matchPackageNames": ["dan-petty/github-workflows"],
       "enabled": true
+    },
+    {
+      "description": "Each release publishes a runner image, and there are several releases a day. The agent safety check takes a new one on the first day of a month.",
+      "matchPackageNames": ["ghcr.io/dan-petty/devops-cli/runner"],
+      "schedule": ["* * 1 * *"]
     }
   ]
 }
