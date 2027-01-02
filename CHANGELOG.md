@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.34](https://github.com/dan-petty/devops-cli/compare/v0.461.33...v0.461.34) (2027-01-02)
+
+
+### Bug Fixes
+
+* **security:** remove the ignore entry of the fixed Pillow finding ([#12457](https://github.com/dan-petty/devops-cli/issues/12457)) ([9f0b48a](https://github.com/dan-petty/devops-cli/commit/9f0b48a3e7728a942228fbc84c43d54efe4cf96a))
+
 ## [0.461.33](https://github.com/dan-petty/devops-cli/compare/v0.461.32...v0.461.33) (2027-01-02)
 
 
