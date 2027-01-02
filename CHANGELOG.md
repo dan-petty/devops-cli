@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.29](https://github.com/dan-petty/devops-cli/compare/v0.461.28...v0.461.29) (2027-01-02)
+
+
+### Bug Fixes
+
+* **monitoring:** keep the missing-results alert quiet when no job ([#12445](https://github.com/dan-petty/devops-cli/issues/12445)) ([4f04ba0](https://github.com/dan-petty/devops-cli/commit/4f04ba03b465c2d90f0bebcabd62f43240f9079e))
+
 ## [0.461.28](https://github.com/dan-petty/devops-cli/compare/v0.461.27...v0.461.28) (2027-01-02)
 
 
