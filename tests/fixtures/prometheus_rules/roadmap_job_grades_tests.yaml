@@ -471,6 +471,9 @@ tests:
         values: '1x169'
       - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
         values: '_x20 1 _x148'
+      # 5 or more ended roadmap-refine runs in the last 3 hours (#12443).
+      - series: 'argo_workflows_workflowtemplate_triggered_total{exported_namespace="devops",name="roadmap-refine",phase="Succeeded"}'
+        values: '0+2x169'
     alert_rule_test:
       # eval_time 16h has the sample inside [3h] -> quiet; eval_time 20h -> wait [168h..20h] at 20h: no! 20h has sample at 20h -> use eval_time 100h where 20h is >3h old and <7d old!
       - eval_time: 100h
@@ -479,8 +482,58 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "Roadmap job result series had no sample in the last 3 hours"
-              description: "Prometheus holds a `devops_cli:job_attempts:count1m` sample in the last 7 days but none in the last 3 hours while `up{job=\"roadmap-service\"}` is 1. Check the Loki ruler, remote write, and result log format (docs/CLUSTER.md, Roadmap service)."
+              summary: "Roadmap jobs ended with no result sample in the last 3 hours"
+              description: "Prometheus holds a `devops_cli:job_attempts:count1m` sample in the last 7 days but none in the last 3 hours while `up{job=\"roadmap-service\"}` is 1 and 5 or more runs of roadmap-alternatives, roadmap-implement, roadmap-refine or roadmap-stage ended in the last 3 hours. The alert holds for 15m. Check the Loki ruler, remote write, and result log format (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 10h
+        alertname: RoadmapJobResultsMissing
+        exp_alerts: []
+
+  - name: RoadmapJobResultsMissing fires with 5 or more ended runs and no result sample in 3h (#12443)
+    interval: 1h
+    input_series:
+      - series: 'up{job="roadmap-service"}'
+        values: '1x101'
+      # One result sample at 20h: more than 3 hours and less than 7 days before the evaluation at 100h.
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '_x20 1 _x79'
+      # 6 ended roadmap-refine runs in the last 3 hours.
+      - series: 'argo_workflows_workflowtemplate_triggered_total{exported_namespace="devops",name="roadmap-refine",phase="Succeeded"}'
+        values: '0+2x99'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: RoadmapJobResultsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Roadmap jobs ended with no result sample in the last 3 hours"
+              description: "Prometheus holds a `devops_cli:job_attempts:count1m` sample in the last 7 days but none in the last 3 hours while `up{job=\"roadmap-service\"}` is 1 and 5 or more runs of roadmap-alternatives, roadmap-implement, roadmap-refine or roadmap-stage ended in the last 3 hours. The alert holds for 15m. Check the Loki ruler, remote write, and result log format (docs/CLUSTER.md, Roadmap service)."
+
+  - name: RoadmapJobResultsMissing stays quiet with no ended run in 3h (#12443)
+    interval: 1h
+    input_series:
+      - series: 'up{job="roadmap-service"}'
+        values: '1x101'
+      # One result sample at 20h: more than 3 hours and less than 7 days before the evaluation at 100h.
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '_x20 1 _x79'
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: RoadmapJobResultsMissing
+        exp_alerts: []
+
+  - name: RoadmapJobResultsMissing stays quiet when only roadmap-sweep runs end (#12443)
+    interval: 1h
+    input_series:
+      - series: 'up{job="roadmap-service"}'
+        values: '1x101'
+      # One result sample at 20h: more than 3 hours and less than 7 days before the evaluation at 100h.
+      - series: 'devops_cli:job_attempts:count1m{roadmap_job="stage", repo="example/app", version="1.0.0", success="true", first_pass="true", infra="false", failure_class="none"}'
+        values: '_x20 1 _x79'
+      # 6 ended roadmap-sweep runs in the last 3 hours; roadmap-sweep writes no result line.
+      - series: 'argo_workflows_workflowtemplate_triggered_total{exported_namespace="devops",name="roadmap-sweep",phase="Succeeded"}'
+        values: '0+2x99'
+    alert_rule_test:
+      - eval_time: 100h
         alertname: RoadmapJobResultsMissing
         exp_alerts: []
