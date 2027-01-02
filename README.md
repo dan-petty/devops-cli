@@ -67,6 +67,10 @@ $ devops review path Dockerfile --no-pre-analysis --no-group-analysis
 
 [One agent-built change, from issue to release](docs/ONE_AGENT_CHANGE.md) shows these checks on a real pull request that the reviews stopped two times.
 
+## Try it on your own repository
+
+[One workflow file](docs/AGENT_SAFETY_CHECK.md) reports who can change the files that AI agents obey in your GitHub repository, and what those agents can do. You install nothing, and the check only reads.
+
 ## Quick start
 
 ```bash

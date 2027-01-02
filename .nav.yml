@@ -8,6 +8,7 @@ nav:
       - Overview: docs/index.md
       - docs/SDLC.md
       - docs/ONE_AGENT_CHANGE.md
+      - docs/AGENT_SAFETY_CHECK.md
       - docs/ROADMAP_WORKFLOW.md
       - docs/CLUSTER.md
       - docs/SERVICE_PATTERNS.md
