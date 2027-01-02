@@ -706,16 +706,16 @@ tests:
   - name: A spent provider key fires for a stage Job, an implement Job and a suspended row; another class and a workstation do not
     interval: 1m
     input_series:
-      # The stage and implement row pods send their counters over OTLP, so the rule reads
-      # job="roadmap-sweep" (#11126). The suspended gauge is the recorded gauge of the newest pod.
-      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", repo="example/app", result="failed", class="spend_limit"}'
-        values: '0x10 1x80'
-      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", repo="example/other", result="failed", class="ci_infra"}'
-        values: '0x10 1x80'
-      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", repo="example/impl", class="spend_limit"}'
-        values: '0x10 1x80'
-      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", repo="example/other", class="provider"}'
-        values: '0x10 1x80'
+      # The Loki recording rule devops_cli:job_spend_limit:count1m counts the result lines of
+      # the jobs by roadmap_job and repo. The suspended gauge is the recorded gauge of the newest pod.
+      - series: 'devops_cli:job_spend_limit:count1m{roadmap_job="stage", repo="example/app"}'
+        values: '0x10 1x5 0x75'
+      - series: 'devops_cli:job_spend_limit:count1m{roadmap_job="stage", repo="example/other"}'
+        values: '0x90'
+      - series: 'devops_cli:job_spend_limit:count1m{roadmap_job="implement", repo="example/impl"}'
+        values: '0x10 1x5 0x75'
+      - series: 'devops_cli:job_spend_limit:count1m{roadmap_job="implement", repo="example/other"}'
+        values: '0x90'
       - series: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/row", row="refine", class="spend_limit"}'
         values: '0x10 1x30 0x50'
       - series: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/other", row="refine", class="provider"}'
@@ -738,19 +738,19 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              description: "A model call of the roadmap Service or of a roadmap Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
           - exp_labels:
               severity: critical
               repo: example/impl
             exp_annotations:
               summary: "The provider key or a gateway budget for example/impl reached its spend limit, so model calls fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/impl hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              description: "A model call of the roadmap Service or of a roadmap Job of example/impl hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
           - exp_labels:
               severity: critical
               repo: example/row
             exp_annotations:
               summary: "The provider key or a gateway budget for example/row reached its spend limit, so model calls fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/row hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              description: "A model call of the roadmap Service or of a roadmap Job of example/row hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 80m
         alertname: RoadmapProviderKeySpendLimit
         exp_alerts: []

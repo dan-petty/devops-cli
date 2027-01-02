@@ -541,6 +541,7 @@ SERVED_SERIES = frozenset(
         # (`k8s/devops/monitoring/loki-rules-values.yaml`, #9612).
         "devops_cli:job_attempts:count1m",
         "devops_cli:job_cost_usd_micros:sum1m",
+        "devops_cli:job_spend_limit:count1m",
         "devops_cli:job_gh_requests:sum1m",
         "devops_cli:job_model_calls:sum1m",
         "devops_cli:job_seconds:sum1m",

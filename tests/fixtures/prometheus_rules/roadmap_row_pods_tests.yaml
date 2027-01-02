@@ -13,10 +13,10 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  - name: The stage counter of a row pod with job roadmap-sweep fires the provider spend limit alert
+  - name: The recorded spend limit count of the stage Job fires the provider spend limit alert at once and stops 1 hour after the sample
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", result="failed", class="spend_limit"}'
+      - series: 'devops_cli:job_spend_limit:count1m{roadmap_job="stage", repo="example/app"}'
         values: '0 1'
     alert_rule_test:
       - eval_time: 2m
@@ -27,7 +27,28 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              description: "A model call of the roadmap Service or of a roadmap Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 62m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts: []
+
+  - name: A suspended row of class spend_limit fires the provider spend limit alert; another class stays quiet
+    interval: 1m
+    input_series:
+      - series: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/app", row="refine", class="spend_limit"}'
+        values: '1x10'
+      - series: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/other", row="refine", class="provider"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              repo: example/app
+            exp_annotations:
+              summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a roadmap Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
 
   - name: The fix-checks counter of a row pod with job roadmap-sweep fires the alert; another job does not
     interval: 1m
@@ -189,7 +210,7 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              description: "A model call of the roadmap Service or of a roadmap Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 115m
         alertname: RoadmapProviderKeySpendLimit
         exp_alerts: []

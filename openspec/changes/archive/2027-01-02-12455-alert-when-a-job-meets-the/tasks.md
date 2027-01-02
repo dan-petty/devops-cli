@@ -5,7 +5,7 @@
 Kind: behavior. One pull request: the promtool cases, the Loki recording rule, the alert rule and
 the served-series list.
 
-- [ ] 1.1 Update the promtool cases first. In
+- [x] 1.1 Update the promtool cases first. In
   `tests/fixtures/prometheus_rules/roadmap_row_pods_tests.yaml`, replace the case
   `The stage counter of a row pod with job roadmap-sweep fires the provider spend limit alert`
   with a case that supplies one sample of `1` for
@@ -26,7 +26,7 @@ the served-series list.
   expected annotations to the same description. The promtool run fails on the base because the
   alert still reads the two counters and has the old description.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -k promtool`
-- [ ] 1.2 Add the Loki recording rule `devops_cli:job_spend_limit:count1m` to the group
+- [x] 1.2 Add the Loki recording rule `devops_cli:job_spend_limit:count1m` to the group
   `roadmap-job-results` in `k8s/devops/monitoring/loki-rules-values.yaml`. Use the selector and
   pipeline of `devops_cli:job_attempts:count1m` at line 18, capture the failure class with
   `class=(?P<class>\S+)`, filter `class="spend_limit"`, and keep only `roadmap_job` and `repo`
@@ -34,7 +34,7 @@ the served-series list.
   the other rules of the group use it.
   - Verification: `$ uv run pre-commit run check-yaml --all-files`
   - Verification: `$ git grep -n -A2 'devops_cli:job_spend_limit:count1m' -- k8s/devops/monitoring/loki-rules-values.yaml`
-- [ ] 1.3 Change `RoadmapProviderKeySpendLimit` in group `roadmap-service` of
+- [x] 1.3 Change `RoadmapProviderKeySpendLimit` in group `roadmap-service` of
   `k8s/devops/monitoring/prometheus-rules-values.yaml`: replace its two counter branches with
   `sum by (repo) (sum_over_time(devops_cli:job_spend_limit:count1m[1h])) > 0`, keep
   `or max by (repo) (repo_row_class:devops_cli_service_job_suspended:max{class="spend_limit"}) > 0`,
@@ -48,14 +48,14 @@ the served-series list.
   (docs/CLUSTER.md, Roadmap service).
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -k promtool`
   - Verification: `$ uv run pre-commit run pint --hook-stage manual --all-files`
-- [ ] 1.4 Add `"devops_cli:job_spend_limit:count1m"` to `SERVED_SERIES` in
+- [x] 1.4 Add `"devops_cli:job_spend_limit:count1m"` to `SERVED_SERIES` in
   `tests/prometheus/test_k8s_monitoring_alerting.py` beside the other six
   `devops_cli:job_*` series that the Loki ruler remote-writes.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -k "served or record"`
-- [ ] 1.5 Confirm that the new Loki rule keeps the result-line selector that the report uses, by
+- [x] 1.5 Confirm that the new Loki rule keeps the result-line selector that the report uses, by
   the existing selector-agreement test.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_job_grade_report.py -k recording_rules`
-- [ ] 1.6 Confirm that the alert rule file names no old counter for this alert.
+- [x] 1.6 Confirm that the alert rule file names no old counter for this alert.
   - Verification: `! git grep -n -e devops_cli_service_stage_jobs_total -e devops_cli_service_implement_failures_total -- k8s/devops/monitoring/prometheus-rules-values.yaml`
 
 ## 2. Alert and stage counter documents
@@ -63,7 +63,7 @@ the served-series list.
 Kind: other. One pull request: the alert row and the stage counter sentence in
 `docs/CLUSTER.md`.
 
-- [ ] 2.1 Correct the `RoadmapProviderKeySpendLimit` row of the `## Alerting` table in
+- [x] 2.1 Correct the `RoadmapProviderKeySpendLimit` row of the `## Alerting` table in
   `docs/CLUSTER.md`: state that a model call of the Service or of a roadmap Job failed with the
   class `spend_limit`, that the Loki recording rule `devops_cli:job_spend_limit:count1m` counts the
   result lines of `stage`, `implement`, `refine`, `review`, `fix_checks` and `alternatives` by
@@ -71,7 +71,7 @@ Kind: other. One pull request: the alert row and the stage counter sentence in
   holds the alert, and remove the sentence that the stage and implement rows count the failed Job
   in the old counters. Keep the gateway log command and the person step in the `Do this` cell.
   - Verification: `$ uv run devops docs check`
-- [ ] 2.2 Correct the sentence at the end of `Submit and recovery` in `docs/CLUSTER.md` that says
+- [x] 2.2 Correct the sentence at the end of `Submit and recovery` in `docs/CLUSTER.md` that says
   the row counts each Job in `devops_cli_service_stage_jobs_total`: state that the counter holds
   only the Jobs that the row creates or finds by 409 (`created` and `existed`) and the Jobs that
   ended with no check-in (`evicted`, `deadline`, `failed` and `succeeded`), and no Job that checked
