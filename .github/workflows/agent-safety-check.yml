@@ -30,4 +30,4 @@ jobs:
           IMAGE: ghcr.io/dan-petty/devops-cli/runner:v0.462.1@sha256:2db5a31220ac42e233c91f1bdde52e3ed6563420f29fccb4d631224dc4ed77fb
         run: |
           docker run --rm --cap-drop ALL --security-opt no-new-privileges --env GH_TOKEN \
-            "$IMAGE" scan agents "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+            "$IMAGE" scan agents "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
