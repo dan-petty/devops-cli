@@ -3,7 +3,8 @@ the selection leaves the item out until the wait of its class has passed (#4061)
 
 A timeout or a dropped stream is class `provider` and waits 1 hour. A reply that never validates
 is class `parser` and waits 6 hours. The item is not marked as at fault for a failure that its text
-did not cause. A success clears the three keys. `--item` overrules the wait.
+did not cause. A success clears the three keys. `--item` overrules the wait. A refused or spent
+provider key records the same keys, because the round of the Service makes no model call (#12463).
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import pytest
 
 from devops_cli.ai.client.models import (
     AIClientError,
+    AICredentialsError,
+    AIKeySpendLimitError,
     OutputTokenLimitError,
     ReplyRejectedError,
     StructuredOutputValidationError,
@@ -33,6 +36,7 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.stores.store import RefineRecordKey
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import (
     NO_OPEN_TOOL,
@@ -43,6 +47,7 @@ from tests.support.roadmap_refine import (
     refine_round,
     requests_per_item,
     require_item,
+    run_refine_adapter,
     seed_new_items,
 )
 
@@ -180,6 +185,49 @@ def test_the_next_round_skips_the_item_until_the_time_passes_and_takes_the_other
         2,
         ((START + HOUR + _waited(clock)).isoformat(), "investigate", "provider"),
     )
+
+
+@pytest.mark.parametrize(
+    ("refused", "klass"),
+    [
+        pytest.param(AICredentialsError("HTTP 401"), "provider", id="refused-key"),
+        pytest.param(AIKeySpendLimitError("HTTP 402"), "spend_limit", id="spend-limit"),
+    ],
+)
+def test_a_refused_key_holds_its_item_for_the_wait_of_the_class(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    clock: ClockFake,
+    refused: AICredentialsError,
+    klass: str,
+) -> None:
+    """The Service creates one unit for each selected item, so only the record of the item stops a
+    new unit in each round while the provider refuses the key (#12463). The failure still ends the
+    round, and it changes no try, no Status and no comment."""
+    (first,) = seed_new_items(store, ("P2-Medium",))
+    model_fake.route_error(lambda prompt: True, refused)
+
+    with pytest.raises(type(refused), match="HTTP 40"):
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
+    marks, asked = _marks(store, first), len(model_fake.calls)
+    item = require_item(store, first)
+    clock.shift(59 * MINUTE)
+    run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
+    held = len(model_fake.calls) - asked
+    clock.shift(MINUTE)
+    with pytest.raises(type(refused), match="HTTP 40"):
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
+
+    assert (
+        marks,
+        held,
+        len(model_fake.calls) > asked,
+        item.status,
+        item.job_record.get(RefineRecordKey.TRIES),
+        item.job_record.get(RefineRecordKey.FAILED_BODY_HASH),
+        store.comments_on(first),
+    ) == ((START.isoformat(), "investigate", klass), 0, True, "New", None, None, [])
 
 
 def test_a_success_clears_the_three_keys(

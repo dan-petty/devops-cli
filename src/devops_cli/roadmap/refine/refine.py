@@ -114,7 +114,8 @@ person wait with no version is dated by the time of refine's last comment, and a
 no version counts as older.
 A model call that fails skips only its item: refine writes the others, then fails with
 `RoadmapRefineError` naming each skipped item, its error's class and its schema violation count.
-Rejected credentials still stop the run at the first item.
+Rejected credentials still stop the run at the first item, and the record of that item holds the
+failure as for each other failed call (#12463).
 An item whose refined body would pass the size limit is recorded rather than tried again: apply
 writes no body and records the hashes of the body it saw, so the item reads as unchanged until its
 body changes. A reply about an item that never validated (`StructuredOutputValidationError`,
@@ -7365,11 +7366,12 @@ def _refine_candidate_safe(
             reads=reads,
         )
     except AICredentialsError as refused:
-        # A refused key says nothing about the item, so the round writes nothing to it.
-        # The error line of the item shows the outage in the result lines (#8184).
+        # A refused or spent key ends the round. `settle` logs the error line of the item (#8184)
+        # and records the time and the class of the failure. Without that record, the Service
+        # starts a unit of the item again in each round (#12463).
         failure = RefineFailure.of(cand, refused)
         if writer is not None:
-            writer.refuse_key(failure)
+            writer.settle(failure)
         else:
             _log_attempt(repo, failure, runs=_ONE_RUN)
         raise
@@ -8190,26 +8192,9 @@ class RefineWriter:
         """The check-out of `number` that this writer holds, or None."""
         return self._units.get(number)
 
-    def refuse_key(self, failure: RefineFailure) -> None:
-        """Log the result line of an item whose model key the provider refused, and check the item
-        in. A refused key says nothing about the item, so nothing else is written (#8184)."""
-        number = failure.item.number
-        attempt = self.current_item_attempt(number)
-        _log_attempt(self._repo, failure, runs=self._runs, attempt=attempt)
-        self.finish_item(number, _ATTEMPT_ERROR)
-
     def current_item_attempt(self, number: int) -> int | None:
         """Return the tracked attempt number of `number` if checked out in this round (#7077)."""
         return self._attempts.get(number)
-
-    def finish_item(self, number: int, result: str) -> None:
-        """Check in `number` when a sub-step aborts before `settle` (#5524)."""
-        from devops_cli.roadmap.checkout import CheckoutJob, check_in
-
-        unit = self._units.pop(number, None)
-        self._attempts.pop(number, None)
-        if unit is not None:
-            check_in(self._store, number, CheckoutJob.REFINE, unit=unit, result=result)
 
     def drop_unit(self, number: int) -> None:
         """Forget a tracked unit when the issue no longer exists."""
