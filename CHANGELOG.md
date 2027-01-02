@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.32](https://github.com/dan-petty/devops-cli/compare/v0.461.31...v0.461.32) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update chart.js to v4.6.5 ([#12434](https://github.com/dan-petty/devops-cli/issues/12434)) ([a6fb898](https://github.com/dan-petty/devops-cli/commit/a6fb8984da08d7c968390bf06887787aeb20d442))
+
 ## [0.461.31](https://github.com/dan-petty/devops-cli/compare/v0.461.30...v0.461.31) (2027-01-02)
 
 
