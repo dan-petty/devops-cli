@@ -18,7 +18,7 @@ Group `roadmap-job-grades` in `k8s/devops/monitoring/prometheus-rules-values.yam
 The alert `RoadmapJobResultsMissing` SHALL fire only when 5 or more runs of `roadmap-alternatives`, `roadmap-implement`, `roadmap-refine` or `roadmap-stage` ended in the last 3 hours, and it SHALL stay quiet when no such run ended.
 
 #### Scenario: No ended run in 3 hours keeps the alert quiet
-- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py -k promtool` runs the case of `tests/fixtures/prometheus_rules/roadmap_job_grades_tests.yaml` that supplies a result sample in 7 days, none in 3 hours, `up{job="roadmap-service"} == 1` and no ended run of the four templates in 3 hours
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py -k promtool` runs the case of `tests/fixtures/prometheus_rules/roadmap_job_grades_tests.yaml` that supplies a result sample more than 3 hours and less than 7 days before the evaluation, `up{job="roadmap-service"} == 1` and no ended run of the four templates in 3 hours
 - **THEN** promtool reports `RoadmapJobResultsMissing` quiet, though the rule without the run condition reports it active in that case
 
 #### Scenario: Runs of roadmap-sweep alone keep the alert quiet

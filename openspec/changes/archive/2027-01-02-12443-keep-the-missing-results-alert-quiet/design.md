@@ -55,8 +55,8 @@ values file reads that counter at `k8s/devops/monitoring/prometheus-rules-values
   evaluations**, as the header of `tests/fixtures/prometheus_rules/roadmap_job_grades_tests.yaml`
   requires for the budget check `test_no_promtool_case_evaluates_more_rounds_than_the_budget`.
   The three cases each feed the counter with a burst of 5 runs in 3 hours, with no burst, and
-  with a burst of `roadmap-sweep` runs, and one `devops_cli:job_attempts:count1m` sample 7 days
-  or more before the evaluation.
+  with a burst of `roadmap-sweep` runs, and one `devops_cli:job_attempts:count1m` sample more
+  than 3 hours and less than 7 days before the evaluation.
 
 ## Rejected alternatives
 

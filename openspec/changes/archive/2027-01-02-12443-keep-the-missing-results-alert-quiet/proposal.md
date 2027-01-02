@@ -5,7 +5,7 @@
 The alert `RoadmapJobResultsMissing` fires when the roadmap Service is idle, because its
 expression reads the result series alone and never asks whether a job ran (#12443). Of the four
 fires in the 16 days before 2027-01-02, two had fewer than 5 runs that ended in the last 3 hours
-and reported no lost result, and each fire made an incident issue and used jobs of the Service.
+and reported no lost result.
 The alert must fire only when runs ended in the last 3 hours and no result sample arrived.
 
 ## What Changes
