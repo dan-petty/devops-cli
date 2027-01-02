@@ -610,10 +610,17 @@ _CLASS_MATCHER = re.compile(r'\bclass\s*(?:=~|!~|=|!=)\s*"([^"]*)"')
 
 
 def failure_class_values(expression: str) -> list[str]:
-    """Return failure-class values matched on `devops_cli_service_implement_failures_total`."""
-    from devops_cli.config.constants import CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
+    """Return failure-class values matched on `devops_cli_service_implement_failures_total` or on
+    `devops_cli_service_job_suspended`."""
+    from devops_cli.config.constants import (
+        CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
+        CONST_SERVICE_METRIC_JOB_SUSPENDED,
+    )
 
-    if CONST_SERVICE_METRIC_IMPLEMENT_FAILURES not in expression:
+    if (
+        CONST_SERVICE_METRIC_IMPLEMENT_FAILURES not in expression
+        and CONST_SERVICE_METRIC_JOB_SUSPENDED not in expression
+    ):
         return []
     return [
         part for found in _CLASS_MATCHER.findall(expression) for part in found.split("|") if part

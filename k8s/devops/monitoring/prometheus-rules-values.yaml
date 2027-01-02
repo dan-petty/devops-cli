@@ -346,24 +346,23 @@ serverFiles:
               summary: "The row {{ $labels.row }} of {{ $labels.repo }} stays suspended after a {{ $labels.class }} failure"
               description: "The roadmap Service did not run the row {{ $labels.row }} of {{ $labels.repo }} for 3 hours, because it failed its limit of rounds in a row (setting service.max_failed_rounds) with the failure class {{ $labels.class }}. The row runs one probe round when its retry time comes, or at once when its input changes. The gauge devops_cli_service_job_retry_after_seconds shows the seconds before the next probe round (docs/CLUSTER.md, Roadmap service)."
           # A model call that the provider refused because its key reached its spend limit (#6821).
-          # A stage Job or an implement Job stops for it, and the Service reads the class
-          # spend_limit from the error line of the log of the Job. The signal of a row is its
-          # suspended gauge, which stays at 1 while the row waits. The stage and
-          # implement row pods send their counters over OTLP, so the two counts read the job of the
-          # sweep pods, and the gauge is the recorded gauge of the newest pod (#11126). The provider
-          # names the cause, and each model call fails until a person acts, so the alert has no
-          # wait. RoadmapServiceJobsFailing still fires for the failed rows.
+          # A roadmap Job stops for it, and the Job writes the class spend_limit in its result
+          # line. The Loki recording rule devops_cli:job_spend_limit:count1m counts those result
+          # lines of the jobs stage, implement, refine, review, fix_checks and alternatives by
+          # roadmap_job and repo. The signal of a row is its suspended gauge, which stays at 1
+          # while the row waits, and that gauge is the recorded gauge of the newest pod (#11126).
+          # The provider names the cause, and each model call fails until a person acts, so the
+          # alert has no wait. RoadmapServiceJobsFailing still fires for the failed rows.
           - alert: RoadmapProviderKeySpendLimit
             expr: >-
-              sum by (repo) (increase(devops_cli_service_stage_jobs_total{job="roadmap-sweep", result="failed", class="spend_limit"}[1h] anchored)) > 0
-              or sum by (repo) (increase(devops_cli_service_implement_failures_total{job="roadmap-sweep", class="spend_limit"}[1h] anchored)) > 0
+              sum by (repo) (sum_over_time(devops_cli:job_spend_limit:count1m[1h])) > 0
               or max by (repo) (repo_row_class:devops_cli_service_job_suspended:max{class="spend_limit"}) > 0
             for: 0m
             labels:
               severity: critical
             annotations:
               summary: "The provider key or a gateway budget for {{ $labels.repo }} reached its spend limit, so model calls fail"
-              description: "A model call of the roadmap Service or of a stage or implement Job of {{ $labels.repo }} hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+              description: "A model call of the roadmap Service or of a roadmap Job of {{ $labels.repo }} hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
           # One roadmap-service pod must stay within its exported metric series budget of 8,000
           # series (#8023). Each scrape records `scrape_samples_scraped`. Waiting 30 minutes avoids
           # short spikes during rollouts and fires before excess series pressure Alloy or Prometheus.
