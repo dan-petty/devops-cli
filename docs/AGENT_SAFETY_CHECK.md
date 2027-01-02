@@ -48,7 +48,7 @@ jobs:
 
 After the merge, you can start the check again. Go to **Actions**, then **Agent Safety Check**, then **Run workflow**.
 
-On a public repository, each person who opens the run can read the report. To read it alone first, use the command [`devops scan agents`](commands/scan.md#devops-scan-agents) on your own computer.
+On a public repository, each person who is signed in to GitHub can read the report. To read it alone first, use the command [`devops scan agents`](commands/scan.md#devops-scan-agents) on your own computer.
 
 ## Read the report
 
@@ -71,7 +71,7 @@ A risk does not fail the run. The run fails when the check cannot read the repos
 - **Access:** the token of the job can only read the repository, and GitHub ends it with the job.
 - **Your code:** the check reads files through the GitHub API. It makes no checkout and runs none of your files.
 - **The program:** it is the published devops-cli image, pinned by its digest. So the program stays the same until you change the file. The container gets no Linux capability and no folder of the runner.
-- **Time and size:** the image is a download of about 2.8 GB, which took about one minute in a test of a release.
+- **Time and size:** the image is a download of about 2.8 GB. The first run on this repository took about two minutes, and the download was half of it.
 
 To move to a newer image, copy the file from this page again. To stop the check, delete the file.
 

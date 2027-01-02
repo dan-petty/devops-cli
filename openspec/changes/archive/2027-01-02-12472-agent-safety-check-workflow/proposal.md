@@ -19,14 +19,14 @@
 ## Impact
 
 - One new workflow, which is not a required check. No command, option, dependency or manifest changes.
-- On a public repository, each person who opens the run can read the report. That includes this repository, and the guide says so.
+- On a public repository, each person who is signed in to GitHub can read the report. That includes this repository, and the guide says so.
 - The change fits one pull request.
 
 ## Feasibility
 
-- The release check of v0.462.1 pulled the runner image in 52 s on a GitHub runner and started `devops` in it. That release holds `scan agents`.
-- The documentation of GitHub gives the rules of a branch to a token with the permission `metadata: read`, which each job token has.
-- Not run before the pull request: `scan agents` in the published image, and its reads with the token of a job. The workflow starts on a pull request that changes it, so this pull request shows both.
+- The workflow ran on the pull request of this change, in the published image of v0.462.1 and with the token of its job. It took 2 minutes and 12 seconds, and the download of the image was 1 minute of it.
+- That run read the merge rules of this repository, and its report gave the same two risks as a run with the account of the owner. It said that GitHub does not show who can skip the rules.
+- Not run: another repository, a private repository and a repository with classic protection.
 
 ## Existing Tool Considered
 
