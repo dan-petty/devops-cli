@@ -12,6 +12,7 @@ from typing import Annotated, Any
 import typer
 
 from devops_cli.ai.review_schema import Finding
+from devops_cli.commands.scan_agents import scan_agents_cmd
 from devops_cli.config.commands import BIN_TRIVY
 from devops_cli.config.constants import (
     CONST_OUTPUT_FORMAT_TABLE,
@@ -994,3 +995,6 @@ def scan_sarif(
 
     if fail_on and report.exceeds(fail_on):
         raise typer.Exit(1)
+
+
+app.command("agents", help=HELP.scan.agents)(scan_agents_cmd)

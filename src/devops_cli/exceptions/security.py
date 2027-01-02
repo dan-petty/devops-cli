@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +90,19 @@ class ScanReadNoFilesError(SecurityError):
         super().__init__(
             f"The scan read zero files under '{target}'.",
             details={"target": str(target)},
+        )
+
+
+class RepositoriesNotReadError(SecurityError):
+    """Raised when a report over several repositories could not read each of them."""
+
+    error_code = "REPOSITORIES_NOT_READ"
+
+    def __init__(self, repositories: Sequence[str]) -> None:
+        names = ", ".join(repositories)
+        super().__init__(
+            f"GitHub did not let this account read: {names}.",
+            details={"repositories": names},
         )
 
 

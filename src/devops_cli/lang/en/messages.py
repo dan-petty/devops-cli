@@ -2338,6 +2338,15 @@ class TelemetryMessages:
 
 @dataclass(frozen=True)
 class ScanMessages:
+    agents_dry_run_heading: str = "Agent access report for {repositories}"
+    agents_dry_run_note: str = (
+        "Each request is a read. Nothing is cloned, and no file of a repository runs."
+    )
+    agents_repeat_file: str = "per agent file, workflow and CODEOWNERS file"
+    agents_repeat_ruleset: str = "per ruleset"
+    agents_if_classic: str = "the branch has classic protection"
+    agents_if_workflows: str = "the repository has workflows"
+    agents_written: str = "Report written to {path}"
     no_flaws_found: str = "No security vulnerabilities, secrets, or flaws found."
     trivy_executing: str = "Executing Trivy security scan on '{target}' (type: {scan_type})..."
     trivy_passed: str = "✓ No vulnerabilities, secrets, or flaws found by Trivy."
