@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.35](https://github.com/dan-petty/devops-cli/compare/v0.461.34...v0.461.35) (2027-01-02)
+
+
+### Bug Fixes
+
+* **roadmap:** hold refine for an hour on a spent key ([#12464](https://github.com/dan-petty/devops-cli/issues/12464)) ([01960e9](https://github.com/dan-petty/devops-cli/commit/01960e924331a1d9faa298501152ca037464224c))
+
 ## [0.461.34](https://github.com/dan-petty/devops-cli/compare/v0.461.33...v0.461.34) (2027-01-02)
 
 
