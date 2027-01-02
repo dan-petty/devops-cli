@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.462.0](https://github.com/dan-petty/devops-cli/compare/v0.461.35...v0.462.0) (2027-01-02)
+
+
+### Features
+
+* **scan:** report who can change what AI agents obey ([#12466](https://github.com/dan-petty/devops-cli/issues/12466)) ([9cdd320](https://github.com/dan-petty/devops-cli/commit/9cdd3207c6948ab49c8ec34fad98727dbcd43260))
+
 ## [0.461.35](https://github.com/dan-petty/devops-cli/compare/v0.461.34...v0.461.35) (2027-01-02)
 
 
