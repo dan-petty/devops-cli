@@ -264,3 +264,29 @@ devops scan sarif [OPTIONS] <document>
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
+
+## `devops scan agents`
+
+**Report who can change the files that AI agents obey, and what those agents can do.**
+
+```bash
+devops scan agents [OPTIONS] <repositories>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `<repositories>` | `string` | Yes | GitHub repositories to read, each as OWNER/REPO. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--report` | `path` | - | Write the report to this path as a Markdown document. |
+| `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
+| `--format`, `-f` | `choice (json\|table\|yaml\|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--json` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---

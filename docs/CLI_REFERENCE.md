@@ -199,6 +199,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops scan injection [OPTIONS] <target>` | Scan target files for prompt-injection smuggling vectors and canary tokens. |
 | | `devops scan report [OPTIONS] <target>` | Run every registered scanner and report deduplicated, correlated findings. |
 | | `devops scan sarif [OPTIONS] <document>` | Ingest a SARIF document from any tool and report it in the unified taxonomy. |
+| | `devops scan agents [OPTIONS] <repositories>` | Report who can change the files that AI agents obey, and what those agents can do. |
 | [**ai**](commands/ai.md) | `devops ai config [OPTIONS]` | Show or update AI provider configuration. |
 | | `devops ai models [OPTIONS]` | List available models for the configured provider. |
 | | `devops ai test [OPTIONS]` | Send a test prompt to verify AI provider connectivity across configured servers. |

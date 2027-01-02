@@ -2915,6 +2915,11 @@ class ScanCommandHelp:
     target_injection: str = (
         "Target file or directory to scan for prompt-injection smuggling vectors."
     )
+    agents: str = (
+        "Report who can change the files that AI agents obey, and what those agents can do."
+    )
+    agents_repositories: str = "GitHub repositories to read, each as OWNER/REPO."
+    agents_report: str = "Write the report to this path as a Markdown document."
     fail_on: str = "Exit non-zero when a finding at or above this severity is reported."
 
 

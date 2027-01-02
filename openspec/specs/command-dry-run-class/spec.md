@@ -943,7 +943,7 @@ The five commands `branches clean`, `branches jira`, `branches list`, `repos lis
 - **THEN** the output says that it would create the branch `feature/PROJ-1` and no `git checkout` runs
 
 ### Requirement: scan-commands-print-their-plan
-Four commands in `scan` SHALL carry the `request-plan` dry-run class: `scan` (callback), `scan trivy`, `scan report`, and `scan sast`.
+Five commands in `scan` SHALL carry the `request-plan` dry-run class: `scan` (callback), `scan agents`, `scan trivy`, `scan report`, and `scan sast`.
 Under dry run, each command SHALL make zero external requests, execute zero subprocesses, and output its planned requests.
 
 #### Scenario: Dry run on scan trivy
@@ -957,6 +957,10 @@ Under dry run, each command SHALL make zero external requests, execute zero subp
 #### Scenario: Dry run on scan report
 - **WHEN** user executes `devops scan report --dry-run`
 - **THEN** the command prints planned scanner suite requests and starts no process
+
+#### Scenario: Dry run on scan agents
+- **WHEN** user executes `devops scan agents example/open --dry-run`
+- **THEN** the command prints the planned reads of GitHub and sends none
 
 ### Requirement: ssh-commands-with-no-external-request
 The commands `ssh audit`, `ssh generate`, `ssh list` and `ssh status` SHALL carry the `no-external-request` dry-run class. `ssh audit`, `ssh list` and `ssh status` SHALL run normally under `devops --dry-run`. `ssh generate` SHALL provide a local preview under `--dry-run` that writes no key.
