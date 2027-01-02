@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.462.1](https://github.com/dan-petty/devops-cli/compare/v0.462.0...v0.462.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **monitoring:** alert when a Job meets the spend limit ([#12456](https://github.com/dan-petty/devops-cli/issues/12456)) ([4a8d520](https://github.com/dan-petty/devops-cli/commit/4a8d52004a1484e9f6055f2e112a3cd5884f9fc7))
+
 ## [0.462.0](https://github.com/dan-petty/devops-cli/compare/v0.461.35...v0.462.0) (2027-01-02)
 
 
