@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.461.31](https://github.com/dan-petty/devops-cli/compare/v0.461.30...v0.461.31) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update pillow to v13.1.0 ([#12452](https://github.com/dan-petty/devops-cli/issues/12452)) ([8b14370](https://github.com/dan-petty/devops-cli/commit/8b143701c400d14b97b710c1d173232451895fa5))
+
 ## [0.461.30](https://github.com/dan-petty/devops-cli/compare/v0.461.29...v0.461.30) (2027-01-02)
 
 
